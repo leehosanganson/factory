@@ -138,9 +138,19 @@ func (h *Handler) listPeople(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, peopleResponse{People: people})
 }
 
-// threadOwnerInput requires the owner key; an empty string clears the owner.
+// threadOwnerInput requires the owner key; an empty string clears the owner. chosen comes only with the way back:
+// the request then takes back the change that If-Match names, and false says that nobody had chosen yet, which is not
+// the same as a cleared owner.
 type threadOwnerInput struct {
-	Owner *string `json:"owner"`
+	Owner  *string `json:"owner"`
+	Chosen *bool   `json:"chosen"`
+}
+
+// threadOwnerChange is what taking the change back needs: earlier is the body and revision the If-Match.
+type threadOwnerChange struct {
+	threadOwnerResponse
+	Revision int64                `json:"revision,omitempty"`
+	Earlier  restjobs.OwnerChoice `json:"earlier"`
 }
 
 type threadOwnerResponse struct {
@@ -234,19 +244,46 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 		return
 	}
 	owner := *input.Owner
+	restore := input.Chosen != nil
+	if restore && !*input.Chosen && owner != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	var revision int64
+	if restore {
+		if revision, ok = scheduleIfMatch(w, r); !ok {
+			return
+		}
+	}
 	if owner != "" {
 		// A ticket the caller cannot open has no project here, and the store refuses it below.
-		thread, _, _ := h.viewer(r, caller).Thread(threadID)
+		thread, _, err := h.viewer(r, caller).Thread(threadID)
+		if err != nil && !errors.Is(err, restjobs.ErrNotFound) {
+			h.writeManagerError(w, err)
+			return
+		}
 		person, ok := h.enabledPerson(owner)
 		if !ok || !h.viewer(r, person).opensThread(thread) {
 			writeError(w, http.StatusBadRequest, "invalid_owner", "Owner must be an active person on this server, or empty to clear the owner.")
 			return
 		}
 	}
-	snapshot, err := threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)
+	var snapshot restjobs.ThreadSnapshot
+	if restore {
+		snapshot, err = threadStore.RestoreThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", restjobs.OwnerChoice{Owner: owner, Chosen: *input.Chosen}, revision)
+	} else {
+		snapshot, err = threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)
+	}
+	if errors.Is(err, restjobs.ErrOwnerConflict) {
+		writeError(w, http.StatusConflict, "revision_conflict", "This ticket changed. Read it again.")
+		return
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, threadOwnerResponse{ID: snapshot.Thread.ID, threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID)})
+	writeJSON(w, http.StatusOK, threadOwnerChange{
+		threadOwnerResponse: threadOwnerResponse{ID: snapshot.Thread.ID, threadOwnerFields: h.threadOwner(snapshot.Thread.Owner, caller.ID)},
+		Revision:            snapshot.Thread.OwnerRevision(), Earlier: snapshot.EarlierOwner,
+	})
 }

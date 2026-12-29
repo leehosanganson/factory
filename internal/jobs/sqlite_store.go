@@ -566,7 +566,7 @@ func (s *SQLiteStore) AdmitThreadAs(idempotencyKey, principalID string, request 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES(?,?,?,?,?,?,0,?)`, jobID, string(requestJSON), StatusQueued, stamp, stamp, sequence, principalID); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist SQLite Thread job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id) VALUES(?,?,?,?)`, threadID, principalID, stamp, jobID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,owner,owner_changed_by,owner_changed_at) VALUES(?,?,?,?,?,?,?)`, threadID, principalID, stamp, jobID, principalID, principalID, stamp); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist SQLite Thread")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,1,?)`, threadID, jobID, stamp); err != nil {
@@ -589,7 +589,7 @@ func (s *SQLiteStore) AdmitThreadAs(idempotencyKey, principalID string, request 
 		return ThreadSnapshot{}, false, errors.New("commit SQLite Thread admission")
 	}
 	return ThreadSnapshot{
-		Thread: Thread{ID: threadID, Submitter: principalID, CreatedAt: now, UpdatedAt: now, JobIDs: []string{jobID}, Status: ThreadStatusInProgress},
+		Thread: Thread{ID: threadID, Submitter: principalID, Owner: principalID, OwnerChangedBy: principalID, OwnerChangedAt: &now, CreatedAt: now, UpdatedAt: now, JobIDs: []string{jobID}, Status: ThreadStatusInProgress},
 		Jobs:   []Snapshot{{ID: jobID, Submitter: principalID, Request: normalized, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}},
 	}, false, nil
 }
@@ -1155,6 +1155,9 @@ func (s *SQLiteStore) FinishAttempt(handle AttemptHandle, status Status) error {
 	defer tx.Rollback()
 	threadID, priorStatus, err := s.sqliteThreadDoneTransition(ctx, tx, handle.JobID)
 	if err != nil {
+		return err
+	}
+	if err := refuseLocalAnswer(ctx, tx, handle.JobID, status, sqliteNeverResends); err != nil {
 		return err
 	}
 	if err := handle.criteria.finishLocal(ctx, tx, handle.JobID, status); err != nil {

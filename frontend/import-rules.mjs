@@ -11,7 +11,7 @@ import ts from 'typescript';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), 'src'));
 
 const shared = [
-  'actions', 'announcer', 'asset-links', 'card-clock', 'dates', 'face', 'face-initials', 'icons', 'layer', 'layout', 'markdown', 'markdown-lines', 'page',
+  'actions', 'announcer', 'asset-links', 'card-clock', 'dates', 'face', 'face-initials', 'icons', 'layer', 'layout', 'markdown', 'markdown-lines', 'motion', 'page',
   'notebook-links', 'page-names', 'page-types', 'picture', 'project-look', 'reply-text', 'route', 'user-mentions', 'shortcuts', 'status', 'ticket-status', 'updated',
 ];
 const extra = {

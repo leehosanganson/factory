@@ -172,7 +172,7 @@ test.describe('pull request state on results', () => {
     await expect(page.getByRole('link', { name: 'Download the changed files (.zip)', exact: true })).toBeVisible();
   });
 
-  test('a result with no change says nothing about delivery', async ({ page }) => {
+  test('a result with no change says so, and nothing about delivery', async ({ page }) => {
     const { url, submitterToken } = await fixture();
     await mockRequest(page, 'no-change', [job('none', { reply: 'Nothing needed to change.' })]);
     await page.goto(url);
@@ -180,7 +180,7 @@ test.describe('pull request state on results', () => {
     await page.locator('[data-thread-id="no-change"]').click();
     await expect(page.locator('.thread-result').getByRole('heading', { level: 2 })).toBeVisible();
     await expect(page.locator('.thread-result .status')).toHaveText('Done');
-    await expect(page.locator('.decision-block .outcome-sentence')).toHaveCount(0);
+    await expect(page.locator('.decision-block .outcome-sentence')).toHaveText('No files were changed.');
     await expect(page.locator('.decision-block a')).toHaveCount(0);
   });
 

@@ -397,7 +397,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var published string
 	_, format := restjobs.CriteriaInstructions(claim.AgentPrompt)
 	clean := func(text string) string { return redact(workflow.TerminalSafeText(text)) }
-	publicReply := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean).Text
+	report := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean)
+	publicReply := report.Text
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply}
@@ -464,12 +465,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit, change)
 			})
 			publication, err = &result, publishErr
-		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
-			// The agent asked before it changed anything, so there is nothing to publish yet.
-			err = nil
-		} else if handedInFiles(left) && errors.Is(err, restworker.ErrNoProviderChanges) {
-			// The new notes and tickets are the result.
-			err = nil
+		} else if errors.Is(err, restworker.ErrNoProviderChanges) {
+			// Only a ticket can receive an answer instead of a published change.
+			if awaitingAnswer != nil || handedInFiles(left) || thread && report.Answered() && len(evidence.Changes) == 0 && !evidence.ChangesTruncated {
+				err = nil
+			}
 		}
 		if errors.Is(err, restworker.ErrNoProviderChanges) {
 			evidence.Failure = restjobs.FailureNoChanges

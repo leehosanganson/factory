@@ -142,7 +142,7 @@ func TestDueDateProjectsToSubmitterAndTeammateViews(t *testing.T) {
 	if !strings.Contains(detail, `"due_date":"2026-12-15","start_date":"2026-12-14"`) {
 		t.Errorf("teammate detail lacks due date: %s", detail)
 	}
-	if strings.Contains(detail, "alice") {
+	if !strings.Contains(detail, `"owner":"alice"`) || strings.Contains(detail, `"submitted_by"`) {
 		t.Errorf("teammate detail exposes the submitter: %s", detail)
 	}
 

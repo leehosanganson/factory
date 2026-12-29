@@ -1744,9 +1744,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return err
 	}
-	// A Thread run that asked the person a question has not finished the work, so
-	// it may succeed with nothing published. Outside a Thread nobody can answer.
-	// So may one whose result is the notes and tickets it handed in.
+	// A ticket can receive a question, a hand-in or a text answer instead of a published change.
 	unpublished := threadID != "" && evidence.AwaitingAnswer != nil
 	if threadID != "" && !unpublished {
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID).Scan(&unpublished); err != nil {
@@ -1765,7 +1763,12 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				return ErrInvalidTransition
 			}
 			if policy.Provider != "" {
-				return ErrInvalidTransition
+				if threadID == "" || !evidence.AnswerOnly() {
+					return ErrInvalidTransition
+				}
+				if err := refuseUnsettledAnswer(ctx, tx, a.JobID, postgresSentAgain); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -1940,6 +1943,9 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 		}
 	}
 	if a != nil {
+		if err := refuseLocalAnswer(ctx, tx, a.JobID, status, postgresSentAgain); err != nil {
+			return err
+		}
 		if err := a.criteria.finishLocal(ctx, tx, a.JobID, status); err != nil {
 			return err
 		}

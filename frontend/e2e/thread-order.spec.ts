@@ -73,7 +73,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) test(`sort ani
     (el as HTMLButtonElement).click();
     await Promise.resolve();
     return Array.from(document.querySelectorAll('.ticket-discussion > li')).some(row => row.getAnimations().some(a =>
-      (a.effect as KeyframeEffect).getKeyframes().some(frame => String(frame.transform).includes('translateY'))));
+      (a.effect as KeyframeEffect).getKeyframes().some(frame => String(frame.transform).startsWith('translate('))));
   });
   expect(moves).toBe(reducedMotion === 'no-preference');
   await ordered(page, [...newest].reverse());

@@ -124,11 +124,14 @@ type askThread struct {
 	checks        [][]string
 	jobs          int
 	handIn        bool
+	provider      string
+	agentPrompt   string
+	refuse        func(remoteWorkerFinish) bool // answers a finish as a Controller that does not accept it
 }
 
 func newAskThread(t *testing.T, checks ...[]string) *askThread {
 	t.Helper()
-	thread := &askThread{t: t, root: resolvedTempDir(t), results: resolvedTempDir(t), publisher: &remotePublisherFake{}, checks: checks}
+	thread := &askThread{t: t, root: resolvedTempDir(t), results: resolvedTempDir(t), provider: restjobs.ProviderGitHub, publisher: &remotePublisherFake{}, checks: checks}
 	initE2ERepository(t, thread.root)
 	return thread
 }
@@ -146,13 +149,19 @@ func (a *askThread) run(runner harness.Runner) remoteWorkerFinish {
 		if err := json.NewDecoder(r.Body).Decode(&finished); err != nil {
 			a.t.Error(err)
 		}
+		if a.refuse != nil && a.refuse(finished) {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"code":"attempt_conflict","message":"attempt conflicts"}}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"status":"finished"}`))
 	}))
 	defer server.Close()
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: a.publisher}
 	claim := remoteWorkerClaim{
 		HandIn:      a.handIn,
-		Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"},
+		AgentPrompt: a.agentPrompt,
+		Publication: &restjobs.RemotePublicationPolicy{Provider: a.provider, Repository: "acme/widget", BaseBranch: "main"},
 		Job:         remoteWorkerJob{ID: id, ThreadID: "00000000-0000-4000-8000-0000000000aa", ThreadPosition: a.jobs},
 		Attempt:     remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"},
 	}
@@ -185,11 +194,11 @@ func TestFailedThreadReasons(t *testing.T) {
 	}
 }
 
-func TestFailedThreadKeepsBoundedReply(t *testing.T) {
+func TestAnswerWithoutChangesKeepsBoundedReply(t *testing.T) {
 	thread := newAskThread(t)
 	finished := thread.run(&askRunner{reply: "\x1b[31mNothing to fix. test-secret\x1b[0m\n" + strings.Repeat("界", 2000)})
 	e := finished.Evidence
-	if finished.Status != restjobs.StatusFailed || thread.publisher.calls != 0 || e.Failure != restjobs.FailureNoChanges || !strings.HasPrefix(e.Reply, "Nothing to fix. [redacted]\n") || !e.ReplyTruncated || len(e.Reply) > 4096 || !restjobs.ValidTaskReply(e.Reply, true) {
+	if finished.Status != restjobs.StatusSucceeded || finished.Publication != nil || thread.publisher.calls != 0 || e.Failure != "" || !strings.HasPrefix(e.Reply, "Nothing to fix. [redacted]\n") || !e.ReplyTruncated || len(e.Reply) > 4096 || !restjobs.ValidTaskReply(e.Reply, true) {
 		t.Fatalf("unexpected failure %s %s %d", finished.Status, e.Failure, len(e.Reply))
 	}
 }
@@ -274,11 +283,62 @@ func TestRemoteHarnessReportsBrokenCheckDespiteQuestion(t *testing.T) {
 	}
 }
 
-// Without a question, a run that changed nothing still fails: a connected
-// project needs its pull request.
-func TestRemoteHarnessWithoutQuestionStillNeedsPublication(t *testing.T) {
+func TestRemoteHarnessAnswerWithoutChanges(t *testing.T) {
+	for _, provider := range []string{restjobs.ProviderGitHub, restjobs.ProviderGitLab} {
+		thread := newAskThread(t, []string{"true"})
+		thread.provider = provider
+		finished := thread.run(&askRunner{reply: "Nothing to do."})
+		if finished.Status != restjobs.StatusSucceeded || finished.Evidence.Reply != "Nothing to do." || len(finished.Evidence.Checks) != 1 || finished.Publication != nil || thread.publisher.calls != 0 {
+			t.Fatalf("%s answer: %+v", provider, finished)
+		}
+	}
+}
+
+// The Controller turns decisions about success criteria into a reply, so a report alone is an answer.
+func TestRemoteHarnessCriteriaAnswerWithoutChanges(t *testing.T) {
+	const marker = "FACTORY-CRITERIA-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	for report, want := range map[string]restjobs.Status{
+		"a: done\n" + marker:                  restjobs.StatusSucceeded,
+		"a: not done: needs paint\n" + marker: restjobs.StatusSucceeded,
+		"a: maybe done\nb: done?\n" + marker:  restjobs.StatusSucceeded, // ordinary words
+		"a: done, I think\n" + marker:         restjobs.StatusFailed,
+		marker:                                restjobs.StatusFailed,
+	} {
+		thread := newAskThread(t)
+		thread.agentPrompt = "\n\nSuccess criteria.\nopen a \"Dry\"\nReport.\n" + marker
+		if finished := thread.run(&askRunner{reply: report}); finished.Status != want || thread.publisher.calls != 0 {
+			t.Errorf("%q: %s %+v", report, finished.Status, finished.Evidence)
+		}
+	}
+}
+
+// An older Controller refuses success without a pull request. The run must still end, with its answer.
+func TestRemoteHarnessAnswerWithOlderController(t *testing.T) {
+	thread := newAskThread(t, []string{"true"})
+	refused := 0
+	thread.refuse = func(finish remoteWorkerFinish) bool {
+		if finish.Status != restjobs.StatusSucceeded {
+			return false
+		}
+		refused++
+		return true
+	}
+	finished := thread.run(&askRunner{reply: "Nothing to do."})
+	if refused != 1 || finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureNoChanges || finished.Evidence.Reply != "Nothing to do." || len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0].Outcome != restjobs.VerificationNotCompleted {
+		t.Fatalf("refused %d times, then %+v", refused, finished)
+	}
+}
+
+func TestRemoteHarnessFailedCheckWithAnswer(t *testing.T) {
+	finished := newAskThread(t, []string{"false"}).run(&askRunner{reply: "Nothing to do."})
+	if finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureChecks || finished.Evidence.Reply != "Nothing to do." {
+		t.Fatalf("failed check hidden: %+v", finished)
+	}
+}
+
+func TestRemoteHarnessEmptyReplyStillNeedsPublication(t *testing.T) {
 	thread := newAskThread(t)
-	if finished := thread.run(&askRunner{reply: "Nothing to do."}); finished.Status != restjobs.StatusFailed {
+	if finished := thread.run(&askRunner{reply: " \n"}); finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureNoChanges {
 		t.Fatalf("status = %s; want failed", finished.Status)
 	}
 }

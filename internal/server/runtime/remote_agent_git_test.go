@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -216,6 +220,21 @@ type agentGitController struct {
 	rejectDownloads, downloads int
 	finished                   remoteWorkerFinish
 	finishBody, zipped         string
+	// decide replaces the fake's own answer to a finish with that of a real store.
+	decide    func(remoteWorkerFinish) error
+	uncertain bool
+}
+
+// settle refuses an answer without changes after an uncertain push, as the Controller does.
+func (c *agentGitController) settle(finish remoteWorkerFinish) error {
+	if c.decide != nil {
+		return c.decide(finish)
+	}
+	if finish.Status == restjobs.StatusSucceeded && finish.Publication == nil && c.uncertain {
+		return restjobs.ErrInvalidTransition
+	}
+	c.uncertain = c.uncertain || finish.Publication != nil && finish.Publication.Uncertain
+	return nil
 }
 
 func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -236,6 +255,11 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.finished = remoteWorkerFinish{}
 		_ = json.Unmarshal(body, &c.finished)
 		c.finishBody = string(body)
+		if c.settle(c.finished) != nil {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":{"code":"attempt_conflict","message":"conflict"}}`))
+			return
+		}
 	case "download":
 		c.downloads++
 		if c.downloads <= c.rejectDownloads {
@@ -507,6 +531,31 @@ func TestShortDeadlinePublishesWithoutCopy(t *testing.T) {
 	}
 }
 
+func TestAnswerAfterPublishedChange(t *testing.T) {
+	for _, mode := range []string{"process", "host"} {
+		t.Run(mode, func(t *testing.T) {
+			root, results := resolvedTempDir(t), resolvedTempDir(t)
+			initE2ERepository(t, root)
+			controller := &agentGitController{}
+			publisher := &remotePublisherFake{}
+			agent := scriptAgent{script: "echo kept > draft"}
+			if mode == "host" {
+				agent.host = requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir(), Protected: []string{results}})
+			}
+			runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, results, publisher)
+			if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 {
+				t.Fatal("first run did not publish")
+			}
+			agent.script = "cat draft"
+			runScriptAttempt(t, controller, 1, agent, []string{"true"}, root, results, publisher)
+			finish := controller.finished
+			if finish.Status != restjobs.StatusSucceeded || finish.Publication != nil || publisher.calls != 1 || finish.Evidence.Reply != "done kept" || len(finish.Evidence.Changes) != 0 {
+				t.Fatalf("follow-up answer: %+v", finish)
+			}
+		})
+	}
+}
+
 func TestStartAgainAfterUncertainPublication(t *testing.T) {
 	for _, script := range []string{"true", "echo more > more"} {
 		root, results := resolvedTempDir(t), resolvedTempDir(t)
@@ -527,6 +576,104 @@ func TestStartAgainAfterUncertainPublication(t *testing.T) {
 			t.Error("expected only new edits")
 		}
 	}
+}
+
+func TestPostgresAnswerAfterUncertainPublication(t *testing.T) {
+	store := runtimePostgresStore(t)
+	for _, uncertain := range []bool{true, false} {
+		root, results := resolvedTempDir(t), resolvedTempDir(t)
+		initE2ERepository(t, root)
+		publisher := &remotePublisherFake{}
+		if uncertain {
+			publisher.err = os.ErrPermission
+		}
+		request := restjobs.Request{Repository: "widget", Task: "change the project"}
+		key := fmt.Sprintf("ticket-%t", uncertain)
+		ticket, _, err := store.AdmitThreadAs(key, "alice", request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var attempt restjobs.AttemptHandle
+		claim := func(id string) {
+			t.Helper()
+			claimed, err := store.ClaimRemoteAttempt(t.Context(), id, "worker", "boot", []string{"widget"}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attempt = claimed.Attempt
+			if _, err := store.BindRemotePublicationPolicy(attempt, restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		controller := &agentGitController{decide: func(finish remoteWorkerFinish) error {
+			evidence := restjobs.VerificationEvidence{Failure: finish.Evidence.Failure, Checks: finish.Evidence.Checks, Reply: finish.Evidence.Reply, Changes: finish.Evidence.Changes}
+			if finish.Publication == nil {
+				return store.FinishRemoteAttempt(attempt, finish.Status, evidence)
+			}
+			// The Worker ran under the test's own job ID, so its commit gets the branch of the stored job.
+			result := restjobs.RemotePublicationResult{Uncertain: finish.Publication.Uncertain}
+			if finish.Publication.Outcome != nil {
+				outcome := *finish.Publication.Outcome
+				outcome.Branch, result.Outcome = "factory/job/"+attempt.JobID, &outcome
+			}
+			if err := store.RecordRemotePublicationCommit(attempt, publisher.last.Commit); err != nil {
+				return err
+			}
+			return store.FinishRemotePublicationAttempt(attempt, finish.Status, evidence, result)
+		}}
+		claim(key + "-first")
+		runScriptAttempt(t, controller, 0, scriptAgent{script: "echo kept > draft"}, []string{"true"}, root, results, publisher)
+		_, followUp, _, err := store.AdmitThreadJobAs(ticket.Thread.ID, key+"-next", "alice", request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim(key + "-next")
+		runScriptAttempt(t, controller, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, publisher)
+		status, failure := restjobs.StatusSucceeded, restjobs.Failure("")
+		if uncertain {
+			status, failure = restjobs.StatusFailed, restjobs.FailureNoChanges
+		}
+		got, err := store.Get(followUp.ID)
+		if err != nil || got.Status != status || got.Verification == nil || got.Verification.Failure != failure || !strings.HasPrefix(got.Verification.Reply, "done") || publisher.calls != 1 {
+			t.Fatalf("answer after uncertain=%t: %s %+v %v", uncertain, got.Status, got.Verification, err)
+		}
+	}
+}
+
+// runtimePostgresStore is a store in a schema of its own in the test database.
+func runtimePostgresStore(t *testing.T) *restjobs.PostgresStore {
+	t.Helper()
+	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	if dsn == "" {
+		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
+			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+		}
+		t.Skip("set FACTORY_TEST_POSTGRES_URL to let a real store decide")
+	}
+	config, err := pgx.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal("invalid test PostgreSQL URL")
+	}
+	scoped, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal("invalid test PostgreSQL URL")
+	}
+	admin := stdlib.OpenDB(*config)
+	t.Cleanup(func() { _ = admin.Close() })
+	schema := fmt.Sprintf("factory_agent_git_%d", time.Now().UnixNano())
+	if _, err := admin.Exec(`CREATE SCHEMA ` + schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP SCHEMA ` + schema + ` CASCADE`) })
+	query := scoped.Query()
+	query.Set("search_path", schema)
+	scoped.RawQuery = query.Encode()
+	store, err := restjobs.OpenPostgresStore(scoped.String(), restjobs.Config{QueueCapacity: 8, MaxConcurrentJobs: 2, MaxRecords: 8, MaxEventsPerJob: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.CloseStore() })
+	return store
 }
 
 func TestStartAgainAfterRefusedPush(t *testing.T) {

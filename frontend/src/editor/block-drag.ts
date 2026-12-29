@@ -1,13 +1,15 @@
 import type { Extension } from '@codemirror/state';
 import { ViewPlugin, type EditorView, type ViewUpdate } from '@codemirror/view';
+import { glide, lengths, seen, slideFrom, Tracker, type Places } from '../motion';
 import { groupAt, runMove, spanOf, targets, type MoveOutcome, type Span } from './blocks';
 
 // What a line starts with that is not its words: a list mark, a checkbox, a heading or a quote.
 const marker = /^\s*(?:(?:[-*+]|\d+[.)]|#{1,6}|>)\s+)?(?:\[[ xX]\]\s+)?/;
 
-// The grip beside the block under the pointer. Dragging it fades and outlines the block, shows a line where it will go,
-// and letting go moves it as one edit. Another person's typing during the drag moves the block's place along. Keys and the Formatting
-// toolbar do the same, so the grip is left out of the tab order and hidden from screen readers.
+// The grip beside the block under the pointer. Dragging it fades and outlines the block, shows a line where it will go and
+// takes the block's first words along at the pointer. Letting go moves the block as one edit, and the lines
+// slide to their new places. Another person's typing during the drag moves the block's place along. Keys and the
+// Formatting toolbar do the same, so the grip is left out of the tab order and hidden from screen readers.
 
 const edge = 56;
 
@@ -15,9 +17,12 @@ class BlockDrag {
   private readonly grip = document.createElement('div');
   private readonly line = document.createElement('div');
   private readonly veil = document.createElement('div');
+  // words are the first words of the dragged block, at the pointer.
+  private readonly words = document.createElement('div');
+  private hand = new Tracker();
   // block is the block the grip is for, and drag the pointer's height while it is dragged.
   private block: Span | null = null;
-  private drag: { id: number; y: number; index: number | null } | null = null;
+  private drag: { id: number; x: number; y: number; index: number | null } | null = null;
   private frame = 0;
 
   constructor(private readonly view: EditorView, private readonly done: (outcome: MoveOutcome) => void) {
@@ -31,7 +36,10 @@ class BlockDrag {
     this.veil.className = 'block-veil';
     this.veil.setAttribute('aria-hidden', 'true');
     this.veil.hidden = true;
-    view.dom.append(this.veil, this.grip, this.line);
+    this.words.className = 'block-words';
+    this.words.setAttribute('aria-hidden', 'true');
+    this.words.hidden = true;
+    view.dom.append(this.veil, this.grip, this.line, this.words);
     view.dom.addEventListener('pointermove', this.hover);
     view.dom.addEventListener('pointerleave', this.leave);
     this.grip.addEventListener('pointerdown', this.start);
@@ -61,6 +69,7 @@ class BlockDrag {
     this.grip.remove();
     this.line.remove();
     this.veil.remove();
+    this.words.remove();
   }
 
   private readonly hover = (event: PointerEvent) => {
@@ -98,15 +107,18 @@ class BlockDrag {
     // The cursor and the focus stay where they are.
     event.preventDefault();
     this.grip.setPointerCapture(event.pointerId);
-    this.drag = { id: event.pointerId, y: event.clientY, index: null };
+    this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY, index: null };
     this.view.dom.classList.add('is-moving-block');
+    this.hand = new Tracker();
     this.aim();
     this.frame = requestAnimationFrame(this.scroll);
   };
 
   private readonly move = (event: PointerEvent) => {
     if (!this.drag) return;
+    this.drag.x = event.clientX;
     this.drag.y = event.clientY;
+    this.hand.add(event.clientX, event.clientY, event.timeStamp);
     this.aim();
   };
 
@@ -154,10 +166,13 @@ class BlockDrag {
     const still = !best || (best.index >= group.first && best.index <= group.last + 1);
     this.drag.index = still ? null : best!.index;
     this.line.hidden = still;
+    const { from, text } = view.state.doc.lineAt(this.block.from);
+    const words = (text.replace(marker, '') || view.state.sliceDoc(from, this.block.to)).trim();
+    if (this.words.textContent !== words) this.words.textContent = words;
+    this.words.hidden = false;
+    this.words.style.translate = `${this.drag.x + 12}px ${this.drag.y + 12}px`;
     if (still) return;
     this.line.style.top = `${best!.at + this.offset()}px`;
-    const { from, text } = view.state.doc.lineAt(this.block.from);
-    this.line.dataset.words = (text.replace(marker, '') || view.state.sliceDoc(from, this.block.to)).trim();
   }
 
   private readonly drop = (event: PointerEvent) => {
@@ -166,9 +181,29 @@ class BlockDrag {
     this.aim();
     const { index } = this.drag;
     const group = this.group();
+    const words = this.words.cloneNode(true) as HTMLElement;
+    const from = this.words.getBoundingClientRect();
     this.stop();
-    if (group && index !== null) this.done(runMove(this.view, group, index));
+    if (!group || index === null) return;
+    const lines = () => Array.from(this.view.contentDOM.children, (line) => [line, line] as const);
+    const before = seen(lines());
+    const outcome = runMove(this.view, group, index);
+    if (outcome === 'moved') this.settle(before, lines(), words, from);
+    this.done(outcome);
   };
+
+  // settle slides the lines to their new places, and the words at the pointer to the block they belong to.
+  private settle(before: Places, lines: (readonly [Element, Element])[], words: HTMLElement, from: DOMRect) {
+    const home = lines.find(([line]) => !before.has(line))?.[0].getBoundingClientRect();
+    slideFrom(before, lines);
+    if (home) {
+      words.style.translate = `${home.left}px ${home.top}px`;
+      this.view.dom.append(words);
+      glide(words, { x: from.left - home.left, y: from.top - home.top }, { speed: this.hand.speed(), fade: 'out', done: () => words.remove() });
+    }
+    // The cursor was drawn where its line was during the slide.
+    window.setTimeout(() => this.view.requestMeasure(), lengths.rise + 20);
+  }
 
   private readonly stop = () => {
     if (!this.drag) return;
@@ -177,6 +212,7 @@ class BlockDrag {
     this.drag = null;
     this.line.hidden = true;
     this.veil.hidden = true;
+    this.words.hidden = true;
     this.view.dom.classList.remove('is-moving-block');
     this.show(null);
   };

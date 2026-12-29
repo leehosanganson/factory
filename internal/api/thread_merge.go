@@ -78,6 +78,17 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
+// An answer replaces the approval target, not the link to the earlier change.
+func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
+	if len(s.Jobs) != 0 {
+		latest := s.Jobs[len(s.Jobs)-1]
+		if latest.Status == restjobs.StatusSucceeded && latest.Provider == nil && latest.Verification != nil && latest.Verification.AnswerOnly() {
+			return nil
+		}
+	}
+	return h.pullRequestJob(s)
+}
+
 // pullRequestJob selects the newest published GitHub change, even for a retry
 // after completion. A later finished change or pending question takes precedence;
 // the unfinished files of a failed or stopped run do not.
@@ -171,7 +182,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	}
 	job := latest
 	change := h.waitingFolderChange(snapshot)
-	if pr := h.pullRequestJob(snapshot); pr != nil {
+	if pr := h.mergeTarget(snapshot); pr != nil {
 		if !safeMergeHead(pr, latest.ID) {
 			writeError(w, 422, "not_available", "Factory cannot check which change would merge. Review it on GitHub.")
 			return
@@ -262,7 +273,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != latest.ID || current.Thread.CompletedAt != nil {
 			return restjobs.ErrNotFound
 		}
-		pr := h.pullRequestJob(current)
+		pr := h.mergeTarget(current)
 		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
 			return restjobs.ErrNotFound
 		}

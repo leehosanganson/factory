@@ -404,6 +404,11 @@ func ValidAwaitingAnswer(answer *AwaitingAnswer) bool {
 	return utf8.RuneCountInString(answer.Question) >= 1 && utf8.RuneCountInString(answer.Question) <= MaxAwaitingQuestionRunes && validText(answer.Question, 1, 4*MaxAwaitingQuestionRunes, false)
 }
 
+// AnswerOnly reports a public reply without a question or file changes.
+func (e VerificationEvidence) AnswerOnly() bool {
+	return e.AwaitingAnswer == nil && strings.TrimSpace(e.Reply) != "" && len(e.Changes) == 0 && !e.ChangesTruncated
+}
+
 func ValidTaskReply(reply string, truncated bool) bool {
 	return (reply != "" || !truncated) && validText(reply, 0, MaxTaskReplyBytes, true)
 }
@@ -1939,6 +1944,9 @@ func (m *LocalManager) FinishAttempt(attempt AttemptHandle, terminalStatus Statu
 	if err != nil {
 		return err
 	}
+	if err := m.refuseAnswerLocked(entry, terminalStatus); err != nil {
+		return err
+	}
 	if !m.appendEventLocked(entry, string(terminalStatus), "Job finished") {
 		entry.truncated = true
 	}
@@ -2100,6 +2108,7 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 	if thread == nil {
 		return
 	}
+	thread.unsettled = thread.unsettled || entry.unsettled()
 	wasInitial := thread.initialJobID == entry.snapshot.ID
 	for i, id := range thread.jobIDs {
 		if id == entry.snapshot.ID {

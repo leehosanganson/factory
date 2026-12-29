@@ -6,8 +6,12 @@ event_name=${1:?usage: classify-ci-changes.sh <event-name> <base-sha> <head-sha>
 base_sha=${2:-}
 head_sha=${3:-}
 
-# Keep checks enabled unless a verified pull request diff proves they are safe to skip.
-printf 'run_full=true\n' >> "$output"
+# Three groups of checks. Each stays on unless a verified pull request diff proves it is safe to skip.
+#   build:  build, lint and vet
+#   server: Go tests, PostgreSQL and the Docker sandbox
+#   web:    browser tests with a stand-in server
+# User journeys and the end-to-end suite run when either server or web does.
+printf '%s=true\n' build server web >> "$output"
 
 case $event_name in
   push)
@@ -34,15 +38,33 @@ if ! git diff --no-renames --name-only -z "$base_sha...$head_sha" > "$changed_pa
 fi
 
 has_changes=false
-all_docs_only=true
+build=false
+server=false
+web=false
 while IFS= read -r -d '' path; do
   has_changes=true
-  if [[ $path != README.md && $path != docs/* ]]; then
-    all_docs_only=false
-  fi
+  case $path in
+    # Documents that tests read. The classifier's own test finds a missing one.
+    docs/openapi/* | docs/roadmap/live-editing-fixtures/*) build=true server=true web=true ;;
+    docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true ;;
+    docs/ux/taste.md) build=true ;;
+
+    docs/* | README.md | AGENTS.md | CONTRIBUTING.md | LICENSE | .agents/* | .github/ISSUE_TEMPLATE/*) ;;
+
+    # Parts of the web app that Go tests read.
+    frontend/src/notebook-api.ts | frontend/src/limitation-words.ts) build=true server=true web=true ;;
+    frontend/src/* | frontend/e2e/* | frontend/unit/* | frontend/journeys/* | frontend/media/*) build=true web=true ;;
+
+    # Server files that the browser tests read, and the package that serves the web app.
+    internal/web/* | internal/projectsfolder/testdata/*) build=true server=true web=true ;;
+    internal/* | cmd/*) build=true server=true ;;
+
+    # Everything else can change any check: modules, images, Compose, the Makefile, workflows and new places.
+    *) build=true server=true web=true ;;
+  esac
 done < "$changed_paths"
 
 # An empty diff is not evidence that the checks can be skipped.
-if [[ $has_changes == true && $all_docs_only == true ]]; then
-  printf 'run_full=false\n' >> "$output"
+if [[ $has_changes == true ]]; then
+  printf '%s\n' "build=$build" "server=$server" "web=$web" >> "$output"
 fi

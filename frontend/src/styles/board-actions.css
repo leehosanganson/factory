@@ -130,27 +130,36 @@ textarea::-webkit-resizer { background: transparent; }
 .assignee-picker.is-compact .assignee-trigger:hover { background: var(--hover); }
 @media (--phone) {
   .page-actions:has(.page-more) { flex-wrap: nowrap; }
-  .assignee-sheet::before, .request-composer::before { content: ''; display: block; margin: -6px auto 12px; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
+  :is(.assignee-sheet, .request-composer) > .sheet-handle { display: grid; }
 }
+/* The bar of a sheet a finger pulls down. It takes the whole top edge, and the bar itself stays 4px high. */
+.sheet-handle { display: none; flex: none; place-items: start center; height: 26px; margin: -16px 0 0; padding-top: 10px; touch-action: none; cursor: ns-resize; }
+.sheet-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
 @media (min-width: 1200px) {
-  .workbench:has(.request-peek) [data-page="requests"] .page-subtitle { display: none; }
+  .workbench:has(.request-peek:where(:not(.is-leaving *))) [data-page="requests"] .page-subtitle { display: none; }
 }
+/* Where a layer comes from and goes back to; motion.ts moves it, so an opening or closing layer can turn round. */
+@property --away { syntax: '*'; inherits: false; }
+@property --away-fade { syntax: '*'; inherits: false; }
+.account-panel, .install-app-pop, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .confirm-layer, .request-composer, .download-options, .live-suggest-pop, .card-popover {
+  --away: scale(var(--enter-scale, 1)); --away-fade: 0; transform-origin: 0 0;
+}
+.page-more-menu, .close-options-menu, .page-tools .download-options, .note-meta .download-options { transform-origin: 100% 0; }
+.account-panel, .install-app-pop, .review-actions .download-options, .schedule-where .assignee-menu { transform-origin: 0 100%; }
+.confirm-layer, .request-composer { transform-origin: 50% 50%; }
+.menu-drawer { --away: translateX(-100%); }
+.picture-view { --away: scale(1); --away-fade: 0; }
+.assignee-sheet { --away: translateY(100%); }
+@media (--phone) { .request-composer, .live-suggest-pop.is-sheet { --away: translateY(100%); --away-fade: 1; } }
+@media (--wide) { :root { --enter-scale: .96; } }
+.is-leaving, .is-leaving * { pointer-events: none !important; animation: none !important; }
+dialog.is-leaving { z-index: 40; overflow: hidden; }
+.leaving-shade { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .account-panel, .install-app-pop, .icon-hint:popover-open, .board-filters, .page-more-menu, .assignee-menu, .close-options-menu, .draft-options, .command-menu[open], .action-toast, .download-options, .live-suggest-pop { animation: surface-in var(--menu) var(--ease); }
-  .request-peek, .menu-drawer[open] { animation: slide-in var(--open) var(--ease); }
-  .menu-drawer { --slide-x: -100%; }
-  @media (--phone) {
-    /* A fractional transform can shrink measured 44px targets during the slide, so sheets slide by position: their
-       size never changes and the layout keeps whole pixels. */
-    .request-peek { height: 100%; animation: peek-in var(--rise) var(--ease); }
-    .assignee-sheet[open], .request-composer[open], .live-suggest-pop.is-sheet { animation: sheet-in var(--rise) var(--ease); }
-  }
+  .icon-hint:popover-open, .action-toast { animation: surface-in var(--menu) var(--ease); }
+  dialog[open]::backdrop { animation: surface-in var(--menu) var(--ease); }
 }
-@keyframes surface-in { from { opacity: 0; scale: var(--enter-scale, 1); } }
-@media (--wide) { :root { --enter-scale: .98; } }
-@keyframes slide-in { from { translate: var(--slide-x, 100%) 0; } }
-@keyframes peek-in { from { top: 100%; } }
-@keyframes sheet-in { from { bottom: -100dvh; } }
+@keyframes surface-in { from { opacity: 0; } }
 
 /* Sheet hierarchy */
 .request-context .assignee-field { max-width: 100%; }

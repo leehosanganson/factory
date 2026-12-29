@@ -627,7 +627,8 @@ func TestASandboxedRunGetsTheNotesBesideTheProject(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if !spec.PullRequest || spec.HandIn || !strings.Contains(spec.Prompt, sandbox.AgentHandInDir+"/pull-request.md") || !strings.HasSuffix(spec.Prompt, projectNotesPrompt("/work/job/notes")+"add a verified result file") {
+		prompt, _, _ := strings.Cut(spec.Prompt, "\n\nIf you cannot continue without a decision") // how to ask comes after the task
+		if !spec.PullRequest || spec.HandIn || !strings.Contains(prompt, sandbox.AgentHandInDir+"/pull-request.md") || !strings.HasSuffix(prompt, projectNotesPrompt("/work/job/notes")+"add a verified result file") {
 			t.Errorf("prompt = %q", spec.Prompt)
 		}
 		out, err := exec.Command("grep", "-rl", noteText, workDir).Output()

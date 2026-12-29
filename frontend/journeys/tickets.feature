@@ -27,6 +27,28 @@ Feature: Tickets from the first idea to done
     When I read a long discussion to its end
     Then "Water the soil" is still in sight
 
+  @phone
+  Scenario: Review the work I start with Start now
+    When I ask for "Count the stars"
+    Then I am the reviewer on the ticket and the Board
+
+  @phone
+  Scenario: Review the work I start on a ticket
+    When I write the ticket "Count the stars" for tomorrow
+    And I open the ticket "Count the stars"
+    And I give it to "Claude Code"
+    Then I am the reviewer on the ticket and the Board
+
+  @phone
+  Scenario: Undo an assignee, then start the work myself
+    Given "Sam" is on the team
+    When I write the ticket "Count the stars" for "No one"
+    And I open the ticket "Count the stars"
+    And I give it to "Sam"
+    And I undo the assignee
+    And I give it to "Claude Code"
+    Then I am the reviewer on the ticket and the Board
+
   Scenario: Write a ticket for later, then give it to an agent
     When I write the ticket "Write three ideas" for tomorrow
     Then the Board shows "Write three ideas" under "Todo", due tomorrow
@@ -167,6 +189,10 @@ Feature: Tickets from the first idea to done
     When I clear the filters and filter by the label "house"
     Then the Board shows "Repair the roof" but not "Buy paint"
 
+  Scenario: Follow a ticket from left to right
+    Given the ticket "Water plants"
+    Then the Board columns read "Todo, Working, Needs you, Ready to review, Done" from left to right
+
   Scenario: Put the first job first without a mouse
     Given the ticket "Water plants"
     And I reach the Board with the keyboard
@@ -183,3 +209,26 @@ Feature: Tickets from the first idea to done
     And I close the ticket with Escape
     Then I am back on the first ticket in Todo
     And the new order survives a reload
+
+  Scenario: Choose who works on a ticket after a drop
+    Given the tickets "Water plants" and "Buy seeds" in "Garden"
+    When I drag "Water plants" to Working
+    Then I can choose an assignee
+    When I press Escape
+    Then "Buy seeds" is above "Water plants" in Todo
+
+  Scenario: Put the first job first with the mouse
+    Given the tickets "Water plants" and "Buy seeds" in "Garden"
+    When I drag "Water plants" above "Buy seeds" and let go halfway with Escape
+    Then "Buy seeds" is above "Water plants" in Todo
+    When I drag "Water plants" above "Buy seeds"
+    Then "Water plants" is above "Buy seeds" in Todo
+    And that order survives a reload: "Water plants", then "Buy seeds"
+
+  Scenario: Put the first success criterion first
+    When I write the ticket "Plant herbs" with criteria "Water the soil" and "Buy seeds"
+    And I open the ticket "Plant herbs"
+    And I drag the criterion "Buy seeds" above "Water the soil"
+    Then the first criterion is "Buy seeds"
+    When I reload the ticket
+    Then the first criterion is "Buy seeds"

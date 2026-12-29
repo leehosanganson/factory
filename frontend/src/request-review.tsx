@@ -807,7 +807,7 @@ export function RequestReview(props: ReviewProps) {
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
   const agent = threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
-  const assignee = assignedAgentLabel(assign.agents, thread) || (!thread.owner ? agent : undefined);
+  const assignee = assignedAgentLabel(assign.agents, thread) || agent;
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const showingAgent = agent && agent === assignee;
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
@@ -875,8 +875,8 @@ export function RequestReview(props: ReviewProps) {
     <details className="request-details technical-details">
       <summary>Details</summary>
       {!canAssign && <p>Owner: {thread.owner ? <a href={userHref('person', thread.owner)}>{ownerLabel(thread)}</a> : ownerLabel(thread)}</p>}
-      {/* While an agent is assigned, the owner is the person who approves its work. */}
-      {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
+      {/* The owner reviews the work, even when the run has no saved agent assignment. */}
+      {canAssign && assignee && <span className="assignee-field is-quiet">
         <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
         <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
       </span>}
@@ -1279,6 +1279,9 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         job.id === review.notes?.job.id ? <NotesReview review={review} notes={review.notes}/> :
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
+      )}
+      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
+        <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}

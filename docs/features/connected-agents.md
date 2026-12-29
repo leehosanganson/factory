@@ -63,6 +63,15 @@ An agent that runs on one of your computers has no key and none of these rights.
 
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.
 
+## Success criteria on a ticket
+
+- `create_ticket` accepts `criteria`, a list of up to 30 lines of 1 to 500 characters each.
+- `get_ticket` shows each line's `id`, `text`, `checked` and `revision`. A tick shows who made it and when. A connected agent's tick names the agent.
+- `add_criterion` takes the ticket's `id` and the new line's `text`. It adds the line at the end.
+- `set_criterion_checked` takes the ticket's `id`, the line's `criterion_id` and `revision` from `get_ticket`, and `checked` (`true` to tick, `false` to untick). If the line has changed, the tool says so and saves nothing. Read the ticket again before deciding whether to retry.
+
+Only the submitter, current owner or an operator can change the criteria through their agent. Ticking every line does not complete the ticket.
+
 ## Disconnect it
 
 Open **Users**. Your connections appear in **Agents** with **Only you**. Select the bin beside one and confirm **Disconnect**. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.

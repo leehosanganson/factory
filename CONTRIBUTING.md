@@ -37,10 +37,23 @@ For a screen or feature change, check the [README](README.md) words, pictures an
 
 You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec --prefix frontend -- playwright install chromium` or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
 
+## Issues
+
+An issue for a new feature or a changed screen is ready to build when it has user stories and a mock-up. Start it from the [feature template](.github/ISSUE_TEMPLATE/feature.md): on GitHub choose **Feature or screen change**, or run `gh issue create --template "Feature or screen change"`. A tool that sends its own text uses the same headings.
+
+- **User stories** say who wants what and why, with checks that a person can see to be true. They describe the outcome, not the code.
+- **The mock-up** shows what Factory looks like when the issue is done: pictures of each state with sample data, in the [style of Factory](docs/ux/taste.md), and a film of under ten seconds when something moves, opens or changes after a press. It may be rough, but it must settle where things are and what happens when someone uses them.
+- **How to draw it:** copy the real screen into an open design tool, change it into the new screen, make one frame for each state, and export the pictures. [OpenPencil](https://github.com/open-pencil/open-pencil) (MIT licence) does this from the command line or by hand, and opens Figma's `.fig` files; any tool that saves `.fig` is fine. [These notes](https://github.com/leehosanganson/dotfiles/blob/main/ai/.config/ai/skills/design-mockup/references/openpencil.md) have the commands and a script that makes the film from the frames. [#1082](https://github.com/leehosanganson/factory/issues/1082) shows the result: a film, one picture for each state, and the design file.
+- **Without a screen:** a code block with the command and its output, or the request and its answer, is the whole mock-up. It needs no design file or film.
+- **A small change** inside an existing screen, such as a label or a gap, needs one picture of the new look. It needs no design file or film.
+- **Where the files go:** on GitHub, drop the pictures and the film into the text. Add the design file, and from a command line the pictures and the film too, to the `mock-ups` branch in a folder named after the issue number and link it by its commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<name>.png`), so that the picture in the issue never changes by itself. Make a film an animated WebP or GIF there, because a linked video does not play in an issue. [#1104](https://github.com/leehosanganson/factory/issues/1104) shows the result. That branch is never merged.
+
+A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes a screen, add a picture of the new look.
+
 ## Making a feature
 
-1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups and agree on one before building it.
-2. **Build the screens and write the journeys.** Describe the steps and visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
+1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups, agree on one, and put it in the [issue](#issues) with the user stories before building it.
+2. **Build the screens and write the journeys.** Turn each user story of the issue into steps and a visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
 3. **Build the server.** Implement that contract, including permissions and failure cases. Update the [API description](docs/openapi/rest-api-v1.json) and connect the screens.
 4. **Prove it with the journeys.** Run `make build` at the root, then `npm run test:journeys` in `frontend/`. Check that each scenario reaches the promised outcome against the real app.
 
@@ -70,7 +83,16 @@ Keep each pull request scoped and reviewable; split unrelated work into separate
 
 The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
 
-A pull request runs the tests and publishes nothing. After a merge, `main` runs every check again and then builds and publishes the `dev` images. You do not need to wait for `main` before the next merge.
+A pull request runs the tests its files can affect and publishes nothing:
+
+| Changed files | Checks |
+| --- | --- |
+| Documents only | None of the tests. A few documents are read by tests, such as the OpenAPI file; those run the tests that read them. |
+| Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL and sandbox tests, user journeys, the end-to-end suite, and the browser tests that read answers of the real server. |
+| Web app only (`frontend/src/` and its tests) | Build, all browser tests, user journeys and the end-to-end suite. |
+| Both, or anything else | Everything. |
+
+[`classify-ci-changes.sh`](.github/workflows/classify-ci-changes.sh) holds the list, and its test fails when a test names a file outside its own part, by a path that starts with `../`, and that file would not run it. After a merge, `main` runs every check again and then builds and publishes the `dev` images. You do not need to wait for `main` before the next merge.
 
 ## Static analysis
 

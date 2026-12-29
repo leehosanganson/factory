@@ -15,7 +15,7 @@ const boardRows = (): Row[] => [
   todoRow('w', 'Whiskey', { position: 20, status: 'in_progress', assigned_agent: 'codex', agent: 'Codex' }),
   todoRow('r', 'Romeo', { position: 10, status: 'done', priority: 'low' }),
 ];
-const order = (page: Page, id = 'todo') => lane(page, id).locator('.ticket-open').allTextContents();
+const order = (page: Page, id = 'todo') => lane(page, id).locator('.request-card:not(.card-ghost) .ticket-open').allTextContents();
 const said = (page: Page, words: string) => expect(page.locator('[aria-live]').filter({ hasText: words }).first()).toBeAttached();
 
 async function open(page: Page, info: TestInfo, rows = boardRows(), size = laptop, routes?: () => Promise<void>) {
@@ -83,6 +83,8 @@ for (const sort of ['Priority, highest first', 'Due date, soonest first']) test(
         await page.mouse.move(target.x, target.y);
         await page.mouse.up();
       } else {
+        // The cards slide to their new places after a move, so the pointer waits until this one stands still.
+        await page.waitForFunction(() => !document.getAnimations().some(one => one.playState === 'running' && one.effect?.getComputedTiming().iterations !== Infinity));
         await ticket.hover();
         await ticket.getByRole('button', { name: 'More' }).click();
         await expect(page.getByRole('menuitem', { name: /Move (up|down|to top|to bottom)/ })).toHaveCount(0);
@@ -116,13 +118,11 @@ test('drags a card into a gap its own size, and Z puts it back', async ({ page }
   await expect.poll(async () => (await card(page, 'a').boundingBox())!.y).toBeGreaterThanOrEqual(gap.y + gap.height);
   await page.mouse.move(top.x, top.top + 60, { steps: 5 });
   await page.mouse.move(top.x, top.top, { steps: 5 });
-  const edges = await page.evaluate(() => [...document.querySelectorAll('.ticket-board .request-card')].map((element) => getComputedStyle(element).borderColor));
+  const edges = await page.evaluate(() => [...document.querySelectorAll('.ticket-board .request-card:not(.card-ghost)')].map((element) => getComputedStyle(element).borderColor));
   expect(new Set(edges).size).toBe(2);
-  // The copy under the pointer is its title only: it leaves most of the gap, and the next lane, in view.
+  // The card in the hand is the card itself, at its own size.
   const ghost = (await page.locator('.card-ghost').boundingBox())!;
-  const over = Math.max(0, Math.min(ghost.x + ghost.width, gap.x + gap.width) - Math.max(ghost.x, gap.x)) * Math.max(0, Math.min(ghost.y + ghost.height, gap.y + gap.height) - Math.max(ghost.y, gap.y));
-  expect(over / (gap.width * gap.height)).toBeLessThan(.35);
-  expect(ghost.x + ghost.width).toBeLessThanOrEqual(gap.x + gap.width);
+  expect([ghost.width, ghost.height]).toEqual([gap.width, gap.height]);
   await page.mouse.up();
   await expect.poll(() => order(page)).toEqual(['Charlie', 'Alpha', 'Bravo']);
   await expect(page.locator('.request-peek')).toHaveCount(0);
@@ -153,13 +153,29 @@ test('shows a move at once and takes it back with a message when the server refu
   await expect.poll(() => order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
 });
 
-test('dragging a ticket at the edge reveals Working on a tablet', async ({ page }, info) => {
+test('the keyboard follows the pipeline on a tablet and puts questions first on a phone', async ({ page }, info) => {
+  const rows = [...boardRows(), todoRow('q', 'Question', { status: 'needs_answer' })];
+  await open(page, info, rows, { width: 820, height: 1180 });
+  await expect(lanes(page)).toHaveText(['Todo', 'Working', 'Needs you', 'Ready to review']);
+  for (const [from, to] of [['c', 'w'], ['w', 'q'], ['q', 'r']]) {
+    await card(page, from).locator('.ticket-open').focus();
+    const next = card(page, to).locator('.ticket-open');
+    for (let i = 0; i < 8 && !await next.evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+  }
+  await page.setViewportSize(phone);
+  await expect(lanes(page)).toHaveText(['Needs you', 'Todo', 'Working', 'Ready to review']);
+});
+
+test('dragging a ticket to the edge and back reveals Working on a tablet', async ({ page }, info) => {
   await open(page, info, boardRows(), { width: 820, height: 1180 });
   const track = page.locator('.ticket-lanes');
   const box = (await track.boundingBox())!;
   await lift(page, 'a');
   await page.mouse.move(box.x + box.width - 8, box.y + 60, { steps: 5 });
   await expect.poll(() => track.evaluate(el => el.scrollLeft)).toBeGreaterThan(360);
+  await page.mouse.move(box.x + 8, box.y + 60, { steps: 5 });
+  await expect.poll(() => track.evaluate(el => el.scrollLeft)).toBe(0);
   const work = await middle(card(page, 'w'));
   await page.mouse.move(work.x, work.y);
   await expect(lane(page, 'work')).toHaveAttribute('data-drop', 'assign');

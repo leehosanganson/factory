@@ -1,7 +1,7 @@
 
 /* One quiet empty state: the way a request goes, drawn with the lanes' marks, and the primary action. */
 .empty-requests { grid-column: 1 / -1; display: grid; justify-items: center; gap: var(--space-6); max-width: 40rem; margin: 0 auto; padding-block: var(--space-8); color: var(--ink-soft); text-align: center; }
-.request-path { display: grid; grid-template-columns: repeat(4, minmax(0, 7.5rem)); width: 100%; justify-content: center; margin: 0; padding: 0; list-style: none; font-size: .875rem; font-weight: 500; }
+.request-path { display: grid; grid-template-columns: repeat(5, minmax(0, 7.5rem)); width: 100%; justify-content: center; margin: 0; padding: 0; list-style: none; font-size: .875rem; font-weight: 500; }
 .request-path li { position: relative; display: grid; justify-items: center; align-content: start; gap: var(--space-2); text-wrap: balance; }
 .request-path .row-mark { width: 24px; height: 24px; }
 .request-path .row-mark svg { width: 24px; height: 24px; }

@@ -146,9 +146,9 @@
 /* The round end sits in the margin with the grips, so the line does not read as a heading's underline or a divider. */
 .block-drop::before { content: ''; position: absolute; top: -4px; left: -9px; box-sizing: border-box; width: 10px; height: 10px; border: 2px solid var(--accent); border-radius: 50%; background: var(--paper); }
 /* The held block's own words ride on the line. */
-.block-drop::after { content: attr(data-words); position: absolute; right: 0; top: 50%; transform: translateY(-50%); box-sizing: border-box; max-width: 45%; padding: 1px var(--space-2); overflow: hidden; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: var(--text); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.block-words { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; box-shadow: var(--shadow); box-sizing: border-box; max-width: 240px; padding: 1px var(--space-2); overflow: hidden; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-size: var(--text); line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .block-veil { position: absolute; left: 0; right: 0; z-index: 1; border: 1px dashed var(--control-line); border-radius: var(--radius); background: color-mix(in srgb, var(--paper) 55%, transparent); pointer-events: none; }
-.block-grip[hidden], .block-drop[hidden], .block-veil[hidden] { display: none; }
+.block-grip[hidden], .block-drop[hidden], .block-veil[hidden], .block-words[hidden] { display: none; }
 .is-moving-block .block-grip { cursor: grabbing; }
 @media (hover: hover) and (width >= 941px) {
   .block-grip:not([hidden]) { display: block; }
@@ -228,7 +228,7 @@
   .page-format-hand-words { display: none; }
   .page-format-hand-short { display: inline; }
 }
-:is(.page-tools, .note-meta) .download-options, .review-actions .download-options { right: 0; left: auto; transform: none; max-height: 65dvh; overflow-y: auto; }
+:is(.page-tools, .note-meta) .download-options, .review-actions .download-options { right: 0; left: auto; translate: none; max-height: 65dvh; overflow-y: auto; }
 .download-options a { color: var(--ink); }
 .download-options :is(a, button) { display: flex; align-items: center; padding: var(--space-2) var(--space-3); min-height: 44px; text-decoration: none; font-size: var(--text); font-weight: 500; }
 .download-options a:hover { background: var(--hover); }

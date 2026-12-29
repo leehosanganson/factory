@@ -69,6 +69,9 @@ func (d *scheduleDirectory) SetScheduleDirectory(directory ScheduleDirectory) {
 func (d *scheduleDirectory) resolve(schedule Schedule) Schedule {
 	directory := d.directory.Load()
 	schedule.ticketSessions = directory != nil && directory.Sessions
+	if schedule.Assignee.Kind != "person" && directory != nil && directory.Assignable != nil && directory.Assignable(schedule.Owner) {
+		schedule.ticketOwner = schedule.Owner
+	}
 	if schedule.Assignee.Kind == "person" && (directory == nil || !directory.Assignable(schedule.Assignee.Owner)) {
 		schedule.Assignee.Owner = ""
 	}
@@ -91,6 +94,7 @@ type Schedule struct {
 	Skipped             *SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
 	PauseReason         SchedulePauseReason         `json:"-"`
 	ticketSessions      bool
+	ticketOwner         string
 	startedBy           string // The person who pressed Run now, or empty for a run that came due.
 	nextOccurrenceAt    time.Time
 	pendingOccurrenceAt *time.Time
