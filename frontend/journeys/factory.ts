@@ -70,6 +70,22 @@ elif asked '^Print the menu'; then
 
 Soup and bread.'
   echo 'The menu is printed.'
+elif asked '^Write three planting notes'; then
+  write peas '# Peas
+
+Sow in March.'
+  write beans '# Beans
+
+Sow in May.'
+  write con '# Corn
+
+Sow in June.'
+  echo 'I wrote three planting notes.'
+elif asked '^Write the sowing calendar'; then
+  write calendar "# Calendar
+
+$(for week in $(seq 60); do printf '%s\\n\\n' "Week $week: sow a row of beans."; done)"
+  echo 'I wrote the sowing calendar.'
 elif asked '^Paint the shed'; then
   echo "$(printf '%s' "$prompt" | sed -n 's/.*\\(FACTORY-ASK-[0-9a-f]*:\\).*/\\1/p') Which colour do you want?"
 elif asked '^Blue'; then
