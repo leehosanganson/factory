@@ -2,42 +2,46 @@
 set -euo pipefail
 
 : "${EVENT_NAME:?EVENT_NAME is required}"
-: "${CLASSIFY_RESULT:?CLASSIFY_RESULT is required}"
-: "${RUN_FULL:?RUN_FULL is required}"
-: "${ATTRIBUTION_RESULT:?ATTRIBUTION_RESULT is required}"
-: "${VULNERABILITY_RESULT:?VULNERABILITY_RESULT is required}"
-: "${BUILD_RESULT:?BUILD_RESULT is required}"
-: "${GO_TESTS_RESULT:?GO_TESTS_RESULT is required}"
-: "${IMAGE_RESULT:?IMAGE_RESULT is required}"
-: "${POSTGRES_RESULT:?POSTGRES_RESULT is required}"
-: "${DASHBOARD_E2E_RESULT:?DASHBOARD_E2E_RESULT is required}"
-: "${CHANGED_TESTS_RESULT:?CHANGED_TESTS_RESULT is required}"
-: "${SANDBOX_RESULT:?SANDBOX_RESULT is required}"
+: "${BUILD:?BUILD is required}"
+: "${SERVER:?SERVER is required}"
+: "${WEB:?WEB is required}"
 
-test "$CLASSIFY_RESULT" = success
-test "$ATTRIBUTION_RESULT" = success
-test "$VULNERABILITY_RESULT" = success
-case $RUN_FULL in true|false) ;; *) exit 1 ;; esac
-
-if [[ $RUN_FULL == false ]]; then
-  test "$BUILD_RESULT" = skipped
-  test "$GO_TESTS_RESULT" = skipped
-  test "$IMAGE_RESULT" = skipped
-  test "$POSTGRES_RESULT" = skipped
-  test "$DASHBOARD_E2E_RESULT" = skipped
-  test "$CHANGED_TESTS_RESULT" = skipped
-  test "$SANDBOX_RESULT" = skipped
-else
-  test "$BUILD_RESULT" = success
-  test "$GO_TESTS_RESULT" = success
-  test "$IMAGE_RESULT" = success
-  test "$POSTGRES_RESULT" = success
-  test "$DASHBOARD_E2E_RESULT" = success
-  # Runs on main skip the repeated tests: the pull request already ran them.
-  if [[ $EVENT_NAME == push ]]; then
-    test "$CHANGED_TESTS_RESULT" = skipped
-  else
-    test "$CHANGED_TESTS_RESULT" = success
-  fi
-  test "$SANDBOX_RESULT" = success
+for flag in "$BUILD" "$SERVER" "$WEB"; do
+  case $flag in true | false) ;; *) echo "not a group flag: $flag" >&2; exit 1 ;; esac
+done
+# Main checks everything.
+if [[ $EVENT_NAME == push && $BUILD$SERVER$WEB != truetruetrue ]]; then
+  echo 'a run on main must not skip a group' >&2
+  exit 1
 fi
+
+either=false
+[[ $SERVER == false && $WEB == false ]] || either=true
+server_only=false
+[[ $SERVER == false || $WEB == true ]] || server_only=true
+# Runs on main skip the repeated tests: the pull request already ran them.
+changed=$WEB
+[[ $EVENT_NAME != push ]] || changed=false
+
+# A job must succeed when its group runs, and be skipped when it does not. Any other result fails, also a missing one.
+expect() {
+  local runs=$1 name=$2 wanted=skipped
+  [[ $runs == false ]] || wanted=success
+  if [[ ${!name:-missing} != "$wanted" ]]; then
+    echo "$name is ${!name:-missing}, expected $wanted" >&2
+    exit 1
+  fi
+}
+expect true CLASSIFY_RESULT
+expect true ATTRIBUTION_RESULT
+expect true VULNERABILITY_RESULT
+expect "$BUILD" BUILD_RESULT
+expect "$SERVER" GO_TESTS_RESULT
+expect "$SERVER" POSTGRES_RESULT
+expect "$SERVER" SANDBOX_RESULT
+expect "$SERVER" E2E_SANDBOX_RESULT
+expect "$either" E2E_RESULT
+expect "$either" JOURNEYS_RESULT
+expect "$WEB" DASHBOARD_E2E_RESULT
+expect "$server_only" REAL_SERVER_RESULT
+expect "$changed" CHANGED_TESTS_RESULT
