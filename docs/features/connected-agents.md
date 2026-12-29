@@ -7,7 +7,7 @@ This is about agents that help you *manage* Factory. The agents that do the work
 ## Connect Claude Code
 
 1. In Factory, open **Your account**, then **Users**.
-2. Select the plus beside **Agents**. If you have a choice, select **I run it**. Enter a name such as **Release bot** and select **Get command**.
+2. Select the plus beside **Agents**. If you have a choice, select **I run it**. Enter a name such as **Release bot**, choose its **Access** and **Projects**, and select **Get command**. See [Limit what it can do](#limit-what-it-can-do).
 3. Copy the command and run it in a terminal on the computer where Claude Code runs. Add `--scope user` after `mcp add` to use it in all your folders.
 4. Ask Claude Code something, such as "What is waiting for me in Factory?". The page then says that it is connected.
 
@@ -17,7 +17,30 @@ For another agent that supports MCP over HTTP, open **Not Claude Code?** and cop
 
 If your server uses its own certificate, as the local Docker Compose setup does, the agent's computer must [trust that certificate](compose-local-control-plane.md#trust-the-certificate) first. Claude Code may also need the environment variable `NODE_EXTRA_CA_CERTS` set to the path of `factory-root-ca.crt`.
 
+## Limit what it can do
+
+You choose two things when you connect an agent. A new agent starts with the first choice of each.
+
+| Choice | Options |
+| --- | --- |
+| **Access** | **Read only**: it changes nothing. **Read and write**: it can do everything in the table below |
+| **Projects** | **All I can open**, or **One project** |
+
+Factory keeps to the limits itself: the agent only sees the tools it may use, and every other call is refused, also when you are the admin. **Agents** on the **Users** page shows the limits of each agent. To change them, disconnect the agent and connect it again. Agents that you connected before these choices existed keep **Read and write** for all projects.
+
+An agent of one project:
+
+- sees and changes only the tickets, goals and notes in the folders that the project has now. For everything else it gets the answer for something that does not exist. A folder that you move out of the project is closed to it at the next call.
+- has no tools for the calendar, schedules or the week's summary, and cannot make a project or notebook or move folders.
+- never has admin rights. When you are the admin, it changes only the tickets and goals that you made or that you may change as an ordinary user.
+- sees only the people and agents who can work in the project.
+- stops working when the project is deleted or you can no longer open it. The page then says **Project unavailable**.
+
+An agent with **Read and write** can still start work on a ticket. The agent that does this work has its own rules for what it may read, so choose **Read only** if yours must stay inside one project in every way. A person may also have written about another project in a ticket or note of this one; the agent can read those words.
+
 ## What it can do
+
+This is an agent with **Read and write** for all projects.
 
 | Area | It can | It cannot |
 | --- | --- | --- |
@@ -56,4 +79,4 @@ Turning your account off blocks your keys until the admin turns it back on. A ke
 
 ## Technical details
 
-The endpoint is `POST /ui/api/mcp` on the address you use for Factory, over the Streamable HTTP transport, without sessions or a server stream. It speaks protocol versions `2026-07-28`, `2025-11-25` and `2025-06-18`. A missing or ended key gets `401`; too many calls get `429` with `Retry-After`. The keys are in the table `factory_agent_keys`, added by migration `0053_agent_keys.sql` (SQLite) and `0054_agent_keys.sql` (PostgreSQL).
+The endpoint is `POST /ui/api/mcp` on the address you use for Factory, over the Streamable HTTP transport, without sessions or a server stream. It speaks protocol versions `2026-07-28`, `2025-11-25` and `2025-06-18`. A missing or ended key gets `401`; too many calls get `429` with `Retry-After`. The keys are in the table `factory_agent_keys`, added by migration `0053_agent_keys.sql` (SQLite) and `0054_agent_keys.sql` (PostgreSQL). Their limits were added by `0066_agent_key_limits.sql` and `0074_agent_key_limits.sql`. The key of an agent with limits starts with `factory_limited_`, which a Factory from before the limits refuses, so going back to an older version never gives an agent more access.

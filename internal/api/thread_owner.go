@@ -109,10 +109,14 @@ type peopleResponse struct {
 }
 
 // listPeople returns the enabled submitters and operators who can own a request,
-// sorted by name. It exposes no role, credential or disabled principal.
-func (h *Handler) listPeople(w http.ResponseWriter) {
+// sorted by name. It exposes no role, credential or disabled principal. An agent
+// of one project gets only those who may open a folder of it.
+func (h *Handler) listPeople(w http.ResponseWriter, r *http.Request) {
 	people := []personView{}
 	for _, person := range h.people() {
+		if !h.viewer(r, restserver.Principal{ID: person.ID, Role: person.Role}).sharesScope() {
+			continue
+		}
 		if person.Enabled && (person.Role == "submitter" || person.Role == "operator") {
 			people = append(people, personView{ID: person.ID, Name: h.PersonName(person.ID)})
 		}

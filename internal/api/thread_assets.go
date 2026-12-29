@@ -434,10 +434,10 @@ func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data j
 // about it. link puts an asset on the ticket.
 func (h *Handler) AgentTicket(ctx context.Context, principal restserver.Principal, agent ActingAgent, id string) (link func(ctx context.Context, assetID string) error, err error) {
 	number, ok := assetNumber(id)
-	if !ok {
+	if !ok || agent.ReadOnly {
 		return nil, restjobs.ErrNotFound
 	}
-	person := h.viewerOf(principal)
+	person := h.agentViewer(principal, agent)
 	ticket, err := person.Asset(ctx, number)
 	if err != nil {
 		return nil, err
@@ -454,7 +454,7 @@ func (h *Handler) AgentTicket(ctx context.Context, principal restserver.Principa
 			return restjobs.ErrInvalidInput
 		}
 		// The rights may have changed while the asset was made.
-		return h.viewerOf(principal).linkOwnThread(ctx, ticket.ID, restjobs.ThreadAsset{
+		return h.agentViewer(principal, agent).linkOwnThread(ctx, ticket.ID, restjobs.ThreadAsset{
 			Number: made, Origin: restjobs.ThreadAssetTool, AddedBy: agent.ID, AddedByKind: "agent", AddedByName: agent.Name,
 		})
 	}, nil

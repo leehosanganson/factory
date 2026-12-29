@@ -445,10 +445,16 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 		writeNotFound(w)
 		return
 	}
-	_, byAgent := actingAgent(r)
+	agent, byAgent := actingAgent(r)
 	if byAgent && !(allowed && route.agentTakes(r.Method)) {
 		writeAgentRefusal(w, "A connected agent cannot do this. A person does it in Factory.")
 		return
+	}
+	if byAgent {
+		if reason := agent.refusal(route.path, r.Method, caller); reason != "" {
+			writeAgentRefusal(w, reason)
+			return
+		}
 	}
 	if !h.AcceptsWork() && r.Method == http.MethodPost && (path == "/v1/jobs" || path == "/v1/threads" && !byAgent || strings.HasSuffix(path, "/jobs")) {
 		writeExecutionNotReady(w)
@@ -466,8 +472,12 @@ func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticate
 	if route.typing {
 		read = h.recentAccessReader()
 	}
+	scope := agent.scope()
+	if scope != nil {
+		read = h.scopedAccessReader(*scope)
+	}
 	r = withAccess(r, read)
-	if route.access == accessTicket || route.access == accessJob || route.access == accessProject || route.access == accessNotebook {
+	if scope != nil || route.access == accessTicket || route.access == accessJob || route.access == accessProject || route.access == accessNotebook {
 		// Nothing about a ticket, a run, what a project holds or a notebook is answered without the project access,
 		// not even that it does not exist.
 		if _, err := h.viewer(r, caller).openProjects(); err != nil {
@@ -1688,6 +1698,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, "projects_unavailable", "Projects are unavailable. Try again.")
 	case errors.Is(err, restjobs.ErrProjectAccessConflict):
 		writeError(w, http.StatusConflict, "revision_conflict", "Someone changed who can open this project. Check the new choice.")
+	case errors.Is(err, errAgentProjectGone):
+		writeError(w, http.StatusForbidden, "project_unavailable", "The project this agent works in is not available.")
 	case errors.Is(err, errSchedulesUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "durable_store_required", "Schedule operations require SQLite or PostgreSQL persistence.")
 	case errors.Is(err, errGoalsUnavailable):

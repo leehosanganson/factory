@@ -128,9 +128,11 @@ func (p projectSQL) runsOpen(thread, placeholder string) string {
 		` AND ` + p.runProject("named") + ` NOT IN ` + fmt.Sprintf(p.list, placeholder) + `)`
 }
 
-// threadOpen is true for a factory_threads row t whose own project and runs are all open.
+// threadOpen is true for a factory_threads row t whose own project and runs are all open. A ticket that started with a run
+// has the project of that run.
 func (p projectSQL) threadOpen(placeholder string) string {
-	return `COALESCE(t.repository,'') IN ` + fmt.Sprintf(p.list, placeholder) + ` AND ` + p.runsOpen("t.id", placeholder)
+	return `COALESCE(NULLIF(t.repository,''),(SELECT ` + p.runProject("started") + ` FROM factory_jobs started WHERE started.id=t.initial_job_id),'') IN ` +
+		fmt.Sprintf(p.list, placeholder) + ` AND ` + p.runsOpen("t.id", placeholder)
 }
 
 // threadIn is true for a factory_threads row t, with its first run j, that belongs to one of the projects. It returns args

@@ -28,6 +28,8 @@ type viewer struct {
 	// A submitter with an API token opens only their own.
 	teammate bool
 	access   accessReader
+	// scope holds a connected agent to one project. access then knows only that project, and nil means no such limit.
+	scope *agentScope
 }
 
 // accessReader returns who may open which project. It asks the store at the first call only.
@@ -49,6 +51,52 @@ func (h *Handler) accessReader() accessReader {
 		}
 		return state, nil
 	})
+}
+
+// errAgentProjectGone answers an agent of one project when its person sees that project no more, or it was deleted.
+var errAgentProjectGone = errors.New("the project of this agent is not available")
+
+// scopedAccessReader is accessReader for an agent of one project.
+func (h *Handler) scopedAccessReader(scope agentScope) accessReader {
+	return sync.OnceValues(func() (restjobs.ProjectAccessState, error) {
+		store, err := h.viewerOf(scope.person).projectGroupStore()
+		if err != nil {
+			return restjobs.ProjectAccessState{}, errAgentProjectGone
+		}
+		access, stored, err := store.StoredProjectGroups(context.Background())
+		if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
+			return restjobs.ProjectAccessState{}, errAgentProjectGone
+		}
+		if err != nil {
+			if !errors.Is(err, restjobs.ErrManagerClosed) {
+				err = errThreadsUnavailable
+			}
+			return restjobs.ProjectAccessState{}, err
+		}
+		return h.narrowed(scope, access, stored)
+	})
+}
+
+// narrowed is the access of an agent of one project: the folders that the project holds now and its person may open.
+// Every other folder is closed, as one that does not exist.
+func (h *Handler) narrowed(scope agentScope, access restjobs.ProjectAccessState, stored []restjobs.ProjectGroup) (restjobs.ProjectAccessState, error) {
+	person := viewer{h: h, caller: scope.person}
+	project := projectGroupByID(person.projectGroups(access, stored), scope.project)
+	if project == nil {
+		return restjobs.ProjectAccessState{}, errAgentProjectGone
+	}
+	open := restjobs.ProjectAccessState{Projects: make(map[string]restjobs.ProjectAccess, len(project.Folders))}
+	for _, alias := range project.Folders {
+		folder := restjobs.ProjectAccess{Alias: alias}
+		if !access.AllOpen {
+			known, found := access.Projects[alias]
+			folder.Limited = !found || known.Limited
+			// The agent of an admin does not ask as an admin, who is never kept as a member.
+			folder.Members = append(slices.Clone(known.Members), h.callerFor(scope.person, ActingAgent{}).ID)
+		}
+		open.Projects[alias] = folder
+	}
+	return open, nil
 }
 
 type accessContextKey struct{}
@@ -87,6 +135,9 @@ func (h *Handler) recentAccessReader() accessReader {
 func (h *Handler) viewer(r *http.Request, person restserver.Principal) viewer {
 	v := h.viewerOf(person)
 	v.teammate = person.Role == "submitter" && isDashboardSubmitter(r)
+	if agent, ok := actingAgent(r); ok && agent.Project != "" {
+		v = v.within(agent.scope())
+	}
 	if shared, ok := r.Context().Value(accessContextKey{}).(accessReader); ok {
 		v.access = shared
 	}
@@ -96,6 +147,53 @@ func (h *Handler) viewer(r *http.Request, person restserver.Principal) viewer {
 // viewerOf is a person outside a request.
 func (h *Handler) viewerOf(person restserver.Principal) viewer {
 	return viewer{h: h, caller: person, access: h.accessReader()}
+}
+
+// within holds the viewer to the project of an agent. Without a scope it changes nothing.
+func (v viewer) within(scope *agentScope) viewer {
+	if scope != nil {
+		v.scope, v.access = scope, v.h.scopedAccessReader(*scope)
+	}
+	return v
+}
+
+// agentViewer is a person's connected agent outside a request.
+func (h *Handler) agentViewer(person restserver.Principal, agent ActingAgent) viewer {
+	agent.person = person
+	return h.viewerOf(h.callerFor(person, agent)).within(agent.scope())
+}
+
+// AgentFolders lists the folders that a person's connected agent can be offered.
+func (h *Handler) AgentFolders(person restserver.Principal, agent ActingAgent) ([]string, error) {
+	names, _, _, err := h.ProjectNames(person)
+	if err != nil {
+		return nil, err
+	}
+	v := h.agentViewer(person, agent)
+	if _, err := v.openProjects(); err != nil {
+		return nil, err
+	}
+	return v.openNames(names), nil
+}
+
+// ProjectGroupTitles names the projects the person sees, by ID. It is empty on a server that cannot keep projects.
+func (h *Handler) ProjectGroupTitles(ctx context.Context, person restserver.Principal) (map[string]string, error) {
+	titles := map[string]string{}
+	store, err := h.viewerOf(person).projectGroupStore()
+	if err != nil {
+		return titles, nil
+	}
+	access, stored, err := store.StoredProjectGroups(ctx)
+	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
+		return titles, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, project := range h.viewerOf(person).projectGroups(access, stored) {
+		titles[project.ID] = project.Name
+	}
+	return titles, nil
 }
 
 // backgroundViewer is a person who makes no request. Everyone in one round of work shares its read of the access.
@@ -111,13 +209,37 @@ func (h *Handler) backgroundViewer(id string, access accessReader) viewer {
 // event of a stream, and the last check before a merge.
 func (v viewer) fresh() viewer {
 	v.access = v.h.accessReader()
-	return v
+	return v.within(v.scope)
 }
 
 // recent is fresh for an open live page, which checks before everything it sends.
 func (v viewer) recent() viewer {
 	v.access = v.h.recentAccessReader()
+	return v.within(v.scope)
+}
+
+// at is the same person with the project access of one moment, read together with the stored projects.
+func (v viewer) at(access restjobs.ProjectAccessState, stored []restjobs.ProjectGroup) viewer {
+	v.access = func() (restjobs.ProjectAccessState, error) {
+		if v.scope != nil {
+			return v.h.narrowed(*v.scope, access, stored)
+		}
+		return access, nil
+	}
 	return v
+}
+
+// sharesScope reports whether the person may open a folder of the project that holds the agent of this request, or that
+// there is no such limit.
+func (v viewer) sharesScope() bool {
+	if v.scope == nil {
+		return true
+	}
+	state, err := v.access()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(slices.Collect(maps.Keys(state.Projects)), v.CanOpen)
 }
 
 func (v viewer) operator() bool { return v.caller.Role == "operator" }
@@ -313,7 +435,11 @@ func (v viewer) openProjects() (restjobs.OpenProjects, error) {
 		if err != nil {
 			return restjobs.OpenProjects{}, err
 		}
-		return state.OpenTo(v.caller.ID), nil
+		open := state.OpenTo(v.caller.ID)
+		if v.scope != nil {
+			open.Aliases = slices.DeleteFunc(open.Aliases, func(alias string) bool { return alias == "" })
+		}
+		return open, nil
 	}
 	return restjobs.OpenProjects{}, nil
 }
@@ -326,7 +452,7 @@ func (v viewer) CanOpen(alias string) bool {
 		return v.operator()
 	}
 	if alias == "" {
-		return true
+		return v.scope == nil // An agent of one project does no work outside it.
 	}
 	state, err := v.access()
 	return err == nil && state.CanOpen(alias, v.caller.ID)
@@ -1631,6 +1757,10 @@ func (v viewer) projectGroup(stored restjobs.ProjectGroup) (projectGroupView, bo
 
 // projectGroups are the stored projects the person sees, by name. access is from the moment the projects were read.
 func (v viewer) projectGroups(access restjobs.ProjectAccessState, stored []restjobs.ProjectGroup) []projectGroupView {
+	if v.scope != nil {
+		person := viewer{h: v.h, caller: v.scope.person}
+		return slices.DeleteFunc(person.projectGroups(access, stored), func(project projectGroupView) bool { return project.ID != v.scope.project })
+	}
 	v.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
 	seen := []projectGroupView{}
 	for _, project := range stored {
@@ -1664,8 +1794,7 @@ func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, []codeFo
 	if err != nil {
 		return nil, nil, err
 	}
-	v.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
-	return v.projectGroups(access, stored), v.CodeFolders(), nil
+	return v.projectGroups(access, stored), v.at(access, stored).CodeFolders(), nil
 }
 
 // canvasGate decides what a person sees and moves on one canvas: the cards of folders they may open, and of the requests
@@ -1688,7 +1817,7 @@ func (v viewer) canvasGate(at canvasAddress) canvasGate {
 // open is the gate with the access and the projects of one moment. It is ErrNotFound when the person has no such project
 // page. A folder in a project they see has its cards there. In a project they do not see, it stands alone to them.
 func (g canvasGate) open(access restjobs.ProjectAccessState, stored []restjobs.ProjectGroup) (canvasGate, error) {
-	g.person.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
+	g.person = g.person.at(access, stored)
 	seen := g.person.projectGroups(access, stored)
 	if g.at.Project != "" {
 		project := projectGroupByID(seen, g.at.Project)
@@ -1841,7 +1970,8 @@ func (v viewer) HearsOfCards(ctx context.Context, at canvasAddress, cards []rest
 func (v viewer) mayPlace(access restjobs.ProjectAccessState, alias string, known bool, seen []projectGroupView) bool {
 	v.access = func() (restjobs.ProjectAccessState, error) { return access, nil }
 	_, listed := access.Projects[alias]
-	return v.CanOpen(alias) && (known || listed || projectGroupOf(seen, alias) != nil)
+	// An agent of one project moves no folder.
+	return v.scope == nil && v.CanOpen(alias) && (known || listed || projectGroupOf(seen, alias) != nil)
 }
 
 // projectGroupWriter changes projects. It checks nothing: every ID it is given comes from ProjectGroups of the change.
