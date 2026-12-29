@@ -4,10 +4,15 @@
 
 For a copy, a correction or a removal request, contact your admin outside Factory. If several people administer the server, ask any of them to put you in touch with whoever handles data requests. If you run it yourself, check your storage, backups and service agreements below.
 
+**If you serve children:** Before inviting them or collecting their data, check which laws apply where you and they live. Find out what age limits, notices, parental consent, access and deletion rights apply. Check whether you and your providers can meet those duties. Factory's account setup does not check age or collect parental consent.
+
 ## On this server
 
 - **Your account.** Factory keeps your username, name, email if supplied and sign-in details to identify you and control access. A sign-in lasts up to 8 hours. To limit password guessing, Factory logs failed attempts with a network address or prefix and a coded account identifier. The operator decides how long to keep logs.
-- **Your work.** Factory saves tickets, comments, notes, files and run results so the team can work together and see who did what. There is no general expiry for this history on a database-backed server. Workers also keep files to run agents. Cleanup of eligible finished ticket folders on remote Workers defaults to 24 hours after completion. The server's separate work copies of code changes default to 7 days after completion. Operators can change both periods. Cleanup can happen later.
+- **Your work.** Factory saves tickets, comments, notes, files and run results so the team can work together and see who did what. There is no general expiry for this history on a database-backed server.
+- **Planning.** Schedules save what to run and when. Removing one stops future runs but keeps the record. Request templates save tasks for reuse, goals group tickets around an outcome, and success criteria say when a ticket is done. These records have no timed expiry. Templates, goals and criteria stay until deleted.
+- **Project memberships.** These lists control who can open a restricted project. They have no timed expiry. Removing a member's account blocks access but can leave their ID on the list until someone changes project access.
+- **Working files.** Workers keep files to run agents. Cleanup of eligible finished ticket folders on remote Workers defaults to 24 hours after completion. The server's separate work copies of code changes default to 7 days after completion. Operators can change both periods. Cleanup can happen later.
 - **Backups.** Operators choose when to make and retire copies for recovery. A [Compose backup](compose-backup-restore.md) can include both accounts and work. Removing a member does not rewrite earlier backups.
 
 When an admin [removes a member](rest-web-ui.md#user-accounts), Factory permanently blocks sign-in, ends sessions, cancels their open invites and clears the account email field. It keeps the account record, including the username, name and sign-in details. A linked sign-in can still contain an email address. The person's contributions and attribution stay. Removal sets no expiry for them.
@@ -39,6 +44,35 @@ Factory sets these sign-in cookies as needed. Times are maximums from when each 
 | `factory_sign_in_step` | Connects your password check to your second step | 5 minutes |
 | `factory_sign_in_flow` | Matches a provider's reply to your sign-in | 10 minutes |
 
-**Local storage** remembers your theme, views, folded panels and discussion order. It also saves recent projects (`factory.projects.recent.*`), Inbox read markers (`factory.inbox.lastSeen.*`) and alert choices (`factory.alerts`, `factory.alerts.tab-muted`). These have no set expiry. Signing out is not the same as clearing site data.
+On a shared device, save your work, sign out and clear this site's data. Signing out alone does not clear all browser storage. In the tables, `*` stands for a variable part of a key, such as a user or ticket ID.
 
-**Tab storage** keeps drafts and pending submissions through reloads, normally until cleared or the tab closes. The browser can also cache the offline page and its supporting files until replaced or cleared. On a shared device, sign out and clear this site's data after saving your work.
+**Local storage** has no set expiry. These values stay across tabs and visits until changed or cleared.
+
+| Key | What it remembers |
+| --- | --- |
+| `factory.theme`, `factory.calendar.view` | Color theme and week or month view |
+| `factory.projects.view.*`, `factory.assets.view.*` | Project lists or canvas, asset rows or cards |
+| `factory.projects.recent.*` | Recent project choices |
+| `factory.fold.sidebar`, `factory.fold.ticket` | Whether the sidebar and ticket column are folded |
+| `factory.ticket.folded.changed`, `factory.ticket.folded.mentioned` | Folded file groups on a ticket |
+| `factory.discussion.order` | Which end of a discussion to show first |
+| `factory.inbox.lastSeen.*`, `factory.inbox.lastSeen.*.opened` | Inbox read position and individually opened notices |
+| `factory.alerts`, `factory.alerts.tab-muted` | Browser alerts and which types to mute in the tab |
+
+**Tab storage** survives a reload. These values normally last until Factory clears them or the tab closes. Signing out clears unsent text, but leaves the draft owner marker.
+
+| Key | What it keeps through a reload |
+| --- | --- |
+| `factory.unsent.owner.v1` | Whose drafts these are, to prevent showing them to another user |
+| `factory.drafts.v1`, `factory.drafts.open` | Ticket drafts and whether the draft list is open |
+| `factory.board.folded` | Folded Done and Stopped rows |
+| `factory.compose.v1`, `factory.compose.for.v1` | New ticket text, project, goal, details and criteria |
+| `factory.compose.sent.v1` | Submitted form, assignee and retry key to avoid a duplicate ticket |
+| `factory.comment.v1:*` | Pending comments and retry details |
+| `factory.followup.v2:*`, `factory.followup.v1:*` | Follow-up text and links, or older text-only drafts |
+| `factory.answer.v1:*`, `factory.stop.v1:*` | Unsent answers and stop instructions |
+| `factory.criterion.v1:*`, `factory.notes.v1:*` | Unfinished success criteria and notes on changed lines |
+| `factory-notebook-draft:*` | Unsaved notebook edits |
+| `factory.settings.draft:*` | Unfinished settings forms |
+
+**Offline cache.** `factory-offline-v5` holds the page shown when the server cannot be reached, plus its icons, font, styles and script. It lasts until a new cache version replaces it or the browser data is cleared.
