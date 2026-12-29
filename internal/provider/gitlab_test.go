@@ -145,6 +145,50 @@ func gitLabTestRequest() PublishRequest {
 
 func noPush(context.Context, string, string, string, string, string) error { return nil }
 
+func TestGitLabMergeRequestHead(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"open", 200, "abc1234"}, {"fork", 200, ""}, {"merged", 200, ""}, {"closed", 200, ""},
+		{"denied", 403, ""}, {"gone", 404, ""}, {"limited", 429, ""}, {"down", 503, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeGitLab(t)
+			g := f.publisher(t, noPush)
+			link := f.server.URL + "/" + gitLabTestProject + "/-/merge_requests/3"
+			f.override = func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet || r.RequestURI != gitLabTestEscaped+"/merge_requests/3" {
+					t.Errorf("unexpected request: %s %s", r.Method, r.RequestURI)
+				}
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, f.mergeRequest(3, func(m map[string]any) {
+					m["sha"] = "abc1234"
+					switch tc.name {
+					case "fork":
+						m["source_project_id"] = 18
+					case "closed", "merged":
+						m["state"] = tc.name
+					}
+				}))
+			}
+			if g.MergeRequestHead(t.Context(), gitLabTestProject, 3, "https://elsewhere.invalid", "run-1") != "" || len(f.seen()) != 0 {
+				t.Fatal("looked up a result on a different server")
+			}
+			if head := g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link, "run-1"); head != tc.want {
+				t.Fatalf("head = %q, want %q", head, tc.want)
+			}
+			if tc.want != "" && (g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link, "run-1") != tc.want || len(f.seen()) != 1) {
+				t.Fatal("did not reuse review")
+			}
+			if tc.want != "" && (g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link, "run-2") != tc.want || len(f.seen()) != 2) {
+				t.Fatal("a new run reused the previous head")
+			}
+		})
+	}
+}
+
 func TestGitLabPublisherCreatesMergeRequestWithEncodedProjectPath(t *testing.T) {
 	fake := newFakeGitLab(t)
 	var created map[string]string
