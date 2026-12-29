@@ -23,7 +23,8 @@ function Gallery() {
       * { animation: none !important; transition: none !important }
       .samples { display: flex; align-items: center; gap: 20px }
       .samples.workbench { min-height: 0; height: auto; margin: 0; padding: 0; outline: none; border: 0; background: none; display: flex; overflow: visible; box-shadow: none }
-      .samples .ticket-lane { border: 0; background: none; margin: 0 }
+      .samples .ticket-lanes { margin: 0; padding: 0; overflow: visible; grid-auto-columns: 280px; gap: 20px }
+      .samples.workbench .ticket-lanes > .ticket-lane { padding: 0; background: none }
       .samples .brand, .samples [data-part^="Icon/"] { display: flex }
       .samples .glyphs { display: grid; grid-template-columns: repeat(22, 16px); gap: 18px 26px }
       .samples .action-toast { width: 220px }
@@ -37,7 +38,7 @@ function Gallery() {
       {states.map(state => <div key={state} data-part={`${name}/${state}`}><button className={style} disabled={state === 'Disabled'} aria-busy={state === 'Busy'}>{name === 'Danger' ? 'Remove' : name === 'Main' ? 'Save' : 'Cancel'}</button></div>)}
     </div>)}
     <div className="samples"><strong>Fields</strong>
-      {['Rest', 'Focus', 'Disabled'].map(state => <span key={state} data-part={`Field/${state}`}><input style={{ width: 180 }} readOnly value="River walk" disabled={state === 'Disabled'}/></span>)}
+      {['Rest', 'Focus', 'Disabled'].map(state => <span className="thread-form" key={state} data-part={`Field/${state}`}><input style={{ width: 180 }} readOnly value="River walk" disabled={state === 'Disabled'}/></span>)}
       <span data-part="Select"><Select listboxLabel="Project"><option>Atlas</option></Select></span>
       <span data-part="Segment"><span className="segments"><button aria-pressed>List</button><button>Board</button></span></span>
     </div>
@@ -50,7 +51,16 @@ function Gallery() {
       <span data-part="Project"><ProjectMark id="atlas" name="Atlas" size={20}/></span>
       <span data-part="Toast" style={{ marginLeft: 32 }}><ToastSlot rank={1}/></span>
     </div>
-    <div className="samples workbench" style={{ marginTop: 28, marginBottom: 24 }}><strong>Tickets</strong>{['Rest', 'Hover', 'Selected'].map(state => <span className="ticket-lane" style={{ width: 280, padding: 0 }} data-part={`Ticket/${state}`} key={state}><ThreadCard thread={ticket} selected={state === 'Selected'} row={false} registerTicket={null} submitter asking={null} onMenu={() => {}} onSelect={() => {}}/></span>)}</div>
+    <div className="samples workbench" style={{ marginTop: 28, marginBottom: 24 }}><strong>Tickets</strong>
+      <div className="ticket-lanes">
+        {['Rest', 'Hover', 'Selected'].map(state => <section className="ticket-lane" data-lane="todo" key={state}>
+          <div className="ticket-stack" data-part={`Ticket/${state}`}>
+            <ThreadCard thread={ticket} laneStatus="todo" menuTools canMark selected={state === 'Selected'} row={false}
+              registerTicket={null} submitter asking={null} onMenu={() => {}} onSelect={() => {}}/>
+          </div>
+        </section>)}
+      </div>
+    </div>
     <div className="samples"><strong>Menu</strong><span data-part="Priority menu"><PriorityMenu value="high" onPick={() => {}}/></span>
       <strong>Sheet</strong><span data-part="Sheet"><Sheet open className="confirm-layer" label="Remove route" onClose={() => {}}>
         <h2>Remove route?</h2><p>River walk</p><div className="confirm-layer-actions"><button className="secondary">Cancel</button><button className="danger">Remove</button></div>

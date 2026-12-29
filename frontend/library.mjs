@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { createServer } from 'vite';
+import { createServer, loadConfigFromFile } from 'vite';
 import { chromium } from '@playwright/test';
 
 // OpenPencil matches instance overrides by layer ID, not just by component key.
@@ -77,12 +77,13 @@ async function capture(page, theme, parts, graph, computeImageHash) {
     const part = graph.createNode('COMPONENT', frame.id, { name: `${theme}/${name}`, componentKey, ...clip, fills }, layerId(componentKey));
     const label = await element.evaluate(el => {
       if (!(el instanceof HTMLButtonElement)) return;
-      const { fontSize, fontWeight, color } = getComputedStyle(el);
-      return { text: el.textContent, fontSize: parseFloat(fontSize), fontWeight: Number(fontWeight), rgb: color.match(/\d+/g).map(n => Number(n) / 255) };
+      const { fontFamily, fontSize, fontWeight, color } = getComputedStyle(el);
+      return { text: el.textContent, fontFamily: fontFamily.split(',')[0].trim().replace(/^"|"$/g, ''),
+        fontSize: parseFloat(fontSize), fontWeight: Number(fontWeight), rgb: color.match(/\d+/g).map(n => Number(n) / 255) };
     });
     if (label) {
       const { rgb: [r, g, b], ...type } = label;
-      graph.createNode('TEXT', part.id, { name: 'Label', ...type, fontFamily: 'Inter', width: clip.width, height: clip.height,
+      graph.createNode('TEXT', part.id, { name: 'Label', ...type, width: clip.width, height: clip.height,
         textAlignHorizontal: 'CENTER', textAlignVertical: 'CENTER', textAutoResize: 'NONE',
         fills: [{ type: 'SOLID', visible: true, opacity: 1, color: { r, g, b, a: 1 } }] }, layerId(componentKey + '/label'));
     }
@@ -93,7 +94,9 @@ async function capture(page, theme, parts, graph, computeImageHash) {
 }
 
 export async function visitGallery(visit) {
-  const server = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { host: '127.0.0.1', port: 0 } });
+  // Use the app's desktop media queries without starting its development proxy.
+  const { config } = await loadConfigFromFile({ command: 'build', mode: 'production' });
+  const server = await createServer({ configFile: false, css: config.css, esbuild: { jsx: 'automatic' }, server: { host: '127.0.0.1', port: 0 } });
   let browser;
   try {
     await server.listen();
@@ -105,7 +108,7 @@ export async function visitGallery(visit) {
   }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const output = process.argv[2];
   if (!output?.endsWith('.fig') || !process.env.OPENPENCIL_DIR) throw Error('Set OPENPENCIL_DIR and supply an output .fig path');
   const fromTool = createRequire(resolve(process.env.OPENPENCIL_DIR, 'package.json'));
