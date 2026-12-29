@@ -619,6 +619,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
+				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
+					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
 				AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
 					THEN $4::text[] ELSE $1::text[] END)
 				AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
@@ -629,7 +631,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
 				AND COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`=ANY($7::text[]),true)
-				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions).Scan(&id, &sequence, &requestedAgent)
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff).Scan(&id, &sequence, &requestedAgent)
 		}
 		return id, sequence, err
 	})
@@ -808,6 +811,10 @@ type FolderEligibility struct {
 	// Factory trusts the report and has no proof of it. Without it, a Worker gets no run of a limited project.
 	Sandboxed bool
 	HandIn    bool
+	// SkipReplies names agents that can run jobs but cannot answer mentions on this Worker.
+	SkipReplies []string
+	// Replies older than this are claimed only to mark them failed.
+	ReplyCutoff time.Time
 	// FormerWorkerIDs are the IDs this Worker had before. It still has the files of the runs recorded under them.
 	// Factory trusts the report, as it trusts the ID itself.
 	FormerWorkerIDs []string
