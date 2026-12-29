@@ -5,6 +5,7 @@ export function foldChoice(part: 'sidebar' | 'ticket', store?: Store) {
   const key = `factory.fold.${part}`;
   let unsaved: boolean | undefined;
   return {
+    key,
     read() {
       if (unsaved !== undefined) return unsaved;
       try { return (store ?? localStorage).getItem(key) === '1'; } catch { return false; }

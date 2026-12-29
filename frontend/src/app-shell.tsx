@@ -299,24 +299,26 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   }
   const sidebar = (
     <aside className="sidebar" data-folded={folded || undefined} aria-label="Workspace navigation">
-      <div className="sidebar-heading">
-        <a className="brand" href="/ui" aria-label="Factory home">{folded ? <Tooltip label="Factory home"/> : 'Factory'}</a>
-        {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
+      <div className="sidebar-scroll">
+        <div className="sidebar-heading">
+          <a className="brand" href="/ui" aria-label="Factory home">{folded ? <Tooltip label="Factory home"/> : 'Factory'}</a>
+          {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
+        </div>
+        {!phone && <button id="new-request" aria-label="New ticket" className="new-request page-create" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>{folded ? <Tooltip label="New ticket"/> : 'New ticket'}</button>}
+        <nav aria-label="Pages">
+          {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
+            <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}
+              aria-label={label} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
+              <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{folded ? <Tooltip label={label}/> : label}{badge(key)}
+            </a>
+          ))}
+        </nav>
+        {(onNewProject || projects.length > 1) && <nav aria-label="Projects" className="project-nav">
+          <div className="project-nav-head"><span aria-hidden="true">Projects</span>
+            {onNewProject && <IconButton icon="plus" label="New project" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }} />}</div>
+          <ProjectLinks folded={folded} projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
+        </nav>}
       </div>
-      {!phone && <button id="new-request" aria-label="New ticket" className="new-request page-create" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>{folded ? <Tooltip label="New ticket"/> : 'New ticket'}</button>}
-      <nav aria-label="Pages">
-        {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
-          <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}
-            aria-label={label} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
-            <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{folded ? <Tooltip label={label}/> : label}{badge(key)}
-          </a>
-        ))}
-      </nav>
-      {(onNewProject || projects.length > 1) && <nav aria-label="Projects" className="project-nav">
-        <div className="project-nav-head"><span aria-hidden="true">Projects</span>
-          {onNewProject && <IconButton icon="plus" label="New project" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }} />}</div>
-        <ProjectLinks folded={folded} projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
-      </nav>}
       <AccountMenu folded={folded} fold={!phone && sidebarFold.button} {...{ pages, current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );

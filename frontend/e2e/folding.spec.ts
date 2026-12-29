@@ -6,7 +6,9 @@ import { project } from './projects-mock.js';
 // Case                                     | Check
 // Phone, upright, sideways, desktop, turn   | crowded ticket, both themes
 // Many long projects, labels, Inbox count   | crowded ticket, both themes
-// Focus and draft inside, one criterion     | pop-up editor
+// Focus and draft inside, one criterion     | pop-up editor, resize and sidebar crossing 860px
+// Short window, large text, account open    | touch strip with 1, 12, 128 unread
+// Two tabs, long description and comment    | storage event, visible words in both views
 // Empty, older response, no edit permission | reader
 // Reduced motion, focused comment, reload   | crowded ticket
 // Failed storage, restart, two browsers     | blocked storage and unit/folding.test.ts
@@ -17,8 +19,18 @@ async function fullPage(page: Page) {
   await expect(page.locator('.ticket-facts')).toBeVisible();
 }
 
+// The number stands above the drawing of the icon, to its right and inside the strip.
+async function expectClearIcon(page: Page) {
+  const inbox = page.locator('.sidebar').getByRole('link', { name: 'Inbox', exact: true });
+  const badge = (await inbox.locator('.count-badge').boundingBox())!;
+  const drawing = (await inbox.locator('svg path').boundingBox())!;
+  expect(badge.y + badge.height).toBeLessThanOrEqual(drawing.y + .5);
+  expect(badge.x + badge.width).toBeLessThanOrEqual(52);
+  expect(badge.x + badge.width / 2).toBeGreaterThan(drawing.x + drawing.width / 2);
+}
+
 for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]]) test.describe(`${width}`, () => {
-  test.use({ viewport: { width, height }, hasTouch: width < 1200, reducedMotion: 'reduce' });
+  test.use({ viewport: { width, height }, hasTouch: width < 1200 });
   test('crowded ticket', async ({ page }) => {
     const projects = Array.from({ length: 40 }, (_, i) => project(`p${i}`, `${i} ${longTitle}`));
     await page.route('**/ui/api/v1/project-groups', route => route.fulfill({ json: { projects, editable: true } }));
@@ -30,7 +42,7 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
     async function pictures(state: string) {
       if (!process.env.FOLD_PICTURES) return;
       for (const colorScheme of ['light', 'dark'] as const) {
-        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.emulateMedia({ colorScheme });
         await page.screenshot({ path: `${process.env.FOLD_PICTURES}-${state}-${width}-${colorScheme}.png` });
       }
     }
@@ -75,6 +87,7 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
     await expect(page.locator('.success-criteria')).toBeHidden();
     await expectNothingBroken(page, '.thread-result');
     await pictures('both');
+    for (const name of ['Changed', 'Mentioned']) await expect(page.getByRole('region', { name })).toBeHidden();
     await page.reload();
     await expect(openLeft).toBeVisible();
     await expect(openRight).toBeVisible();
@@ -85,13 +98,168 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
     await expect(openRight).toBeVisible();
     await button(page, 'Success criteria 10 of 30').click();
     await expect(page.locator('.success-criteria')).toBeInViewport();
+    for (const name of ['Changed', 'Mentioned']) {
+      const heading = page.getByRole('region', { name }).getByRole('button', { name: new RegExp('^' + name) });
+      await heading.focus();
+      await expect(heading).toBeInViewport();
+    }
     await openLeft.press('Enter');
     await expect(left).toBeFocused();
   });
 });
 
+test.describe('short touch strip', () => {
+  test.use({ viewport: { width: 1180, height: 500 }, hasTouch: true });
+  for (const count of [1, 12, 128]) test(count + ' unread', async ({ page }) => {
+    const projects = Array.from({ length: 20 }, (_, i) => project('p' + i, i + longTitle));
+    await page.route('**/ui/api/v1/project-groups', route => route.fulfill({ json: { projects, editable: true } }));
+    const notifications = Array.from({ length: count }, (_, i) => ({ id: i + 1, thread_id: 'other' + i, status: 'comment', title: 'Market', created_at: '2026-12-21T10:00:00Z' }));
+    await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { notifications } }));
+    await openReview(page, awkwardReview());
+    await fullPage(page);
+    await button(page, 'Fold sidebar').tap();
+    const strip = page.locator('.sidebar');
+    const inbox = strip.getByRole('link', { name: 'Inbox', exact: true });
+    await expect(inbox).toHaveAccessibleDescription(count + ' unread');
+    await inbox.scrollIntoViewIfNeeded();
+    await expectClearIcon(page);
+    await expect(strip.locator('.project-nav-list a').first()).toBeVisible();
+    for (const control of await strip.locator('button, a').all()) {
+      const box = (await control.boundingBox())!;
+      expect(Math.min(box.width, box.height), (await control.getAttribute('aria-label')) ?? '').toBeGreaterThanOrEqual(44);
+    }
+    if (process.env.FOLD_PICTURES) {
+      await strip.screenshot({ path: process.env.FOLD_PICTURES + '-strip-' + count + '.png' });
+      if (count === 128) await page.screenshot({ path: process.env.FOLD_PICTURES + '-short.png' });
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const projectLink = strip.locator('.project-nav-list a').last();
+    await projectLink.focus();
+    await expect(projectLink).toBeInViewport({ ratio: .99 });
+    await button(page, 'Your account').tap();
+    await expect(page.getByRole('dialog', { name: 'Account menu' })).toBeInViewport({ ratio: .99 });
+    await button(page, 'Open sidebar').tap();
+    await expect(button(page, 'Fold sidebar')).toBeInViewport();
+  });
+});
+
 test.describe('wide', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
+  test('the number leaves the Inbox icon clear with a mouse', async ({ page }) => {
+    let count = 1;
+    await page.route('**/ui/api/v1/notifications*', route => route.fulfill({ json: { notifications: Array.from({ length: count }, (_, i) => ({ id: i + 1, thread_id: 'other' + i, status: 'comment', title: 'Market', created_at: '2026-12-21T10:00:00Z' })) } }));
+    await openReview(page);
+    await fullPage(page);
+    await button(page, 'Fold sidebar').click();
+    for (count of [1, 12, 128]) {
+      await page.reload();
+      await expect(page.locator('.sidebar').getByRole('link', { name: 'Inbox', exact: true })).toHaveAccessibleDescription(count + ' unread');
+      await expectClearIcon(page);
+    }
+  });
+  for (const [reducedMotion, moves] of [['no-preference', true], ['reduce', false]] as const) test(moves ? 'both sides pass through the middle' : 'reduced motion folds at once', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await openReview(page, awkwardReview());
+    await fullPage(page);
+    for (const [name, moving] of [['Fold sidebar', '.sidebar .nav-icon'], ['Fold ticket column', '.ticket-talk']]) {
+      const [start, half, end] = await button(page, name).evaluate((node, selector) => {
+        const thing = [...document.querySelectorAll(selector)].at(-1)!;
+        const left = () => thing.getBoundingClientRect().left;
+        const start = left();
+        (node as HTMLElement).click();
+        const animations = document.getAnimations().filter(animation => animation instanceof Animation && !(animation instanceof CSSTransition));
+        for (const animation of animations) { animation.pause(); animation.currentTime = 40; }
+        const half = left();
+        for (const animation of animations) animation.finish();
+        return [start, half, left()];
+      }, moving);
+      expect(Math.abs(end - start), name).toBeGreaterThan(1);
+      if (!moves) expect(half, name).toBe(end);
+      else {
+        expect(half, name).toBeGreaterThan(Math.min(start, end));
+        expect(half, name).toBeLessThan(Math.max(start, end));
+      }
+    }
+  });
+  test('keyboard names, tooltips and expanded state', async ({ page }) => {
+    await openReview(page);
+    await fullPage(page);
+    for (const part of ['sidebar', 'ticket column']) {
+      for (const action of ['Fold', 'Open']) {
+        const name = action + ' ' + part;
+        const toggle = button(page, name);
+        await page.keyboard.press('Tab');
+        await toggle.focus();
+        await expect(toggle.getByRole('tooltip')).toHaveText(name);
+        await expect(toggle).toHaveAttribute('aria-expanded', String(action === 'Fold'));
+        await expect(toggle.getByRole('tooltip')).toBeVisible();
+        await toggle.press('Enter');
+      }
+    }
+  });
+  test('a second tab follows both choices', async ({ page, context }) => {
+    await openReview(page);
+    await fullPage(page);
+    const second = await context.newPage();
+    // The same session is signed in already, so the second tab only needs the same answers.
+    for (const path of ['threads?limit=50', `threads/${requestID}`, `threads/${requestID}/entries`]) {
+      const json = await page.evaluate(path => fetch(path).then(answer => answer.json()), '/ui/api/v1/' + path);
+      await second.route(url => (url.pathname + url.search).startsWith('/ui/api/v1/' + path) && (path.endsWith('entries') || !url.pathname.endsWith('entries')), route => route.fulfill({ json }));
+    }
+    await second.goto(page.url());
+    await expect(second.locator('.ticket-facts')).toBeVisible();
+    for (const action of ['Fold', 'Open']) for (const part of ['sidebar', 'ticket column']) {
+      await button(page, action + ' ' + part).click();
+      await expect(button(second, part === 'sidebar' ? (action === 'Fold' ? 'Open sidebar' : 'Fold sidebar') : (action === 'Fold' ? 'Open ticket column' : 'Fold ticket column'))).toBeVisible();
+    }
+  });
+  for (const by of ['resize', 'sidebar']) test('draft crossing 860px by ' + by, async ({ page }) => {
+    await openReview(page, { criteria: [{ id: 'a', text: 'First', checked: true, revision: 1 }] });
+    await fullPage(page);
+    await button(page, 'Fold ticket column').click();
+    await page.setViewportSize({ width: 1024, height: 820 });
+    await button(page, 'Add criterion').click();
+    const field = page.getByRole('textbox', { name: 'Criterion' });
+    await field.fill('Half written');
+    if (by === 'resize') await page.setViewportSize({ width: 1440, height: 820 });
+    else await button(page, 'Fold sidebar').click();
+    const open = button(page, 'Open ticket column');
+    await expect(open).toBeFocused();
+    await open.press('Enter');
+    await expect(field).toHaveValue('Half written');
+  });
+  for (const view of ['page', 'pop-up']) test('words in a long description and message: ' + view, async ({ page }) => {
+    const sample = awkwardReview();
+    const words = 'Ask the supplier about the price of the seeds. '.repeat(90);
+    sample.entries[0].body = words + 'Bookmark ' + words;
+    sample.entries[11].body = words + 'Bookmark ' + words;
+    await openReview(page, sample);
+    if (view === 'page') await fullPage(page);
+    for (const area of ['.ticket-story', '.ticket-discussion']) {
+      const block = page.locator(area).getByText('Bookmark');
+      await expect(block).toBeVisible();
+      const measure = (scroll = false) => block.evaluate((node, scroll) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let text = walker.nextNode()!;
+        while (!text.textContent!.includes('Bookmark')) text = walker.nextNode()!;
+        const line = document.createRange();
+        line.setStart(text, text.textContent!.indexOf('Bookmark'));
+        line.collapse(true);
+        const bar = document.querySelector('.request-top, .peek-actions')!;
+        if (scroll) (node.closest('.request-peek') ?? window).scrollBy(0, line.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 4);
+        return line.getBoundingClientRect().top;
+      }, scroll);
+      const start = await measure(true);
+      for (const action of ['Fold', 'Open']) {
+        // click() may scroll the pop-up before it presses.
+        const box = (await button(page, action + ' ticket column').boundingBox())!;
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+        await expect(button(page, (action === 'Fold' ? 'Open' : 'Fold') + ' ticket column')).toBeVisible();
+        await block.evaluate(async node => { await Promise.allSettled(node.closest('.ticket-story, .ticket-talk')!.getAnimations().map(a => a.finished)); });
+        expect(Math.abs(await measure() - start), area).toBeLessThan(25);
+      }
+    }
+  });
   test('pop-up editor survives folding and the decision stays', async ({ page }) => {
     await openReview(page, { criteria: [{ id: 'a', text: 'First', checked: true, revision: 1 }] });
     await button(page, 'Add criterion').click();

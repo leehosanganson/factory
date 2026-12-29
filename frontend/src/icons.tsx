@@ -127,7 +127,7 @@ export function Tooltip({ label, detail }: { label: string; detail?: string }) {
       if (event.key === 'Escape') hide();
     }
     function show() {
-      if (touching || !tip.isConnected || control.matches('[aria-expanded="true"]')) return;
+      if (touching || !tip.isConnected || control.matches('[aria-expanded="true"]:not(.fold-button)')) return;
       tip.showPopover();
       const box = control.getBoundingClientRect();
       const center = box.left + (box.width - tip.offsetWidth) / 2;

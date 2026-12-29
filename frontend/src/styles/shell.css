@@ -19,6 +19,7 @@
 .sidebar .brand { display: flex; align-items: center; gap: 8px; min-height: 44px; padding-inline: 10px; font: var(--type-section); letter-spacing: -.02em; }
 .sidebar .brand::before { width: 20px; height: 20px; }
 .sidebar svg { flex: none; }
+.sidebar-scroll { display: contents; }
 /* The same width as a project's picture, so that every word of the sidebar starts on one line. */
 .nav-icon { display: grid; place-items: center; flex: none; width: 18px; height: 18px; color: var(--muted); }
 :is(a:hover, a[aria-current], button:hover, .new-request) > .nav-icon { color: inherit; }
@@ -65,9 +66,11 @@
 .sidebar .count-badge { margin-left: auto; }
 @media screen and (width >= 941px) {
   .sidebar { --strip-edge: calc(4px + env(safe-area-inset-left)); overflow: visible; }
+  /* On a short window this part scrolls, and the fold button and the account stay in sight below it. */
+  .sidebar .sidebar-scroll { display: flex; flex-direction: column; gap: inherit; flex: 1 1 auto; min-height: 0; margin-inline: -4px; padding-inline: 4px; overflow: hidden auto; scrollbar-width: thin; }
+  .sidebar[data-folded] .sidebar-scroll { scrollbar-width: none; }
   .sidebar-footer { flex: none; }
   .sidebar-footer .fold-sidebar { width: 44px; margin-left: calc(var(--strip-edge) - 12px); }
-  .workbench .sidebar .project-nav { min-height: 0; }
   .workbench:has(> .sidebar[data-folded]) { --sidebar-width: calc(52px + env(safe-area-inset-left)); }
   .sidebar[data-folded] { padding-inline: var(--strip-edge) 4px; }
   .sidebar[data-folded] .sidebar-heading { flex-direction: column; }
@@ -79,8 +82,12 @@
   .sidebar[data-folded] .project-nav a .icon-hint { white-space: normal; }
   .sidebar[data-folded] .project-nav a .project-tile { pointer-events: none; }
   .sidebar[data-folded] .fold-sidebar { margin-left: 0; }
-  .sidebar[data-folded] .count-badge { position: absolute; right: 0; top: 0; background: var(--action); color: var(--on-action); }
-  .sidebar[data-folded] .account-panel { width: 216px; }
+  /* Above the drawing of the icon, and no larger with larger text, because the strip and the icon are not either. */
+  .sidebar[data-folded] .count-badge {
+    position: absolute; right: -2px; bottom: calc(50% + 7px); min-width: 16px; padding: 0 3px; line-height: 14px;
+    background: var(--action); color: var(--on-action); font-size: min(var(--meta), 13px);
+  }
+  .sidebar[data-folded] .account-panel { width: 13.5rem; }
 }
 @media screen and (width >= 941px) and (any-pointer: coarse) {
   .sidebar-footer .fold-sidebar { margin-left: -4px; }

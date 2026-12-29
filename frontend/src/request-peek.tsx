@@ -8,6 +8,9 @@ import { ToastSlot } from './actions';
 import { TicketPeople } from './ticket-presence';
 
 const Header = createContext<HTMLElement | null>(null);
+const OpenColumn = createContext(() => {});
+// useOpenColumn opens the right column of the ticket when it is folded.
+export const useOpenColumn = () => useContext(OpenColumn);
 
 export function TicketPage({ id, children }: { id?: string; children: ReactNode }) {
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
@@ -19,7 +22,7 @@ export function TicketPage({ id, children }: { id?: string; children: ReactNode 
       {id && <TicketPeople id={id}/>}
       {column.button}
     </div>
-    <Header.Provider value={header}>{children}</Header.Provider>
+    <OpenColumn.Provider value={column.open}><Header.Provider value={header}>{children}</Header.Provider></OpenColumn.Provider>
   </div>;
 }
 
@@ -66,7 +69,7 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
             <IconButton icon="close" label="Close" onClick={close} />
             {column.button}
           </header>
-          <Header.Provider value={header}>{children}</Header.Provider>
+          <OpenColumn.Provider value={column.open}><Header.Provider value={header}>{children}</Header.Provider></OpenColumn.Provider>
         </div>
       </div>
     </div>
