@@ -209,11 +209,31 @@ An agent keeps its last working model until a new one has passed its test and is
 - **The model in use must still be good.** After a failed run, a restart of the Worker or of the Controller, it is checked again before it takes work, and `in_use` is left out meanwhile. When it fails for good, the agent has no model until one passes. The same happens at once when the API key of its AI service is replaced or removed with a `save` for this agent. When the key changes, other agents using the same saved key get a fresh check before they can take work. A pass restores a previously confirmed choice, not an unconfirmed trial.
 - **An older Controller** ignores `in_use` in the settings file. It reads only the newest choice, which then needs **Test again**, and drops the other when it next saves a setting.
 
+#### Publish tools and skills
+
+Add an optional `capabilities` list to a native profile under `harness_profiles` and restart the Worker. Everyone signed in can see the IDs, labels, kinds and results on that setup's agents. Use only public names. Leave out the list to publish nothing.
+
+Upgrade the Worker before adding `capabilities` and remove the field before downgrading, because older Workers reject settings they do not recognise.
+
+The Controller checks the shared Worker secret but trusts each Worker to give its own ID and results, so **Available** is the Worker's finding, not an independent check by the Controller.
+
+```json
+"capabilities": [
+  {"id":"gh", "kind":"tool", "label":"GitHub CLI", "check":"executable", "name":"gh"},
+  {"id":"review", "kind":"skill", "label":"Code review", "check":"skill", "name":"review"},
+  {"id":"browser", "kind":"tool", "label":"Browser", "check":"declared"}
+]
+```
+
+List up to 32 tools or skills. IDs and skill names start with a letter or digit and use up to 64 ASCII letters, digits, underscores or hyphens. Executable names may also use dots and plus signs after the first character. A label has 1 to 64 letters, marks, digits, spaces or characters from `._+#()&'-`. Do not repeat an ID or put spaces at the ends of a label.
+
+The Worker checks only listed names, separately from readiness reports. Each setup runs one check at a time. Reports use the last completed results and show **Unknown** for lookups until the first check finishes or when the results are at least 15 seconds old. For a normal coding run without a sandbox it looks up an executable on the Worker's PATH without running it. For Claude Code and Pi it checks for the exact file `skills/<name>/SKILL.md` in the owner folders described above, without reading it. It does not search directories or read settings. For a sandbox, A2A, an unsupported skill check or an uncertain lookup the result is **Unknown**. For an owner claim use `declared` without a name: **Reported** in every environment. Finding something does not check its contents, permissions to use a service, or availability in a text-only reply. An older Controller can reject the extra field; the Worker retries without it and offers it again after ten minutes.
+
 #### What an agent is told
 
 An admin can write down what an agent is for: a `role`, its responsibility in one line of up to 80 characters, and `instructions`, up to 4000 characters of plain text on how it should work. Both are optional. Everyone who is signed in can read both with `GET /v1/agents/{name}`.
 
-- **A run gets the agent's name and both texts** before the notes and the ticket. A reply to a mention gets them too. They add to the harness's own setup and to the project's rules, and replace nothing. Factory does not read, list or change the skills, tools and other settings on the computer.
+- **A run gets the agent's name and both texts** before the notes and the ticket. A reply to a mention gets them too. They add to the harness's own setup and to the project's rules, and replace nothing. These texts do not change the skills, tools or settings on the computer.
 - **An agent with neither text is told nothing about itself**, not even its name.
 - **A run keeps the texts it started with.** A change counts from the next run, also of a schedule.
 - **Two admins at once.** A change of a text needs the `profile_revision` it was read with. When somebody else changed the agent meanwhile, the answer is `409 conflict` and nothing is saved.
