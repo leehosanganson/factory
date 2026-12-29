@@ -153,6 +153,29 @@ for (const scope of ['Mine', 'Everyone']) test(`history keeps the focused ticket
   await expect(last).toBeFocused();
 });
 
+for (const scope of ['Mine', 'Everyone']) {
+  test(`history keeps the second page when the last ticket moves to the top in ${scope}`, async ({ page }, info) => {
+    const { rows, send, reads } = await history(page, info, scope === 'Everyone', 2, 110);
+    const focused = title(page, '98');
+    await focused.focus();
+    const [moved] = rows.splice(99, 1);
+    rows.unshift({ ...moved, position: 121, backlog: true });
+    await send('threads');
+    await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
+    await expect(focused).toBeFocused();
+    expect(reads).toEqual([0, 50]);
+  });
+
+  test(`history bounds reads when the last ticket disappears in ${scope}`, async ({ page }, info) => {
+    const { rows, send, reads } = await history(page, info, scope === 'Everyone', 2, 500);
+    rows.splice(99, 1);
+    await send('threads');
+    await expect(title(page, '99')).toHaveCount(0);
+    await expect(title(page, '100')).toBeVisible();
+    expect(reads).toEqual([0, 50, 100]);
+  });
+}
+
 test('history catches a move during a lost connection', async ({ page }, info) => {
   const { rows, send } = await history(page, info);
   await send('error');

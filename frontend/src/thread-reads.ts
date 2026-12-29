@@ -1,22 +1,10 @@
 import { personWorking, requestStatus } from './status';
 import type { Thread } from './thread-card';
 
-export type ThreadPage = { supports_backlog?: boolean; threads?: Thread[]; has_more?: boolean; next_cursor?: string; next_sequence?: number; snapshot_sequence?: number };
-export type ThreadPagination = { page: Omit<ThreadPage, 'threads'>; oldest?: string | null; expired?: boolean };
-export type ThreadRead = { thread: Thread; order: number };
-export type ThreadReadMode = 'reset' | 'older' | 'quiet';
+import type { PageLink } from './thread-pages';
 
-// New tickets can push the oldest loaded ticket onto a later page. Read through that ticket,
-// or to the end if access changed. Publish nothing until all the pages succeeded.
-export async function readPages(oldest: string | null | undefined, read: (after?: ThreadPage) => Promise<ThreadPage>, after?: ThreadPage) {
-  const threads: Thread[] = [];
-  for (;;) {
-    const { threads: rows = [], ...page } = await read(after);
-    threads.push(...rows);
-    if (!oldest || !page.has_more || rows.some(row => row.id === oldest)) return { threads, page };
-    after = page;
-  }
-}
+export type ThreadPage = PageLink & { threads?: Thread[] };
+export type ThreadRead = { thread: Thread; order: number };
 
 export function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
   if (!previous) return incoming;
