@@ -230,58 +230,6 @@ for vulnerability in failure skipped cancelled; do
   fi
 done
 
-# Main skips its checks only for files that a passed pull request of this repository tested. A stand-in gh gives each answer.
-new_repo reuse
-add_and_commit cmd/change.go
-mkdir -p "$tmp_root/bin"
-cat > "$tmp_root/bin/gh" <<'GH'
-#!/usr/bin/env bash
-case $2 in
-  *"/artifacts?name=tested-$FAKE_TREE&"*) answer=$FAKE_ARTIFACTS ;;
-  */artifacts*) answer='{"artifacts":[]}' ;;
-  */runs/7) answer=$FAKE_RUN ;;
-  */runs/8) answer='{"event":"pull_request","conclusion":"failure","path":".github/workflows/ci.yml"}' ;;
-  *) answer=error ;;
-esac
-[[ $answer != error ]] || { echo '{"message":"no"}'; exit 1; }
-jq -r "$4" <<< "$answer"
-GH
-chmod +x "$tmp_root/bin/gh"
-artifact() {
-  printf '{"workflow_run":{"id":%s,"repository_id":1,"head_repository_id":%s}}' "$1" "${2:-1}"
-}
-ci_run() {
-  printf '{"event":"%s","conclusion":"%s","path":".github/workflows/%s"}' "${1:-pull_request}" "${2:-success}" "${3:-ci.yml}"
-}
-reuse() {
-  local want=$1 name=$2 artifacts=$3 run=$4 tree=${5:-} before=${6:-$BASE} head got
-  head=$(git -C "$TEST_REPO" rev-parse HEAD)
-  tree=${tree:-$(git -C "$TEST_REPO" rev-parse 'HEAD^{tree}')}
-  [[ $artifacts == error ]] || artifacts="{\"artifacts\":[$artifacts]}"
-  got=$(cd "$TEST_REPO" && PATH="$tmp_root/bin:$PATH" FAKE_ARTIFACTS=$artifacts FAKE_RUN=$run FAKE_TREE=$tree \
-    "$repo_root/.github/workflows/reuse-pull-request-checks.sh" owner/name "$before" "$head" 2>/dev/null) || fail "reuse failed: $name"
-  [[ $got == "$want" ]] || fail "reuse, $name: expected '$want', got '$got'"
-}
-reuse run_full=false 'the same files passed' "$(artifact 7)" "$(ci_run)"
-reuse run_full=false 'passed after a failed run' "$(artifact 8),$(artifact 7)" "$(ci_run)"
-reuse '' 'other files were tested' "$(artifact 7)" "$(ci_run)" 2222222222222222222222222222222222222222
-reuse '' 'nothing was tested' '' "$(ci_run)"
-reuse '' 'only a failed run' "$(artifact 8)" "$(ci_run)"
-reuse '' 'the run still goes on' "$(artifact 7)" "$(ci_run pull_request null)"
-reuse '' 'a fork' "$(artifact 7 2)" "$(ci_run)"
-reuse '' 'an unknown repository' '{"workflow_run":{"id":7}}' "$(ci_run)"
-reuse '' 'another workflow' "$(artifact 7)" "$(ci_run pull_request success other.yml)"
-reuse '' 'not a pull request' "$(artifact 7)" "$(ci_run push)"
-reuse '' 'artifacts unreadable' error "$(ci_run)"
-reuse '' 'run unreadable' "$(artifact 7)" error
-reuse '' 'unknown earlier commit' "$(artifact 7)" "$(ci_run)" '' 0000000000000000000000000000000000000000
-for packages in go.sum frontend/package-lock.json; do
-  BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
-  add_and_commit "$packages"
-  add_and_commit "cmd/after-${packages##*/}.go"
-  reuse '' "$packages changed" "$(artifact 7)" "$(ci_run)"
-done
-
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
 if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v4/{found=1} END{exit !found}' "$workflow"; then
   fail 'aggregate validation job must check out the repository'
@@ -290,7 +238,7 @@ fi
 for required in \
   '  pull_request:' \
   '    branches: [main]' \
-  '      run_full: ${{ steps.reuse.outputs.run_full || steps.changes.outputs.run_full }}' \
+  '      run_full: ${{ steps.changes.outputs.run_full }}' \
   "if: \"!cancelled() && needs.classify.outputs.run_full != 'false'\"" \
   '  linux-build:' \
   '  go-tests:' \
@@ -309,7 +257,6 @@ for required in \
   '  ci-result:' \
   '    name: CI result' \
   '    if: always()' \
-  '          name: tested-${{ steps.tested.outputs.tree }}' \
   "needs.ci-result.outputs.newest == 'true'" \
   'run: .github/workflows/validate-ci-results.sh'; do
   grep -Fq -- "$required" "$workflow" || fail "workflow is missing required CI contract: $required"

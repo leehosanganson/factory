@@ -63,7 +63,7 @@ Keep each pull request scoped and reviewable; split unrelated work into separate
 
 The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
 
-After a merge, `main` does not test the same files twice. When a pull request already passed every check with exactly the merged files, only the quick checks run and the `dev` images are published at once. Otherwise, for example when the pull request came from a fork, changed only documents, or changed the packages, the checks run again first ([`reuse-pull-request-checks.sh`](.github/workflows/reuse-pull-request-checks.sh)).
+A pull request runs the tests and publishes nothing. After a merge, `main` runs every check again and then builds and publishes the `dev` images. You do not need to wait for `main` before the next merge.
 
 ## Static analysis
 
