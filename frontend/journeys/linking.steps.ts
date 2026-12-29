@@ -12,6 +12,11 @@ Then('the note links to the ticket {string}', async ({ page }, title: string) =>
   await expect(review(page).getByRole('heading', { name: title })).toBeVisible();
 });
 
+Then('the reply opens the note {string}', async ({ page }, title: string) => {
+  await review(page).locator('.task-reply').getByRole('link', { name: title }).click({ timeout: 45_000 });
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+});
+
 When('I start a comment with that ID', async ({ page, paper }) => {
   await review(page).getByRole('textbox', { name: 'Add a comment' }).fill('See @' + paper.id);
 });

@@ -594,8 +594,12 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 			continue
 		}
 		current := agent.current()
+		model := current.settings.Model
+		if current.settings.Status == "failed" {
+			model = ""
+		}
 		statuses[name] = agentStatus{
-			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Role: h.harness.names[name].Role, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(current.settings.Provider), Model: current.settings.Model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: current.standsConfirmed(),
+			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Role: h.harness.names[name].Role, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(current.settings.Provider), Model: model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: current.standsConfirmed(),
 			supportsReply: agent.present && h.workerRepliesLocked(name, current),
 		}
 	}
@@ -901,7 +905,7 @@ func serviceLabel(provider string) string {
 
 // AgentChoice is one named agent, as every signed-in person sees it. It carries
 // no keys, Worker identity, or reason an agent is not ready. ServiceLabel, Model
-// and Isolation are left out when they are not known.
+// and Isolation are left out when they are not known. Model never names a failed choice.
 type AgentChoice struct {
 	supportsReply bool
 	ServiceLabel  string `json:"service_label,omitempty"`
@@ -952,6 +956,29 @@ func (h *Handler) nextValidationLocked(agent *agentHarness) uint64 {
 // startRevalidationLocked asks the Workers to check a previously confirmed
 // choice again; it takes no new work until it passes.
 func (h *Handler) startRevalidationLocked(agent *agentHarness) {
+	agent.reconfirm = true
+	h.startCheckLocked(agent)
+}
+
+// A new key invalidates an old result, but must not confirm a trial the admin never put to use.
+func (h *Handler) recheckSharedKeyLocked(changed *agentHarness, provider string) {
+	for _, agent := range h.harness.agents {
+		if agent == changed || !slices.Contains(agent.keyProviders, provider) {
+			continue
+		}
+		for _, choice := range agent.choices() {
+			if choice.settings.Validation == 0 || keyProvider(choice.adapter, choice.settings) != provider {
+				continue
+			}
+			choice.reconfirm = choice.standsConfirmed()
+			choice.useOncePassed = false
+			choice.recheck = recheckPlan{}
+			h.startCheckLocked(choice)
+		}
+	}
+}
+
+func (h *Handler) startCheckLocked(agent *agentHarness) {
 	s := &agent.settings
 	s.Validation = h.nextValidationLocked(agent)
 	s.Status = "pending"
@@ -959,7 +986,6 @@ func (h *Handler) startRevalidationLocked(agent *agentHarness) {
 	s.CheckedAt = nil
 	s.FailureReason = ""
 	agent.validationStarted = h.now()
-	agent.reconfirm = true
 	agent.recheck.next = time.Time{}
 }
 
@@ -1657,6 +1683,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			h.harness.keys = keys
+			h.recheckSharedKeyLocked(agent, saveFor)
 		}
 		if agent.usedOncePassed() {
 			agent.recheck = recheckPlan{}

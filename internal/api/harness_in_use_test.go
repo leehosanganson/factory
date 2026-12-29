@@ -278,6 +278,70 @@ func TestAPausedComputerOrRemovedAgentGetsNoWorkWithTheOldModel(t *testing.T) {
 	}
 }
 
+func TestMembersSeeNoFailedModelWhenNothingIsInUse(t *testing.T) {
+	m := newModelTrial(t)
+	m.save("bad")
+	m.test(true)
+	rounds(3, m.w)
+	m.wantWork("failed trial", "scripted")
+	m.w.models["scripted"] = "model_unavailable"
+	m.w.boot = "new-process"
+	rounds(5, m.w)
+	m.wantWork("the working model failed on restart", "")
+	m.test(true)
+	rounds(3, m.w)
+	m.wantSettings("failed trial without a fallback", "bad", "failed", false, "")
+	m.wantWork("both failed", "")
+	if m.h.AgentChoices()[0].Model != "" || m.settings()["model"] != "bad" {
+		t.Fatal("only the admin should see the failed model")
+	}
+}
+
+func TestSharedKeyRequiresFreshChecks(t *testing.T) {
+	for _, action := range []string{"replace", "remove", "replace during trial"} {
+		t.Run(action, func(t *testing.T) {
+			f, w, _ := twoWorkers(t, map[string]string{"claude": "passed", "codex": "passed", "pi": "passed"})
+			store, err := newModelKeyStore(filepath.Join(t.TempDir(), "keys.json"), [32]byte{1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.h.harness.keyStore, f.h.harness.keys = store, map[string]modelKey{"fake": {value: testModelKey}}
+			for _, name := range []string{"claude", "codex"} {
+				w.reports[name].APIKeyProviders = []string{"fake"}
+			}
+			w.report()
+			provider := "other"
+			if action == "replace during trial" {
+				provider = "fake"
+			}
+			f.admin(200, "save", map[string]any{"agent": "codex", "revision": 1, "provider": provider, "model": "trial"})
+			if provider == "fake" {
+				f.admin(200, "validate", map[string]any{"agent": "codex", "revision": 2, "use": true})
+			}
+			change := map[string]any{"agent": "claude", "revision": 1, "provider": "fake", "model": "scripted"}
+			if action != "remove" {
+				change["api_key"] = "another-made-up-key"
+			} else {
+				change["remove_key"] = true
+			}
+			f.admin(200, "save", change)
+			w.wantOffered("pi")
+			w.report() // Late success for the previous key.
+			w.wantOffered("pi")
+			rounds(3, w)
+			w.wantOffered("codex", "pi")
+			if provider == "fake" {
+				s := f.h.harness.agents["codex"].settings
+				if s.Status != "passed" || s.Confirmed {
+					t.Fatalf("replacement check: status %s, confirmed %t", s.Status, s.Confirmed)
+				}
+			} else if w.checks != 1 {
+				t.Fatalf("got %d checks, want only the shared choice", w.checks)
+			}
+		})
+	}
+}
+
 func TestAChangedKeyOfTheModelInUseEndsItsUse(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change map[string]any
