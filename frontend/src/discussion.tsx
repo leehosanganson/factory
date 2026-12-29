@@ -240,8 +240,11 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
       const field = document.activeElement;
       if (field instanceof HTMLTextAreaElement && surface.contains(field)) {
         field.scrollIntoView({ block: 'nearest' });
-        const hidden = field.getBoundingClientRect().bottom - viewport.offsetTop - viewport.height;
-        if (!sheet && hidden > 0) window.scrollBy(0, hidden + 8);
+        // The decision row stands on the keyboard. A field in the column beside it is not covered.
+        const box = field.getBoundingClientRect();
+        const row = surface.querySelector('.ticket-choice')?.getBoundingClientRect();
+        const end = Math.min(viewport.offsetTop + viewport.height, row && row.left < box.right && row.right > box.left ? row.top : Infinity);
+        if (!sheet && box.bottom > end) window.scrollBy(0, box.bottom - end + 8);
       }
     };
     fit();

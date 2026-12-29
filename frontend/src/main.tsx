@@ -1065,12 +1065,15 @@ function App() {
         label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
         run: async () => {
           const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
-          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
+          const base = merging?.pull_request?.review?.base;
+          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
+        // Not awaited, so the row has the refusal before it names the new destination.
+        if (error.code === 'base_changed' && activeThreadID.current === id && mounted.current) void inspectThread(id);
         return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {

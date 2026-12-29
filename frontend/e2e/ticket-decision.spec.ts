@@ -25,6 +25,8 @@ import { awkwardReview, expectNothingBroken } from './awkward-samples.js';
 // | Very narrow; larger text                       | the row fits a very narrow page and larger text              |
 // | Landscape phone; rotation with a draft         | on a short screen the row scrolls away and the draft stays   |
 // | Touch keyboard open                            | the row leaves when a touch keyboard takes the room          |
+// | Touch keyboard on a tablet, field near the row | tablet field stays clear                                     |
+// | Destination changed on GitHub before Approve   | a changed base shows the refusal and the new destination     |
 // | Home indicator on a phone                      | the row keeps clear of the home indicator                    |
 // | Keyboard only                                  | no focused control hides behind the row                      |
 // | Last line of the thread                        | the last line ends above the row                             |
@@ -334,6 +336,22 @@ test('a different destination during a press requires a new press', async ({ pag
   await expect.poll(() => mock.merges).toBe(1);
 });
 
+test('a changed base shows the refusal and the new destination', async ({ page }) => {
+  const mock = await openReview(page, { jobs: [result({ pull_request: change('main') })] });
+  const message = 'This change now goes into release. Check it and approve again.';
+  await page.route('**/merge', async route => {
+    mock.jobs = [result({ pull_request: change('release') })];
+    await route.fulfill({ status: 409, json: { error: { code: 'base_changed', message } } });
+  });
+  await expect(row(page)).toContainText('Into main');
+  const sent = page.waitForRequest('**/merge');
+  await approve(page).click();
+  expect.soft(await (await sent).headerValue('Factory-Expected-Base')).toBe('main');
+  await expect(row(page)).toContainText('Into release');
+  await expect(row(page)).toContainText(message);
+  await expect(approve(page)).toBeEnabled();
+});
+
 test('a late success stays silent on a new run', async ({ page }) => {
   const events = await mockEvents(page);
   const mock = await openReview(page, long);
@@ -354,6 +372,38 @@ test('a late success stays silent on a new run', async ({ page }) => {
   // The announcer gathers messages for 250ms before it speaks.
   await page.waitForTimeout(400);
   expect(await page.locator('[data-announcer="polite"]').textContent()).not.toContain('Approved.');
+  const details = review(page).locator('.technical-details > summary');
+  await details.focus();
+  mock.thread = { ...mock.thread, completed_at: at };
+  await events.send([requestID]);
+  await expect(row(page)).toHaveCount(0);
+  await expect.soft(details).toBeFocused({ timeout: 1000 });
+  await expect(outcome(page)).not.toHaveAttribute('data-approved', 'true', { timeout: 1000 });
+});
+
+test('a late success of an older run keeps the approval of the new one', async ({ page }) => {
+  const events = await mockEvents(page);
+  const mock = await openReview(page, { ...long, jobs: [result({ pull_request: change('main') })] });
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  await page.route('**/merge', async route => {
+    if (++calls === 1) await waiting;
+    else mock.thread = { ...mock.thread, completed_at: at };
+    await route.fulfill({ json: { merged: true } });
+  });
+  await approve(page).click();
+  await expect(button(page, 'Merging…')).toBeVisible();
+  mock.jobs = [result({ id: 'run-2', pull_request: change('release') })];
+  await events.send([requestID]);
+  await expect(row(page).getByText('Into release')).toBeVisible();
+  await approve(page).click();
+  await expect(outcome(page)).toHaveAttribute('data-approved', 'true');
+  const finished = page.waitForResponse('**/merge');
+  release();
+  await (await finished).finished();
+  await page.waitForTimeout(400);
+  await expect(outcome(page)).toHaveAttribute('data-approved', 'true');
 });
 
 test('passing checks hide while confirming a different open branch', async ({ page }) => {
@@ -524,6 +574,39 @@ for (const place of ['pop-up', 'page']) {
     await expect(field).toHaveValue('Shorter please');
   });
 }
+
+for (const place of ['pop-up', 'page']) for (const kind of ['comment', 'answer', 'criterion']) test('tablet field stays clear: ' + kind + ' in the ' + place, async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const lines = Array.from({ length: 18 }, (_, i) => ({ id: 'c' + i, text: 'Line ' + i, revision: 1, checked: false }));
+  await openReview(page, { ...long, criteria: lines, ...(kind === 'answer' && {
+    entries: Array.from({ length: 15 }, (_, i) => entry(String(i))),
+    thread: { status: 'needs_answer' }, jobs: [result({ reply, pull_request: undefined, awaiting_answer: { question: 'Which greeting?' } })],
+  }) });
+  if (place === 'page') await fullPage(page);
+  if (kind === 'criterion') await button(page, 'Edit Line 16').click();
+  const field = kind === 'comment' ? page.locator('#thread-comment') : review(page).getByRole('textbox', { name: kind === 'answer' ? 'Your answer' : 'Criterion' });
+  await field.fill('Hello');
+  const bottom = () => field.evaluate(node => node.getBoundingClientRect().bottom);
+  // The keyboard will reach up to 630. Nothing is to decide during a question, so there the field starts behind the keyboard, not behind the row.
+  const start = kind === 'answer' ? 640 : 610;
+  await field.evaluate((node, start) => {
+    const area = document.querySelector('.request-peek') ?? document.scrollingElement!;
+    area.scrollTop += node.getBoundingClientRect().bottom - start;
+  }, start);
+  expect(await bottom()).toBeCloseTo(start, 0);
+  await page.evaluate(() => {
+    Object.defineProperties(visualViewport, { height: { value: 550 }, offsetTop: { value: 80 } });
+    visualViewport!.dispatchEvent(new Event('resize'));
+  });
+  const limit = kind === 'answer' ? 630 : (await box(row(page))).y;
+  expect(await bottom()).toBeLessThanOrEqual(limit);
+  await expect(field).toBeFocused();
+  // Well above the row, where nothing has to move.
+  await page.evaluate(() => { (document.querySelector('.request-peek') ?? document.scrollingElement!).scrollTop += 100; });
+  const before = await scrolled(page);
+  await page.evaluate(() => visualViewport!.dispatchEvent(new Event('resize')));
+  expect(await scrolled(page)).toBe(before);
+});
 
 for (const place of ['pop-up', 'page']) test('tablet keyboard leaves the decision visible in the ' + place, async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 1180 });

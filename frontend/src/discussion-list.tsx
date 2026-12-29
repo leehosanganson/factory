@@ -27,6 +27,9 @@ export class DiscussionList extends Component<Props> {
     this.observer.disconnect();
   }
 
+  // On a phone the sheet slides in, so a place is measured from the sheet and not from the window.
+  private top = (row: Element) => row.getBoundingClientRect().top - (this.sheet?.getBoundingClientRect().top ?? 0);
+
   private remember = () => {
     const list = this.list.current!;
     // The sheet's own header covers the top of the list, but on a phone it scrolls away with it.
@@ -35,7 +38,7 @@ export class DiscussionList extends Component<Props> {
     const reading = this.props.ready && rect.top < top && rect.bottom > top;
     const row = reading && Array.from(list.children).find(child => child.getBoundingClientRect().bottom > top);
     if (!!row !== !!this.anchor) this.props.onReading(!!row);
-    this.anchor = row ? { row, top: row.getBoundingClientRect().top } : undefined;
+    this.anchor = row ? { row, top: this.top(row) } : undefined;
   };
 
   // Measure the remaining shift, not the change in height. The browser may have
@@ -43,7 +46,7 @@ export class DiscussionList extends Component<Props> {
   private restore() {
     const anchor = this.anchor;
     if (anchor?.row.isConnected) {
-      const shift = anchor.row.getBoundingClientRect().top - anchor.top;
+      const shift = this.top(anchor.row) - anchor.top;
       if (shift) (this.sheet ?? window).scrollBy(0, shift);
     }
     this.remember();

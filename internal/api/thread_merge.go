@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -21,6 +22,21 @@ type mergeThreadResponse struct {
 	Thread        any  `json:"thread"`
 	Merged        bool `json:"merged"`
 	AlreadyMerged bool `json:"already_merged"`
+}
+
+// baseChangedError refuses a merge into another branch than the person was shown.
+type baseChangedError struct{ base string }
+
+func (e baseChangedError) Error() string {
+	return "This change now goes into " + e.base + ". Check it and approve again."
+}
+
+// checkBase allows any base when the client showed none or GitHub reports none.
+func checkBase(shown, current string) error {
+	if shown == "" || current == "" || shown == current {
+		return nil
+	}
+	return baseChangedError{current}
 }
 
 // mergeRefusal is the plain answer for one reason GitHub did not merge.
@@ -44,6 +60,10 @@ var mergeRefusals = []mergeRefusal{
 }
 
 func writeMergeError(w http.ResponseWriter, err error) {
+	if moved := (baseChangedError{}); errors.As(err, &moved) {
+		writeError(w, http.StatusConflict, "base_changed", moved.Error())
+		return
+	}
 	for _, refusal := range mergeRefusals {
 		if errors.Is(err, refusal.err) {
 			writeError(w, refusal.status, refusal.code, refusal.message)
@@ -122,6 +142,11 @@ func (h *Handler) acceptOnly(job restjobs.Snapshot) bool {
 
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	if !bodyless(r) {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	shownBase, err := url.PathUnescape(r.Header.Get("Factory-Expected-Base"))
+	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -218,12 +243,18 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, http.StatusConflict, "changes_requested", "A reviewer asked for changes. Send it back before approving.")
 		return
 	}
+	if review.State != "merged" {
+		if err := checkBase(shownBase, review.Base); err != nil {
+			writeMergeError(w, err)
+			return
+		}
+	}
 	head := ""
 	if restprovider.ValidHeadSHA(job.Provider.Commit) {
 		head = job.Provider.Commit
 	}
 	// Recheck after the provider reads, just before the irreversible PUT.
-	authorize := func() error {
+	authorize := func(base string) error {
 		current, err := person.fresh().OwnThread(threadID)
 		if err != nil {
 			return err
@@ -235,7 +266,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
 			return restjobs.ErrNotFound
 		}
-		return nil
+		return checkBase(shownBase, base)
 	}
 	result, err := publisher.MergeIf(ctx, repository, number, head, authorize)
 	if errors.Is(err, restprovider.ErrMergeUnavailable) {

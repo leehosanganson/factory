@@ -168,6 +168,30 @@ func TestGitHubMergeSquashFallback(t *testing.T) {
 	}
 }
 
+func TestGitHubMergeFallbackChecksTheNewBase(t *testing.T) {
+	const pr = `{"state":"open","merged":false,"base":{"ref":"%s"}}`
+	m := &mergeServer{pr: fmt.Sprintf(pr, "main"), repo: `{"allow_merge_commit":true}`}
+	m.merges = []func(http.ResponseWriter){func(w http.ResponseWriter) {
+		m.mu.Lock()
+		m.pr = fmt.Sprintf(pr, "release")
+		m.mu.Unlock()
+		respond(405, `{"message":"Squash merges are not allowed on this repository."}`)(w)
+	}}
+	moved := errors.New("base changed")
+	_, err := newMergeTest(t, m).MergeIf(t.Context(), "example/site", 3, "", func(base string) error {
+		if base != "main" {
+			return moved
+		}
+		return nil
+	})
+	if !errors.Is(err, moved) {
+		t.Fatalf("got %v", err)
+	}
+	if len(m.puts()) != 1 {
+		t.Errorf("got %d merge requests, want 1", len(m.puts()))
+	}
+}
+
 func TestGitHubMergeFallsBackOnlyOnce(t *testing.T) {
 	notAllowed := respond(405, `{"message":"Merge commits are not allowed on this repository."}`)
 	m := &mergeServer{pr: fmt.Sprintf(openPR, "clean"), repo: `{"allow_merge_commit":true}`, merges: []func(http.ResponseWriter){

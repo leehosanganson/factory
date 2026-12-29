@@ -508,13 +508,15 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
   // A refresh can change what Approve does without changing either run ID.
   const result = JSON.stringify([thread.id, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
   const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<{ code: string; message: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ code: string; message: string; keep?: string } | null>(null);
+  const run = JSON.stringify([thread.id, job?.id, latestID, pull?.number]);
   const sending = useRef<(() => boolean) | null>(null);
   useLayoutEffect(() => {
     setBusy(false);
-    setRefusal(null);
+    // "This change now goes into release" stays through the one refresh that brings the new destination.
+    setRefusal(old => old?.keep === run ? { ...old, keep: undefined } : null);
     return () => { sending.current = null; };
-  }, [result]);
+  }, [result, run]);
   const doubts = approvalDoubts(job, notes);
   // The question is about one result. When that changes, or nothing is left to ask, it closes.
   const [askedFor, setAskedFor] = useState('');
@@ -544,7 +546,7 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
     setRefusal(null);
     try {
       const outcome = await approveThread(wanted);
-      if (wanted() && !outcome.ok) { setRefusal(outcome); announce(outcome.message, 'assertive'); }
+      if (wanted() && !outcome.ok) { setRefusal({ ...outcome, keep: outcome.code === 'base_changed' ? run : undefined }); announce(outcome.message, 'assertive'); }
     } finally {
       if (wanted()) { sending.current = null; setBusy(false); }
     }
@@ -761,15 +763,19 @@ export function RequestReview(props: ReviewProps) {
   const started = personWorking(thread);
   const todo = !threadJobs.length && (started || status.key === 'todo' || status.key === 'done');
   const [extra, setExtra] = useState(false);
-  const [approved, setApproved] = useState(false);
+  // The latest run when this person approved. A newer run is not approved by a late answer.
+  const [approved, setApproved] = useState<string>();
+  const newest = useRef(latest?.id);
+  useLayoutEffect(() => { newest.current = latest?.id; });
   const ticket = useRef<HTMLDivElement>(null);
   const outcome = useRef<HTMLSpanElement>(null);
   async function approveThread(wanted: () => boolean) {
+    const run = latest?.id;
     const answer = await props.approveThread(wanted);
-    if (answer.ok) setApproved(true);
+    if (answer.ok && newest.current === run) setApproved(run);
     return answer;
   }
-  const finished = approved && status.key === 'done';
+  const finished = !!latest && approved === latest.id && status.key === 'done';
   // Safari does not focus a button that is pressed, so an approval moves the focus by itself, except from a field in use.
   useEffect(() => {
     if (finished && !document.activeElement?.matches('input, textarea')) outcome.current?.focus();

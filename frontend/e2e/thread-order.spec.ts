@@ -278,6 +278,30 @@ for (const width of [390, 1280]) test(`Back restores the selected view, link and
   expect((await link.boundingBox())!.y).toBeCloseTo(before, 0);
 });
 
+test('the place stays when the list changes while the sheet slides in', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await openReview(page, { entries: entriesForReview() });
+  await list(page).getByRole('button', { name: /^Show \d+ earlier$/ }).click();
+  await settled(page);
+  const place = () => list(page).evaluate(el => el.closest('.request-peek')!.scrollTop);
+  const row = blocks(page).filter({ hasText: 'Review pass 6' });
+  await row.evaluate(el => el.scrollIntoView({ block: 'center' }));
+  const before = await place();
+  expect(before).toBeGreaterThan(0);
+  // Hold the slide halfway, so that the change always falls into it.
+  await list(page).evaluate(el => {
+    const sheet = el.closest<HTMLElement>('.request-peek')!;
+    const slide = sheet.animate([{ transform: 'translateY(300px)' }, { transform: 'none' }], { duration: 1000 });
+    slide.pause();
+    sheet.dispatchEvent(new Event('scroll'));
+    slide.currentTime = 900;
+    (el.lastElementChild as HTMLElement).style.paddingBottom = '40px';
+  });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  expect(await place()).toBeCloseTo(before, 0);
+});
+
 for (const count of [0, 1]) test(`read-only ticket with ${count} messages needs no line or tools`, async ({ page }) => {
   await openReview(page, { readOnly: true, jobs: [], entries: [note('one', 'Only message')].slice(0, count) });
   await expect(review(page).getByText('Read only.')).toBeVisible();
