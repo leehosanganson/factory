@@ -67,6 +67,7 @@ Type is Inter; the page title is `--type-title`, a ticket `--type-ticket`, a not
 - **Repeats are marks.** A schedule row shows seven weekday initials: bold on soft grey squares for run days, plain for the rest, softer when paused.
 - **Small parts.** Filter and the command menu share one neutral surface; active filters are a blue count badge. Blue checks for choices; switches only for settings that save at once.
 - **Feedback.** An empty page has one short line and one action, no picture; on an empty Schedules page `New schedule` is centred with that line. Errors are inline with a retry. Inbox counts unread notices, not loaded tickets.
+- **Saving.** Show everyday changes at once and send them in order. If saving fails, undo only that change or keep the person’s words in place with a reason, **Try again** and **Discard**. Wait for confirmation before showing an agent as working, an approval, a merge, sign-in, a key, an invitation or a permanent deletion as done.
 - **Motion.** Quiet and quick, 100 to 250 ms, and only to show where something came from or went.
   - A press shows in the next frame, before the server answers. A movement never holds up an action, and a new one starts from where the last one is.
   - What a hand holds stays exactly under it. Let go, it goes on with the speed of the hand and settles without a bounce; a flick counts. Escape or a lost pointer brings it back.

@@ -3,6 +3,7 @@
 import type { Mention } from './user-mentions';
 
 export type Entry = {
+  client_id?: string;
   id: string;
   kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'steer_note' | 'status';
   job_id?: string;
@@ -31,7 +32,7 @@ export type Filter = typeof filters[number];
 const isEntry = (row: Entry | Run): row is Entry => 'kind' in row;
 
 export function rowKey(row: Entry | Run) {
-  return (isEntry(row) ? 'entry:' : 'job:') + row.id;
+  return isEntry(row) ? 'entry:' + (row.client_id ?? row.id) : 'job:' + row.id;
 }
 
 function category(row: Entry | Run) {

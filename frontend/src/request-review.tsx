@@ -452,6 +452,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
+  sendInstruction: (text: string, key: string, job: string) => Promise<boolean>;
   detailChanged: (id: string, change?: CriterionChange) => Promise<boolean>;
   limitationWords: Record<string, string>;
   thread: Thread;
@@ -1130,7 +1131,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
         busy={threadPending}
         cancel={cancel}
         readStatus={readStatus}
-        sendInstruction={(text, key) => review.sendComment(text, key, job.id, true)}
+        sendInstruction={(text, key) => review.sendInstruction(text, key, job.id)}
         refresh={() => inspectThread(thread.id)}
       />
     )}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -221,6 +222,9 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	}{entry, entry.JobID, entry.AlreadyFinished})
 }
 
+// Only echo the dashboard's random identifier to its author. Never publish arbitrary admission keys.
+var commentClientID = regexp.MustCompile(`^comment:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
+
 // timeline is the Thread's discussion for callerID. Only holders see the first request's text, and only whoever sees
 // a whole Job sees its agent's name.
 func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, replies []restjobs.ThreadReply, callerID string) []restjobs.ThreadEntry {
@@ -228,8 +232,13 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	entries := make([]restjobs.ThreadEntry, 0, len(comments)+len(replies)+3*len(snapshot.Jobs))
 	entries = append(entries, comments...)
 	linked := make(map[string]bool)
-	for _, entry := range comments {
+	for i, entry := range comments {
 		linked[entry.JobID] = true
+		if entry.Author == callerID {
+			if match := commentClientID.FindStringSubmatch(entry.Key); match != nil {
+				entries[i].ClientID = match[1]
+			}
+		}
 	}
 	// The ID survives state changes so cursors remain valid. A finished reply
 	// moves to when it finished.
