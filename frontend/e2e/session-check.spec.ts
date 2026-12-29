@@ -209,6 +209,35 @@ for (const ended of [false, true]) {
   });
 }
 
+test('a cached page survives several checks that overtake its own', async ({ page }, info) => {
+  await start(page, info);
+  await title(page).fill('Typed before Back');
+  const real = { ...await (await page.request.get(new URL('/ui/session', page.url()).href)).json(), principal_id: 'alice' };
+  const asked: Route[] = [];
+  await page.route(sessionURL, route => { asked.push(route); });
+  await page.evaluate(() => {
+    Object.assign(window, { sameDocument: true });
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  for (let round = 0; round < 3; round++) {
+    // Focus asks while the page's own question is still open, then every answer arrives.
+    const before = asked.length;
+    await focus(page);
+    await expect.poll(() => asked.length).toBeGreaterThan(before);
+    for (const route of asked.splice(0)) await route.fulfill({ json: real });
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    await expect(title(page)).toBeHidden();
+  }
+  await page.unroute(sessionURL);
+  await page.route(sessionURL, route => route.fulfill({ json: real }));
+  for (const route of asked) await route.fulfill({ json: real });
+  await expect(title(page)).toHaveValue('Typed before Back');
+  await expect(title(page)).toBeVisible();
+  expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
+});
+
 for (const change of ['direct', 'sign-out', 'same person']) {
   test(`dirty note: ${change} before someone else signs in`, async ({ page }) => {
     await page.clock.install();
@@ -251,17 +280,19 @@ for (const change of ['direct', 'sign-out', 'same person']) {
 
 for (const older of ['old projects', 'signed out']) {
   test(`a late answer with ${older} cannot undo newer projects`, async ({ page }, info) => {
-    // The page's own check every five seconds is newer than both and would make them old.
-    await page.addInitScript(() => { const every = window.setInterval; window.setInterval = ((run: () => void, time?: number) => time === 5000 ? 0 : every(run, time)) as typeof window.setInterval; });
     await start(page, info);
     const session = { ...await (await page.request.get(new URL('/ui/session', page.url()).href)).json(), principal_id: 'alice', execution_ready: true };
+    const newer = { ...session, repositories: ['garden'] };
     const first = await holdCheck(page);
+    // The page also asks by itself. From here on every other answer is the newer one, as from a real server.
+    await page.route(sessionURL, route => route.fulfill({ json: newer }));
     const second = await holdCheck(page);
-    await answer(page, second, { ...session, repositories: ['garden'] });
+    await answer(page, second, newer);
     const unavailable = page.getByText('This project is not available. Choose another project.');
     await expect(unavailable).toBeVisible();
     await answer(page, first, older === 'signed out' ? { authenticated: false } : { ...session, repositories: ['fixture', 'orchard'] });
-    await expect(unavailable).toBeVisible();
+    // Look at once: the next check would repair a wrong list.
+    expect(await unavailable.isVisible()).toBe(true);
     await stillOpen(page);
   });
 }

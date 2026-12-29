@@ -107,7 +107,7 @@ function App() {
     signedIn.current = { authenticated, role, csrf, principal_id, must_change_password, read: 0, prompted: '' };
   }, [authenticated, role, csrf, principal_id, must_change_password]);
 
-  const checkSession = useCallback(async (): Promise<'same' | 'changed' | 'unknown'> => {
+  const checkSession = useCallback(async (): Promise<'same' | 'changed' | 'unknown' | 'overtaken'> => {
     const started = signedIn.current;
     if (!started.authenticated || started.must_change_password) return 'changed';
     const read = ++started.read;
@@ -121,7 +121,7 @@ function App() {
     finally { window.clearTimeout(timeout); }
     if (!mounted.current || started !== signedIn.current) return 'changed';
     const fallback = started.prompted ? 'changed' : 'unknown';
-    if (read !== started.read) return fallback;
+    if (read !== started.read) return started.prompted ? 'changed' : 'overtaken';
     if (typeof current?.authenticated !== 'boolean') { setSessionFailed(true); return fallback; }
     setSessionFailed(false);
     if (!current.authenticated || current.role !== started.role || current.csrf !== started.csrf || current.principal_id !== started.principal_id) {
@@ -153,8 +153,9 @@ function App() {
     const show = async (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       let answer = await checkSession();
-      // The window's own check on return can overtake this one.
-      if (answer === 'unknown') answer = await checkSession();
+      let failed = 0;
+      // The checks on focus and every five seconds can overtake this one. That says nothing, so ask again.
+      while (answer === 'overtaken' || answer === 'unknown' && failed++ === 0) answer = await checkSession();
       if (answer !== 'same') { root.unmount(); window.location.reload(); }
       else document.documentElement.hidden = false;
     };
