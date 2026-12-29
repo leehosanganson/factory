@@ -394,7 +394,7 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 
 The sandbox hides the `.git` entry of the work folder, so Go cannot read version control data. Every program in the sandbox, agent or check, therefore gets `-buildvcs=false` added to `GOFLAGS` (other flags in `GOFLAGS` stay), and `go build` works.
 
-For this repository's detached CLI tests on Linux, the Worker's `PATH` needs Bash, Git, Go (`go_1_26` in Nix), `coreutils` (`sleep`) and `procps` (`ps`). Without `ps`, a test can report that a running Worker is not live. On NixOS, [add the Go check packages](nix-worker.md#go-checks-for-this-repository) after any replacements you supply.
+This repository's detached CLI tests on Linux use `/bin/sh` and need Git, Go (`go_1_26` in Nix), `coreutils` (`sleep`) and `procps` (`ps`) on the Worker's `PATH`. The Nix Worker includes Bash by default, but the tests do not need `bash` on `PATH`. Without `ps`, a test can report that a running Worker is not live. On NixOS, [add the Go check packages](nix-worker.md#go-checks-for-this-repository) after any replacements you supply.
 
 If an agent needs a tool that is somewhere else, such as `/opt`, or a check needs the files beside its program, name the folder: `"host_sandbox": {"enabled": true, "read_only": ["/opt/tools"]}`. The Worker refuses `/`, your home folder, a folder that does not exist, and a folder that holds your home folder or one of the Worker's own files.
 
