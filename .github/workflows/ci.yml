@@ -16,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: read
       actions: read
     outputs:
       run_full: ${{ steps.reuse.outputs.run_full || steps.changes.outputs.run_full }}
@@ -39,8 +38,9 @@ jobs:
         id: reuse
         if: github.event_name == 'push'
         env:
+          BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
-        run: .github/workflows/reuse-pull-request-checks.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        run: .github/workflows/reuse-pull-request-checks.sh "$GITHUB_REPOSITORY" "$BEFORE" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   commit-attribution:
     name: Commit attribution
@@ -399,6 +399,8 @@ jobs:
     name: CI result
     runs-on: ubuntu-latest
     if: always()
+    outputs:
+      newest: ${{ steps.main.outputs.newest }}
     needs:
       - classify
       - commit-attribution
@@ -416,6 +418,7 @@ jobs:
 
       - name: Require attribution and the expected validation result
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           RUN_FULL: ${{ needs.classify.outputs.run_full }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
@@ -429,11 +432,38 @@ jobs:
           SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh
 
+      # reuse-pull-request-checks.sh looks for this name after the merge. Every job of this run tested these files.
+      - name: Name the tested files
+        id: tested
+        if: github.event_name == 'pull_request' && needs.classify.outputs.run_full == 'true'
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          echo "$tree" > "$RUNNER_TEMP/tested"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the name of the tested files
+        if: steps.tested.outputs.tree != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tested-${{ steps.tested.outputs.tree }}
+          path: ${{ runner.temp }}/tested
+          retention-days: 30
+          overwrite: true
+
+      # A late run of an older commit must not take the place of a newer one that waits to publish.
+      - name: See whether main is still at this commit
+        id: main
+        if: github.event_name == 'push'
+        run: |
+          newest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f 1)
+          newest=${newest:-$GITHUB_SHA}
+          [[ $newest == "$GITHUB_SHA" ]] && echo 'newest=true' >> "$GITHUB_OUTPUT" || echo "main has moved on to $newest"
+
   # Every merge whose files passed, here or in their pull request, moves the dev tag, which a test installation can follow.
   dev-images:
     name: Publish dev images
     needs: [ci-result]
-    if: ${{ !cancelled() && needs.ci-result.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'leehosanganson/factory' }}
+    if: ${{ !cancelled() && needs.ci-result.result == 'success' && needs.ci-result.outputs.newest == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'leehosanganson/factory' }}
     uses: ./.github/workflows/images.yml
     with:
       dev: true

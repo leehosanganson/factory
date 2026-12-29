@@ -187,7 +187,7 @@ grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not def
 
 validator_succeeds() {
   local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4} go_tests=${8:-$2}
-  RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
+  EVENT_NAME=${EVENT_NAME:-pull_request} RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
     BUILD_RESULT=$build GO_TESTS_RESULT=$go_tests IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
     "$validator"
 }
@@ -203,7 +203,8 @@ validator_fails true success abandoned success
 validator_fails true success success missing
 validator_fails true success success success failure
 validator_fails true success success success success failure
-validator_succeeds true success success success success success skipped
+EVENT_NAME=push validator_succeeds true success success success success success skipped
+validator_fails true success success success success success skipped
 validator_fails true success success success success success failure
 validator_fails true success success success success success cancelled
 validator_fails false skipped skipped skipped skipped success
@@ -215,11 +216,11 @@ validator_fails false skipped skipped skipped skipped skipped skipped success
 validator_fails invalid success success success
 validator_fails true failure success success
 validator_fails true success failure success
-if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
+if EVENT_NAME=pull_request RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
   BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted classifier failure'
 fi
-if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
+if EVENT_NAME=pull_request RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
   BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted attribution failure'
 fi
@@ -229,52 +230,55 @@ for vulnerability in failure skipped cancelled; do
   fi
 done
 
-# Main skips its checks only for files that a merged, passed pull request tested. A stand-in gh gives each answer.
+# Main skips its checks only for files that a passed pull request of this repository tested. A stand-in gh gives each answer.
 new_repo reuse
 add_and_commit cmd/change.go
-MERGED=$(git -C "$TEST_REPO" rev-parse HEAD)
-TREE=$(git -C "$TEST_REPO" rev-parse 'HEAD^{tree}')
-HEAD_COMMIT=1111111111111111111111111111111111111111
 mkdir -p "$tmp_root/bin"
 cat > "$tmp_root/bin/gh" <<'GH'
 #!/usr/bin/env bash
 case $2 in
-  */pulls) answer=$FAKE_PULLS ;;
-  */git/commits/*) answer=$FAKE_TREE ;;
-  */runs\?*) answer=$FAKE_RUNS ;;
+  *"/artifacts?name=tested-$FAKE_TREE&"*) answer=$FAKE_ARTIFACTS ;;
+  */artifacts*) answer='{"artifacts":[]}' ;;
+  */runs/7) answer=$FAKE_RUN ;;
+  */runs/8) answer='{"event":"pull_request","conclusion":"failure","path":".github/workflows/ci.yml"}' ;;
+  *) answer=error ;;
 esac
 [[ $answer != error ]] || { echo '{"message":"no"}'; exit 1; }
 jq -r "$4" <<< "$answer"
 GH
 chmod +x "$tmp_root/bin/gh"
-pull() {
-  printf '{"merge_commit_sha":"%s","merged_at":%s,"base":{"ref":"%s"},"head":{"sha":"%s"}}' "${1:-$MERGED}" "${2:-\"now\"}" "${3:-main}" "$HEAD_COMMIT"
+artifact() {
+  printf '{"workflow_run":{"id":%s,"repository_id":1,"head_repository_id":%s}}' "$1" "${2:-1}"
+}
+ci_run() {
+  printf '{"event":"%s","conclusion":"%s","path":".github/workflows/%s"}' "${1:-pull_request}" "${2:-success}" "${3:-ci.yml}"
 }
 reuse() {
-  local want=$1 name=$2 pulls=$3 tree=$4 runs=$5 got
-  got=$(cd "$TEST_REPO" && PATH="$tmp_root/bin:$PATH" FAKE_PULLS=$pulls FAKE_TREE=$tree FAKE_RUNS=$runs \
-    "$repo_root/.github/workflows/reuse-pull-request-checks.sh" owner/name "$MERGED" 2>/dev/null) || fail "reuse failed: $name"
+  local want=$1 name=$2 artifacts=$3 run=$4 tree=${5:-} before=${6:-$BASE} head got
+  head=$(git -C "$TEST_REPO" rev-parse HEAD)
+  tree=${tree:-$(git -C "$TEST_REPO" rev-parse 'HEAD^{tree}')}
+  [[ $artifacts == error ]] || artifacts="{\"artifacts\":[$artifacts]}"
+  got=$(cd "$TEST_REPO" && PATH="$tmp_root/bin:$PATH" FAKE_ARTIFACTS=$artifacts FAKE_RUN=$run FAKE_TREE=$tree \
+    "$repo_root/.github/workflows/reuse-pull-request-checks.sh" owner/name "$before" "$head" 2>/dev/null) || fail "reuse failed: $name"
   [[ $got == "$want" ]] || fail "reuse, $name: expected '$want', got '$got'"
 }
-same="{\"tree\":{\"sha\":\"$TREE\"}}"
-other='{"tree":{"sha":"2222222222222222222222222222222222222222"}}'
-passed='{"total_count":1}'
-reuse run_full=false 'the same files passed' "[$(pull)]" "$same" "$passed"
-reuse '' 'main moved on' "[$(pull)]" "$other" "$passed"
-reuse '' 'no passed run' "[$(pull)]" "$same" '{"total_count":0}'
-reuse '' 'pushed without a pull request' '[]' "$same" "$passed"
-reuse '' 'two pull requests' "[$(pull),$(pull)]" "$same" "$passed"
-reuse '' 'another merge commit' "[$(pull "$HEAD_COMMIT")]" "$same" "$passed"
-reuse '' 'not merged' "[$(pull '' null)]" "$same" "$passed"
-reuse '' 'merged elsewhere' "[$(pull '' '' next)]" "$same" "$passed"
-reuse '' 'pull requests unreadable' error "$same" "$passed"
-reuse '' 'files unreadable' "[$(pull)]" error "$passed"
-reuse '' 'runs unreadable' "[$(pull)]" "$same" error
+reuse run_full=false 'the same files passed' "$(artifact 7)" "$(ci_run)"
+reuse run_full=false 'passed after a failed run' "$(artifact 8),$(artifact 7)" "$(ci_run)"
+reuse '' 'other files were tested' "$(artifact 7)" "$(ci_run)" 2222222222222222222222222222222222222222
+reuse '' 'nothing was tested' '' "$(ci_run)"
+reuse '' 'only a failed run' "$(artifact 8)" "$(ci_run)"
+reuse '' 'the run still goes on' "$(artifact 7)" "$(ci_run pull_request null)"
+reuse '' 'a fork' "$(artifact 7 2)" "$(ci_run)"
+reuse '' 'another workflow' "$(artifact 7)" "$(ci_run pull_request success other.yml)"
+reuse '' 'not a pull request' "$(artifact 7)" "$(ci_run push)"
+reuse '' 'artifacts unreadable' error "$(ci_run)"
+reuse '' 'run unreadable' "$(artifact 7)" error
+reuse '' 'unknown earlier commit' "$(artifact 7)" "$(ci_run)" '' 0000000000000000000000000000000000000000
 for packages in go.sum frontend/package-lock.json; do
+  BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
   add_and_commit "$packages"
-  MERGED=$(git -C "$TEST_REPO" rev-parse HEAD)
-  TREE=$(git -C "$TEST_REPO" rev-parse 'HEAD^{tree}')
-  reuse '' "$packages changed" "[$(pull)]" "{\"tree\":{\"sha\":\"$TREE\"}}" "$passed"
+  add_and_commit "cmd/after-${packages##*/}.go"
+  reuse '' "$packages changed" "$(artifact 7)" "$(ci_run)"
 done
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
@@ -304,6 +308,8 @@ for required in \
   '  ci-result:' \
   '    name: CI result' \
   '    if: always()' \
+  '          name: tested-${{ steps.tested.outputs.tree }}' \
+  "needs.ci-result.outputs.newest == 'true'" \
   'run: .github/workflows/validate-ci-results.sh'; do
   grep -Fq -- "$required" "$workflow" || fail "workflow is missing required CI contract: $required"
 done

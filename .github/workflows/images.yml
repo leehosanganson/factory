@@ -180,9 +180,9 @@ jobs:
       - name: Save digest
         if: needs.prepare.outputs.push == 'true'
         env:
-          DIGEST: ${{ steps.retry.outputs.digest || steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outcome == 'success' && steps.build.outputs.digest || steps.retry.outputs.digest }}
           ARCH: ${{ matrix.platform.arch }}
-        run: echo "$DIGEST" > "$RUNNER_TEMP/$ARCH"
+        run: echo "${DIGEST:?the build gave no digest}" > "$RUNNER_TEMP/$ARCH"
 
       - name: Upload digest
         if: needs.prepare.outputs.push == 'true'

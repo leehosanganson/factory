@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+: "${EVENT_NAME:?EVENT_NAME is required}"
 : "${CLASSIFY_RESULT:?CLASSIFY_RESULT is required}"
 : "${RUN_FULL:?RUN_FULL is required}"
 : "${ATTRIBUTION_RESULT:?ATTRIBUTION_RESULT is required}"
@@ -33,6 +34,10 @@ else
   test "$POSTGRES_RESULT" = success
   test "$DASHBOARD_E2E_RESULT" = success
   # Runs on main skip the repeated tests: the pull request already ran them.
-  case $CHANGED_TESTS_RESULT in success|skipped) ;; *) exit 1 ;; esac
+  if [[ $EVENT_NAME == push ]]; then
+    test "$CHANGED_TESTS_RESULT" = skipped
+  else
+    test "$CHANGED_TESTS_RESULT" = success
+  fi
   test "$SANDBOX_RESULT" = success
 fi
