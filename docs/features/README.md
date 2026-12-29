@@ -4,6 +4,7 @@ Factory is a self-hosted web app for projects. People and agents share notes, ti
 
 ## Working in Factory
 
+- [Your data](your-data.md) - see where your information goes and what stays after account removal.
 - [Web app](rest-web-ui.md) - see a project as lists or a canvas, assign tickets to users or agents, review results and approve changes.
 - [Notes](notebooks.md) - edit Markdown together, comment on a passage and keep or drop agent suggestions. See the [live editing protocol](live-editing-contract.md).
 - [Tickets and runs](thread-model.md) and [ticket comments](ticket-comments.md) - plan work before starting an agent, [steer a run](live-steer.md) and discuss the result.
