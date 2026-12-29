@@ -361,7 +361,7 @@ const ShownResults = createContext<{ id?: string; pull?: boolean; download?: boo
 function changedHead(job?: Job) {
   const pull = job?.pull_request;
   if (!pull?.commit || !pull.head || pull.head.toLowerCase() === pull.commit.toLowerCase()) return;
-  return (pull.url.includes('/-/merge_requests/') ? 'Merge request' : 'Pull request') + ' now at ' + pull.head.slice(0, 7);
+  return { request: pull.url.includes('/-/merge_requests/') ? 'Merge request' : 'Pull request', commit: pull.head.slice(0, 7) };
 }
 
 // ChangesLink opens the pull request at its host. Its name also says which one, and where approving would merge it.
@@ -670,7 +670,7 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
       {checks.opened}
       <div className="decision-actions">
         {checks.mark}
-        {moved && <span className="changed-head">{moved}</span>}
+        {moved && <span className="changed-head"><span>{moved.request} </span>now at {moved.commit}</span>}
         {earlier && <a className="result-place" href="#earlier-result" onClick={event => { event.preventDefault(); earlier(); }}>Earlier result</a>}
         <span className="decision-review">
           {changes}

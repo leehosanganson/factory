@@ -63,7 +63,7 @@ test('a projects folder can be approved again after a branch change', async ({ p
   await expect.poll(() => mock.merges).toBe(1);
 });
 
-for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
+for (const [width, height] of [[320, 844], [390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
   for (const moved of [false, true]) test(`compact decision at ${width}, changed head: ${moved}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     const name = 'Integration'.repeat(12);
@@ -73,7 +73,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
     const row = review(page).getByRole('region', { name: 'Decision', exact: true });
     await expect(row).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    expect((await row.boundingBox())!.height).toBeLessThan(width === 390 ? 125 : 66);
+    expect((await row.boundingBox())!.height).toBeLessThan(width < 560 ? 125 : 66);
     expect(await row.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expect(row.getByRole('button', { name: 'Send back' })).toBeInViewport();
     await expect(row.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(moved ? 0 : 1);
