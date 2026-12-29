@@ -49,7 +49,7 @@ export function useFold(part: keyof typeof choices) {
     if (focused?.isConnected && focused.closest('.ticket-side') && !focused.checkVisibility()) toggle.current?.focus({ preventScroll: true });
   }
 
-  function show(next: boolean) {
+  const show = useCallback((next: boolean) => {
     const root = toggle.current?.closest(sidebar ? '.workbench' : '.ticket-layout');
     if (!root) return setFolded(next);
     const sheet = root.closest('.request-peek');
@@ -72,21 +72,20 @@ export function useFold(part: keyof typeof choices) {
       if (from) from.y = block.getBoundingClientRect().top;
     }
     slideFrom(before, rows);
-  }
-  function choose(next: boolean) {
+  }, [sidebar]);
+
+  const choose = useCallback((next: boolean) => {
     show(next);
     choices[part].save(next);
-  }
-
-  // The same function every time, so folding does not draw the whole ticket again.
-  const open = useCallback(() => choose(false), []);
+  }, [part, show]);
+  const open = useCallback(() => choose(false), [choose]);
 
   // Another tab changed the choice.
   useEffect(() => {
     const follow = (event: StorageEvent) => { if (event.key === null || event.key === choices[part].key) show(choices[part].read()); };
     window.addEventListener('storage', follow);
     return () => window.removeEventListener('storage', follow);
-  }, []);
+  }, [part, show]);
   // A wider window, or a folded sidebar, can give the ticket room for two columns and so hide a folded one.
   useEffect(() => {
     const layout = toggle.current?.closest('.ticket-layout');
