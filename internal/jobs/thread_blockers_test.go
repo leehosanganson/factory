@@ -1,0 +1,313 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type blockerTestStore interface {
+	ThreadStore
+	BlockerStore
+	EntryStore
+}
+
+func rewindBlockers(t *testing.T, db *sql.DB, postgres bool) {
+	t.Helper()
+	trigger := "DROP TRIGGER factory_guard_blocked_start"
+	if postgres {
+		trigger += " ON factory_threads"
+	}
+	statements := []string{trigger, "DROP TABLE factory_thread_blockers", "DROP TABLE factory_thread_pending_start", "DROP TABLE factory_thread_blocker_events"}
+	if postgres {
+		statements = append(statements, "DROP FUNCTION factory_guard_blocked_start()")
+	}
+	for _, stmt := range statements {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBlockerLegacyWrites(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) {
+		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "legacy.db"), testConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.CloseStore()
+		checkLegacyBlockerWrites(t, s, s.db)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		s := postgresTicketStoreWithConfig(t, testConfig())
+		checkLegacyBlockerWrites(t, s, s.db)
+	})
+}
+
+func checkLegacyBlockerWrites(t *testing.T, s blockerTestStore, db *sql.DB) {
+	for _, tc := range []struct{ name, statement string }{
+		{"complete", `UPDATE factory_threads SET completed_at='2026-01-01T00:00:00Z', completed_by='alice' WHERE id=$1`},
+		{"delete", `DELETE FROM factory_threads WHERE id=$1`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			create := func(key string) string {
+				ticket, _, err := s.CreateTicketAs(tc.name+key, "alice", Ticket{Repository: "widget", Task: key})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ticket.Thread.ID
+			}
+			id, blocker := create("publish"), create("check")
+			if err := s.SetBlockerAs(id, blocker, "alice", false, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AssignThreadAgentAs(id, tc.name+"assign", "alice", false, "codex", true); err != nil {
+				t.Fatal(err)
+			}
+			// An older Controller writes the ticket without knowing about pending starts.
+			if _, err := db.Exec(`UPDATE factory_threads SET started_at=1 WHERE id=$1`, id); err == nil || !strings.Contains(err.Error(), "ticket is blocked") {
+				t.Fatalf("legacy start: %v", err)
+			}
+			if _, err := db.Exec(tc.statement, blocker); err != nil {
+				t.Fatal(err)
+			}
+			starts, err := s.ReadyStarts(t.Context())
+			if err != nil || len(starts) != 1 || starts[0].ThreadID != id {
+				t.Fatalf("pending after %s: %v, %v", tc.name, starts, err)
+			}
+			if err := s.ReleaseStart(starts[0], false, ""); err != nil {
+				t.Fatal(err)
+			}
+			snap, err := s.GetThread(id)
+			if err != nil || len(snap.Jobs) != 1 || snap.Jobs[0].Request.Agent != "codex" {
+				t.Fatalf("released jobs: %v, %v", snap.Jobs, err)
+			}
+		})
+	}
+}
+
+func TestBlockerRestartAndQueuePressure(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "waiting.db")
+	cfg := testConfig()
+	cfg.QueueCapacity = 1
+	cfg.MaxConcurrentJobs = 1
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := OpenSQLiteStore(path, cfg)
+	must(err)
+	create := func(key string) string {
+		ticket, _, err := store.CreateTicketAs(key, "alice", Ticket{Repository: "widget", Task: key})
+		must(err)
+		return ticket.Thread.ID
+	}
+	id, b := create("publish"), create("check")
+	must(store.SetBlockerAs(id, b, "alice", false, true))
+	_, err = store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true)
+	must(err)
+	for _, key := range []string{"fill one", "fill two"} {
+		_, err = store.AssignThreadAgentAs(create(key), "", "alice", false, AgentAutomatic, true)
+		must(err)
+	}
+	must(store.SetBlockerAs(id, b, "alice", false, false))
+	starts, err := store.ReadyStarts(context.Background())
+	must(err)
+	if len(starts) != 1 {
+		t.Fatal(starts)
+	}
+	if err := store.ReleaseStart(starts[0], false, ""); !errors.Is(err, ErrQueueFull) {
+		t.Fatal(err)
+	}
+	must(store.CloseStore())
+	cfg.QueueCapacity = 4
+	reopened, err := OpenSQLiteStore(path, cfg)
+	must(err)
+	defer reopened.CloseStore()
+	ready, err := reopened.ReadyStarts(context.Background())
+	must(err)
+	if len(ready) != 1 || ready[0] != starts[0] {
+		t.Fatal(ready)
+	}
+	must(reopened.ReleaseStart(ready[0], false, ""))
+	must(reopened.ReleaseStart(ready[0], false, ""))
+	snap, err := reopened.GetThread(id)
+	must(err)
+	if len(snap.Jobs) != 1 || snap.Jobs[0].Request.Agent != "codex" {
+		t.Fatal(snap.Jobs)
+	}
+}
+
+func TestBlockerConcurrency(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxRecords = 50
+	t.Run("memory", func(t *testing.T) {
+		s, err := NewManager(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		testBlockers(t, s)
+	})
+	t.Run("sqlite", func(t *testing.T) {
+		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "blockers.db"), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.CloseStore()
+		testBlockers(t, s)
+	})
+	t.Run("postgres", func(t *testing.T) { testBlockers(t, postgresTicketStoreWithConfig(t, cfg)) })
+}
+func raceBlockers(a, b func() error) (error, error) {
+	var wg sync.WaitGroup
+	wg.Add(2)
+	start := make(chan struct{})
+	var x, y error
+	go func() { defer wg.Done(); <-start; x = a() }()
+	go func() { defer wg.Done(); <-start; y = b() }()
+	close(start)
+	wg.Wait()
+	return x, y
+}
+func testBlockers(t *testing.T, s blockerTestStore) {
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	create := func(key string) string {
+		snap, _, err := s.CreateTicketAs(key, "alice", Ticket{Task: key, Repository: "widget", Owner: "bob"})
+		must(err)
+		return snap.Thread.ID
+	}
+	add := func(id, b string) error { return s.SetBlockerAs(id, b, "alice", false, true) }
+	finish := func(id string) error { _, err := s.CompleteThreadAs(id, "alice", false); return err }
+	assign := func(id, agent string, start bool) {
+		a, err := s.AssignThreadAgentAs(id, "", "bob", false, agent, start)
+		must(err)
+		if a.Job != nil {
+			t.Fatal("started blocked work")
+		}
+	}
+	drain := func() error {
+		ready, err := s.ReadyStarts(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range ready {
+			if err := s.ReleaseStart(p, false, ""); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	a, b, c := create("first"), create("second"), create("third")
+	must(add(a, b))
+	must(add(a, b))
+	_, errReply := s.AddComment(ctx, Comment{Author: "carol", ThreadID: a, Key: "mention", Body: "@codex question", Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex"}}, Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: "codex", Name: "Alex"}}}})
+	must(errReply)
+	replies, errReply := s.ThreadReplies(ctx, a)
+	must(errReply)
+	if len(replies) != 1 {
+		t.Fatal("reply-only mention did not run")
+	}
+	snapReply, errReply := s.GetThread(a)
+	must(errReply)
+	if len(snapReply.Jobs) != 0 {
+		t.Fatal("mention started ticket")
+	}
+	must(add(b, c))
+	for _, err := range []error{add(c, a), add(a, a)} {
+		if !errors.Is(err, ErrBlockerCycle) {
+			t.Fatalf("cycle: %v", err)
+		}
+	}
+	x, y := raceBlockers(func() error { return add(c, a) }, func() error { return add(a, c) })
+	if !errors.Is(x, ErrBlockerCycle) || y != nil {
+		t.Fatalf("cycle: %v %v", x, y)
+	}
+	d, e := create("fourth"), create("fifth")
+	x, y = raceBlockers(func() error { return add(d, e) }, func() error { return add(e, d) })
+	if !(x == nil && errors.Is(y, ErrBlockerCycle) || y == nil && errors.Is(x, ErrBlockerCycle)) {
+		t.Fatalf("opposites: %v %v", x, y)
+	}
+	id, l, r := create("waiting"), create("left"), create("right")
+	must(add(id, l))
+	must(add(id, r))
+	assign(id, "claude", true)
+	assign(id, "codex", true)
+	_, _, _, err := s.AdmitThreadJobAs(id, "manual", "alice", Request{Task: "manual", Repository: "widget"})
+	_, working := s.SetThreadWorkingAs(id, "bob", false, true)
+	_, comment := s.AddComment(ctx, Comment{Key: "reply", ThreadID: id, Author: "bob", Body: "follow up", CanStart: true})
+	for _, got := range []error{err, working, comment, finish(id)} {
+		if !errors.Is(got, ErrThreadBlocked) {
+			t.Fatalf("blocked start: %v", got)
+		}
+	}
+	_, err = s.AddComment(ctx, Comment{Key: "note", ThreadID: id, Author: "bob", Body: "just a note", NoStart: true})
+	must(err)
+	x, y = raceBlockers(func() error { return finish(l) }, func() error { return finish(r) })
+	must(x)
+	must(y)
+	links, err := s.Blockers(ctx, []string{id})
+	must(err)
+	if !links[id].Pending || len(links[id].WaitingFor) != 0 {
+		t.Fatal(links)
+	}
+	x, y = raceBlockers(drain, drain)
+	must(x)
+	must(y)
+	snap, err := s.GetThread(id)
+	must(err)
+	if len(snap.Jobs) != 1 || snap.Jobs[0].Submitter != "bob" || snap.Jobs[0].Request.Agent != "codex" {
+		t.Fatalf("released jobs %v", snap.Jobs)
+	}
+	if !errors.Is(add(id, c), ErrBlockerState) {
+		t.Fatal("added blocker after admission")
+	}
+	id, l, r = create("race"), create("old"), create("new")
+	must(add(id, l))
+	assign(id, "claude", true)
+	x, y = raceBlockers(func() error {
+		if err := finish(l); err != nil {
+			return err
+		}
+		return drain()
+	}, func() error { return add(id, r) })
+	must(x)
+	if y != nil && !errors.Is(y, ErrBlockerState) {
+		t.Fatal(y)
+	}
+	snap, err = s.GetThread(id)
+	must(err)
+	if (len(snap.Jobs) == 0) != (y == nil) {
+		t.Fatalf("admission race: %v %d", y, len(snap.Jobs))
+	}
+	for _, agent := range []string{"", "codex", "person"} {
+		id = create("no start " + agent)
+		must(add(id, c))
+		assign(id, "claude", true)
+		if agent == "person" {
+			_, err = s.AssignThreadOwnerAs(id, "alice", false, "alice")
+			must(err)
+		} else {
+			assign(id, agent, false)
+		}
+		must(s.SetBlockerAs(id, c, "alice", false, false))
+		must(drain())
+		snap, err = s.GetThread(id)
+		must(err)
+		if len(snap.Jobs) != 0 {
+			t.Fatal("canceled start ran")
+		}
+	}
+}

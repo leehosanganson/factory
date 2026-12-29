@@ -702,8 +702,23 @@ func (v viewer) Entries(ctx context.Context, thread restjobs.ThreadSnapshot) ([]
 	if err != nil {
 		return nil, nil, err
 	}
+	if blockers, ok := v.h.manager.(restjobs.BlockerStore); ok {
+		events, err := blockers.BlockerEvents(ctx, thread.Thread.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		comments = append(comments, events...)
+	}
 	replies, err := store.ThreadReplies(ctx, thread.Thread.ID)
 	return comments, replies, err
+}
+
+func (h *Handler) blockerStore() (restjobs.BlockerStore, error) {
+	store, ok := h.manager.(restjobs.BlockerStore)
+	if !ok {
+		return nil, errThreadsUnavailable
+	}
+	return store, nil
 }
 
 // OwnThreads lists what OwnThread reads.

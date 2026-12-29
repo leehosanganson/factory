@@ -104,7 +104,8 @@ type threadAgentInput struct {
 }
 
 type threadAgentResponse struct {
-	Thread dashboardThreadResponse `json:"thread"`
+	StartPending bool                    `json:"start_pending"`
+	Thread       dashboardThreadResponse `json:"thread"`
 	// Job is the run this assignment started, or null when it only set the agent.
 	Job      *dashboardThreadJobResponse `json:"job"`
 	Replayed bool                        `json:"replayed"`
@@ -212,7 +213,13 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		h.writeManagerError(w, err)
 		return
 	}
-	response := threadAgentResponse{Thread: h.projectDashboardThread(result.Thread, caller.ID), Replayed: result.Replayed}
+	fields, err := h.viewer(r, caller).blockerFields(r.Context(), []string{threadID})
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	result.Thread.Thread.BlockerFields = fields[threadID]
+	response := threadAgentResponse{StartPending: fields[threadID].StartPending, Thread: h.projectDashboardThread(result.Thread, caller.ID), Replayed: result.Replayed}
 	if result.Job != nil {
 		job := projectDashboardThreadJob(*result.Job)
 		response.Job = &job

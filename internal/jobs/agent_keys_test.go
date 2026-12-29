@@ -133,6 +133,7 @@ func checkAgentKeyLimit(t *testing.T, store AgentKeyStore) {
 func checkOldAgentKey(t *testing.T, store AgentKeyStore, db *sql.DB, ledger string, version int, migrate func(context.Context) error) {
 	t.Helper()
 	ctx := context.Background()
+	rewindBlockers(t, db, ledger == "factory_rest_schema_migrations")
 	for _, statement := range []string{
 		`ALTER TABLE factory_agent_keys DROP COLUMN access_mode`, `ALTER TABLE factory_agent_keys DROP COLUMN project_id`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version),

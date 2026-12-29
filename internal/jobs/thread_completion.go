@@ -54,9 +54,17 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 		return ThreadSnapshot{}, errors.New("read SQLite Thread completion")
 	}
 	if !completedAt.Valid {
+		if err := checkStart(ctx, tx, id); err != nil {
+			return ThreadSnapshot{}, err
+		}
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,completed_at=?,completed_by=?,kept_job_id=? WHERE id=?`, stamp, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread completion")
+		}
+	}
+	if !completedAt.Valid {
+		if err := releaseDependents(ctx, tx, id); err != nil {
+			return ThreadSnapshot{}, err
 		}
 	}
 	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
@@ -110,6 +118,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 		return ThreadSnapshot{}, errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+		return ThreadSnapshot{}, err
+	}
 	var submitter, owner string
 	var completedAt sql.NullTime
 	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
@@ -121,8 +132,16 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 		return ThreadSnapshot{}, err
 	}
 	if !completedAt.Valid {
+		if err := checkStart(ctx, tx, id); err != nil {
+			return ThreadSnapshot{}, err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread completion")
+		}
+	}
+	if !completedAt.Valid {
+		if err := releaseDependents(ctx, tx, id); err != nil {
+			return ThreadSnapshot{}, err
 		}
 	}
 	snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")

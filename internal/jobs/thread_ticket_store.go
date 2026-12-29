@@ -120,7 +120,11 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		return AgentAssignment{}, err
 	}
 	jobID := ""
-	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
+	deferred, err := deferAssignment(ctx, tx, id, agent, actorID, start)
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -145,6 +149,9 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of AdmitThreadAs.
 func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
+	if err := checkStart(ctx, tx, threadID); err != nil {
+		return "", err
+	}
 	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)
 	if err != nil {
 		return "", err
@@ -375,7 +382,11 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		return AgentAssignment{}, err
 	}
 	jobID := ""
-	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
+	deferred, err := deferAssignment(ctx, tx, id, agent, actorID, start)
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -398,6 +409,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of Thread admission.
 func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error) {
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
+		return "", err
+	}
+	if err := checkStart(ctx, tx, threadID); err != nil {
 		return "", err
 	}
 	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)

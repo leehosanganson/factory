@@ -8,6 +8,8 @@ Long discussions show the last four matching messages and any events between the
 
 ## Sending a comment
 
+On a [blocked ticket](thread-model.md#waiting-for-other-tickets), a comment that would start a run gets 409 `thread_blocked`. Send `start: false` to leave a comment without a run. An agent mention that only requests a reply is not a ticket start.
+
 Use the box above the messages. Press Enter to do what the button beside the box says, such as **Comment**, **Answer**, **Send back** or **Send now** (an icon named **Send changes** while you can approve the result), and Shift+Enter for a new line. On a touch screen Enter makes a new line. Ctrl+Enter and Command+Enter send too. The browser keeps unsent text for the ticket in this tab, including across a reload when session storage is available. It clears the draft after a successful send. An open review refreshes with the request, normally every five seconds.
 
 - **Answer** sends the submitter's or assigned person's answer to an open agent question as the next Job. Open the board card to answer in the ticket.

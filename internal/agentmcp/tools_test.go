@@ -212,6 +212,13 @@ func TestListTicketsReadsOnUntilItHasEnough(t *testing.T) {
 	newFakeAPI(t).refused("list_tickets", `{"cursor":"??"}`, "cursor")
 }
 
+func TestGetWaitingTicket(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1","title":"Publish","state":"todo","blocked_count":1,"start_pending":true,"updated_at":"x"}}`)
+	api.on("GET /v1/threads/t1/entries", 200, `{"entries":[]}`)
+	api.want("get_ticket", `{"id":"t1"}`, `{"blocked_count":1,"start_pending":true,"id":"t1","title":"Publish","state":"todo","updated_at":"x","link":"https://factory.example/ui#request/t1","runs":0,"comments":[]}`)
+}
+
 func TestGetTicket(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1","title":"Fix it","state":"review","project":"web","owner":"p2","owner_name":"Sam","updated_at":"x","task":"Fix it\nnow"},

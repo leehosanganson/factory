@@ -956,6 +956,12 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	fields, err := person.blockerFields(r.Context(), []string{id})
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	snapshot.Thread.BlockerFields = fields[id]
 	lines, err := person.threadCriteria(r.Context(), snapshot)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -1763,6 +1769,12 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "reconciliation_not_allowed", "Job is not eligible for provider reconciliation.")
 	case errors.Is(err, restjobs.ErrDeliveryBusy):
 		writeError(w, http.StatusConflict, "delivery_busy", "Wait for delivery to finish.")
+	case errors.Is(err, restjobs.ErrThreadBlocked):
+		writeError(w, 409, "thread_blocked", "This ticket is waiting for another ticket. Complete or remove its blockers first.")
+	case errors.Is(err, restjobs.ErrBlockerCycle):
+		writeError(w, 409, "blocker_cycle", "Tickets cannot wait for each other.")
+	case errors.Is(err, restjobs.ErrBlockerState):
+		writeError(w, 409, "blocker_state", "Only an unstarted ticket can wait for an unfinished ticket in the same project.")
 	case errors.Is(err, restjobs.ErrThreadClosed):
 		writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
 	case errors.Is(err, restjobs.ErrNotFound):

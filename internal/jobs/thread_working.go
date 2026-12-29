@@ -34,12 +34,16 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
+	if working && m.blocked(t) {
+		return ThreadSnapshot{}, ErrThreadBlocked
+	}
 	if err := checkWorking(t.owner, actorID, t.completedAt == nil && len(t.jobIDs) == 0, working); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	if working != (t.startedAt != nil) {
 		t.startedAt = nil
 		if working {
+			t.pending, t.reason = nil, ""
 			now := time.Now().UTC()
 			t.startedAt = &now
 			if t.owner == "" {
@@ -84,6 +88,11 @@ func setWorking(actor string, working, postgres bool) func(context.Context, *sql
 		}
 		if err := checkWorking(owner, actor, plain, working); err != nil {
 			return err
+		}
+		if working {
+			if err := checkStart(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		if working == started {
 			return nil

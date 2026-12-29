@@ -76,6 +76,8 @@ func TestRoutesOpenToAgents(t *testing.T) {
 		"/v1/threads/{id}/complete":                "POST",
 		"/v1/threads/{id}/goal":                    "PUT",
 		"/v1/threads/{id}/owner":                   "PUT",
+		"/v1/threads/{id}/blockers":                "GET",
+		"/v1/threads/{id}/blockers/{blocker_id}":   "PUT, DELETE",
 		"/v1/threads/{id}/agent":                   "PUT",
 		"/v1/threads/{id}/due-date":                "PUT",
 		"/v1/threads/{id}/priority":                "PUT",

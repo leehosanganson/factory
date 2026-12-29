@@ -92,6 +92,16 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	case t.Status != ThreadStatusTodo && t.Status != ThreadStatusDone:
 		return "the ticket already has work in progress", nil
 	}
+	if blocked, err := blockedTx(ctx, tx, t.ID); err != nil {
+		return "", err
+	} else if blocked && a.Agent != "" {
+		return "the ticket is waiting for another ticket", nil
+	}
+	if a.Agent == "" {
+		if err := clearPending(ctx, tx, t.ID); err != nil {
+			return "", err
+		}
+	}
 	// Keep the human holder when giving work to an agent. The next run belongs to that person, not to the agent.
 	waiting := a.Agent != "" && steps >= 5
 	var jobID string

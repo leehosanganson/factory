@@ -15,20 +15,21 @@ import (
 
 // goalResponse is one Goal. CreatedBy is shown only to the creator and to operators.
 type goalResponse struct {
-	ID          string     `json:"id"`
-	Project     string     `json:"project"`
-	Name        string     `json:"name"`
-	Description string     `json:"description"`
-	Closed      bool       `json:"closed"`
-	ClosedAt    *time.Time `json:"closed_at,omitempty"`
-	Owner       string     `json:"owner"`
-	OwnerName   string     `json:"owner_name"`
-	DueDate     *string    `json:"due_date"`
-	CanDelete   bool       `json:"can_delete"`
-	CanEdit     bool       `json:"can_edit"`
-	CreatedBy   string     `json:"created_by,omitempty"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	BlockedCount int        `json:"blocked_count"`
+	ID           string     `json:"id"`
+	Project      string     `json:"project"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description"`
+	Closed       bool       `json:"closed"`
+	ClosedAt     *time.Time `json:"closed_at,omitempty"`
+	Owner        string     `json:"owner"`
+	OwnerName    string     `json:"owner_name"`
+	DueDate      *string    `json:"due_date"`
+	CanDelete    bool       `json:"can_delete"`
+	CanEdit      bool       `json:"can_edit"`
+	CreatedBy    string     `json:"created_by,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 func (h *Handler) goalView(goal restjobs.Goal, caller restserver.Principal) goalResponse {
@@ -93,10 +94,11 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot) goalProgress {
 // goalRequestRow is one request in a Goal. A viewer who does not hold it, see
 // restjobs.HoldsThread, sees the teammate status and never the submitter.
 type goalRequestRow struct {
-	State  restjobs.ThreadState  `json:"state"`
-	ID     string                `json:"id"`
-	Title  string                `json:"title"`
-	Status restjobs.ThreadStatus `json:"status"`
+	BlockedCount int                   `json:"blocked_count"`
+	State        restjobs.ThreadState  `json:"state"`
+	ID           string                `json:"id"`
+	Title        string                `json:"title"`
+	Status       restjobs.ThreadStatus `json:"status"`
 	// Outcome, CompletedAt, Stopping and Queued are the board card's status
 	// fields, so a Goal names a request's state in the same words. Stopping and
 	// Queued are for holders only, as on the board.
@@ -391,6 +393,21 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 		h.writeManagerError(w, err)
 		return
 	}
+	view := h.goalView(goal, caller)
+	ids := make([]string, len(snapshots))
+	for i, s := range snapshots {
+		ids[i] = s.Thread.ID
+	}
+	blockers, err := h.blockerStore()
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	links, err := blockers.Blockers(r.Context(), ids)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
 	rows := make([]goalRequestRow, 0, len(snapshots))
 	pulls := []goalPullRequest{}
 	dashboard := isDashboardOperator(r) || isDashboardSubmitter(r)
@@ -398,6 +415,12 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	for _, snapshot := range snapshots {
 		row := goalRequestView(snapshot, caller, dashboard)
 		row.CanOpen = visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)})
+		if row.CanOpen {
+			row.BlockedCount = len(links[row.ID].WaitingFor)
+			if row.BlockedCount > 0 {
+				view.BlockedCount++
+			}
+		}
 		rows = append(rows, row)
 		if pull, ok := goalPullRequestFor(snapshot, caller, dashboard); ok {
 			pulls = append(pulls, pull)
@@ -408,7 +431,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 		h.writeManagerError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, goalDetailResponse{Plan: plan, Proposals: proposals, CanPlanWithAgents: h.canPlan(person, goal.Repository, ""), Goal: h.goalView(goal, caller), Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
+	writeJSON(w, http.StatusOK, goalDetailResponse{Plan: plan, Proposals: proposals, CanPlanWithAgents: h.canPlan(person, goal.Repository, ""), Goal: view, Progress: countGoalProgress(snapshots), Requests: rows, PullRequests: pulls})
 }
 
 // Check permission before reading the body so a viewer without edit access always gets 403.

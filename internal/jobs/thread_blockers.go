@@ -1,0 +1,238 @@
+package restjobs
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+)
+
+var (
+	ErrThreadBlocked = errors.New("ticket is waiting for another ticket")
+	ErrBlockerCycle  = errors.New("tickets cannot wait for each other")
+	ErrBlockerState  = errors.New("only an unstarted ticket can wait for an unfinished ticket in the same project")
+)
+
+// BlockerFields is filled only after the viewer has checked access to the other ticket.
+type BlockerFields struct {
+	BlockedCount   int    `json:"blocked_count"`
+	BlockedByTitle string `json:"blocked_by_title,omitempty"`
+	StartPending   bool   `json:"start_pending"`
+	StartReason    string `json:"start_reason,omitempty"`
+}
+
+type BlockerStore interface {
+	SetBlockerAs(id, target, actor string, operator, add bool) error
+	Blockers(context.Context, []string) (map[string]BlockerLinks, error)
+	BlockerEvents(context.Context, string) ([]ThreadEntry, error)
+	ReadyStarts(context.Context) ([]PendingStart, error)
+	ReleaseStart(PendingStart, bool, string) error
+}
+
+type BlockerLink struct{ ID, RelationID string }
+type BlockerLinks struct {
+	WaitingFor, Blocks []BlockerLink
+	Pending            bool
+	Reason             string
+}
+type PendingStart struct {
+	ThreadID, Agent, RequestedBy, AssignmentID string
+}
+
+const (
+	NeedsAssignment = "needs_assignment"
+	CannotStart     = "cannot_start"
+)
+
+type blockerEdge struct {
+	relation, actor string
+	addedAt         time.Time
+}
+
+type ticketWait struct {
+	blockers   map[string]blockerEdge
+	dependents map[string]bool
+	pending    *PendingStart
+	reason     string
+	history    []ThreadEntry
+}
+
+func blockerEvent(id, kind string, at time.Time) ThreadEntry {
+	body := map[string]string{"blocker_added": "Added a blocker.", "blocker_removed": "Removed a blocker.", "unblocked": "All blockers cleared."}[kind]
+	return ThreadEntry{ID: id, Kind: kind, Body: body, CreatedAt: at, AuthorKind: "system", Delivery: "none", Mentions: []Mention{}}
+}
+
+func (m *LocalManager) blocked(t *threadRecord) bool {
+	for id := range t.blockers {
+		if b := m.threads[id]; b != nil && b.completedAt == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *LocalManager) reaches(from, to string) bool {
+	seen := map[string]bool{}
+	stack := []string{from}
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if id == to {
+			return true
+		}
+		if t := m.threads[id]; !seen[id] && t != nil && t.completedAt == nil {
+			seen[id] = true
+			for b := range t.blockers {
+				stack = append(stack, b)
+			}
+		}
+	}
+	return false
+}
+
+func (m *LocalManager) recordBlocker(t *threadRecord, kind string) {
+	id, _ := newJobID()
+	if len(t.history) >= m.config.MaxEventsPerJob {
+		t.history = t.history[1:]
+	}
+	t.history = append(t.history, blockerEvent(id, kind, time.Now().UTC()))
+	m.touchThreadLocked(t.id)
+}
+func (m *LocalManager) releaseLocked(t *threadRecord) {
+	if !m.blocked(t) {
+		m.recordBlocker(t, "unblocked")
+	} else {
+		m.touchThreadLocked(t.id)
+	}
+}
+
+func (m *LocalManager) SetBlockerAs(id, target, actor string, operator, add bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, err := m.changeThreadLocked(id, actor, operator)
+	if err != nil {
+		return err
+	}
+	if !add && strings.HasPrefix(target, "relation-") {
+		relation := strings.TrimPrefix(target, "relation-")
+		target = ""
+		for other, edge := range t.blockers {
+			if edge.relation == relation {
+				target = other
+				break
+			}
+		}
+		if target == "" {
+			return nil
+		}
+	}
+	b := m.threads[target]
+	if b == nil {
+		return ErrNotFound
+	}
+	if _, ok := t.blockers[target]; ok == add {
+		return nil
+	}
+	if add {
+		if t.startedAt != nil || t.completedAt != nil || len(t.jobIDs) > 0 || b.completedAt != nil || t.repository != ThreadRepository(m.threadSnapshotLocked(b)) {
+			return ErrBlockerState
+		}
+		if m.reaches(target, id) {
+			return ErrBlockerCycle
+		}
+		relation, err := newJobID()
+		if err != nil {
+			return err
+		}
+		if t.blockers == nil {
+			t.blockers = map[string]blockerEdge{}
+		}
+		if b.dependents == nil {
+			b.dependents = map[string]bool{}
+		}
+		t.blockers[target] = blockerEdge{relation, actor, time.Now().UTC()}
+		b.dependents[id] = true
+		m.recordBlocker(t, "blocker_added")
+	} else {
+		delete(t.blockers, target)
+		delete(b.dependents, id)
+		m.recordBlocker(t, "blocker_removed")
+		if b.completedAt == nil {
+			m.releaseLocked(t)
+		}
+	}
+	m.touchThreadLocked(target)
+	return nil
+}
+
+func (m *LocalManager) Blockers(ctx context.Context, ids []string) (map[string]BlockerLinks, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]BlockerLinks{}
+	for _, id := range ids {
+		t := m.threads[id]
+		if t == nil {
+			continue
+		}
+		links := BlockerLinks{Pending: t.pending != nil && t.reason == "", Reason: t.reason}
+		for target, e := range t.blockers {
+			if b := m.threads[target]; b != nil && b.completedAt == nil {
+				links.WaitingFor = append(links.WaitingFor, BlockerLink{target, e.relation})
+			}
+		}
+		if t.completedAt == nil {
+			for d := range t.dependents {
+				if dep := m.threads[d]; dep != nil {
+					links.Blocks = append(links.Blocks, BlockerLink{d, dep.blockers[id].relation})
+				}
+			}
+		}
+		out[id] = links
+	}
+	return out, ctx.Err()
+}
+func (m *LocalManager) BlockerEvents(ctx context.Context, id string) ([]ThreadEntry, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t := m.threads[id]; t != nil {
+		return slices.Clone(t.history), ctx.Err()
+	}
+	return nil, ErrNotFound
+}
+func (m *LocalManager) ReadyStarts(ctx context.Context) ([]PendingStart, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ready []PendingStart
+	for _, t := range m.threads {
+		if t.pending != nil && t.reason == "" && !m.blocked(t) {
+			ready = append(ready, *t.pending)
+		}
+	}
+	return ready, ctx.Err()
+}
+func (m *LocalManager) ReleaseStart(p PendingStart, operator bool, reason string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.closed {
+		return ErrManagerClosed
+	}
+	t := m.threads[p.ThreadID]
+	if t == nil || t.pending == nil || *t.pending != p || t.reason != "" || m.blocked(t) {
+		return nil
+	}
+	if t.agent != p.Agent || t.completedAt != nil || t.startedAt != nil || len(t.jobIDs) > 0 {
+		t.pending = nil
+		return nil
+	}
+	if !threadOwnerMayChange(p.RequestedBy, operator, t.submitter, t.owner) {
+		reason = CannotStart
+	}
+	if reason != "" {
+		t.reason = reason
+		m.touchThreadLocked(t.id)
+		return nil
+	}
+	_, err := m.admitMemberLocked(t, p.RequestedBy, ticketRequest(t.repository, t.task, p.Agent))
+	return err
+}

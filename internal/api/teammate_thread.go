@@ -59,7 +59,7 @@ type teammateThreadDetailResponse struct {
 func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, callerID, assetID string) teammateThreadRow {
 	mine := thread.Submitter == callerID
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
-	row := dashboardThreadResponse{AssetID: assetID, ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
+	row := dashboardThreadResponse{BlockerFields: thread.BlockerFields, AssetID: assetID, ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 	row.Project = thread.Repository
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if !holds {
@@ -83,7 +83,8 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 	summary := restjobs.SummarizeThread(snapshot)
 	row := teammateThreadRow{
 		dashboardThreadResponse: dashboardThreadResponse{
-			AssetID: h.ticketAssetID(snapshot.Thread.ID), ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, ViaFor: h.filedFor(snapshot.Thread), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+			BlockerFields: snapshot.Thread.BlockerFields,
+			AssetID:       h.ticketAssetID(snapshot.Thread.ID), ID: snapshot.Thread.ID, Via: snapshot.Thread.Via, ViaFor: h.filedFor(snapshot.Thread), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 			StartedAt: snapshot.Thread.StartedAt, Completed: snapshot.Thread.CompletedAt, Title: summary.Title, threadCheckFields: summaryCheck(summary),
 			threadOwnerFields:   h.threadOwner(snapshot.Thread.Owner, callerID),
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate},
