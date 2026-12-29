@@ -37,6 +37,13 @@ For a screen or feature change, check the [README](README.md) words, pictures an
 
 You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec --prefix frontend -- playwright install chromium` or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
 
+## Making a feature
+
+1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups and agree on one before building it.
+2. **Build the screens and write the journeys.** Describe the steps and visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
+3. **Build the server.** Implement that contract, including permissions and failure cases. Update the [API description](docs/openapi/rest-api-v1.json) and connect the screens.
+4. **Prove it with the journeys.** Run `make build` at the root, then `npm run test:journeys` in `frontend/`. Check that each scenario reaches the promised outcome against the real app.
+
 ## Dashboard design
 
 Follow the [style direction](docs/ux/taste.md) and the [UI design skill](.agents/skills/ui-design/SKILL.md) for any dashboard screen change, and run its [checklist](.agents/skills/ui-design/references/checklist.md) on 390px and 1280px screenshots in light and dark before review.

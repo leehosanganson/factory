@@ -513,11 +513,12 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			return json.Marshal(settledAnswer{Done: true})
 		}
 		return json.Marshal(keptAnswer(ctx, folder, call.Notebook, args.ShortID))
-	case "keep", "keep_supported", "discard", "restore_before":
+	case "keep", "keep_supported", "keep_reviewed", "discard", "restore_before":
 		var args struct {
-			ShortID    string `json:"short_id"`
-			Request    string `json:"request"`
-			Supersedes string `json:"supersedes"`
+			ShortID       string   `json:"short_id"`
+			Request       string   `json:"request"`
+			Supersedes    string   `json:"supersedes"`
+			ExpectedPaths []string `json:"expected_paths"`
 		}
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
@@ -525,6 +526,8 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		switch call.Kind {
 		case "keep":
 			err = folder.KeepCombinedResult(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes, names.Credits)
+		case "keep_reviewed":
+			err = folder.KeepReviewedPages(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes, args.ExpectedPaths, names.Credits)
 		case "keep_supported":
 			err = folder.KeepSupportedPages(ctx, call.Notebook, args.ShortID, args.Request, args.Supersedes, names.Credits)
 		case "discard":
@@ -674,6 +677,8 @@ func notebookMessage(err error) (string, string) {
 		return "not_found", projectsfolder.ErrResultMissing.Error()
 	case errors.Is(err, projectsfolder.ErrResultRestored):
 		return "result_restored", projectsfolder.ErrResultRestored.Error()
+	case errors.Is(err, projectsfolder.ErrKeepPathsChanged):
+		return "result_paths_changed", projectsfolder.ErrKeepPathsChanged.Error()
 	case errors.Is(err, projectsfolder.ErrResultUnsupported):
 		return "result_unsupported", projectsfolder.ErrResultUnsupported.Error()
 	case errors.Is(err, projectsfolder.ErrChangesClash):

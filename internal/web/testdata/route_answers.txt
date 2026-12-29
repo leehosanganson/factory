@@ -294,8 +294,6 @@
 /v1/goals/{goal}/jobs
 /v1/jobs/{job}/provider-recovery
 /v1/jobs/{job}/reconcile
-/v1/jobs/{job}/disposition/failed
-/v1/jobs/{job}/disposition/
 /v1/worker/cleanup
 /v1/worker/delivery
 /v1/worker/claims
@@ -717,6 +715,22 @@
   no sign-in: GET 401; HEAD POST PUT PATCH DELETE OPTIONS 400
 /v1/jobs?limit=5
 
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 409 reconciliation_not_allowed
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/jobs/{job}/disposition/failed
+
+  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
+  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
+  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
+/v1/jobs/{job}/disposition/
+/v1/folder/projects/new
+/v1/folder/projects//setup
+/v1/folder/projects/{project}/apply
+/v1/folder/projects//apply
+/v1/folder/projects/{project}/undo
+/v1/folder/projects//undo
+
   admin: GET 200; HEAD POST PUT PATCH OPTIONS 404 refused; DELETE 503 github_unavailable
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
@@ -773,16 +787,6 @@
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
   no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
 /v1/folder/projects/refresh
-
-  admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 400 invalid_request
-  submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused
-  no sign-in: GET HEAD POST PUT PATCH DELETE OPTIONS 401
-/v1/folder/projects/new
-/v1/folder/projects//setup
-/v1/folder/projects/{project}/apply
-/v1/folder/projects//apply
-/v1/folder/projects/{project}/undo
-/v1/folder/projects//undo
 
   admin: GET HEAD PUT PATCH DELETE OPTIONS 404 refused; POST 503 folder_unavailable
   submitter: GET HEAD POST PUT PATCH DELETE OPTIONS 404 refused

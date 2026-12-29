@@ -44,11 +44,11 @@ async function runtime(): Promise<Runtime> {
 }
 
 // openFinished mocks one finished request with the reply above, signs in as a submitter and opens it from the board.
-async function openFinished(page: Page) {
+async function openFinished(page: Page, answer = reply) {
   const fixture = await runtime();
   const thread = { id: threadID, title: 'Fix the footer', status: 'done', created_at: created, updated_at: created };
   const job = {
-    id: 'reply-markdown-job', status: 'succeeded', created_at: created, updated_at: created, download: true, reply,
+    id: 'reply-markdown-job', status: 'succeeded', created_at: created, updated_at: created, download: true, reply: answer,
     specification: { repository: 'site', task: 'Fix the footer links' },
     verification: { checks: [{ name: 'check-01', outcome: 'passed' }] },
     changes: [{ path: 'footer.html', added: 2, deleted: 2 }],
@@ -68,6 +68,71 @@ async function openFinished(page: Page) {
   await expect(review.locator('[data-kind=result] .discussion-byline')).toBeVisible();
   return review.locator('.task-reply');
 }
+
+test('reply links only unique readable project notes, never invented paths', async ({ page }) => {
+  const title = 'Packing <list> ' + 'a'.repeat(90);
+  const file = 'b483e040-packing.md';
+  const path = 'pages/' + file;
+  const note = { kind: 'page', project: 'travel', title, file };
+  const duplicate = { ...note, file: 'same.md' };
+  let status = 200;
+  let incomplete = false;
+  let reads = 0;
+  await page.route('**/ui/api/v1/assets?project=site', route => {
+    reads++;
+    return route.fulfill({ status, json: { assets: [note, duplicate, { ...duplicate, project: 'elsewhere' }], incomplete } });
+  });
+  const untouched = 'pages/same.md pages/missing.md ../' + path + ' ' + path + '.bak';
+  const body = await openFinished(page, 'See ' + path + ', `' + path + '`.\n' + untouched + '\n[' + path + '](https://example.org)');
+  const links = body.getByRole('link', { name: title });
+  await expect(links).toHaveCount(2);
+  await expect(links.first()).toHaveAttribute('href', '#notebook/travel/' + file);
+  await expect(body).toContainText(untouched);
+  await expect(body.getByRole('link', { name: path })).toHaveAttribute('href', 'https://example.org');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoSidewaysScroll(page);
+  for (status of [200, 403, 503]) {
+    incomplete = status === 200;
+    const before = reads;
+    await page.reload();
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    await expect(body).toContainText('See ' + path);
+    await expect(links).toHaveCount(0);
+  }
+});
+
+test('reply links the longest matching note filename', async ({ page }) => {
+  const note = { kind: 'page', project: 'travel', title: 'Packing', file: 'Packing.md' };
+  const checklist = { ...note, title: 'Trip checklist', file: 'Packing.md checklist.md' };
+  await page.route('**/ui/api/v1/assets?project=site', route => route.fulfill({ json: { assets: [note, checklist] } }));
+  const body = await openFinished(page, 'Check pages/Packing.md checklist.md and pages/Packing.md. Ignore pages/Packing.md.bak.md.');
+  await expect(body.getByRole('link')).toHaveText(['Trip checklist', 'Packing']);
+});
+
+test('later replies refresh note links and discard titles on access failure', async ({ page }) => {
+  const note = { kind: 'page', project: 'travel', title: 'Packing', file: 'packing.md' };
+  const reply = { kind: 'agent_reply', author_kind: 'agent', author: 'helper', created_at: created };
+  let phase = 0;
+  await page.route(`**/threads/${threadID}/entries?*`, route => route.fulfill({ json: { entries: [
+    { ...reply, id: 'second', reply_state: phase ? 'done' : 'pending', body: phase ? 'See pages/list.md' : '' },
+    { ...reply, id: 'third', reply_state: phase === 2 ? 'done' : 'pending', body: phase === 2 ? 'See pages/map.md' : '' },
+  ] } }));
+  await page.route('**/ui/api/v1/assets?project=site', route => {
+    if (phase === 2) return route.fulfill({ status: 403, json: {} });
+    const assets = phase ? [{ ...note, title: 'Checklist', file: 'list.md' }] : [note];
+    return route.fulfill({ json: { assets } });
+  });
+  await openFinished(page, 'See pages/packing.md');
+  const body = page.locator('[data-kind=result] .task-reply');
+  await expect(body.getByRole('link', { name: 'Packing' })).toBeVisible();
+  phase = 1;
+  const replies = page.locator('[data-kind=agent_reply] .task-reply');
+  await expect(replies.getByRole('link', { name: 'Checklist' })).toBeVisible({ timeout: 10000 });
+  await expect(body).toContainText('pages/packing.md');
+  phase = 2;
+  await expect(replies.getByText('See pages/map.md')).toBeVisible({ timeout: 10000 });
+  await expect(replies.getByRole('link')).toHaveCount(0);
+});
 
 async function expectNoSidewaysScroll(page: Page) {
   const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, inner: window.innerWidth }));

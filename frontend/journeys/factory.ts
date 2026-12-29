@@ -41,6 +41,8 @@ elif asked '^Plan: '; then
   echo 'I proposed three tickets.'
 elif asked '^Which finish'; then
   echo 'Use a matt finish.'
+elif asked '^Find the plans for the beds'; then
+  echo 'See pages/Raised beds.md.'
 elif asked '^Choose a paint'; then
   echo 'The shed gets sage green.'
 elif asked '^Order the paint'; then
@@ -70,6 +72,22 @@ elif asked '^Print the menu'; then
 
 Soup and bread.'
   echo 'The menu is printed.'
+elif asked '^Write three planting notes'; then
+  write peas '# Peas
+
+Sow in March.'
+  write beans '# Beans
+
+Sow in May.'
+  write con '# Corn
+
+Sow in June.'
+  echo 'I wrote three planting notes.'
+elif asked '^Write the sowing calendar'; then
+  write calendar "# Calendar
+
+$(for week in $(seq 60); do printf '%s\\n\\n' "Week $week: sow a row of beans."; done)"
+  echo 'I wrote the sowing calendar.'
 elif asked '^Paint the shed'; then
   echo "$(printf '%s' "$prompt" | sed -n 's/.*\\(FACTORY-ASK-[0-9a-f]*:\\).*/\\1/p') Which colour do you want?"
 elif asked '^Blue'; then
@@ -346,6 +364,12 @@ export class Factory {
     execFileSync('unzip', ['-q', zip, 'change.bundle', '-d', clone]);
     execFileSync('git', ['-C', clone, 'fetch', '-q', 'change.bundle', 'factory-change']);
     return execFileSync('git', ['-C', clone, 'rev-parse', 'FETCH_HEAD^{tree}'], { encoding: 'utf8' }).trim();
+  }
+
+  // Expire the one active lease in this scenario's private database instead of waiting a minute.
+  interruptRun() {
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
+      "UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()"]);
   }
 
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }

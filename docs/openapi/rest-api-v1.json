@@ -3,10 +3,19 @@
   "info": {
     "title": "Factory REST Job API",
     "version": "1.32.0",
-    "description": "Authenticated API for submitting and inspecting bounded Factory jobs and direct-request Threads, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits each due occurrence as a ticket, with a Job in it when an agent does the work, and reports pending and skipped occurrences in schedule responses."
+    "description": "Factory projects, tickets (Threads), notes, schedules and bounded jobs. Dashboard sessions use the /ui/api prefix and require a same-origin request and CSRF header for changes. A bearer token alone cannot access dashboard-only routes. The Controller serves users and operators, with an optional shared-secret HTTP Worker pull API on PostgreSQL-backed Controllers. A successful agent process or PR publication is not an independent correctness verdict. Named submitters can create schedules they own, and named operators can create schedules attributed to their own principal identity and manage schedules across owners. The legacy shared operator credential retains schedule list/get/mutate access but cannot create schedules. A bounded server dispatcher admits each due occurrence as a ticket, with a Job in it when an agent does the work, and reports pending and skipped occurrences in schedule responses."
   },
   "x-dashboard-paths": {
     "description": "These routes belong to the dashboard, not the REST bearer-token API. Teammate routes need a setup-directory operator session. Changes require a same-origin Origin and X-CSRF-Token.",
+    "/ui/api/v1/jobs": {
+      "get": { "summary": "Admin only: interrupted=true lists up to 10 interrupted runs in ID order. Send the last ID as after for more. Returns recovery_needed, has_more and jobs with id, updated_at, submitter_name and optional thread_id, title, agent and computer. This filter is not available with bearer authentication." }
+    },
+    "/ui/api/v1/jobs/{id}": {
+      "get": { "summary": "Admin run details include recovery_state and, for interrupted runs, the agent when known and can_close when eligible for manual closure. If Factory cannot read provider evidence, close_check_failed is true instead. Eligibility is checked again on write." }
+    },
+    "/ui/api/v1/jobs/{id}/disposition/{status}": {
+      "post": { "summary": "Admin only, empty body. Record failed or canceled under the same rules as the REST disposition actions. Returns 204 without a snapshot, or 409 if no longer eligible." }
+    },
     "/ui/api/v1/teammates": {
       "get": { "summary": "List members. Each record includes email (empty if absent), has_password, enabled, must_change_password, two_step and sign_in_providers. Invites are listed separately." },
       "post": { "summary": "Send name and either username or email. Returns 201 with teammate (including the assigned username) and starting_password once. Invalid email: 400 email_invalid. Duplicate: 409 email_taken." }
@@ -30,6 +39,2164 @@
     "/ui/session": { "get": { "summary": "In setup mode sign_in_providers lists configured IDs and sign_in_names maps oidc to the team service name when configured. A signed-in account receives its own email if set." } }
   },
   "paths": {
+    "/v1/harness": {
+      "get": {
+        "operationId": "getHarnessSettings",
+        "summary": "Read agents, model choices and Worker readiness",
+        "description": "Operator only. No query parameters. The top-level model fields reflect the first visible agent. Saved keys contain metadata only.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "responses": {
+          "200": {
+            "description": "Current settings and available setups.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HarnessOverview"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {
+            "description": "Server not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "updateHarnessSettings",
+        "summary": "Manage an agent or its model settings",
+        "description": "Operator only. No query parameters. Send at most 53056 bytes. Create starts an agent at revision 1. Name replaces the name and initials: resend both to keep them, even for text-only edits. A created agent needs a non-empty name. Send profile_revision with role or instructions. For model actions send the current revision (zero for unsaved settings) and identify the agent when several are visible. An administrator-created agent uses its program default: omit provider and model. Other agents may save a pair or leave both empty for the program default when supported. Only save can change a key. Validate starts a check; use=true confirms on success. Otherwise confirm with the validation number of a current passing check.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HarnessChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Agent for create, profile for name, removed ID for remove, or model settings for save, validate and confirm.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {"$ref": "#/components/schemas/HarnessAgent"},
+                    {"$ref": "#/components/schemas/AgentProfile"},
+                    {"type": "object", "required": ["removed"], "properties": {"removed": {"type": "string"}}},
+                    {"$ref": "#/components/schemas/AgentModelSettings"}
+                  ]
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Stale revision, unavailable setup, conflicting agent or model not ready.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {
+            "description": "Could not save. If saving the key failed, the model choice may already be saved.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/worker/harness": {
+      "post": {
+        "operationId": "reportWorkerHarness",
+        "summary": "Report Worker model checks and receive settings",
+        "description": "Older Workers report one agent at the top level. For named agents the reply maps agent IDs to settings. Replies can contain private provider keys.",
+        "security": [{"remoteWorkerBearer": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HarnessReport"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkerHarnessReply"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {
+            "description": "Too many helpers connected.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/worker/folder/sync": {
+      "post": {
+        "operationId": "syncWorkerFolder",
+        "summary": "Report projects and action results and collect folder work",
+        "security": [{"remoteWorkerBearer": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderSyncRequest"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderSyncResponse"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/worker/notebook/sync": {
+      "post": {
+        "operationId": "syncWorkerNotebook",
+        "summary": "Return note results and collect pending calls",
+        "security": [{"remoteWorkerBearer": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSyncRequest"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSyncResponse"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/jobs/{id}/download": {
+      "get": {
+        "operationId": "downloadJobChanges",
+        "summary": "Download the changed files as a ZIP archive",
+        "description": "Only for a finished job with an available download. Operator access alone does not grant access.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "ZIP archive.", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {
+            "description": "File store unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/jobs/{id}/files": {
+      "get": {
+        "operationId": "getJobFile",
+        "summary": "Preview a changed text file",
+        "description": "Only for a finished job with an available download. Operator access alone does not grant access.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "path", "in": "query", "required": true, "schema": {"type": "string"}},
+          {"name": "view", "in": "query", "required": false, "schema": {"type": "string", "enum": ["page"]}},
+          {
+            "name": "Sec-Fetch-Dest",
+            "in": "header",
+            "required": false,
+            "description": "With view=page, HTML requires iframe or an absent or empty Sec-Fetch-Dest; otherwise the response is plain text.",
+            "schema": {"type": "string"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plain text, or sandboxed HTML for a page preview in a frame.",
+            "content": {"text/plain": {"schema": {"type": "string"}}, "text/html": {"schema": {"type": "string"}}}
+          },
+          "400": {
+            "description": "Invalid relative path.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "413": {
+            "description": "File exceeds 1 MiB.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "415": {
+            "description": "Not UTF-8 text.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "503": {
+            "description": "File store unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-push": {
+      "get": {
+        "operationId": "getBrowserPush",
+        "summary": "Read browser notification availability and public key",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPushStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      },
+      "post": {
+        "operationId": "changeBrowserPush",
+        "summary": "Manage notifications for this browser",
+        "security": [{"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChangeBrowserPushInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPushStatus"}}}},
+          "400": {
+            "description": "Invalid action or invalid_push_subscription: unsupported endpoint or invalid browser keys.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "browser_push_not_subscribed: subscribe this endpoint before testing.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "502": {
+            "description": "The notification service failed or rejected the test. An expired browser subscription may have been removed.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/phone-alerts": {
+      "get": {
+        "operationId": "getPhoneAlerts",
+        "summary": "Read phone alert settings",
+        "description": "Operator only.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PhoneAlertStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      },
+      "post": {
+        "operationId": "changePhoneAlerts",
+        "summary": "Manage phone alerts",
+        "description": "Operator only.",
+        "security": [{"bearerAuth": []}, {"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChangePhoneAlertsInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PhoneAlertStatus"}}}},
+          "400": {
+            "description": "Invalid action, origin or alert link (invalid_alert_link).",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "phone_alerts_not_configured: save a link before testing.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "502": {
+            "description": "The notification service failed or rejected the test. An expired browser subscription may have been removed.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/projects/{alias}/checks": {
+      "get": {
+        "operationId": "getProjectChecks",
+        "summary": "Read the project check preset",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectChecksResponse"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {
+            "description": "Project checks unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setProjectChecks",
+        "summary": "Choose project checks",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetProjectChecksInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectChecksResponse"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Project checks unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/github": {
+      "get": {
+        "operationId": "getGitHubConnection",
+        "summary": "Read connection status and repositories",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitHubStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      },
+      "delete": {
+        "operationId": "disconnectGitHub",
+        "summary": "Disconnect GitHub",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitHubStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "GitHub integration unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/github/token": {
+      "post": {
+        "operationId": "connectGitHub",
+        "summary": "Connect GitHub",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ConnectGitHubInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitHubStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {
+            "description": "GitHub rejected the token.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "502": {
+            "description": "GitHub unreachable or unexpected reply.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "503": {
+            "description": "GitHub integration unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/github/projects": {
+      "post": {
+        "operationId": "addGitHubProject",
+        "summary": "Add a GitHub repository",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddGitHubProjectInput"}}}},
+        "responses": {
+          "201": {"description": "Created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitHubProjectView"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "GitHub disconnected, project already connected or project limit reached.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {
+            "description": "Token rejected or repository missing, not writable or without a usable default branch.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "502": {
+            "description": "GitHub unreachable or unexpected reply.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "503": {
+            "description": "GitHub integration unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/github/projects/{alias}": {
+      "delete": {
+        "operationId": "removeGitHubProject",
+        "summary": "Remove a GitHub repository from Factory",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitHubStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "GitHub integration unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/git/projects": {
+      "get": {
+        "operationId": "listGitProjects",
+        "summary": "List public Git links",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitLinkStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      },
+      "post": {
+        "operationId": "addGitProject",
+        "summary": "Add a public Git link",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddGitProjectInput"}}}},
+        "responses": {
+          "201": {"description": "Created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitLinkProject"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Project already connected or project limit reached.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Public Git links unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/git/projects/{alias}": {
+      "delete": {
+        "operationId": "removeGitProject",
+        "summary": "Remove a public Git link",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GitLinkStatus"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Public Git links unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/intake": {
+      "get": {
+        "operationId": "listIssueSources",
+        "summary": "List issue intake sources",
+        "description": "Operator only. Requires PostgreSQL persistence.",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["sources"],
+                  "properties": {"sources": {"type": "array", "items": {"$ref": "#/components/schemas/IntakeSourceView"}}}
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "durable_store_required: intake needs PostgreSQL.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/intake/{alias}": {
+      "put": {
+        "operationId": "setIssueSource",
+        "summary": "Configure issue intake for a project",
+        "description": "Operator only. Requires PostgreSQL persistence.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetIssueSourceInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntakeSourceView"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "github_not_connected or intake_owner_conflict: another source owns this repository and label.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "durable_store_required: intake needs PostgreSQL.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/folder/projects": {
+      "get": {
+        "operationId": "listFolderProjects",
+        "summary": "Read projects folder status",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderView"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/projects/new": {
+      "post": {
+        "operationId": "createFolderProject",
+        "summary": "Create a project in the projects folder",
+        "description": "Operator only. Poll GET /v1/folder/actions/{id} with the returned id. Acceptance does not mean the action succeeded.",
+        "security": [{"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateFolderProjectInput"}}}},
+        "responses": {
+          "202": {"description": "Queued.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderAction"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "folder_busy: retry after the current action. For an existing project, folder_state means it is not ready for this action.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {
+            "description": "folder_unavailable: the projects folder or its Worker is unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/folder/projects/refresh": {
+      "post": {
+        "operationId": "refreshFolderProjects",
+        "summary": "Request a fresh scan",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "202": {"description": "Queued.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderView"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {
+            "description": "folder_unavailable: the projects folder or its Worker is unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/folder/projects/{name}/setup": {
+      "post": {
+        "operationId": "setupFolderProject",
+        "summary": "Set up a project",
+        "description": "Operator only. Poll GET /v1/folder/actions/{id} with the returned id. Acceptance does not mean the action succeeded.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "202": {"description": "Queued.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderAction"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "folder_busy: retry after the current action. For an existing project, folder_state means it is not ready for this action.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "503": {
+            "description": "folder_unavailable: the projects folder or its Worker is unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/folder/projects/{name}/apply": {
+      "post": {
+        "operationId": "applyFolderProject",
+        "summary": "Apply a result",
+        "description": "Operator only. Poll GET /v1/folder/actions/{id} with the returned id. Acceptance does not mean the action succeeded.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderJobAction"}}}},
+        "responses": {
+          "202": {"description": "Queued.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderAction"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "folder_busy: retry after the current action. For an existing project, folder_state means it is not ready for this action.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {
+            "description": "folder_unavailable: the projects folder or its Worker is unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/folder/projects/{name}/undo": {
+      "post": {
+        "operationId": "undoFolderProject",
+        "summary": "Undo an applied result",
+        "description": "Operator only. Poll GET /v1/folder/actions/{id} with the returned id. Acceptance does not mean the action succeeded.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderJobAction"}}}},
+        "responses": {
+          "202": {"description": "Queued.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderAction"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "folder_busy: retry after the current action. For an existing project, folder_state means it is not ready for this action.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "503": {
+            "description": "folder_unavailable: the projects folder or its Worker is unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        }
+      }
+    },
+    "/v1/folder/actions/{id}": {
+      "get": {
+        "operationId": "getFolderAction",
+        "summary": "Read a folder action and its status",
+        "description": "Operator only.",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FolderAction"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks": {
+      "get": {
+        "operationId": "listAccessibleNotebooks",
+        "summary": "List accessible notebooks",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["notebooks"],
+                  "properties": {"notebooks": {"type": "array", "items": {"$ref": "#/components/schemas/NotebookSummary"}}}
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      },
+      "post": {
+        "operationId": "createANotebook",
+        "summary": "Create a notebook",
+        "security": [{"dashboardSession": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateANotebookInput"}}}},
+        "responses": {
+          "201": {"description": "Created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookCreated"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/search": {
+      "get": {
+        "operationId": "searchAccessiblePages",
+        "summary": "Search accessible pages",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookPageSearch"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        },
+        "parameters": [{"name": "q", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1, "maxLength": 200}}]
+      }
+    },
+    "/v1/folder/notebooks/working": {
+      "get": {
+        "operationId": "listActiveHandoffs",
+        "summary": "List active hand-offs",
+        "security": [{"dashboardSession": []}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkingResponse"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages": {
+      "get": {
+        "operationId": "listNotebookPages",
+        "summary": "List notebook pages",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "links", "in": "query", "required": false, "schema": {"type": "boolean"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["pages", "pictures", "truncated", "skipped"],
+                  "properties": {
+                    "pages": {"type": "array", "items": {"$ref": "#/components/schemas/NotebookPageDTO"}},
+                    "pictures": {"type": "array", "items": {"$ref": "#/components/schemas/NotebookPicture"}},
+                    "truncated": {"type": "boolean"},
+                    "skipped": {"type": "array", "items": {"$ref": "#/components/schemas/SkippedPage"}}
+                  }
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/download": {
+      "get": {
+        "operationId": "downloadNotebookZIP",
+        "summary": "Download notebook ZIP",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/download/{docx}": {
+      "get": {
+        "operationId": "downloadPageBydocxFilename",
+        "summary": "Download page by .docx filename",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "docx", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/sources": {
+      "get": {
+        "operationId": "listNoteSources",
+        "summary": "List note sources",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSourceListing"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      },
+      "post": {
+        "operationId": "uploadSourceChunk",
+        "summary": "Upload source chunk",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NoteUpload"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {"type": "object", "required": ["aborted"], "properties": {"aborted": {"type": "boolean", "enum": [true]}}},
+                    {
+                      "type": "object",
+                      "required": ["file", "size", "done"],
+                      "properties": {"file": {"type": "string"}, "size": {"type": "integer", "minimum": 0}, "done": {"type": "boolean"}}
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid file or chunk, or worker_outdated: update the Worker.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "upload_lost, notebook_busy, name collision or notebook_full. Recheck the folder before starting a new upload.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        },
+        "description": "Abort with upload and abort=true alone. Otherwise send the file name and base64 data at the next offset (initially zero); only the last chunk (done=true) may be empty."
+      }
+    },
+    "/v1/folder/notebooks/{name}/pictures": {
+      "post": {
+        "operationId": "uploadPictureChunk",
+        "summary": "Upload picture chunk",
+        "security": [{"dashboardSession": []}],
+        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookPicturePiece"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {"type": "object", "required": ["aborted"], "properties": {"aborted": {"type": "boolean", "enum": [true]}}},
+                    {"$ref": "#/components/schemas/NotebookPicture"}
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid file or chunk, or worker_outdated: update the Worker.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "upload_lost, notebook_busy, name collision or notebook_full. Recheck the folder before starting a new upload.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        },
+        "description": "Abort with upload and abort=true alone. Otherwise send the file name and base64 data at the next offset (initially zero); only the last chunk (done=true) may be empty."
+      }
+    },
+    "/v1/folder/notebooks/{name}/pictures/{file}": {
+      "get": {
+        "operationId": "readPicture",
+        "summary": "Read picture",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/png": {"schema": {"type": "string", "format": "binary"}},
+              "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+              "image/gif": {"schema": {"type": "string", "format": "binary"}},
+              "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {
+            "description": "Invalid file or chunk, or worker_outdated: update the Worker.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}": {
+      "get": {
+        "operationId": "readNotePage",
+        "summary": "Read note page",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["page", "content"],
+                  "properties": {"page": {"$ref": "#/components/schemas/NotebookPageDTO"}, "content": {"type": "string"}}
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      },
+      "put": {
+        "operationId": "saveNotePage",
+        "summary": "Save note page",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SaveNotePageInput"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {"oneOf": [{"$ref": "#/components/schemas/SavedPage"}, {"$ref": "#/components/schemas/ProposedPageResponse"}]}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Page changed, already exists, has live changes or the notebook is busy or full. Read the page again before overwriting.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        },
+        "description": "Send content (omission writes empty text). Omit base_hash to create; send the current hash to replace. Connected agents editing existing pages receive a suggestion count instead."
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/links": {
+      "get": {
+        "operationId": "readPageLinks",
+        "summary": "Read page links",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookPageLinks"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/history": {
+      "get": {
+        "operationId": "listPageVersions",
+        "summary": "List page versions",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["versions", "truncated"],
+                  "properties": {
+                    "versions": {"type": "array", "items": {"$ref": "#/components/schemas/NotebookPageVersion"}},
+                    "truncated": {"type": "boolean"}
+                  }
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/history/{version}": {
+      "get": {
+        "operationId": "readSavedVersion",
+        "summary": "Read saved version",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "version", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["version", "content"],
+                  "properties": {"version": {"$ref": "#/components/schemas/NotebookPageVersion"}, "content": {"type": "string"}}
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/history/{version}/restore": {
+      "post": {
+        "operationId": "restorePageVersion",
+        "summary": "Restore page version",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "version", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RestorePageVersionInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedPage"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Page changed, already exists, has live changes or the notebook is busy or full. Read the page again before overwriting.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live": {
+      "get": {
+        "operationId": "openLivePage",
+        "summary": "Open live page",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveSnapshot"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Session or stream capacity exhausted, or notebook unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/events": {
+      "get": {
+        "operationId": "streamPageEvents",
+        "summary": "Stream page events",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "client_id", "in": "query", "required": true, "schema": {"type": "string", "minLength": 1}},
+          {"name": "epoch", "in": "query", "required": false, "description": "Required without Last-Event-ID.", "schema": {"type": "string", "minLength": 1}},
+          {"name": "from_seq", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}},
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "description": "One epoch:sequence pair. Required if epoch is absent.",
+            "schema": {"type": "string", "minLength": 1, "pattern": "^[^:]+:[0-9]+$"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-sent events. Each frame has an event name and JSON data. Durable events carry an epoch:sequence id. A resync event ends the stream; fetch a new snapshot.",
+            "content": {"text/event-stream": {"schema": {"type": "string"}, "example": "event: steps\nid: session:3\ndata: {\"epoch\":\"session\",\"seq\":3,\"steps\":[{\"rev\":1,\"client_id\":\"editor\",\"step_id\":\"edit-1\",\"author\":{\"id\":\"reader\",\"name\":\"Reader\",\"kind\":\"person\"},\"changes\":[[0,\"Title\"]],\"at\":\"2026-01-01T00:00:00Z\"}]}\n\n"}}
+          },
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {
+            "description": "Session or stream capacity exhausted, or notebook unavailable.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          }
+        },
+        "description": "Always send client_id. Supply epoch and optionally from_seq (default 0), or one Last-Event-ID header. The header replaces both query values. On resync reopen the page and use the new snapshot. See docs/features/live-editing-contract.md for event payloads."
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/steps": {
+      "post": {
+        "operationId": "submitPageEdit",
+        "summary": "Submit page edit",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SubmitPageEditInput"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveStepsResponse"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "stale_rev includes missed steps when available. Reopen on epoch_changed or resync_required. Do not reuse a step ID for different content.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "429": {
+            "description": "Rate limited. Respect Retry-After.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        },
+        "description": "step_id must equal Idempotency-Key. On stale_rev, use the returned steps to catch up before retrying."
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/presence": {
+      "post": {
+        "operationId": "updateCursor",
+        "summary": "Update cursor",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateCursorInput"}}}},
+        "responses": {
+          "204": {"description": "No content."},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Session epoch or revision changed, target changed, operation already settled or idempotency key reused with different input.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/save": {
+      "post": {
+        "operationId": "saveCheckpoint",
+        "summary": "Save checkpoint",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveEpoch"}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveSaveResponse"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Session epoch or revision changed, target changed, operation already settled or idempotency key reused with different input.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/suggestions/keep-all": {
+      "post": {
+        "operationId": "keepListedSuggestions",
+        "summary": "Keep listed suggestions",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveBatchDecision"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveSuggestionDecisionResponse"}}}
+          },
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Suggestion outdated or already resolved, epoch changed, or idempotency conflict.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/suggestions/drop-all": {
+      "post": {
+        "operationId": "dropListedSuggestions",
+        "summary": "Drop listed suggestions",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveBatchDecision"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveSuggestionDecisionResponse"}}}
+          },
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Suggestion outdated or already resolved, epoch changed, or idempotency conflict.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/suggestions/{suggestion}/{decision}": {
+      "post": {
+        "operationId": "keepOrDropSuggestion",
+        "summary": "Keep or drop suggestion",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "suggestion", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "decision", "in": "path", "required": true, "schema": {"type": "string", "enum": ["keep", "drop"]}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveEpoch"}}}},
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveSuggestionDecisionResponse"}}}
+          },
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Suggestion outdated or already resolved, epoch changed, or idempotency conflict.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/comments": {
+      "post": {
+        "operationId": "addPageComment",
+        "summary": "Add page comment",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddPageCommentInput"}}}},
+        "responses": {
+          "201": {"description": "Created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LivePageComment"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Stale selection or epoch, comment limit reached, or idempotency conflict.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/comments/{comment}/replies": {
+      "post": {
+        "operationId": "replyToPageComment",
+        "summary": "Reply to page comment",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "comment", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReplyToPageCommentInput"}}}},
+        "responses": {
+          "201": {"description": "Created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LivePageComment"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Stale selection or epoch, comment limit reached, or idempotency conflict.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/comments/{comment}/resolve": {
+      "post": {
+        "operationId": "resolvePageComment",
+        "summary": "Resolve page comment",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "comment", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LivePageComment"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Session epoch or revision changed, target changed, operation already settled or idempotency key reused with different input.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/comments/{comment}/reopen": {
+      "post": {
+        "operationId": "reopenPageComment",
+        "summary": "Reopen page comment",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "comment", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LivePageComment"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Session epoch or revision changed, target changed, operation already settled or idempotency key reused with different input.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/pages/{file}/live/comments/{comment}/messages/{message}": {
+      "delete": {
+        "operationId": "deleteAuthoredMessage",
+        "summary": "Delete authored message",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "comment", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "message", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "204": {"description": "No content."},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/delegations": {
+      "post": {
+        "operationId": "delegatePageWork",
+        "summary": "Delegate page work",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,128}$"}
+          }
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DelegatePageWorkInput"}}}},
+        "responses": {
+          "201": {"description": "Created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveDelegation"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Session epoch or revision changed, target changed, operation already settled or idempotency key reused with different input.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "501": {
+            "description": "Card targets and pull request results are not supported.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {
+            "description": "Notebook unavailable or execution_not_ready: no agent ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        },
+        "description": "Send a page file name for selection or section. Omit agent for automatic selection. Card targets (without page) and pr results are recognized but not implemented (501)."
+      }
+    },
+    "/v1/folder/notebooks/{name}/delegations/{delegation}": {
+      "get": {
+        "operationId": "readDelegation",
+        "summary": "Read delegation",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "delegation", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveDelegation"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/delegations/{delegation}/cancel": {
+      "post": {
+        "operationId": "cancelDelegation",
+        "summary": "Cancel delegation",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "delegation", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveDelegation"}}}},
+          "400": {
+            "description": "Invalid request, client, change set or required header.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Delegation already finished.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LiveErrorResponse"}}}
+          },
+          "503": {"$ref": "#/components/responses/ServiceUnavailable"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/results/{result}": {
+      "get": {
+        "operationId": "reviewNoteResult",
+        "summary": "Review note result",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "result", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReviewResult"}}}},
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/results/{result}/pictures/before/{file}": {
+      "get": {
+        "operationId": "readOriginalPicture",
+        "summary": "Read original picture",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "result", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/png": {"schema": {"type": "string", "format": "binary"}},
+              "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+              "image/gif": {"schema": {"type": "string", "format": "binary"}},
+              "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {
+            "description": "Invalid file or chunk, or worker_outdated: update the Worker.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/results/{result}/pictures/after/{file}": {
+      "get": {
+        "operationId": "readProposedPicture",
+        "summary": "Read proposed picture",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "result", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/png": {"schema": {"type": "string", "format": "binary"}},
+              "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+              "image/gif": {"schema": {"type": "string", "format": "binary"}},
+              "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {
+            "description": "Invalid file or chunk, or worker_outdated: update the Worker.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+          },
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {"$ref": "#/components/responses/NotebookConflict"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        }
+      }
+    },
+    "/v1/folder/notebooks/{name}/results/{result}/{action}": {
+      "post": {
+        "operationId": "actOnNoteResult",
+        "summary": "Act on note result",
+        "security": [{"dashboardSession": []}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "result", "in": "path", "required": true, "schema": {"type": "string"}},
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "schema": {"type": "string", "enum": ["keep", "discard", "restore-before", "combine", "choose"]}
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Required exactly once for choose and combine. Reuse only for the same decision.",
+            "schema": {"type": "string", "minLength": 1}
+          }
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettledAnswer"}}}},
+          "202": {
+            "description": "Combined result requested.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateJobResponse"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadInput"},
+          "401": {"$ref": "#/components/responses/AuthenticationRequired"},
+          "403": {"$ref": "#/components/responses/DashboardForbidden"},
+          "404": {"$ref": "#/components/responses/HiddenOrMissing"},
+          "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
+          "409": {
+            "description": "Result settled or superseded, no clash left, combine limit, conflicting key, outdated Worker or busy notebook. notebook_changes_clash and notebook_pages_changed include affected pages.",
+            "content": {
+              "application/json": {
+                "schema": {"anyOf": [{"$ref": "#/components/schemas/NotebookConflictDetails"}, {"$ref": "#/components/schemas/ErrorEnvelope"}]}
+              }
+            }
+          },
+          "413": {"$ref": "#/components/responses/PayloadTooLarge"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/NotebookUnsupported"},
+          "500": {"$ref": "#/components/responses/InternalError"},
+          "503": {
+            "description": "Notebook Worker unavailable or backend not ready.",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}},
+              "text/plain": {"schema": {"type": "string"}}
+            }
+          },
+          "504": {"$ref": "#/components/responses/NotebookTimeout"}
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["choice"],
+                    "properties": {"choice": {"type": "string", "enum": ["mine", "factory", "both"]}},
+                    "additionalProperties": false
+                  },
+                  {"type": "object", "properties": {"skip_pages_with_problems": {"type": "boolean"}}, "additionalProperties": false}
+                ]
+              }
+            }
+          }
+        },
+        "description": "choose requires a JSON choice. keep accepts an optional skip_pages_with_problems flag. Send no body for discard, restore-before or combine. combine queues a Job (202); other decisions return 200. On restore, ticket_reopened=false means the pages were restored but the ticket stayed closed."
+      }
+    },
     "/v1/webhooks/github/issues": {
       "post": {
         "operationId": "receiveGitHubIssueWebhook",
@@ -491,7 +2658,7 @@
         "operationId": "listAssets",
         "summary": "List the assets of a project, or look up assets by ID",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
-        "description": "Send exactly one of project and ids. With project it lists the assets of the project that holds this folder, newest first, at most 1000. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
+        "description": "Send exactly one of project and ids. With project it lists the assets the caller can open in the project that holds this folder, newest first, at most 1000. The dashboard uses a complete list to resolve unique note file names in agent replies. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "project", "in": "query", "description": "The name of a folder.", "schema": { "type": "string", "minLength": 1 } },
@@ -1074,7 +3241,7 @@
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On an idle open Thread a non-empty agent queues a Job with the original task as the person who assigned it. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On an idle open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -1663,9 +3830,9 @@
       },
       "post": {
         "operationId": "createThread",
-        "summary": "Create a Thread and its initial Job",
+        "summary": "Create a Thread with or without an initial Job",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "Creates one direct-request Thread and its initial Job atomically in the existing Job queue. Standalone Jobs continue to use POST /v1/jobs and are not assigned to Threads. Each run of a schedule creates its own Thread. The body accepts only repository and task; issue metadata and other fields are rejected. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
+        "description": "Create a ticket with repository, task and optional criteria. By default the Thread and first Job are admitted together. With start=false no Job is queued, job is null and owner may be set. A non-empty agent, sources and web_research are not allowed in that mode. The Idempotency-Key is scoped to the authenticated principal and a Thread-specific namespace: a retained retry with the same normalized request returns the same Thread and any initial Job, changed content conflicts, and a distinct key creates a distinct Thread. Operators can inspect any Thread; submitters can inspect only those they created or currently own. Thread status is derived from member Job state; terminal succeeded, failed, and canceled Jobs are Done, while durable recovery-needed Jobs require attention. Status projection does not close a Thread; closure is explicit through POST /v1/threads/{id}/complete.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/IdempotencyKey" } ],
         "requestBody": {
@@ -1674,7 +3841,7 @@
           "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateThreadRequest" } } }
         },
         "responses": {
-          "202": { "description": "The Thread and initial Job were admitted, or an identical retained retry was replayed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateThreadResponse" } } } },
+          "202": { "description": "The Thread was created with or without an initial Job, or an identical retained retry was replayed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateThreadResponse" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "409": { "description": "The principal-scoped Thread idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -2659,6 +4826,42 @@
       }
     },
     "responses": {
+      "BadInput": {
+        "description": "Invalid input, unknown JSON field or unsupported query.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "AuthenticationRequired": {
+        "description": "Missing or invalid credentials, or an expired dashboard session.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}, "text/plain": {"schema": {"type": "string"}}}
+      },
+      "DashboardForbidden": {
+        "description": "Password change required, insufficient permission, or a dashboard write without a valid X-CSRF-Token and same origin.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}, "text/plain": {"schema": {"type": "string"}}}
+      },
+      "HiddenOrMissing": {
+        "description": "Not found or hidden from this caller. The dashboard proxy also hides unsupported routes and queries.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}, "text/plain": {"schema": {"type": "string"}}}
+      },
+      "PayloadTooLarge": {
+        "description": "Request body or supplied data exceeds its limit.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "ServiceUnavailable": {
+        "description": "Service or dashboard sessions unavailable.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}, "text/plain": {"schema": {"type": "string"}}}
+      },
+      "NotebookConflict": {
+        "description": "Notebook busy, Worker outdated, or the page or result changed. Reload before retrying.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "NotebookUnsupported": {
+        "description": "Not a note folder or unsupported content.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
+      "NotebookTimeout": {
+        "description": "The Worker did not reply in time. Check the current state before repeating a write.",
+        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}
+      },
       "InvalidRequest": {
         "description": "The request is malformed, invalid, or contains unsupported fields. An agent name the Controller does not know, or any agent on a server with no agents, is refused with a message that lists the choices.",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
@@ -2698,14 +4901,30 @@
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
       },
+      "NotebookKeepRequest": {
+        "type": "object",
+        "description": "Dashboard only: POST /ui/api/v1/folder/notebooks/{notebook}/results/{job}/keep. No body means keep all. With expected_paths, a different set at save time returns 409 result_paths_changed without keeping anything. Reload the review and ask again. A Worker without this check gives 409 worker_outdated.",
+        "additionalProperties": false,
+        "properties": {
+          "skip_pages_with_problems": { "type": "boolean", "default": false },
+          "expected_paths": { "type": "array", "items": { "type": "string" }, "description": "Exact paths offered for a partial Keep, including pictures, in any order. Omit to use the set available at save time." }
+        },
+        "oneOf": [
+          { "not": { "required": ["expected_paths"] } },
+          { "required": ["expected_paths", "skip_pages_with_problems"], "properties": { "skip_pages_with_problems": { "enum": [true] } } }
+        ]
+      },
       "NotebookCreated": {
         "type": "object",
         "description": "Dashboard only: the 201 answer of POST /ui/api/v1/folder/notebooks, whose body is {\"title\", \"template\", \"project\"}. project is optional and is the id of a project the person sees. A project that is hidden from them or does not exist answers 404 and nothing is made. The notebook is never made the project's main folder, and who can open it does not change.",
         "required": ["name", "title"],
         "properties": {
-          "name": { "type": "string" },
-          "title": { "type": "string" },
-          "placed": { "type": "boolean", "description": "Whether the notebook is in the project. Only sent when project was given. When false, the notebook was made and is in no project; do not make it again." }
+          "name": {"type": "string"},
+          "title": {"type": "string"},
+          "placed": {
+            "type": "boolean",
+            "description": "Whether the notebook is in the project. Only sent when project was given. When false, the notebook was made and is in no project; do not make it again."
+          }
         }
       },
       "NotebookPageSearch": {
@@ -2713,16 +4932,38 @@
         "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/search?q=... finds pages in every notebook, for operators and submitters. q is 1 to 200 characters after trimming; every word must be in the page's title or text, in any case. Pages with every word in the title come first, then the newest change. One search reads at most 8 MB of pages for about 2 seconds. A Worker too old to search answers 409 worker_outdated.",
         "required": ["results", "truncated"],
         "properties": {
-          "results": { "type": "array", "maxItems": 20, "items": { "type": "object", "required": ["notebook", "notebook_title", "file", "title", "snippet"], "properties": {
-            "notebook": { "type": "string" },
-            "notebook_title": { "type": "string" },
-            "file": { "type": "string", "description": "The page's file name, such as Opening hours.md: up to 120 characters in any script, at most 200 bytes before .md, without / \\ : * ? \" < > | or invisible characters. In a request path it is percent-encoded, as in pages/Opening%20hours.md; no other part of the path may be. A Worker too old for such a name answers 409 worker_outdated." },
-            "asset_id": { "$ref": "#/components/schemas/AssetID" },
-            "title": { "type": "string" },
-            "type": { "type": "string", "enum": ["note", "decision", "research"], "description": "The type the page names in its first lines. Missing from a Worker too old to read types." },
-            "snippet": { "type": "string", "description": "Plain text around the first match, without Markdown marks. Empty when the page has only its title." }
-          } } },
-          "truncated": { "type": "boolean", "description": "More pages may match: there were over 20 results, or the search stopped before it read every page." }
+          "results": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "required": ["notebook", "notebook_title", "file", "title", "snippet"],
+              "properties": {
+                "notebook": {"type": "string"},
+                "notebook_title": {"type": "string"},
+                "file": {
+                  "type": "string",
+                  "description": "The page's file name, such as Opening hours.md: up to 120 characters in any script, at most 200 bytes before .md, without / \\ : * ? \" < > | or invisible characters. In a request path it is percent-encoded, as in pages/Opening%20hours.md; no other part of the path may be. A Worker too old for such a name answers 409 worker_outdated."
+                },
+                "asset_id": {"$ref": "#/components/schemas/AssetID"},
+                "title": {"type": "string"},
+                "type": {
+                  "type": "string",
+                  "enum": ["note", "decision", "research"],
+                  "description": "The type the page names in its first lines. Missing from a Worker too old to read types."
+                },
+                "snippet": {
+                  "type": "string",
+                  "description": "Plain text around the first match, without Markdown marks. Empty when the page has only its title."
+                }
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More pages may match: there were over 20 results, or the search stopped before it read every page."
+          },
+          "limited": {"type": "boolean"}
         }
       },
       "NotebookPageLinks": {
@@ -2730,70 +4971,90 @@
         "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/links lists the other pages of the notebook that link to this one, for operators and submitters. Links in code are ignored. A Worker too old to know this answers 409 worker_outdated.",
         "required": ["links"],
         "properties": {
-          "links": { "type": "array", "description": "Each linking page once, in file name order.", "items": { "type": "object", "required": ["file", "title", "snippet"], "properties": {
-            "file": { "type": "string" },
-            "title": { "type": "string" },
-            "snippet": { "type": "string", "description": "The first line that links here, as plain text." }
-          } } }
+          "links": {
+            "type": "array",
+            "description": "Each linking page once, in file name order.",
+            "items": {
+              "type": "object",
+              "required": ["file", "title", "snippet"],
+              "properties": {
+                "file": {"type": "string"},
+                "title": {"type": "string"},
+                "snippet": {"type": "string", "description": "The first line that links here, as plain text."},
+                "type": {"type": "string"}
+              }
+            }
+          }
         }
       },
       "NotebookPageVersion": {
         "type": "object",
         "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/pages/{file}/history returns versions newest first. GET .../history/{version} returns one version and its content. The dashboard compares it with the next entry in the list when available. A restore records the person who restored it.",
         "properties": {
-          "id": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-          "time": { "type": "string", "format": "date-time" },
-          "description": { "type": "string" },
-          "who": { "type": "string", "description": "A short line of the writers, and of agents with the people who approved their changes, using current display names and you for the reader. Without names: Before names were recorded or Factory." },
-          "added": { "type": "integer", "minimum": 1, "description": "Lines added, in the list only. Left out when zero." },
-          "removed": { "type": "integer", "minimum": 1, "description": "Lines removed, in the list only. Left out when zero." },
+          "id": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+          "time": {"type": "string", "format": "date-time"},
+          "description": {"type": "string"},
+          "who": {
+            "type": "string",
+            "description": "A short line of the writers, and of agents with the people who approved their changes, using current display names and you for the reader. Without names: Before names were recorded or Factory."
+          },
+          "added": {"type": "integer", "minimum": 1, "description": "Lines added, in the list only. Left out when zero."},
+          "removed": {"type": "integer", "minimum": 1, "description": "Lines removed, in the list only. Left out when zero."},
           "makers": {
             "type": "array",
             "description": "Everyone who made the version, one entry each. Missing when no names were recorded.",
             "items": {
               "type": "object",
               "properties": {
-                "name": { "type": "string", "description": "The person who wrote in it, or who approved the agent's changes. The reader is you." },
-                "agent": { "type": "string", "description": "The agent whose changes the person approved. Missing when the person wrote in the page." }
-              }
+                "name": {
+                  "type": "string",
+                  "description": "The person who wrote in it, or who approved the agent's changes. The reader is you."
+                },
+                "agent": {
+                  "type": "string",
+                  "description": "The agent whose changes the person approved. Missing when the person wrote in the page."
+                },
+                "direct": {"type": "boolean"}
+              },
+              "required": ["name"]
             }
           }
-        }
+        },
+        "required": ["id", "time", "who", "description"]
       },
       "NotebookPicture": {
         "type": "object",
         "description": "Dashboard only: a picture beside the pages of a notebook. GET /ui/api/v1/folder/notebooks/{notebook}/pages lists them as pictures, in name order. GET /ui/api/v1/folder/notebooks/{notebook}/pictures/{file} answers the picture itself, and 404 when there is none or the caller may not open the notebook. GET /ui/api/v1/folder/notebooks/{notebook}/results/{job}/pictures/before/{file} and /pictures/after/{file} answer it as an agent's result found it and as it left it, for a caller who may read that result. A page shows a picture of its own notebook by name, such as ![Kitchen plan](Kitchen%20plan.png).",
         "required": ["file", "size"],
         "properties": {
-          "file": { "type": "string", "description": "A human name ending in .png, .jpg, .jpeg, .gif or .webp." },
-          "asset_id": { "$ref": "#/components/schemas/AssetID" },
-          "size": { "type": "integer", "maximum": 10485760, "description": "In bytes." }
+          "file": {"type": "string", "description": "A human name ending in .png, .jpg, .jpeg, .gif or .webp."},
+          "asset_id": {"$ref": "#/components/schemas/AssetID"},
+          "size": {"type": "integer", "maximum": 10485760, "description": "In bytes."}
         }
       },
       "NotebookPicturePiece": {
-        "type": "object",
         "description": "Dashboard only: POST /ui/api/v1/folder/notebooks/{notebook}/pictures adds a picture in pieces, in order. Each piece but the last answers the bytes received so far as size. The last one answers the file name the picture got: a number is added when the name is taken, and the same picture under the same name is not added twice. A piece may be sent again after a lost answer. Errors: 400 invalid_request for a name or a file that is not one of these pictures, 413 picture_too_large over 10 MB, 409 notebook_full at 500 pictures or when the notebook has no room, 409 notebook_busy or upload_lost to start again, and 400 worker_outdated.",
-        "required": ["upload"],
-        "properties": {
-          "upload": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Chosen by the sender, one for each picture." },
-          "file": { "type": "string" },
-          "offset": { "type": "integer", "minimum": 0 },
-          "data": { "type": "string", "contentEncoding": "base64", "description": "At most 256 KB when decoded." },
-          "done": { "type": "boolean", "description": "True on the last piece." },
-          "abort": { "type": "boolean", "description": "True, with only the upload, gives the picture up." }
-        }
+        "allOf": [{"$ref": "#/components/schemas/NoteUpload"}]
       },
       "NotebookSourceListing": {
         "type": "object",
-        "description": "Dashboard operator only: GET /ui/api/v1/folder/notebooks/{notebook}/sources. Not a bearer-token REST route.",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/{notebook}/sources. Not a bearer-token REST route.",
         "properties": {
-          "sources": { "type": "array", "items": { "type": "object", "properties": { "file": { "type": "string" }, "size": { "type": "integer" } } } },
-          "skipped": { "type": "array", "items": { "type": "object", "properties": { "file": { "type": "string" }, "problem": { "type": "string" } } } },
-          "truncated": { "type": "boolean" },
-          "folder": { "type": "string" },
-          "uploads": { "type": "boolean" },
-          "web_research": { "type": "boolean", "readOnly": true, "description": "True when a Worker offering web research has a current report listing this notebook as ready and the notebook name does not match a configured repository. Checked again at Thread admission." }
-        }
+          "sources": {
+            "type": "array",
+            "items": {"type": "object", "properties": {"file": {"type": "string"}, "size": {"type": "integer"}}, "required": ["file", "size"]}
+          },
+          "skipped": {"type": "array", "items": {"$ref": "#/components/schemas/SkippedPage"}},
+          "truncated": {"type": "boolean"},
+          "folder": {"type": "string"},
+          "uploads": {"type": "boolean"},
+          "web_research": {
+            "type": "boolean",
+            "readOnly": true,
+            "description": "True when a Worker offering web research has a current report listing this notebook as ready and the notebook name does not match a configured repository. Checked again at Thread admission."
+          }
+        },
+        "required": ["sources", "skipped", "truncated", "folder", "uploads", "web_research"]
       },
       "AgentProfile": {
         "type": "object", "additionalProperties": false, "required": [ "name", "label", "profile_revision" ],
@@ -2859,6 +5120,1052 @@
           "paused": { "type": "boolean" }
         }
       },
+      "HarnessModel": {
+        "type": "object",
+        "required": ["provider", "model"],
+        "properties": {"provider": {"type": "string"}, "model": {"type": "string"}}
+      },
+      "WorkerAgentReply": {
+        "type": "object",
+        "required": ["revision", "provider", "model", "validation", "status", "confirmed"],
+        "properties": {
+          "revision": {"type": "integer", "minimum": 0},
+          "provider": {"type": "string"},
+          "model": {"type": "string"},
+          "validation": {"type": "integer", "minimum": 0},
+          "status": {
+            "type": "string",
+            "enum": ["", "unvalidated", "pending", "passed", "failed"],
+            "description": "Empty when no agent settings are selected."
+          },
+          "confirmed": {"type": "boolean"},
+          "checked_at": {"type": "string", "format": "date-time"},
+          "failure_reason": {"type": "string"},
+          "api_key": {"type": "string"},
+          "harness": {"type": "string"}
+        }
+      },
+      "WorkerHarnessReply": {
+        "type": "object",
+        "required": ["revision", "provider", "model", "validation", "status", "confirmed"],
+        "properties": {
+          "revision": {"type": "integer", "minimum": 0},
+          "provider": {"type": "string"},
+          "model": {"type": "string"},
+          "validation": {"type": "integer", "minimum": 0},
+          "status": {
+            "type": "string",
+            "enum": ["", "unvalidated", "pending", "passed", "failed"],
+            "description": "Empty when no agent settings are selected."
+          },
+          "confirmed": {"type": "boolean"},
+          "checked_at": {"type": "string", "format": "date-time"},
+          "failure_reason": {"type": "string"},
+          "api_key": {"type": "string"},
+          "agent": {"type": "string"},
+          "harness": {"type": "string"},
+          "brief": {"$ref": "#/components/schemas/AgentBrief"},
+          "agents": {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/WorkerAgentReply"}}
+        }
+      },
+      "HarnessSetupView": {
+        "type": "object",
+        "required": ["worker", "harness", "adapter", "program"],
+        "properties": {
+          "worker": {"type": "string"},
+          "harness": {"type": "string"},
+          "adapter": {"type": "string"},
+          "program": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      },
+      "SavedModelKey": {
+        "type": "object",
+        "required": ["provider", "saved_at"],
+        "properties": {"provider": {"type": "string"}, "saved_at": {"type": "string", "format": "date-time"}}
+      },
+      "AgentModelSettings": {
+        "type": "object",
+        "required": ["revision", "provider", "model", "validation", "status", "confirmed"],
+        "properties": {
+          "revision": {"type": "integer", "minimum": 0},
+          "provider": {"type": "string"},
+          "model": {"type": "string"},
+          "validation": {"type": "integer", "minimum": 0},
+          "status": {
+            "type": "string",
+            "enum": ["", "unvalidated", "pending", "passed", "failed"],
+            "description": "Empty when no agent settings are selected."
+          },
+          "confirmed": {"type": "boolean"},
+          "checked_at": {"type": "string", "format": "date-time"},
+          "failure_reason": {"type": "string"},
+          "in_use": {"$ref": "#/components/schemas/HarnessModel"}
+        }
+      },
+      "HarnessAgent": {
+        "type": "object",
+        "required": ["name", "label", "adapter", "ready", "settings", "worker_models", "api_key_providers", "signed_in", "profile_revision"],
+        "properties": {
+          "name": {"type": "string"},
+          "label": {"type": "string"},
+          "initials": {"type": "string"},
+          "program": {"type": "string"},
+          "role": {"type": "string"},
+          "adapter": {"type": "string"},
+          "ready": {"type": "boolean"},
+          "settings": {"$ref": "#/components/schemas/AgentModelSettings"},
+          "worker_models": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessModel"}},
+          "api_key_providers": {"type": "array", "items": {"type": "string"}},
+          "signed_in": {"type": "boolean"},
+          "worker": {"type": "string"},
+          "harness": {"type": "string"},
+          "profile_revision": {"type": "string"}
+        }
+      },
+      "BrowserPushStatus": {
+        "type": "object",
+        "required": ["available"],
+        "properties": {"available": {"type": "boolean"}, "public_key": {"type": "string"}, "subscribed": {"type": "boolean"}}
+      },
+      "PhoneAlertStatus": {
+        "type": "object",
+        "required": ["available", "configured"],
+        "properties": {
+          "available": {"type": "boolean"},
+          "configured": {"type": "boolean"},
+          "service": {"type": "string"},
+          "host": {"type": "string"},
+          "saved_at": {"type": "string", "format": "date-time"},
+          "last_failure": {"type": "string"},
+          "last_failure_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "ProjectChecksResponse": {
+        "type": "object",
+        "required": ["project", "preset"],
+        "properties": {"project": {"type": "string"}, "preset": {"type": "string", "enum": ["automatic", "website", "none"]}}
+      },
+      "GitHubProjectView": {
+        "type": "object",
+        "required": ["alias", "repository", "base_branch"],
+        "properties": {"alias": {"type": "string"}, "repository": {"type": "string"}, "base_branch": {"type": "string"}}
+      },
+      "GitHubStatus": {
+        "type": "object",
+        "required": ["available", "connected", "login", "token_last_four", "projects"],
+        "properties": {
+          "available": {"type": "boolean"},
+          "connected": {"type": "boolean"},
+          "login": {"type": "string"},
+          "token_last_four": {"type": "string"},
+          "projects": {"type": "array", "items": {"$ref": "#/components/schemas/GitHubProjectView"}}
+        }
+      },
+      "GitLinkProject": {
+        "type": "object",
+        "required": ["alias", "url", "added_at"],
+        "properties": {"alias": {"type": "string"}, "url": {"type": "string"}, "added_at": {"type": "string", "format": "date-time"}}
+      },
+      "GitLinkStatus": {
+        "type": "object",
+        "required": ["available", "projects"],
+        "properties": {"available": {"type": "boolean"}, "projects": {"type": "array", "items": {"$ref": "#/components/schemas/GitLinkProject"}}}
+      },
+      "IntakeSourceView": {
+        "type": "object",
+        "required": ["alias", "repository", "label", "enabled", "last_error"],
+        "properties": {
+          "alias": {"type": "string"},
+          "repository": {"type": "string"},
+          "label": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "last_checked_at": {"type": "string", "format": "date-time"},
+          "last_error": {"type": "string"}
+        }
+      },
+      "FolderProjectView": {
+        "type": "object",
+        "required": ["name", "versioned", "state", "reason"],
+        "properties": {
+          "name": {"type": "string"},
+          "versioned": {"type": "boolean"},
+          "state": {"type": "string"},
+          "reason": {"type": "string"},
+          "kind": {"type": "string"},
+          "title": {"type": "string"}
+        }
+      },
+      "FolderView": {
+        "type": "object",
+        "required": ["path", "available", "projects", "truncated", "refresh_pending"],
+        "properties": {
+          "path": {"type": "string"},
+          "available": {"type": "boolean"},
+          "projects": {"type": "array", "items": {"$ref": "#/components/schemas/FolderProjectView"}},
+          "truncated": {"type": "boolean"},
+          "refresh_pending": {"type": "boolean"},
+          "message": {"type": "string"}
+        }
+      },
+      "FolderAction": {
+        "type": "object",
+        "required": ["id", "kind", "alias", "status", "message", "updated_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"type": "string"},
+          "alias": {"type": "string"},
+          "status": {"type": "string", "enum": ["preparing", "queued", "running", "checking", "finishing", "done", "failed"]},
+          "message": {"type": "string"},
+          "updated_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "FolderOtherBranch": {"type": "object", "required": ["open", "expected"], "properties": {"open": {"type": "string"}, "expected": {"type": "string"}}},
+      "FolderResultDTO": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "other_branch": {"$ref": "#/components/schemas/FolderOtherBranch"},
+          "id": {"type": "string"},
+          "ok": {"type": "boolean"},
+          "message": {"type": "string"}
+        }
+      },
+      "FolderPublishedDTO": {
+        "type": "object",
+        "required": ["job_id", "project"],
+        "properties": {"job_id": {"type": "string"}, "project": {"type": "string"}}
+      },
+      "FolderSyncRequest": {
+        "type": "object",
+        "required": ["worker_id", "boot_id"],
+        "properties": {
+          "branch_checks": {"type": "boolean"},
+          "worker_id": {"type": "string"},
+          "boot_id": {"type": "string"},
+          "projects": {"type": "array", "items": {"$ref": "#/components/schemas/FolderProjectView"}, "nullable": true},
+          "truncated": {"type": "boolean"},
+          "results": {"type": "array", "items": {"$ref": "#/components/schemas/FolderResultDTO"}, "nullable": true},
+          "published": {"type": "array", "items": {"$ref": "#/components/schemas/FolderPublishedDTO"}},
+          "notebook_sources": {"type": "boolean"},
+          "web_research": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      },
+      "FolderActionDeliver": {
+        "type": "object",
+        "required": ["id", "kind", "name", "queued_ms"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"type": "string"},
+          "name": {"type": "string"},
+          "short_id": {"type": "string"},
+          "confirmed_branch": {"type": "string"},
+          "queued_ms": {"type": "integer"}
+        }
+      },
+      "FolderSyncResponse": {
+        "type": "object",
+        "required": ["refresh", "actions"],
+        "properties": {"refresh": {"type": "boolean"}, "actions": {"type": "array", "items": {"$ref": "#/components/schemas/FolderActionDeliver"}}}
+      },
+      "NotebookResultDTO": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string"},
+          "ok": {"type": "boolean"},
+          "code": {"type": "string"},
+          "message": {"type": "string"},
+          "data": {"description": "Operation-specific JSON from the Worker, including conflict details on a refusal."}
+        }
+      },
+      "NotebookSyncRequest": {
+        "type": "object",
+        "required": ["worker_id", "boot_id"],
+        "properties": {
+          "worker_id": {"type": "string"},
+          "boot_id": {"type": "string"},
+          "results": {"type": "array", "items": {"$ref": "#/components/schemas/NotebookResultDTO"}, "nullable": true}
+        },
+        "additionalProperties": false
+      },
+      "NotebookOpDeliver": {
+        "type": "object",
+        "required": ["id", "kind", "notebook", "args", "queued_ms"],
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"type": "string"},
+          "notebook": {"type": "string"},
+          "args": {
+            "type": "object",
+            "nullable": true,
+            "description": "Worker arguments selected by kind, such as path for read_page or path, content and base_hash for save_page."
+          },
+          "queued_ms": {"type": "integer"}
+        }
+      },
+      "NotebookSyncResponse": {
+        "type": "object",
+        "required": ["hot", "ops"],
+        "properties": {"hot": {"type": "boolean"}, "ops": {"type": "array", "items": {"$ref": "#/components/schemas/NotebookOpDeliver"}}}
+      },
+      "NotebookSummary": {"type": "object", "required": ["name", "title"], "properties": {"name": {"type": "string"}, "title": {"type": "string"}}},
+      "WorkingHandOff": {
+        "type": "object",
+        "required": ["notebook", "job_id", "thread_id", "status", "changes_waiting", "request"],
+        "properties": {
+          "notebook": {"type": "string"},
+          "job_id": {"type": "string"},
+          "thread_id": {"type": "string"},
+          "status": {"type": "string"},
+          "changes_waiting": {"type": "boolean"},
+          "request": {"type": "string"}
+        }
+      },
+      "WorkingCounts": {
+        "type": "object",
+        "required": ["total", "running", "ready_to_review", "finished", "failed", "partial"],
+        "properties": {
+          "total": {"type": "integer"},
+          "running": {"type": "integer"},
+          "ready_to_review": {"type": "integer"},
+          "finished": {"type": "integer"},
+          "failed": {"type": "integer"},
+          "partial": {"type": "boolean"}
+        }
+      },
+      "WorkingResponse": {
+        "type": "object",
+        "required": ["hand_offs", "more", "counts"],
+        "properties": {
+          "hand_offs": {"type": "array", "items": {"$ref": "#/components/schemas/WorkingHandOff"}},
+          "more": {"type": "boolean"},
+          "counts": {"$ref": "#/components/schemas/WorkingCounts"}
+        }
+      },
+      "OwnerRun": {
+        "type": "object",
+        "required": ["service_label", "isolation"],
+        "properties": {"service_label": {"type": "string"}, "isolation": {"type": "string"}, "model": {"type": "string"}}
+      },
+      "HarnessAgentReport": {
+        "type": "object",
+        "required": ["name", "adapter", "result"],
+        "properties": {
+          "name": {"type": "string"},
+          "adapter": {"type": "string"},
+          "revision": {"type": "integer", "minimum": 0},
+          "validation": {"type": "integer", "minimum": 0},
+          "result": {"type": "string", "enum": ["idle", "passed", "failed", "execution_failed"]},
+          "reason": {"type": "string"},
+          "models": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessModel"}},
+          "api_key_providers": {"type": "array", "items": {"type": "string"}},
+          "isolation": {"type": "string"},
+          "harness": {"type": "string"},
+          "needs_model": {"type": "boolean"}
+        }
+      },
+      "HarnessReport": {
+        "type": "object",
+        "required": ["worker_id", "boot_id"],
+        "properties": {
+          "worker_id": {"type": "string"},
+          "boot_id": {"type": "string"},
+          "agents": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessAgentReport"}},
+          "revision": {"type": "integer", "minimum": 0},
+          "validation": {"type": "integer", "minimum": 0},
+          "result": {"type": "string", "enum": ["idle", "passed", "failed", "execution_failed"]},
+          "reason": {"type": "string"},
+          "models": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessModel"}},
+          "api_key_providers": {"type": "array", "items": {"type": "string"}},
+          "created_agents": {"type": "boolean"}
+        },
+        "additionalProperties": false,
+        "anyOf": [
+          {"required": ["result"]},
+          {
+            "type": "object",
+            "required": ["agents"],
+            "properties": {"agents": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessAgentReport"}, "minItems": 1}}
+          }
+        ]
+      },
+      "LiveUser": {
+        "type": "object",
+        "required": ["id", "name", "kind"],
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "kind": {"type": "string"}}
+      },
+      "LiveCursor": {
+        "type": "object",
+        "required": ["anchor", "head", "rev"],
+        "properties": {"anchor": {"type": "integer"}, "head": {"type": "integer"}, "rev": {"type": "integer"}},
+        "nullable": true
+      },
+      "LiveParticipant": {
+        "type": "object",
+        "required": ["client_id", "user", "color", "can_edit", "cursor"],
+        "properties": {
+          "client_id": {"type": "string"},
+          "user": {"$ref": "#/components/schemas/LiveUser"},
+          "color": {"type": "string"},
+          "can_edit": {"type": "boolean"},
+          "cursor": {"$ref": "#/components/schemas/LiveCursor"}
+        }
+      },
+      "LiveSuggestion": {
+        "type": "object",
+        "required": ["id", "author", "from", "to", "insert", "deleted", "status", "created_rev", "created_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "author": {"$ref": "#/components/schemas/LiveUser"},
+          "delegation_id": {"type": "string"},
+          "from": {"type": "integer"},
+          "to": {"type": "integer"},
+          "insert": {"type": "string"},
+          "deleted": {"type": "string"},
+          "status": {"type": "string"},
+          "created_rev": {"type": "integer"},
+          "created_at": {"type": "string"},
+          "decided_by": {"$ref": "#/components/schemas/LiveUser"},
+          "decided_at": {"type": "string"}
+        }
+      },
+      "LiveTarget": {
+        "type": "object",
+        "required": ["kind"],
+        "properties": {
+          "kind": {"type": "string"},
+          "from": {"type": "integer"},
+          "to": {"type": "integer"},
+          "rev": {"type": "integer"},
+          "quote": {"type": "string"},
+          "heading_path": {"type": "array", "items": {"type": "string"}},
+          "card_id": {"type": "string"}
+        }
+      },
+      "LiveOutcome": {
+        "type": "object",
+        "properties": {
+          "suggestion_ids": {"type": "array", "items": {"type": "string"}},
+          "pull_request_url": {"type": "string"},
+          "message": {"type": "string"}
+        }
+      },
+      "LiveDelegation": {
+        "type": "object",
+        "required": ["id", "notebook", "target", "agent", "instruction", "result", "status", "requested_by", "created_at", "updated_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "notebook": {"type": "string"},
+          "page": {"type": "string"},
+          "target": {"$ref": "#/components/schemas/LiveTarget"},
+          "agent": {"$ref": "#/components/schemas/LiveUser"},
+          "instruction": {"type": "string"},
+          "result": {"type": "string"},
+          "status": {"type": "string"},
+          "activity": {"type": "string"},
+          "parent_id": {"type": "string"},
+          "requested_by": {"$ref": "#/components/schemas/LiveUser"},
+          "created_at": {"type": "string"},
+          "updated_at": {"type": "string"},
+          "outcome": {"$ref": "#/components/schemas/LiveOutcome"}
+        }
+      },
+      "LiveCommentMessage": {
+        "type": "object",
+        "required": ["id", "author", "author_name", "body", "created_at", "mine"],
+        "properties": {
+          "id": {"type": "string"},
+          "author": {"type": "string"},
+          "author_name": {"type": "string"},
+          "body": {"type": "string"},
+          "created_at": {"type": "string"},
+          "edited_at": {"type": "string"},
+          "mine": {"type": "boolean"}
+        }
+      },
+      "LivePageComment": {
+        "type": "object",
+        "required": ["id", "quote", "detached", "resolved", "created_at", "messages"],
+        "properties": {
+          "id": {"type": "string"},
+          "from": {"type": "integer"},
+          "to": {"type": "integer"},
+          "quote": {"type": "string"},
+          "detached": {"type": "boolean"},
+          "resolved": {"type": "boolean"},
+          "resolved_by_name": {"type": "string"},
+          "created_at": {"type": "string"},
+          "messages": {"type": "array", "items": {"$ref": "#/components/schemas/LiveCommentMessage"}}
+        }
+      },
+      "LiveYou": {
+        "type": "object",
+        "required": ["client_id", "user", "can_edit"],
+        "properties": {"client_id": {"type": "string"}, "user": {"$ref": "#/components/schemas/LiveUser"}, "can_edit": {"type": "boolean"}}
+      },
+      "LiveLimits": {
+        "type": "object",
+        "required": ["max_step_bytes", "max_page_bytes", "steps_per_second", "presence_interval_ms", "stream_lifetime_seconds"],
+        "properties": {
+          "max_step_bytes": {"type": "integer"},
+          "max_page_bytes": {"type": "integer"},
+          "steps_per_second": {"type": "integer"},
+          "presence_interval_ms": {"type": "integer"},
+          "stream_lifetime_seconds": {"type": "integer"}
+        }
+      },
+      "LiveSnapshot": {
+        "type": "object",
+        "required": ["epoch", "rev", "seq", "text", "hash", "saved_rev", "participants", "suggestions", "delegations", "comments", "you", "limits"],
+        "properties": {
+          "asset_id": {"type": "string"},
+          "epoch": {"type": "string"},
+          "rev": {"type": "integer"},
+          "seq": {"type": "integer"},
+          "text": {"type": "string"},
+          "hash": {"type": "string"},
+          "saved_rev": {"type": "integer"},
+          "participants": {"type": "array", "items": {"$ref": "#/components/schemas/LiveParticipant"}},
+          "suggestions": {"type": "array", "items": {"$ref": "#/components/schemas/LiveSuggestion"}},
+          "delegations": {"type": "array", "items": {"$ref": "#/components/schemas/LiveDelegation"}},
+          "comments": {"type": "array", "items": {"$ref": "#/components/schemas/LivePageComment"}},
+          "you": {"$ref": "#/components/schemas/LiveYou"},
+          "limits": {"$ref": "#/components/schemas/LiveLimits"}
+        }
+      },
+      "LiveStepsResponse": {"type": "object", "required": ["rev", "seq"], "properties": {"rev": {"type": "integer"}, "seq": {"type": "integer"}}},
+      "LiveSaveResponse": {
+        "type": "object",
+        "required": ["rev", "hash", "committed"],
+        "properties": {"rev": {"type": "integer"}, "hash": {"type": "string"}, "committed": {"type": "boolean"}, "commit": {"type": "string"}}
+      },
+      "LiveSuggestionDecisionResponse": {
+        "type": "object",
+        "required": ["rev", "seq", "suggestions"],
+        "properties": {
+          "rev": {"type": "integer"},
+          "seq": {"type": "integer"},
+          "suggestions": {"type": "array", "items": {"$ref": "#/components/schemas/LiveSuggestion"}}
+        }
+      },
+      "LiveErrorBody": {"type": "object", "required": ["code", "message"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}}},
+      "LiveStep": {
+        "type": "object",
+        "required": ["rev", "client_id", "step_id", "author", "changes", "at"],
+        "properties": {
+          "rev": {"type": "integer"},
+          "client_id": {"type": "string"},
+          "step_id": {"type": "string"},
+          "author": {"$ref": "#/components/schemas/LiveUser"},
+          "changes": {"$ref": "#/components/schemas/LiveChanges"},
+          "suggestion_id": {"type": "string"},
+          "at": {"type": "string"}
+        }
+      },
+      "LiveErrorResponse": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {"$ref": "#/components/schemas/LiveErrorBody"},
+          "epoch": {"type": "string"},
+          "rev": {"type": "integer"},
+          "steps": {"type": "array", "items": {"$ref": "#/components/schemas/LiveStep"}}
+        }
+      },
+      "NotebookPageDTO": {
+        "type": "object",
+        "required": ["file", "title", "type", "hash", "size", "updated_at"],
+        "properties": {
+          "file": {"type": "string"},
+          "title": {"type": "string"},
+          "type": {"type": "string"},
+          "hash": {"type": "string"},
+          "size": {"type": "integer"},
+          "updated_at": {"type": "string", "format": "date-time"},
+          "links": {"type": "array", "items": {"type": "string"}},
+          "asset_id": {"$ref": "#/components/schemas/AssetID"}
+        }
+      },
+      "Rename": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
+      "SettledAnswer": {
+        "type": "object",
+        "required": ["done"],
+        "properties": {
+          "done": {"type": "boolean"},
+          "renamed": {"type": "array", "items": {"$ref": "#/components/schemas/Rename"}},
+          "changed": {"type": "array", "items": {"type": "string"}},
+          "ticket_reopened": {"type": "boolean"},
+          "message": {"type": "string"}
+        }
+      },
+      "ReviewRegion": {
+        "type": "object",
+        "required": ["before_start", "before_end", "after_start", "after_end", "before", "after"],
+        "properties": {
+          "before_start": {"type": "integer"},
+          "before_end": {"type": "integer"},
+          "after_start": {"type": "integer"},
+          "after_end": {"type": "integer"},
+          "before": {"type": "string"},
+          "after": {"type": "string"}
+        }
+      },
+      "ReviewPage": {
+        "type": "object",
+        "required": ["path", "title", "status", "regions"],
+        "properties": {
+          "path": {"type": "string"},
+          "title": {"type": "string"},
+          "status": {"type": "string"},
+          "problem": {"type": "string"},
+          "regions": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewRegion"}}
+        }
+      },
+      "ReviewResult": {
+        "type": "object",
+        "required": ["kept", "pages", "truncated"],
+        "properties": {
+          "kept": {"type": "boolean"},
+          "pages": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewPage"}},
+          "truncated": {"type": "boolean"},
+          "truncated_reason": {"type": "string"},
+          "agent": {"type": "string"},
+          "run": {"$ref": "#/components/schemas/OwnerRun"},
+          "checks_skipped": {"type": "boolean"},
+          "combined": {"type": "object", "additionalProperties": {"type": "string"}},
+          "sources": {"type": "array", "items": {"type": "string"}},
+          "combine_job": {"type": "string"}
+        }
+      },
+      "SkippedPage": {"type": "object", "required": ["file", "problem"], "properties": {"file": {"type": "string"}, "problem": {"type": "string"}}},
+      "HarnessOverview": {
+        "type": "object",
+        "required": [
+          "settings",
+          "worker_models",
+          "api_key_providers",
+          "worker_online",
+          "helper_checked_at",
+          "helper_mode",
+          "execution_ready",
+          "saved_keys",
+          "agents",
+          "setups"
+        ],
+        "properties": {
+          "settings": {"$ref": "#/components/schemas/AgentModelSettings"},
+          "worker_models": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessModel"}},
+          "api_key_providers": {"type": "array", "items": {"type": "string"}},
+          "worker_online": {"type": "boolean"},
+          "helper_checked_at": {"type": "string", "format": "date-time", "nullable": true},
+          "helper_mode": {"type": "string", "enum": ["in_process", "separate"]},
+          "execution_ready": {"type": "boolean"},
+          "saved_keys": {"type": "array", "items": {"$ref": "#/components/schemas/SavedModelKey"}},
+          "agents": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessAgent"}},
+          "setups": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessSetupView"}}
+        }
+      },
+      "HarnessChange": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["action", "worker", "harness", "name"],
+            "properties": {
+              "action": {"type": "string", "enum": ["create"]},
+              "worker": {"type": "string", "minLength": 1},
+              "harness": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "maxLength": 40, "description": "One line, with a letter or number and no @, < or >.", "minLength": 1},
+              "initials": {"type": "string", "maxLength": 2},
+              "role": {"type": "string", "maxLength": 80},
+              "instructions": {"type": "string", "maxLength": 4000}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action", "agent"],
+            "properties": {
+              "action": {"type": "string", "enum": ["name"]},
+              "agent": {"type": "string", "minLength": 1},
+              "profile_revision": {"type": "string", "minLength": 1},
+              "name": {"type": "string", "maxLength": 40, "description": "One line, with a letter or number and no @, < or >."},
+              "initials": {"type": "string", "maxLength": 2},
+              "role": {"type": "string", "maxLength": 80},
+              "instructions": {"type": "string", "maxLength": 4000}
+            },
+            "additionalProperties": false,
+            "anyOf": [{"required": ["profile_revision"]}, {"not": {"anyOf": [{"required": ["role"]}, {"required": ["instructions"]}]}}]
+          },
+          {
+            "type": "object",
+            "required": ["action", "agent"],
+            "properties": {"action": {"type": "string", "enum": ["remove"]}, "agent": {"type": "string", "minLength": 1}},
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action", "revision"],
+            "properties": {
+              "action": {"type": "string", "enum": ["save"]},
+              "agent": {"type": "string", "minLength": 1},
+              "revision": {"type": "integer", "minimum": 0},
+              "provider": {"type": "string"},
+              "model": {"type": "string"},
+              "api_key": {"type": "string", "writeOnly": true},
+              "remove_key": {"type": "boolean"}
+            },
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["provider", "model"],
+                    "properties": {"provider": {"type": "string", "minLength": 1}, "model": {"type": "string", "minLength": 1}}
+                  },
+                  {
+                    "type": "object",
+                    "properties": {"provider": {"type": "string", "enum": [""]}, "model": {"type": "string", "enum": [""]}}
+                  }
+                ]
+              },
+              {
+                "not": {
+                  "type": "object",
+                  "required": ["api_key", "remove_key"],
+                  "properties": {"api_key": {"type": "string", "minLength": 1}, "remove_key": {"type": "boolean", "enum": [true]}}
+                }
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "required": ["action", "revision"],
+            "properties": {
+              "action": {"type": "string", "enum": ["validate"]},
+              "agent": {"type": "string", "minLength": 1},
+              "revision": {"type": "integer", "minimum": 0},
+              "use": {"type": "boolean"}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action", "revision", "validation"],
+            "properties": {
+              "action": {"type": "string", "enum": ["confirm"]},
+              "agent": {"type": "string", "minLength": 1},
+              "revision": {"type": "integer", "minimum": 0},
+              "validation": {"type": "integer", "minimum": 0}
+            },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "NoteUpload": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["upload", "abort"],
+            "properties": {"upload": {"type": "string", "pattern": "^[0-9a-f]{32}$"}, "abort": {"type": "boolean", "enum": [true]}},
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["upload", "file"],
+            "properties": {
+              "upload": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+              "file": {"type": "string", "minLength": 1},
+              "offset": {"type": "integer", "minimum": 0},
+              "data": {"type": "string", "format": "byte"},
+              "done": {"type": "boolean"},
+              "abort": {"type": "boolean", "enum": [false]}
+            },
+            "additionalProperties": false,
+            "anyOf": [
+              {"type": "object", "required": ["data"], "properties": {"data": {"type": "string", "format": "byte", "minLength": 1}}},
+              {"type": "object", "required": ["done"], "properties": {"done": {"type": "boolean", "enum": [true]}}}
+            ]
+          }
+        ]
+      },
+      "SavedPage": {"type": "object", "required": ["page"], "properties": {"page": {"$ref": "#/components/schemas/NotebookPageDTO"}}},
+      "ProposedPageResponse": {"type": "object", "required": ["suggested"], "properties": {"suggested": {"type": "integer"}}},
+      "LiveChanges": {
+        "type": "array",
+        "items": {
+          "oneOf": [
+            {"type": "integer", "minimum": 0},
+            {"type": "array", "items": {"oneOf": [{"type": "integer", "minimum": 0}, {"type": "string"}]}, "minItems": 1}
+          ]
+        },
+        "description": "CodeMirror change set. An integer retains that many UTF-16 units. An array starts with the number to delete and continues with the lines to insert."
+      },
+      "NotebookRefusal": {
+        "type": "object",
+        "required": ["code", "message", "pages"],
+        "properties": {
+          "code": {"type": "string"},
+          "message": {"type": "string"},
+          "pages": {"type": "array", "items": {"type": "string"}},
+          "base": {"type": "string"},
+          "mine": {"type": "string"},
+          "theirs": {"type": "string"}
+        }
+      },
+      "NotebookConflictDetails": {"type": "object", "required": ["error"], "properties": {"error": {"$ref": "#/components/schemas/NotebookRefusal"}}},
+      "LiveEpoch": {
+        "type": "object",
+        "required": ["epoch"],
+        "properties": {"epoch": {"type": "string", "minLength": 1}},
+        "additionalProperties": false
+      },
+      "LiveBatchDecision": {
+        "type": "object",
+        "properties": {"epoch": {"type": "string"}, "ids": {"type": "array", "items": {"type": "string"}, "maxItems": 500}},
+        "required": ["epoch", "ids"],
+        "additionalProperties": false
+      },
+      "FolderJobAction": {
+        "type": "object",
+        "required": ["job_id"],
+        "properties": {"job_id": {"type": "string", "minLength": 1}},
+        "additionalProperties": false
+      },
+      "ChangeBrowserPushInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["action", "subscription"],
+            "properties": {
+              "action": {"type": "string", "enum": ["subscribe"]},
+              "subscription": {
+                "type": "object",
+                "required": ["endpoint", "keys"],
+                "properties": {
+                  "endpoint": {"type": "string", "format": "uri", "pattern": "^https://", "description": "Supported browser push service, without credentials or explicit port."},
+                  "keys": {
+                    "type": "object",
+                    "required": ["p256dh", "auth"],
+                    "properties": {"p256dh": {"type": "string", "minLength": 1}, "auth": {"type": "string", "minLength": 1}}
+                  }
+                }
+              },
+              "origin": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Optional HTTP(S) origin only, without user information, path, query or fragment."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action", "endpoint"],
+            "properties": {"action": {"type": "string", "enum": ["unsubscribe", "test"]}, "endpoint": {"type": "string", "minLength": 1}},
+            "additionalProperties": false
+          }
+        ]
+      },
+      "ChangePhoneAlertsInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": ["action", "url"],
+            "properties": {
+              "action": {"type": "string", "enum": ["save"]},
+              "url": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uri",
+                "pattern": "^https?://[^/#?]+[^#]*$",
+                "maxLength": 2048,
+                "writeOnly": true,
+                "description": "Absolute HTTP(S) link with host, no fragment or surrounding whitespace, at most 2048 bytes."
+              },
+              "origin": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "Optional HTTP(S) origin only, without user information, path, query or fragment."
+              },
+              "time_zone": {"type": "string"}
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action"],
+            "properties": {"action": {"type": "string", "enum": ["test", "remove"]}},
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SetProjectChecksInput": {
+        "type": "object",
+        "required": ["preset"],
+        "properties": {"preset": {"type": "string", "enum": ["automatic", "website", "none"]}},
+        "additionalProperties": false
+      },
+      "ConnectGitHubInput": {
+        "type": "object",
+        "required": ["token"],
+        "properties": {"token": {"type": "string", "writeOnly": true}},
+        "additionalProperties": false
+      },
+      "AddGitHubProjectInput": {
+        "type": "object",
+        "required": ["repository"],
+        "properties": {
+          "repository": {"type": "string", "minLength": 1, "description": "GitHub owner/repository with push access and a usable default branch."}
+        },
+        "additionalProperties": false
+      },
+      "AddGitProjectInput": {
+        "type": "object",
+        "required": ["url"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uri",
+            "pattern": "^https://",
+            "maxLength": 512,
+            "description": "Public HTTPS repository URL. Port 443 only. No credentials, query, fragment, percent escapes or backslashes. Use 1 to 21 path segments with letters, digits, period, underscore, tilde or dash."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetIssueSourceInput": {
+        "type": "object",
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^(?!\\s)(?!.*\\s$)[^,\\u0000-\\u001F\\u007F-\\u009F]+$",
+            "description": "Required even when disabling intake. No commas, control characters or surrounding whitespace."
+          }
+        },
+        "required": ["label"],
+        "additionalProperties": false
+      },
+      "CreateFolderProjectInput": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string", "minLength": 1, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$"}},
+        "additionalProperties": false
+      },
+      "CreateANotebookInput": {
+        "type": "object",
+        "properties": {
+          "title": {"type": "string", "minLength": 1, "maxLength": 80},
+          "template": {"type": "string", "default": "blank", "enum": ["", "blank", "compare-options", "diary", "house-renovation", "product-research", "property-purchase"]},
+          "project": {"type": "string", "nullable": true}
+        },
+        "required": ["title"],
+        "additionalProperties": false
+      },
+      "SaveNotePageInput": {
+        "type": "object",
+        "properties": {"content": {"type": "string"}, "base_hash": {"type": "string", "pattern": "^([0-9a-f]{64})?$"}},
+        "additionalProperties": false
+      },
+      "RestorePageVersionInput": {
+        "type": "object",
+        "properties": {"base_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        "required": ["base_hash"],
+        "additionalProperties": false
+      },
+      "SubmitPageEditInput": {
+        "type": "object",
+        "properties": {
+          "epoch": {"type": "string"},
+          "base_rev": {"type": "integer", "minimum": 0},
+          "client_id": {"type": "string"},
+          "step_id": {"type": "string"},
+          "changes": {"$ref": "#/components/schemas/LiveChanges"}
+        },
+        "required": ["epoch", "base_rev", "client_id", "step_id", "changes"],
+        "additionalProperties": false
+      },
+      "UpdateCursorInput": {
+        "type": "object",
+        "properties": {"epoch": {"type": "string"}, "client_id": {"type": "string"}, "cursor": {"$ref": "#/components/schemas/LiveCursor"}},
+        "required": ["epoch", "client_id", "cursor"],
+        "additionalProperties": false
+      },
+      "AddPageCommentInput": {
+        "type": "object",
+        "properties": {
+          "epoch": {"type": "string"},
+          "rev": {"type": "integer", "minimum": 0},
+          "from": {"type": "integer", "minimum": 0},
+          "to": {"type": "integer", "minimum": 0},
+          "body": {"type": "string", "minLength": 1, "maxLength": 4000}
+        },
+        "required": ["epoch", "rev", "from", "to", "body"],
+        "additionalProperties": false
+      },
+      "ReplyToPageCommentInput": {
+        "type": "object",
+        "properties": {"body": {"type": "string", "minLength": 1, "maxLength": 4000}},
+        "required": ["body"],
+        "additionalProperties": false
+      },
+      "DelegatePageWorkInput": {
+        "type": "object",
+        "properties": {
+          "page": {"type": "string"},
+          "target": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["kind", "rev", "quote", "to", "from"],
+                "properties": {
+                  "kind": {"type": "string", "enum": ["selection"]},
+                  "rev": {"type": "integer", "minimum": 0},
+                  "quote": {"type": "string", "minLength": 1},
+                  "to": {"type": "integer", "minimum": 0},
+                  "from": {"type": "integer", "minimum": 0}
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["kind", "heading_path"],
+                "properties": {
+                  "kind": {"type": "string", "enum": ["section"]},
+                  "heading_path": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1}
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["kind", "card_id"],
+                "properties": {"kind": {"type": "string", "enum": ["card"]}, "card_id": {"type": "string", "minLength": 1}},
+                "additionalProperties": false
+              }
+            ]
+          },
+          "agent": {"type": "string"},
+          "instruction": {"type": "string", "minLength": 1},
+          "result": {"type": "string", "enum": ["suggestions", "pr"]},
+          "parent_id": {"type": "string"}
+        },
+        "required": ["target", "instruction", "result"],
+        "anyOf": [
+          {"type": "object", "required": ["page"], "properties": {"page": {"type": "string", "minLength": 1}}},
+          {
+            "type": "object",
+            "required": ["target"],
+            "properties": {"target": {"properties": {"kind": {"type": "string", "enum": ["card"]}}, "required": ["kind"]}}
+          }
+        ],
+        "additionalProperties": false
+      },
       "HarnessSettings": {
         "type": "object", "additionalProperties": false,
         "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
@@ -2869,7 +6176,7 @@
           "revision": { "type": "integer", "minimum": 0 },
           "provider": { "type": "string", "description": "Empty, like the model, when the harness uses its own default." },
           "model": { "type": "string" },
-          "validation": { "type": "integer", "minimum": 0 },
+          "validation": { "type": "integer", "minimum": 0, "description": "Identifies a check. Changing a shared API key can require a fresh check even when the model revision stays the same. A request to use an unconfirmed model after the previous check does not carry over." },
           "status": { "type": "string" },
           "confirmed": { "type": "boolean" },
           "checked_at": { "type": "string", "format": "date-time" },
@@ -2886,7 +6193,7 @@
           "folder_projects": { "type": "boolean", "description": "Worker has the projects folder mounted and can run jobs in its version-controlled projects. Only such a claim carries a folder_project, which names the project by alias and has no token, no zip and no publication policy." },
           "checks_presets": { "type": "boolean", "description": "Worker understands checks_preset and checks the project with its saved preset. Without this flag the claim carries no checks_preset, so an older Worker never receives a field it rejects." },
           "web_research": { "type": "boolean", "description": "This standalone Worker serves a Projects folder and can fetch web pages before a notebook agent starts." },
-          "reply_jobs": { "type": "boolean", "description": "Worker can run ticket replies from text alone, without tools or project access. Without this flag and project_replies, or after more than ten minutes in the queue, the reply fails at claim with HTTP 204." },
+          "reply_jobs": { "type": "boolean", "description": "Worker can run ticket replies from text alone, without tools or project access. Only Pi and Claude Code can answer from text alone. If neither this flag nor project_replies supports the requested agent, the claim skips that reply for another Worker. After more than ten minutes in the queue the reply fails at claim with HTTP 204." },
           "project_replies": { "type": "boolean", "description": "This Worker gives a mentioned agent its own copy of the project, with its tools. Only then does a reply claim name the project and carry project_reply, so an older Worker never receives a field it rejects." },
           "notebook_sources": { "type": "boolean", "description": "Worker copies a notebook hand-off's sources into the agent's workspace. A claim without this flag never receives a job with sources: the Controller fails that job and answers 204, so an older Worker never runs a hand-off without its sources." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },
