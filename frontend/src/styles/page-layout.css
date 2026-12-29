@@ -124,7 +124,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .workbench .owner-board .section-heading { flex-wrap: wrap; }
 .workbench .thread-review { min-width: 0; padding: 16px; background: var(--panel); overflow-wrap: anywhere; }
 /* Rearranging cards behind the modal must not scroll the board underneath it. */
-html:has(.request-peek) { overflow-anchor: none; }
+html:has(.request-peek:where(:not(.is-leaving *))) { overflow-anchor: none; }
 .request-peek { position: fixed; inset: 0 0 0 auto; z-index: 11; width: var(--peek-width); background: var(--panel); border-radius: var(--radius-lg) 0 0 var(--radius-lg); border-left: 1px solid var(--line); box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 64px; }
 .request-peek:focus { outline: none; }
 .peek-shade { position: fixed; inset: 0; z-index: 11; background: var(--scrim); }
@@ -147,8 +147,8 @@ html:has(.request-peek) { overflow-anchor: none; }
 .workbench .ticket-page > .thread-review :is(h2, h3, h4, p, .task-reply) { max-width: 720px; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
-  .workbench:has(.request-peek) { margin-right: var(--peek-width); }
-  .workbench:has(.request-peek) .board-filters { right: calc(var(--peek-width) + var(--page-edge)); }
+  .workbench:has(.request-peek:where(:not(.is-leaving *))) { margin-right: var(--peek-width); }
+  .workbench:has(.request-peek:where(:not(.is-leaving *))) .board-filters { right: calc(var(--peek-width) + var(--page-edge)); }
 }
 @media (--phone) {
   .request-peek { width: 100%; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }

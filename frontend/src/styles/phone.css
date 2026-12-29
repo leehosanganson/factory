@@ -39,7 +39,8 @@ dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column;
 .command-menu .command-keys kbd:nth-child(n+3) { margin-left: 12px; }
 @media (max-width: 640px) {
   dialog.command-menu.confirm-layer[open] { width: 100%; max-width: none; height: 68dvh; margin: auto 0 var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(16px, env(safe-area-inset-top))); padding-bottom: max(12px, env(safe-area-inset-bottom)); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-  .command-menu::before { content: ''; flex: none; width: 44px; height: 4px; background: var(--control-line); border-radius: 4px; margin: 0 auto 12px; }
+  .command-menu > .sheet-handle { display: grid; }
+  .command-menu { --away: translateY(100%); --away-fade: 1; }
   .command-keys { display: none; }
   .command-menu .command-title { flex-direction: column; gap: 2px; }
   .command-menu .command-title > .muted { text-align: left; flex: none; }

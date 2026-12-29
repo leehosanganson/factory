@@ -103,7 +103,7 @@ kbd { color: var(--ink-soft); padding: 2px 6px; border: 1px solid var(--line); b
 @media (width >= 941px) and (pointer: fine) and (not (any-pointer: coarse)) {
   .sidebar .account-panel :is(a, .quiet, summary) { min-height: 36px; padding-inline: 8px; }
 }
-html:has(.menu-drawer[open]) { overflow: hidden; }
+html:has(.menu-drawer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .menu-drawer::backdrop { background: var(--scrim); }
 html:has(.phone-bar) { scroll-padding-bottom: calc(53px + env(safe-area-inset-bottom)); }
 .workbench:has(.phone-bar) { padding-top: env(safe-area-inset-top); }
@@ -111,7 +111,7 @@ html:has(.phone-bar) { scroll-padding-bottom: calc(53px + env(safe-area-inset-bo
 /* A message floats over the end of the page, so the page can scroll its last row out from under it. */
 .workbench:has(.phone-bar):has(.action-toast):not(:has(.has-canvas)) main { padding-bottom: calc(var(--phone-bar-height) + 80px); }
 @media (--phone) {
-  body:has(dialog[open], .request-peek, .thread-review, .review-screen, .selection-action, .is-sheet, .page-editor:focus-within, input:focus, textarea:focus, [contenteditable]:focus) .phone-bar { visibility: hidden; }
+  body:has(dialog[open]:where(:not(.is-leaving)), .request-peek:where(:not(.is-leaving *)), .thread-review:where(:not(.is-leaving *)), .review-screen, .selection-action, .is-sheet:where(:not(.is-leaving)), .page-editor:focus-within, input:focus, textarea:focus, [contenteditable]:focus) .phone-bar { visibility: hidden; }
   .workbench .writing-page .page-format { bottom: var(--phone-bar-height, 0px); }
   .writing-page:has(.page-editor:focus-within) .page-format { bottom: calc(8px + env(safe-area-inset-bottom)); }
 }

@@ -42,7 +42,7 @@
 }
 .request-composer { width: min(540px, 94vw); max-height: 94dvh; padding: 16px; color: var(--ink); }
 .request-composer::backdrop { background: var(--scrim); }
-body:has(.request-composer[open]) { overflow: hidden; }
+body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .request-composer form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .request-composer label, .request-composer textarea + p { margin-top: 8px; }
 .request-composer :is(input, select, textarea) { min-width: 0; width: 100%; min-height: var(--button-height); }
@@ -86,7 +86,8 @@ body:has(.request-composer[open]) { overflow: hidden; }
   background: var(--panel);
   box-shadow: var(--shadow-card);
 }
-.workbench .ticket { transition: border-color var(--menu) var(--ease), box-shadow var(--menu) var(--ease); }
+/* Only the card under the pointer fades its border. When a ticket closes or a card is dropped, every card changes its own. */
+.workbench .ticket:hover { transition: border-color var(--menu) var(--ease), box-shadow var(--menu) var(--ease); }
 .workbench .ticket:hover { border-color: var(--control-hover); }
 .workbench .ticket:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-soft); }
 .workbench .ticket.is-selected { border-color: var(--accent); box-shadow: none; scroll-margin-block: 20px; }

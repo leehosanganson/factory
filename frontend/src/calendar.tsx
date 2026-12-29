@@ -12,6 +12,8 @@ import { EventSheet, reached, saveEvent, type EventDraft } from './event-sheet';
 import { useFolderLabel } from './folder-names';
 import { Icon, IconButton } from './icons';
 import { Sheet, useLayer } from './layer';
+import { caught, glide, Tracker } from './motion';
+import { swallowClick } from './board-move';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { touchGrid } from './layout';
 import { useNarrowScreen } from './phone-fold';
@@ -254,6 +256,34 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   const [moving, setMoving] = useState<Moving>();
   // held is where things were put down, until the server's answer has them there.
   const [held, setHeld] = useState<Moving[]>([]);
+  // carry is the thing under the mouse and where the mouse holds it; landing is where it was let go.
+  const carry = useRef<{ key: string; x: number; y: number }>(undefined);
+  const landing = useRef<{ key: string; left: number; top: number; speed: { x: number; y: number } }>(undefined);
+  const thing = (key: string) => surface.current?.querySelector<HTMLElement>(`[data-item=${JSON.stringify(key)}]`);
+  const land = (key: string, speed = { x: 0, y: 0 }) => {
+    const one = thing(key);
+    if (!one) return;
+    const { left, top } = one.getBoundingClientRect();
+    one.style.transform = '';
+    landing.current = { key, left, top, speed };
+  };
+  function follow() {
+    const one = carry.current && thing(carry.current.key);
+    if (!one) return;
+    caught(one);
+    one.style.transform = '';
+    const { left, top } = one.getBoundingClientRect();
+    one.style.transform = `translate(${carry.current!.x - left}px, ${carry.current!.y - top}px)`;
+  }
+  // The place in the grid changes in steps, and the thing itself stays under the mouse; let go, it slides into its place.
+  useLayoutEffect(() => {
+    follow();
+    const from = landing.current, one = from && thing(from.key);
+    landing.current = undefined;
+    if (!from || !one) return;
+    const { left, top } = one.getBoundingClientRect();
+    if (left !== from.left || top !== from.top) glide(one, { x: from.left - left, y: from.top - top }, { speed: from.speed });
+  });
   const isHeld = (item: Item) => held.some((one) => one.item.key === item.key);
   const surface = useRef<HTMLDivElement>(null);
 
@@ -304,6 +334,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       await runAction<unknown>({ label, run: () => write(shift.days), undo: async () => { await write(0); await load(); } });
     }
     await load();
+    land(item.key);
     setHeld((all) => all.filter((one) => one !== moved));
   }
 
@@ -319,6 +350,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     if (!from) return;
     const { clientX, clientY, pointerId } = event, hours = (event.currentTarget as HTMLElement).closest<HTMLElement>('.calendar-hours'), scrolled = hours?.scrollTop ?? 0;
     const resize = (event.target as Element).classList.contains('calendar-resize');
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect(), hand = new Tracker();
     let now: Moving | undefined;
     const move = (at: globalThis.PointerEvent) => {
       if (at.pointerId !== pointerId || (!now && Math.hypot(at.clientX - clientX, at.clientY - clientY) < 5)) return;
@@ -327,24 +359,31 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
       let days = cell ? daysBetween(from, cell) : now?.shift.days ?? 0;
       if (resize && hours) days = 0;
       if (resize && (daysBetween(item.from, item.to) + days) * 1440 + (item.end ?? 15) - (item.start ?? 0) + minutes < 15) return;
+      hand.add(at.clientX, at.clientY, at.timeStamp);
+      if (!resize) carry.current = { key: item.key, x: box.left + at.clientX - clientX, y: box.top + at.clientY - clientY };
+      if (now && now.shift.days === days && now.shift.minutes === minutes) return follow();
       now = { item, shift: { days, minutes, resize } };
       setMoving(now);
     };
-    const end = (keep: boolean) => {
+    const end = (keep: boolean, at?: number) => {
       stop.abort(); drag.current = undefined;
       if (!now) return;
       justMoved.current = true;
       window.setTimeout(() => { justMoved.current = false; });
+      if (!resize) land(item.key, hand.speed(at));
+      carry.current = undefined;
       setMoving(undefined);
       if (keep) void put(now);
+      // The thing glides back under the button that is still down, so letting go would open it.
+      else swallowClick(true);
     };
     const stop = new AbortController(), { signal } = stop;
     window.addEventListener('pointermove', move, { signal });
-    window.addEventListener('pointerup', (at) => { if (at.pointerId === pointerId) end(true); }, { signal });
+    window.addEventListener('pointerup', (at) => { if (at.pointerId === pointerId) end(true, at.timeStamp); }, { signal });
     window.addEventListener('pointercancel', (at) => { if (at.pointerId === pointerId) end(false); }, { signal });
     window.addEventListener('blur', () => end(false), { signal });
     window.addEventListener('keydown', (typed) => { if (typed.key === 'Escape' && now) { typed.preventDefault(); typed.stopPropagation(); end(false); } }, { signal, capture: true });
-    drag.current = () => stop.abort();
+    drag.current = () => { stop.abort(); carry.current = undefined; };
   }
 
   // Shift and the arrow keys carry a thing; letting go of Shift puts it down.
