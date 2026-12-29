@@ -282,7 +282,7 @@ func notebookFailure(code, message string) error {
 	return &notebookCallError{code: code, respond: func(w http.ResponseWriter) { writeNotebookFailure(w, notebookOpResult{code: code, message: message}) }}
 }
 
-// noteFailure is the answer to a failed call: in words for people, and only in the log what the database said.
+// Do not expose raw database errors, which may include note text or connection details.
 func noteFailure(ctx context.Context, err error) error {
 	var refusal *notebookCallError
 	switch {
@@ -314,7 +314,7 @@ func noteFailure(ctx context.Context, err error) error {
 			return notebookFailure(known.code, known.err.Error())
 		}
 	}
-	log.Printf("notebook: the database could not answer: %v", err)
+	log.Printf("notebook: the database could not answer (%T)", err)
 	return notebookFailure("", "")
 }
 
@@ -345,11 +345,15 @@ func (h *Handler) databaseNotebooks(ctx context.Context) ([]FolderProject, error
 	return notebooks, err
 }
 
-// inDatabase tells which folder names of a Worker's report the database overrules. Without an answer it overrules all, so
-// no agent works in an old folder.
+// Agents must not write to a folder during or after a copy, or when its location is unknown.
 func (h *Handler) inDatabase() func(string) bool {
-	kept, err := h.databaseNotebooks(context.Background())
-	return func(name string) bool { return err != nil || namesFolder(kept, name) }
+	if h.notes == nil {
+		return func(string) bool { return false }
+	}
+	homes, err := notebookHomes(context.Background(), h.notes)
+	return func(name string) bool {
+		return err != nil || slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return home.Notebook == name })
+	}
 }
 
 // onlyInDatabase reports whether the database keeps all these notebooks, so a search of the Workers' finds nothing.
@@ -368,7 +372,10 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 		return nil
 	}
 	homes, err := notebookHomes(ctx, h.notes, notebook)
-	if err == nil && len(homes) > 0 && !homes[0].Copying {
+	if err == nil && len(homes) > 0 {
+		if homes[0].Copying {
+			return errNotebookMoving
+		}
 		return errNotebookNotAvailable
 	}
 	return err
