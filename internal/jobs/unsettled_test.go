@@ -1,11 +1,12 @@
 package restjobs
 
 import (
-	"context"
 	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 type localAttemptStore interface {
@@ -30,7 +31,14 @@ var answerCases = []struct {
 	{"uncertain", []string{"uncertain"}, true},
 	{"uncertain before a delivered run", []string{"uncertain", "delivered"}, true},
 	{"uncertain before a failed run", []string{"uncertain", "failed"}, true},
+	{"push refused", []string{"refused"}, false},
+	{"push refused before a delivered run", []string{"refused", "delivered"}, false},
+	{"uncertain before a refused push", []string{"uncertain", "refused"}, true},
+	{"held back for a secret", []string{"held"}, false},
 }
+
+// failureOf is the reason that a run saves when it proves that nothing was sent.
+var failureOf = map[string]Failure{"refused": FailurePushRefused, "held": FailureSecret}
 
 var (
 	testAnswer = VerificationEvidence{Reply: "It works this way.", Checks: []VerificationCheck{{Name: "check-01", Outcome: VerificationPassed}}}
@@ -97,6 +105,8 @@ func runLocalAnswers(t *testing.T, open func(*testing.T) localAttemptStore) {
 					if end == "delivered" {
 						status = StatusSucceeded
 						must(t, store.RecordProviderOutcomeForAttempt(a, out))
+					} else if failure := failureOf[end]; failure != "" {
+						must(t, store.RecordVerificationEvidenceForAttempt(a, VerificationEvidence{Failure: failure}))
 					} else {
 						must(t, store.MarkProviderAttemptUncertainForAttempt(a))
 					}
@@ -142,11 +152,20 @@ func TestPostgresAnswerOnlyAfterEarlierRuns(t *testing.T) {
 
 func TestPostgresRemoteAnswerOnlyAfterEarlierRuns(t *testing.T) {
 	policy := RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
-	for _, tc := range answerCases {
+	cases := append(answerCases[:len(answerCases):len(answerCases)], []struct {
+		name    string
+		earlier []string
+		refused bool
+	}{
+		{"uncertain, then found missing", []string{"missing"}, false},
+		{"refused, sent again without an answer", []string{"resent"}, true},
+		{"refused, sent again and delivered", []string{"resent and delivered"}, false},
+	}...)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := postgresTicketStore(t)
+			store, ctx := postgresTicketStore(t), t.Context()
 			claim := func(key string) AttemptHandle {
-				claim, err := store.ClaimRemoteAttempt(context.Background(), key, "worker", "boot", []string{"widget"}, false)
+				claim, err := store.ClaimRemoteAttempt(ctx, key, "worker", "boot", []string{"widget"}, false)
 				must(t, err)
 				_, err = store.BindRemotePublicationPolicy(claim.Attempt, policy)
 				must(t, err)
@@ -162,11 +181,36 @@ func TestPostgresRemoteAnswerOnlyAfterEarlierRuns(t *testing.T) {
 					must(t, store.FinishRemoteAttempt(a, StatusFailed, VerificationEvidence{}))
 					continue
 				}
-				out, status, result := testDelivery(job), StatusFailed, RemotePublicationResult{Uncertain: true}
-				if end == "delivered" {
-					status, result = StatusSucceeded, RemotePublicationResult{Outcome: &out}
+				out := testDelivery(job)
+				if end == "held" {
+					held := HeldPublication{Commit: out.Commit, Digest: strings.Repeat("b", 64), Result: secretscan.Incomplete()}
+					must(t, store.FinishRemotePublicationAttempt(a, StatusFailed, VerificationEvidence{Failure: FailureSecret}, RemotePublicationResult{Held: &held}))
+					continue
 				}
-				must(t, store.RecordRemotePublicationCommit(a, out.Commit), store.FinishRemotePublicationAttempt(a, status, VerificationEvidence{}, result))
+				must(t, store.RecordDeliveryIntent(a, out.Commit, []byte(`{"title":"exact"}`)))
+				status, evidence, result := StatusFailed, VerificationEvidence{Failure: FailurePushRefused}, RemotePublicationResult{}
+				switch end {
+				case "delivered":
+					status, evidence, result = StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}
+				case "uncertain", "missing":
+					evidence, result = VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}
+				}
+				must(t, store.FinishRemotePublicationAttempt(a, status, evidence, result))
+				if end != "missing" && !strings.HasPrefix(end, "resent") {
+					continue
+				}
+				must(t, store.QueueDelivery(ctx, job, end == "missing"))
+				task, err := store.TakeDelivery(ctx, "worker", "boot")
+				must(t, err)
+				switch end {
+				case "missing":
+					must(t, store.ResolveDelivery(ctx, job, "worker", "boot", task.OwnerToken, task.Version, nil, true))
+				case "resent and delivered":
+					must(t, store.ResolveDelivery(ctx, job, "worker", "boot", task.OwnerToken, task.Version, &out, false))
+				default:
+					_, err := store.db.Exec("UPDATE factory_deliveries SET changed_at=now()-interval '3 minutes'")
+					must(t, err)
+				}
 			}
 			_, job := admitRun(t, store, thread, "answer")
 			a := claim("answer")

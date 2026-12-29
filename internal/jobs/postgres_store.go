@@ -1749,7 +1749,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				if threadID == "" || !evidence.AnswerOnly() {
 					return ErrInvalidTransition
 				}
-				if err := refuseUnsettledAnswer(ctx, tx, a.JobID); err != nil {
+				if err := refuseUnsettledAnswer(ctx, tx, a.JobID, postgresSentAgain); err != nil {
 					return err
 				}
 			}
@@ -1926,7 +1926,7 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 		}
 	}
 	if a != nil {
-		if err := refuseLocalAnswer(ctx, tx, a.JobID, status); err != nil {
+		if err := refuseLocalAnswer(ctx, tx, a.JobID, status, postgresSentAgain); err != nil {
 			return err
 		}
 		if err := a.criteria.finishLocal(ctx, tx, a.JobID, status); err != nil {

@@ -1157,7 +1157,7 @@ func (s *SQLiteStore) FinishAttempt(handle AttemptHandle, status Status) error {
 	if err != nil {
 		return err
 	}
-	if err := refuseLocalAnswer(ctx, tx, handle.JobID, status); err != nil {
+	if err := refuseLocalAnswer(ctx, tx, handle.JobID, status, sqliteNeverResends); err != nil {
 		return err
 	}
 	if err := handle.criteria.finishLocal(ctx, tx, handle.JobID, status); err != nil {
