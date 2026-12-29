@@ -148,7 +148,7 @@ test.describe('pull request state on results', () => {
     await page.locator('[data-thread-id="pr-result"]').click();
     const line = page.locator('.thread-result .decision-block');
     await expect(line).toHaveCount(1);
-    await expect(line.getByRole('link', { name: 'Open pull request #3' })).toHaveAttribute('href', prLink);
+    await expect(line.getByRole('link', { name: 'Review changes, pull request #3' })).toHaveAttribute('href', prLink);
   });
 
   test('on a phone the pull request link is tall enough to tap', async ({ page }) => {
@@ -158,7 +158,7 @@ test.describe('pull request state on results', () => {
     await page.goto(url);
     await signIn(page, submitterToken);
     await page.locator('[data-thread-id="pr-result"]').click();
-    const link = page.locator('.thread-result .decision-block').getByRole('link', { name: 'Open pull request #3' });
+    const link = page.locator('.thread-result .decision-block').getByRole('link', { name: 'Review changes, pull request #3' });
     await expect(link).toBeVisible();
     expect(Math.round((await link.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44);
   });

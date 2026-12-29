@@ -18,7 +18,7 @@ async function open(page: Page, overrides: Partial<typeof held> = {}) {
       changes: held.findings.map(({ path }) => ({ path })), reply: 'Prepared sample settings.' })] });
 }
 
-const choice = (page: Page) => review(page).getByRole('region', { name: 'Outcome and next action' });
+const choice = (page: Page) => review(page).getByRole('region', { name: 'Decision' });
 const send = (page: Page) => choice(page).getByRole('button', { name: 'Send anyway' });
 
 test('held work shows locations and counts the findings not listed', async ({ page }) => {

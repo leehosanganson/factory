@@ -12,6 +12,7 @@ function wording(gitlab: boolean) {
     gitlab, title, noun, prefix,
     label: (number: number) => `${title} ${prefix}${number}`,
     open: (number: number) => `Open ${noun} ${prefix}${number}`,
+    review: (number: number, base?: string) => `Review changes, ${noun} ${prefix}${number}${base ? ` into ${base}` : ''}`,
   };
 }
 

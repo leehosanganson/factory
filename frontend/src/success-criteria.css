@@ -38,6 +38,5 @@
   .workbench .ticket-compose #draft-criteria { font-size: 16px; }
 }
 @media (max-width: 680px) {
-  .workbench .thread-result .ticket-choice:has(.criteria-open) button { flex: 1 1 0; }
   .ticket-header:has(.criteria-jump:not([hidden])) .asset-tag { display: none; }
 }

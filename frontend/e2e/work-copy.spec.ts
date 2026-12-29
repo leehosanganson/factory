@@ -115,12 +115,12 @@ test('checking in the ticket finds the pull request without sending', async ({ p
     return route.fulfill({ status: 202, json: {} });
   });
   await review(page).getByRole('button', { name: 'Check GitHub' }).click();
-  await expect(review(page).getByRole('link', { name: /GitHub.*#3/ })).toBeVisible();
+  await expect(review(page).getByRole('link', { name: /#3/ })).toBeVisible();
   await page.evaluate(() => { location.hash = '#board'; });
   await expect(page.locator('[data-lane="finished"]')).toContainText('Add opening hours');
   await shot(page, 'sent-board');
   await page.getByRole('button', { name: 'Add opening hours to the footer' }).click();
-  await expect(review(page).getByRole('link', { name: /GitHub.*#3/ })).toBeVisible();
+  await expect(review(page).getByRole('link', { name: /#3/ })).toBeVisible();
   await shot(page, 'sent');
 });
 
@@ -176,8 +176,8 @@ test('a refused follow-up keeps the earlier change available for review', async 
   const decision = review(page).getByRole('region', { name: 'Outcome and next action' });
   const failed = review(page).locator('.thread-block[data-status=failed]');
   await expect(failed.getByText('GitHub refused it')).toBeVisible();
-  await expect(decision.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-  await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Approve earlier result', exact: true })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Send back' })).toBeVisible();
   await expect(decision).toContainText('Approve merges the pull request from an earlier run.');
   await shot(page, 'earlier');
 });

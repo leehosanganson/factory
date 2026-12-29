@@ -142,15 +142,13 @@ test.describe('two columns', () => {
     await expect.poll(() => ticket.evaluate(node => node.scrollTop)).toBeGreaterThan(before);
   });
 
-  test('the decision moves below the result links when they need the width', async ({ page }) => {
+  test('the decision row holds its tools and buttons on one line', async ({ page }) => {
     await openReview(page, { criteria: three.map((row, i) => ({ ...row, checked: i < 2 })) });
     await fullPage(page);
     const choice = review(page).locator('.ticket-choice');
     await expect(choice).toContainText('2 of 3');
-    const links = review(page).locator('.decision-actions:has(+ .ticket-choice)');
-    const row = await box(links);
-    expect((await box(choice)).y).toBeGreaterThanOrEqual(row.y + row.height);
-    const tools = await Promise.all(['.check-mark', '.result-place', '.file-total'].map(selector => box(links.locator(selector))));
+    const row = await box(choice.locator('.decision-actions'));
+    const tools = await Promise.all(['.check-mark', '.result-place', '.criteria-open', '.approve-button'].map(selector => box(choice.locator(selector))));
     for (const tool of tools) expect(Math.abs(tool.y + tool.height / 2 - row.y - row.height / 2)).toBeLessThan(2);
   });
 
@@ -327,7 +325,6 @@ test.describe('two columns', () => {
     await openReview(page, awkwardReview());
     const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
     await expect(approve).toBeAttached();
-    await review(page).locator('.decision-block:has(.ticket-choice)').evaluate(node => node.scrollIntoView({ block: 'start' }));
     await expect(approve).toBeInViewport();
     const row = await box(review(page).locator('.ticket-choice'));
     expect(row.x + row.width).toBeLessThan((await box(side(page))).x);

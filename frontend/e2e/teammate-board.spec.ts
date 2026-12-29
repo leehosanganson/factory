@@ -137,7 +137,7 @@ for (const [name, viewport] of [['desktop', { width: 1280, height: 900 }], ['pho
       await review.locator('.check-mark').click();
       await expect(review.locator('.check-results > li')).toHaveText(['Project tests passed.']);
       await expect(review).not.toContainText(/correctness verdict|model gateway/);
-      const link = review.getByRole('link', { name: 'Open pull request #12', exact: true });
+      const link = review.getByRole('link', { name: 'Review changes, pull request #12', exact: true });
       await expect(link).toHaveAttribute('href', 'https://github.com/example/fixture/pull/12');
       await expect(review.locator('.file-total')).toHaveText('1 file');
       await expect(review.locator('.changed-files, .diff-line')).toHaveCount(0);

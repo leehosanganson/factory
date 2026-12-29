@@ -21,6 +21,7 @@ const mergeToken = "ghp-merge-secret-token"
 // fakeGitHub answers the pull request, review and merge calls for example/widget#21.
 type fakeGitHub struct {
 	onRead    func()
+	base      string
 	mu        sync.Mutex
 	closed    bool
 	merged    bool
@@ -46,7 +47,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"state":"closed","merged":false}`)
 			return
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean"}`, f.merged)
+		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q}}`, f.merged, f.base)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -222,6 +223,62 @@ func (f *mergeFixture) wantOffer(t *testing.T, want bool) {
 		if name != "submitter" && strings.Contains(body, "ship it") || name == "teammate" && strings.Contains(body, `"review":`) || name == "operator" && !want && strings.Contains(body, `"pull_request":`) {
 			t.Fatalf("%s sees private details: %s", name, body)
 		}
+	}
+}
+
+func TestMergeDestination(t *testing.T) {
+	for _, earlier := range []bool{false, true} {
+		for _, tc := range []struct {
+			name, shown, base string
+			late, conflict    bool
+		}{
+			{"same", "fix%2Fone", "fix/one", false, false},
+			{"changed", "main", "release", false, true},
+			{"late", "main", "main", true, true},
+			{"omitted", "", "release", false, false},
+			{"unknown", "main", "", false, false},
+		} {
+			t.Run(fmt.Sprintf("earlier=%t/%s", earlier, tc.name), func(t *testing.T) {
+				f := newGitHubMergeFixture(t)
+				if earlier {
+					f.finish(t, f.followUp(t, "again"), restjobs.StatusFailed, restjobs.VerificationEvidence{})
+				}
+				f.github.base = tc.base
+				if tc.late {
+					f.github.onRead = func() { f.github.onRead = func() { f.github.base = "release" } }
+				}
+				req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/merge", nil)
+				if tc.shown != "" {
+					req.Header.Set("Factory-Expected-Base", tc.shown)
+				}
+				res := httptest.NewRecorder()
+				f.handler.ServeAsDashboardSubmitter(res, req, alice)
+				if tc.conflict {
+					wantMergeError(t, res, 409, "base_changed")
+					if f.github.puts.Load() != 0 || !strings.Contains(res.Body.String(), "now goes into release") {
+						t.Fatalf("expected refusal before merge: %s", res.Body.String())
+					}
+					f.wantOffer(t, true)
+					if res := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice); !strings.Contains(res.Body.String(), `"base":"release"`) {
+						t.Fatalf("the ticket names the old destination: %s", res.Body.String())
+					}
+				} else if res.Code != 200 || f.github.puts.Load() != 1 {
+					t.Fatalf("expected one merge: %d %s", res.Code, res.Body.String())
+				}
+			})
+		}
+	}
+}
+
+func TestMergeDestinationMustBeEncoded(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/merge", nil)
+	req.Header.Set("Factory-Expected-Base", "%zz")
+	res := httptest.NewRecorder()
+	f.handler.ServeAsDashboardSubmitter(res, req, alice)
+	wantMergeError(t, res, 400, "invalid_request")
+	if f.github.puts.Load() != 0 {
+		t.Fatal("merged with an unreadable destination")
 	}
 }
 

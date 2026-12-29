@@ -115,7 +115,7 @@ test('every chevron of the checks is the same size and stands at the right edge'
   await expect(review(page).getByText('2 more checks', { exact: true })).toBeVisible();
 });
 
-test('on a phone the branch and checks precede the shared Send back and Approve row', async ({ page }) => {
+test('on a phone the link and checks precede the shared Send back and Approve row', async ({ page }) => {
   // The sheet slides in, which would move what is measured.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -132,12 +132,10 @@ test('on a phone the branch and checks precede the shared Send back and Approve 
   expect(check.height).toBeGreaterThanOrEqual(44);
   expect(check.y + check.height).toBeLessThanOrEqual(first.y);
   expect([second.y, second.width, second.height]).toEqual([first.y, first.width, first.height]);
-  const row = await box(review(page).locator('.ticket-choice'));
+  const row = await box(review(page).locator('.choice-buttons'));
   expect(second.x).toBe(row.x);
   expect(first.x + first.width).toBe(row.x + row.width);
   expect(below.y + below.height).toBeLessThanOrEqual(first.y);
-  // A long name breaks; the number stays whole.
-  expect((await box(link.locator('.result-number'))).height).toBeLessThan(30);
   // A passing check leaves the same decision row.
   mock.jobs = [result({ pull_request, verification: { checks: [passed] } })];
   await page.reload();
@@ -155,9 +153,10 @@ test('Approve names the branch the pull request goes into', async ({ page }) => 
   const pull = (base?: string) => ({ url: 'https://github.com/example/site/pull/16', number: 16, can_merge: true, review: { state: 'approved', base } });
   const mock = await openReview(page, { jobs: [result({ pull_request: pull('main'), verification: { checks: [] } })] });
   const link = review(page).locator('.decision-actions .pr-link');
-  await expect(link).toHaveText('#16 into main');
+  await expect(link).toHaveText('Review changes');
   await expect(link.locator('svg')).toHaveCount(0);
-  await expect(link).toHaveAccessibleName('Open pull request #16, into main');
+  await expect(link).toHaveAccessibleName('Review changes, pull request #16 into main');
+  await expect(review(page).locator('.ticket-choice').getByText('Into main', { exact: true })).toBeInViewport();
   const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
   await expect(approve).toHaveAttribute('title', 'Merges pull request 16 into main');
   await approve.click();
@@ -165,7 +164,7 @@ test('Approve names the branch the pull request goes into', async ({ page }) => 
   // A branch Factory does not know is left out.
   mock.jobs = [result({ pull_request: pull(), verification: { checks: [] } })];
   await page.reload();
-  await expect(link).toHaveText('#16');
+  await expect(link).toHaveAccessibleName('Review changes, pull request #16');
   await approve.click();
   await expect(page.getByRole('group', { name: 'Approve anyway?', exact: true })).toContainText('If you approve, pull request #16 is merged.');
 });
