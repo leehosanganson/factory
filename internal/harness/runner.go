@@ -45,6 +45,7 @@ func SupportsLiveNotes(adapter string) bool {
 
 type Task struct {
 	OnStep func(code string)
+	Usage  *UsageLog
 	// TextOnly requires a fresh, unsaved session without tools.
 	TextOnly bool
 	WorkDir  string
@@ -54,12 +55,14 @@ type Task struct {
 	NotesDir string
 	// HandInDir, when set, is a folder in StateDir that the agent may write to. An adapter whose agent keeps to WorkDir
 	// by itself must name it.
-	HandInDir  string
-	Prompt     string
-	ReplyLimit int
-	Resume     bool
+	HandInDir string
+	Prompt    string
+	// FreshHistory is fitted ticket context for a new session only, never a resumed turn.
+	FreshHistory string
+	ReplyLimit   int
+	Resume       bool
 	// Started, when set, is called once the agent process has started with this task's prompt.
-	// A live steer note is acknowledged only after it.
+	// A live steer note is acknowledged only after it, and RunCounted takes a failed try without it as one that used nothing.
 	Started func()
 	// Log receives the agent's diagnostic output (its standard error). Nil
 	// discards it.

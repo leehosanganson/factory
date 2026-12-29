@@ -27,7 +27,13 @@ if asked '^Count the stars'; then
   exec sleep 40
 fi
 answer=$(
-if asked 'Write the decision down'; then
+if asked '^Count the ideas'; then
+  if [ "\${0##*/}" = reviewer ] && asked 'Write three ideas' && asked 'I wrote a note with three ideas.' && grep -q 'Bake bread' hello.md; then
+    echo 'I found three ideas in the same file.'
+  else
+    echo 'I lost the ticket history or file.'
+  fi
+elif asked 'Write the decision down'; then
   folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
   printf '%s\\n' '---' 'type: decision' '---' '# Start with one stall' '' 'One stall on Saturdays.' > "$folder/notes/decision.md"
   printf '%s\\n' 'Find a table' '' 'It must fold.' > "$folder/tickets/1.md"
@@ -112,7 +118,7 @@ Bake bread, build a fort, read together.'
 fi
 ) || exit
 case "$*" in
-*stream-json*) printf '{"type":"result","subtype":"success","result":"%s"}\\n' "$answer" ;;
+*stream-json*) printf '{"type":"result","subtype":"success","modelUsage":{"garden-model":{}},"usage":{"input_tokens":21,"cache_read_input_tokens":0,"output_tokens":7},"result":"%s"}\\n' "$answer" ;;
 *) printf '%s\\n' "$answer" ;;
 esac
 `;
@@ -338,12 +344,15 @@ export class Factory {
   }
 
   // A Worker's login is the one its owner set up on that computer. Factory never sees it.
-  startWorker(login?: string) {
+  startWorker(login?: string, secondSetup = false) {
     const config = this.file('worker.json', JSON.stringify({
       controller_base_url: this.controller, shared_secret_file: join(this.root, 'worker-secret'), worker_id: 'computer',
       ...(this.provider && { provider: this.provider, commit_name: 'Journeys', commit_email: 'journeys@example.invalid' }),
       require_harness_credentials: true, repositories: { local: this.repository('worker-local') }, projects_folder: this.folder('projects'),
-      harness_profiles: { claude: { adapter: 'claude', executable: this.file('claude', agent, 0o700), repositories: ['local'] } },
+      harness_profiles: {
+        claude: { adapter: 'claude', executable: this.file('claude', agent, 0o700), repositories: ['local'] },
+        ...(secondSetup && { reviewer: { adapter: 'claude', executable: this.file('reviewer', agent, 0o700), repositories: ['local'] } }),
+      },
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
     }));
     this.run('worker', binary, ['worker', 'remote', '--config', config], login ? { CLAUDE_CODE_OAUTH_TOKEN: login } : {});

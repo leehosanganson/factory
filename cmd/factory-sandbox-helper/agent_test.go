@@ -39,6 +39,7 @@ name=$(basename "$0")
 printf '%s\n' "$@" > "$PWD/../$name.args"
 env > "$PWD/../$name.env"
 prompt=$(cat)
+case "$prompt" in *"Earlier ticket history"*) echo history > history.txt ;; esac
 key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$GEMINI_API_KEY"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
@@ -96,7 +97,7 @@ pi)
   dir=; prev=
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
   [ -z "$dir" ] || echo turn >> "$dir/1_thread.jsonl"
-  case "$*" in *"--mode json"*) echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"pi replied"}]}}' ;; *) echo "pi replied" ;; esac ;;
+  case "$*" in *"--mode json"*) echo '{"type":"message_end","message":{"role":"assistant","model":"actual","usage":{"input":12,"cacheRead":0,"output":4},"content":[{"type":"text","text":"pi replied"}]}}' ;; *) echo "pi replied" ;; esac ;;
 gemini)
   sid=; prev=
   for arg in "$@"; do case "$prev" in --session-id|--resume) sid=$arg ;; esac; prev=$arg; done
@@ -282,6 +283,9 @@ func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {
 	} {
 		t.Run(choice.adapter+"-"+choice.provider, func(t *testing.T) {
 			got := runAgent(t, agentJob(choice.adapter, choice.provider), baseProject, nil)
+			if u := got.result.Status.Usage; choice.adapter == "pi" && (u == nil || u.Model != "actual" || u.Input == nil || *u.Input != 12 || u.Cached == nil || *u.Cached != 0) {
+				t.Fatalf("sandbox usage: %+v", u)
+			}
 			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply != choice.reply {
 				t.Fatalf("result = %+v", got.result)
 			}
@@ -723,6 +727,17 @@ func TestAgentModeStartsANewConversationWhenTheSavedOneIsGone(t *testing.T) {
 	}
 }
 
+// The try that finds no session starts no agent, so the counts of the new session are the run's.
+func TestAgentModeCountsANewSessionInPlaceOfALostOne(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("pi", "anthropic")
+	spec.Resume = true
+	got := runAgent(t, spec, baseProject, nil).result
+	if u := got.Status.Usage; got.Reply != "pi replied" || u == nil || u.Input == nil || *u.Input != 12 {
+		t.Fatalf("reply=%q usage=%+v", got.Reply, u)
+	}
+}
+
 // Gemini keeps its session ID and history in the state, and starts a new
 // session when a resumed job brings none.
 func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
@@ -740,6 +755,7 @@ func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
 	}
 	spec := agentJob("gemini", "google")
 	spec.Resume = true
+	spec.FreshHistory = "\nEarlier ticket history"
 	second := runAgent(t, spec, baseProject, state)
 	if args := readText(t, filepath.Join(second.scratch, "gemini.args")); !strings.Contains(args, "--resume\n"+id+"\n") {
 		t.Fatalf("second run args = %q, want --resume %s", args, id)
@@ -749,6 +765,9 @@ func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
 	}
 
 	fresh := runAgent(t, spec, baseProject, nil)
+	if hasFile(second.bundle, "patch/files/history.txt") || !hasFile(fresh.bundle, "patch/files/history.txt") {
+		t.Error("only a fresh session should receive history")
+	}
 	if fresh.result.Status.Outcome != sandbox.OutcomeSucceeded || fresh.result.Reply != "gemini replied" {
 		t.Fatalf("result = %+v", fresh.result)
 	}

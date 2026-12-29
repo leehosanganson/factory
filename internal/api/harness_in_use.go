@@ -138,5 +138,5 @@ func (a *agentHarness) choose(next HarnessSettings, keyChanged string) {
 	for id, c := range a.checks {
 		checks[id] = &workerCheck{models: c.models, keyProviders: c.keyProviders, needsModel: c.needsModel}
 	}
-	*a = agentHarness{adapter: a.adapter, created: a.created, present: a.present, models: a.models, keyProviders: a.keyProviders, settings: next, checks: checks, inUse: standing}
+	*a = agentHarness{adapter: a.adapter, created: a.created, moved: a.moved, present: a.present, models: a.models, keyProviders: a.keyProviders, settings: next, checks: checks, inUse: standing}
 }

@@ -57,6 +57,11 @@ Feature: Tickets from the first idea to done
     Then the agent answers "I wrote a note with three ideas."
     And the Board shows "Write three ideas" under "Ready to review"
 
+  Scenario: See what the agent used for a run
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    And Details shows the model and tokens for the run
+
   Scenario: Send a result back and keep the better one
     When I ask for "Write three ideas"
     Then the agent answers "I wrote a note with three ideas."

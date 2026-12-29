@@ -896,6 +896,7 @@
   operator token, shared key: any 400 invalid_request
   worker token, no sign-in: any 401 unauthenticated
 /v1/harness?limit=5
+/v1/harness?action=move
 /v1/phone-alerts?limit=5
 
   dashboard admin, dashboard submitter: GET POST 400 invalid_request; HEAD PUT PATCH DELETE OPTIONS 404 not_found

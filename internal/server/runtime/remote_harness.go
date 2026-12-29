@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/checkoutput"
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -21,6 +22,18 @@ import (
 	"github.com/leehosanganson/factory/internal/workflow"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
+
+func ticketHistory(prompt, history string) string {
+	return restapi.FitTicketHistory(history, sandbox.MaxPromptBytes-len(prompt))
+}
+
+func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (harness.Reply, error) {
+	if !task.Resume {
+		task.Prompt += task.FreshHistory
+		task.FreshHistory = ""
+	}
+	return harness.RunCounted(ctx, runner, task)
+}
 
 // runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
 // own state directory; empty keeps the workspace's state directory.
@@ -188,9 +201,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	defer handIn.drop(claim)
 	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
 	harnessTask := harness.Task{
+		Usage:   &harness.UsageLog{},
 		OnStep:  claim.Attempt.steps.record,
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir, HandInDir: handIn.dir(),
-		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
+		Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	}
 	var reply harness.Reply
 	var plan remoteCheckPlan
@@ -308,7 +322,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
-	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+	usage := harnessTask.Usage.Report()
+	if usage != nil && redact(usage.Model) != usage.Model {
+		usage.Model = ""
+		if !usage.Valid() {
+			usage = nil
+		}
+	}
+	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess, Usage: usage}
 	if sandboxed {
 		evidence.Run.Isolation = restjobs.IsolationSandbox
 	}
@@ -622,10 +643,10 @@ func redactSecret(text, secret string) string {
 // once more in the same retained worktree without chat memory: the files
 // remain, only the conversation is lost.
 func runHarnessTask(ctx context.Context, runner harness.Runner, task harness.Task) (harness.Reply, error) {
-	reply, err := runner.Run(ctx, task)
+	reply, err := runTurn(ctx, runner, task)
 	if task.Resume && errors.Is(err, harness.ErrSessionUnavailable) {
 		task.Resume = false
-		return runner.Run(ctx, task)
+		return runTurn(ctx, runner, task)
 	}
 	return reply, err
 }
