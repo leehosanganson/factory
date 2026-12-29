@@ -294,6 +294,25 @@ func TestCommentMentionsRespectVisibility(t *testing.T) {
 	}
 }
 
+func TestUnavailableAgentStillRecognized(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "ideas", restjobs.StatusSucceeded)
+	path := "/v1/threads/" + id
+	page := keyedRequest(h, "GET", path+"/entries", "", namedPrincipalToken("alice"), "")
+	var timeline struct {
+		Choices     []restjobs.Mention `json:"mention_choices"`
+		Unavailable []restjobs.Mention `json:"unavailable_agents"`
+	}
+	if json.Unmarshal(page.Body.Bytes(), &timeline) != nil || len(timeline.Unavailable) != 1 || timeline.Unavailable[0].ID != "claude" || slices.Contains(timeline.Choices, timeline.Unavailable[0]) {
+		t.Fatalf("choices: %s", page.Body)
+	}
+	res := keyedRequest(h, "POST", path+"/comments", `{"body":"@claude make tickets","reply_only":true}`, namedPrincipalToken("alice"), "ask")
+	var got struct{ Entry restjobs.ThreadEntry }
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Entry.JobID != "" || !slices.Equal(got.Entry.Mentions, timeline.Unavailable) || len(got.Entry.SkippedReplies) != 1 {
+		t.Fatalf("comment: %s", res.Body)
+	}
+}
+
 func TestReplyOnlyOnIdleTicket(t *testing.T) {
 	h, m := ticketHandler(t)
 	id := finishedTeammateThread(t, m, "alice", "widget", "ideas", restjobs.StatusSucceeded)

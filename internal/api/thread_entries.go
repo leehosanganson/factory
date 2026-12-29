@@ -51,7 +51,13 @@ func (l *commentLimiter) allow(id string) bool {
 // mentionDirectory lists who a comment on a ticket can name. Someone who may not open the ticket is left out, also its
 // submitter or owner, so their typed name stays text like one that does not exist.
 func (h *Handler) mentionDirectory(r *http.Request, thread restjobs.ThreadSnapshot, policy *restjobs.ReplyPolicy) restjobs.MentionDirectory {
+	directory, _ := h.mentionCandidates(r, thread, policy)
+	return directory
+}
+
+func (h *Handler) mentionCandidates(r *http.Request, thread restjobs.ThreadSnapshot, policy *restjobs.ReplyPolicy) (restjobs.MentionDirectory, []restjobs.Mention) {
 	var directory restjobs.MentionDirectory
+	var unavailable []restjobs.Mention
 	for _, p := range h.people() {
 		if policy != nil {
 			if policy.Names == nil {
@@ -69,11 +75,14 @@ func (h *Handler) mentionDirectory(r *http.Request, thread restjobs.ThreadSnapsh
 		if policy != nil && a.Ready && a.supportsReply {
 			policy.ReadyAgents = append(policy.ReadyAgents, a.Name)
 		}
+		agent := restjobs.Mention{Kind: "agent", ID: a.Name, Name: a.Label}
 		if a.Ready || policy != nil {
-			directory = append(directory, restjobs.MentionCandidate{Mention: restjobs.Mention{Kind: "agent", ID: a.Name, Name: a.Label}})
+			directory = append(directory, restjobs.MentionCandidate{Mention: agent})
+		} else {
+			unavailable = append(unavailable, agent)
 		}
 	}
-	return directory
+	return directory, unavailable
 }
 
 func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resource string, caller restserver.Principal, planComment string) {
@@ -98,9 +107,11 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		entries := timeline(snapshot, comments, replies, caller.ID)
 		h.nameEntries(entries)
-		var choices []restjobs.Mention
+		var choices, unavailable []restjobs.Mention
 		if r.URL.Query().Get("after") == "" {
-			choices = h.mentionDirectory(r, snapshot, nil).Visible(snapshot.Thread)
+			var directory restjobs.MentionDirectory
+			directory, unavailable = h.mentionCandidates(r, snapshot, nil)
+			choices = directory.Visible(snapshot.Thread)
 		}
 		var steerable string
 		if holds && snapshot.Thread.CompletedAt == nil {
@@ -118,7 +129,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 				return
 			}
 		}
-		writeTimeline(w, r, entries, choices, steerable, steerableNow)
+		writeTimeline(w, r, entries, choices, unavailable, steerable, steerableNow)
 		return
 	}
 	keys := r.Header.Values("Idempotency-Key")
@@ -332,7 +343,7 @@ func (h *Handler) nameEntries(entries []restjobs.ThreadEntry) {
 	}
 }
 
-func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention, steerable string, steerableNow bool) {
+func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices, unavailable []restjobs.Mention, steerable string, steerableNow bool) {
 	invalid := func() { writeError(w, 400, "invalid_request", "Invalid timeline cursor or limit.") }
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -373,11 +384,12 @@ func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.Th
 		next = entries[limit-1].ID
 	}
 	writeJSON(w, 200, struct {
-		Entries        []restjobs.ThreadEntry `json:"entries"`
-		HasMore        bool                   `json:"has_more"`
-		NextCursor     string                 `json:"next_cursor"`
-		MentionChoices []restjobs.Mention     `json:"mention_choices,omitempty"`
-		SteerableJobID string                 `json:"steerable_job_id,omitempty"`
-		SteerableNow   bool                   `json:"steerable_now,omitempty"`
-	}{entries, more, next, choices, steerable, steerableNow})
+		Entries           []restjobs.ThreadEntry `json:"entries"`
+		HasMore           bool                   `json:"has_more"`
+		NextCursor        string                 `json:"next_cursor"`
+		MentionChoices    []restjobs.Mention     `json:"mention_choices,omitempty"`
+		UnavailableAgents []restjobs.Mention     `json:"unavailable_agents,omitempty"`
+		SteerableJobID    string                 `json:"steerable_job_id,omitempty"`
+		SteerableNow      bool                   `json:"steerable_now,omitempty"`
+	}{entries, more, next, choices, unavailable, steerable, steerableNow})
 }

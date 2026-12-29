@@ -3,7 +3,7 @@ import { expect, test, type Page, type Route } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // steer.now says whether the running agent can read a note now; steer.notes are extra timeline rows.
-type Steer = { review?: boolean; now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
+type Steer = { review?: boolean; unavailable?: () => boolean; now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
 
 async function discussion(page: Page, replyState?: () => string, teammate = false, steer: Steer = {}) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
@@ -29,7 +29,7 @@ async function discussion(page: Page, replyState?: () => string, teammate = fals
         reply_state: state, reply_to: 'comment', requested_by: 'alex', requested_by_name: 'Alex Smith',
         body: state === 'done' ? '**Ready** <img src=x onerror=alert(1)>' : 'private detail' },
     ] : [...entries, ...extra];
-    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate || steer.ended?.() ? undefined : 'notes', steerable_now: !teammate && !steer.ended?.() && (steer.now?.() ?? true), mention_choices: choices, has_more: false } });
+    return route.fulfill({ json: { entries: rows, steerable_job_id: teammate || steer.ended?.() ? undefined : 'notes', steerable_now: !teammate && !steer.ended?.() && (steer.now?.() ?? true), mention_choices: steer.unavailable?.() ? choices.slice(0, 2) : choices, unavailable_agents: steer.unavailable?.() ? choices.slice(2) : [], has_more: false } });
   });
   await page.goto(runtime.url);
   await page.getByLabel('Access token').fill(runtime.submitterToken);
@@ -59,8 +59,71 @@ test('only a resolved agent mention replaces Send back with Comment', async ({ p
   });
   await input.press('Enter');
   await expect.poll(() => sent).toEqual([{ body, reply_only: true }]);
-  await expect(comment).toBeEnabled();
-  await expect(input).toHaveValue(body);
+  await expect(page.getByRole('button', { name: /Try again.*make tickets/ })).toBeVisible();
+  await expect(input).toHaveValue('');
+});
+
+test('a run finishing just before submission cannot turn an agent comment into a follow-up', async ({ page }) => {
+  let finished = false;
+  const input = await discussion(page, undefined, false, { ended: () => finished });
+  const body = '@Codex make tickets';
+  await input.fill(body);
+  await expect(page.getByRole('radio', { name: 'Later' })).toBeChecked();
+  await page.route('**/threads/mentions/comments', route => route.fulfill({ json: { entry: { id: 'saved' }, started_job_id: finished && !route.request().postDataJSON().reply_only ? 'unwanted' : undefined } }));
+  const request = page.waitForRequest('**/threads/mentions/comments');
+  finished = true;
+  await input.press('Enter');
+  expect((await request).postDataJSON()).toEqual({ body, reply_only: true });
+});
+
+test('a lost reply response keeps its mode and key across reload and retry', async ({ page }) => {
+  const input = await discussion(page, undefined, false, { review: true });
+  const requests: unknown[] = [];
+  await page.route('**/threads/mentions/comments', route => {
+    requests.push({ key: route.request().headers()['idempotency-key'], data: route.request().postDataJSON() });
+    return requests.length === 1 ? route.abort() : route.fulfill({ json: { entry: { id: 'saved', kind: 'comment', body: '@Codex make tickets', created_at: new Date().toISOString() } } });
+  });
+  await input.fill('@Codex make tickets');
+  await input.press('Enter');
+  const retry = page.getByRole('button', { name: /Try again.*make tickets/ });
+  await expect(retry).toBeVisible();
+  await page.reload();
+  await retry.click();
+  await expect.poll(() => requests.length).toBe(2);
+  expect(requests[0]).toEqual({ key: expect.stringMatching(/^comment:.+/), data: { body: '@Codex make tickets', reply_only: true } });
+  expect(requests[1]).toEqual(requests[0]);
+});
+
+test('an agent becoming unavailable while typing stays a comment but leaves suggestions', async ({ page }) => {
+  let unavailable = false;
+  const input = await discussion(page, undefined, false, { review: true, unavailable: () => unavailable });
+  await input.fill('@Codex make tickets');
+  const comment = page.getByRole('button', { name: 'Comment', exact: true });
+  await expect(comment).toBeVisible();
+  const refreshed = page.waitForResponse('**/threads/mentions/entries?*');
+  unavailable = true;
+  await refreshed;
+  await input.fill('@Cod');
+  await expect(page.getByRole('option', { name: /Codex/ })).toHaveCount(0);
+  await input.fill('@Codex make two tickets');
+  await expect(comment).toBeVisible();
+});
+
+test('a reply leaves review notes for the next Send back', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('factory.notes.v1:mentions', JSON.stringify([
+    { jobID: 'notes', path: 'notes.md', side: 'new', line: 1, text: 'Title', note: 'Shorten the title' },
+  ])));
+  const input = await discussion(page, undefined, false, { review: true });
+  const sent: unknown[] = [];
+  await page.route('**/threads/mentions/comments', route => {
+    const data = route.request().postDataJSON();
+    sent.push(data);
+    return route.fulfill({ json: { entry: { ...data, id: 'saved' + sent.length, kind: 'comment', created_at: new Date().toISOString() } } });
+  });
+  await input.fill('@Codex make tickets');
+  await input.press('Enter');
+  await page.getByRole('button', { name: 'Send back with 1 note' }).click();
+  await expect.poll(() => sent).toEqual([{ body: '@Codex make tickets', reply_only: true }, { body: expect.stringContaining('Shorten the title') }]);
 });
 
 function noteEntry(id: string, body: string, fields: Record<string, unknown>) {

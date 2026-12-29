@@ -3,16 +3,19 @@ import type { Entry } from './discussion-rows';
 import type { TicketFields } from './ticket-fields';
 import type { ApiError } from './api';
 
-export type CommentWrite = {
-  id: string;
-  key: string;
+export type CommentDraft = {
   body: string;
-  sequence: number;
-  author: string;
   steerJob?: string;
   replyOnly?: boolean;
   starting: boolean;
   noteCount?: number;
+};
+
+export type CommentWrite = CommentDraft & {
+  id: string;
+  key: string;
+  sequence: number;
+  author: string;
   reason?: string;
   saved?: Entry;
 };
@@ -56,13 +59,14 @@ export function restoreWrites(author?: string) {
         const row = JSON.parse(sessionStorage.getItem(key) ?? 'null') as CommentWrite;
         if (!row || row.author !== author || typeof row.key !== 'string' || key !== prefix + row.key || typeof row.body !== 'string' ||
           typeof row.id !== 'string' || !Number.isSafeInteger(row.sequence) ||
+          (row.replyOnly !== undefined && typeof row.replyOnly !== 'boolean') ||
           (row.steerJob !== undefined && typeof row.steerJob !== 'string')) {
           sessionStorage.removeItem(key);
           continue;
         }
         sequence = Math.max(sequence, row.sequence);
         rows.push({ id: row.id, key: row.key, author, body: row.body, sequence: row.sequence, steerJob: row.steerJob,
-          starting: !!row.starting, noteCount: Number.isSafeInteger(row.noteCount) ? row.noteCount : 0,
+          starting: !!row.starting, replyOnly: row.replyOnly, noteCount: Number.isSafeInteger(row.noteCount) ? row.noteCount : 0,
           reason: typeof row.reason === 'string' && row.reason || unknownResult });
       } catch { /* Ignore one damaged record. */ }
     }

@@ -171,6 +171,9 @@ Feature: Tickets from the first idea to done
     Then the agent answers "I wrote a note with three ideas."
     When I comment "@Claude Code Write the decision down and make the tickets."
     Then the agent answers "I wrote it down and made two tickets."
+    And the reply links to "Find a table" and "Paint the sign" under Made
+    And I see "Find a table" under Changed
+    And I see "Paint the sign" under Changed
     And the Board shows "Write three ideas" under "Ready to review"
     And the Board shows "Find a table" under "Todo"
     And the Board shows "Paint the sign" under "Todo"

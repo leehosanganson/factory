@@ -4464,7 +4464,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. By default a comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. A person can use reply_only=true to request replies to mentions instead. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other members never start project work. Anyone with ticket access can request a reply by mentioning a supported agent in a comment that does not start work. A reply can include new tickets and notes. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. By default a comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. A person can use reply_only=true to request replies to mentions instead. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other members never start project work. Anyone with ticket access can request a reply by mentioning a supported agent in a comment that does not start work. With PostgreSQL and a compatible Worker a reply can include new tickets and notes, except on a planning ticket. There a mention can only get a reply; a planning run can make notes and propose tickets. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -6915,6 +6915,11 @@
         "properties": {
           "steerable_job_id": { "type": "string", "format": "uuid", "description": "Running Job the caller can steer. Omitted otherwise." },
           "steerable_now": { "type": "boolean", "description": "True only with steerable_job_id when a note to that Job can reach its agent before the next run: the current attempt announced live notes, its lease is valid, no stop is requested, and fewer than 3 interruption batches have been taken. Omitted otherwise." },
+          "unavailable_agents": {
+            "type": "array",
+            "description": "Known but unavailable agents on the first page. Match these for reply_only but do not suggest them. Omitted when empty.",
+            "items": { "$ref": "#/components/schemas/Mention" }
+          },
           "mention_choices": {
             "type": "array",
             "description": "Available mentions on the first page, omitted when empty.",
