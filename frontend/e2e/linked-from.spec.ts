@@ -1,5 +1,5 @@
 import { expect, test } from './fixture.js';
-import { ticketEvents } from './link-events.js';
+import { shortReads, ticketEvents } from './link-events.js';
 import { openEditor, title } from './editor-page.js';
 import { openReview, review } from './review-mock.js';
 
@@ -44,6 +44,41 @@ test('link refresh finishes a slow read and combines changes', async ({ page }) 
   expect(reads).toBe(2);
   release();
   await expect(linked).toContainText('Plan 3');
+});
+
+test('steady news reads the links at most every three seconds', async ({ page }) => {
+  await ticketEvents(page);
+  const reads: number[] = [];
+  await page.route('**/ui/api/v1/assets?linked_from=A-7', route => {
+    reads.push(performance.now());
+    return route.fulfill({ json: { assets: [{ ...source, title: 'Plan ' + reads.length }] } });
+  });
+  await openReview(page, { thread, jobs: [] });
+  await expect(review(page).getByRole('region', { name: 'Linked from' })).toContainText('Plan 1');
+  await page.waitForTimeout(3100);
+  // The first news after a quiet time is read at once.
+  await page.evaluate(() => { window.dispatchEvent(new Event('change-ticket')); });
+  await expect.poll(() => reads.length, { timeout: 1500 }).toBe(2);
+  await page.evaluate(() => {
+    const steady = window.setInterval(() => window.dispatchEvent(new Event('change-ticket')), 100);
+    window.setTimeout(() => window.clearInterval(steady), 5000);
+  });
+  await page.waitForTimeout(9000);
+  expect(reads).toHaveLength(4);
+  expect(reads[2]! - reads[1]!).toBeGreaterThan(2900);
+  expect(reads[3]! - reads[2]!).toBeGreaterThan(2900);
+});
+
+test('a link read that never answers gives way to the next news', async ({ page }) => {
+  await shortReads(page);
+  await ticketEvents(page);
+  let reads = 0;
+  await page.route('**/ui/api/v1/assets?linked_from=A-7', route => ++reads === 1 ? undefined : route.fulfill({ json: { assets: [source] } }));
+  await openReview(page, { thread, jobs: [] });
+  await expect.poll(() => reads).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event('change-ticket')));
+  await expect(review(page).getByRole('region', { name: 'Linked from' })).toContainText('Release plan', { timeout: 10000 });
+  expect(reads).toBe(2);
 });
 
 test('ticket links refresh on live changes but not a quick return', async ({ page }) => {

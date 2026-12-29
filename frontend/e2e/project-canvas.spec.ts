@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { layCanvas, placeCanvas, type CanvasItem, type Place } from '../src/canvas-layout.js';
-import { ticketEvents } from './link-events.js';
+import { shortReads, ticketEvents } from './link-events.js';
 import { colour } from './colours.js';
 import { expect, test, type Page } from './fixture.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
@@ -107,6 +107,23 @@ test('a new ticket adds a line to a note until the mention is removed', async ({
   mentions = false;
   await change();
   await expect(page.locator('.canvas-wires g')).toHaveCount(0);
+});
+
+test('tickets that never answer say so, and the next news brings them', async ({ page }) => {
+  await shortReads(page);
+  await ticketEvents(page);
+  await openCanvas(page, { alone: true, notes: [{ file: 'plan.md', title: 'Opening plan' }] });
+  const ticket = { id: 'changed', title: 'Order the oven', project: 'bakery', status: 'todo', state: 'todo', updated_at: day(1), created_at: day(1) };
+  let stall = true;
+  await page.route('**/ui/api/v1/threads?**', route => stall ? undefined : route.fulfill({ json: { threads: [ticket], has_more: false } }));
+  await page.evaluate(() => { location.hash = '#everything'; });
+  await expect(page.locator('h1')).toHaveText('Assets');
+  await page.evaluate(() => { location.hash = '#project/p1'; });
+  await expect(page.getByText('Tickets could not be loaded.')).toBeVisible({ timeout: 10000 });
+  stall = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('change-ticket')));
+  await expect(card(page, ticket.title)).toBeVisible({ timeout: 10000 });
+  await expect(page.getByText('Tickets could not be loaded.')).toHaveCount(0);
 });
 
 for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {

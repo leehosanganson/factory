@@ -13,3 +13,11 @@ export async function ticketEvents(page: Page) {
     };
   });
 }
+
+// The app gives a read 30 seconds. Here that is one second.
+export async function shortReads(page: Page) {
+  await page.addInitScript(() => {
+    const native = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = ms => native(ms === 30000 ? 1000 : ms);
+  });
+}

@@ -1,24 +1,33 @@
 import { onLateSave } from './live/leaving';
 import { onTicketNews } from './thread-events';
 
-// Reads now, and again after news it hears, a save that took long or a stream that came back (no ids: anything may
-// have changed). News during a read makes one more read after it, so steady news can't keep cancelling a slow answer.
-export function readOnNews(read: (signal: AbortSignal) => Promise<void>, hears: (ids?: string[]) => boolean) {
+const quietMs = 250, betweenReadsMs = 3000, longestReadMs = 30000;
+
+// Combine news during a read or its cooldown into one refresh. A timeout aborts
+// only the current read; leaving the page also cancels future refreshes.
+export function readOnNews(read: (signal: AbortSignal, page: AbortSignal) => Promise<void>, hears: (ids?: string[]) => boolean) {
   const controller = new AbortController();
   const { signal } = controller;
   let timer: number | undefined;
   let reading = false;
   let again = false;
+  let ended = 0;
   async function run() {
     timer = undefined;
-    again = reading;
-    if (reading) return;
     reading = true;
-    await read(signal);
-    reading = false;
-    if (again && !signal.aborted) void run();
+    again = false;
+    try {
+      await read(AbortSignal.any([signal, AbortSignal.timeout(longestReadMs)]), signal);
+    } finally {
+      reading = false;
+      ended = performance.now();
+      if (again && !signal.aborted) soon();
+    }
   }
-  const soon = () => { timer ??= window.setTimeout(run, 250); };
+  function soon() {
+    if (reading) again = true;
+    else timer ??= window.setTimeout(run, Math.max(quietMs, ended + betweenReadsMs - performance.now()));
+  }
   const news = (ids?: string[]) => { if (hears(ids)) soon(); };
   const forget = [onTicketNews(news), onLateSave(news)];
   void run();

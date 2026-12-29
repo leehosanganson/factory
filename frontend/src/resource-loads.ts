@@ -72,24 +72,24 @@ export function useRequests(role: string | undefined, version?: number): Request
     const scopes = submitter ? ['', 'project'] : [''];
     // The project page replaces a snapshot only once all pages have arrived, and follows ticket news. Everything streams rows.
     if (version === undefined) { setThreads([]); setState('loading'); }
-    return readOnNews(async signal => {
+    return readOnNews(async (signal, page) => {
       let incoming: Thread[] = [];
       const add = (rows: Thread[]) => {
-        if (signal.aborted) return;
+        if (page.aborted) return;
         incoming = mergeThreads(incoming, rows);
         if (version === undefined) setThreads(incoming);
       };
       try {
         for (const scope of scopes) await readRequests(submitter, scope, signal, add);
-        if (signal.aborted) return;
+        if (page.aborted) return;
         setThreads(incoming);
         setState('done');
       } catch {
-        if (signal.aborted) return;
+        if (page.aborted) return;
         setThreads(previous => previous.length ? previous : incoming);
         setState(previous => previous === 'done' ? previous : incoming.length || previous === 'partial' ? 'partial' : 'failed');
       } finally {
-        if (!signal.aborted) setPending(false);
+        if (!page.aborted) setPending(false);
       }
     }, () => version !== undefined).stop;
   }, [role, attempt, version]);

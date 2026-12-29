@@ -418,7 +418,7 @@ The address `#asset/A-142` opens the asset and gives way to the asset's own addr
 
 In both, Factory reads at most 100 texts of a ticket that may hold a link, and 5,000 in all. Texts you cannot read do not count.
 
-A read that a limit cut short, or that a Worker could not finish, sets `incomplete`. Some incoming sources or canvas lines can be missing. With an older Worker, Factory still asks for links by file and title to the open note and includes them with the ticket links. An older server shows only the original note links. The list refreshes when a ticket changes. An open project follows its tickets as they appear, change or leave, and so do the lines on its canvas. Both also refresh when the live connection comes back, when a slow save of a note ends and after a minute away. A change to a note that somebody else makes shows at the next refresh.
+A read that a limit cut short, or that a Worker could not finish, sets `incomplete`. Some incoming sources or canvas lines can be missing. With an older Worker, Factory still asks for links by file and title to the open note and includes them with the ticket links. An older server shows only the original note links. The list refreshes when a ticket changes. An open project follows its tickets as they appear, change or leave, and so do the lines on its canvas. When changes keep coming, Factory waits at least three seconds after each read before it reads again. It stops a read after 30 seconds so the next change can trigger a refresh. Both also refresh when the live connection comes back, when a slow save of a note ends and after a minute away. A change to a note that somebody else makes shows at the next refresh.
 
 ## Weekly digest ("This week")
 

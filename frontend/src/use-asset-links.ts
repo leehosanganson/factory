@@ -19,15 +19,15 @@ export function useAssetLinks(query: 'links' | 'linked_from', value?: string, ti
   const refresh = useRef<() => void>(undefined);
   useEffect(() => {
     if (!path) { setAnswer(undefined); return; }
-    const { soon, stop } = readOnNews(async signal => {
+    const { soon, stop } = readOnNews(async (signal, page) => {
       try {
         await leftNoteSaved();
-        if (signal.aborted) return;
+        if (page.aborted) return;
         const list = await api<LinkList>(path, { signal });
-        if (!signal.aborted) setAnswer({ path, list: Array.isArray(list.assets) ? list : empty });
+        if (!page.aborted) setAnswer({ path, list: Array.isArray(list.assets) ? list : empty });
       } catch (err) {
         const status = (err as ApiError).status;
-        if (!signal.aborted) setAnswer({ path, list: { assets: [], legacy: status === 400 || status === 404, incomplete: !status || status >= 500 } });
+        if (!page.aborted) setAnswer({ path, list: { assets: [], legacy: status === 400 || status === 404, incomplete: !status || status >= 500 } });
       }
     }, ids => !ids || known.current === undefined || ids.some(id => known.current!.split(' ').includes(id)));
     refresh.current = soon;

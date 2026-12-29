@@ -138,6 +138,7 @@ func testLinkVisibility(t *testing.T, db *sql.DB, postgres bool) {
 	m.threads["c"].assets = map[int64]threadAssetRecord{42: {ThreadAsset: ThreadAsset{Number: 42, Origin: ThreadAssetPerson}, removed: true}}
 	exec("INSERT INTO factory_thread_assets(thread_id,asset_number,origin,added_by,added_by_kind,added_by_name,added_at,removed_at) VALUES('c',42,'person','alice','person','Alice',1,2)")
 	wantMore := false
+	var c ThreadLinkSource
 	check := func(reader string, want ...string) {
 		t.Helper()
 		q := ThreadLinkQuery{Reader: reader, Folders: []string{"parity"}, Open: OpenProjects{All: true}, Limit: 500, Target: 42}
@@ -155,6 +156,9 @@ func testLinkVisibility(t *testing.T, db *sql.DB, postgres bool) {
 		var ids []string
 		for _, s := range rows {
 			ids = append(ids, s.Thread.ID)
+			if s.Thread.ID == "c" {
+				c = s
+			}
 			if !stamp.Equal(s.Thread.UpdatedAt) {
 				t.Errorf("time %v", s.Thread.UpdatedAt)
 			}
@@ -164,13 +168,13 @@ func testLinkVisibility(t *testing.T, db *sql.DB, postgres bool) {
 		}
 	}
 	check("bob", "b", "a")
-	for i := 1; i <= 100; i++ {
+	for i := 1; i <= 200; i++ {
 		id := fmt.Sprintf("run%d", i)
 		r := m.threads["c"]
 		r.jobIDs = append(r.jobIDs, id)
-		req := Request{Repository: "parity", Task: "Title"}
+		req := Request{Repository: "parity", Task: "Follow-up"}
 		if i == 1 {
-			req.Task += "\n" + link
+			req.Task = "Title\n" + link
 		}
 		v := VerificationEvidence{Reply: link}
 		m.jobs[id] = &job{snapshot: Snapshot{ID: id, Submitter: "alice", Status: StatusFailed, UpdatedAt: stamp, Request: req, Verification: &v}}
@@ -191,10 +195,10 @@ func testLinkVisibility(t *testing.T, db *sql.DB, postgres bool) {
 	check("alice", "c", "b", "a")
 	// Everyone reads what a finished run asks.
 	v := VerificationEvidence{Reply: "Done", AwaitingAnswer: &AwaitingAnswer{Question: link}}
-	m.jobs["run100"].snapshot.Status, m.jobs["run100"].snapshot.Verification = StatusSucceeded, &v
+	m.jobs["run200"].snapshot.Status, m.jobs["run200"].snapshot.Verification = StatusSucceeded, &v
 	evidence, _ := json.Marshal(v)
-	exec("UPDATE factory_jobs SET status='succeeded' WHERE id='run100'")
-	exec("UPDATE factory_job_verification_evidence SET evidence_json=$1 WHERE job_id='run100'", string(evidence))
+	exec("UPDATE factory_jobs SET status='succeeded' WHERE id='run200'")
+	exec("UPDATE factory_job_verification_evidence SET evidence_json=$1 WHERE job_id='run200'", string(evidence))
 	check("bob", "c", "b", "a")
 	// Texts past the limit matter only while the ticket has no link.
 	for i := range maxTicketLinkTexts {
@@ -206,4 +210,29 @@ func testLinkVisibility(t *testing.T, db *sql.DB, postgres bool) {
 	exec("DELETE FROM factory_thread_entries WHERE thread_id='c'")
 	wantMore = false
 	check("bob", "c", "b", "a")
+	// An address in another case is no link, and takes no place from one.
+	for i := range maxTicketLinkTexts {
+		comment(fmt.Sprint("case", i), "c", "[x](#asset/a-42)", "")
+	}
+	check("bob", "c", "b", "a")
+	// Of 200 runs come the few that decide the title, the status and the time.
+	state := func(want ThreadStatus) {
+		t.Helper()
+		check("bob", "c", "b", "a")
+		if c.Thread.Status != want || SnapshotTitle(c.ThreadSnapshot) != "Title" || len(c.Jobs) > 4 {
+			t.Errorf("status %s, want %s, title %q, %d runs", c.Thread.Status, want, SnapshotTitle(c.ThreadSnapshot), len(c.Jobs))
+		}
+	}
+	state(ThreadStatusNeedsAnswer)
+	m.jobs["run90"].snapshot.Status = StatusRunning
+	exec("UPDATE factory_jobs SET status='running' WHERE id='run90'")
+	state(ThreadStatusInProgress)
+	stamp = stamp.Add(time.Hour)
+	for _, id := range []string{"a", "b"} {
+		m.threads[id].createdAt = stamp
+		exec("UPDATE factory_threads SET created_at='2026-01-01T01:00:00Z' WHERE id=$1", id)
+	}
+	m.jobs["run50"].snapshot.UpdatedAt = stamp
+	exec("UPDATE factory_jobs SET updated_at='2025-12-31T18:00:00-07:00' WHERE id='run50'")
+	state(ThreadStatusInProgress)
 }

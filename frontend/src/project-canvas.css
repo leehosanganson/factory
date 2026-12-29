@@ -86,5 +86,7 @@
   /* The other buttons stay where they are when this one comes. */
   .canvas-tidy { order: 1; }
 }
+/* A phone shows the canvas small, so its lines are thin. On the light ground they need the full colour. */
+@media (max-width: 760px) { .project-canvas { --wire: light-dark(var(--hue-edge), color-mix(in srgb, var(--hue-edge) 62%, var(--ground))); } }
 @media (prefers-reduced-motion: reduce) { .canvas-wires g, .canvas-card, .canvas-card > * { transition: none; } }
 @media (forced-colors: active) { .canvas-card, .canvas-tools { border: 1px solid; } }
