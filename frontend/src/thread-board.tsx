@@ -56,14 +56,13 @@ const waitsForMe = (thread: Thread) => !!personTurn(thread)?.mine;
 const needsWord = (rows: Thread[]) => rows.every(waitsForMe) ? statuses.needs_you.word : 'Needs attention';
 
 type Group = { id: BoardLane; word: string; icon: IconName; tone: string };
-// Todo comes first, then Needs you, Ready to review and Working (with drafts and queued tickets). Failed tickets sit above
-// them as one full-width group. Done is the last column of the full board and a folding row below the lanes elsewhere;
-// Stopped is always a folding row.
+// The DOM order is also the keyboard order. On a phone, questions go first.
+// Failed sits above the lanes. Done folds below them off the full board; Stopped always folds.
 const todoGroup: Group = { id: 'todo', ...statuses.todo };
 const boardLanes: Group[] = [
+  { id: 'work', ...statuses.working },
   { id: 'attention', ...statuses.needs_you },
   { id: 'finished', ...statuses.review },
-  { id: 'work', ...statuses.working },
 ];
 const failedGroup: Group = { id: 'failed', ...statuses.failed };
 const rowGroups: Group[] = [
