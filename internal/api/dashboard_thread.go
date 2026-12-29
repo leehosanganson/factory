@@ -15,6 +15,7 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
+	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
 	// AssetID is the lasting ID every asset has, such as A-142. It is left out when the server cannot number it now.
@@ -329,7 +330,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 	assets := h.ticketAssetIDs(threads)
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
+		row := dashboardThreadResponse{BlockerFields: thread.BlockerFields, AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 		mine := callerID != "" && thread.Submitter == callerID
 		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 		h.setLatestJob(&row, thread, mine, holds)
@@ -395,7 +396,8 @@ func (h *Handler) filedFor(thread restjobs.Thread) string {
 func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, callerID string) dashboardThreadResponse {
 	thread := snapshot.Thread
 	row := dashboardThreadResponse{
-		AssetID: h.ticketAssetID(thread.ID), ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
+		BlockerFields: snapshot.Thread.BlockerFields,
+		AssetID:       h.ticketAssetID(thread.ID), ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
 		StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate},
