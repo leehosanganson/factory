@@ -55,7 +55,7 @@
 /* Change theme with the surrounding panel, without fading through low-contrast colours. */
 .page-tools button, .hand-off button { transition: none; }
 .page-download { position: relative; }
-.icon-action[aria-expanded="true"] .icon-hint { visibility: hidden; }
+.icon-action[aria-expanded="true"]:not(.fold-button) .icon-hint { visibility: hidden; }
 .download-options { position: absolute; z-index: 4; top: calc(100% + 4px); left: 50%; translate: -50%; display: grid; width: max-content; padding: 4px; }
 .download-options button { text-align: left; }
 .download-options button:where(:enabled) { background: transparent; color: var(--ink); }

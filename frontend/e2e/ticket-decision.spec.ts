@@ -277,7 +277,8 @@ test.describe('touch', () => {
     await openReview(page, { ...long, jobs: [result({ verification: failedChecks })] });
     for (const open of [false, true]) {
       if (open) await approve(page).click();
-      for (const control of await row(page).locator('button, a').all()) {
+      // The criteria shortcut is only a touch target when the column is folded.
+      for (const control of await row(page).locator('button, a').filter({ visible: true }).all()) {
         const size = await box(control);
         expect(Math.min(size.width, size.height), await control.innerText()).toBeGreaterThanOrEqual(44);
       }

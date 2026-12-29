@@ -9,6 +9,7 @@
 .criteria-open { margin-right: auto; }
 .ticket-label .criteria-open { margin-right: 0; }
 .criteria-jump:not([hidden]) { flex: none; min-height: var(--button-height); }
+.workbench .request-top:focus-within,
 .workbench :is(.peek-actions, .request-top):has(.criteria-jump) { position: sticky; top: 0; background: var(--paper); z-index: 5; }
 .success-criteria ul { list-style: none; margin: 0; padding: 0; position: relative; }
 .success-criteria li { min-height: var(--row-height); padding-block: calc((var(--row-height) - var(--button-height)) / 2); }
