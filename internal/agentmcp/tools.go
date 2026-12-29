@@ -66,7 +66,7 @@ var readTools = []string{
 // at once, make or move a project or a notebook, or start work again and again. A new tool stays closed here too.
 var projectTools = []string{
 	"list_projects", "list_tickets", "get_ticket", "create_ticket", "update_ticket", "comment_on_ticket", "complete_ticket",
-	"stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
+	"add_criterion", "set_criterion_checked", "stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
 	"list_pages", "read_page", "create_page", "edit_page",
 }
 
