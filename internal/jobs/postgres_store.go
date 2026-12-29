@@ -1727,8 +1727,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return err
 	}
-	// A ticket can receive a question, a text answer or a hand-in instead of a published change.
-	unpublished := threadID != "" && (evidence.AwaitingAnswer != nil || evidence.AnswerOnly())
+	// A ticket can receive a question, a hand-in or a text answer instead of a published change.
+	unpublished := threadID != "" && evidence.AwaitingAnswer != nil
 	if threadID != "" && !unpublished {
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID).Scan(&unpublished); err != nil {
 			return errors.New("read PostgreSQL hand-in")
@@ -1746,7 +1746,12 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				return ErrInvalidTransition
 			}
 			if policy.Provider != "" {
-				return ErrInvalidTransition
+				if threadID == "" || !evidence.AnswerOnly() {
+					return ErrInvalidTransition
+				}
+				if err := refuseUnsettledAnswer(ctx, tx, a.JobID); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -1921,6 +1926,9 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 		}
 	}
 	if a != nil {
+		if err := refuseLocalAnswer(ctx, tx, a.JobID, status); err != nil {
+			return err
+		}
 		if err := a.criteria.finishLocal(ctx, tx, a.JobID, status); err != nil {
 			return err
 		}

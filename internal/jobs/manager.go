@@ -1927,6 +1927,9 @@ func (m *LocalManager) FinishAttempt(attempt AttemptHandle, terminalStatus Statu
 	if err != nil {
 		return err
 	}
+	if err := m.refuseAnswerLocked(entry, terminalStatus); err != nil {
+		return err
+	}
 	if !m.appendEventLocked(entry, string(terminalStatus), "Job finished") {
 		entry.truncated = true
 	}
@@ -2088,6 +2091,7 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 	if thread == nil {
 		return
 	}
+	thread.unsettled = thread.unsettled || entry.unsettled()
 	wasInitial := thread.initialJobID == entry.snapshot.ID
 	for i, id := range thread.jobIDs {
 		if id == entry.snapshot.ID {

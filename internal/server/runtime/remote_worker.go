@@ -1542,7 +1542,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	}
 	err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true)
 	if errors.Is(err, errRemoteFinishRejected) && status == restjobs.StatusSucceeded && publication == nil && evidence.AwaitingAnswer == nil && !handedInFiles(handIn) && claim.Publication != nil && claim.Publication.Provider != "" {
-		// An older Controller takes no answer in place of a pull request. The failure it knows ends the run with the answer kept.
+		// An older Controller takes no answer in place of a pull request, and none does while an earlier push is uncertain. The failure it knows ends the run with the answer kept.
 		outcome.Status, outcome.HandIn, outcome.Evidence.Failure = restjobs.StatusFailed, nil, restjobs.FailureNoChanges
 		outcome.Evidence.Checks = slices.Clone(outcome.Evidence.Checks)
 		for i := range outcome.Evidence.Checks {
