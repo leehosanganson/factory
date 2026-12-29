@@ -314,7 +314,7 @@ function App() {
   const [projectStatus, setProjectStatus] = useState('');
   const [projectError, setProjectError] = useState('');
   const projectRead = useRef(0);
-  const projectPages = useRef(1);
+  const projectOldest = useRef<string | null>(null);
   // projectBusy is true while a read that shows its status runs. A quiet read asked for meanwhile is owed until it ends.
   const projectBusy = useRef(false);
   const projectOwed = useRef(false);
@@ -468,8 +468,8 @@ function App() {
       setThreadPagination(next);
     }
     try {
-      const pages = pagination.pages ?? 1;
-      const { threads, page } = await readPages(quiet ? pages : 1, async (after) => {
+      const oldest = quiet ? pagination.oldest : null;
+      const { threads, page } = await readPages(oldest, async (after) => {
         window.clearTimeout(timeout);
         timeout = window.setTimeout(() => controller.abort(), threadListTimeoutMs);
         const next = await api<ThreadPage>(`/v1/threads?${pageAfter(after)}`, { signal: controller.signal }, session.csrf);
@@ -478,11 +478,11 @@ function App() {
       }, older ? pagination.page : undefined);
       if (!current()) return false;
       const incoming = threads.map((thread) => ({ thread: withSaved(savedFields.current, thread, order), order }));
-      setThreadReads((rows) => mergeThreadReads(rows, incoming, quiet && pages > 1 ? 'history' : older ? 'older' : 'reset',
+      setThreadReads((rows) => mergeThreadReads(rows, incoming, oldest ? 'history' : older ? 'older' : 'reset',
         // Added or moved here while the pages were read, so it may have slipped between two of them.
         (row) => row.order > order || savedAfter(savedFields.current, row.thread.id, order)));
       setThreadPageError('');
-      updatePagination({ page, pages: older ? pages + 1 : quiet ? pages : 1 });
+      updatePagination({ page, oldest: older || oldest ? threads.at(-1)?.id ?? null : null });
       return true;
     } catch (error) {
       if (!current() || quiet) return false;
@@ -602,7 +602,7 @@ function App() {
     };
   }, []);
 
-  const historyOpen = () => (threadPaginationRef.current.pages ?? 0) > 1 || boardScope === 'project' && projectPages.current > 1;
+  const historyOpen = () => !!threadPaginationRef.current.oldest || boardScope === 'project' && !!projectOldest.current;
   // readLists reads the loaded lists again: the newest page, or every page once older ones are loaded. It answers false
   // while the list is already being read or loaded history rests, so the caller can ask again.
   const readLists = useLatestCallback(() => {
@@ -682,7 +682,7 @@ function App() {
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
       moving.current.clear(); setMoves(new Map());
-      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectPages.current = 1; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectOldest.current = null; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -753,7 +753,8 @@ function App() {
     }
     const order = ++threadReadOrder.current;
     try {
-      const { threads: incoming, page } = await readPages(quiet ? projectPages.current : 1, async (after) => {
+      const oldest = quiet ? projectOldest.current : null;
+      const { threads: incoming, page } = await readPages(oldest, async (after) => {
         const cursor = after?.next_cursor ? `&cursor=${encodeURIComponent(after.next_cursor)}` : '';
         const next = await api<ThreadPage>(`/v1/threads?scope=project${cursor}`, { signal: quiet ? AbortSignal.timeout(threadListTimeoutMs) : undefined }, session.csrf);
         if (read !== projectRead.current) throw new Error('A newer read took over.');
@@ -768,7 +769,7 @@ function App() {
         const kept = rows.filter((row) => quiet && !fresh.has(row.id) && savedAfter(savedFields.current, row.id, order));
         return [...fresh.values(), ...kept];
       });
-      if (!quiet) projectPages.current = older ? projectPages.current + 1 : 1;
+      projectOldest.current = older || oldest ? incoming.at(-1)?.id ?? null : null;
       setProjectCursor(page.next_cursor ?? '');
       setProjectHasMore(!!page.has_more);
       projectBusy.current = false;
@@ -861,8 +862,8 @@ function App() {
     }
     return false;
   }
-  // ticketChanged reads the open request and the board again after a change that moved the ticket. It answers true when
-  // every read worked.
+  // True means the immediate reads succeeded. With older tickets loaded, only the open ticket
+  // is read immediately. The board refresh is scheduled separately and can still fail.
   async function ticketChanged(id: string) {
     const reads: Promise<boolean>[] = [];
     if (activeThreadID.current === id) { threadMutationGeneration.current++; reads.push(inspectThread(id)); }
@@ -1171,8 +1172,8 @@ function App() {
 
   // A new operator with a ready agent and no requests is offered one ready-made request to the practice project.
   // Where this server keeps projects, a person makes their own instead.
-  // threadPagination gains a page count after the first list read, so the offer never shows before the list is known.
-  const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && directory.read && !directory.editable && 'pages' in threadPagination
+  // The first successful read sets oldest to null until someone loads older tickets.
+  const firstRequest = session.role === 'operator' && session.execution_ready === true && !firstRequestID && directory.read && !directory.editable && 'oldest' in threadPagination
     && threads.length === 0 && (session.repositories ?? []).includes(practiceProject)
     ? <FirstRequestOffer step={route === 'workbench'} onSend={async (task, key) => {
       setFirstRequestID(await queueDraft({ repository: practiceProject, task }, key, undefined, true) ?? '');
@@ -1213,7 +1214,7 @@ function App() {
   async function refreshBoard() {
     const reads = [refreshThreads()];
     // With older pages loaded, Refresh starts again from the newest one.
-    if (boardScope === 'project') reads.push(loadProjectThreads(false, projectPages.current === 1));
+    if (boardScope === 'project') reads.push(loadProjectThreads(false, !projectOldest.current));
     if (thread && activeThreadID.current === thread.id) reads.push(inspectThread(thread.id));
     return (await Promise.all(reads)).every(Boolean);
   }
@@ -1346,8 +1347,8 @@ function App() {
   );
   if (fullPage) return frame(<TicketPage id={requestID || undefined}>{review}</TicketPage>, false);
   const boardThreads = boardScope === 'project' ? projectThreads : threads;
-  const extended = (threadPagination.pages ?? 0) > 1;
-  const emptyBoard = boardScope === 'mine' && 'pages' in threadPagination && !threads.length;
+  const extended = !!threadPagination.oldest;
+  const emptyBoard = boardScope === 'mine' && 'oldest' in threadPagination && !threads.length;
   const projectFailed = boardScope === 'project' && !!projectError;
   const boardError = projectFailed ? projectError : threadPageError;
   const initialLoad = !boardThreads.length && (boardScope === 'mine'

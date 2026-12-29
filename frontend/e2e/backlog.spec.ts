@@ -105,7 +105,7 @@ test('hover opens Backlog and Working still asks who will start', async ({ page 
   await expect(lane(page, 'work').getByText('Build a shed')).toBeVisible();
 });
 
-async function history(page: Page, info: TestInfo, project = false, count = 2) {
+async function history(page: Page, info: TestInfo, project = false, count = 2, size = 50 * (count - 1) + 1) {
   await page.addInitScript(() => {
     class Stream extends EventTarget {
       constructor() {
@@ -120,7 +120,7 @@ async function history(page: Page, info: TestInfo, project = false, count = 2) {
     const { news } = window as unknown as { news: EventTarget };
     news.dispatchEvent(new MessageEvent(event, { data: JSON.stringify({ ids: ['0', '50'] }) }));
   }, type);
-  const rows = Array.from({ length: 50 * (count - 1) + 1 }, (_, n) => todoRow(String(n), 'Plan ' + n, { position: 120 - n, backlog: false, mine: !project }));
+  const rows = Array.from({ length: size }, (_, n) => todoRow(String(n), 'Plan ' + n, { position: 120 - n, backlog: false, mine: !project }));
   await mockTickets(page, project ? [todoRow('mine', 'Mine', { backlog: false })] : rows);
   const path = project ? '**/threads?scope=project' : '**/threads?limit=50';
   const reads: number[] = [];
@@ -137,10 +137,21 @@ async function history(page: Page, info: TestInfo, project = false, count = 2) {
   await first;
   if (project) await page.getByRole('button', { name: 'Everyone', exact: true }).click();
   for (let i = 1; i < count; i++) await page.getByRole('button', { name: 'Load older tickets' }).click();
-  await expect(title(page, String(rows.length - 1))).toBeVisible();
+  await expect(title(page, String(Math.min(rows.length, count * 50) - 1))).toBeVisible();
   reads.length = 0;
   return { rows, reads, send, second: path + '&cursor=50' };
 }
+
+for (const scope of ['Mine', 'Everyone']) test(`history keeps the focused ticket after an insertion in ${scope}`, async ({ page }, info) => {
+  const { rows, send } = await history(page, info, scope === 'Everyone', 2, 110);
+  const last = title(page, '99');
+  await last.focus();
+  await expect(last).toBeFocused();
+  rows.unshift(todoRow('new', 'New plan', { position: 121, backlog: false, mine: scope === 'Mine' }));
+  await send('threads');
+  await expect(title(page, 'new')).toBeVisible();
+  await expect(last).toBeFocused();
+});
 
 test('history catches a move during a lost connection', async ({ page }, info) => {
   const { rows, send } = await history(page, info);
