@@ -5088,7 +5088,7 @@
         "type": "object", "additionalProperties": false, "required": ["id", "label", "kind", "state"],
         "properties": {
           "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
-          "label": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Public name, not a path or markup."},
+          "label": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Unicode letters, numbers and marks, spaces and the characters ._+#()&'-. No leading or trailing spaces."},
           "kind": {"enum": ["tool", "skill"]},
           "state": {"enum": ["available", "missing", "reported", "unknown"]}
         }

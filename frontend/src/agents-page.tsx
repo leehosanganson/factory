@@ -12,7 +12,8 @@ import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { agentHref, newAgent, unnamedAgent } from './route';
 import { personWorking, requestStatus, StateMark } from './status';
-import { api } from './api';
+import { api, type ApiError } from './api';
+import { useClockWords } from './card-clock';
 import { updatedAgo, type Thread } from './thread-card';
 import { confirmLayer } from './layer';
 import { CheckAgent, availableSetups } from './model-step';
@@ -129,21 +130,26 @@ export function PersonPage({ id, threads }: { id: string; threads: Thread[] }) {
 
 const result = { available: 'Available', missing: 'Missing', reported: 'Reported', unknown: 'Unknown' };
 
-function ToolsAndSkills({ report, failed }: { report: Profile['capabilities']; failed: boolean }) {
+// A result is current for 15 seconds, as on the server, counted here from the start of the read.
+const resultLifetime = 15000;
+type ToolsRead = { report: Profile['capabilities']; setup?: string; until: number; late: boolean };
+
+function ToolsAndSkills({ report, failed, loading }: { report: Profile['capabilities']; failed: boolean; loading: boolean }) {
   const [expanded, setExpanded] = useState(false);
   const items = [...(report?.items ?? [])];
   if (!failed && !report?.stale) items.sort((a, b) => Number(b.state === 'missing') - Number(a.state === 'missing'));
   const time = report?.reported_at;
+  const ago = useClockWords(() => time ? updatedAgo(new Date(time)) : '');
   return <section className="agent-tools" aria-labelledby="tools-heading">
     <div className="agent-row"><h3 id="tools-heading">Tools and skills</h3>
-      <span className="muted">{failed ? 'Unknown' : time ? <time dateTime={time}>{updatedAgo(new Date(time))}</time> : report?.stale ? 'Unknown' : 'Not reported'}</span>
+      <span className="muted">{failed ? 'Unknown' : time ? <time dateTime={time}>{ago}</time> : report?.stale ? 'Unknown' : loading ? 'Loading' : 'Not reported'}</span>
     </div>
     {!!items.length && <ul className="agent-rows">
       {items.slice(0, expanded ? items.length : 5).map(item => {
         const state = failed || report?.stale ? 'unknown' : item.state;
         return <li className="agent-row" key={item.id}>
           <div><bdi>{item.label}</bdi> <small className="muted">{item.kind === 'tool' ? 'Tool' : 'Skill'}</small></div>
-          <span data-result={state}>{result[state]}</span>
+          <span data-result={state}>{result[state]}{state === 'reported' && <span className="visually-hidden"> Listed by the owner, not checked</span>}</span>
         </li>;
       })}
     </ul>}
@@ -159,29 +165,49 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   const { rows } = useCompute(operator);
   const [profile, setProfile] = useState<Profile>();
   const [profileFailed, setProfileFailed] = useState(false);
+  const [read, setRead] = useState<ToolsRead>();
+  const [expired, setExpired] = useState<ToolsRead>();
   const [attempt, reload] = useState(0);
   const setup = snapshot?.agents?.find(row => row.name === name);
+  const place = setup && JSON.stringify([setup.worker, setup.harness]);
   const revision = setup?.profile_revision;
   const known = !!agent;
   useEffect(() => {
     if (!known || subpage) return;
-    const refresh = () => reload(value => value + 1);
-    const timer = window.setInterval(refresh, 5000);
-    window.addEventListener('focus', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
-  }, [known, subpage]);
-  useEffect(() => {
-    if (!known || subpage) return;
     const controller = new AbortController();
-    readProfile(name, controller.signal).then(value => {
-      if (!controller.signal.aborted) { setProfile(value); setProfileFailed(false); }
-    }, cause => {
-      if (controller.signal.aborted) return;
-      setProfileFailed(cause.status !== 404 || !!revision);
-      if (cause.status === 404) setProfile(undefined);
-    });
-    return () => controller.abort();
-  }, [known, name, revision, setup?.worker, setup?.harness, subpage, attempt]);
+    let running = false;
+    const refresh = async () => {
+      if (running) return;
+      running = true;
+      const until = Date.now() + resultLifetime;
+      const done = (value?: Profile) => {
+        setProfile(value);
+        setRead({ report: value?.capabilities, setup: place, until, late: Date.now() >= until });
+      };
+      try {
+        const value = await readProfile(name, controller.signal);
+        if (!controller.signal.aborted) { done(value); setProfileFailed(false); }
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        const missing = (cause as ApiError).status === 404;
+        setProfileFailed(!missing || !!revision);
+        if (missing) done();
+      } finally { running = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5000);
+    const focused = () => void refresh();
+    window.addEventListener('focus', focused);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', focused); };
+  }, [known, name, revision, place, subpage, attempt]);
+  useEffect(() => {
+    if (!read) return;
+    const timer = window.setTimeout(() => setExpired(read), read.until - Date.now());
+    return () => window.clearTimeout(timer);
+  }, [read]);
+  // A list read for another setup says nothing about this one.
+  const tools = read?.setup && place && read.setup !== place ? undefined : read;
+  const report = tools?.report && (tools.late || tools === expired) ? { ...tools.report, stale: true } : tools?.report;
   const ticket = agent && currentTicket(agent, threads);
   const { work, content, missing } = useUserWork('agent', known && !subpage ? name : '', threads);
   const working = work ? work.working.tickets.some(row => !personWorking(row) && requestStatus(row).key === 'working') : !!ticket;
@@ -223,7 +249,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
           {operator && <IconButton icon="edit" label="Edit agent" disabled={!snapshot || (!!revision && !profile)} aria-haspopup="dialog" onClick={() => setEditing(true)}/>}
         </div>
         {reason && <p className="muted">{reason}</p>}
-        <ToolsAndSkills report={profile?.capabilities} failed={profileFailed || !!failed}/>
+        <ToolsAndSkills report={report} failed={profileFailed || !!failed} loading={!tools}/>
         {content}
         {profile?.instructions && <div className="agent-instructions"><h3>How to work</h3><div>{profile.instructions}</div></div>}
         {movable && <MoveAgent key={name} agent={view} setups={snapshot.setups!} compute={rows} csrf={csrf} refresh={refresh}/>}

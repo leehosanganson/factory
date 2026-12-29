@@ -25,8 +25,10 @@ import (
 // adapter decides how that choice is used.
 type nativeHarness struct {
 	declarations []restserver.CapabilityDeclaration
-	adapter      string
-	executable   string
+	// lookPath replaces exec.LookPath in tests.
+	lookPath   func(string) (string, error)
+	adapter    string
+	executable string
 	// sandbox, when set, runs and checks the agent in the Worker's sandbox,
 	// which reaches models only through the model gateway. The executable
 	// and the Worker's own agent sign-ins are then unused.

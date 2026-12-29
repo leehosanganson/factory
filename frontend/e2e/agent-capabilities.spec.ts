@@ -1,6 +1,12 @@
 import { claude, mockAgents, openAgent } from './agents-mock.js';
 import { expect, test } from './fixture.js';
 
+function delayRead() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 const items = [
   { id: 'git', label: 'Git', kind: 'tool', state: 'available' },
   { id: 'browser', label: 'Browser', kind: 'tool', state: 'reported' },
@@ -11,11 +17,13 @@ const items = [
 test('a member checks tools and skills without assigning', async ({ page }, info) => {
   const mock = await mockAgents(page, [claude({ custom: 'Pip', role: 'Build', isolation: 'process' })]);
   const report = { items, stale: false, reported_at: new Date().toISOString() };
-  await page.route('**/ui/api/v1/agents/claude', route => route.fulfill({ json: { label: 'Pip', role: 'Build', capabilities: report } }));
+  await page.route('**/ui/api/v1/agents/claude', route => route.fulfill({ json: { label: 'Pip', role: 'Build', compute: 'Studio', capabilities: report } }));
   await openAgent(page, '#agents/claude', info, 'submitter');
   const tools = page.getByRole('region', { name: 'Tools and skills' });
   const rows = tools.getByRole('listitem');
   await expect(rows.first()).toContainText('GitHub CLI ToolMissing');
+  await expect(page.getByText('Studio', { exact: true })).toBeVisible();
+  await expect(tools.getByText('Listed by the owner, not checked')).toHaveCount(2);
   await expect(tools.locator('time')).toHaveText('Just now');
   await expect(page.locator('.agent-head .agent-state')).toHaveText('Ready');
   for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]]) {
@@ -36,6 +44,59 @@ test('a member checks tools and skills without assigning', async ({ page }, info
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(rows.filter({ hasText: 'Unknown' })).toHaveCount(6);
   expect(mock.writes).toHaveLength(0);
+});
+
+test('a slow profile read does not overlap or keep results current', async ({ page }, info) => {
+  await mockAgents(page, [claude()]);
+  await page.clock.install();
+  const gate = delayRead();
+  let reads = 0;
+  await page.route('**/ui/api/v1/agents/claude', async route => {
+    if (++reads === 2) await gate.promise;
+    await route.fulfill({ json: { capabilities: { items, stale: false, reported_at: new Date().toISOString() } } });
+  });
+  await openAgent(page, '#agents/claude', info, 'submitter');
+  const tools = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(tools).toContainText('Available');
+  await page.clock.fastForward(5000);
+  await expect.poll(() => reads).toBe(2);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.clock.fastForward(16000);
+  await expect(tools.getByRole('listitem').filter({ hasText: 'Unknown' })).toHaveCount(4);
+  expect(reads).toBe(2);
+  // An answer that took longer than a result lasts is old when it arrives; the next one is current.
+  const late = page.waitForResponse('**/ui/api/v1/agents/claude');
+  gate.resolve();
+  await (await late).finished();
+  await expect(tools.getByRole('listitem').filter({ hasText: 'Unknown' })).toHaveCount(4);
+  await page.clock.fastForward(5000);
+  await expect(tools).toContainText('Available');
+  expect(reads).toBe(3);
+});
+
+test('a setup change clears the previous list before the next read finishes', async ({ page }, info) => {
+  const agent = claude({ worker: 'studio', harness: 'claude' });
+  await mockAgents(page, [agent]);
+  const gate = delayRead();
+  let waiting = false;
+  await page.route('**/ui/api/v1/agents/claude', async route => {
+    if (agent.worker === 'office') {
+      waiting = true;
+      await gate.promise;
+      return route.fulfill({ status: 503, json: {} });
+    }
+    await route.fulfill({ json: { capabilities: { items, stale: false, reported_at: new Date().toISOString() } } });
+  });
+  await openAgent(page, '#agents/claude', info);
+  const tools = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(page.getByText('studio', { exact: true })).toBeVisible();
+  await expect(tools).toContainText('Available');
+  agent.worker = 'office';
+  await expect.poll(() => waiting).toBe(true);
+  await expect(tools).toContainText('Loading');
+  await expect(tools.getByRole('listitem')).toHaveCount(0);
+  gate.resolve();
+  await expect(tools).toContainText('Unknown');
 });
 
 test('an older Worker has no tool list', async ({ page }, info) => {

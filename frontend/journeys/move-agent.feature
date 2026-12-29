@@ -18,3 +18,25 @@ Feature: Change an agent's setup
     And I open the ticket "Write three ideas"
     And I send it back with "Count the ideas"
     Then the agent answers "I found three ideas in the same file."
+
+  Scenario: The owner removes a tool that two agents share
+    Given a computer with the folder "garden" that Factory does not follow yet
+    And a computer with two agent setups
+    And the owner installs Visual diff
+    And I am signed in
+    When I open Users
+    And I add the agent "Writer"
+    Then the agent "Writer" is ready
+    When I switch to the reviewer setup
+    Then Visual diff is "Available"
+    When I open Users
+    And I add the agent "Editor"
+    Then the agent "Editor" is ready
+    When I switch to the reviewer setup
+    Then Visual diff is "Available"
+    When the owner removes Visual diff
+    Then Visual diff is "Missing"
+    And the agent "Editor" is ready
+    When I open the page of the agent "Writer"
+    Then Visual diff is "Missing"
+    And the agent "Writer" is ready

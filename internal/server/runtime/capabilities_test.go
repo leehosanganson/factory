@@ -9,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/hostsandbox"
@@ -20,12 +23,14 @@ func TestCapabilitiesCheckOnlyDeclaredNames(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	t.Setenv("HOME", dir)
-	t.Setenv("PI_CODING_AGENT_DIR", dir)
+	t.Setenv("PI_CODING_AGENT_DIR", "")
+	marker := filepath.Join(dir, "executed")
+	t.Setenv("MARKER", marker)
 	tool := filepath.Join(dir, "local-command")
-	if err := os.WriteFile(tool, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\n: > \"$MARKER\"\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	skill := filepath.Join(dir, "skills", "local-skill")
+	skill := filepath.Join(dir, ".pi", "agent", "skills", "local-skill")
 	if err := os.MkdirAll(skill, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +51,9 @@ func TestCapabilitiesCheckOnlyDeclaredNames(t *testing.T) {
 		}
 	}
 	check("available", "available")
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("ran the listed executable")
+	}
 	h.host = &hostsandbox.Sandbox{}
 	check("unknown", "unknown")
 	h.host = nil
@@ -58,6 +66,60 @@ func TestCapabilitiesCheckOnlyDeclaredNames(t *testing.T) {
 	check("missing", "available")
 	t.Setenv("PATH", ".")
 	check("unknown", "available")
+}
+
+func TestCapabilitiesBlockedLookup(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	synctest.Test(t, func(t *testing.T) {
+		blocked := make(chan struct{})
+		defer close(blocked)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var mu sync.Mutex // guards calls and reports
+		calls := 0
+		setup := nativeHarness{adapter: "claude", declarations: []restserver.CapabilityDeclaration{{ID: "git", Kind: "tool", Label: "Git", Check: "executable", Name: "git"}}, lookPath: func(file string) (string, error) {
+			mu.Lock()
+			calls++
+			block := calls > 1
+			mu.Unlock()
+			if block {
+				<-blocked
+			}
+			return file, nil
+		}}
+		sandbox := setup
+		sandbox.host = &hostsandbox.Sandbox{}
+		var reports []string
+		client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var report harnessAgentsReport
+			if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+				t.Error(err)
+				return
+			}
+			if report.Agents[1].Capabilities[0].State != "unknown" {
+				t.Error("sandbox reported host tool")
+			}
+			mu.Lock()
+			reports = append(reports, report.Agents[0].Capabilities[0].State)
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"agents":{}}`)
+		})}}
+		c := &remoteWorkerClient{client: client, secret: "test-secret", baseURL: "https://controller.invalid", harnessRuns: newHarnessRuns(map[string]nativeHarness{"local": setup, "sandbox": sandbox})}
+		go c.runHarnessControl(ctx)
+		for _, want := range []struct {
+			wait    time.Duration
+			reports int
+			state   string
+		}{{7 * time.Second, 4, "available"}, {12 * time.Second, 10, "unknown"}} {
+			time.Sleep(want.wait)
+			synctest.Wait()
+			mu.Lock()
+			if calls != 2 || len(reports) != want.reports || reports[len(reports)-1] != want.state {
+				t.Errorf("%d lookups, reports %v; want %d ending in %s", calls, reports, want.reports, want.state)
+			}
+			mu.Unlock()
+		}
+	})
 }
 
 func TestCapabilitiesOlderController(t *testing.T) {

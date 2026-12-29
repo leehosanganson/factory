@@ -355,12 +355,23 @@ export class Factory {
         claude: { adapter: 'claude', executable: this.file('claude', agent, 0o700), repositories: ['local'] },
         ...(secondSetup && { reviewer: { adapter: 'claude', executable: this.file('reviewer', agent, 0o700), repositories: ['local'], capabilities: [
           { id: 'review', kind: 'skill', label: 'Code review', check: 'declared' },
-          { id: 'diff', kind: 'tool', label: 'Visual diff', check: 'executable', name: 'factory-test-uninstalled-diff' },
+          { id: 'diff', kind: 'tool', label: 'Visual diff', check: 'executable', name: 'factory-journey-diff' },
         ] } }),
       },
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
     }));
-    this.run('worker', binary, ['worker', 'remote', '--config', config], login ? { CLAUDE_CODE_OAUTH_TOKEN: login } : {});
+    this.run('worker', binary, ['worker', 'remote', '--config', config], {
+      ...(login && { CLAUDE_CODE_OAUTH_TOKEN: login }),
+      ...(secondSetup && { PATH: this.folder('tools') + ':' + process.env.PATH }),
+    });
+  }
+
+  installDiff() {
+    this.file('tools/factory-journey-diff', '#!/bin/sh\nexit 1\n', 0o700);
+  }
+
+  removeDiff() {
+    rmSync(join(this.root, 'tools/factory-journey-diff'));
   }
 
   loseWorkspaces() {

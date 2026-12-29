@@ -10,6 +10,13 @@ Given('a computer with two agent setups', async ({ factory, request }) => {
   factory.startWorker('good-login', true);
   await activateAgent(request, factory.url);
 });
+Given('the owner installs Visual diff', ({ factory }) => factory.installDiff());
+When('the owner removes Visual diff', ({ factory }) => factory.removeDiff());
+Then('Visual diff is {string}', async ({ page }, state: string) => {
+  const report = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(report.getByRole('listitem').filter({ hasText: 'Visual diff' })).toContainText(state);
+  await expect(report.getByText('Listed by the owner, not checked')).toHaveCount(1);
+});
 Then('I see the reviewer tools and skills', async ({ page }) => {
   const report = page.getByRole('region', { name: 'Tools and skills' });
   await expect(report.getByRole('listitem')).toHaveText([/Visual diff.*Missing/, /Code review.*Reported/]);

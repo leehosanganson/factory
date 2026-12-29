@@ -213,6 +213,10 @@ An agent keeps its last working model until a new one has passed its test and is
 
 Add an optional `capabilities` list to a native profile under `harness_profiles` and restart the Worker. Everyone signed in can see the IDs, labels, kinds and results on that setup's agents. Use only public names. Leave out the list to publish nothing.
 
+Upgrade the Worker before adding `capabilities` and remove the field before downgrading, because older Workers reject settings they do not recognise.
+
+The Controller checks the shared Worker secret but trusts each Worker to give its own ID and results, so **Available** is the Worker's finding, not an independent check by the Controller.
+
 ```json
 "capabilities": [
   {"id":"gh", "kind":"tool", "label":"GitHub CLI", "check":"executable", "name":"gh"},
@@ -223,7 +227,7 @@ Add an optional `capabilities` list to a native profile under `harness_profiles`
 
 List up to 32 tools or skills. IDs and skill names start with a letter or digit and use up to 64 ASCII letters, digits, underscores or hyphens. Executable names may also use dots and plus signs after the first character. A label has 1 to 64 letters, marks, digits, spaces or characters from `._+#()&'-`. Do not repeat an ID or put spaces at the ends of a label.
 
-The Worker checks only listed names on each harness report. For a normal coding run without a sandbox it looks up an executable on the Worker's PATH without running it. For Claude Code and Pi it checks for the exact file `skills/<name>/SKILL.md` in the owner folders described above, without reading it. It does not search directories or read settings. For a sandbox, A2A, an unsupported skill check or an uncertain lookup the result is **Unknown**. For an owner claim use `declared` without a name: **Reported** in every environment. Finding something does not check its contents, permissions to use a service, or availability in a text-only reply. An older Controller can reject the extra field; the Worker retries without it and offers it again after ten minutes.
+The Worker checks only listed names, separately from readiness reports. Each setup runs one check at a time. Reports use the last completed results and show **Unknown** for lookups until the first check finishes or when the results are at least 15 seconds old. For a normal coding run without a sandbox it looks up an executable on the Worker's PATH without running it. For Claude Code and Pi it checks for the exact file `skills/<name>/SKILL.md` in the owner folders described above, without reading it. It does not search directories or read settings. For a sandbox, A2A, an unsupported skill check or an uncertain lookup the result is **Unknown**. For an owner claim use `declared` without a name: **Reported** in every environment. Finding something does not check its contents, permissions to use a service, or availability in a text-only reply. An older Controller can reject the extra field; the Worker retries without it and offers it again after ten minutes.
 
 #### What an agent is told
 
