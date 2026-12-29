@@ -16,9 +16,10 @@ type Capability struct {
 }
 
 type capabilityReport struct {
-	Items      []Capability `json:"items,omitempty"`
-	ReportedAt time.Time    `json:"reported_at,omitzero"`
-	Stale      bool         `json:"stale"`
+	Items       []Capability `json:"items,omitempty"`
+	ReportedAt  time.Time    `json:"reported_at,omitzero"`
+	RemainingMS int64        `json:"remaining_ms"`
+	Stale       bool         `json:"stale"`
 }
 
 func validCapabilities(agent harnessAgentReport) bool {
@@ -66,8 +67,14 @@ func (h *Handler) capabilitiesLocked(name string) *capabilityReport {
 		return &capabilityReport{Stale: true}
 	}
 	report := setup.capabilities
-	if report == nil || h.now().Sub(report.ReportedAt) < workerFreshness {
-		return report
+	if report == nil {
+		return nil
+	}
+	age := max(0, h.now().Sub(report.ReportedAt))
+	if age < workerFreshness {
+		fresh := *report
+		fresh.RemainingMS = (workerFreshness - age).Milliseconds()
+		return &fresh
 	}
 	stale := &capabilityReport{ReportedAt: report.ReportedAt, Stale: true, Items: slices.Clone(report.Items)}
 	for i := range stale.Items {

@@ -9,6 +9,7 @@ import { Sheet } from './layer';
 
 export type CapabilityReport = {
   reported_at?: string;
+  remaining_ms?: number;
   stale: boolean;
   items?: { id: string; label: string; kind: 'tool' | 'skill'; state: 'missing' | 'available' | 'reported' | 'unknown' }[];
 };

@@ -130,7 +130,6 @@ export function PersonPage({ id, threads }: { id: string; threads: Thread[] }) {
 
 const result = { available: 'Available', missing: 'Missing', reported: 'Reported', unknown: 'Unknown' };
 
-// A result is current for 15 seconds, as on the server, counted here from the start of the read.
 const resultLifetime = 15000;
 type ToolsRead = { report: Profile['capabilities']; setup?: string; until: number; late: boolean };
 
@@ -179,10 +178,13 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
     const refresh = async () => {
       if (running) return;
       running = true;
-      const until = Date.now() + resultLifetime;
+      const started = performance.now();
       const done = (value?: Profile) => {
         setProfile(value);
-        setRead({ report: value?.capabilities, setup: place, until, late: Date.now() >= until });
+        // Clocks can disagree. Use the Controller's remaining time, counting the whole request against it.
+        const report = value?.capabilities;
+        const until = started + Math.min(report?.remaining_ms ?? resultLifetime, resultLifetime);
+        setRead({ report, setup: place, until, late: performance.now() >= until });
       };
       try {
         const value = await readProfile(name, controller.signal);
@@ -202,11 +204,11 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   }, [known, name, revision, place, subpage, attempt]);
   useEffect(() => {
     if (!read) return;
-    const timer = window.setTimeout(() => setExpired(read), read.until - Date.now());
+    const timer = window.setTimeout(() => setExpired(read), read.until - performance.now());
     return () => window.clearTimeout(timer);
   }, [read]);
   // A list read for another setup says nothing about this one.
-  const tools = read?.setup && place && read.setup !== place ? undefined : read;
+  const tools = read?.setup === place ? read : undefined;
   const report = tools?.report && (tools.late || tools === expired) ? { ...tools.report, stale: true } : tools?.report;
   const ticket = agent && currentTicket(agent, threads);
   const { work, content, missing } = useUserWork('agent', known && !subpage ? name : '', threads);

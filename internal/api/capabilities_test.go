@@ -38,8 +38,12 @@ func TestCapabilitiesFollowSetup(t *testing.T) {
 	if f.profile(first).Capabilities != nil {
 		t.Fatal("old setup survived move")
 	}
-	now = now.Add(workerFreshness)
-	if r := f.profile(second).Capabilities; !r.Stale || r.Items[0].State != "unknown" {
+	now = now.Add(workerFreshness - time.Second)
+	if r := f.profile(second).Capabilities; r.Stale || r.RemainingMS != 1000 {
+		t.Fatalf("expected one second left: %+v", r)
+	}
+	now = now.Add(time.Second)
+	if r := f.profile(second).Capabilities; !r.Stale || r.RemainingMS != 0 || r.Items[0].State != "unknown" {
 		t.Fatalf("old report: %+v", r)
 	}
 	w.boot = "next"

@@ -19,7 +19,8 @@ const (
 )
 
 // startCapabilityChecks looks for each setup's listed tools and skills apart from the reports, because a lookup on a
-// slow file system can block. Each setup has one goroutine, so its checks never overlap, and all end with ctx.
+// slow file system can block. Each setup has one goroutine, so its checks never overlap. Cancellation stops
+// further checks but cannot interrupt a file system lookup already in progress.
 func (c *remoteWorkerClient) startCapabilityChecks(ctx context.Context) {
 	c.harnessMu.Lock()
 	defer c.harnessMu.Unlock()
@@ -31,7 +32,10 @@ func (c *remoteWorkerClient) startCapabilityChecks(ctx context.Context) {
 		go func() {
 			for ctx.Err() == nil {
 				started := time.Now()
-				items := native.capabilities()
+				items := native.capabilities(ctx)
+				if ctx.Err() != nil {
+					return
+				}
 				c.harnessMu.Lock()
 				run.checks, run.checkedAt = items, started
 				c.harnessMu.Unlock()
@@ -58,8 +62,13 @@ func (r *harnessAgentRun) capabilities() []restapi.Capability {
 	})
 }
 
-func (h nativeHarness) capabilities() []restapi.Capability {
-	return h.listCapabilities(h.checkCapability)
+func (h nativeHarness) capabilities(ctx context.Context) []restapi.Capability {
+	return h.listCapabilities(func(d restserver.CapabilityDeclaration) string {
+		if ctx.Err() != nil {
+			return "unknown"
+		}
+		return h.checkCapability(d)
+	})
 }
 
 // listCapabilities copies only the public part of each declaration.

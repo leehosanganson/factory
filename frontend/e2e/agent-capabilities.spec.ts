@@ -74,6 +74,56 @@ test('a slow profile read does not overlap or keep results current', async ({ pa
   expect(reads).toBe(3);
 });
 
+test('a report already 14 seconds old expires during a blocked refresh', async ({ page }, info) => {
+  await mockAgents(page, [claude()]);
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') });
+  const gate = delayRead();
+  let reads = 0;
+  await page.route('**/ui/api/v1/agents/claude', async route => {
+    if (++reads > 1) await gate.promise;
+    const capabilities = { items, stale: false, reported_at: '2025-01-02T00:00:00Z', remaining_ms: 1000 };
+    await route.fulfill({ json: { capabilities } });
+  });
+  await openAgent(page, '#agents/claude', info, 'submitter');
+  const tools = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(tools).toContainText('Available');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => reads).toBe(2);
+  await page.clock.fastForward(1000);
+  await expect(tools.getByRole('listitem').filter({ hasText: 'Unknown' })).toHaveCount(4);
+  gate.resolve();
+});
+
+test('a profile before the first setup list is cleared when the agent moves', async ({ page }, info) => {
+  const agent = claude({ worker: 'studio', harness: 'claude' });
+  await mockAgents(page, [agent]);
+  const setups = delayRead();
+  const replacement = delayRead();
+  let waiting = false;
+  await page.route('**/ui/api/v1/harness', async route => {
+    await setups.promise;
+    await route.fallback();
+  });
+  await page.route('**/ui/api/v1/agents/claude', async route => {
+    if (agent.worker === 'office') {
+      waiting = true;
+      await replacement.promise;
+      return route.fulfill({ json: {} });
+    }
+    await route.fulfill({ json: { capabilities: { items, stale: false, reported_at: new Date().toISOString() } } });
+  });
+  await openAgent(page, '#agents/claude', info);
+  const tools = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(tools).toContainText('Available');
+  agent.worker = 'office';
+  setups.resolve();
+  await expect.poll(() => waiting).toBe(true);
+  await expect(tools).toContainText('Loading');
+  await expect(tools.getByRole('listitem')).toHaveCount(0);
+  replacement.resolve();
+  await expect(tools).toContainText('Not reported');
+});
+
 test('a setup change clears the previous list before the next read finishes', async ({ page }, info) => {
   const agent = claude({ worker: 'studio', harness: 'claude' });
   await mockAgents(page, [agent]);

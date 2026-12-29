@@ -44,7 +44,7 @@ func TestCapabilitiesCheckOnlyDeclaredNames(t *testing.T) {
 	}}
 	check := func(first, second string) {
 		t.Helper()
-		items := h.capabilities()
+		items := h.capabilities(t.Context())
 		data, _ := json.Marshal(items)
 		if len(items) != 3 || items[0].State != first || items[1].State != second || items[2].State != "reported" || strings.Contains(string(data), "local-") {
 			t.Fatalf("unexpected public results %s", data)
@@ -68,6 +68,25 @@ func TestCapabilitiesCheckOnlyDeclaredNames(t *testing.T) {
 	check("unknown", "available")
 }
 
+func TestCapabilitiesCancelBetweenLookups(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	h := nativeHarness{declarations: []restserver.CapabilityDeclaration{
+		{Check: "executable", Name: "git"},
+		{Check: "executable", Name: "gh"},
+	}, lookPath: func(file string) (string, error) {
+		calls++
+		cancel()
+		return file, nil
+	}}
+	h.capabilities(ctx)
+	if calls != 1 {
+		t.Fatalf("got %d lookups, want only the first", calls)
+	}
+}
+
 func TestCapabilitiesBlockedLookup(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	synctest.Test(t, func(t *testing.T) {
@@ -87,24 +106,21 @@ func TestCapabilitiesBlockedLookup(t *testing.T) {
 			}
 			return file, nil
 		}}
-		sandbox := setup
-		sandbox.host = &hostsandbox.Sandbox{}
-		var reports []string
+		other := setup
+		other.lookPath = func(file string) (string, error) { return file, nil }
+		var reports [][2]string
 		client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var report harnessAgentsReport
 			if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
 				t.Error(err)
 				return
 			}
-			if report.Agents[1].Capabilities[0].State != "unknown" {
-				t.Error("sandbox reported host tool")
-			}
 			mu.Lock()
-			reports = append(reports, report.Agents[0].Capabilities[0].State)
+			reports = append(reports, [2]string{report.Agents[0].Capabilities[0].State, report.Agents[1].Capabilities[0].State})
 			mu.Unlock()
 			_, _ = io.WriteString(w, `{"agents":{}}`)
 		})}}
-		c := &remoteWorkerClient{client: client, secret: "test-secret", baseURL: "https://controller.invalid", harnessRuns: newHarnessRuns(map[string]nativeHarness{"local": setup, "sandbox": sandbox})}
+		c := &remoteWorkerClient{client: client, secret: "test-secret", baseURL: "https://controller.invalid", harnessRuns: newHarnessRuns(map[string]nativeHarness{"local": setup, "other": other})}
 		go c.runHarnessControl(ctx)
 		for _, want := range []struct {
 			wait    time.Duration
@@ -114,8 +130,8 @@ func TestCapabilitiesBlockedLookup(t *testing.T) {
 			time.Sleep(want.wait)
 			synctest.Wait()
 			mu.Lock()
-			if calls != 2 || len(reports) != want.reports || reports[len(reports)-1] != want.state {
-				t.Errorf("%d lookups, reports %v; want %d ending in %s", calls, reports, want.reports, want.state)
+			if calls != 2 || len(reports) != want.reports || reports[len(reports)-1] != [2]string{want.state, "available"} {
+				t.Errorf("%d lookups, reports %v; want %d ending in [%s available]", calls, reports, want.reports, want.state)
 			}
 			mu.Unlock()
 		}
