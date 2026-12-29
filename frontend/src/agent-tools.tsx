@@ -16,7 +16,7 @@ export function ToolsAndSkills({ report, failed, loading, compact = false }: { c
   if (!failed && !report?.stale) items.sort((a, b) => Number(b.state === 'missing') - Number(a.state === 'missing'));
   const time = report?.reported_at;
   const ago = useClockWords(() => time ? updatedAgo(new Date(time)) : '');
-  return <section className="agent-tools" aria-labelledby={heading}>
+  return <section className="agent-tools" aria-labelledby={heading} tabIndex={compact ? 0 : undefined}>
     <div className="agent-row"><h3 id={heading}>Tools and skills</h3>
       <span className="muted">{failed ? 'Unknown' : time ? <time dateTime={time}>{ago}</time> : report?.stale ? 'Unknown' : loading ? 'Loading' : 'Not reported'}</span>
     </div>

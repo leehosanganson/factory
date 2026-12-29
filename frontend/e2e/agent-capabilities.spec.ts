@@ -149,6 +149,25 @@ test('a setup change clears the previous list before the next read finishes', as
   await expect(tools).toContainText('Unknown');
 });
 
+for (const status of [401, 403]) test('a profile refusal clears tools and instructions: ' + status, async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude()]);
+  let refused = false;
+  await page.route('**/ui/api/v1/agents/claude', route => refused ? route.fulfill({ status, json: {} }) : route.fulfill({
+    json: { label: 'Pip', instructions: 'Read the release notes', capabilities: { items, stale: false } },
+  }));
+  await openAgent(page, '#agents/claude', info, 'submitter');
+  const instructions = page.getByText('Read the release notes');
+  const tools = page.getByRole('region', { name: 'Tools and skills' });
+  await expect(instructions).toBeVisible();
+  await expect(tools).toContainText('GitHub CLI');
+  refused = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(tools).toContainText('Unknown');
+  await expect(tools.getByRole('listitem')).toHaveCount(0);
+  await expect(instructions).toHaveCount(0);
+  expect(mock.writes).toHaveLength(0);
+});
+
 test('an older Worker has no tool list', async ({ page }, info) => {
   await mockAgents(page, [claude({ profile_revision: '1' })]);
   await openAgent(page, '#agents/claude', info);

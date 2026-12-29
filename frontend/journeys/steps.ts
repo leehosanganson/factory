@@ -23,8 +23,7 @@ Then('I see the reviewer tools and skills', async ({ page }) => {
 });
 When('I check the tools of {string} in Assignee', async ({ page }, name: string) => {
   await review(page).getByRole('button', { name: 'Assignee: No one' }).click();
-  await expect(page.getByRole('menuitemradio').filter({ hasText: name })).toContainText('1 missing');
-  await page.getByRole('menuitem', { name: 'Tools and skills for ' + name }).click();
+  await page.getByRole('menuitem', { name: 'Tools and skills for ' + name }).getByText('1 missing').click();
 });
 When('I go back to {string} without assigning', async ({ page }, name: string) => {
   await page.getByRole('button', { name: 'Back', exact: true }).click();

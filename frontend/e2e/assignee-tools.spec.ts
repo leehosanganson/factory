@@ -1,4 +1,4 @@
-import { expect, test } from './fixture.js';
+import { expect, test, type Page, type TestInfo } from './fixture.js';
 import { agents, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 const pip = { ...agents[0], label: 'Pip', role: 'Build' };
@@ -9,6 +9,87 @@ const items = [
   { id: 'review', label: 'Code review', kind: 'skill', state: 'reported' },
   { id: 'gh', label: 'GitHub CLI', kind: 'tool', state: 'missing' },
 ];
+
+test.describe('inspection safety', () => {
+  test.use({ hasTouch: true });
+
+  async function open(page: Page, info: TestInfo) {
+    const state = await mockTickets(page, [todoRow('draft', 'Draft the January newsletter')], undefined, [pip, kit]);
+    let status = 200;
+    await page.route('**/threads/draft/entries?*', route => route.fulfill({ json: { entries: [] } }));
+    await page.route('**/ui/api/v1/agents/codex', route => route.fulfill({ status, json: status === 200 ? { capabilities: { items, stale: false } } : {} }));
+    await page.route('**/ui/api/v1/agents/claude', route => route.fulfill({ json: { capabilities: { stale: true } } }));
+    await signIn(page, info);
+    await page.locator('[data-thread-id="draft"]').click();
+    const trigger = page.locator('#thread-assignee');
+    await trigger.click();
+    const inspect = page.getByRole('menuitem', { name: /Tools and skills for Pip/ });
+    await expect(inspect).toBeVisible();
+    const remove = async (code: number) => {
+      status = code;
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(inspect).toHaveCount(0);
+    };
+    const unchanged = async () => {
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAccessibleName('Assignee: No one');
+      expect(state.agentPuts).toEqual([]);
+      expect(state.ownerPuts).toEqual([]);
+    };
+    return { inspect, remove, unchanged };
+  }
+
+  test('tapping the count inspects instead of assigning', async ({ page }, info) => {
+    const { unchanged } = await open(page, info);
+    await page.getByText('1 missing').tap();
+    await expect.soft(page.getByRole('region', { name: 'Tools and skills' })).toContainText('GitHub CLI');
+    await unchanged();
+  });
+
+  for (const target of ['icon', 'count']) test('a lost report leaves the old ' + target + ' safe to tap', async ({ page }, info) => {
+    const { inspect, remove, unchanged } = await open(page, info);
+    const box = (await (target === 'icon' ? inspect.locator('svg') : page.getByText('1 missing')).boundingBox())!;
+    await remove(404);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.getByRole('menuitemradio', { name: /Pip/ })).toBeVisible();
+    await unchanged();
+  });
+
+  test('arrows reach inspection in both directions', async ({ page }, info) => {
+    const { inspect, unchanged } = await open(page, info);
+    const pipName = page.getByRole('menuitemradio', { name: /Pip/ });
+    await pipName.press('ArrowDown');
+    await expect(inspect).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemradio', { name: /Kit/ })).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(inspect).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeFocused();
+    await unchanged();
+  });
+
+  test('refusal keeps focus in the list without selecting a name', async ({ page }, info) => {
+    const { inspect, remove, unchanged } = await open(page, info);
+    await inspect.focus();
+    await remove(403);
+    await expect(page.locator('.assignee-menu')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await unchanged();
+  });
+
+  test('no single setup shows Unknown without a list', async ({ page }, info) => {
+    const { unchanged } = await open(page, info);
+    const inspect = page.getByRole('menuitem', { name: /Tools and skills for Kit/ });
+    await expect(inspect).not.toContainText('missing');
+    await inspect.click();
+    const tools = page.getByRole('region', { name: 'Tools and skills' });
+    await expect(tools).toContainText('Unknown');
+    await expect(tools.getByRole('listitem')).toHaveCount(0);
+    await unchanged();
+  });
+});
 
 for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]]) {
   test.describe('inspect before assigning at ' + width, () => {
@@ -28,7 +109,9 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
       const assign = page.getByRole('button', { name: 'Assign', exact: true });
       const press = (button: typeof trigger) => width === 1440 ? button.press('Enter') : button.tap();
       await press(trigger);
-      await expect(page.getByRole('menuitemradio', { name: /Pip/ })).toContainText('1 missing');
+      await expect(page.getByText('1 missing')).toBeVisible();
+      const starts = await page.getByRole('group', { name: 'Agents' }).locator('.assignee-option-name').evaluateAll(names => names.map(name => name.getBoundingClientRect().left));
+      expect(starts).toEqual([starts[0], starts[0], starts[0]]);
       await expect(page.getByRole('menuitem', { name: 'Tools and skills for Kit' })).toBeVisible();
       const pictures = async (name: string) => {
         if (info.repeatEachIndex) return;
@@ -41,7 +124,7 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
       if (width === 1440) {
         await page.keyboard.press('End');
         await page.keyboard.press('ArrowUp');
-        await page.keyboard.press('Tab');
+        await page.keyboard.press('ArrowUp');
         await expect(inspect).toBeFocused();
       }
       await press(inspect);
@@ -96,7 +179,10 @@ test('a long list refreshes without assigning or counting old results', async ({
   report.stale = false;
   await refresh();
   await expect(tools.getByText('Missing')).toHaveCount(32);
-  await tools.getByRole('listitem').last().scrollIntoViewIfNeeded();
+  await page.keyboard.press('Tab');
+  await expect(tools).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(tools.getByRole('listitem').last()).toBeInViewport();
   expect(await tools.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   const back = page.getByRole('button', { name: 'Back', exact: true });
   await expect(back).toBeInViewport();

@@ -54,20 +54,26 @@ function AssigneeFace({ option }: { option: AssigneeOption; }) {
 
 type OptionProps = { option: AssigneeOption; checked: boolean; pick: () => void };
 
-function PickOption({ option, checked, pick, missing }: OptionProps & { missing?: number }) {
+function PickOption({ option, checked, pick }: OptionProps) {
   return <button type="button" role="menuitemradio" aria-checked={checked} className="assignee-option" disabled={option.disabled} onClick={pick}>
     {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}
     <span className="assignee-option-name">{option.name}{option.role && <small className="agent-role">{option.role}</small>}</span>
-    {!!missing && <small className="assignee-missing">{missing} missing</small>}
     {checked && <Icon name="check"/>}
   </button>;
+}
+
+function inspectButton(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    // A refresh can remove this button just before Enter. Never redirect it to an assignment.
+    if (button === document.activeElement) button.closest<HTMLElement>('.assignee-menu')?.focus({ preventScroll: true });
+  };
 }
 
 function AgentOption({ agent, option, checked, pick, inspecting, inspect }: OptionProps & {
   agent: AgentChoice; inspecting: boolean; inspect: (open: boolean) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
-  const info = useRef<HTMLButtonElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   // A long directory should not poll profiles outside the scroll window.
@@ -82,7 +88,7 @@ function AgentOption({ agent, option, checked, pick, inspecting, inspect }: Opti
   const returning = useRef(false);
   useLayoutEffect(() => {
     if (inspecting) back.current?.focus();
-    else if (returning.current) (info.current ?? row.current?.querySelector('button'))?.focus();
+    else if (returning.current) row.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
     returning.current = inspecting;
   }, [inspecting]);
   if (inspecting) return <div className="assignee-details">
@@ -94,8 +100,11 @@ function AgentOption({ agent, option, checked, pick, inspecting, inspect }: Opti
     <button type="button" className="main" disabled={option.disabled || checked} onClick={pick}>Assign</button>
   </div>;
   return <div ref={row} className="assignee-agent">
-    <PickOption option={option} checked={checked} pick={pick} missing={missing}/>
-    {report && <IconButton ref={info} role="menuitem" icon="info" label={'Tools and skills for ' + agent.label} onClick={() => inspect(true)}/>}
+    <PickOption option={option} checked={checked} pick={pick}/>
+    {report && <IconButton ref={inspectButton} role="menuitem" icon="info" label={'Tools and skills for ' + agent.label}
+      aria-description={missing ? missing + ' missing' : undefined} onClick={() => inspect(true)}>
+      {!!missing && <small className="assignee-missing">{missing} missing</small>}
+    </IconButton>}
   </div>;
 }
 
@@ -106,7 +115,7 @@ const adminInvites = 'Only the admin can invite';
 
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
-// it, Enter or Space picks, and Escape closes it and returns to the button.
+// it, Enter or Space activates the focused control, and Escape closes it and returns to the button.
 export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
@@ -201,7 +210,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
     }
     if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
-    const items = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'));
+    const items = Array.from(root.querySelectorAll<HTMLButtonElement>(':is([role="menuitemradio"], [role="menuitem"]):not(:disabled)'));
     if (!items.length) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
