@@ -440,7 +440,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	}
 	done := make(chan result, 1)
 	go func() {
-		reply, err := runner.Run(turnCtx, turn)
+		reply, err := harness.RunCounted(turnCtx, runner, turn)
 		if !isPaused && turn.Resume && turnCtx.Err() == nil && err != nil && (errors.Is(err, harness.ErrSessionUnavailable) || (processStarted.Load() && reply.Text == "")) {
 			turn.Resume = false
 			if batch != nil {
@@ -448,7 +448,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			} else {
 				turn.Prompt = original
 			}
-			reply, err = runner.Run(turnCtx, turn)
+			reply, err = harness.RunCounted(turnCtx, runner, turn)
 		}
 		restarted := false
 		if errors.Is(err, sandbox.ErrWorkLost) && !errors.Is(err, sandbox.ErrNotRemoved) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
@@ -459,7 +459,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			if next != nil {
 				turn.Started = func() { live.delivered(*next) }
 			}
-			reply, err = runner.Run(ctx, turn)
+			reply, err = harness.RunCounted(ctx, runner, turn)
 			restarted = true
 		}
 		done <- result{reply, err, restarted}
