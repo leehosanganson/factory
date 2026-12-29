@@ -149,13 +149,22 @@ function App() {
   useEffect(() => {
     // Back can bring a signed-in page out of the browser's memory. Nobody sees it until the server says that it is still theirs.
     if (!authenticated) return;
-    const hide = (event: PageTransitionEvent) => { if (event.persisted) document.documentElement.hidden = true; };
+    let visit = 0;
+    const hide = (event: PageTransitionEvent) => {
+      visit++;
+      if (event.persisted) document.documentElement.hidden = true;
+    };
     const show = async (event: PageTransitionEvent) => {
       if (!event.persisted) return;
-      let answer = await checkSession();
+      const mine = ++visit;
+      let answer;
       let failed = 0;
       // The checks on focus and every five seconds can overtake this one. That says nothing, so ask again.
-      while (answer === 'overtaken' || answer === 'unknown' && failed++ === 0) answer = await checkSession();
+      // A check left over from an earlier visit stops, or the two would overtake each other for ever.
+      do {
+        answer = await checkSession();
+        if (mine !== visit) return;
+      } while (answer === 'overtaken' || answer === 'unknown' && failed++ === 0);
       if (answer !== 'same') { root.unmount(); window.location.reload(); }
       else document.documentElement.hidden = false;
     };

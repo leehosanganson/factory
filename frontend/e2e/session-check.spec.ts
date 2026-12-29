@@ -238,6 +238,33 @@ test('a cached page survives several checks that overtake its own', async ({ pag
   expect(await page.evaluate(() => 'sameDocument' in window)).toBe(true);
 });
 
+test('a cached page that is left and opened again asks only for the newest visit', async ({ page }, info) => {
+  await start(page, info);
+  await title(page).fill('Typed before Back');
+  const real = { ...await (await page.request.get(new URL('/ui/session', page.url()).href)).json(), principal_id: 'alice' };
+  const asked: Route[] = [];
+  let hold = true;
+  let reads = 0;
+  await page.route(sessionURL, route => { reads++; if (hold) asked.push(route); else return route.fulfill({ json: real }); });
+  const move = (name: string) => page.evaluate(event => window.dispatchEvent(new PageTransitionEvent(event, { persisted: true })), name);
+  await move('pagehide');
+  await move('pageshow');
+  await expect.poll(() => asked.length).toBe(1);
+  await move('pagehide');
+  await move('pageshow');
+  await expect.poll(() => asked.length).toBe(2);
+  // The first visit's answer comes while the second one still waits.
+  await answer(page, asked[0], real);
+  await expect(title(page)).toBeHidden();
+  expect(asked.length).toBe(2);
+  hold = false;
+  await answer(page, asked[1], real);
+  await expect(title(page)).toHaveValue('Typed before Back');
+  await expect(title(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(reads).toBeLessThan(5);
+});
+
 for (const change of ['direct', 'sign-out', 'same person']) {
   test(`dirty note: ${change} before someone else signs in`, async ({ page }) => {
     await page.clock.install();
@@ -280,6 +307,8 @@ for (const change of ['direct', 'sign-out', 'same person']) {
 
 for (const older of ['old projects', 'signed out']) {
   test(`a late answer with ${older} cannot undo newer projects`, async ({ page }, info) => {
+    // Without the page's own timer, no later read can repair a wrong list before the test looks.
+    await page.addInitScript(() => { const every = window.setInterval; window.setInterval = ((run: () => void, time?: number) => time === 5000 ? 0 : every(run, time)) as typeof window.setInterval; });
     await start(page, info);
     const session = { ...await (await page.request.get(new URL('/ui/session', page.url()).href)).json(), principal_id: 'alice', execution_ready: true };
     const newer = { ...session, repositories: ['garden'] };
