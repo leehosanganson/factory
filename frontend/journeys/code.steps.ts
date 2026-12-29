@@ -9,6 +9,26 @@ When('I set up the folder {string} in the settings', async ({ page }, name: stri
   await expect(page.getByRole('heading', { name: `Check ${name} before its first ticket` })).toBeVisible();
 });
 
+// Stand in for the published result, without a live hosting account.
+const checkedCommit = 'c123456' + '0'.repeat(33);
+When('I open a ticket where the pull request changed after the checks', async ({ page }) => {
+  const id = 'changed-pull';
+  const at = new Date().toISOString();
+  const thread = { id, status: 'done', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
+  const pull_request = { number: 3, url: 'https://github.com/example/site/pull/3', commit: checkedCommit, head: 'd987654' + '0'.repeat(33), review: { state: 'waiting' } };
+  const job = { id: 'run-1', created_at: at, updated_at: at, status: 'succeeded', specification: { repository: 'site', task: thread.title }, pull_request,
+    changes: [{ path: 'main.go', added: 1, deleted: 0 }], verification: { checks: [{ name: 'tests', outcome: 'passed' }] } };
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs: [job] } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+});
+When('I open the checks for this run', ({ page }) => review(page).getByRole('button', { name: /Project tests passed/ }).click());
+Then('I can open the commit Factory checked', ({ page }) => expect(review(page).getByRole('link', { name: 'Factory checks: c123456' })).toHaveAttribute('href', 'https://github.com/example/site/commit/' + checkedCommit));
+Then('I see the current commit instead of Approve', async ({ page }) => {
+  await expect(review(page).getByText(/Pull request now at d987654/)).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+});
+
 const approve = (page: Page) => review(page).getByRole('button', { name: 'Approve', exact: true }).click();
 const isIn = (page: Page, project: string) => expect(review(page).getByRole('img', { name: `The changes are now in “${project}”.` })).toBeVisible();
 

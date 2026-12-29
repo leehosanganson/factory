@@ -65,6 +65,15 @@ export function focusWhenScrollable(list: HTMLDivElement | null) {
   return () => overflow.disconnect();
 }
 
+export function RunCommit({ job }: { job: Job }) {
+  const pull = job.pull_request;
+  if (!pull?.url?.startsWith('https://') || !pull.commit || !/^[0-9a-f]{7,64}$/i.test(pull.commit)) return null;
+  const commit = pull.commit;
+  const href = pull.url.replace(/\/(pull|merge_requests)\/\d+$/, '/commit/' + commit);
+  const label = job.verification?.checks?.length ? 'Factory checks' : 'Run commit';
+  return <div className="run-commit">{label}: <a href={href} target="_blank" rel="noreferrer noopener" title={commit} aria-label={label + ': ' + commit.slice(0, 7)}>{commit.slice(0, 7)}</a></div>;
+}
+
 // useRunChecks gives a run's checks as the mark, which counts the results, or names the only check when it passed, and the words.
 // below is always in the run's block: a check that did not pass. opened stands beside the mark once it is pressed and has them
 // all, because a phone has no tooltips and the mark may stay in sight while that block does not. Only one of the two shows.
@@ -84,11 +93,14 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
   const count = problems.length ? problems.filter((check) => state?.tone !== 'failed' || check.outcome === 'failed').length : checks.length;
   const counted = state && `${count} ${state.word.toLowerCase()}`;
-  const summary = checks.length > 3 ? `${count} of ${checks.length} ${state?.word.toLowerCase()}` : `${counted}: ${checks.map(checkResult).join(', ')}`;
+  const missing = problems.length === 1 && state?.tone !== 'failed' ? checkResult(problems[0]) : undefined;
+  const summary = checks.length > 3
+    ? `${count} of ${checks.length} ${state?.word.toLowerCase()}${missing ? `: ${missing}` : ''}`
+    : `${counted}: ${checks.map(checkResult).join(', ')}`;
   const mark = !state || asking || job.failure_reason && !checks.length ? null : checks.length ? (
     <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={summary} onClick={() => setOpenFor(open ? undefined : job.id)}>
       <Icon name={state.icon} />
-      <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : counted}</span>
+      <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : missing ?? counted}</span>
       <Icon name="chevronDown" />
     </button>
   ) : (
@@ -101,6 +113,7 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const listed = open ? checks : problems;
   const list = !!(listed.length || said.length) && (
     <div className="safe-outcome" id={panel} ref={open ? focusWhenScrollable : undefined}>
+      {open && <RunCommit job={job}/>}
       <CheckList key={job.id} checks={listed} commands={open} />
       {said.map((limitation) => <p className="muted" key={limitation}>{words?.[limitation] ?? limitation}</p>)}
       {readFirst && <p className="muted">{words[agentNotVerdictLimitation] ?? agentNotVerdictLimitation}</p>}
