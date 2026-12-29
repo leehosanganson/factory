@@ -28,6 +28,11 @@ type Runner struct {
 	Env []string
 	// OutputWriter optionally receives a copy of stdout and stderr.
 	OutputWriter io.Writer
+	// DocumentOutput receives stdout of the last stage instead of OutputWriter, which still gets its stderr.
+	DocumentOutput io.Writer
+	// DocumentDone is called when the last stage's process has ended, also when it failed.
+	DocumentDone   func()
+	DocumentPrompt string
 	// DisableTranscript prevents retaining a separate unbounded process log.
 	DisableTranscript bool
 }
@@ -129,7 +134,15 @@ func (r Runner) RunWithContext(parent context.Context, stage, systemPrompt, task
 
 // RunContext starts one independent agent process and stops it when ctx is canceled.
 func (r Runner) RunContext(ctx context.Context, stage, systemPrompt, task, workdir, logPath string) error {
-	return r.runContext(ctx, stage, systemPrompt, task, workdir, logPath, nil)
+	var output io.Writer
+	if stage == "document" {
+		output = r.DocumentOutput
+		task += r.DocumentPrompt
+		if r.DocumentDone != nil {
+			defer r.DocumentDone()
+		}
+	}
+	return r.runContext(ctx, stage, systemPrompt, task, workdir, logPath, output)
 }
 
 // RunWithOutputContext starts an agent and returns its stdout while recording both
@@ -196,7 +209,10 @@ func (r Runner) runContext(ctx context.Context, stage, systemPrompt, task, workd
 		}
 		cmd.Stderr = transcript
 	} else {
-		stdoutWriters := []io.Writer{transcript, r.OutputWriter}
+		stdoutWriters := []io.Writer{transcript}
+		if stage != "document" || r.DocumentOutput == nil {
+			stdoutWriters = append(stdoutWriters, r.OutputWriter)
+		}
 		if response != nil {
 			stdoutWriters = append(stdoutWriters, response)
 		}

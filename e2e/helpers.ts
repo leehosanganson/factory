@@ -31,13 +31,17 @@ export function phoneMenu(page: Page) {
 }
 
 // Drafts live only in the browser tab; queueing one starts a Thread.
-export async function addDraft(page: Page, task: string, project = "local") {
+export async function addDraft(page: Page, task: string, project = "local", criteria = "") {
   await page.getByRole("button", { name: "New ticket" }).and(page.locator("#new-request")).click();
   const dialog = page.getByRole("dialog", { name: "New ticket" });
   await dialog.getByRole("button", { name: "Project", exact: true }).click();
   const label = project === "local" ? "Practice project (empty)" : project;
   await page.getByRole("option", { name: label, exact: true }).click();
   await dialog.getByLabel("Ticket title", { exact: true }).fill(task);
+  if (criteria) {
+    await dialog.getByRole("button", { name: "Add success criteria" }).click();
+    await dialog.getByLabel("Success criteria", { exact: true }).fill(criteria);
+  }
   await dialog.getByRole("button", { name: "Save draft" }).click();
   if (await page.locator(".drafts-tray:not([open])").count()) await page.locator(".drafts-tray summary").click();
   const drafts = page.getByRole("region", { name: "Drafts" });

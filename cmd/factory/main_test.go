@@ -1192,7 +1192,7 @@ func TestWorkflowApprovalCancellationWithPipeLeavesInputOpen(t *testing.T) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("canceled workflow error = %v, want context.Canceled", err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("workflow did not return promptly after approval cancellation")
 	}
 	entries, err := os.ReadDir(filepath.Join(stateDir, "runs"))

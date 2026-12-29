@@ -271,6 +271,53 @@ say done
 	}
 }
 
+// An agent may also write its report on the success criteria into a note or a ticket. People never see it there. A run
+// without criteria, and a file without a report, keep every byte.
+func TestAgentCriteriaHandIn(t *testing.T) {
+	const marker = "FACTORY-CRITERIA-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	const plain = "\x1b[31mRed\x1b[0m\r\nFACTORY-CRITERIA-short \r\n\n"
+	const reported = "Paint it\n\na: done\n\x1b[32m" + marker + "\x1b[0m\n"
+	const unmarked = "Paint it\n\n- `a`: not done: it is \x1b[32mwet\x1b[0m\n"
+	left := map[string]string{"notes/plain.md": plain, "notes/result.md": reported, "tickets/next.md": unmarked, "tickets/plain.md": plain}
+	for _, criteria := range []bool{true, false} {
+		want := []string{"note/plain.md: " + plain, "note/result.md: " + reported, "ticket/next.md: " + unmarked, "ticket/plain.md: " + plain}
+		prompt := ""
+		if criteria {
+			prompt = "\n\nSuccess criteria.\nopen a \"Dry\"\nReport.\n" + marker
+			want[1], want[2] = "note/result.md: Paint it", "ticket/next.md: Paint it"
+		}
+		t.Run(fmt.Sprintf("run/criteria=%t", criteria), func(t *testing.T) {
+			root, _, site := notebookTestFolder(t)
+			claim := notesClaim(site, 1)
+			claim.HandIn, claim.AgentPrompt = true, prompt
+			finished := runNotesClaim(t, root, resolvedTempDir(t), claim, runnerFunc(func(task harness.Task) error {
+				for name, text := range left {
+					mustWrite(t, filepath.Join(task.HandInDir, name), text, 0o600)
+				}
+				return nil
+			}))
+			if got := handInFiles(finished.HandIn); finished.Status != restjobs.StatusSucceeded || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, hand-in %q, want %q", finished.Status, got, want)
+			}
+		})
+		t.Run(fmt.Sprintf("mentioned/criteria=%t", criteria), func(t *testing.T) {
+			p := newReplyProject(t)
+			claim := remoteWorkerClaim{HandIn: true, AgentPrompt: prompt, ProjectReply: &remoteWorkerProjectReply{}, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
+			claim.Job.Request.Reply, claim.Job.Request.Task = true, "Write the decision down"
+			script := codexReply + "in=$(printf '%s' \"$prompt\" | grep -o '/[^ ]*/hand-in' | head -n 1)\n"
+			for name, text := range left {
+				source := filepath.Join(t.TempDir(), "source")
+				mustWrite(t, source, text, 0o600)
+				script += "cat '" + source + "' > \"$in/" + name + "\"\n"
+			}
+			finished := p.run(script+"say done\n", claim)
+			if got := handInFiles(finished.HandIn); finished.Status != restjobs.StatusSucceeded || !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, hand-in %q, want %q", finished.Status, got, want)
+			}
+		})
+	}
+}
+
 // In the Docker sandbox the folder comes back with the agent's state. Without the state the person is told.
 func TestASandboxedAgentHandsIn(t *testing.T) {
 	for _, dropped := range []bool{false, true} {

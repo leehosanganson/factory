@@ -186,9 +186,9 @@ fi
 grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not default to full CI'
 
 validator_succeeds() {
-  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4}
-  RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
-    BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
+  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4} go_tests=${8:-$2}
+  EVENT_NAME=${EVENT_NAME:-pull_request} RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
+    BUILD_RESULT=$build GO_TESTS_RESULT=$go_tests IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
     "$validator"
 }
 validator_fails() {
@@ -203,21 +203,25 @@ validator_fails true success abandoned success
 validator_fails true success success missing
 validator_fails true success success success failure
 validator_fails true success success success success failure
-validator_succeeds true success success success success success skipped
+EVENT_NAME=push validator_succeeds true success success success success success skipped
+validator_fails true success success success success success skipped
 validator_fails true success success success success success failure
 validator_fails true success success success success success cancelled
 validator_fails false skipped skipped skipped skipped success
 validator_fails false skipped skipped skipped skipped skipped success
 validator_fails false success skipped skipped
+validator_fails true success success success success success success failure
+validator_fails true success success success success success success skipped
+validator_fails false skipped skipped skipped skipped skipped skipped success
 validator_fails invalid success success success
 validator_fails true failure success success
 validator_fails true success failure success
-if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
+if EVENT_NAME=pull_request RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
+  BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted classifier failure'
 fi
-if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
+if EVENT_NAME=pull_request RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
+  BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted attribution failure'
 fi
 for vulnerability in failure skipped cancelled; do
@@ -235,8 +239,10 @@ for required in \
   '  pull_request:' \
   '    branches: [main]' \
   '      run_full: ${{ steps.changes.outputs.run_full }}' \
-  "if: always() && needs.classify.outputs.run_full != 'false'" \
+  "if: \"!cancelled() && needs.classify.outputs.run_full != 'false'\"" \
   '  linux-build:' \
+  '  go-tests:' \
+  '      - go-tests' \
   '      - name: Test coverage gate' \
   '        run: make test-coverage' \
   '        run: make lint' \
@@ -251,9 +257,13 @@ for required in \
   '  ci-result:' \
   '    name: CI result' \
   '    if: always()' \
+  "needs.ci-result.outputs.newest == 'true'" \
   'run: .github/workflows/validate-ci-results.sh'; do
   grep -Fq -- "$required" "$workflow" || fail "workflow is missing required CI contract: $required"
 done
+if grep -Fq 'if: always() &&' "$workflow"; then
+  fail 'a job with always() ignores a cancel, so an old run would hold back the newer one'
+fi
 if grep -Fq 'macos' "$workflow"; then
   fail 'pull request CI must not run macOS; the release workflow tests macOS'
 fi
@@ -268,6 +278,7 @@ for required in \
   'test "$ATTRIBUTION_RESULT" = success' \
   'test "$BUILD_RESULT" = skipped' \
   'test "$BUILD_RESULT" = success' \
+  'test "$GO_TESTS_RESULT" = success' \
   'test "$IMAGE_RESULT" = success' \
   'test "$POSTGRES_RESULT" = success' \
   'test "$DASHBOARD_E2E_RESULT" = skipped' \

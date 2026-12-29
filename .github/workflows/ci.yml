@@ -66,10 +66,10 @@ jobs:
         run: make vulncheck
 
   linux-build:
-    name: Linux build, test, and vet
+    name: Linux build, lint, and vet
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -101,6 +101,33 @@ jobs:
       - name: Check Kubernetes manifests
         run: make kubernetes-check
 
+      - name: Vet
+        run: make vet
+
+      - name: Staticcheck
+        run: make lint
+
+  go-tests:
+    name: Go tests and coverage
+    runs-on: ubuntu-latest
+    needs: [classify]
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+
       - name: Install bubblewrap for host sandbox tests
         # Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces. This profile, the one the
         # Worker guide gives, allows it for bwrap alone and leaves the restriction on for every other program.
@@ -130,39 +157,48 @@ jobs:
           FACTORY_REQUIRE_CADDY: '1'
         run: make test-coverage
 
-      - name: Vet
-        run: make vet
-
-      - name: Staticcheck
-        run: make lint
-
   dashboard-browser-e2e:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: Dashboard browser E2E (1 of 3)
+          # Playwright divides the tests by file name, and the slowest files come first. These weights give each part
+          # about the same work, measured on 2026-12-29. All four parts need the same weights, or tests get lost.
+          - name: Dashboard browser E2E (1 of 4)
             script: test:e2e:main
-            args: --shard=1/3
+            args: --shard=1/4
+            weights: &dashboard-weights '16:27:28:29'
             report: dashboard-1
-          - name: Dashboard browser E2E (2 of 3)
+          - name: Dashboard browser E2E (2 of 4)
             script: test:e2e:main
-            args: --shard=2/3
+            args: --shard=2/4
+            weights: *dashboard-weights
             report: dashboard-2
-          - name: Dashboard browser E2E (3 of 3)
+          - name: Dashboard browser E2E (3 of 4)
             script: test:e2e:main
-            args: --shard=3/3
+            args: --shard=3/4
+            weights: *dashboard-weights
             report: dashboard-3
+          - name: Dashboard browser E2E (4 of 4)
+            script: test:e2e:main
+            args: --shard=4/4
+            weights: *dashboard-weights
+            report: dashboard-4
           - name: Dashboard accounts and sign-in
             script: test:e2e:accounts
             report: dashboard-accounts
-          - name: User journeys
+          - name: User journeys (1 of 2)
             script: test:journeys
-            report: journeys
+            args: --shard=1/2
+            report: journeys-1
+          - name: User journeys (2 of 2)
+            script: test:journeys
+            args: --shard=2/2
+            report: journeys-2
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -184,6 +220,7 @@ jobs:
           PLAYWRIGHT_INSTALL_FLAGS: --with-deps
           DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
           PLAYWRIGHT_ARGS: ${{ matrix.args }}
+          PWTEST_SHARD_WEIGHTS: ${{ matrix.weights }}
         run: make test-dashboard-e2e
 
       # A flaky test fails the run too, and its first try is kept here.
@@ -201,7 +238,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false' && github.event_name == 'pull_request'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false' && github.event_name == 'pull_request'"
     steps:
       - name: Check out repository history
         uses: actions/checkout@v4
@@ -246,13 +283,24 @@ jobs:
           name: changed-tests-report
           path: frontend/test-results
 
+  # Each suite builds its own images from the same Dockerfile, so nothing is built only to see that it builds.
   container-image:
-    name: Compose images and end-to-end suite
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: End-to-end suite
+            sandbox: 'off'
+            report: e2e
+          - name: End-to-end suite, agents in the Docker sandbox
+            sandbox: 'on'
+            report: e2e-sandbox
     env:
       POSTGRES_PASSWORD: ci-config-validation-only
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -268,14 +316,8 @@ jobs:
       - name: Check Compose contract
         run: make compose-check
 
-      - name: Build images
-        run: make container-build
-
-      - name: End-to-end suite
-        run: make e2e
-
-      - name: End-to-end suite with agents in the Docker sandbox
-        run: make e2e SANDBOX=on
+      - name: Run the suite
+        run: make e2e SANDBOX=${{ matrix.sandbox }}
 
       - name: Collect end-to-end service logs
         if: failure()
@@ -285,14 +327,14 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-report
+          name: ${{ matrix.report }}-report
           path: e2e/report
 
   postgres-store-integration:
     name: PostgreSQL 18 Store and separate worker integration
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     services:
       postgres:
         image: postgres:18
@@ -326,7 +368,7 @@ jobs:
     name: Docker sandbox integration
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -352,11 +394,14 @@ jobs:
     name: CI result
     runs-on: ubuntu-latest
     if: always()
+    outputs:
+      newest: ${{ steps.main.outputs.newest }}
     needs:
       - classify
       - commit-attribution
       - dependency-vulnerabilities
       - linux-build
+      - go-tests
       - container-image
       - postgres-store-integration
       - dashboard-browser-e2e
@@ -368,11 +413,13 @@ jobs:
 
       - name: Require attribution and the expected validation result
         env:
+          EVENT_NAME: ${{ github.event_name }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           RUN_FULL: ${{ needs.classify.outputs.run_full }}
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
           VULNERABILITY_RESULT: ${{ needs.dependency-vulnerabilities.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}
+          GO_TESTS_RESULT: ${{ needs.go-tests.result }}
           IMAGE_RESULT: ${{ needs.container-image.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
@@ -380,11 +427,28 @@ jobs:
           SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh
 
+      # A late run of an older commit must not take the place of a newer one that waits to publish.
+      - name: See whether main is still at this commit
+        id: main
+        if: github.event_name == 'push'
+        run: |
+          for _ in 1 2 3; do
+            newest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f 1)
+            [[ -z $newest ]] || break
+            sleep 10
+          done
+          : "${newest:?main could not be read}"
+          if [[ $newest == "$GITHUB_SHA" ]]; then
+            echo 'newest=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "main has moved on to $newest"
+          fi
+
   # Every merge that passes moves the dev tag, which a test installation can follow.
   dev-images:
     name: Publish dev images
     needs: [ci-result]
-    if: ${{ !cancelled() && needs.ci-result.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'leehosanganson/factory' }}
+    if: ${{ !cancelled() && needs.ci-result.result == 'success' && needs.ci-result.outputs.newest == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'leehosanganson/factory' }}
     uses: ./.github/workflows/images.yml
     with:
       dev: true
