@@ -376,7 +376,6 @@ func runLiveTurns(ctx context.Context, runner harness.Runner, task harness.Task,
 			return harness.Reply{}, contextCause(ctx)
 		}
 		reply, interrupted, err := runLiveTurn(ctx, runner, task, original, live)
-		task.FreshHistory = ""
 		if interrupted && ctx.Err() == nil && !stopRequested(ctx) {
 			continue
 		}
@@ -423,7 +422,6 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	paused, isPaused := runner.(pausedRunner)
 	var processStarted atomic.Bool
 	if batch != nil {
-		turn.FreshHistory = ""
 		turn.Resume = true
 		turn.Started = func() {
 			processStarted.Store(true)
@@ -434,6 +432,8 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 		} else {
 			turn.Prompt = restjobs.LiveNotesPrompt(batch.Notes)
 		}
+		// The session already knows the ticket's history. It goes along only in case that session is gone.
+		turn.FreshHistory = ticketHistory(turn.Prompt, turn.FreshHistory)
 	}
 	type result struct {
 		reply     harness.Reply
@@ -450,19 +450,20 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			} else {
 				turn.Prompt = original
 			}
+			turn.FreshHistory = ticketHistory(turn.Prompt, turn.FreshHistory)
 			reply, err = runTurn(turnCtx, runner, turn)
 		}
 		restarted := false
 		if errors.Is(err, sandbox.ErrWorkLost) && !errors.Is(err, sandbox.ErrNotRemoved) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
 			next := live.lostWork()
-			turn.FreshHistory = ""
 			turn.Resume = false
 			turn.Prompt = liveNotesPromptFallback(original, live.attemptNotes(next))
+			turn.FreshHistory = ticketHistory(turn.Prompt, turn.FreshHistory)
 			turn.Started = nil
 			if next != nil {
 				turn.Started = func() { live.delivered(*next) }
 			}
-			reply, err = runner.Run(ctx, turn)
+			reply, err = runTurn(ctx, runner, turn)
 			restarted = true
 		}
 		done <- result{reply, err, restarted}
