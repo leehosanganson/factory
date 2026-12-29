@@ -23,8 +23,16 @@ const (
 	ticketStatesEnum = "todo,queued,working,needs_you,review,done,failed,stopped"
 )
 
+type ticketWait struct {
+	BlockedCount   int    `json:"blocked_count,omitempty"`
+	BlockedByTitle string `json:"blocked_by_title,omitempty"`
+	StartPending   bool   `json:"start_pending,omitempty"`
+	StartReason    string `json:"start_reason,omitempty"`
+}
+
 // ticketRow is what the API says about a ticket in a list, and what the agent reads.
 type ticketRow struct {
+	ticketWait
 	ID            string       `json:"id"`
 	Title         string       `json:"title"`
 	State         string       `json:"state"`
@@ -52,6 +60,7 @@ type pullRequest struct {
 }
 
 type ticketView struct {
+	ticketWait
 	ID            string   `json:"id"`
 	Title         string   `json:"title"`
 	State         string   `json:"state"`
@@ -73,7 +82,8 @@ type ticketView struct {
 
 func (row ticketRow) view() ticketView {
 	view := ticketView{
-		ID: row.ID, Title: row.Title, State: row.State, Folder: row.Project, Assignee: cmp.Or(row.OwnerName, row.Owner), AssigneeID: row.Owner,
+		ticketWait: row.ticketWait,
+		ID:         row.ID, Title: row.Title, State: row.State, Folder: row.Project, Assignee: cmp.Or(row.OwnerName, row.Owner), AssigneeID: row.Owner,
 		Agent: cmp.Or(row.AssignedAgent, row.Agent), Priority: row.Priority, DueDate: row.DueDate, StartedAt: row.StartedAt, StartDate: row.StartDate, Labels: row.Labels, Question: row.Question,
 		FailureReason: row.FailureReason, Check: row.Check, UpdatedAt: row.UpdatedAt,
 	}
@@ -512,7 +522,7 @@ func (f Factory) saveSettings(ctx context.Context, id string, settings []ticketS
 type updateTicket struct {
 	ID       string    `json:"id" desc:"The ticket's id."`
 	Assignee *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
-	Agent    *string   `json:"agent,omitempty" desc:"The agent for it: a name from list_projects, or automatic. On a ticket in todo this starts its work now. Empty for none."`
+	Agent    *string   `json:"agent,omitempty" desc:"Name from list_projects or automatic. Todo starts now unless blocked, then when clear. Empty clears."`
 	Priority *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
 	Start    *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
 	DueDate  *string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD. Empty for none."`
