@@ -250,6 +250,9 @@ func TestTicketCriteria(t *testing.T) {
 	api.on("POST /v1/threads/t1/criteria", 201, open)
 	api.want("add_criterion", `{"id":"t1","text":"Prints"}`, open)
 	api.called(`POST /v1/threads/t1/criteria {"text":"Prints"}`)
+	api.on("POST /v1/threads/t1/criteria", 400, `{"error":{"code":"invalid_request","message":"Request is invalid."}}`)
+	api.refused("add_criterion", `{"id":"t1","text":"One too many"}`, "up to 30 lines")
+	api.called(`POST /v1/threads/t1/criteria {"text":"One too many"}`)
 	const tick = `{"id":"t1","criterion_id":"c2","checked":true,"revision":1}`
 	api.on("PUT /v1/threads/t1/criteria/c2", 200, ticked)
 	api.want("set_criterion_checked", tick, ticked)

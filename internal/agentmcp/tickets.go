@@ -369,6 +369,9 @@ func runAddCriterion(ctx context.Context, factory Factory, arguments addCriterio
 	}
 	var line criterion
 	err = send(ctx, factory, http.MethodPost, "/v1/threads/"+id+"/criteria", map[string]any{"text": arguments.Text}, &line)
+	if hasStatus(err, http.StatusBadRequest) {
+		return nil, refuse("The line was not added. It must be one line of 1 to 500 characters, and a ticket holds up to 30 lines.")
+	}
 	return line, err
 }
 
