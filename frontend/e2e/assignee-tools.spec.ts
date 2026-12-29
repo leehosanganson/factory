@@ -14,7 +14,8 @@ test.describe('inspection safety', () => {
   test.use({ hasTouch: true });
 
   async function open(page: Page, info: TestInfo) {
-    const state = await mockTickets(page, [todoRow('draft', 'Draft the January newsletter')], undefined, [pip, kit]);
+    const choices = [pip, kit];
+    const state = await mockTickets(page, [todoRow('draft', 'Draft the January newsletter')], undefined, choices);
     let status = 200;
     await page.route('**/threads/draft/entries?*', route => route.fulfill({ json: { entries: [] } }));
     await page.route('**/ui/api/v1/agents/codex', route => route.fulfill({ status, json: status === 200 ? { capabilities: { items, stale: false } } : {} }));
@@ -37,8 +38,28 @@ test.describe('inspection safety', () => {
       expect(state.agentPuts).toEqual([]);
       expect(state.ownerPuts).toEqual([]);
     };
-    return { inspect, remove, unchanged };
+    return { choices, inspect, remove, unchanged };
   }
+
+  test('a removed agent stays closed when it returns', async ({ page }, info) => {
+    const { choices, inspect, unchanged } = await open(page, info);
+    await inspect.click();
+    const details = page.getByRole('region', { name: 'Tools and skills' });
+    await expect(details).toBeVisible();
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    choices.shift();
+    await refresh();
+    await expect(page.getByRole('menuitemradio', { name: /Kit/ })).toBeVisible();
+    const menu = page.locator('.assignee-menu');
+    await expect.soft(menu).toBeFocused({ timeout: 1000 });
+    choices.unshift(pip);
+    await refresh();
+    await expect(inspect).toBeVisible();
+    await expect(details).toHaveCount(0);
+    await expect(menu).toBeFocused();
+    await page.keyboard.press('Enter');
+    await unchanged();
+  });
 
   test('tapping the count inspects instead of assigning', async ({ page }, info) => {
     const { unchanged } = await open(page, info);

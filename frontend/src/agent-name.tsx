@@ -25,11 +25,14 @@ export function Brief({ role, instructions, change, busy }: {
   </>;
 }
 
+const draftId = (name: string) => 'agent:' + name;
+export const discardAgentDraft = (name: string) => saveSettingsDraft(draftId(name));
+
 export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
   agent: AgentChoice; agents: AgentChoice[]; profile: Profile; csrf: string; changed: (saved: Profile) => void; onClose: () => void;
 }) {
   const usual = agent.default_label || agent.program || agent.name;
-  const id = 'agent:' + agent.name;
+  const id = draftId(agent.name);
   const [draft, setDraft] = useState(() => settingsDraft(id, {
     name: profile.label, initials: profile.initials ?? '', role: profile.role ?? '', instructions: profile.instructions ?? '', revision: profile.profile_revision ?? '',
   }));
@@ -49,17 +52,27 @@ export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
     saveSettingsDraft(id, next);
     if (!conflict) setError('');
   }
+  function denied(status?: number) {
+    if (status !== 401 && status !== 403) return false;
+    discardAgentDraft(agent.name);
+    onClose();
+    return true;
+  }
   async function compare() {
     setBusy(true);
     try {
       const newer = await readProfile(agent.name);
+      // A profile refresh may have closed the editor and discarded this draft.
+      if (!field.current) return;
       if (!newer.profile_revision) throw new Error();
       setLatest(newer);
       change({ revision: newer.profile_revision });
       setConflict(false);
       setError('');
-    } catch (cause) { setError((cause as ApiError).status === 404 ? 'This agent was removed.' : 'Could not load the newer version. Try again.'); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      const { status } = cause as ApiError;
+      if (!denied(status)) setError(status === 404 ? 'This agent was removed.' : 'Could not load the newer version. Try again.');
+    } finally { setBusy(false); }
   }
   async function save() {
     if (busy || conflict) return;
@@ -70,10 +83,12 @@ export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
         ...(revision && { role: role.trim(), instructions: instructions.trim(), profile_revision: revision }) };
       const saved = await api<Profile>('/v1/harness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, csrf);
       saveSettingsDraft(id);
+      if (!field.current) return;
       changed(saved);
       onClose();
     } catch (cause) {
       const failure = cause as ApiError;
+      if (denied(failure.status)) return;
       if (revision && failure.status === 409 && failure.code !== 'name_taken') {
         setConflict(true);
         setLatest(undefined);

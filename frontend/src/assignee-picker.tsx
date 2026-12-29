@@ -219,6 +219,12 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
     items[next].focus();
   }
   const inspecting = options.some(option => option.choice && option.value === inspected);
+  useLayoutEffect(() => {
+    if (inspected && !inspecting) {
+      setInspected('');
+      menu.current?.focus({ preventScroll: true });
+    }
+  }, [inspected, inspecting]);
   const matching = options.filter(item => inspecting ? item.value === inspected : item.name.toLowerCase().includes(query.trim().toLowerCase()));
   const rank = (option: AssigneeOption) => {
     const index = recent.current.indexOf(option.value);

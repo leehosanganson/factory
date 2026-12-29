@@ -33,7 +33,7 @@ export function ToolsAndSkills({ report, failed, loading, compact = false }: { c
   </section>;
 }
 
-export function useAgentProfile(name: string, active: boolean, place?: string, revision?: string) {
+export function useAgentProfile(name: string, active: boolean, place?: string, revision?: string, onDenied?: () => void) {
   const [profile, setProfile] = useState<Profile>();
   const [profileFailed, setProfileFailed] = useState(false);
   const [read, setRead] = useState<ToolsRead>();
@@ -61,7 +61,9 @@ export function useAgentProfile(name: string, active: boolean, place?: string, r
         if (controller.signal.aborted) return;
         const { status } = cause as ApiError;
         setProfileFailed(status !== 404 || !!revision);
-        if (status === 404 || status === 401 || status === 403) done();
+        const denied = status === 401 || status === 403;
+        if (status === 404 || denied) done();
+        if (denied) onDenied?.();
       } finally { running = false; }
     };
     void refresh();
@@ -69,7 +71,7 @@ export function useAgentProfile(name: string, active: boolean, place?: string, r
     const focused = () => void refresh();
     window.addEventListener('focus', focused);
     return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener('focus', focused); };
-  }, [active, name, revision, place, attempt]);
+  }, [active, name, revision, place, attempt, onDenied]);
   useEffect(() => {
     if (!read) return;
     const timer = window.setTimeout(() => setExpired(read), read.until - performance.now());

@@ -168,6 +168,30 @@ for (const status of [401, 403]) test('a profile refusal clears tools and instru
   expect(mock.writes).toHaveLength(0);
 });
 
+for (const status of [401, 403]) test('lost profile access discards the open editor: ' + status, async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude({ profile_revision: '1', instructions: 'Saved instructions' })]);
+  await openAgent(page, '#agents/claude', info);
+  const edit = page.getByRole('button', { name: 'Edit agent' });
+  await edit.click();
+  const instructions = page.getByLabel(/How to work/);
+  await expect(instructions).toHaveValue('Saved instructions');
+  await instructions.fill('Private draft');
+  const draft = () => page.evaluate(() => sessionStorage.getItem('factory.settings.draft:agent:claude'));
+  expect(await draft()).toContain('Private draft');
+  const profile = '**/ui/api/v1/agents/claude';
+  await page.route(profile, route => route.fulfill({ status, json: {} }));
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await refresh();
+  await expect(page.getByText('Saved instructions')).toHaveCount(0);
+  await expect.soft(instructions).toHaveCount(0, { timeout: 1000 });
+  expect(await draft()).toBeNull();
+  await page.unroute(profile);
+  await refresh();
+  await edit.click();
+  await expect(instructions).toHaveValue('Saved instructions');
+  expect(mock.writes).toHaveLength(0);
+});
+
 test('an older Worker has no tool list', async ({ page }, info) => {
   await mockAgents(page, [claude({ profile_revision: '1' })]);
   await openAgent(page, '#agents/claude', info);

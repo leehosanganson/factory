@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { computeHref, computeLink, useCompute } from './compute';
-import { AgentName } from './agent-name';
+import { AgentName, discardAgentDraft } from './agent-name';
 import { ToolsAndSkills, useAgentProfile } from './agent-tools';
 import './agents-page.css';
 import { useAnnounce, useAnnounceChange } from './announcer';
@@ -138,7 +138,11 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   const place = setup && JSON.stringify([setup.worker, setup.harness]);
   const revision = setup?.profile_revision;
   const known = !!agent;
-  const { profile, setProfile, profileFailed, report, loading, reload } = useAgentProfile(name, known && !subpage, place, revision);
+  const stopEditing = useCallback(() => {
+    discardAgentDraft(name);
+    setEditing(false);
+  }, [name]);
+  const { profile, setProfile, profileFailed, report, loading, reload } = useAgentProfile(name, known && !subpage, place, revision, stopEditing);
   const ticket = agent && currentTicket(agent, threads);
   const { work, content, missing } = useUserWork('agent', known && !subpage ? name : '', threads);
   const working = work ? work.working.tickets.some(row => !personWorking(row) && requestStatus(row).key === 'working') : !!ticket;
