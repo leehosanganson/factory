@@ -63,6 +63,28 @@
 .phone-bar :is(button, a):hover { background: var(--hover); }
 .phone-bar [aria-current] { color: var(--accent); background: var(--accent-tint); }
 .sidebar .count-badge { margin-left: auto; }
+@media screen and (width >= 941px) {
+  .sidebar { --strip-edge: calc(4px + env(safe-area-inset-left)); overflow: visible; }
+  .sidebar-footer { flex: none; }
+  .sidebar-footer .fold-sidebar { width: 44px; margin-left: calc(var(--strip-edge) - 12px); }
+  .workbench .sidebar .project-nav { min-height: 0; }
+  .workbench:has(> .sidebar[data-folded]) { --sidebar-width: calc(52px + env(safe-area-inset-left)); }
+  .sidebar[data-folded] { padding-inline: var(--strip-edge) 4px; }
+  .sidebar[data-folded] .sidebar-heading { flex-direction: column; }
+  .sidebar[data-folded] :is(.brand, .new-request, nav a, .sidebar-footer > a, .account-trigger, .project-nav-head) {
+    position: relative; width: 44px; padding-inline: 0; justify-content: center;
+  }
+  .sidebar[data-folded] .project-nav-head > span { display: none; }
+  .sidebar[data-folded] .project-nav-list { scrollbar-width: none; }
+  .sidebar[data-folded] .project-nav a .icon-hint { white-space: normal; }
+  .sidebar[data-folded] .project-nav a .project-tile { pointer-events: none; }
+  .sidebar[data-folded] .fold-sidebar { margin-left: 0; }
+  .sidebar[data-folded] .count-badge { position: absolute; right: 0; top: 0; background: var(--action); color: var(--on-action); }
+  .sidebar[data-folded] .account-panel { width: 216px; }
+}
+@media screen and (width >= 941px) and (any-pointer: coarse) {
+  .sidebar-footer .fold-sidebar { margin-left: -4px; }
+}
 .count-badge[data-count]::after { content: attr(data-count); }
 .icon-hint { position: fixed; inset: auto; margin: 0; border: 0; pointer-events: none; width: max-content; max-width: min(260px, 90vw); overflow-wrap: anywhere; padding: 6px 10px; border-radius: var(--radius); background: var(--ink); color: var(--panel); font: 500 14px/1.4 var(--font-ui); text-align: left; box-shadow: var(--shadow); }
 .icon-hint kbd { margin-left: 8px; color: inherit; background: transparent; border-color: currentColor; }

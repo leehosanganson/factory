@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useFold } from './fold-button';
 import { Face } from './face';
 import { useAssetResult, useCommandResults, useResultProject } from './command-results';
 import { typeOf } from './page-types';
@@ -45,7 +46,7 @@ const barPages = ['inbox', 'workbench', 'everything'];
 
 // Every project, in a list that scrolls by itself so that the pages above and the account below stay in place.
 // shown is false in a phone's closed menu, where nothing can scroll into sight yet.
-function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLink[]; active?: string; shown: boolean; onOpen: () => void }) {
+function ProjectLinks({ projects, active, shown, onOpen, folded }: { folded: boolean; projects: ProjectLink[]; active?: string; shown: boolean; onOpen: () => void }) {
   const list = useRef<HTMLDivElement>(null);
   const listed = projects.some(({ href }) => href === active);
   useEffect(() => {
@@ -66,12 +67,12 @@ function ProjectLinks({ projects, active, shown, onOpen }: { projects: ProjectLi
     return () => { sizes.disconnect(); element.removeEventListener('scroll', measure); };
   }, [projects.length]);
   return <div className="project-nav-list" ref={list} data-above={hidden.above || undefined} data-below={hidden.below || undefined}>
-    {projects.map(({ href, name, mark }) => <a key={href} href={href} title={name}
-      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectPictureMark mark={mark}/><span>{name}</span></a>)}
+    {projects.map(({ href, name, mark }) => <a key={href} href={href} aria-label={name} title={folded ? undefined : name}
+      aria-current={active === href ? 'page' : undefined} onClick={onOpen}><ProjectPictureMark mark={mark}/>{folded ? <Tooltip label={name}/> : <span>{name}</span>}</a>)}
   </div>;
 }
 
-function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void }) {
+function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer, folded, fold }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void; folded: boolean; fold: ReactNode }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -81,11 +82,12 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOu
   useOutsidePointer(wrapper, open, close);
 
   return <div className="sidebar-footer" ref={wrapper}>
-    {pages.filter(([, , , place]) => place === 'foot').map(([key, label, hash]) => <a key={key} href={`#${hash}`} aria-current={current === key || (key === 'harness' && (current === 'users' || current === 'agents')) ? 'page' : undefined} onClick={closeDrawer}>
-      <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{label}
+    {pages.filter(([, , , place]) => place === 'foot').map(([key, label, hash]) => <a key={key} aria-label={label} href={`#${hash}`} aria-current={current === key || (key === 'harness' && (current === 'users' || current === 'agents')) ? 'page' : undefined} onClick={closeDrawer}>
+      <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{folded ? <Tooltip label={label}/> : label}
     </a>)}
-    <button className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <span className="nav-icon"><Icon name="person" /></span>Your account<Icon name="chevronDown" />
+    {fold}
+    <button aria-label="Your account" className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <span className="nav-icon"><Icon name="person" /></span>{folded ? <Tooltip label="Your account"/> : <>Your account<Icon name="chevronDown" /></>}
     </button>
     {open && <div ref={panel} role="dialog" aria-label="Account menu" className="account-panel"
       onBlur={event => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== trigger.current) close(); }}>
@@ -284,6 +286,8 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   </>;
   useProjectPalette(projects.map(({ mark }) => mark.id));
   const phone = useNarrowScreen(compactNavigation);
+  const sidebarFold = useFold('sidebar');
+  const folded = !phone && sidebarFold.folded;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!phone) setOpen(false);
@@ -294,26 +298,26 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     return count > 0 && <span className="count-badge" aria-hidden="true" data-count={count} />;
   }
   const sidebar = (
-    <aside className="sidebar" aria-label="Workspace navigation">
+    <aside className="sidebar" data-folded={folded || undefined} aria-label="Workspace navigation">
       <div className="sidebar-heading">
-        <a className="brand" href="/ui" aria-label="Factory home">Factory</a>
+        <a className="brand" href="/ui" aria-label="Factory home">{folded ? <Tooltip label="Factory home"/> : 'Factory'}</a>
         {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
       </div>
-      {!phone && <button id="new-request" className="new-request page-create" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>New ticket</button>}
+      {!phone && <button id="new-request" aria-label="New ticket" className="new-request page-create" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>{folded ? <Tooltip label="New ticket"/> : 'New ticket'}</button>}
       <nav aria-label="Pages">
         {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
           <a key={key} href={`#${hash}`} aria-current={current === key ? 'page' : undefined}
-            aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
-            <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{label}{badge(key)}
+            aria-label={label} aria-description={key === 'inbox' && unread ? `${unread} unread` : undefined} onClick={close}>
+            <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{folded ? <Tooltip label={label}/> : label}{badge(key)}
           </a>
         ))}
       </nav>
       {(onNewProject || projects.length > 1) && <nav aria-label="Projects" className="project-nav">
         <div className="project-nav-head"><span aria-hidden="true">Projects</span>
           {onNewProject && <IconButton icon="plus" label="New project" aria-haspopup="dialog" onClick={() => { close(); onNewProject(); }} />}</div>
-        <ProjectLinks projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
+        <ProjectLinks folded={folded} projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
       </nav>}
-      <AccountMenu {...{ pages, current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
+      <AccountMenu folded={folded} fold={!phone && sidebarFold.button} {...{ pages, current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
   // The empty place keeps the panels third in both layouts, so words typed in the menu survive turning a phone or tablet.
