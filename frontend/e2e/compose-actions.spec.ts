@@ -846,6 +846,40 @@ test('an open tab keeps unsent words when the same person signs in again elsewhe
   await expect(title).toHaveValue('My words');
 });
 
+for (const who of ['same', 'other'] as const) {
+  test(`an open tab that finds no one signed in ${who === 'same' ? 'keeps unsent words for the same person' : 'drops them for someone else'}`, async ({ page }, info) => {
+    const fixture = JSON.parse(await readFile(dashboardRuntimeFile(info), 'utf8')) as Runtime;
+    await mockTickets(page, []);
+    await signIn(page, info);
+    await page.keyboard.press('c');
+    const title = page.getByPlaceholder('Ticket title');
+    await title.fill('My words');
+    await page.context().clearCookies();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const token = page.getByLabel('Access token');
+    await expect(token).toBeVisible();
+    await expect(title).toHaveCount(0);
+    await token.fill(who === 'same' ? fixture.submitterToken : fixture.token);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.locator('#new-request')).toBeVisible();
+    await page.locator('#new-request').click();
+    await expect(title).toHaveValue(who === 'same' ? 'My words' : '');
+    if (who === 'other') expect(await stored(page)).not.toContain('My words');
+  });
+}
+
+test('someone else who must first choose a password does not get the words of the person before', async ({ page }, info) => {
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  await page.getByPlaceholder('Ticket title').fill('My words');
+  await expect.poll(() => stored(page)).toContain('My words');
+  await page.route('**/ui/session', route => route.fulfill({ json: { authenticated: true, role: 'submitter', csrf: 'mock', principal_id: 'someone-else', must_change_password: true } }));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  expect(await stored(page)).not.toContain('My words');
+});
+
 test('words stored before they had an owner are kept once, but not the attempt', async ({ page }, info) => {
   await mockTickets(page, []);
   const { keys } = await holdAdd(page);

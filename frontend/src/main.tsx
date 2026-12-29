@@ -520,8 +520,8 @@ function App() {
           return true;
         }
         // Another tab may have replaced the shared cookie. Do not carry this tab's state into that session, nor its unsent
-        // text unless the same person signed in again.
-        if (!current.principal_id || current.principal_id !== session.principal_id) clearUnsentText();
+        // text when it is someone else's. While no one is signed in the text stays hidden, and claimUnsentText decides at the next sign-in.
+        if (current.authenticated && (!current.principal_id || current.principal_id !== session.principal_id)) clearUnsentText();
         window.location.reload();
       } catch {
         // A transient connection failure does not invalidate local drafts.
