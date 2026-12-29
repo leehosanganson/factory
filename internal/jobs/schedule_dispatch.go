@@ -666,7 +666,7 @@ const scheduleRunsQuery = `SELECT r.occurrence_at,COALESCE(j.id,''),COALESCE(j.s
 // scheduleTickets is what a store does for the ticket of one run.
 type scheduleTickets interface {
 	insertTicket(ctx context.Context, tx *sql.Tx, threadID, principalID string, ticket Ticket) error
-	admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request, position int) (string, error)
+	admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error)
 	notifyAssignedTx(ctx context.Context, tx *sql.Tx, threadID, actorID, owner string, postgres bool) error
 }
 
@@ -712,7 +712,7 @@ func admitScheduleRun(ctx context.Context, store scheduleTickets, tx *sql.Tx, co
 	if err := store.insertTicket(ctx, tx, id, schedule.Owner, ticket); err != nil {
 		return ScheduleRun{}, err
 	}
-	if run.JobID, err = store.admitMemberTx(ctx, tx, id, schedule.Owner, request, 1); err != nil {
+	if run.JobID, err = store.admitMemberTx(ctx, tx, id, schedule.Owner, schedule.ticketOwner, request, 1); err != nil {
 		return ScheduleRun{}, err
 	}
 	run.Status = StatusQueued

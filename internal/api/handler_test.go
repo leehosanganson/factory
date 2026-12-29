@@ -785,7 +785,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadKeys := []string{"id", "status", "state", "created_at", "updated_at", "position", "asset_id", "title", "owner_mine", "mine", "project"}
+			threadKeys := []string{"id", "status", "state", "created_at", "updated_at", "position", "asset_id", "title", "owner", "owner_name", "owner_mine", "mine", "project"}
 			if terminal {
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
@@ -1184,6 +1184,9 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := manager.AssignThreadOwnerAs(completed.Thread.ID, "alice", false, ""); err != nil {
+		t.Fatal(err)
+	}
 	completed, err = manager.CompleteThreadAs(completed.Thread.ID, "alice", false)
 	if err != nil {
 		t.Fatal(err)
@@ -1193,6 +1196,9 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 		Task:       "Current title\nprivate current task",
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.AssignThreadOwnerAs(current.Thread.ID, "bob", false, ""); err != nil {
 		t.Fatal(err)
 	}
 

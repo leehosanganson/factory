@@ -40,7 +40,7 @@ export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefi
   return options;
 }
 
-// threadAssignee is the value a request's picker shows: its assigned agent when one is set, otherwise its owner.
+// threadAssignee is the saved value checked in the menu: its assigned agent when one is set, otherwise its owner.
 // (thread.agent is the latest run's agent, which can differ from the one assigned.)
 export function threadAssignee(thread: Pick<Thread, 'assigned_agent' | 'owner'>) {
   if (thread.assigned_agent) return agentValue(thread.assigned_agent);
@@ -195,7 +195,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
     </div>
   </div>;
   // The menu checks the saved pin. The trigger can show who ran the last job without pinning them.
-  const shown = !value && runAgent ? { value: 'run', name: runAgent, agent: true } : selected;
+  const shown = runAgent && !selected.agent ? { value: 'run', name: runAgent, agent: true } : selected;
   const named = `${label}: ${shown.name}${note ? `, ${note}` : ''}`;
   return <span ref={wrapper} className={`assignee-picker${compact ? ' is-compact' : ''}${compact && !shown.value ? ' is-empty' : ''}${quiet ? ' is-quiet' : ''}`}
     // A board card swipes and opens on its own pointer events; the picker keeps them to itself.
@@ -295,6 +295,13 @@ export function assignThread({ thread, value, options, csrf, changed }: {
   }
   const owner = choice.kind === 'person' ? choice.id : '';
   const ownerChanges = owner !== previousOwner;
+  // The latest owner change is the only one Undo takes back.
+  let undoOwner: (() => Promise<Partial<Thread>>) | undefined;
+  const saveOwner = async () => {
+    const saved = await writeOwner(thread.id, owner, previousOwner, csrf);
+    undoOwner = saved.undo;
+    changed(saved.fields);
+  };
   return runAction({
     label: owner ? `Assigned to ${name}.` : 'Assignee cleared.',
     run: async () => {
@@ -304,7 +311,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
       }
       if (!ownerChanges) return;
       try {
-        changed(await writeOwner(thread.id, owner, csrf));
+        await saveOwner();
       } catch (error) {
         if (!previousAgent) throw error;
         const lost = owner ? `${name} was not set as assignee` : 'the owner was not cleared';
@@ -318,21 +325,21 @@ export function assignThread({ thread, value, options, csrf, changed }: {
       }
     },
     undo: async () => {
-      if (ownerChanges) changed(await writeOwner(thread.id, previousOwner, csrf));
+      if (undoOwner) {
+        changed(await undoOwner());
+        undoOwner = undefined;
+      }
       if (!previousAgent) return;
       try {
         await writeAgent(thread.id, previousAgent, csrf, false);
         changed({ assigned_agent: previousAgent });
       } catch (error) {
         if (!ownerChanges) throw error;
-        const lost = `${agentName} was not set again`;
-        try {
-          changed(await writeOwner(thread.id, owner, csrf));
-        } catch {
-          const ownerName = nameOf(personValue(previousOwner)) || previousOwner;
-          throw new PartlySaved(previousOwner ? `${ownerName} is the owner again, but ${lost}.` : `The owner was cleared, but ${lost}.`);
-        }
-        throw new Error(`${lost}. Nothing changed.`, { cause: error });
+        // The owner stays put back and Undo ends: writing the pick again, or trying the agent again later, could replace
+        // a choice someone made in between.
+        const ownerName = nameOf(personValue(previousOwner)) || previousOwner;
+        const saved = previousOwner ? `${ownerName} is the owner again` : 'The owner was cleared';
+        throw new PartlySaved(`${saved}, but ${agentName} was not set again.`, true);
       }
     },
     target,
@@ -356,8 +363,12 @@ export function assignReviewer({ thread, value, options, csrf, changed }: {
   const previousOwner = thread.owner ?? '';
   return runAction({
     label: owner ? `Reviewer: ${name}.` : 'Reviewer cleared.',
-    run: async () => changed(await writeOwner(thread.id, owner, csrf)),
-    undo: async () => changed(await writeOwner(thread.id, previousOwner, csrf)),
+    run: async () => {
+      const saved = await writeOwner(thread.id, owner, previousOwner, csrf);
+      changed(saved.fields);
+      return saved;
+    },
+    undo: async (saved) => changed(await saved.undo()),
     target: `thread:${thread.id}`,
   });
 }
@@ -394,14 +405,12 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   compact?: boolean;
 }) {
   const moving = useRef(false);
-  // On a card the agent's tile stands for the request, so its name also says who reviews the work.
-  const note = compact ? reviewerNote(thread) : undefined;
   const keep = [
     ...(thread.assigned_agent ? [{ value: agentValue(thread.assigned_agent), name: assignedAgentLabel(assign.agents, thread)!, agent: true }] : []),
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { keep });
-  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote ?? note}
+  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
     onOpen={() => { moving.current = !!assign.movingToWork?.(); }}
     onPick={(value) => {
       if (moving.current && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true);
@@ -409,13 +418,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     }}/>;
 }
 
-// reviewerNote names the person who approves an agent's work, when an agent is assigned and a person owns the request.
-export function reviewerNote(thread: Pick<Thread, 'assigned_agent' | 'owner' | 'owner_name' | 'owner_mine'>) {
-  if (!thread.assigned_agent || !thread.owner) return undefined;
-  return `reviewer ${thread.owner_name || thread.owner}${thread.owner_mine ? ' (you)' : ''}`;
-}
-
-// ThreadReviewerPicker is the request page's Reviewer picker, shown while an agent is assigned: the person who
+// ThreadReviewerPicker is the request page's Reviewer picker, shown alongside an agent: the person who
 // approves the agent's work. It lists people only, and a pick keeps the agent.
 export function ThreadReviewerPicker({ id, thread, assign }: { id: string; thread: Thread; assign: ThreadAssign }) {
   const keep = thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : [];

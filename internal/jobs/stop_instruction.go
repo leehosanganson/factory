@@ -104,7 +104,7 @@ func startStoppedTx(ctx context.Context, tx *sql.Tx, store commentStore, config 
 	if request == nil {
 		return nil
 	}
-	id, err := store.admitMemberTx(ctx, tx, threadID, first.Author, *request, len(snapshot.Jobs)+1)
+	id, err := store.admitMemberTx(ctx, tx, threadID, first.Author, first.Author, *request, len(snapshot.Jobs)+1)
 	if errors.Is(err, ErrQueueFull) || errors.Is(err, ErrRegistryFull) {
 		return nil
 	}

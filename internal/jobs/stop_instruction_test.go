@@ -134,6 +134,10 @@ func checkStopInstruction(t *testing.T, open func(*testing.T) stopStore) {
 			if err != nil || len(before.Jobs) != 1 || !before.Jobs[0].CancellationRequested {
 				t.Fatalf("stop %+v %v", before, err)
 			}
+			cleared, err := s.AssignThreadOwnerAs(c.ThreadID, "alice", false, "")
+			if err != nil || cleared.Thread.OwnerChangedAt == nil {
+				t.Fatalf("clear during stop: %v", err)
+			}
 			later := c
 			later.Body = "And green"
 			later.Key = "second"
@@ -152,6 +156,9 @@ func checkStopInstruction(t *testing.T, open func(*testing.T) stopStore) {
 			th, err := s.GetThread(c.ThreadID)
 			if err != nil || len(th.Jobs) != 2 || th.Jobs[0].Status != status || th.Jobs[1].ID != replay.JobID || th.Jobs[1].Request.Task != c.Body || th.Jobs[1].Submitter != c.Author || th.Jobs[1].Request.Repository != "widget" {
 				t.Fatalf("follow-up %+v %v", th, err)
+			}
+			if th.Thread.Owner != "" || th.Thread.OwnerChangedAt == nil || !th.Thread.OwnerChangedAt.Equal(*cleared.Thread.OwnerChangedAt) {
+				t.Error("follow-up replaced the owner change made while stopping")
 			}
 			next, err := s.ClaimNextAttempt()
 			if err != nil || next.Job.ID != replay.JobID || next.Job.Comments == nil || len(next.Job.Comments.Notes) != 1 || next.Job.Comments.Notes[0].Body != later.Body {
