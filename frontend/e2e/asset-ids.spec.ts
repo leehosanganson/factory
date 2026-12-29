@@ -50,14 +50,19 @@ async function expectCopied(page: Page) {
   return id;
 }
 
-// expectAtEdge checks that the ID ends where the content of its bar ends.
+// expectAtEdge checks that the ID ends where the content of its bar ends, or right beside the fold button that ends there.
 async function expectAtEdge(page: Page, bar: string) {
   const gap = await page.locator(bar).evaluate(element => {
     const text = document.createRange();
     text.selectNodeContents(element.querySelector('.asset-tag-id > span')!);
-    return element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight) - text.getBoundingClientRect().right;
+    const edge = element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight);
+    const fold = element.querySelector('.fold-ticket')?.getBoundingClientRect();
+    const id = text.getBoundingClientRect().right;
+    return fold?.width ? { button: edge - fold.right, id: fold.left - id, beside: 9 } : { button: 0, id: edge - id, beside: 1 };
   });
-  expect(Math.abs(gap)).toBeLessThan(1);
+  expect(Math.abs(gap.button), 'the bar ends at its edge').toBeLessThan(1);
+  expect(gap.id, 'the ID never lies under the button').toBeGreaterThan(-1);
+  expect(gap.id, 'the ID stands beside the edge or the button').toBeLessThan(gap.beside);
 }
 
 for (const width of [1440, 390]) {
