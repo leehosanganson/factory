@@ -32,7 +32,7 @@ func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (har
 		task.Prompt += task.FreshHistory
 		task.FreshHistory = ""
 	}
-	return runner.Run(ctx, task)
+	return harness.RunCounted(ctx, runner, task)
 }
 
 // runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
@@ -201,6 +201,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	defer handIn.drop(claim)
 	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
 	harnessTask := harness.Task{
+		Usage:   &harness.UsageLog{},
 		OnStep:  claim.Attempt.steps.record,
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir, HandInDir: handIn.dir(),
 		Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
@@ -321,7 +322,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
-	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+	usage := harnessTask.Usage.Report()
+	if usage != nil && redact(usage.Model) != usage.Model {
+		usage.Model = ""
+		if !usage.Valid() {
+			usage = nil
+		}
+	}
+	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess, Usage: usage}
 	if sandboxed {
 		evidence.Run.Isolation = restjobs.IsolationSandbox
 	}

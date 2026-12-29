@@ -154,6 +154,77 @@ func pausedResult(t *testing.T, resultDir, body, state string) error {
 	return stopped(map[string]string{"note.txt": body}, map[string]string{"session.jsonl": state}).write(t, resultDir)
 }
 
+func TestSandboxSilentTurn(t *testing.T) {
+	f := newLiveFake()
+	s := newLiveSandbox(t, f, func(_ *liveSandbox, ctx context.Context, n int, resultDir string) error {
+		if n == 0 {
+			f.queue <- note(1, "continue")
+			<-ctx.Done()
+			r := stopped(nil, nil)
+			r.status.Usage = &harness.Usage{Input: new(int64(5))}
+			return r.write(t, resultDir)
+		}
+		return succeeded("done").write(t, resultDir)
+	})
+	s.task.Usage = &harness.UsageLog{}
+	if reply, err := s.run(); err != nil || reply != "done" || s.task.Usage.Report() != nil {
+		t.Fatalf("reply=%q err=%v usage=%+v", reply, err, s.task.Usage.Report())
+	}
+}
+
+// interruptedStart is a backend whose first container is interrupted before it starts: while its network is made, or
+// while Docker starts it.
+type interruptedStart struct {
+	sandboxBackend
+	interrupt         func(ctx context.Context) error
+	network           bool
+	networks, started int
+}
+
+func (b *interruptedStart) attemptNetwork(ctx context.Context, jobID string, generation int64) (string, func() error, error) {
+	if b.networks++; b.network && b.networks == 1 {
+		return "", nil, b.interrupt(ctx)
+	}
+	return b.sandboxBackend.attemptNetwork(ctx, jobID, generation)
+}
+
+func (b *interruptedStart) Start(ctx context.Context, job sandbox.Job, snapshot io.Reader) (sandbox.Handle, error) {
+	if b.started++; !b.network && b.started == 1 {
+		return nil, b.interrupt(ctx)
+	}
+	return b.sandboxBackend.Start(ctx, job, snapshot)
+}
+
+func TestSandboxRestartCountsOnlyWhatIsKnown(t *testing.T) {
+	for name, want := range map[string]int64{"container lost": 0, "stopped while starting": 0, "never started": 5} {
+		t.Run(name, func(t *testing.T) {
+			f := newLiveFake()
+			interrupt := func(ctx context.Context) error {
+				f.queue <- note(1, "continue")
+				<-ctx.Done()
+				return errors.New("interrupted")
+			}
+			s := newLiveSandbox(t, f, func(_ *liveSandbox, ctx context.Context, n int, resultDir string) error {
+				if name == "container lost" && n == 0 {
+					return interrupt(ctx)
+				}
+				r := succeeded("done")
+				r.status.Usage = &harness.Usage{Input: new(int64(5))}
+				return r.write(t, resultDir)
+			})
+			if name != "container lost" {
+				s.backend.record, s.grants.record = nil, nil
+				s.executor.backend = &interruptedStart{sandboxBackend: s.backend, interrupt: interrupt, network: name == "never started"}
+			}
+			s.task.Usage = &harness.UsageLog{}
+			if reply, err := s.run(); err != nil || reply != "done" || !s.live.workLost() {
+				t.Fatalf("reply=%q err=%v restarted=%v", reply, err, s.live.workLost())
+			}
+			wantUsage(t, s.task.Usage, want)
+		})
+	}
+}
+
 func TestSandboxInterruptKeepsWorkAndResumesWithTheNote(t *testing.T) {
 	f := newLiveFake()
 	s := newLiveSandbox(t, f, func(_ *liveSandbox, ctx context.Context, n int, resultDir string) error {

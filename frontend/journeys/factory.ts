@@ -118,7 +118,7 @@ Bake bread, build a fort, read together.'
 fi
 ) || exit
 case "$*" in
-*stream-json*) printf '{"type":"result","subtype":"success","result":"%s"}\\n' "$answer" ;;
+*stream-json*) printf '{"type":"result","subtype":"success","modelUsage":{"garden-model":{}},"usage":{"input_tokens":21,"cache_read_input_tokens":0,"output_tokens":7},"result":"%s"}\\n' "$answer" ;;
 *) printf '%s\\n' "$answer" ;;
 esac
 `;
