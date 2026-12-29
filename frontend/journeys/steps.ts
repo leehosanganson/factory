@@ -21,6 +21,20 @@ Then('I see the reviewer tools and skills', async ({ page }) => {
   const report = page.getByRole('region', { name: 'Tools and skills' });
   await expect(report.getByRole('listitem')).toHaveText([/Visual diff.*Missing/, /Code review.*Reported/]);
 });
+When('I check the tools of {string} in Assignee', async ({ page }, name: string) => {
+  await review(page).getByRole('button', { name: 'Assignee: No one' }).click();
+  await expect(page.getByRole('menuitemradio').filter({ hasText: name })).toContainText('1 missing');
+  await page.getByRole('menuitem', { name: 'Tools and skills for ' + name }).click();
+});
+When('I go back to {string} without assigning', async ({ page }, name: string) => {
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Tools and skills for ' + name })).toBeFocused();
+  await expect(page.getByRole('menuitemradio', { name: 'No one' })).toBeChecked();
+});
+When('I assign from the tools of {string}', async ({ page }, name: string) => {
+  await page.getByRole('menuitem', { name: 'Tools and skills for ' + name }).click();
+  await page.getByRole('button', { name: 'Assign', exact: true }).click();
+});
 When('I switch to the reviewer setup', async ({ page }) => {
   await choose(page, page.locator('#new-harness'), /reviewer/);
   await page.getByRole('button', { name: 'Save', exact: true }).click();

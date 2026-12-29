@@ -19,6 +19,25 @@ Feature: Change an agent's setup
     And I send it back with "Count the ideas"
     Then the agent answers "I found three ideas in the same file."
 
+  Scenario: Check an agent before assigning a ticket
+    Given a computer with the folder "garden" that Factory does not follow yet
+    And a computer with two agent setups
+    And I am signed in
+    When I set up the folder "garden" in the settings
+    And I open Users
+    And I add the agent "Writer"
+    Then the agent "Writer" is ready
+    When I switch to the reviewer setup
+    And I open the project "garden"
+    And the ticket "Write three ideas"
+    When I open the ticket "Write three ideas"
+    And I check the tools of "Writer" in Assignee
+    Then I see the reviewer tools and skills
+    When I go back to "Writer" without assigning
+    Then the ticket says "Todo"
+    When I assign from the tools of "Writer"
+    Then the agent answers "I wrote a note with three ideas."
+
   Scenario: The owner removes a tool that two agents share
     Given a computer with the folder "garden" that Factory does not follow yet
     And a computer with two agent setups
