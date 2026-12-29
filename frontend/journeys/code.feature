@@ -24,6 +24,14 @@ Feature: Work on code in a folder
     Then the change is a separate copy for "shed"
     And the folder "shed" has no note "hello" any more
 
+  Scenario: Someone pushes another commit after Factory checks the change
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where the pull request changed after the checks
+    Then I see the current commit instead of Approve
+    When I open the checks for this run
+    Then I can open the commit Factory checked
+
   Scenario: Factory finds a broken link before I approve
     Given a computer with the code folder "bakery"
     And a Factory that is ready for work

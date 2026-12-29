@@ -230,6 +230,19 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 }
 .ticket-choice:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ticket-choice .decision-actions { column-gap: var(--space-2); }
+.run-commit { font: var(--type-small); color: var(--muted); }
+.run-commit a { display: inline-flex; min-height: var(--button-height); align-items: center; font-family: var(--font-mono); color: inherit; text-decoration: underline; text-underline-offset: .2em; }
+.changed-head { color: var(--warn); font: var(--type-small); }
+/* The name of a check gives way first, and only then does the row take a second line, whatever the width or the text size. */
+.ticket-choice .decision-actions:has(.pr-link) .check-mark { flex: 99 1 6.5em; max-width: max-content; }
+.ticket-choice .decision-actions:has(.pr-link) .check-mark > span:not(.visually-hidden) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@container ticket (width < 560px) {
+  .ticket-choice .decision-actions:has(.changed-head) .check-mark > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container ticket (width < 22rem) {
+  .changed-head > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .changed-head::first-letter { text-transform: uppercase; }
+}
 .decision-review { display: contents; }
 .decision-destination { flex: 1 1 4.5em; min-width: 4.5em; max-width: 15em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font: var(--type-small); }
 @container ticket (860px <= width < 980px) {
