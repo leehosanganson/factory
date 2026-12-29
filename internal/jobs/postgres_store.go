@@ -1645,7 +1645,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	if evidence.Run != nil {
-		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: settings.Provider, Model: settings.Model}
+		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: settings.Provider, Model: settings.Model, Usage: evidence.Run.Usage}
 	}
 	// Preserve exact retry identity without saving the private block.
 	retry := evidence

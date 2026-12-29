@@ -65,7 +65,7 @@ func TestGoalOperatorCanAttachAnotherPersonsRequest(t *testing.T) {
 }
 
 // A finished request whose latest job asks a question is not shipped yet, so it
-// is in progress and has no pull request link on the Goal.
+// needs its holder and has no pull request link on the Goal.
 func TestGoalAwaitingAnswerHasNoPullRequestLink(t *testing.T) {
 	handler, manager := goalTestHandler(t)
 	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)
@@ -81,8 +81,8 @@ func TestGoalAwaitingAnswerHasNoPullRequestLink(t *testing.T) {
 	if !strings.Contains(body, `"pull_requests":[]`) {
 		t.Fatalf("pull requests = %s, want none while a question is pending", body)
 	}
-	if !strings.Contains(body, `"in_progress":1`) {
-		t.Fatalf("progress = %s, want the pending request in progress", body)
+	if !strings.Contains(body, `"needs_attention":1`) {
+		t.Fatalf("progress = %s, want the pending request to need attention", body)
 	}
 }
 
@@ -129,6 +129,9 @@ func canOpenFixture(t *testing.T) (assigned, hidden restjobs.ThreadSnapshot, ass
 	if _, err := manager.AssignThreadOwnerAs(assigned.Thread.ID, "alice", false, "carol"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := manager.AssignThreadDatesAs(assigned.Thread.ID, "alice", false, "2026-01-01", nil); err != nil {
+		t.Fatal(err)
+	}
 	token := func(id string) func(string) *httptest.ResponseRecorder {
 		return func(path string) *httptest.ResponseRecorder {
 			return principalRequest(handler, http.MethodGet, path, "", namedPrincipalToken(id))
@@ -161,28 +164,26 @@ func (reader requestReader) opens(t *testing.T, request restjobs.ThreadSnapshot)
 	return page.Code == http.StatusOK
 }
 
-// can_open says exactly what the request page allows: whoever gets true reads the request, and whoever gets false
-// is told it does not exist and gets no private title. A Goal in a project the caller cannot read stays hidden.
+// Goals omit tickets that the reader cannot open. A Goal in a project the caller cannot read stays hidden.
 func TestGoalRequestCanOpenMatchesTheRequestPage(t *testing.T) {
 	assigned, hidden, assignedGoal, hiddenGoal, readers := canOpenFixture(t)
 	for _, reader := range readers {
 		t.Run(reader.name, func(t *testing.T) {
 			response := reader.get("/v1/goals/" + assignedGoal)
-			var detail struct {
-				Requests []struct {
-					Title   string `json:"title"`
-					CanOpen *bool  `json:"can_open"`
-				} `json:"requests"`
+			var detail goalDetailResponse
+			if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || response.Code != 200 {
+				t.Fatalf("goal status=%d body=%s err=%v", response.Code, response.Body.String(), err)
 			}
-			if err := json.Unmarshal(response.Body.Bytes(), &detail); err != nil || len(detail.Requests) != 1 || detail.Requests[0].CanOpen == nil {
-				t.Fatalf("goal status=%d body=%s err=%v, want one request with can_open", response.Code, response.Body.String(), err)
+			if reader.opens(t, assigned) {
+				if len(detail.Requests) != 1 || !detail.Requests[0].CanOpen || detail.Progress.Total != 1 || detail.Requests[0].DueDate != "2026-01-01" || detail.Requests[0].OwnerName == "" {
+					t.Errorf("missing ticket details: %s", response.Body)
+				}
+			} else if len(detail.Requests) != 0 || detail.Progress.Total != 0 {
+				t.Errorf("unreadable ticket: %s", response.Body)
 			}
-			row := detail.Requests[0]
-			if opens := reader.opens(t, assigned); *row.CanOpen != reader.assigned || opens != reader.assigned {
-				t.Errorf("can_open = %t and the page opens = %t, want both %t", *row.CanOpen, opens, reader.assigned)
-			}
-			if !reader.assigned && row.Title != "" {
-				t.Errorf("title = %q for a request the caller cannot open, want none", row.Title)
+			list := reader.get("/v1/goals?project=widget")
+			if strings.Contains(list.Body.String(), `"open_due_dates":["2026-01-01"]`) != reader.assigned {
+				t.Errorf("wrong visible dates: %s", list.Body)
 			}
 			if opens := reader.opens(t, hidden); opens != reader.hidden {
 				t.Errorf("request in the hidden project opens = %t, want %t", opens, reader.hidden)

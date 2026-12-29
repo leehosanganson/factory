@@ -81,6 +81,15 @@ type PullRequestReview = {
   base?: string;
 };
 
+function runDescription(run: NonNullable<RunDetails['run']>) {
+  const { usage } = run;
+  const counts = (['input', 'cached', 'output'] as const).flatMap((key) => {
+    const count = usage?.[key];
+    return count == null ? [] : [count.toLocaleString() + ' ' + key];
+  });
+  return [run.service_label, usage?.model ?? run.model, runPlaces[run.isolation], counts.length ? 'Tokens: ' + counts.join(' · ') : ''].filter(Boolean).join(' · ');
+}
+
 export type Job = RunDetails & {
   failure_reason?: string;
   title?: string;
@@ -907,7 +916,7 @@ export function RequestReview(props: ReviewProps) {
         {threadJobs.map((job, index) => (
           <div key={job.id}>
             <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
-            {job.run && <p className="job-meta">{[job.run.service_label, job.run.model, runPlaces[job.run.isolation]].filter(Boolean).join(' · ')}</p>}
+            {job.run && <p className="job-meta">{runDescription(job.run)}</p>}
             <p className="job-meta">
               Started {date(job.created_at)} · Updated {date(job.updated_at)}
             </p>
