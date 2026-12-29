@@ -83,12 +83,12 @@ func newGitLabPublisher(baseURL, token string, client *http.Client, push func(co
 
 // MergeRequestHead reads only the published project on this server, never a
 // fork or the address in a link. GitLab approval stays on GitLab.
-func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link string) string {
+func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link, run string) string {
 	if !g.configured() || !restjobs.ValidGitLabProjectPath(repository) || number < 1 || link != g.baseURL+"/"+repository+"/-/merge_requests/"+fmt.Sprint(number) {
 		return ""
 	}
 	endpoint := g.projectEndpoint(repository, "merge_requests", fmt.Sprint(number))
-	review := g.reviews.lookup(ctx, endpoint, func(ctx context.Context, endpoint string) *PullRequestReview {
+	review := g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
 		var mr gitLabMergeRequest
 		if g.doJSON(ctx, http.MethodGet, endpoint, nil, &mr) != nil || mr.IID != number || mr.WebURL != link || mr.ProjectID <= 0 || mr.ProjectID != mr.TargetProjectID || mr.SourceProjectID != mr.ProjectID {
 			return nil

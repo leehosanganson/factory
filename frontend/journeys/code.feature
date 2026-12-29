@@ -28,8 +28,9 @@ Feature: Work on code in a folder
     Given a Factory that is ready for work
     And I am signed in
     When I open a ticket where the pull request changed after the checks
+    Then I see the current commit instead of Approve
+    When I open the checks for this run
     Then I can open the commit Factory checked
-    And I see the new commit instead of Approve
 
   Scenario: Factory finds a broken link before I approve
     Given a computer with the code folder "bakery"

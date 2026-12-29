@@ -224,17 +224,14 @@ func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *own
 	if pr == nil || job.Provider == nil {
 		return
 	}
-	if restprovider.ValidHeadSHA(job.Provider.Commit) {
-		pr.Commit = job.Provider.Commit
-	}
 	switch job.Provider.Provider {
 	case restjobs.ProviderGitHub:
-		pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number)
+		pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number, job.ID)
 		if pr.Review != nil {
 			pr.Head = pr.Review.Head
 		}
 	case restjobs.ProviderGitLab:
-		pr.Head = h.config.GitLabReviewer.MergeRequestHead(ctx, job.Provider.Repository, pr.Number, pr.URL)
+		pr.Head = h.config.GitLabReviewer.MergeRequestHead(ctx, job.Provider.Repository, pr.Number, pr.URL, job.ID)
 	}
 }
 
@@ -439,8 +436,8 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
-	pr := h.pullRequestJob(snapshot)
-	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
+	pr := h.publishedResult(snapshot)
+	offerPR := pr != nil && pr.Provider.Provider == restjobs.ProviderGitHub && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
 	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
 	for index, job := range snapshot.Jobs {
@@ -502,7 +499,10 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			}
 			projected = redacted
 		}
-		if (latest || selected) && pullRequest != nil {
+		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
+			pullRequest.Commit = job.Provider.Commit
+		}
+		if pullRequest != nil && (latest || selected || pr != nil && pr.ID == job.ID && pr.Provider.Provider == restjobs.ProviderGitLab) {
 			h.loadReview(ctx, job, pullRequest)
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)

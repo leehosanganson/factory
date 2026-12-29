@@ -61,5 +61,7 @@ func TestDashboardOwnerGitHubReview(t *testing.T) {
 	deny.Store(true)
 	view("alice", false)
 	deny.Store(false)
+	view("alice", false) // The failed lookup is briefly cached.
+	h.github.reviewer = nil
 	view("alice", true)
 }

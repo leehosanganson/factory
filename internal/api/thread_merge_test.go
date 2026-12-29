@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -378,6 +379,7 @@ func TestMergeEarlierPullRequestRequiresHead(t *testing.T) {
 	f.finish(t, f.followUp(t, "answer"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Yes"})
 	f.github.onRead = func() { t.Error("read GitHub without a valid head") }
 	f.wantOffer(t, false)
+	f.github.onRead = nil
 	wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
 
 	// The store rejects empty commits on write. Also check a snapshot missing one.
@@ -695,6 +697,78 @@ func TestMergeThreadRequiresRecordedCommit(t *testing.T) {
 	wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
 	if f.github.puts.Load() != 0 {
 		t.Fatal("attempted an unpinned merge")
+	}
+}
+
+func TestLegacyAlreadyMergedRetry(t *testing.T) {
+	f := newMergeFixture(t, githubOutcome("invalid"), restjobs.StatusSucceeded)
+	f.github.merged = true
+	for range 2 {
+		res := f.merge(t, alice, false)
+		if res.Code != 200 || !strings.Contains(res.Body.String(), `"already_merged":true`) {
+			t.Fatalf("retry: %d %s", res.Code, res.Body.String())
+		}
+	}
+	if f.github.puts.Load() != 0 || len(f.mergeEntries(t)) != 1 {
+		t.Fatal("expected one completion without a merge write")
+	}
+}
+
+func TestSuccessivePullRequestResults(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	path := "/v1/threads/" + f.threadID
+	view := func() string { return teammateGet(t, f.handler, path, bob).Body.String() }
+	f.github.head = "abc1234"
+	if !strings.Contains(view(), `"head":"abc1234"`) {
+		t.Fatal("first head missing")
+	}
+	attempt := f.followUp(t, "change")
+	if err := f.manager.RecordProviderOutcomeForAttempt(attempt, githubOutcome("def5678")); err != nil {
+		t.Fatal(err)
+	}
+	f.finish(t, attempt, restjobs.StatusSucceeded, changed("next.txt"))
+	f.github.mu.Lock()
+	f.github.head = "def5678"
+	f.github.mu.Unlock()
+	body := view()
+	if !strings.Contains(body, `"head":"def5678"`) || !strings.Contains(body, `"can_merge":true`) || strings.Count(body, `"head":`) != 1 {
+		t.Errorf("stale or duplicate review: %s", body)
+	}
+	for _, person := range []restserver.Principal{alice, bob} {
+		body := teammateGet(t, f.handler, path, person).Body.String()
+		if !strings.Contains(body, `"commit":"abc1234"`) || !strings.Contains(body, `"commit":"def5678"`) {
+			t.Errorf("%s lost history", person.ID)
+		}
+	}
+	operator := httptest.NewRecorder()
+	f.handler.ServeAsDashboardOperator(operator, httptest.NewRequest(http.MethodGet, path, nil))
+	if strings.Contains(operator.Body.String(), "abc1234") || !strings.Contains(operator.Body.String(), "def5678") {
+		t.Error("operator should see only the approvable commit")
+	}
+	if body := teammateGet(t, f.handler, path, mallory).Body.String(); strings.Contains(body, "abc1234") || strings.Contains(body, "def5678") {
+		t.Error("non-holder saw a commit")
+	}
+}
+
+func TestEarlierGitLabResult(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"state":"opened","sha":"def5678"}`, r.Host)
+	}))
+	defer srv.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(srv.Certificate())
+	publisher, err := restprovider.NewGitLabPublisher(restprovider.GitLabConfig{BaseURL: srv.URL, RootCAs: roots, Token: mergeToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []restjobs.Status{restjobs.StatusFailed, restjobs.StatusSucceeded} {
+		f := newMergeFixture(t, restjobs.ProviderOutcome{Provider: "gitlab", Repository: "group/widget", Number: 7, URL: srv.URL + "/group/widget/-/merge_requests/7", Branch: "factory/branch", Commit: "abc1234", State: "open"}, restjobs.StatusSucceeded)
+		f.handler.config.GitLabReviewer = publisher
+		f.finish(t, f.followUp(t, "answer"), status, restjobs.VerificationEvidence{Reply: "Yes"})
+		body := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice).Body.String()
+		if !strings.Contains(body, `"commit":"abc1234"`) || !strings.Contains(body, `"head":"def5678"`) || strings.Contains(body, "can_merge") {
+			t.Errorf("earlier GitLab result: %s", body)
+		}
 	}
 }
 

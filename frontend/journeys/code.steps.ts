@@ -22,9 +22,10 @@ When('I open a ticket where the pull request changed after the checks', async ({
   await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(id => { location.hash = '#request/' + id; }, id);
 });
+When('I open the checks for this run', ({ page }) => review(page).getByRole('button', { name: /Project tests passed/ }).click());
 Then('I can open the commit Factory checked', ({ page }) => expect(review(page).getByRole('link', { name: 'Factory checks: c123456' })).toHaveAttribute('href', 'https://github.com/example/site/commit/' + checkedCommit));
-Then('I see the new commit instead of Approve', async ({ page }) => {
-  await expect(review(page).getByText(/New commit d987654 after this run/)).toBeVisible();
+Then('I see the current commit instead of Approve', async ({ page }) => {
+  await expect(review(page).getByText(/Pull request now at d987654/)).toBeVisible();
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
 });
 

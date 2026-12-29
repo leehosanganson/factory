@@ -82,8 +82,16 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 // after completion. A later finished change or pending question takes precedence;
 // the unfinished files of a failed or stopped run do not.
 func (h *Handler) pullRequestJob(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
+	result := h.publishedResult(s)
+	if result == nil || result.Provider.Provider != restjobs.ProviderGitHub {
+		return nil
+	}
+	return result
+}
+
+func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	result := restjobs.SummarizeThread(s).Result
-	if result == nil || result.Provider == nil || result.Provider.Provider != restjobs.ProviderGitHub {
+	if result == nil || result.Provider == nil {
 		return nil
 	}
 	latest := s.Jobs[len(s.Jobs)-1]
@@ -98,7 +106,7 @@ func (h *Handler) pullRequestJob(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 
 // approvablePullRequest is the only pull request an otherwise redacted Job may expose.
 func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapshot) *ownerPullRequest {
-	pr := &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+	pr := &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number, Commit: job.Provider.Commit}
 	h.loadReview(ctx, job, pr)
 	if !h.canMerge(job, pr) {
 		return nil
@@ -168,10 +176,6 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if pr := h.pullRequestJob(snapshot); pr != nil {
 		job = *pr
 	}
-	if job.Provider != nil && job.Provider.Provider == restjobs.ProviderGitHub && !restprovider.ValidHeadSHA(job.Provider.Commit) {
-		writeError(w, 422, "not_available", "Factory cannot check which change would merge. Review it on GitHub.")
-		return
-	}
 	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
 	case restjobs.ThreadStateDone:
 		if job.Provider != nil {
@@ -220,13 +224,17 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	ctx, cancel := context.WithTimeout(r.Context(), mergeTimeout)
 	defer cancel()
 	repository, number := job.Provider.Repository, job.Provider.Number
-	review := publisher.ReviewFresh(ctx, repository, number)
+	review := publisher.ReviewFresh(ctx, repository, number, job.ID)
 	if review == nil {
 		writeMergeError(w, restprovider.ErrMergeUnavailable)
 		return
 	}
 	if snapshot.Thread.CompletedAt != nil && review.State != "merged" {
 		writeError(w, 409, "thread_closed", "This request is already done.")
+		return
+	}
+	if review.State != "merged" && !restprovider.ValidHeadSHA(job.Provider.Commit) {
+		writeError(w, 422, "not_available", "Factory cannot check which change would merge. Review it on GitHub.")
 		return
 	}
 	if review.State == "closed" {
@@ -265,11 +273,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		}
 		return checkBase(shownBase, base)
 	}
-	result, err := publisher.MergeIf(ctx, repository, number, head, authorize)
-	if errors.Is(err, restprovider.ErrMergeUnavailable) {
-		// The first call may have merged before GitHub failed to answer; a
-		// second call then reports AlreadyMerged.
+	result := restprovider.MergeResult{AlreadyMerged: review.State == "merged"}
+	if !result.AlreadyMerged {
 		result, err = publisher.MergeIf(ctx, repository, number, head, authorize)
+		if errors.Is(err, restprovider.ErrMergeUnavailable) {
+			// The first call may have merged before GitHub failed to answer; a
+			// second call then reports AlreadyMerged.
+			result, err = publisher.MergeIf(ctx, repository, number, head, authorize)
+		}
 	}
 	if errors.Is(err, restjobs.ErrNotFound) {
 		h.writeManagerError(w, err)

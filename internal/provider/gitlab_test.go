@@ -173,14 +173,17 @@ func TestGitLabMergeRequestHead(t *testing.T) {
 					}
 				}))
 			}
-			if g.MergeRequestHead(t.Context(), gitLabTestProject, 3, "https://elsewhere.invalid") != "" || len(f.seen()) != 0 {
+			if g.MergeRequestHead(t.Context(), gitLabTestProject, 3, "https://elsewhere.invalid", "run-1") != "" || len(f.seen()) != 0 {
 				t.Fatal("looked up a result on a different server")
 			}
-			if head := g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link); head != tc.want {
+			if head := g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link, "run-1"); head != tc.want {
 				t.Fatalf("head = %q, want %q", head, tc.want)
 			}
-			if tc.want != "" && (g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link) != tc.want || len(f.seen()) != 1) {
+			if tc.want != "" && (g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link, "run-1") != tc.want || len(f.seen()) != 1) {
 				t.Fatal("did not reuse review")
+			}
+			if tc.want != "" && (g.MergeRequestHead(t.Context(), gitLabTestProject, 3, link, "run-2") != tc.want || len(f.seen()) != 2) {
+				t.Fatal("a new run reused the previous head")
 			}
 		})
 	}

@@ -300,7 +300,7 @@ func TestGitHubMergeRefreshesReview(t *testing.T) {
 		respond(200, `{"sha":"abc123","merged":true}`),
 	}}
 	p := newMergeTest(t, m)
-	if review := p.Review(t.Context(), "example/site", 3); review == nil || review.State != "waiting" {
+	if review := p.Review(t.Context(), "example/site", 3, "run-1"); review == nil || review.State != "waiting" {
 		t.Fatalf("review before merge: %+v", review)
 	}
 	if _, err := p.Merge(t.Context(), "example/site", 3, ""); err != nil {
@@ -309,7 +309,7 @@ func TestGitHubMergeRefreshesReview(t *testing.T) {
 	m.mu.Lock()
 	m.pr = `{"state":"closed","merged":true,"merged_by":{"login":"Lee"}}`
 	m.mu.Unlock()
-	if review := p.Review(t.Context(), "example/site", 3); review == nil || review.State != "merged" {
+	if review := p.Review(t.Context(), "example/site", 3, "run-1"); review == nil || review.State != "merged" {
 		t.Fatalf("review after merge: %+v", review)
 	}
 }

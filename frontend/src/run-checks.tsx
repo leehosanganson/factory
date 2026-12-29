@@ -65,6 +65,15 @@ export function focusWhenScrollable(list: HTMLDivElement | null) {
   return () => overflow.disconnect();
 }
 
+export function RunCommit({ job }: { job: Job }) {
+  const pull = job.pull_request;
+  if (!pull?.url?.startsWith('https://') || !pull.commit || !/^[0-9a-f]{7,64}$/i.test(pull.commit)) return null;
+  const commit = pull.commit;
+  const href = pull.url.replace(/\/(pull|merge_requests)\/\d+$/, '/commit/' + commit);
+  const label = job.verification?.checks?.length ? 'Factory checks' : 'Run commit';
+  return <div className="run-commit">{label}: <a href={href} target="_blank" rel="noreferrer noopener" title={commit} aria-label={label + ': ' + commit.slice(0, 7)}>{commit.slice(0, 7)}</a></div>;
+}
+
 // useRunChecks gives a run's checks as the mark, which counts the results, or names the only check when it passed, and the words.
 // below is always in the run's block: a check that did not pass. opened stands beside the mark once it is pressed and has them
 // all, because a phone has no tooltips and the mark may stay in sight while that block does not. Only one of the two shows.
@@ -104,6 +113,7 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const listed = open ? checks : problems;
   const list = !!(listed.length || said.length) && (
     <div className="safe-outcome" id={panel} ref={open ? focusWhenScrollable : undefined}>
+      {open && <RunCommit job={job}/>}
       <CheckList key={job.id} checks={listed} commands={open} />
       {said.map((limitation) => <p className="muted" key={limitation}>{words?.[limitation] ?? limitation}</p>)}
       {readFirst && <p className="muted">{words[agentNotVerdictLimitation] ?? agentNotVerdictLimitation}</p>}

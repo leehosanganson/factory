@@ -33,7 +33,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, otherBranchWords, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
-import { checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
+import { RunCommit, checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
 import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
 import { DocumentPreview, useFileLines } from './document-result';
@@ -358,18 +358,10 @@ function FileTotal({ job }: { job: Job }) {
 
 const ShownResults = createContext<{ id?: string; pull?: boolean; download?: boolean }>({});
 
-// Only the recorded commit belongs to these results. A newer tip is not a new test run.
-function RunCommit({ job }: { job: Job }) {
-  const pull = pullLink(job);
-  if (!pull?.commit || !/^[0-9a-f]{7,64}$/i.test(pull.commit)) return null;
-  const commit = pull.commit;
-  const newer = pull.head && pull.head.toLowerCase() !== commit.toLowerCase() ? pull.head : undefined;
-  const href = pull.url.replace(/\/(pull|merge_requests)\/\d+$/, '/commit/' + commit);
-  const label = job.verification?.checks?.length ? 'Factory checks' : 'Run commit';
-  return <span className="run-commit" data-changed={newer || undefined}>
-    <a href={href} target="_blank" rel="noreferrer noopener" title={label + ': ' + commit} aria-label={label + ': ' + commit.slice(0, 7)}>{commit.slice(0, 7)}</a>
-    {newer && <> · New commit {newer.slice(0, 7)} after this run</>}
-  </span>;
+function changedHead(job?: Job) {
+  const pull = job?.pull_request;
+  if (!pull?.commit || !pull.head || pull.head.toLowerCase() === pull.commit.toLowerCase()) return;
+  return (pull.url.includes('/-/merge_requests/') ? 'Merge request' : 'Pull request') + ' now at ' + pull.head.slice(0, 7);
 }
 
 // ChangesLink opens the pull request at its host. Its name also says which one, and where approving would merge it.
@@ -491,7 +483,7 @@ type ReviewProps = DiscussionProps & {
 };
 export type ApproveOutcome = { ok: true } | { ok: false; code: string; message: string };
 // Retrying the same decision cannot resolve these refusals.
-const approveGone = ['changes_requested', 'pr_closed', 'branch_changed', 'not_available'];
+const approveGone = ['changes_requested', 'pr_closed', 'not_available'];
 
 function canApprove(job?: Job) {
   return job?.status === 'succeeded' && !isNotebookJob(job) &&
@@ -506,7 +498,7 @@ function approvalJob(thread: Thread, jobs: Job[]) {
   // Undelivered work names the ticket Needs you, so ask for it by itself.
   const undelivered = key === 'needs_you' && typeof thread.delivery === 'object';
   const ready = key === 'review' || (!!waiting && (key === 'failed' || key === 'stopped' || undelivered));
-  return ready && !answerPending(thread) && canApprove(job) ? job : undefined;
+  return ready && !answerPending(thread) && canApprove(job) && !changedHead(job) ? job : undefined;
 }
 
 // approveEffect says what Approve does. The marks beside the button show it; this is its tooltip and description.
@@ -574,7 +566,7 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
       if (wanted()) { sending.current = null; setBusy(false); }
     }
   }
-  const shown = !refusal || !approveGone.includes(refusal.code);
+  const shown = !refusal || !(approveGone.includes(refusal.code) || pull && refusal.code === 'branch_changed');
   const question = shown && asking && (
     <ApproveQuestion doubts={doubts} effect={approvalEffect(job, cr.label)} ask={ask} cancel={closeQuestion} approve={() => { closeQuestion(); void send(); }} />
   );
@@ -627,6 +619,7 @@ type RowParts = { thread: Thread; job?: Job; earlier?: () => void; approval: Par
 // It is there only while there is something to decide. Whatever a press in it brings up opens in it too, so it is always in sight.
 function DecisionRow({ thread, job, earlier, approval, checks, changes, children }: RowParts) {
   const row = useRef<HTMLElement>(null);
+  const moved = changedHead(job);
   const destination = approval.button && (job?.pull_request?.can_merge ? job.pull_request.review?.base : job?.folder_result?.can_approve && job.folder_result.project);
   // Zoom, expanded checks and the confirmation all change the space focus and messages must clear.
   useLayoutEffect(() => {
@@ -677,7 +670,7 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
       {checks.opened}
       <div className="decision-actions">
         {checks.mark}
-        {job && <RunCommit job={job} />}
+        {moved && <span className="changed-head">{moved}</span>}
         {earlier && <a className="result-place" href="#earlier-result" onClick={event => { event.preventDefault(); earlier(); }}>Earlier result</a>}
         <span className="decision-review">
           {changes}
@@ -737,7 +730,6 @@ function RunLine({ job, words, teammate = false }: { job: Job; words?: Record<st
     <div className="run-checks">
       {(checks.mark || links || folder) && <div className="result-links">
         {checks.mark}
-        {links && <RunCommit job={job} />}
         {links && <ResultLinks job={job} secondary teammate={teammate} />}
         {folder && <FolderResultLine jobID={job.id} result={folder} operator={false} csrf="" refresh={() => undefined} />}
       </div>}
@@ -772,13 +764,14 @@ function TeammateJob({ job, review, decision }: { job: Job; review: OwnerProps; 
 // TeammateReview is someone else's ticket. Its owner can approve it, and otherwise reads it as anyone else does.
 function TeammateReview({ review, frame }: { review: OwnerProps; frame: Frame }) {
   const { thread, threadJobs, session } = review;
-  const job = thread.owner_mine ? approvalJob(thread, threadJobs) : undefined;
+  const waiting = thread.owner_mine ? approvalJob(thread, threadJobs) : undefined;
+  const job = waiting ?? (thread.owner_mine && !thread.completed_at ? threadJobs.find(changedHead) : undefined);
   const latestID = threadJobs.at(-1)?.id;
   const approval = useApprove(review, job, latestID);
   const checks = useRunChecks(job, { asking: !!approval.question });
   const decision = job && (
     <section className="decision-block" aria-label="Outcome and next action">
-      {approval.shown && job.id !== latestID && <EarlierChangeNote job={job} />}
+      {waiting && approval.shown && job.id !== latestID && <EarlierChangeNote job={job} />}
       <div className="decision-actions">
         <ResultLinks job={{ ...job, download: false }} secondary teammate lands />
         {job.folder_result && <FolderResultLine jobID={job.id} result={job.folder_result} operator={false} csrf="" refresh={() => undefined} />}
@@ -789,7 +782,7 @@ function TeammateReview({ review, frame }: { review: OwnerProps; frame: Frame })
   );
   return <Discussion {...review} {...frame} answering={false} actionable={job}
     run={row => <TeammateJob job={row} review={review} decision={row === job && decision}/>}
-    decision={job && (({ earlier }) => <DecisionRow thread={thread} job={job} earlier={earlier} approval={approval} checks={checks}/>)} />;
+    decision={job && (({ earlier }) => <DecisionRow thread={thread} job={job} earlier={earlier} approval={waiting ? approval : {}} checks={checks}/>)} />;
 }
 
 // newestNotes is the newest result, when it changed notes. A later run that changed nothing does not replace it.
@@ -904,6 +897,7 @@ export function RequestReview(props: ReviewProps) {
         </p>
       )}
       <RunPlace run={ran?.run}/>
+      {threadReadOnly && threadJobs.map(job => <RunCommit key={job.id} job={job}/>)}
       {!threadReadOnly && !todo && <EarlierAttempts {...review} />}
       {threadJobs.map((job) => job.folder_result && !isNotebookJob(job) && (
         <p className="job-meta" key={job.id}>Branch <code>{job.folder_result.branch}</code></p>
@@ -916,6 +910,7 @@ export function RequestReview(props: ReviewProps) {
         {threadJobs.map((job, index) => (
           <div key={job.id}>
             <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
+            <RunCommit job={job}/>
             {job.run && <p className="job-meta">{runDescription(job.run)}</p>}
             <p className="job-meta">
               Started {date(job.created_at)} · Updated {date(job.updated_at)}
@@ -1045,6 +1040,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const saved = threadJobs.find((row) => row.folder_result) ?? job;
   const canClose = operator && open && !saved?.folder_result?.applying;
   const waiting = approvalJob(thread, threadJobs);
+  const moved = open && !review.answering ? threadJobs.find(changedHead) : undefined;
+  const target = waiting ?? moved;
   const closeHelp = job?.pull_request || waiting?.pull_request
     ? 'Closes this ticket in Factory. It does not approve or merge the ' + (session.provider === 'gitlab' ? 'merge request.' : 'pull request.')
     : 'Closes this ticket in Factory.';
@@ -1070,14 +1067,14 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const step = running && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
   // The run on the page: the one Approve is about, or else the latest.
-  const decided = waiting ?? (pendingAnswer ? undefined : job);
+  const decided = target ?? (pendingAnswer ? undefined : job);
   const notes = useLineNotes(thread.id);
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review, waiting ?? saved, job?.id, notes.length, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
-  const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
+  const earlierChange = target && target.id !== job?.id ? target : undefined;
   const earlierNotes = notesResult && notesResult.job !== job ? notesResult.job : undefined;
   const outcome = !review.answering && outcomeSentence(thread, job);
   // Why a run ended comes before what to do about it. Who approved a result comes after the result.
@@ -1127,11 +1124,13 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       {restart}
     </div>}
     {!copy && restart}
-    {!delivery && job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={approvable && !earlierChange} />}
+    {!delivery && job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={!!target && !earlierChange} />}
     {!copy && !reasonFirst && said}
   </>;
   // Something waits for this person's decision, so the row is there.
-  const deciding = approvable || notesRow || (held && open);
+  const deciding = approvable || notesRow || (held && open) || !!moved;
+  const pull = job?.pull_request;
+  const unrecorded = open && pull && !pull.commit && !pull.can_merge && !cr.gitlab && pull.review?.state !== 'merged' && pull.review?.state !== 'closed';
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
   const current = <>
@@ -1154,18 +1153,18 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     {copy && !delivery && <div className="copy-line"><Icon name="clock" className="state-failed"/><span>{thread.failure_reason || job.failure_reason || (key === 'stopped' ? 'Stopped' : 'Run failed')}</span><span className="muted">Unfinished</span></div>}
     {!copy && reasonFirst && said}
     {!copy && nextStep && <p className="check-next">{nextStep}</p>}
+    {unrecorded && <p className="check-next">Factory did not record the commit, so merge on GitHub and ask an operator to close the ticket.</p>}
     <Attempt key={job.id} job={job} review={review} index={threadJobs.length - 1} />
     {earlierChange && <div className="decision-actions">{currentActions}</div>}
   </>;
   const decision = (
     <section className="decision-block" aria-label="Outcome and next action">
       {!earlierChange && current}
-      {earlierChange && approval.shown && !notesWait && <EarlierChangeNote job={earlierChange} />}
+      {earlierChange && approvable && approval.shown && !notesWait && <EarlierChangeNote job={earlierChange} />}
       {earlierChange && preview && <HtmlPreview key={'preview-' + earlierChange.id} jobID={earlierChange.id} file={preview} />}
       {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
       <div className="decision-actions" ref={row}>
         {(!deciding || notesRow) && (!copy || delivery) && checks.mark}
-        {(!deciding || notesRow) && decided && <RunCommit job={decided} />}
         {earlierChange ? <ResultLinks job={earlierChange} secondary lands={!notesWait} /> : currentActions}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
         {check}
@@ -1190,7 +1189,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     </section>
   );
   return <Discussion {...review} {...frame} agent={agent} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
-    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? waiting ?? (canStop || (held && open) ? job : undefined)}
+    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
@@ -1210,7 +1209,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
           {!parts.question && back}
         </DecisionRow>;
       }
-      return <DecisionRow thread={thread} job={waiting} earlier={earlier} approval={approvable ? { ...approval, error: <>{notesRefused && notebookRow(notesResult!.decision).error}{approval.error}</> } : {}} checks={checks}>
+      return <DecisionRow thread={thread} job={target} earlier={earlier} approval={approvable ? { ...approval, error: <>{notesRefused && notebookRow(notesResult!.decision).error}{approval.error}</> } : {}} checks={checks}>
         {!(approvable && approval.question) && <>
           {held && open && deliveryAction}
           {back}
@@ -1275,7 +1274,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   // The run the page decides shows its checks beside the decision.
   const approval = approvalJob(thread, threadJobs);
-  const decided = (approval ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
+  const moved = !thread.completed_at && !answerPending(thread) ? threadJobs.find(changedHead) : undefined;
+  const decided = (approval ?? moved ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
   return (
     <>
       {earlier && (
