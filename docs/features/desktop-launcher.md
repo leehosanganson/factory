@@ -37,7 +37,7 @@ Two more tags follow `main`, for installations that test Factory before a releas
 
 | Tag | Moves | To |
 | --- | --- | --- |
-| `dev` | After each merge | The newest commit on `main`, once all its checks passed (the last job of `.github/workflows/ci.yml`) |
+| `dev` | After each merge | The newest commit on `main`, once its checks passed: on `main`, or in its pull request when that tested the same files (the last job of `.github/workflows/ci.yml`) |
 | `nightly` | Once a day, at 03:23 UTC | The newest `dev` build, unchanged (`.github/workflows/nightly.yml`). Each move also gets a dated tag, such as `nightly-20261226` |
 
 The launcher treats `FACTORY_IMAGE_TAG=dev` as images you built yourself: when they are already on the computer it does not download newer ones. Run `docker pull` for each image first, or use `nightly`.

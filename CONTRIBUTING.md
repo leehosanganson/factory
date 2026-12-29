@@ -63,6 +63,8 @@ Keep each pull request scoped and reviewable; split unrelated work into separate
 
 The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
 
+After a merge, `main` does not test the same files twice. When a pull request already passed every check with exactly the merged files, only the quick checks run and the `dev` images are published at once. Otherwise, for example when the pull request came from a fork, changed only documents, or changed the packages, the checks run again first ([`reuse-pull-request-checks.sh`](.github/workflows/reuse-pull-request-checks.sh)).
+
 ## Static analysis
 
 Run `make check` before opening a pull request. It runs the quick checks of CI: Go formatting, the borders below, `make vet`, `make lint` and `make frontend-check`. Tests are apart: `make test`.
@@ -75,7 +77,7 @@ The full suites are heavy, so CI runs them. On your own computer, run the unit t
 
 Then open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. Mark the pull request ready when the checks pass.
 
-`make lint` runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, test, and vet**, which **CI result** requires.
+`make lint` runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, lint, and vet**, which **CI result** requires.
 
 ## Borders between the parts
 

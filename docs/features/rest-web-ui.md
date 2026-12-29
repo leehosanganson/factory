@@ -563,7 +563,7 @@ Not written yet:
 
 A scenario is one goal of a person, from the start to a result they can see, in the words on the screen. It names no code, selector or address. When a change alters what a person does, change the journey in the same pull request.
 
-Run the journeys with `make test-dashboard-e2e DASHBOARD_E2E_SCRIPT=test:journeys`. Pull request CI runs them as **User journeys**, beside the other browser tests. Each scenario starts its own server, Worker and PostgreSQL database and drives a real browser, so no scenario depends on another, and two run side by side. The agent is a small script in place of a model; `frontend/journeys/factory.ts` holds it and says what it answers to. A scenario marked `@phone` also runs at phone size.
+Run the journeys with `make test-dashboard-e2e DASHBOARD_E2E_SCRIPT=test:journeys`. Pull request CI runs them in two halves as **User journeys**, beside the other browser tests. Each scenario starts its own server, Worker and PostgreSQL database and drives a real browser, so no scenario depends on another, and two run side by side. The agent is a small script in place of a model; `frontend/journeys/factory.ts` holds it and says what it answers to. A scenario marked `@phone` also runs at phone size.
 
 `frontend/journeys/steps.ts` holds the steps that every area uses, the `*.steps.ts` files those of one or two areas, and `shared.ts` what they share. Most steps find things by their role and visible name, so a new layout alone rarely breaks them. A few look for a class or an element where the page gives no name, such as a code to copy or a teammate's cursor.
 
