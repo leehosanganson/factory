@@ -6,7 +6,7 @@ import { useChangeRequest } from './change-request';
 import { Updated } from './everything';
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './layout';
@@ -300,11 +300,17 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
   }, [id]);
   // refresh reads the goal again behind what is shown, after a decision about its plan or when the planner moves on.
   const reading = useRef(0);
+  const focusPlan = useRef(false);
+  useLayoutEffect(() => {
+    if (focusPlan.current) document.getElementById('goal-plan-title')?.focus();
+    focusPlan.current = false;
+  }, [detail]);
   async function refresh() {
     const read = ++reading.current;
     try {
       const value = await goalCall<GoalDetail>(`/goals/${encodeURIComponent(id)}`);
       if (read !== reading.current) return;
+      focusPlan.current = !!value.plan && document.activeElement?.id === 'goal-planner';
       setDetail(value);
       const count = value.proposals?.length ?? 0;
       if (count > (detail?.proposals?.length ?? 0)) announce(count === 1 ? '1 proposed ticket' : `${count} proposed tickets`);

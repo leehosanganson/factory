@@ -131,7 +131,7 @@ test('a draft card for the practice project names it in plain words', async ({ p
   const form = page.getByRole('dialog', { name: 'New ticket' });
   await chooseProject(page, 'Practice project (empty)');
   await form.getByLabel('Ticket title', { exact: true }).fill('Draft for the practice project');
-  await form.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await form.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   const card = page.locator('.draft-ticket').filter({ hasText: 'Draft for the practice project' });
   await expect(card.getByText(projectLine, { exact: true })).toBeVisible();

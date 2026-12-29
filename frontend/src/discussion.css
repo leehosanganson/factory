@@ -80,16 +80,7 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 
 .request-heading { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
 .request-composer .request-heading h2 { margin: 0 auto 0 0; }
-.request-send { align-items: center; margin-top: 4px; padding-top: 12px; }
-.request-send .assignee-picker { min-width: 0; max-width: 100%; }
-.request-send .assignee-trigger { --face-size: 24px; }
-.request-send .assignee-trigger .ticket-face[data-wide] { width: 30px; }
-.request-send[data-starting] .assignee-picker > .assignee-trigger { color: var(--accent-strong); border-color: var(--accent); background: var(--accent-tint); }
-.request-send[data-starting] .assignee-trigger .agent-face { color: var(--on-accent); background: var(--accent); }
-.request-send .assignee-picker > .assignee-menu { top: auto; bottom: calc(100% + 4px); left: auto; right: 0; max-height: min(260px, 40dvh); }
-.request-send > button:first-child { margin-inline-start: calc(-1 * var(--space-3)); }
-.request-send #assign-request { min-width: 80px; }
-.request-send .assignee-trigger, .ticket-facts .assignee-trigger { max-width: 100%; }
+.ticket-facts .assignee-trigger { max-width: 100%; }
 .ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 .workbench .ticket-facts .ticket-marks > .mark-chip:not(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); border-color: transparent; }
 .thread-block .reply-to { display: flex; gap: var(--space-1); align-items: center; margin: 0; }
@@ -101,15 +92,7 @@ a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(
 .discussion-error { display: flex; align-items: center; gap: 8px; color: var(--bad); font-size: .875rem; }
 @media (max-width: 640px) {
   .workbench .thread-result .thread-block { padding-inline: var(--space-2); }
-  .request-send { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px; }
-  .request-send .assignee-trigger { --face-size: 28px; width: 100%; padding-inline: 5px; }
-  .request-send:has(.template-start) > button:first-child { padding-inline: 4px; margin-inline-start: -4px; }
-  .request-send #assign-request { min-width: 0; }
   .workbench .ticket-facts { gap: 4px; }
   .workbench .ticket-facts .mark-chip { padding-inline: 6px; }
   .workbench .discussion-history button { min-height: 44px; }
-}
-@media (max-width: 360px) {
-  .request-send { grid-template-columns: minmax(0, 1fr) auto; }
-  .request-send > button:first-child { grid-column: 1 / -1; }
 }

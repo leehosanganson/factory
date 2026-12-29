@@ -180,6 +180,10 @@ func TestTeammateSignInRequiresNewPasswordBeforeAnyProxiedCall(t *testing.T) {
 	if _, ok := reply["repositories"]; ok {
 		t.Fatal("must-change session received workspace data")
 	}
+	// Without this the page cannot drop the unsent text of whoever used the browser before.
+	if id, _ := reply["principal_id"].(string); id == "" || sessionFields(t, h, teammate)["principal_id"] != id {
+		t.Fatalf("must-change session does not say who it is: %v", reply)
+	}
 	session := teammate.send(t, h, http.MethodGet, "/ui/session", "")
 	if !strings.Contains(session.Body.String(), `"must_change_password":true`) {
 		t.Fatalf("session status hides the flag: %s", session.Body)

@@ -44,7 +44,9 @@ const tabbable = 'a[href], button, input:not([type="hidden"]), select, textarea,
 const fields = 'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
 
 function shown(element: HTMLElement) {
-  return element.getClientRects().length > 0 && !element.closest('[inert]') && element.checkVisibility({ visibilityProperty: true });
+  if (!element.getClientRects().length || element.closest('[inert]')) return false;
+  // Safari before 17.4 has no checkVisibility.
+  return 'checkVisibility' in element ? element.checkVisibility({ visibilityProperty: true }) : getComputedStyle(element).visibility === 'visible';
 }
 
 function focusable(root: HTMLElement) {

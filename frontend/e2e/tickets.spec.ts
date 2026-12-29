@@ -6,7 +6,7 @@ import { openBoardFilters, visitPage } from './navigation.js';
 import { colour } from './colours.js';
 
 // Plain tickets: a request can wait in Todo with no agent and no run. One Assignee picker, in the composer, on each
-// card and on the request page, lists No one, people and agents. Picking an agent starts its work; picking a person
+// card and on the request page, lists No one, people and agents. Assigning an existing ticket starts work; picking a person
 // keeps it a human task. The ticket routes are mocked (tickets-mock.ts); the sign-in is the real runtime.
 
 const composer = (page: Page) => page.getByRole('dialog', { name: 'New ticket' });
@@ -27,9 +27,9 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await openComposer(page);
       const dialog = composer(page);
       const picker = dialog.getByRole('button', { name: /^Assignee:/ });
-      // An agent is picked at first, so the work starts now as before.
+      // With an agent picked, Start now is the main action.
       await expect(picker).toHaveAccessibleName('Assignee: Any agent');
-      await expect(dialog.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: 'Start now', exact: true })).toBeVisible();
       await dialog.getByLabel('Ticket title', { exact: true }).fill('Write the release notes');
       await picker.click();
       const menu = page.getByRole('menu', { name: 'Assignee' });
@@ -38,7 +38,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await menu.getByRole('menuitemradio', { name: 'Bob Lee' }).click();
       await expect(menu).toHaveCount(0);
       await expect(picker).toHaveAccessibleName('Assignee: Bob Lee');
-      await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add to Todo', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created).toEqual([{ repository: 'fixture', task: 'Write the release notes', owner: 'bob', start: false }]);
       await expect(lanes(page).first()).toHaveText('Todo');
@@ -69,7 +69,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await dialog.getByLabel('Ticket title', { exact: true }).fill('Tidy the backlog');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'No one' }).click();
-      await dialog.getByRole('button', { name: 'Add ticket', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Add to Todo', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created[0]).toEqual({ repository: 'fixture', task: 'Tidy the backlog', start: false });
       await expect(card(page, 'ticket-1').getByRole('button', { name: 'Assignee: No one' }).locator('svg')).toBeVisible();
@@ -78,7 +78,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await dialog.getByLabel('Ticket title', { exact: true }).fill('Fix the footer');
       await dialog.getByRole('button', { name: /^Assignee:/ }).click();
       await page.getByRole('menuitemradio', { name: 'Codex' }).click();
-      await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Start now', exact: true }).click();
       await expect(dialog).toBeHidden();
       expect(state.created[1]).toEqual({ repository: 'fixture', task: 'Fix the footer', agent: 'codex' });
     });

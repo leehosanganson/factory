@@ -147,7 +147,7 @@ export async function addTicket(page: Page, title: string, { criteria, due, assi
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');
   }
-  await form.getByRole('button', { name: 'Add ticket', exact: true }).click();
+  await form.getByRole('button', { name: 'Add to Todo', exact: true }).click();
   await expect(form).toBeHidden();
 }
 

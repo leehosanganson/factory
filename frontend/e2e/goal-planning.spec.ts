@@ -143,12 +143,14 @@ test('an agent is picked as planner with the assignee picker, and the plan shows
   await expect(page.getByRole('menuitemradio', { name: 'Editor agent (not ready)' })).toBeDisabled();
   await page.getByRole('menuitemradio', { name: 'Research agent' }).click();
   await expect(page.locator('[data-toast="error"]')).toContainText('Factory could not save this change.');
+  await expect(picker).toBeFocused();
   await picker.click();
   await page.getByRole('menuitemradio', { name: 'Research agent' }).click();
   await expect(planning(page).getByRole('link', { name: 'Planner: Research agent' })).toHaveAttribute('href', '#request/plan-1');
   await expect(planning(page).locator('.status')).toHaveText('Working');
   await expect(planning(page).getByRole('button')).toHaveCount(0);
   await expect(picker).toHaveCount(0);
+  await expect(planning(page).getByRole('heading', { name: 'Plan' })).toBeFocused();
   expect(item.calls.map(({ body }) => body)).toEqual([1, 2].map(() => ({ assignee_kind: 'agent', assignee: 'research' })));
   // The same choice sent again after a lost answer keeps its key, so it cannot start two plans.
   expect(item.calls[0].key).toBeTruthy();
@@ -449,10 +451,11 @@ test('New ticket on a goal fills in its project and goal, and keeps them when th
   await form.getByLabel('Ticket title', { exact: true }).fill('Choose the cover photo');
   await form.getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name: 'No one' }).click();
-  await form.getByRole('button', { name: 'Add ticket' }).click();
+  await form.getByRole('button', { name: 'Add to Todo' }).click();
   await expect(form.getByText('Factory could not save this ticket.')).toBeVisible();
+  await expect(form.getByLabel('Ticket title', { exact: true })).toHaveValue('Choose the cover photo');
   await expect(form.getByLabel('Goal', { exact: true })).toContainText(goal.name);
-  await form.getByRole('button', { name: 'Add ticket' }).click();
+  await form.getByRole('button', { name: 'Add to Todo' }).click();
   await expect(form).toBeHidden();
   expect(attached).toEqual({ goal_id: goal.id });
 });

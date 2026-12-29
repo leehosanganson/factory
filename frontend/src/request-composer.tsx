@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useAnnounce } from './announcer';
-import { leaveToast } from './actions';
-import { useKeyboardInset } from './phone-fold';
+import { leaveToast, notify, ToastSlot } from './actions';
+import { smallScreen } from './layout';
+import { useKeyboardInset, useNarrowScreen } from './phone-fold';
 import { criteriaError, criterionLines } from './ticket-criteria';
 import { DraftFields } from './draft-fields';
-import { Select } from './select';
 import { Hint } from './hint';
 import { IconButton } from './icons';
 import { Sheet, useShortcut } from './layer';
@@ -12,19 +12,25 @@ import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
-import { loadCompose, loadComposeFor, saveCompose, saveComposeFor, type StoredDraft, type TicketDetails } from './draft-storage';
+import { loadCompose, loadComposeFor, loadDrafts, saveCompose, saveComposeFor, saveDrafts, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
 import { GoalSelect, type GoalRef } from './goals';
 import { useFolderLabel } from './folder-names';
+import { shorten } from './recent-requests';
 import { RepositoryField, useRecentFolders } from './repository-field';
 import { StartFromTemplate, takeNextStart } from './request-templates';
 import { ResultDestination } from './result-destination';
+import { setTicketAttempt, ticketAttempt, useTicketAttempt, type TicketAttempt } from './ticket-attempt';
 
 type Availability = { repositories?: string[]; agents?: AgentChoice[]; queueBlocked: boolean };
 
+const projectGone = (repositories: string[] | undefined, repository: string) => !!repository && !!repositories?.length && !repositories.includes(repository);
+const projectGoneReason = 'This project is not available. Choose another project.';
+const chooseProject = 'Choose a project to assign this ticket.';
+
 export function assignmentBlock({ repositories, agents, queueBlocked }: Availability, repository: string, agent?: string) {
   if (queueBlocked) return setupBlockedReason;
-  if (!repository.trim()) return 'Choose a project to assign this ticket.';
-  if (repositories?.length && !repositories.includes(repository)) return 'This project is not available. Choose another project.';
+  if (!repository.trim()) return chooseProject;
+  if (projectGone(repositories, repository)) return projectGoneReason;
   const selected = agent ? agents?.find((item) => item.name === agent) : undefined;
   if (agent && !selected?.ready) return 'This agent is not ready. Choose another agent or save a draft.';
   if (agents?.length && !agents.some((item) => item.ready)) return 'No agent is ready yet. You can save a draft for later.';
@@ -36,13 +42,59 @@ export type TicketRequest = { criteria?: string[]; repository: string; task: str
 // The composer starts with an agent picked, as one would usually do the work: Any agent, or the only one there is.
 const startingAgent = (agents?: AgentChoice[]) => agentValue(agents?.length === 1 ? agents[0].name : anyAgent);
 
-export function RequestComposer({ repositories, agents, people, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
+type UnsentDraft = StoredDraft & { error?: string };
+
+// formOf is everything the window holds that makes its ticket, so an answer can tell whether it still shows those words.
+const formOf = (task: string, criteria = '', project = '', goal = '', details: TicketDetails = {}, owner = '') => JSON.stringify([task, criteria, project, goal, details, owner]);
+const storedForm = (owner: string) => {
+  const { criteria, project, goal, details } = loadComposeFor();
+  return formOf(loadCompose(), criteria, project, goal, details, owner);
+};
+const ownerOf = (assignee: string) => {
+  const choice = parseAssignee(assignee);
+  return choice.kind === 'person' ? choice.id : '';
+};
+
+// live is the window on this page, if there is one. Without it the stored words stand for it.
+let live: { form: string; open: boolean; clear: () => void; keep: (draft: UnsentDraft) => void } | null = null;
+const composerScope = 'composer';
+// An attempt without an answer by then has failed, so the person can go on. The server may still have added the ticket;
+// the same key keeps a retry from adding it twice.
+const answerWaitMs = 30_000;
+
+// addTicketOnce sends one attempt and gives its answer to the words it was sent with. When the person has written
+// something else by then, a refusal is a message that names its ticket, and the refused words become a draft.
+async function addTicketOnce(sent: TicketAttempt, draft: StoredDraft, add: (signal: AbortSignal) => Promise<void>) {
+  setTicketAttempt(sent);
+  let error = '';
+  const wait = new AbortController();
+  const timer = window.setTimeout(() => wait.abort(), answerWaitMs);
+  try { await add(wait.signal); }
+  catch (failure) { error = wait.signal.aborted || failure instanceof TypeError ? 'Could not reach Factory.' : (failure as Error).message; }
+  finally { window.clearTimeout(timer); }
+  // Signing out forgets the attempt, so its answer says nothing to the next person.
+  if (ticketAttempt() !== sent) return false;
+  const unchanged = (live?.form ?? storedForm(ownerOf(sent.assignee))) === sent.form;
+  setTicketAttempt(error && unchanged ? { ...sent, sending: false, error } : null);
+  if (!error) {
+    if (unchanged && live) live.clear();
+    else if (unchanged) { saveCompose(''); saveComposeFor('', ''); }
+    return true;
+  }
+  if (!unchanged && live) live.keep({ ...draft, error });
+  else if (!unchanged) { saveDrafts([...loadDrafts(), draft]); saveTrayOpen(true); }
+  if (!unchanged || !live?.open) notify(`Not added: ${shorten(draft.request.task)}. ${error}${unchanged ? '' : ' Draft kept.'}`, 'error', undefined, undefined, composerScope);
+  return false;
+}
+
+export function RequestComposer({ repositories, agents, people, peopleLoaded, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
   people: Person[];
+  peopleLoaded: boolean;
   labels?: string[];
   pending: boolean;
-  onCreate: (draft: StoredDraft, assign: boolean) => void;
-  // onAddTicket adds a ticket for a person or no one; it rejects with the reason to show here.
-  onAddTicket: (ticket: TicketRequest, key: string, goalID?: string) => Promise<void>;
+  onCreate: (draft: UnsentDraft, assign: boolean) => void;
+  // onAddTicket adds a ticket for a person or no one; it rejects with the reason to show, also once signal ends it.
+  onAddTicket: (ticket: TicketRequest, key: string, goalID: string | undefined, signal: AbortSignal) => Promise<void>;
   onOpen: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
@@ -72,29 +124,45 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
   const [project, setProject] = useState(() => loadComposeFor().project);
   const [goal, setGoal] = useState(() => loadComposeFor().goal);
   useEffect(() => saveComposeFor(project, goal, details, criteriaText), [project, goal, details, criteriaText]);
-  const [assignee, setAssignee] = useState(() => startingAgent(agents));
+  const attempt = useTicketAttempt();
+  // A window built anew while its ticket is being added, or before it is tried again, keeps the assignee it was sent with.
+  const [assignee, setAssignee] = useState(() => attempt?.form === storedForm(ownerOf(attempt?.assignee ?? '')) ? attempt.assignee : startingAgent(agents));
   // offer is the project or goal whose page this was opened from, while a draft for another one stays as it is.
   const [offer, setOffer] = useState<{ project: string; goal?: GoalRef } | null>(null);
   // The goal it was opened from is known before the list of goals is, and also when that list does not load.
   const [startGoal, setStartGoal] = useState<GoalRef>();
   const label = useFolderLabel();
   const { remember } = useRecentFolders();
-  const [adding, setAdding] = useState(false);
-  const [ticketError, setTicketError] = useState('');
-  useAnnounce(ticketError, 'assertive');
-  const ticketAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const repository = project || (repositories?.length === 1 ? repositories[0] : '');
+  // Words keep the project they were written for, also when Factory chose it. Only an empty form follows the list.
+  if (!project && repository && (task + criteriaText).trim()) setProject(repository);
+  // The list can change while the form is open. A pick it no longer has is dropped, never passed on to who is left.
+  // A list that is not read yet says nothing about who is gone, so until then the pick stays.
   const choice = parseAssignee(assignee);
-  // Picking an agent starts the work now; a person or no one makes a ticket for later.
-  const starting = choice.kind === 'agent';
+  const unread = choice.kind === 'person' ? !peopleLoaded : choice.kind === 'agent' && !agents;
+  const assigneeName = unread && attempt?.assignee === assignee ? attempt.assigneeName : '';
+  const options = assigneeOptions(people, agents, { keep: unread ? [{ value: assignee, name: assigneeName || assignee, agent: choice.kind === 'agent' }] : [] });
+  if (!options.some(option => option.value === assignee)) setAssignee(assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
+  const formElement = useRef<HTMLFormElement>(null);
+  const form = formOf(task, criteriaText, project, goal, details, ownerOf(assignee));
+  // An answer shows only under the words it is about.
+  const own = attempt?.form === form ? attempt : null;
+  const waiting = !!attempt?.sending;
+  const adding = waiting && !!own;
+  const ticketError = own?.error ?? '';
+  useAnnounce(open && ticketError, 'assertive');
+  // Only Start now assigns an agent. Todo cannot name one, even if the picker shows one.
+  const agentPicked = choice.kind === 'agent';
   // Any agent, or the only agent, leaves the choice to Factory, so the request names none.
-  const agent = choice.kind === 'agent' && choice.name !== anyAgent && (agents?.length ?? 0) > 1 ? choice.name : '';
-  const reason = starting
-    ? assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending ? 'Wait for the previous ticket to finish sending.' : '')
-    : !repository.trim() ? 'Choose a project for this ticket.' : adding ? 'Wait for the ticket to finish adding.' : '';
-  const options = assigneeOptions(people, agents);
-  // The project field itself shows that a project is missing. Its words stay for screen readers, on the button they turn off.
-  const projectMissing = !repository.trim() && !(starting && queueBlocked);
+  const agent = choice.kind === 'agent' && choice.name !== anyAgent && agents?.length !== 1 ? choice.name : '';
+  const reason = assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending || waiting && !adding ? 'Wait for the previous ticket to finish sending.' : '');
+  const projectMissing = !repository.trim();
+  // No ticket can be made without a project, by an agent or in Todo.
+  const gone = projectGone(repositories, repository.trim());
+  const projectReason = projectMissing ? chooseProject : gone ? projectGoneReason : '';
+  useAnnounce(open && gone && projectGoneReason);
+  const shortcut = 'Control+Enter Meta+Enter';
+  const phone = useNarrowScreen(smallScreen);
 
   useKeyboardInset(open);
   useShortcut('c', () => trigger.current?.click());
@@ -110,8 +178,7 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
     if (returnTo.current && location.hash === '#workbench') location.replace(returnTo.current);
   }
 
-  function finish(form: HTMLFormElement) {
-    if (label(repository).project) remember(repository);
+  function finish() {
     write('', '');
     setCriteriaText('');
     setShowCriteria(false);
@@ -121,44 +188,50 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
     setProject('');
     setGoal('');
     setAssignee(startingAgent(agents));
-    setTicketError('');
-    form.reset();
+    formElement.current?.reset();
     setOpen(false);
   }
 
+  useLayoutEffect(() => {
+    const mine = { form, open, clear: finish, keep: (draft: UnsentDraft) => onCreate(draft, false) };
+    live = mine;
+    return () => { if (live === mine) live = null; };
+  });
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = event.currentTarget;
-    const primary = (event.nativeEvent as SubmitEvent).submitter?.id === 'assign-request';
+    const action = (event.nativeEvent as SubmitEvent).submitter?.id;
+    const start = action === 'assign-request';
     if (!title.trim()) {
       field.current?.setCustomValidity('Enter a title.');
       field.current?.reportValidity();
       return;
     }
-    if (invalid || !repository.trim() || (primary && reason)) return;
+    const add = action === 'add-ticket';
+    if (invalid || adding || projectMissing || ((start || add) && (waiting || projectReason)) || (start && (!agentPicked || reason))) return;
     const fields = { details, repository: repository.trim(), task, ...(criteria.length ? { criteria } : {}) };
-    if (primary && !starting) {
+    if (add) {
       const ticket: TicketRequest = { ...fields, ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
       // A retried ticket keeps its key, so a lost answer cannot add it twice.
       const fingerprint = JSON.stringify([ticket, goal]);
-      if (ticketAttempt.current?.fingerprint !== fingerprint) ticketAttempt.current = { fingerprint, key: crypto.randomUUID() };
-      setAdding(true);
-      setTicketError('');
-      try {
-        await onAddTicket(ticket, ticketAttempt.current.key, goal || undefined);
-        ticketAttempt.current = null;
-        finish(form);
-      } catch (error) {
-        setTicketError((error as Error).message);
-      } finally {
-        setAdding(false);
-      }
+      const key = attempt?.fingerprint === fingerprint ? attempt.key : crypto.randomUUID();
+      const draft = { key: crypto.randomUUID(), requestKey: key, request: fields, goalID: goal || undefined };
+      const added = await addTicketOnce({ form, fingerprint, key, assignee, assigneeName: options.find(option => option.value === assignee)?.name ?? '', sending: true, error: '' }, draft, signal => onAddTicket(ticket, key, goal || undefined, signal));
+      if (added && label(repository).project) remember(repository);
       return;
     }
     const request = { ...fields, ...(agent ? { agent } : {}) };
-    onCreate({ key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request, goalID: goal || undefined }, primary);
-    finish(form);
+    onCreate({ key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request, goalID: goal || undefined }, start);
+    if (label(repository).project) remember(repository);
+    finish();
   }
+
+  // A button that only waits for an answer stays focusable, so a refusal does not leave a keyboard on the page itself.
+  const saveDraft = <button key="save" type="submit" id="save-draft" className="secondary" aria-disabled={adding || undefined} disabled={!!invalid}>Save draft</button>;
+  const templates = <StartFromTemplate key="templates" id="draft-template" project={repository} onPick={template => {
+    fill(template.task);
+    if (agents?.some(agent => agent.name === template.agent)) setAssignee(agentValue(template.agent));
+  }}/>;
 
   return <>
     <button hidden id="board-new-request" ref={trigger} type="button" aria-haspopup="dialog" aria-keyshortcuts="c" onClick={() => {
@@ -190,12 +263,12 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
         <Hint id="draft-task-warning" label="Ticket privacy" icon="shield">Never paste passwords or API keys.</Hint>
         <IconButton icon="close" label="Cancel" onClick={cancel}/>
       </div>
-      <form onSubmit={(event) => void submit(event)} autoComplete="off" onKeyDown={(event) => {
+      <form ref={formElement} onSubmit={(event) => void submit(event)} autoComplete="off" onKeyDown={(event) => {
         if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return;
-        if (!(event.target instanceof HTMLElement) || event.target.closest('.card-popover, .assignee-sheet, .select-list')) return;
+        if (!(event.target instanceof HTMLElement) || event.target.closest('.card-popover, .assignee-menu, .assignee-sheet')) return;
         if (!event.ctrlKey && !event.metaKey && !(event.target instanceof HTMLInputElement && event.target.id === 'draft-repository')) return;
         event.preventDefault();
-        if (!reason) event.currentTarget.requestSubmit(event.currentTarget.querySelector<HTMLButtonElement>('#assign-request'));
+        event.currentTarget.querySelector<HTMLButtonElement>('[aria-keyshortcuts]')?.click();
       }}>
         <label htmlFor="draft-task" className="sr-only">Ticket title</label>
         <textarea ref={field} id="draft-task" name="task" aria-describedby="draft-task-warning" rows={1} maxLength={262144 - (body ? body.length + 1 : 0)} required value={title} placeholder="Ticket title" onChange={({ currentTarget }) => {
@@ -211,13 +284,10 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
           {invalid && <p id="criteria-error" className="draft-error" data-message="error">{invalid}</p>}
         </div>}
         <div className="draft-chips">
-          <div className="composer-project" data-state={!projectMissing ? 'set' : task.trim() ? 'needed' : 'empty'}>
+          <div className="composer-project" data-state={!projectReason ? 'set' : gone || task.trim() ? 'needed' : 'empty'}>
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); }}/>
           </div>
           <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
-          <Select id="draft-state" triggerLabel="State" listboxLabel="State" value={starting ? 'start' : 'todo'} onChange={event => setAssignee(event.currentTarget.value === 'todo' ? '' : startingAgent(agents))}>
-            <option value="todo">Todo</option><option value="start">Start now</option>
-          </Select>
           {!showCriteria && <IconButton icon="checklist" label="Add success criteria" onClick={() => {
             setShowCriteria(true);
             requestAnimationFrame(() => document.getElementById('draft-criteria')?.focus());
@@ -231,19 +301,18 @@ export function RequestComposer({ repositories, agents, people, labels, queueBlo
           setOffer(null);
           field.current?.focus();
         }}>Move to {offer.goal?.name ?? label(offer.project).text}</button>}</p>}
-        {reason && <p className={projectMissing ? 'sr-only' : 'muted disabled-reason'} id="assign-reason">{reason}</p>}
+        {projectReason && <p className={gone ? 'draft-error' : 'sr-only'} id="project-reason" data-message={gone ? 'error' : undefined}>{projectReason}</p>}
+        {reason && reason !== projectReason && <p className={queueBlocked || pending || waiting ? 'muted disabled-reason' : 'sr-only'} id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
-        <div className="composer-actions request-send" data-starting={starting || undefined}>
-          <button type="submit" className="secondary" disabled={!!invalid}>Save as draft</button>
-          <StartFromTemplate id="draft-template" project={repository} onPick={template => {
-            fill(template.task);
-            if (agents?.some(agent => agent.name === template.agent)) setAssignee(agentValue(template.agent));
-          }}/>
-          <kbd aria-hidden="true">Ctrl ↵</kbd>
-          <button type="submit" id="assign-request" aria-keyshortcuts="Control+Enter Meta+Enter" aria-describedby={reason ? 'assign-reason draft-assignee' : 'draft-assignee'} disabled={!!reason || !!invalid}>
-            {starting ? 'Start' : adding ? 'Adding…' : 'Add ticket'}
-          </button>
-        </div>
+        {open && <ToastSlot rank={2} scope={composerScope}/>}
+        <div className="request-foot"><div className="composer-actions request-send">
+          {/* Templates get their own row above on a phone, so Tab reaches them first there. */}
+          {phone ? [templates, saveDraft] : [saveDraft, templates]}
+          <button type="submit" id="add-ticket" className={agentPicked ? 'secondary' : undefined} aria-keyshortcuts={agentPicked ? undefined : shortcut}
+            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={!!projectReason || !!invalid}>{agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>
+          <button type="submit" id="assign-request" aria-keyshortcuts={agentPicked ? shortcut : undefined} aria-describedby={`${projectReason && 'project-reason '}${reason && reason !== projectReason ? 'assign-reason ' : ''}draft-assignee`}
+            disabled={!agentPicked || waiting || !!reason || !!invalid}>Start now</button>
+        </div></div>
       </form>
     </Sheet>
   </>;

@@ -1,5 +1,6 @@
 export const shortcuts = {
   'New ticket': 'C',
+  'Submit new ticket': 'Ctrl / ⌘ Enter',
   'Move a card': 'Shift ↑ ↓',
   'Start a Todo card': 'Shift →',
   'Set priority': 'P',

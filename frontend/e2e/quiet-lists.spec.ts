@@ -215,7 +215,7 @@ test('the project field shows by its look that a request still needs a project',
   await page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request')).click();
   const dialog = page.getByRole('dialog', { name: 'New ticket' });
   const project = dialog.getByRole('button', { name: 'Project', exact: true });
-  const start = dialog.getByRole('button', { name: 'Start', exact: true });
+  const start = dialog.getByRole('button', { name: 'Start now', exact: true });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.mouse.move(0, 0);
   const look = () => project.evaluate(element => {
@@ -227,6 +227,7 @@ test('the project field shows by its look that a request still needs a project',
   // The reason is still said on the button that waits for it.
   await expect(start).toBeDisabled();
   await expect(start).toHaveAccessibleDescription(/Choose a project/);
+  await expect(dialog.getByRole('button', { name: 'Add unassigned' })).toBeDisabled();
   await dialog.getByLabel('Ticket title', { exact: true }).fill('Tidy the footer links');
   const needed = await look();
   expect(needed.fill).not.toBe(empty.fill);

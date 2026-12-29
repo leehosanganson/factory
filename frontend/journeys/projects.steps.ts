@@ -29,7 +29,7 @@ When('I ask for {string} about the folder {string}', async ({ page }, task: stri
   const form = sheet(page, 'New ticket');
   await form.getByLabel('Ticket title', { exact: true }).fill(task);
   await choose(page, form.getByRole('button', { name: 'Project', exact: true }), new RegExp(folder));
-  await form.getByRole('button', { name: 'Start', exact: true }).click();
+  await form.getByRole('button', { name: 'Start now', exact: true }).click();
 });
 Then('the change waits for {string}', ({ page }, folder: string) => expect(review(page).getByRole('img', { name: new RegExp(`^The changes are kept apart from “.*${folder}” until someone approves them`) })).toBeVisible({ timeout: 45_000 }));
 Then('{string} has the ticket {string}', async ({ page }, project: string, title: string) => {

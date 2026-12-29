@@ -104,7 +104,7 @@ test('Project supports keyboard selection and submits the chosen alias', async (
   await page.keyboard.press('Enter');
   await expect(project).toHaveText('site');
   await form.getByLabel('Ticket title', { exact: true }).fill('Review contact details');
-  await form.getByRole('button', { name: 'Save as draft' }).click();
+  await form.getByRole('button', { name: 'Save draft' }).click();
   await page.locator('.drafts-tray summary').click();
   await expect(page.locator('.drafts-tray')).toContainText('site');
 });
@@ -117,7 +117,7 @@ test('Saving without a Project opens the project list instead of saving', async 
   const project = form.getByRole('button', { name: 'Project', exact: true });
   await expect(project).toHaveText('Choose a project');
   await form.getByLabel('Ticket title', { exact: true }).fill('Review contact details');
-  await form.getByRole('button', { name: 'Save as draft' }).click();
+  await form.getByRole('button', { name: 'Save draft' }).click();
   await expect(project).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('listbox', { name: 'Project' })).toBeVisible();
   await expect(form).toBeVisible();

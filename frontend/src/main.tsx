@@ -66,7 +66,7 @@ import { NotificationChoices, useDoneAlerts } from './alerts';
 import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
 import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
-import { attachTicketDetails, clearUnsentText, loadCompose } from './draft-storage';
+import { attachTicketDetails, claimUnsentText, clearUnsentText, loadCompose } from './draft-storage';
 import type { EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
@@ -245,7 +245,7 @@ function App() {
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
   // Before the effects of the pages, whose first reads belong to the new session.
   useLayoutEffect(forgetActions, [session.authenticated]);
-  const people = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
+  const { people, loaded: peopleLoaded } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
@@ -478,6 +478,7 @@ function App() {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
       // A sign-in that started meanwhile owns the session; a late initial read must not sign it out.
       if (loginGeneration.current === 0) {
+        claimUnsentText(value.principal_id);
         setSession(value);
         setLoginError(signInOutcome(value.sign_in_names?.oidc).message);
       }
@@ -518,8 +519,9 @@ function App() {
           });
           return true;
         }
-        // Another tab may have replaced the shared cookie. Do not carry this tab's state, including unsent text, into that session.
-        clearUnsentText();
+        // Another tab may have replaced the shared cookie. Do not carry this tab's state into that session, nor its unsent
+        // text when it is someone else's. While no one is signed in the text stays hidden, and claimUnsentText decides at the next sign-in.
+        if (current.authenticated && (!current.principal_id || current.principal_id !== session.principal_id)) clearUnsentText();
         window.location.reload();
       } catch {
         // A transient connection failure does not invalidate local drafts.
@@ -587,7 +589,10 @@ function App() {
       if (mounted.current && loginGeneration.current === generation) {
         setLoginHint('');
         if (newSession.second_step) setSecondStep(true);
-        else setSession({ ...newSession, password_login: session.password_login });
+        else {
+          claimUnsentText(newSession.principal_id);
+          setSession({ ...newSession, password_login: session.password_login });
+        }
       }
     } catch (error) { if (mounted.current && loginGeneration.current === generation) setLoginError(error instanceof TypeError ? unreachable : (error as Error).message); }
     finally { if (mounted.current && loginGeneration.current === generation) setLoginPending(false); }
@@ -604,7 +609,7 @@ function App() {
     try {
       const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
       const current: Session = await response.json();
-      if (response.ok && current.authenticated && !current.must_change_password) { setSession(current); return; }
+      if (response.ok && current.authenticated && !current.must_change_password) { claimUnsentText(current.principal_id); setSession(current); return; }
     } catch { /* Fall through: the page still needs to leave the password screen. */ }
     setSession((previous) => ({ ...previous, must_change_password: false }));
   }
@@ -650,24 +655,26 @@ function App() {
     void refreshThreads('quiet');
     return result.thread.id;
   }
-  // addTicket creates a plain ticket in Todo, without a run.
-  async function addTicket({ details, ...ticket }: TicketRequest, key: string, goalID?: string, quiet = false) {
+  // addTicket creates a plain ticket in Todo, without a run. Once signal ends it, it rejects and reports nothing itself.
+  async function addTicket({ details, ...ticket }: TicketRequest, key: string, goalID?: string, signal?: AbortSignal, quiet = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread }>('/v1/threads', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ ...ticket, start: false }), signal,
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
     let attached = true;
     if (goalID) {
       try {
-        await api(`/v1/threads/${encodeURIComponent(result.thread.id)}/goal`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goal_id: goalID }) }, session.csrf);
+        await api(`/v1/threads/${encodeURIComponent(result.thread.id)}/goal`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ goal_id: goalID }), signal }, session.csrf);
       } catch {
+        signal?.throwIfAborted();
         attached = false;
       }
       if (loginGeneration.current !== generation) return;
     }
     // Quick add shows the card right under its field, so it only reads the result out.
-    const complete = await attachTicketDetails(result.thread, details, session.csrf);
+    const complete = await attachTicketDetails(result.thread, details, session.csrf, signal);
+    signal?.throwIfAborted();
     if (!mounted.current || loginGeneration.current !== generation) return;
     if (!complete) notify('Ticket added, but some details could not be saved. Check the ticket.', 'error');
     else if (attached && quiet) announce(`Added: ${shorten(ticket.task)}`);
@@ -1126,7 +1133,7 @@ function App() {
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
   if (!session.authenticated) return secondStep ? <SignInCode<Session>
-    onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); setSession({ ...signedIn, password_login: session.password_login }); }}
+    onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); claimUnsentText(signedIn.principal_id); setSession({ ...signedIn, password_login: session.password_login }); }}
     onStartOver={(message) => { setSecondStep(false); setLoginError(message); }}
   /> : <SignInPage
     passwordLogin={session.password_login === true} username={username} onUsername={setUsername} secret={token} onSecret={setToken}
@@ -1341,6 +1348,7 @@ function App() {
         {boardScope === 'mine' && session.role === 'submitter' && <TeamWork />}
       </>}
       people={people}
+      peopleLoaded={peopleLoaded}
       morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
       scope={boardScope}
       onScope={session.role === 'submitter' ? chooseScope : undefined}
@@ -1349,7 +1357,7 @@ function App() {
       onSelect={selectThread}
       onQueue={async (request, key, goalID) => { await queueDraft(request, key, goalID); }}
       onAddTicket={addTicket}
-      onQuickAdd={(ticket, key) => addTicket(ticket, key, undefined, true)}
+      onQuickAdd={(ticket, key) => addTicket(ticket, key, undefined, undefined, true)}
       assign={assign}
       onAskCheck={checkFromBoard}
       queueBlocked={session.execution_ready === false}
