@@ -106,8 +106,8 @@ test('share', async ({ browser }) => {
   await expect(page.getByText('Order clay', { exact: true })).toBeVisible();
   await settle(page);
   // A chat shows this picture small, so it holds three whole lanes instead of the whole screen.
-  const first = (await page.locator('[data-lane="attention"]').boundingBox())!;
-  const last = (await page.locator('[data-lane="work"]').boundingBox())!;
+  const first = (await page.locator('[data-lane="work"]').boundingBox())!;
+  const last = (await page.locator('[data-lane="review"], [data-lane="finished"]').boundingBox())!;
   const clip = { x: first.x, y: first.y, width: last.x + last.width - first.x, height: first.height };
   const board = await page.screenshot({ animations: 'disabled', clip });
   const png = await page.evaluate(async ({ tagline, screen }) => {
