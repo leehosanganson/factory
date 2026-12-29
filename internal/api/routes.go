@@ -84,7 +84,7 @@ var routes = append([]route{
 	}},
 
 	{path: "/v1/notifications", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listNotifications(c.w, c.r, c.caller) }},
-	{path: "/v1/people", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w) }},
+	{path: "/v1/people", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w, c.r) }},
 	{path: "/v1/agents/{agent}", methods: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.getAgent(c.w, c.params["agent"]) }},
 	{path: "/v1/users/{kind}/{id}/work", methods: "GET", callers: signedIn, access: accessProject, handle: (*Handler).getUserWork},
 	// Push subscriptions belong to the dashboard; API tokens have no browser.
