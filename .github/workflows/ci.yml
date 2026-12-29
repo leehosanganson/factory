@@ -81,7 +81,7 @@ jobs:
     name: Linux build, lint, and vet
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -123,7 +123,7 @@ jobs:
     name: Go tests and coverage
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -173,7 +173,7 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     strategy:
       fail-fast: false
       matrix:
@@ -243,7 +243,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false' && github.event_name == 'pull_request'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false' && github.event_name == 'pull_request'"
     steps:
       - name: Check out repository history
         uses: actions/checkout@v4
@@ -305,7 +305,7 @@ jobs:
     env:
       POSTGRES_PASSWORD: ci-config-validation-only
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -339,7 +339,7 @@ jobs:
     name: PostgreSQL 18 Store and separate worker integration
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     services:
       postgres:
         image: postgres:18
@@ -373,7 +373,7 @@ jobs:
     name: Docker sandbox integration
     runs-on: ubuntu-latest
     needs: [classify]
-    if: always() && needs.classify.outputs.run_full != 'false'
+    if: "!cancelled() && needs.classify.outputs.run_full != 'false'"
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -455,9 +455,17 @@ jobs:
         id: main
         if: github.event_name == 'push'
         run: |
-          newest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f 1)
-          newest=${newest:-$GITHUB_SHA}
-          [[ $newest == "$GITHUB_SHA" ]] && echo 'newest=true' >> "$GITHUB_OUTPUT" || echo "main has moved on to $newest"
+          for _ in 1 2 3; do
+            newest=$(git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f 1)
+            [[ -z $newest ]] || break
+            sleep 10
+          done
+          : "${newest:?main could not be read}"
+          if [[ $newest == "$GITHUB_SHA" ]]; then
+            echo 'newest=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "main has moved on to $newest"
+          fi
 
   # Every merge whose files passed, here or in their pull request, moves the dev tag, which a test installation can follow.
   dev-images:

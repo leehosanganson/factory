@@ -22,9 +22,10 @@ if grep -Eq '(^|/)(go\.(mod|sum)|package-lock\.json)$' <<< "$changed"; then
 fi
 
 tree=$(git rev-parse "$commit^{tree}") || full 'the files of this commit could not be read'
-# Only this repository's own branches count: a fork could name an artifact as it likes.
+# Only this repository's own branches count: a fork could name an artifact as it likes. Whoever may push a branch here
+# is trusted, as for CI result itself, which a branch could also change.
 runs=$(gh api "repos/$repository/actions/artifacts?name=tested-$tree&per_page=20" \
-  --jq '.artifacts[] | select(.workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id') ||
+  --jq '.artifacts[] | select(.workflow_run.repository_id != null and .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id') ||
   full 'the tested files could not be read'
 
 for run in $runs; do

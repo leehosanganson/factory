@@ -269,6 +269,7 @@ reuse '' 'nothing was tested' '' "$(ci_run)"
 reuse '' 'only a failed run' "$(artifact 8)" "$(ci_run)"
 reuse '' 'the run still goes on' "$(artifact 7)" "$(ci_run pull_request null)"
 reuse '' 'a fork' "$(artifact 7 2)" "$(ci_run)"
+reuse '' 'an unknown repository' '{"workflow_run":{"id":7}}' "$(ci_run)"
 reuse '' 'another workflow' "$(artifact 7)" "$(ci_run pull_request success other.yml)"
 reuse '' 'not a pull request' "$(artifact 7)" "$(ci_run push)"
 reuse '' 'artifacts unreadable' error "$(ci_run)"
@@ -290,7 +291,7 @@ for required in \
   '  pull_request:' \
   '    branches: [main]' \
   '      run_full: ${{ steps.reuse.outputs.run_full || steps.changes.outputs.run_full }}' \
-  "if: always() && needs.classify.outputs.run_full != 'false'" \
+  "if: \"!cancelled() && needs.classify.outputs.run_full != 'false'\"" \
   '  linux-build:' \
   '  go-tests:' \
   '      - go-tests' \
@@ -313,6 +314,9 @@ for required in \
   'run: .github/workflows/validate-ci-results.sh'; do
   grep -Fq -- "$required" "$workflow" || fail "workflow is missing required CI contract: $required"
 done
+if grep -Fq 'if: always() &&' "$workflow"; then
+  fail 'a job with always() ignores a cancel, so an old run would hold back the newer one'
+fi
 if grep -Fq 'macos' "$workflow"; then
   fail 'pull request CI must not run macOS; the release workflow tests macOS'
 fi
