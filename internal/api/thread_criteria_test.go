@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+func TestAgentCannotReachHiddenCriteria(t *testing.T) {
+	w := newLeakWorld(t)
+	thread, _ := w.run("bob", limitedProject, "Plant")
+	path := "/v1/threads/" + thread
+	base := path + "/criteria"
+	var line criterionLine
+	w.check(json.Unmarshal(w.must(bobHere, "POST", base, `{"text":"dry"}`).Body.Bytes(), &line))
+	w.limit("alice")
+	for _, res := range []*httptest.ResponseRecorder{
+		w.asAgent(bobHere, "GET", path, ""),
+		w.asAgent(bobHere, "POST", base, `{"text":"green"}`),
+		w.asAgent(bobHere, "PUT", base+"/"+line.ID, `{"checked":true}`),
+	} {
+		if res.Code != 404 {
+			t.Fatalf("hidden ticket: %d %s", res.Code, res.Body)
+		}
+	}
+}
+
 func TestThreadCriteria(t *testing.T) {
 	w := newListWorld(t)
 	const create = `{"repository":"widget","task":"Plant","start":false,"criteria":[" dry ","green"]}`
