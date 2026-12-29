@@ -814,7 +814,7 @@ export function RequestReview(props: ReviewProps) {
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
   const agent = threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
-  const assignee = assignedAgentLabel(assign.agents, thread) || (!thread.owner ? agent : undefined);
+  const assignee = assignedAgentLabel(assign.agents, thread) || agent;
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const showingAgent = agent && agent === assignee;
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
@@ -884,8 +884,8 @@ export function RequestReview(props: ReviewProps) {
       {/* A card leaves the time out when its row is full, so it is always here. */}
       <p>Updated {date(thread.updated_at)}</p>
       {!canAssign && <p>Owner: {thread.owner ? <a href={userHref('person', thread.owner)}>{ownerLabel(thread)}</a> : ownerLabel(thread)}</p>}
-      {/* While an agent is assigned, the owner is the person who approves its work. */}
-      {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
+      {/* The owner reviews the work, even when the run has no saved agent assignment. */}
+      {canAssign && assignee && <span className="assignee-field is-quiet">
         <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
         <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
       </span>}

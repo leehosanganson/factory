@@ -330,7 +330,7 @@ type commentStore interface {
 	checkAccepting() error
 	notifyCommentTx(context.Context, *sql.Tx, Thread, ThreadEntry, bool) error
 	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
-	admitMemberTx(context.Context, *sql.Tx, string, string, Request, int) (string, error)
+	admitMemberTx(context.Context, *sql.Tx, string, string, string, Request, int) (string, error)
 }
 
 func (s *SQLiteStore) AddComment(ctx context.Context, c Comment) (ThreadEntry, error) {
@@ -397,7 +397,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 		return ThreadEntry{}, err
 	}
 	if request != nil {
-		entry.JobID, err = store.admitMemberTx(ctx, tx, c.ThreadID, c.Author, *request, len(snapshot.Jobs)+1)
+		entry.JobID, err = store.admitMemberTx(ctx, tx, c.ThreadID, c.Author, c.Author, *request, len(snapshot.Jobs)+1)
 		if err != nil {
 			return ThreadEntry{}, err
 		}

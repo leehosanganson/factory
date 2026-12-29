@@ -301,7 +301,7 @@ func (h *Handler) acceptProposals(w http.ResponseWriter, r *http.Request, v view
 			return
 		}
 		if p.Accepted == "" {
-			created, _, err := writer.CreateTicketAs("proposal:"+id, v.caller.ID, restjobs.Ticket{Repository: g.Repository, Task: strings.TrimSpace(p.Title + "\n\n" + p.Body), Via: p.ByName, Sessions: true, Proposal: id, ProposalGoal: g.ID, GoalOperator: v.operator()})
+			created, _, err := writer.CreateTicketAs("proposal:"+id, v.caller.ID, restjobs.Ticket{Repository: g.Repository, Task: strings.TrimSpace(p.Title + "\n\n" + p.Body), Via: p.ByName, Owner: v.caller.ID, Sessions: true, Proposal: id, ProposalGoal: g.ID, GoalOperator: v.operator()})
 			switch {
 			case err == nil:
 				p.Accepted = created.Thread.ID

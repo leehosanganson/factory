@@ -386,7 +386,7 @@ func TestPostgresGoalPlan(t *testing.T) {
 	}
 	planPost(t, test.h, path+"/proposals/accept", `{"ids":["different"]}`, "alice", 409)
 	made := test.tickets(id)
-	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != "" || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 {
+	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != made[0].Thread.Submitter || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 {
 		t.Fatal(a, b, retry, made)
 	}
 	// After restart Alice can only see the new ticket if she won the race.

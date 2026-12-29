@@ -27,6 +27,28 @@ Feature: Tickets from the first idea to done
     When I read a long discussion to its end
     Then "Water the soil" is still in sight
 
+  @phone
+  Scenario: Review the work I start with Start now
+    When I ask for "Count the stars"
+    Then I am the reviewer on the ticket and the Board
+
+  @phone
+  Scenario: Review the work I start on a ticket
+    When I write the ticket "Count the stars" for tomorrow
+    And I open the ticket "Count the stars"
+    And I give it to "Claude Code"
+    Then I am the reviewer on the ticket and the Board
+
+  @phone
+  Scenario: Undo an assignee, then start the work myself
+    Given "Sam" is on the team
+    When I write the ticket "Count the stars" for "No one"
+    And I open the ticket "Count the stars"
+    And I give it to "Sam"
+    And I undo the assignee
+    And I give it to "Claude Code"
+    Then I am the reviewer on the ticket and the Board
+
   Scenario: Write a ticket for later, then give it to an agent
     When I write the ticket "Write three ideas" for tomorrow
     Then the Board shows "Write three ideas" under "Todo", due tomorrow

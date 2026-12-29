@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -15,8 +16,8 @@ func runThreadOwnerStore(t *testing.T, store ThreadStore) {
 		t.Fatal(err)
 	}
 	id := created.Thread.ID
-	if created.Thread.Owner != "" || created.Thread.OwnerChangedBy != "" || created.Thread.OwnerChangedAt != nil {
-		t.Fatalf("new Thread owner=%+v, want unassigned with no change record", created.Thread)
+	if created.Thread.Owner != "alice" || created.Thread.OwnerChangedBy != "alice" || created.Thread.OwnerChangedAt == nil {
+		t.Fatalf("new Thread owner=%+v, want alice with a change record", created.Thread)
 	}
 
 	changed, err := store.AssignThreadOwnerAs(id, "alice", false, "bob")
@@ -172,13 +173,148 @@ func runCompletion(t *testing.T, store ThreadStore) {
 	}
 }
 
+// runThreadOwnerUndoStore takes owner changes back, and checks what a later start then does.
+func runThreadOwnerUndoStore(t *testing.T, store ThreadStore) {
+	t.Helper()
+	ticket := func(name string) string {
+		t.Helper()
+		created, _, err := store.CreateTicketAs("owner-undo-"+name, "alice", Ticket{Repository: "widget", Task: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created.Thread.ID
+	}
+	assign := func(id, owner string) ThreadSnapshot {
+		t.Helper()
+		changed, err := store.AssignThreadOwnerAs(id, "alice", false, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	undo := func(id string, change ThreadSnapshot) (ThreadSnapshot, error) {
+		return store.RestoreThreadOwnerAs(id, "alice", false, change.EarlierOwner, change.Thread.OwnerRevision())
+	}
+	start := func(id string) ThreadSnapshot {
+		t.Helper()
+		started, err := store.AssignThreadAgentAs(id, "", "alice", false, "codex", true)
+		if err != nil || started.Job == nil {
+			t.Fatalf("start=(%+v,%v), want a run", started, err)
+		}
+		return started.Thread
+	}
+
+	// Nobody had chosen: the undone ticket takes the person who starts it, and Bob's notice is gone.
+	id := ticket("unchosen")
+	bob := assign(id, "bob")
+	if bob.EarlierOwner != (OwnerChoice{}) {
+		t.Fatalf("earlier=%+v, want no choice", bob.EarlierOwner)
+	}
+	back, err := undo(id, bob)
+	if err != nil || back.Thread.Owner != "" || back.Thread.OwnerChangedAt != nil || back.Thread.OwnerChangedBy != "" || back.Thread.OwnerRevision() != 0 {
+		t.Fatalf("undo=(%+v,%v), want no trace of a choice", back.Thread, err)
+	}
+	notices, err := store.(interface {
+		ListNotificationsForPrincipal(context.Context, string, OpenProjects, int64, int) (NotificationPage, error)
+	}).ListNotificationsForPrincipal(context.Background(), "bob", OpenProjects{All: true}, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, notice := range notices.Notifications {
+		if notice.ThreadID == id {
+			t.Errorf("Bob still has the notice %+v", notice)
+		}
+	}
+	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
+		t.Errorf("undo twice error=%v, want ErrOwnerConflict", err)
+	}
+	if got := start(id); got.Thread.Owner != "alice" || got.Thread.OwnerChangedBy != "alice" {
+		t.Errorf("start after undo owner=%+v, want alice", got.Thread)
+	}
+
+	// A cleared owner is a choice, so it stays cleared.
+	id = ticket("cleared")
+	assign(id, "bob")
+	cleared := assign(id, "")
+	if cleared.EarlierOwner != (OwnerChoice{Owner: "bob", Chosen: true}) {
+		t.Errorf("earlier=%+v, want bob", cleared.EarlierOwner)
+	}
+	carol := assign(id, "carol")
+	if back, err := undo(id, carol); err != nil || back.Thread.Owner != "" || back.Thread.OwnerChangedAt == nil {
+		t.Fatalf("undo to cleared=(%+v,%v)", back.Thread, err)
+	}
+	if got := start(id); got.Thread.Owner != "" {
+		t.Errorf("start after a restored clear owner=%q, want none", got.Thread.Owner)
+	}
+
+	// An earlier person comes back.
+	id = ticket("person")
+	assign(id, "bob")
+	if back, err := undo(id, assign(id, "carol")); err != nil || back.Thread.Owner != "bob" || back.Thread.OwnerChangedAt == nil {
+		t.Fatalf("undo to bob=(%+v,%v)", back.Thread, err)
+	}
+
+	// Anything newer wins, and only somebody who may change the owner can take it back.
+	id = ticket("newer owner")
+	bob = assign(id, "bob")
+	if _, err := store.RestoreThreadOwnerAs(id, "mallory", false, bob.EarlierOwner, bob.Thread.OwnerRevision()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("stranger undo error=%v, want ErrNotFound", err)
+	}
+	carol = assign(id, "carol")
+	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
+		t.Errorf("undo after another owner error=%v, want ErrOwnerConflict", err)
+	}
+	if got, err := store.GetThread(id); err != nil || got.Thread.Owner != "carol" || got.Thread.OwnerRevision() != carol.Thread.OwnerRevision() {
+		t.Errorf("after a refused undo=(%+v,%v), want carol untouched", got.Thread, err)
+	}
+	id = ticket("newer run")
+	bob = assign(id, "bob")
+	start(id)
+	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
+		t.Errorf("undo after a run started error=%v, want ErrOwnerConflict", err)
+	}
+	id = ticket("newer work")
+	bob = assign(id, "bob")
+	if _, err := store.SetThreadWorkingAs(id, "bob", false, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
+		t.Errorf("undo after bob started error=%v, want ErrOwnerConflict", err)
+	}
+	if _, err := store.SetThreadWorkingAs(id, "bob", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
+		t.Errorf("undo after bob started and stopped error=%v, want ErrOwnerConflict", err)
+	}
+
+	// A run that was there before the change does not stand in the way.
+	id = ticket("earlier run")
+	start(id)
+	if back, err := undo(id, assign(id, "bob")); err != nil || back.Thread.Owner != "alice" || len(back.Jobs) != 1 {
+		t.Errorf("undo beside an earlier run=(%+v,%v), want alice", back.Thread, err)
+	}
+
+	for name, bad := range map[string]struct {
+		earlier  OwnerChoice
+		revision int64
+	}{"no revision": {OwnerChoice{}, 0}, "a person nobody chose": {OwnerChoice{Owner: "bob"}, 1}} {
+		if _, err := store.RestoreThreadOwnerAs(id, "alice", false, bad.earlier, bad.revision); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s: error=%v, want ErrInvalidInput", name, err)
+		}
+	}
+}
+
 func TestThreadOwnerMemory(t *testing.T) {
-	manager, err := NewManager(testConfig())
+	config := testConfig()
+	config.MaxRecords, config.QueueCapacity = 32, 32
+	manager, err := NewManager(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer manager.Close()
 	runThreadOwnerStore(t, manager)
+	runThreadOwnerUndoStore(t, manager)
 }
 
 func TestThreadOwnerSQLite(t *testing.T) {
@@ -188,6 +324,7 @@ func TestThreadOwnerSQLite(t *testing.T) {
 		t.Fatal(err)
 	}
 	runThreadOwnerStore(t, store)
+	runThreadOwnerUndoStore(t, store)
 	created, _, err := store.AdmitThreadAs("owner-reopen", "alice", Request{Repository: "widget", Task: "reopen work"})
 	if err != nil {
 		t.Fatal(err)
@@ -283,4 +420,5 @@ func TestPostgresThreadOwner(t *testing.T) {
 	}
 	defer store.CloseStore()
 	runThreadOwnerStore(t, store)
+	runThreadOwnerUndoStore(t, store)
 }

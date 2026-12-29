@@ -43,21 +43,36 @@ export function ownerLabel(fields: OwnerFields) {
   return fields.owner_mine ? `${fields.owner_name || fields.owner} (you)` : fields.owner_name || fields.owner;
 }
 
-// writeOwner saves a request's owner ('' for none) and returns the saved owner. A refusal throws with the reason to show.
-export async function writeOwner(threadID: string, owner: string, csrf: string): Promise<OwnerFields> {
+// SavedOwner is the answer to an owner change: revision names the change and earlier is the choice it replaced.
+type SavedOwner = OwnerFields & { revision?: number; earlier?: { owner: string; chosen: boolean } };
+
+async function putOwner(threadID: string, csrf: string, body: object, revision?: number): Promise<SavedOwner> {
   let response: Response;
   try {
     response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/owner`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, ...(revision ? { 'If-Match': `"${revision}"` } : {}) },
       credentials: 'same-origin',
       cache: 'no-store',
-      body: JSON.stringify({ owner }),
+      body: JSON.stringify(body),
     });
   } catch {
     throw new Error('The assignee was not saved. Check your connection, then try again.');
   }
+  if (response.status === 409) throw new Error('This ticket has changed.');
   if (!response.ok) throw new Error('The assignee was not saved. Try again.');
-  const saved = await response.json() as OwnerFields;
-  return { owner: saved.owner, owner_name: saved.owner_name, owner_mine: saved.owner_mine };
+  return await response.json() as SavedOwner;
+}
+
+const ownerFields = ({ owner, owner_name, owner_mine }: SavedOwner): OwnerFields => ({ owner, owner_name, owner_mine });
+
+// writeOwner saves a request's owner ('' for none). fields is the saved owner to show. undo takes this one change back,
+// and with it whether anybody had chosen an owner at all; it fails when the ticket changed since. A refusal throws with
+// the reason to show. previous is the owner to put back when an older server does not say what it replaced.
+export async function writeOwner(threadID: string, owner: string, previous: string, csrf: string) {
+  const saved = await putOwner(threadID, csrf, { owner });
+  return {
+    fields: ownerFields(saved),
+    undo: async () => ownerFields(await putOwner(threadID, csrf, saved.earlier ?? { owner: previous }, saved.revision)),
+  };
 }

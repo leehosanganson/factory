@@ -148,6 +148,19 @@ When('I give it to {string}', async ({ page }, name: string) => {
   await review(page).getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 });
+When('I undo the assignee', async ({ page }) => {
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(review(page).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
+});
+Then('I am the reviewer on the ticket and the Board', async ({ page, isMobile }) => {
+  await page.setViewportSize(isMobile ? { width: 390, height: 844 } : { width: 1440, height: 900 });
+  const ticket = review(page);
+  await expect(ticket.getByRole('button', { name: 'Assignee: Claude Code', exact: true })).toBeVisible();
+  await ticket.locator('.request-details > summary').click();
+  await expect(ticket.getByRole('button', { name: 'Reviewer: Admin', exact: true })).toBeVisible();
+  await openPage(page, 'Board');
+  await expect(lane(page, 'Working').getByRole('button', { name: 'Assignee: Claude Code, reviewer Admin (you)', exact: true })).toBeVisible();
+});
 Then('the ticket is with {string}', ({ page }, name: string) => expect(review(page).getByRole('button', { name: new RegExp(`^Assignee: ${name}(, waiting for (you|them))?$`) })).toBeVisible());
 Then('the ticket says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true }).first()).toBeVisible({ timeout: 45_000 }));
 When('I comment {string}', ({ page }, words: string) => comment(page, words));

@@ -52,6 +52,7 @@ type ticketCreated struct {
 
 type agentAssigned struct {
 	Thread struct {
+		Owner         string                `json:"owner"`
 		ID            string                `json:"id"`
 		Status        restjobs.ThreadStatus `json:"status"`
 		AssignedAgent string                `json:"assigned_agent"`
@@ -298,7 +299,7 @@ func TestAssignAgentOperatorAndAutomatic(t *testing.T) {
 	handler, manager := ticketHandler(t)
 	created := createTicket(t, handler, "ticket-auto", `{"repository":"widget","task":"Pick for me","start":false}`)
 	assigned := assignAgent(t, handler, created.Thread.ID, restjobs.AgentAutomatic, namedPrincipalToken("admin"), "", http.StatusOK)
-	if assigned.Job == nil || assigned.Thread.AssignedAgent != restjobs.AgentAutomatic {
+	if assigned.Job == nil || assigned.Thread.Owner != "admin" || assigned.Thread.AssignedAgent != restjobs.AgentAutomatic {
 		t.Fatalf("operator automatic=%+v, want a started Job", assigned)
 	}
 	stored, err := manager.Get(assigned.Job.ID)
@@ -309,8 +310,8 @@ func TestAssignAgentOperatorAndAutomatic(t *testing.T) {
 		t.Fatalf("operator lost their own run: %v", err)
 	}
 	res := keyedRequest(handler, "POST", "/v1/threads/"+created.Thread.ID+"/jobs", `{"repository":"widget","task":"Again"}`, namedPrincipalToken("admin"), "again")
-	if res.Code != http.StatusNotFound {
-		t.Fatalf("operator follow-up: %d %s", res.Code, res.Body)
+	if res.Code != http.StatusAccepted {
+		t.Fatalf("operator follow-up as owner: %d %s", res.Code, res.Body)
 	}
 }
 

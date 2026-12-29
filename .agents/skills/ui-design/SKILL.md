@@ -4,7 +4,7 @@ description: >-
   Use when designing, changing, or reviewing any Factory dashboard screen
   (frontend/src). Makes pages calm and focused: one job per view, few words,
   meaning carried by icons, colour, size, and space. Not for backend-only work.
-version: 1.1.0
+version: 1.2.0
 author: Anson Lee
 license: MIT
 ---
@@ -71,7 +71,7 @@ Use `Select` (`frontend/src/select.tsx`, with `listboxLabel`), native dates and 
 
 ## 7. Process
 
-For a feature, first show the value to the user with alternative mock-ups and agree on one. Next build the screens with sample data and write the [user journeys](../../../frontend/journeys) as executable scenarios. Specify the data and actions each screen needs. Then build the server and connect the screens. Finally [run the journeys](../../../CONTRIBUTING.md#making-a-feature) against the real app to prove the user can reach the intended outcome.
+For a feature, first show the value to the user with alternative mock-ups and agree on one. Its [issue](../../../CONTRIBUTING.md#issues) holds the user stories and the picked mock-up (pictures, a film when something moves, and the design file) before anyone builds; if one is missing, make it first. Next build the screens with sample data and write the [user journeys](../../../frontend/journeys) as executable scenarios. Specify the data and actions each screen needs. Then build the server and connect the screens. Finally [run the journeys](../../../CONTRIBUTING.md#making-a-feature) against the real app to prove the user can reach the intended outcome.
 
 1. Write the screen's one job and what the user must see to do it. Everything else is a candidate to cut, hide or move.
 2. Check the four layouts and both themes (taste.md), including a short Safari window (1133x665) and a turn with the keyboard open. For a visual direction change, show mockups first and let the owner choose.
