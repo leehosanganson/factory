@@ -114,7 +114,8 @@ test.describe('with the live stream', () => {
 
 // openShop signs in to one project with a note and a picture. state is what its Worker holds, and tell sends one event of
 // the stream.
-async function openShop(page: Page, info: TestInfo) {
+async function openShop(page: Page, info: TestInfo, picture = false) {
+  const content = '# The plan\n\nBuy tiles.\n' + (picture ? '\n![Shop front](front.png)\n' : '');
   const changed = new Date(Date.now() - 3 * 60_000).toISOString();
   const state = {
     note: changed, picture: new Date(Date.now() - 2 * 3600_000).toISOString() as string | undefined, noHistory: false, lists: 0,
@@ -139,11 +140,12 @@ async function openShop(page: Page, info: TestInfo) {
       state.lists++;
       return route.fulfill({ json: { pages: [note], pictures: [{ file: 'front.png', size: 3, asset_id: 'A-8', updated_at: state.picture }], truncated: false, skipped: [] } });
     }
-    if (path === '/shop/pages/plan.md') return route.fulfill({ json: { page: note, content: '# The plan\n' } });
+    if (path === '/shop/pages/plan.md') return route.fulfill({ json: { page: note, content } });
+    if (path === '/shop/pictures/front.png') return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="560" height="360"><rect width="560" height="360" fill="#dae4ed"/><path fill="#49617b" d="M100 90h360v220H100z"/><path fill="#f7eed6" d="M120 160h185v130H120zM325 160h115v150H325z"/><path fill="#ba5544" d="M100 70h360l20 70H80z"/></svg>' });
     if (path === '/shop/pages/plan.md/history' && !state.noHistory) return route.fulfill({ json: { versions: [state.version], truncated: false } });
     return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
   });
-  const live = new LiveMock('# The plan\n\nBuy tiles.\n');
+  const live = new LiveMock(content);
   await live.attach(page, 'shop', 'plan.md');
   await signIn(page, info);
   return { state, tell: (event: string, data = '{}') => page.evaluate(({ event, data }) => {
@@ -159,7 +161,10 @@ for (const [size, width, hasTouch] of [['a computer', 1440, false], ['a tablet',
     const { state, tell } = await openShop(page, info);
     await go(page, '#notebook/shop/plan.md');
     await expect(line(page)).toHaveText(/^Updated 3 min ago by Mira/);
-    // Nothing beside it makes it break into two lines.
+    const type = (await page.locator('.note-meta .page-type').boundingBox())!;
+    const update = (await line(page).boundingBox())!;
+    expect(Math.abs(type.y + type.height / 2 - update.y - update.height / 2)).toBeLessThan(3);
+    if (hasTouch) expect(Math.min(type.width, type.height)).toBeGreaterThanOrEqual(44);
     expect((await line(page).locator('time').boundingBox())!.height).toBeLessThan(24);
     await page.clock.runFor(60_000);
     await expect(line(page)).toHaveText(/^Updated 4 min ago by Mira/);
@@ -199,13 +204,56 @@ test('Assets reads only the project that changed, and keeps its rows meanwhile',
   await expect(note).toHaveText('now');
   await expect(row(page, 'front.png').locator('.every-time')).toHaveText('now');
   expect(state.lists).toBe(lists + 1);
-  // The first connection says that the stream is ready, which nobody missed anything before.
+  // A save between the initial read and the first connection has no replay.
+  state.note = new Date(Date.now() - 6 * 60_000).toISOString();
   await tell('ready');
-  await page.waitForTimeout(1500);
-  expect(state.lists).toBe(lists + 1);
+  await expect(note).toHaveText('6m');
   // A connection that came back may have missed something.
   await tell('ready');
-  await expect.poll(() => state.lists).toBe(lists + 2);
+  await expect.poll(() => state.lists).toBe(lists + 3);
+});
+
+test('a late first version cannot replace a live save', async ({ page }, info) => {
+  const { state, tell } = await openShop(page, info);
+  const first = state.version;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let started = false;
+  await page.route('**/shop/pages/plan.md/history*', async route => {
+    started = true;
+    await wait;
+    await route.fulfill({ json: { versions: [first], truncated: false } });
+  }, { times: 1 });
+  await go(page, '#notebook/shop/plan.md');
+  await expect.poll(() => started).toBe(true);
+  state.version = { ...first, time: new Date().toISOString(), makers: [{ name: 'Leo' }] };
+  await tell('notes', '{"projects":["shop"]}');
+  await expect(line(page)).toContainText('by Leo');
+  const answered = page.waitForResponse(response => response.url().includes('/plan.md/history'));
+  release();
+  await (await answered).finished();
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(line(page)).toContainText('by Leo');
+});
+
+test('the same picture opens with its time from Assets, a note and a project', async ({ page }, info) => {
+  for (const path of ['**/ui/login', '**/ui/session']) await page.route(path, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), repositories: ['shop'], folder_projects: ['shop'] } });
+  });
+  const { state } = await openShop(page, info, true);
+  for (const [address, link] of [
+    ['#everything', row(page, 'front.png').locator('.every-link')],
+    ['#notebook/shop/plan.md', page.getByRole('button', { name: 'Shop front' })],
+    ['#project/folder/shop', page.locator('.project-pictures .page-picture')],
+  ] as const) {
+    await go(page, address);
+    await link.click();
+    const viewer = page.locator('.picture-view');
+    await expect(viewer.locator('time')).toHaveAttribute('datetime', state.picture!);
+    await viewer.getByRole('button', { name: 'Close' }).click();
+    await expect(viewer).toHaveCount(0);
+  }
 });
 
 test('a clock that is behind says now, and an unknown time or name shows nothing', async ({ page }, info) => {

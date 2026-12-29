@@ -410,7 +410,7 @@ The address `#asset/A-142` opens the asset and gives way to the asset's own addr
 
 ## When an asset last changed
 
-An open ticket, note, decision, research page, schedule and picture shows **Updated 3 min ago** under its title (under the picture for a picture), with **by** and the name when Factory knows who did it. Hover over the line, or move keyboard focus to it, to see the exact date and time. Press it to show that date and time in its place, also on a touch screen. The words move on by themselves, and a change by somebody else shows without a reload. A screen reader reads the line and its exact time when it gets there, and is not interrupted when the words change.
+An open ticket, note, decision, research page, schedule and picture shows **Updated 3 min ago** under its title (beside the type on a note, under a picture whether opened from Assets, a note or a project), with **by** and the name when Factory knows who did it. Hover over the line, or move keyboard focus to it, to see the exact date and time. Press it to show that date and time in its place, also on a touch screen. The words move on by themselves, and a change by somebody else shows without a reload. A screen reader reads the line and its exact time when it gets there, and is not interrupted when the words change.
 
 Assets, the lists of a project, its canvas and the list of a notebook show the same time in short, such as **3m** or **2d**, with the exact time and any name on hover. After 30 days the day stands there, and for an earlier year the month. A time ahead of the computer's clock reads **now**. Zoomed out, a canvas leaves the times out.
 

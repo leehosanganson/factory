@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -21,6 +22,13 @@ import (
 
 	sqlite "modernc.org/sqlite"
 )
+
+// SQLite's built-in subsecond clock rounds to milliseconds. Ticket fields and PostgreSQL use microseconds.
+func init() {
+	sqlite.MustRegisterScalarFunction("factory_now_micros", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		return time.Now().UnixMicro(), nil
+	})
+}
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS

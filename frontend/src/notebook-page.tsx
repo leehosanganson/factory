@@ -902,11 +902,10 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       </div>
       <header className="note-heading">
         <h1 id="notebook-page-title" title={title}>{title}</h1>
-        <UpdatedLine {...changed}/>
         <div className="note-meta">
           {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
             : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
-          <span className="note-space" />
+          <UpdatedLine {...changed}/>
           {!preview && <PageOutline body={body} backlinks={backlinks.length} jump={jump} />}
           {liveStatus && <LiveStatusWord status={liveStatus} />}
           {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}

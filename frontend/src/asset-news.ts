@@ -20,6 +20,17 @@ export const noteNews = channel('projects');
 export const ticketNews = channel('ids');
 export const scheduleNews = channel('');
 
+// Start a read before awaiting it. A later read of the same resource invalidates this one, even
+// when the earlier answer is already waiting in a batch to be displayed.
+export function orderedReads() {
+  const current = new Map<string, symbol>();
+  return (key: string) => {
+    const read = Symbol();
+    current.set(key, read);
+    return () => current.get(key) === read;
+  };
+}
+
 const pauseMs = 1000;
 const manyNames = 20;
 // follow runs read for the news of one channel: never twice at the same time, and at most once a second, with all that

@@ -86,7 +86,7 @@ func TestAScheduleNamesWhoChangedIt(t *testing.T) {
 // nobody anything, and somebody else hears nothing.
 func TestNotesEventsReachWhoMayOpenThem(t *testing.T) {
 	w := newLeakWorld(t)
-	w.limit("alice")
+	w.limit("alice", "dana")
 	defer serveNotebookWorker(w.handler, func(notebookOpDeliver) (any, bool) {
 		return map[string]any{"pages": []any{}, "page": map[string]string{"file": leakMarker + ".md"}}, true
 	})()
@@ -106,6 +106,8 @@ func TestNotesEventsReachWhoMayOpenThem(t *testing.T) {
 			}
 		}
 	}
+	// Remove access after the connection is established, without reconnecting.
+	w.limit("alice")
 	w.must(aliceHere, "GET", "/v1/folder/notebooks/"+limitedNotebook+"/pages", "")
 	quiet("a read")
 	for _, notebook := range []string{limitedNotebook, openNotebook} {

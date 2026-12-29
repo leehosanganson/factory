@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { follow, noteNews, orderedReads } from './asset-news';
 import { useLinkedAssets } from './asset-data';
 import { AssetLinks, type AssetMap } from './asset-links';
 import { notebookCall, type PageInfo, type PageList } from './notebook-api';
@@ -38,6 +39,26 @@ export function usePages(name: string, text: string, needDates = false) {
   }, [wanted, needDates, load]);
   const pages = useMemo<PageTitles | null>(() => list && { titles: new Map(list.map((page) => [page.file, page.title])), complete }, [list, complete]);
   return { list, pages, load };
+}
+
+// Only the open picture needs a date. A review may be showing an unsaved picture with the
+// same filename, so it must not use the notebook's date.
+export function usePictureTime(name: string, file: string, enabled: boolean) {
+  const [time, setTime] = useState<string>();
+  useEffect(() => {
+    if (!enabled) return;
+    const start = orderedReads();
+    const request = new AbortController();
+    const load = async () => {
+      const current = start(name);
+      const { pictures } = await notebookCall<PageList>(`/${encodeURIComponent(name)}/pages`, 'GET', '', undefined, undefined, request.signal);
+      if (current() && !request.signal.aborted) setTime(pictures?.find(picture => picture.file === file)?.updated_at);
+    };
+    void load().catch(() => {});
+    const stop = follow(noteNews, async names => { if (!names || names.includes(name)) await load(); });
+    return () => { stop(); request.abort(); };
+  }, [name, file, enabled]);
+  return time;
 }
 
 export const PageLinkContext = createContext<PageLinkFacts | null>(null);

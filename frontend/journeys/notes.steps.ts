@@ -154,6 +154,13 @@ When('I add the picture {string}', async ({ page }, name: string) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
   await chooser.setFiles({ name, mimeType: 'image/png', buffer: await page.screenshot() });
 });
+Then('opening the picture {string} shows when it changed', async ({ page }, name: string) => {
+  await pageText(page).getByRole('button', { name, exact: true }).click();
+  const picture = page.getByRole('dialog', { name, exact: true });
+  await expect(picture.locator('time')).toHaveText(/^Updated /);
+  await picture.getByRole('button', { name: 'Close' }).click();
+});
+
 Then('the note shows the picture {string}', async ({ page }, name: string) => {
   const picture = pageText(page).getByRole('img', { name, exact: true });
   // While the picture is being sent, the note already shows the copy on this computer.

@@ -1330,6 +1330,7 @@
         "summary": "List page versions",
         "security": [{"dashboardSession": []}],
         "parameters": [
+          {"name": "latest", "in": "query", "description": "Return only the latest version, without requiring line counts. The truncated flag is not a history count in this mode.", "schema": {"type": "boolean", "default": false}},
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
           {"name": "file", "in": "path", "required": true, "schema": {"type": "string"}}
         ],

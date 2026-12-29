@@ -845,6 +845,8 @@ test('a phone says Saved in words, and the page tool says Assign', async ({ page
   await page.mouse.move(0, 400);
   await page.getByRole('button', { name: 'Type: Note' }).focus();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: /^Updated / })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(assign).toBeFocused();
   await expect(assign).toHaveCSS('outline-style', 'solid');
 });

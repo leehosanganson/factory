@@ -12,6 +12,23 @@ type changeStore interface {
 	GoalStore
 }
 
+// A status write in the same microsecond supersedes the field author, even when the
+// Worker is not known. A later run in the same tick wins over the earlier run.
+func TestLastThreadChangeSameTick(t *testing.T) {
+	at := time.UnixMicro(1234567)
+	field := threadChange{at: at, by: Changer{ChangerPerson, "alice"}}
+	started := Snapshot{Status: StatusRunning, statusChangedAt: at}
+	field.noteThread(Thread{}, []Snapshot{started}, "")
+	if field.by != (Changer{}) {
+		t.Fatalf("started by %+v", field.by)
+	}
+	finished := Snapshot{Status: StatusSucceeded, statusChangedAt: at, ClaimedAgent: "pi"}
+	field.noteThread(Thread{}, []Snapshot{started, finished}, "")
+	if field.by != (Changer{ChangerAgent, "pi"}) {
+		t.Fatalf("finished by %+v", field.by)
+	}
+}
+
 func TestLastThreadChangeMemory(t *testing.T) {
 	manager := testManager(t, testConfig())
 	t.Cleanup(manager.Close)
@@ -68,8 +85,7 @@ func runLastThreadChange(t *testing.T, store changeStore) string {
 	}
 	change := func(what string, by Changer, do func() error) {
 		t.Helper()
-		time.Sleep(3 * time.Millisecond) // SQLite keeps a run's times in milliseconds.
-		before := time.Now().Add(-2 * time.Millisecond)
+		before := time.Now().Truncate(time.Microsecond)
 		if err := do(); err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
@@ -81,7 +97,6 @@ func runLastThreadChange(t *testing.T, store changeStore) string {
 	}
 	same := func(what string, do func() error) {
 		t.Helper()
-		time.Sleep(3 * time.Millisecond)
 		if err := do(); err != nil {
 			t.Fatalf("%s: %v", what, err)
 		}
@@ -205,6 +220,11 @@ func TestLastScheduleChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			want("a run", before, "alice")
+			same, err := store.MutateScheduleAs(made.ID, "bob", true, before.Revision, ScheduleEdit, &ScheduleInput{Cron: " 0 9 * * * ", Repository: "widget", Task: "Sweep"})
+			if err != nil || same.Revision != before.Revision || !same.UpdatedAt.Equal(before.UpdatedAt) {
+				t.Fatalf("unchanged save: revision %d at %v, err %v", same.Revision, same.UpdatedAt, err)
+			}
+			want("unchanged settings", same, "alice")
 			paused, err := store.MutateScheduleAs(made.ID, "bob", true, before.Revision, SchedulePause, nil)
 			if err != nil || !paused.UpdatedAt.After(before.UpdatedAt) {
 				t.Fatalf("pause=(%s,%v), want after %s", paused.UpdatedAt, err, before.UpdatedAt)

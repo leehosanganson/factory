@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, IconButton } from './icons';
 import { Sheet } from './layer';
-import { PageLinkContext } from './page-links';
+import { PageLinkContext, usePictureTime } from './page-links';
 import { linkedPicture } from './page-names';
 import { UpdatedLine } from './updated';
 import './styles/pictures.css';
@@ -17,10 +17,22 @@ export function Picture({ address, alt, notebook, updated }: { address: string; 
   const file = linkedPicture(address);
   if (!name || !file) return <>{alt || 'Picture'}</>;
   const src = `/ui/api/v1/folder/notebooks/${encodeURIComponent(name)}/${folder}/${encodeURIComponent(file)}`;
-  return <PagePicture key={src} src={src} alt={alt} updated={updated} />;
+  return <PagePicture key={src} src={src} alt={alt} updated={updated} notebook={folder === 'pictures' ? name : undefined} file={file} />;
 }
 
-function PagePicture({ src, alt, updated }: { src: string; alt: string; updated?: string }) {
+type PictureProps = { src: string; alt: string; updated?: string; notebook?: string; file: string };
+
+export function PictureViewer({ src, alt, updated, notebook, file, close }: PictureProps & { close: () => void }) {
+  const time = usePictureTime(notebook ?? '', file, !!notebook && !updated);
+  return createPortal(<Sheet open label={alt || 'Picture'} className="picture-view" onClose={close}>
+    <IconButton icon="close" label="Close" onClick={close} />
+    <img src={src} alt={alt} />
+    <UpdatedLine time={updated ?? time}/>
+  </Sheet>, document.body);
+}
+
+function PagePicture(props: PictureProps) {
+  const { src, alt } = props;
   const [loaded, setLoaded] = useState<'waiting' | 'missing' | 'ready'>('waiting');
   const [open, setOpen] = useState(false);
   if (loaded === 'missing') return <span className="missing-picture" role="img" aria-label={`Missing picture: ${alt}`}><Icon name="warning" />{alt || 'Missing picture'}</span>;
@@ -28,11 +40,7 @@ function PagePicture({ src, alt, updated }: { src: string; alt: string; updated?
     <button type="button" className="page-picture" data-loading={loaded === 'waiting'} aria-label={alt || 'Picture'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <img src={src} loading="lazy" decoding="async" alt={alt} onLoad={() => setLoaded('ready')} onError={() => setLoaded('missing')} />
     </button>
-    {open && createPortal(<Sheet open label={alt || 'Picture'} className="picture-view" onClose={() => setOpen(false)}>
-      <IconButton icon="close" label="Close" onClick={() => setOpen(false)} />
-      <img src={src} alt={alt} />
-      <UpdatedLine time={updated}/>
-    </Sheet>, document.body)}
+    {open && <PictureViewer {...props} close={() => setOpen(false)} />}
   </>;
 }
 

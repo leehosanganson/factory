@@ -53,6 +53,7 @@ Feature: Notes that people and agents write together
   Scenario: Put a picture in a note
     When I add the picture "Plan.png"
     Then the note shows the picture "Plan"
+    And opening the picture "Plan" shows when it changed
     And "Plan.png" is in Assets
 
   Scenario: Discuss a word in a note

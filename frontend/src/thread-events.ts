@@ -21,7 +21,6 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
   useEffect(() => {
     if (!enabled) return;
     let source: EventSource | undefined;
-    let connected = false;
     let busy: number | undefined;
     let retry: number | undefined;
     const tell = (ids?: string[]) => {
@@ -37,9 +36,8 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         heardCanvas();
         heardCalendar();
         tell();
-        // The pages read everything when they open, so only a connection that came back can have missed something.
-        if (connected) for (const news of [noteNews, ticketNews, scheduleNews]) news.heard();
-        connected = true;
+        // There is no replay, even between the initial reads and the first connection.
+        for (const news of [noteNews, ticketNews, scheduleNews]) news.heard();
       });
       source.addEventListener('threads', (event) => {
         let ids: string[] | undefined;

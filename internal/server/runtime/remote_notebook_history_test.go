@@ -50,6 +50,16 @@ func TestNotebookHistoryCallsRoundTripThroughTheFolder(t *testing.T) {
 	if !history.OK || json.Unmarshal(history.Data, &listed) != nil || len(listed.Versions) != 2 {
 		t.Fatalf("history: %+v", history)
 	}
+	latest := deliverNow(ctx, root, notebookCallFor(t, "latest", "history", made.Name, map[string]string{"path": page, "latest": "yes"}))
+	var one struct {
+		Versions []struct {
+			ID             string
+			Added, Removed int
+		}
+	}
+	if !latest.OK || json.Unmarshal(latest.Data, &one) != nil || len(one.Versions) != 1 || one.Versions[0].ID != listed.Versions[0].ID || one.Versions[0].Added != 0 || one.Versions[0].Removed != 0 {
+		t.Fatal("expected only the latest version without line counts")
+	}
 	if listed.Versions[0].Who != "Before names were recorded" || listed.Versions[1].Who != "Factory" || listed.Truncated {
 		t.Fatalf("history versions = %+v", listed.Versions)
 	}

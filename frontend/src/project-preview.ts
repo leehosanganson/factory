@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { follow, noteNews } from './asset-news';
+import { follow, noteNews, orderedReads } from './asset-news';
 import { NotebookError, type PageInfo, type PageList, type PageRead } from './notebook-api';
 import { readQueue } from './read-queue';
 import { notebookLoad, notebookLoadsAtOnce } from './resource-loads';
@@ -30,11 +30,11 @@ const keepPages = (answer: Book, before?: Book): Book => answer.error === unavai
 export function useProjectPages(aliases: string[], version: number) {
   const key = JSON.stringify(aliases);
   const [books, setBooks] = useState(new Map<string, Book>());
-  const controller = useRef<AbortController | null>(null);
+  const reload = useRef<(alias: string) => Promise<void>>(async () => {});
   useEffect(() => {
     const request = new AbortController();
-    controller.current = request;
     const { signal } = request;
+    const start = orderedReads();
     const names: string[] = JSON.parse(key);
     const answers = new Map<string, Book>();
     let timer: number | undefined;
@@ -46,39 +46,33 @@ export function useProjectPages(aliases: string[], version: number) {
       answers.clear();
       setBooks(previous => {
         const next = new Map(previous);
-        for (const [alias, result] of batch) {
-          next.set(alias, keepPages(result, previous.get(alias)));
-        }
+        for (const [alias, result] of batch) next.set(alias, keepPages(result, previous.get(alias)));
         return next;
       });
     }
-    setBooks(previous => new Map([...previous].filter(([alias]) => names.includes(alias))));
-    void Promise.all(names.map(async alias => {
+    async function load(alias: string, batch = false) {
+      const current = start(alias);
+      answers.delete(alias);
       const answer = await readBook(alias, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || !current()) return;
       answers.set(alias, answer);
-      timer ??= window.setTimeout(publish, 300);
-    })).then(publish);
-    return () => { request.abort(); window.clearTimeout(timer); };
-  }, [key, version]);
-  // A changed note or picture reads its own folder again, and its cards stay until the answer is there.
-  useEffect(() => {
-    const page = new AbortController();
+      if (batch) timer ??= window.setTimeout(publish, 300);
+      else publish();
+    }
+    reload.current = load;
+    setBooks(previous => new Map([...previous].filter(([alias]) => names.includes(alias))));
+    void Promise.all(names.map(alias => load(alias, true))).then(publish);
     const stop = follow(noteNews, async changed => {
-      for (const alias of JSON.parse(key) as string[]) {
-        if (changed && !changed.includes(alias)) continue;
-        const answer = await readBook(alias, page.signal);
-        if (page.signal.aborted) return;
-        setBooks(previous => new Map(previous).set(alias, keepPages(answer, previous.get(alias))));
+      for (const alias of names) {
+        if (signal.aborted) return;
+        if (!changed || changed.includes(alias)) await load(alias);
       }
     });
-    return () => { stop(); page.abort(); };
-  }, [key]);
-  async function retry(alias: string) {
-    const signal = controller.current!.signal;
+    return () => { stop(); request.abort(); window.clearTimeout(timer); };
+  }, [key, version]);
+  function retry(alias: string) {
     setBooks(previous => new Map(previous).set(alias, { ...previous.get(alias), pending: true }));
-    const answer = await readBook(alias, signal);
-    if (!signal.aborted) setBooks(previous => new Map(previous).set(alias, keepPages(answer, previous.get(alias))));
+    return reload.current(alias);
   }
   const pages = aliases.flatMap(folder => (books.get(folder)?.pages ?? []).map(page => ({ folder, page })))
     .sort((a, b) => Date.parse(b.page.updated_at) - Date.parse(a.page.updated_at));

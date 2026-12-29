@@ -25,11 +25,11 @@ import { ProjectSourceContext } from './project-source';
 import { ProjectPictureMark } from './project-pictures';
 import { StateMark } from './status';
 import { Updated } from './updated';
-import { follow, noteNews, scheduleNews } from './asset-news';
+import { follow, noteNews, orderedReads, scheduleNews } from './asset-news';
 import { Excerpt } from './project-parts';
 import { usePreview, type ObservePreview, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
-import { Picture } from './picture';
+import { Picture, PictureViewer } from './picture';
 import './everything.css';
 
 // The Assets page: every request the person may see, every notebook and every notebook page in one list. Search,
@@ -100,6 +100,21 @@ function useNotebooks(folders: string): NotebookLoad {
     setListFailed(false);
     setPending(true);
     setPages({});
+    const start = orderedReads();
+    let stop = () => {};
+    async function load(name: string, refresh: boolean) {
+      const current = start(name);
+      let state: NotebookPages;
+      try {
+        const value = await notebookLoad<PageList>(`/${encodeURIComponent(name)}/pages`, signal);
+        state = { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false };
+      } catch (error) {
+        // Keep rows after a transient failure, but not if access was taken away.
+        if (refresh && !(error instanceof NotebookError && error.code === 'not_found')) return;
+        state = { pages: [], truncated: false, failed: true };
+      }
+      if (!signal.aborted && current()) setPages(previous => ({ ...previous, [name]: state }));
+    }
     (async () => {
       let notebooks: NotebookSummary[];
       try {
@@ -110,45 +125,21 @@ function useNotebooks(folders: string): NotebookLoad {
       }
       if (signal.aborted) return;
       setList(notebooks);
+      stop = follow(noteNews, async names => {
+        for (const { name } of notebooks) {
+          if (signal.aborted) return;
+          if (!names || names.includes(name)) await load(name, true);
+        }
+      });
       let next = 0;
       const readNext = async () => {
-        while (next < notebooks.length && !signal.aborted) {
-          const notebook = notebooks[next++];
-          let state: NotebookPages;
-          try {
-            const value = await notebookLoad<PageList>(`/${encodeURIComponent(notebook.name)}/pages`, signal);
-            state = { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false };
-          } catch {
-            if (signal.aborted) return;
-            state = { pages: [], truncated: false, failed: true };
-          }
-          if (!signal.aborted) setPages((previous) => ({ ...previous, [notebook.name]: state }));
-        }
+        while (next < notebooks.length && !signal.aborted) await load(notebooks[next++].name, false);
       };
       await Promise.all(Array.from({ length: Math.min(notebookLoadsAtOnce, notebooks.length) }, readNext));
       if (!signal.aborted) setPending(false);
     })();
-    return () => controller.abort();
+    return () => { stop(); controller.abort(); };
   }, [attempt, folders]);
-  // A changed note or picture reads its own project again. The rows stay as they are until the answer is there.
-  useEffect(() => {
-    if (!list) return;
-    const page = new AbortController();
-    const { signal } = page;
-    const stop = follow(noteNews, async (names) => {
-      for (const { name } of list) {
-        if (signal.aborted || names && !names.includes(name)) continue;
-        try {
-          const value = await notebookLoad<PageList>(`/${encodeURIComponent(name)}/pages`, signal);
-          setPages(previous => ({ ...previous, [name]: { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false } }));
-        } catch (error) {
-          // A project the person may no longer open leaves the list. One that does not answer keeps its rows.
-          if (!signal.aborted && error instanceof NotebookError && error.code === 'not_found') setPages(previous => ({ ...previous, [name]: { pages: [], truncated: false, failed: true } }));
-        }
-      }
-    });
-    return () => { stop(); page.abort(); };
-  }, [list]);
   return { list, listFailed, pending, pages, retry: () => setAttempt((value) => value + 1) };
 }
 
@@ -388,37 +379,27 @@ function useAssetSchedules(enabled: boolean, csrf: string) {
     const controller = new AbortController();
     const { signal } = controller;
     setData(undefined);
+    const start = orderedReads();
+    let known: ScheduleDefinition[] | undefined;
     async function load() {
-      const { schedules = [] } = await api<{ schedules?: { id: string; status: string }[] }>('/v1/schedules', { signal }, csrf);
-      const active = schedules.filter(item => item.status !== 'removed');
-      const values: ScheduleDefinition[] = [];
-      for (let i = 0; i < active.length && !signal.aborted; i += 3) {
-        values.push(...await Promise.all(active.slice(i, i + 3).map(({ id }) => api<ScheduleDefinition>('/v1/schedules/' + encodeURIComponent(id), { signal }, csrf))));
+      const current = start('schedules');
+      try {
+        const { schedules = [] } = await api<{ schedules?: { id: string; status: string; updated_at?: string }[] }>('/v1/schedules', { signal }, csrf);
+        const active = schedules.filter(item => item.status !== 'removed');
+        const values: ScheduleDefinition[] = [];
+        for (let i = 0; i < active.length && !signal.aborted && current(); i += 3) {
+          values.push(...await Promise.all(active.slice(i, i + 3).map(({ id, updated_at }) =>
+            known?.find(item => item.id === id && item.updated_at === updated_at) ?? api<ScheduleDefinition>('/v1/schedules/' + encodeURIComponent(id), { signal }, csrf))));
+        }
+        if (!signal.aborted && current()) { known = values; setData(values); }
+      } catch {
+        if (!signal.aborted && current() && !known) setData(null);
       }
-      if (!signal.aborted) setData(values);
     }
-    void load().catch(() => { if (!signal.aborted) setData(null); });
-    return () => controller.abort();
+    void load();
+    const stop = follow(scheduleNews, load);
+    return () => { stop(); controller.abort(); };
   }, [enabled, csrf, attempt]);
-  // A changed schedule reads the list again, and then only the schedules whose time in it is another one.
-  const known = useRef(data);
-  useEffect(() => { known.current = data; });
-  useEffect(() => {
-    if (!enabled) return;
-    const page = new AbortController();
-    const { signal } = page;
-    const stop = follow(scheduleNews, async () => {
-      if (!known.current) return;
-      const { schedules = [] } = await api<{ schedules?: { id: string; status: string; updated_at?: string }[] }>('/v1/schedules', { signal }, csrf);
-      const values: ScheduleDefinition[] = [];
-      for (const { id, updated_at } of schedules.filter(item => item.status !== 'removed')) {
-        const old = known.current.find(item => item.id === id && item.updated_at === updated_at);
-        values.push(old ?? await api<ScheduleDefinition>('/v1/schedules/' + encodeURIComponent(id), { signal }, csrf));
-      }
-      if (!signal.aborted) setData(values);
-    });
-    return () => { stop(); page.abort(); };
-  }, [enabled, csrf]);
   return { data, retry: () => retry(n => n + 1) };
 }
 
@@ -452,6 +433,9 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const term = address.q.trim();
   const requests = useRequests(role, undefined, true);
   const notebooks = useNotebooks(folders);
+  const params = new URLSearchParams(hash.split('?')[1]);
+  const notebook = params.get('notebook') ?? '';
+  const picture = notebooks.pages[notebook]?.pictures?.find(item => item.file === params.get('picture'));
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
   const { nameOf, stored, projects, code } = directory;
@@ -616,6 +600,9 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
     </div>
     <ProjectAdd label="Add an asset" newRequest={onNewRequest} newNote={newNote} newNotebook={newNotebook}/>
   </>}>
+    {picture && <PictureViewer file={picture.file} alt={picture.file} updated={picture.updated_at}
+      src={`/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/pictures/${encodeURIComponent(picture.file)}`}
+      close={() => window.location.replace('#everything')}/>}
     {(creating || hash === createNotebook) && <NewNotebook directory={directory} csrf={csrf} changed={changed} onClose={closeNotebook}
       initial={address.group || stored.find(item => item.folders.includes(address.project))?.id}/>}
     {writing && <NewPage csrf={csrf} cancel={cancel} startType={startType}

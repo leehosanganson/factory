@@ -33,14 +33,10 @@ type threadChange struct {
 }
 
 func (c *threadChange) note(at time.Time, by Changer) {
-	if at.After(c.at) || at.Equal(c.at) && c.by.Kind == "" {
+	// Within one microsecond, later evidence wins: criterion, field, comment, reply, then runs in order.
+	at = at.Truncate(time.Microsecond)
+	if !at.IsZero() && !at.Before(c.at) {
 		c.at, c.by = at, by
-	}
-}
-
-func (c *threadChange) noteMicros(at int64, by Changer) {
-	if at > 0 {
-		c.note(time.UnixMicro(at).UTC(), by)
 	}
 }
 
@@ -58,19 +54,23 @@ func (c *threadChange) noteCriterion(line Criterion) {
 // noteThread counts what the Thread and its runs say themselves. A run counts when it starts, stops or ends; its
 // progress, heartbeats and log lines do not change the ticket. The run of a comment came with that comment.
 func (c *threadChange) noteThread(t Thread, jobs []Snapshot, commentJob string) {
-	c.note(t.CreatedAt, Changer{})
+	base := threadChange{}
+	base.note(t.CreatedAt, Changer{})
 	if t.OwnerChangedAt != nil {
-		c.note(*t.OwnerChangedAt, Changer{})
+		base.note(*t.OwnerChangedAt, Changer{})
 	}
 	if t.StartedAt != nil {
-		c.note(*t.StartedAt, Changer{})
+		base.note(*t.StartedAt, Changer{})
 	}
 	if t.CompletedAt != nil {
 		by := Changer{}
 		if t.CompletedBy != "" {
 			by = Changer{ChangerPerson, t.CompletedBy}
 		}
-		c.note(*t.CompletedAt, by)
+		base.note(*t.CompletedAt, by)
+	}
+	if base.at.After(c.at) {
+		*c = base
 	}
 	for _, job := range jobs {
 		if job.Status == StatusQueued && job.ID == commentJob {
@@ -79,6 +79,9 @@ func (c *threadChange) noteThread(t Thread, jobs []Snapshot, commentJob string) 
 		by := Changer{}
 		if agent := cmp.Or(job.ClaimedAgent, job.Request.Agent); job.Status == StatusSucceeded && agent != "" {
 			by = Changer{ChangerAgent, agent}
+		}
+		if job.Status == StatusQueued && !job.statusAt().Truncate(time.Microsecond).After(c.at) {
+			continue
 		}
 		c.note(job.statusAt(), by)
 	}
@@ -135,66 +138,25 @@ func markGoalChanged(ctx context.Context, tx *sql.Tx, id, goal, actor string) er
 	return markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actor})
 }
 
-// lastThreadChange sets when the Thread last changed and who did it: a comment, an answer of a mentioned agent, a
-// criterion, a field, or a run that starts, stops or ends. Its place on the board does not count, because placing one
-// ticket can move others, and neither does reading.
-func lastThreadChange(ctx context.Context, tx *sql.Tx, thread *Thread, jobs []Snapshot) error {
-	failed := errors.New("read last Thread change")
-	var c threadChange
-	var at int64
-	var by Changer
-	if err := tx.QueryRowContext(ctx, `SELECT changed_at,changed_by,changed_by_kind FROM factory_threads WHERE id=$1`, thread.ID).Scan(&at, &by.ID, &by.Kind); err != nil {
-		return failed
-	}
-	c.noteMicros(at, by)
-
-	var written, author, kind, via, job string
-	err := tx.QueryRowContext(ctx, `SELECT created_at,author,author_kind,via,COALESCE(job_id,'') FROM factory_thread_entries WHERE thread_id=$1 ORDER BY seq DESC LIMIT 1`, thread.ID).Scan(&written, &author, &kind, &via, &job)
-	if err == nil {
-		stamp, parseErr := time.Parse(time.RFC3339Nano, written)
-		if parseErr != nil {
-			return failed
-		}
-		by := Changer{kind, author}
-		if kind == ChangerPerson {
-			by = personOrVia(author, via)
-		}
-		c.note(stamp, by)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return failed
-	}
-
-	var line Criterion
-	err = tx.QueryRowContext(ctx, `SELECT checked,COALESCE(checked_by,''),COALESCE(checked_by_kind,''),checked_at,created_by,created_by_kind,created_at,updated_at FROM factory_thread_criteria WHERE thread_id=$1 ORDER BY updated_at DESC,position LIMIT 1`, thread.ID).
-		Scan(&line.Checked, &line.CheckedBy, &line.CheckedByKind, microsColumn{&line.CheckedAt}, &line.createdBy, &line.createdByKind, microsColumn{&line.createdAt}, microsColumn{&line.updatedAt})
-	if err == nil {
-		c.noteCriterion(line)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return failed
-	}
-
-	var agent string
-	err = tx.QueryRowContext(ctx, `SELECT r.agent,j.status_changed_at FROM factory_agent_replies r JOIN factory_jobs j ON j.id=r.job_id WHERE r.thread_id=$1 AND j.status='succeeded' AND j.status_changed_at IS NOT NULL ORDER BY j.status_changed_at DESC LIMIT 1`, thread.ID).Scan(&agent, &at)
-	if err == nil {
-		c.noteMicros(at, Changer{ChangerAgent, agent})
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return failed
-	}
-	c.noteThread(*thread, jobs, job)
-	c.apply(thread)
-	return nil
-}
-
 // mark is markThreadChanged of the memory store.
 func (t *threadRecord) mark(by Changer) {
 	t.changed.note(time.Now().UTC(), by)
 }
 
-func (m *LocalManager) lastThreadChangeLocked(record *threadRecord, thread *Thread, jobs []Snapshot) {
-	c := record.changed
-	job := ""
+// Index comments and replies once for the requested set, not once per ticket.
+func (m *LocalManager) threadChangesLocked(records []*threadRecord) map[string]*threadRow {
+	changes := make(map[string]*threadRow, len(records))
+	for _, record := range records {
+		row := &threadRow{}
+		for _, line := range record.criteria {
+			row.change.noteCriterion(line)
+		}
+		row.change.note(record.changed.at, record.changed.by)
+		changes[record.id] = row
+	}
 	for _, comment := range m.comments {
-		if comment.threadID != record.id {
+		row := changes[comment.threadID]
+		if row == nil {
 			continue
 		}
 		e := comment.entry
@@ -202,17 +164,17 @@ func (m *LocalManager) lastThreadChangeLocked(record *threadRecord, thread *Thre
 		if e.AuthorKind == ChangerPerson {
 			by = personOrVia(e.Author, e.Via)
 		}
-		c.note(e.CreatedAt, by)
-		job = e.JobID
-	}
-	for _, line := range record.criteria {
-		c.noteCriterion(line)
+		row.change.note(e.CreatedAt, by)
+		row.commentJob = e.JobID
 	}
 	for id, reply := range m.replies {
-		if entry := m.jobs[id]; reply.ThreadID == record.id && entry != nil && entry.snapshot.Status == StatusSucceeded {
-			c.note(entry.snapshot.statusAt(), Changer{ChangerAgent, reply.Agent})
+		row := changes[reply.ThreadID]
+		if row == nil {
+			continue
+		}
+		if entry := m.jobs[id]; entry != nil && entry.snapshot.Status == StatusSucceeded {
+			row.change.note(entry.snapshot.statusAt(), Changer{ChangerAgent, reply.Agent})
 		}
 	}
-	c.noteThread(*thread, jobs, job)
-	c.apply(thread)
+	return changes
 }

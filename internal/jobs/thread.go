@@ -25,13 +25,13 @@ const (
 // AgentAutomatic is the Thread agent that lets the Controller pick the first ready agent.
 const AgentAutomatic = "automatic"
 
-// Thread is an ordered user-facing work context. Its status and updated time
-// are projections of its retained Jobs; completion is explicit lifecycle state.
+// Thread is an ordered user-facing work context. Its status comes from retained Jobs.
+// Fields, comments, criteria, replies and run transitions count as changes.
 type Thread struct {
 	ID        string    `json:"id"`
 	Submitter string    `json:"submitted_by"`
 	CreatedAt time.Time `json:"created_at"`
-	// UpdatedAt is when the ticket itself last changed; see lastThreadChange.
+	// UpdatedAt is when the ticket itself last changed; see threadChange.
 	UpdatedAt   time.Time    `json:"updated_at"`
 	UpdatedBy   Changer      `json:"-"`
 	JobIDs      []string     `json:"job_ids"`
@@ -359,7 +359,7 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
-	// changed is the last change of the fields; see lastThreadChange for what else counts.
+	// changed is the last change of the fields; see threadChange for what else counts.
 	changed         threadChange
 	pendingStops    int
 	unsettled       bool // a removed run may have sent work that was never confirmed
@@ -467,8 +467,9 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	if page.HasMore {
 		entries = entries[:limit]
 	}
+	changes := m.threadChangesLocked(entries)
 	for _, entry := range entries {
-		summary := threadSummary(m.threadSnapshotLocked(entry))
+		summary := threadSummary(m.threadWithChangeLocked(entry, changes[entry.id]))
 		summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
 		page.Threads = append(page.Threads, summary)
 		page.NextSequence = uint64(entry.position)
@@ -810,7 +811,7 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	created := Snapshot{ID: jobID, Submitter: principalID, Request: normalized, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: threadID}
 	thread := &threadRecord{criteria: lines, initialCriteria: input, id: threadID, submitter: principalID, createdAt: now, initialJobID: jobID, jobIDs: []string{jobID}, position: m.newThreadPositionLocked(now)}
@@ -916,6 +917,10 @@ func (m *LocalManager) makeThreadRoomLocked(needed uint64, protected *job) bool 
 }
 
 func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot {
+	return m.threadWithChangeLocked(thread, m.threadChangesLocked([]*threadRecord{thread})[thread.id])
+}
+
+func (m *LocalManager) threadWithChangeLocked(thread *threadRecord, row *threadRow) ThreadSnapshot {
 	result := ThreadSnapshot{
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
@@ -946,7 +951,8 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 		result.Jobs = append(result.Jobs, cloneSnapshot(entry.snapshot))
 	}
 	result.Thread.Status = DeriveThreadStatus(result.Jobs, nil)
-	m.lastThreadChangeLocked(thread, &result.Thread, result.Jobs)
+	row.change.noteThread(result.Thread, result.Jobs, row.commentJob)
+	row.change.apply(&result.Thread)
 	return result
 }
 

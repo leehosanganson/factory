@@ -353,12 +353,8 @@ func (s *PostgresStore) MutateScheduleAs(id, actor string, operator bool, revisi
 		}
 		schedule.Status = ScheduleActive
 	case ScheduleEdit:
-		schedule.Cron, schedule.Repository, schedule.Task = normalized.Cron, normalized.Repository, normalized.Task
-		if normalized.Assignee != nil {
-			schedule.Assignee = *normalized.Assignee
-		}
-		if normalized.TimeZone != "" {
-			schedule.TimeZone = normalized.TimeZone
+		if !schedule.applyEdit(normalized) {
+			return schedule, nil
 		}
 	case ScheduleRemove:
 		schedule.Status = ScheduleRemoved

@@ -352,12 +352,8 @@ func (s *SQLiteStore) MutateScheduleAs(id, actor string, operator bool, revision
 		}
 		schedule.Status = ScheduleActive
 	case ScheduleEdit:
-		schedule.Cron, schedule.Repository, schedule.Task = normalized.Cron, normalized.Repository, normalized.Task
-		if normalized.Assignee != nil {
-			schedule.Assignee = *normalized.Assignee
-		}
-		if normalized.TimeZone != "" {
-			schedule.TimeZone = normalized.TimeZone
+		if !schedule.applyEdit(normalized) {
+			return schedule, nil
 		}
 	case ScheduleRemove:
 		schedule.Status = ScheduleRemoved
@@ -499,6 +495,22 @@ func scanSQLiteSchedule(row scheduleRow) (Schedule, error) {
 	}
 	return schedule, nil
 }
+
+func (s *Schedule) applyEdit(input ScheduleInput) bool {
+	assignee, zone := s.Assignee, s.TimeZone
+	if input.Assignee != nil {
+		assignee = *input.Assignee
+	}
+	if input.TimeZone != "" {
+		zone = input.TimeZone
+	}
+	if s.Cron == input.Cron && s.Repository == input.Repository && s.Task == input.Task && s.Assignee == assignee && s.TimeZone == zone {
+		return false
+	}
+	s.Cron, s.Repository, s.Task, s.Assignee, s.TimeZone = input.Cron, input.Repository, input.Task, assignee, zone
+	return true
+}
+
 func normalizeScheduleInput(input ScheduleInput, maxTask int) (ScheduleInput, error) {
 	if input.Assignee != nil && !input.Assignee.Valid() {
 		return ScheduleInput{}, ErrInvalidInput

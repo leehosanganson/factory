@@ -421,6 +421,7 @@ var notebookTypingRoutes = []string{"{name}/pages/{file}/live/steps", "{name}/pa
 var notebookRouteQueries = map[string][]string{
 	"search":                          {"q"},
 	"{name}/pages":                    {"links"},
+	"{name}/pages/{file}/history":     {"latest"},
 	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
 }
 
@@ -872,6 +873,10 @@ func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route not
 		return
 	}
 	kind, args := "history", map[string]string{"path": pagePath, "include_credits": "yes"}
+	latest := route.history && r.URL.Query().Get("latest") == "true"
+	if latest {
+		args["latest"] = "yes"
+	}
 	if route.version != "" {
 		kind, args["version"] = "read_version", route.version
 	}
@@ -893,6 +898,10 @@ func (h *Handler) serveHistory(w http.ResponseWriter, r *http.Request, route not
 	if route.version != "" {
 		writeJSON(w, http.StatusOK, map[string]any{"version": h.pageVersion(history.Version, principal, isDashboardSubmitter(r)), "content": history.Content})
 		return
+	}
+	// Older Workers ignore the option and send the whole list.
+	if latest && len(history.Versions) > 1 {
+		history.Versions = history.Versions[:1]
 	}
 	versions := make([]pageVersion, len(history.Versions))
 	for i, v := range history.Versions {

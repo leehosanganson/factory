@@ -35,6 +35,13 @@ func (s *PostgresStore) RecoveryNeeded(id string) bool {
 	return s.recoveryNeededWithQuery(context.Background(), s.db, id)
 }
 
+func (s *PostgresStore) knownRecovery(id string) bool {
+	s.recoveryMu.RLock()
+	defer s.recoveryMu.RUnlock()
+	_, known := s.recoveryNeeded[id]
+	return known
+}
+
 type postgresRecoveryQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
