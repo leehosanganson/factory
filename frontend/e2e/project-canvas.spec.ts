@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { layCanvas, placeCanvas, type CanvasItem, type Place } from '../src/canvas-layout.js';
+import { ticketEvents } from './link-events.js';
 import { colour } from './colours.js';
 import { expect, test, type Page } from './fixture.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
@@ -79,6 +80,34 @@ const card = (page: Page, text: string) => cards(page).filter({ has: page.getByR
 const canvasPlace = (page: Page) => page.locator('.project-canvas.is-empty');
 const tool = (page: Page, name: string) => canvas(page).getByRole('button', { name, exact: true });
 const box = async (page: Page, text: string) => (await card(page, text).boundingBox())!;
+
+test('a new ticket adds a line to a note until the mention is removed', async ({ page }) => {
+  await ticketEvents(page);
+  const note = { asset_id: 'A-1', kind: 'page', project: 'bakery', file: 'plan.md' };
+  const ticket = { asset_id: 'A-2', id: 'changed', kind: 'ticket', title: 'Order the oven', project: 'bakery', status: 'todo', state: 'todo', updated_at: day(1), created_at: day(1) };
+  let present = false, mentions = true;
+  let reads = 0;
+  await page.route('**/assets?links=bakery', route => {
+    reads++;
+    return route.fulfill({ json: { assets: present ? [note, { ...ticket, links: mentions ? ['A-1'] : [] }] : [note] } });
+  });
+  await openCanvas(page, { alone: true, notes: [{ file: 'plan.md', title: 'Opening plan' }] });
+  await expect.poll(() => reads).toBe(1);
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('change-ticket')));
+  // A ticket of another project does not ask for the lines again.
+  await change();
+  await page.waitForTimeout(600);
+  expect(reads).toBe(1);
+  await page.route('**/ui/api/v1/threads?**', route => route.fulfill({ json: { threads: [ticket], has_more: false } }));
+  present = true;
+  await change();
+  await expect(card(page, ticket.title)).toBeVisible();
+  await expect(card(page, ticket.title)).toContainText('Linked to Opening plan');
+  await expect(page.locator('.canvas-wires g')).toHaveCount(1);
+  mentions = false;
+  await change();
+  await expect(page.locator('.canvas-wires g')).toHaveCount(0);
+});
 
 for (const width of [1280, 390]) test.describe(`canvas at ${width}`, () => {
   test.use({ viewport: { width, height: 844 } });

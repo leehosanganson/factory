@@ -8,8 +8,8 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-// Keep the ticket page's access and discussion checks after the store's literal
-// prefilter. In particular, a teammate cannot read the first request by guessing IDs.
+// The store counts only texts this reader may open, so a teammate cannot find the first request by guessing IDs.
+// The ticket page's access check still follows.
 func (v viewer) linkedTickets(ctx context.Context, folders []string, target int64) ([]restjobs.ThreadSummary, map[string][]int64, bool, error) {
 	store, err := v.threads()
 	if errors.Is(err, errThreadsUnavailable) {
@@ -22,7 +22,7 @@ func (v viewer) linkedTickets(ctx context.Context, folders []string, target int6
 	if err != nil {
 		return nil, nil, false, err
 	}
-	q := restjobs.ThreadLinkQuery{Folders: v.openNames(slices.Clone(folders)), Open: open, Limit: maxListedTickets, Target: target}
+	q := restjobs.ThreadLinkQuery{Reader: v.caller.ID, Folders: v.openNames(slices.Clone(folders)), Open: open, Limit: maxListedTickets, Target: target}
 	if !v.operator() {
 		if v.teammate {
 			q.Folders = slices.DeleteFunc(q.Folders, func(folder string) bool { return !v.ReadsProject(folder) })
@@ -37,36 +37,11 @@ func (v viewer) linkedTickets(ctx context.Context, folders []string, target int6
 	links := map[string][]int64{}
 	var threads []restjobs.ThreadSummary
 	for _, s := range sources {
-		if err := ctx.Err(); err != nil {
-			return nil, nil, false, err
-		}
-		t := s.Thread
 		if !v.readsTicket(s.ThreadSnapshot) || !slices.Contains(folders, restjobs.ThreadRepository(s.ThreadSnapshot)) {
 			continue
 		}
-		seen := map[int64]bool{}
-		add := func(n int64) bool {
-			if !seen[n] && (target == 0 || target == n) {
-				seen[n] = true
-				links[t.ID] = append(links[t.ID], n)
-			}
-			return target == 0 || target != n
-		}
-		for _, n := range s.Manual {
-			add(n)
-		}
-		if restjobs.HoldsThread(v.caller.ID, t.Submitter, t.Owner) {
-			restjobs.VisitAssetLinks(t.Task, add)
-		}
-		for _, entry := range timeline(s.ThreadSnapshot, s.Entries, nil, v.caller.ID) {
-			if target != 0 && seen[target] {
-				break
-			}
-			restjobs.VisitAssetLinks(entry.Body, add)
-		}
-		if target == 0 || seen[target] {
-			threads = append(threads, restjobs.SummarizeThread(s.ThreadSnapshot))
-		}
+		links[s.Thread.ID] = s.Links
+		threads = append(threads, restjobs.SummarizeThread(s.ThreadSnapshot))
 	}
 	return threads, links, more, nil
 }

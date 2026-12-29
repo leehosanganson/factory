@@ -151,12 +151,12 @@ func TestLinkedFromOlderWorker(t *testing.T) {
 func TestLinkedFromOldTicket(t *testing.T) {
 	w := newLeakWorld(t)
 	id := w.assetID(restjobs.AssetTicket, w.todo("bob", "widget", "Old"))
-	for range maxListedTickets {
+	for range maxListedTickets - 2 {
 		w.todo("bob", "widget", "Other")
 	}
 	link := "[old](#asset/" + id + ")"
 	w.todo("bob", "widget", "New\n"+strings.Repeat("z", 3000)+link)
-	w.wantAssets(bobHere, "linked_from="+id, true, "ticket: New done=false")
+	w.wantAssets(bobHere, "linked_from="+id, false, "ticket: New done=false")
 	paths := func(leakCaller) []string { return []string{"/v1/assets?linked_from=" + id, "/v1/assets?links=widget"} }
 	readers := []leakCaller{bobHere, bobToken}
 	answers := func() map[string]string {
@@ -179,6 +179,10 @@ func TestLinkedFromOldTicket(t *testing.T) {
 	w.check(err)
 	w.limit("alice")
 	w.same(answers(), before)
+	w.todo("bob", "widget", "Overflow")
+	w.wantAssets(bobHere, "linked_from="+id, true, "ticket: New done=false")
+	w.todo("bob", "widget", "Over budget")
+	w.wantAssets(bobHere, "linked_from="+id, true, "ticket: New done=false")
 }
 
 func TestTheAssetsOfAProject(t *testing.T) {

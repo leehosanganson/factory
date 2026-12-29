@@ -1,4 +1,5 @@
 import { expect, test } from './fixture.js';
+import { ticketEvents } from './link-events.js';
 import { openEditor, title } from './editor-page.js';
 import { openReview, review } from './review-mock.js';
 
@@ -23,17 +24,31 @@ test('a note drops legacy links and the outline count after access loss', async 
 const source = { asset_id: 'A-42', project: 'site', kind: 'page', file: 'plan.md', title: 'Release plan', type: 'decision' };
 const thread = { asset_id: 'A-7', status: 'todo', task: 'Say hello\nWelcome new readers.' };
 
+test('link refresh finishes a slow read and combines changes', async ({ page }) => {
+  await ticketEvents(page);
+  let reads = 0;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/ui/api/v1/assets?linked_from=A-7', async route => {
+    const n = ++reads;
+    if (n === 2) await wait;
+    await route.fulfill({ json: { assets: [{ ...source, title: 'Plan ' + n }] } });
+  });
+  await openReview(page, { thread, jobs: [] });
+  const linked = review(page).getByRole('region', { name: 'Linked from' });
+  await expect(linked).toContainText('Plan 1');
+  const change = () => page.evaluate(() => window.dispatchEvent(new Event('change-ticket')));
+  await change();
+  await expect.poll(() => reads).toBe(2);
+  for (let i = 0; i < 3; i++) { await change(); await page.waitForTimeout(350); }
+  expect(reads).toBe(2);
+  release();
+  await expect(linked).toContainText('Plan 3');
+});
+
 test('ticket links refresh on live changes but not a quick return', async ({ page }) => {
   let reads = 0;
-  await page.addInitScript(() => {
-    const Native = window.EventSource;
-    window.EventSource = class extends Native {
-      constructor(url: string | URL) {
-        super(url);
-        if (String(url).endsWith('/threads/events')) window.addEventListener('change-ticket', () => this.dispatchEvent(new MessageEvent('threads', { data: '{"ids":["changed"]}' })));
-      }
-    };
-  });
+  await ticketEvents(page);
   await page.route('**/ui/api/v1/assets?linked_from=A-7', route => route.fulfill({ json: { assets: [{ ...source, title: 'Plan ' + ++reads }], incomplete: false } }));
   await openReview(page, { thread, jobs: [] });
   const linked = review(page).getByRole('region', { name: 'Linked from' });
@@ -43,6 +58,8 @@ test('ticket links refresh on live changes but not a quick return', async ({ pag
   expect(reads).toBe(1);
   await page.evaluate(() => window.dispatchEvent(new Event('change-ticket')));
   await expect(linked).toContainText('Plan 2');
+  await page.evaluate(() => window.dispatchEvent(new Event('reconnect')));
+  await expect(linked).toContainText('Plan 3');
 });
 
 test('Linked from shows the source once and opens it by keyboard', async ({ page }) => {

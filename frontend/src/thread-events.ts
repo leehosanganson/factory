@@ -3,6 +3,7 @@ import { heardCalendar } from './calendar-news';
 import { heardCanvas } from './canvas-places';
 import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
 
+// A listener gets the ids that changed, or nothing after a dropped stream came back.
 const ticketListeners = new Set<(ids?: string[]) => void>();
 export function onTicketNews(listener: (ids?: string[]) => void) {
   ticketListeners.add(listener);
@@ -28,6 +29,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
     let source: EventSource | undefined;
     let busy: number | undefined;
     let retry: number | undefined;
+    let dropped = false;
     const tell = (ids?: string[]) => {
       window.clearTimeout(busy);
       if (!latest.current(ids)) busy = window.setTimeout(() => tell(), busyWaitMs);
@@ -41,6 +43,8 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         heardCanvas();
         heardCalendar();
         tell();
+        if (dropped) for (const notify of ticketListeners) notify();
+        dropped = false;
       });
       source.addEventListener('threads', (event) => {
         let ids: string[] | undefined;
@@ -54,6 +58,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
       source.addEventListener('canvas', (event) => heardCanvas((event as MessageEvent<string>).data));
       source.addEventListener('error', () => {
         live.current = false;
+        dropped = true;
         doubtPresence();
         // The browser reconnects a dropped stream itself; a refused one stays closed, so it is tried again later.
         if (source?.readyState === EventSource.CLOSED) retry = window.setTimeout(connect, retryMs);

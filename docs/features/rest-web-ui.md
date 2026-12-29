@@ -412,11 +412,13 @@ The address `#asset/A-142` opens the asset and gives way to the asset's own addr
 
 `GET /v1/assets?project=<folder>` lists the assets of the project that holds the folder, at most 1000 and at most 500 of them tickets, each with its title. `GET /v1/assets?ids=A-142,A-31` answers up to 100 assets by ID. Both leave out what you cannot see. `incomplete` says that a notebook did not answer within four seconds, or that there are more assets.
 
-`GET /v1/assets?linked_from=A-142` looks for that one ID in the project, including up to 500 tickets and the first 8 MB of notes in each notebook by file name. The target need not be in those first tickets or notes. At most 1,000 sources come back. Both ends must be visible. Connected agents cannot use these asset queries.
+`GET /v1/assets?linked_from=A-142` looks for that one ID in the project, including the first 500 tickets you can see, from the top of the board, and the first 8 MB of notes in each notebook by file name. The target need not be in those first tickets or notes. At most 1,000 sources come back. Both ends must be visible. Connected agents cannot use these asset queries.
 
 `GET /v1/assets?links=<folder>` adds destination IDs to the project list for the canvas. Each notebook supplies up to 50 file or title links per note and 2,000 in all, plus up to 2,000 links by asset ID. Those limits do not apply to a lookup for one target.
 
-A partial read sets `incomplete`. Some incoming sources or canvas lines can be missing. With an older Worker, Factory still asks for links by file and title to the open note and includes them with the ticket links. An older server shows only the original note links. Links refresh on live ticket changes and after a minute away.
+In both, Factory reads at most 100 texts of a ticket that may hold a link, and 5,000 in all. Texts you cannot read do not count.
+
+A read that a limit cut short, or that a Worker could not finish, sets `incomplete`. Some incoming sources or canvas lines can be missing. With an older Worker, Factory still asks for links by file and title to the open note and includes them with the ticket links. An older server shows only the original note links. The list refreshes when a ticket changes. An open project follows its tickets as they appear, change or leave, and so do the lines on its canvas. Both also refresh when the live connection comes back, when a slow save of a note ends and after a minute away. A change to a note that somebody else makes shows at the next refresh.
 
 ## Weekly digest ("This week")
 

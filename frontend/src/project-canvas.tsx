@@ -132,7 +132,7 @@ type Props = { lists: Lists; home: CanvasHome; folders: Folder[]; requests: Thre
 // The children are what can be started while the canvas is empty.
 export function ProjectCanvas({ home, folders, requests, directory, csrf, lists, children }: Props) {
   const put = usePlaces(home, csrf, directory.version);
-  const graph = useAssetLinks('links', folders.find(folder => folder.there)?.alias);
+  const graph = useAssetLinks('links', folders.find(folder => folder.there)?.alias, requests.map(({ id }) => id));
   const ready = put.ready && !lists.loading;
   const failed = [...lists.books].filter(([, book]) => book.error);
   const pending = failed.some(([, book]) => book.pending) || put.pending;
