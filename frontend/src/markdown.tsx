@@ -3,6 +3,7 @@ import { IconButton } from './icons';
 import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
 import { Picture } from './picture';
 import { AssetAnchor, assetAddress, assetWords } from './asset-links';
+import { ReplyText } from './reply-notes';
 import { PageAnchor } from './page-links';
 import { linkedPage } from './page-names';
 import type { ReactNode } from 'react';
@@ -125,18 +126,19 @@ export function safeHref(url: string): boolean {
   }
 }
 
-export function renderInline(text: string, keyPrefix: string): ReactNode[] {
+export function renderInline(text: string, keyPrefix: string, links = true): ReactNode[] {
+  const words = (value: string, key: string) => links && value.includes('pages/') ? <ReplyText key={key} text={value}/> : value;
   const nodes: ReactNode[] = [];
   let last = 0;
   let count = 0;
   for (const match of text.matchAll(inlinePattern)) {
     const at = match.index ?? 0;
-    if (at > last) nodes.push(text.slice(last, at));
+    if (at > last) nodes.push(words(text.slice(last, at), keyPrefix + '-text-' + last));
     const key = `${keyPrefix}-${count++}`;
     if (match[1] !== undefined) {
-      nodes.push(<code key={key}>{match[1]}</code>);
+      nodes.push(<code key={key}>{words(match[1], key)}</code>);
     } else if (match[2] !== undefined) {
-      const label = renderInline(match[2], key);
+      const label = renderInline(match[2], key, false);
       const address = match[3].replace(/^<(.*)>$/, '$1');
       const page = linkedPage(address);
       const id = assetAddress.exec(address)?.[1];
@@ -144,15 +146,18 @@ export function renderInline(text: string, keyPrefix: string): ReactNode[] {
       else if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
       else if (match[0].startsWith('!')) nodes.push(<Picture key={key} address={address} alt={match[2]} />);
       else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{match[2] ? label : null}</PageAnchor>);
-      else nodes.push(<Fragment key={key}>{match[2] ? <>{label} ({address})</> : address}</Fragment>);
+      else {
+        const fallback = match[2] ? <>{label} ({address})</> : address;
+        nodes.push(links && address.startsWith('pages/') ? <ReplyText key={key} text={address} fallback={fallback}/> : <Fragment key={key}>{fallback}</Fragment>);
+      }
     } else if (match[4] !== undefined || match[5] !== undefined) {
-      nodes.push(<strong key={key}>{renderInline(match[4] ?? match[5], key)}</strong>);
+      nodes.push(<strong key={key}>{renderInline(match[4] ?? match[5], key, links)}</strong>);
     } else {
-      nodes.push(<em key={key}>{renderInline(match[6] ?? match[7], key)}</em>);
+      nodes.push(<em key={key}>{renderInline(match[6] ?? match[7], key, links)}</em>);
     }
     last = at + match[0].length;
   }
-  if (last < text.length) nodes.push(text.slice(last));
+  if (last < text.length) nodes.push(words(text.slice(last), keyPrefix + '-tail'));
   return nodes;
 }
 

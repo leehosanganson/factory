@@ -8,20 +8,26 @@ const read = (query: string, signal: AbortSignal) => api<Listing>('/v1/assets?' 
 
 const empty: LinkedAsset[] = [];
 
-export function useAssetChoices(project: string, query?: string) {
-  const [list, setList] = useState<Listing & { project: string }>();
-  const [extra, setExtra] = useState<LinkedAsset>();
-  const folders = useContext(FolderNames)(project).project?.folders;
-  const open = query !== undefined;
-  const current = list?.project === project ? list : undefined;
+export function useProjectAssets(project: string, open: boolean, revision = '') {
+  const [list, setList] = useState<Listing & { project: string; revision: string }>();
+  const current = list?.project === project && list.revision === revision ? list : undefined;
   useEffect(() => {
     if (!project || !open || current) return;
     const controller = new AbortController();
     read('project=' + encodeURIComponent(project), controller.signal).then(data => {
-      if (!controller.signal.aborted) setList({ ...data, project });
-    }).catch(() => {});
+      if (!controller.signal.aborted) setList({ ...data, project, revision });
+    }).catch(() => {
+      if (!controller.signal.aborted) setList(undefined);
+    });
     return () => controller.abort();
-  }, [project, open, current]);
+  }, [project, open, revision, current]);
+  return current;
+}
+
+export function useAssetChoices(project: string, query?: string) {
+  const current = useProjectAssets(project, query !== undefined);
+  const [extra, setExtra] = useState<LinkedAsset>();
+  const folders = useContext(FolderNames)(project).project?.folders;
   const rows = current?.assets ?? empty;
   const id = assetID(/^\d+$/.test(query ?? '') ? 'A-' + query : query ?? '');
   const missing = current?.incomplete && !rows.some(row => row.asset_id === id) ? id : '';
