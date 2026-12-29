@@ -784,9 +784,11 @@ export function RequestReview(props: ReviewProps) {
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
           <div className="ticket-properties">
+            {dated && <Icon name="calendar"/>}
             {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}
               onClick={() => setEditing(editing === 'dates' ? undefined : 'dates')}>{dated ? dates : 'Dates'}</button> : dated && dates}
             <TicketMarks thread={thread} assign={assign} canEdit={threadMetaEditable} expanded={extra}/>
+            {threadGoal && <Icon name="goal"/>}
             {!threadReadOnly && (threadGoal || extra) && <button type="button" className="ticket-chip" aria-expanded={editing === 'goal'}
               onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
             {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './fixture.js';
 import { mockEvents } from './tickets-mock.js';
-import { openReview, requestID, result, review, runningJob } from './review-mock.js';
+import { oldContainers, openReview, requestID, result, review, runningJob } from './review-mock.js';
 import { awkwardReview, expectNothingBroken, longTitle, longWord } from './awkward-samples.js';
 
 // A ticket has two columns when it has the room, and one otherwise.
@@ -22,6 +22,7 @@ import { awkwardReview, expectNothingBroken, longTitle, longWord } from './awkwa
 // | Sticky Approve row                               | the decision stays in sight over the left column only   |
 // | Touch keyboard shrinks the viewport              | the editor stays above the keyboard                    |
 // | Print; reduced motion                            | print shows the whole side                              |
+// | Older Safari                                     | a message stays in the window on older Safari           |
 // | Coming back from a link                          | back from a link restores the place                     |
 // | Keyboard and screen reader order                 | Tab goes through the ticket in one order                |
 const at = '2026-12-21T11:00:00Z';
@@ -130,6 +131,29 @@ test.describe('two columns', () => {
     await expectNothingBroken(page, '.thread-result');
   });
 
+  test('the wheel continues into the discussion at the end of the side', async ({ page }) => {
+    await openReview(page, awkwardReview());
+    await expect(review(page).getByText('Looks good on my phone.')).toBeVisible();
+    const ticket = page.locator('.request-peek');
+    await side(page).hover({ position: { x: 4, y: 300 } });
+    expect(await side(page).evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; })).toBeGreaterThan(0);
+    const before = await ticket.evaluate(node => node.scrollTop);
+    await page.mouse.wheel(0, 500);
+    await expect.poll(() => ticket.evaluate(node => node.scrollTop)).toBeGreaterThan(before);
+  });
+
+  test('the decision moves below the result links when they need the width', async ({ page }) => {
+    await openReview(page, { criteria: three.map((row, i) => ({ ...row, checked: i < 2 })) });
+    await fullPage(page);
+    const choice = review(page).locator('.ticket-choice');
+    await expect(choice).toContainText('2 of 3');
+    const links = review(page).locator('.decision-actions:has(+ .ticket-choice)');
+    const row = await box(links);
+    expect((await box(choice)).y).toBeGreaterThanOrEqual(row.y + row.height);
+    const tools = await Promise.all(['.check-mark', '.result-place', '.file-total'].map(selector => box(links.locator(selector))));
+    for (const tool of tools) expect(Math.abs(tool.y + tool.height / 2 - row.y - row.height / 2)).toBeLessThan(2);
+  });
+
   test('an almost empty ticket has a short side', async ({ page }) => {
     await openReview(page, { thread: { status: 'todo', task: 'Say hello' }, jobs: [] });
     expect(await columns(page)).toBe(2);
@@ -181,6 +205,7 @@ test.describe('two columns', () => {
     await expect(review(page).getByText('Looks good on my phone.')).toBeVisible();
     const whole = async (menu: ReturnType<typeof side>) => {
       await expect(menu).toBeVisible();
+      expect(await menu.evaluate(node => node.matches(':popover-open'))).toBe(true);
       const place = await box(menu);
       expect(place.x).toBeGreaterThanOrEqual(0);
       expect(place.x + place.width).toBeLessThanOrEqual(1180);
@@ -207,6 +232,9 @@ test.describe('two columns', () => {
 
   test('forms fit in the side', async ({ page }) => {
     await openReview(page, { ...long, thread: { due_date: '2027-01-02' } });
+    const mark = facts(page).locator('.ticket-properties > svg');
+    await expect(mark).toBeVisible();
+    expect((await box(mark)).x, 'the due day has its mark on the line of marks').toBe((await box(facts(page).locator('.ticket-state > svg'))).x);
     await facts(page).locator('[data-ticket-dates]').click();
     await expect(side(page).getByLabel('Due date')).toBeVisible();
     await expectNothingBroken(page, '.thread-result');
@@ -319,14 +347,21 @@ test.describe('two columns', () => {
     await expect(criteriaList(page)).toBeInViewport();
   });
 
-  test('print shows the whole side', async ({ page }) => {
+  for (const width of [700, 1180]) test(`print shows the whole side at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
     await openReview(page, awkwardReview());
     await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
     const sheet = page.locator('.request-peek');
     await expect(sheet).toHaveCSS('animation-name', 'none');
+    await expect(sheet).toHaveCSS('position', 'static');
+    await expect(side(page).getByRole('checkbox')).toHaveCount(30);
+    await expect(page.locator('.peek-actions')).toBeHidden();
     expect(await sheet.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
     await fullPage(page);
-    expect(await side(page).evaluate(node => getComputedStyle(node).display === 'contents' || node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+    if (width === 1180) {
+      await expect(side(page)).toHaveCSS('position', 'static');
+      expect(await side(page).evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+    }
     await expect(side(page).getByRole('checkbox')).toHaveCount(30);
   });
 });
@@ -343,8 +378,35 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) test(`Tab goes through
     if (part && seen.at(-1) !== part) seen.push(part);
     if (part === 'comment-composer') break;
   }
-  // Both layouts are read in one order: the text, what the ticket is about, and the talk.
+  // One order for both layouts. In one column the text comes before the facts here, although it stands below them.
   expect(seen).toEqual(['ticket-story', 'ticket-facts', 'success-criteria', 'ticket-asset-lists', 'comment-composer']);
+});
+
+for (const width of [820, 1440]) test(`Move to Todo stays in the ticket bar at ${width}`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await openReview(page, { thread: { status: 'todo', state: 'working', started_at: at, owner: 'alice', owner_mine: true, task: 'Say hello' }, jobs: [] });
+  for (const place of ['pop-up', 'page']) {
+    if (place === 'page') await fullPage(page);
+    await page.locator('.ticket-header').getByRole('button', { name: 'More actions' }).click();
+    await expect(page.getByText('Move to Todo', { exact: true })).toBeInViewport();
+    await page.keyboard.press('Escape');
+  }
+});
+
+for (const place of ['pop-up', 'page']) test(`a message stays in the window on older Safari in the ${place}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 600 });
+  await openReview(page, { ...long, thread: { status: 'todo', state: 'working', started_at: at, owner: 'alice', owner_mine: true, task: 'Say hello' }, jobs: [] });
+  await expect(review(page).getByText(/^Remark /).first()).toBeVisible();
+  if (place === 'page') await fullPage(page);
+  expect(await oldContainers(page)).toBe(1);
+  await page.locator('.ticket-header').getByRole('button', { name: 'More actions' }).click();
+  await page.getByText('Move to Todo', { exact: true }).click();
+  const toast = page.locator('.action-toast');
+  for (const end of [false, true]) {
+    if (end) await scroller(page);
+    await expect(toast).toBeInViewport({ ratio: 1 });
+    expect(await toast.evaluate(node => window.innerHeight - node.getBoundingClientRect().bottom), 'the message stays at the foot of the window').toBeLessThan(40);
+  }
 });
 
 test.describe('touch', () => {

@@ -84,10 +84,22 @@ When('I check off {string}', ({ page }, name: string) => review(page).getByRole(
 When('I reload the ticket', async ({ page }) => { await page.reload(); });
 Then('{string} is checked off', ({ page }, name: string) => expect(review(page).getByRole('checkbox', { name })).toBeChecked());
 When('I read a long discussion to its end', async ({ page }) => {
-  await review(page).getByRole('textbox', { name: 'Add a comment', exact: true }).fill(Array.from({ length: 60 }, (_, day) => `Day ${day + 1}: watered`).join('\n'));
-  await review(page).getByRole('button', { name: 'Comment', exact: true }).click();
-  await review(page).getByText('Day 60: watered').scrollIntoViewIfNeeded();
-  await expect(review(page).getByRole('heading', { name: 'Plant herbs' })).not.toBeInViewport();
+  await page.setViewportSize({ width: 1180, height: 660 });
+  const ticket = review(page);
+  const title = ticket.getByRole('heading', { name: 'Plant herbs' });
+  const criteria = ticket.getByRole('region', { name: 'Success criteria' });
+  const head = (await title.boundingBox())!;
+  expect((await criteria.boundingBox())!.x).toBeGreaterThan(head.x + head.width);
+  for (let day = 1; day <= 8; day++) {
+    const words = 'Watered on day ' + day;
+    await comment(page, words);
+    await expect(ticket.getByText(words, { exact: true })).toBeVisible();
+  }
+  await ticket.getByRole('button', { name: /Show .* earlier/ }).click();
+  const first = ticket.getByText('Watered on day 1', { exact: true });
+  await first.scrollIntoViewIfNeeded();
+  await expect(first).toBeInViewport();
+  await expect(title).not.toBeInViewport();
 });
 Then('{string} is still in sight', ({ page }, name: string) => expect(review(page).getByRole('checkbox', { name })).toBeInViewport());
 When('I write the ticket {string} for tomorrow', ({ page }, title: string) => addTicket(page, title, { due: 'Tomorrow' }));

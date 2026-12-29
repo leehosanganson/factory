@@ -9,19 +9,19 @@ const Header = createContext<HTMLElement | null>(null);
 
 export function TicketPage({ id, children }: { id?: string; children: ReactNode }) {
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
-  return <>
+  return <div className="ticket-layout ticket-page">
     <div className="request-top">
       <IconLink className="request-back" icon="back" label="← Board" href="#workbench" />
       <div className="ticket-header" ref={setHeader}/>
       {id && <TicketPeople id={id}/>}
     </div>
     <Header.Provider value={header}>{children}</Header.Provider>
-  </>;
+  </div>;
 }
 
 export function TicketHeader({ children }: { children: ReactNode }) {
   const header = useContext(Header);
-  return header ? createPortal(children, header) : children;
+  return header ? createPortal(children, header) : null;
 }
 
 export function RequestPeek({ id, close: leave, children }: { id: string; close: () => void; children: ReactNode }) {
@@ -49,29 +49,31 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
     <div className="peek-layer" ref={layer}>
       <div className="peek-shade" aria-hidden="true" onClick={close}/>
       <div className="request-peek" role="dialog" aria-modal="true" aria-label="Ticket review" tabIndex={-1} ref={panel}>
-        <header className="peek-actions">
-          <span className="peek-handle" aria-hidden="true"
-            onPointerDown={event => {
-              drag.current = { id: event.pointerId, y: event.clientY };
-              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
-            }}
-            onPointerCancel={() => { drag.current = null; }}
-            onPointerUp={event => {
-              const from = drag.current;
-              drag.current = null;
-              if (!from || from.id !== event.pointerId) return;
-              const distance = event.clientY - from.y;
-              if (distance >= 60) close();
-              if (distance <= -16) window.location.hash = '#request/' + encodeURIComponent(id) + '/page';
-            }}/>
-          <div className="ticket-header" ref={setHeader}/>
-          <TicketPeople id={id} />
-          <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />
-          <IconButton icon="close" label="Close" onClick={close} />
-        </header>
-        {/* While the sheet is modal the board behind it is inert, so action results show at the top of the sheet. */}
+        {/* Fixed messages must stay outside the size container, including on older Safari. */}
         <div className="page-messages peek-messages"><ToastSlot rank={2} /></div>
-        <Header.Provider value={header}>{children}</Header.Provider>
+        <div className="ticket-layout">
+          <header className="peek-actions">
+            <span className="peek-handle" aria-hidden="true"
+              onPointerDown={event => {
+                drag.current = { id: event.pointerId, y: event.clientY };
+                try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
+              }}
+              onPointerCancel={() => { drag.current = null; }}
+              onPointerUp={event => {
+                const from = drag.current;
+                drag.current = null;
+                if (!from || from.id !== event.pointerId) return;
+                const distance = event.clientY - from.y;
+                if (distance >= 60) close();
+                if (distance <= -16) window.location.hash = '#request/' + encodeURIComponent(id) + '/page';
+              }}/>
+            <div className="ticket-header" ref={setHeader}/>
+            <TicketPeople id={id} />
+            <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />
+            <IconButton icon="close" label="Close" onClick={close} />
+          </header>
+          <Header.Provider value={header}>{children}</Header.Provider>
+        </div>
       </div>
     </div>
   );

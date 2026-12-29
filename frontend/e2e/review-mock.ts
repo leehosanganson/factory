@@ -58,6 +58,13 @@ export async function showReview(page: Page) {
   await expect(review(page).getByRole('heading', { level: 2 })).toBeVisible();
 }
 
+// oldContainers makes size containers hold their fixed children, as older Safari does and current Chrome no longer does.
+export const oldContainers = (page: Page) => page.evaluate(() => {
+  const found = [...document.querySelectorAll<HTMLElement>('*')].filter(node => getComputedStyle(node).containerName === 'ticket');
+  for (const node of found) node.style.contain = 'layout';
+  return found.length;
+});
+
 export const review = (page: Page) => page.locator('.thread-result');
 export const diff = (page: Page, path = 'README.md') => review(page).getByRole('group', { name: 'Change to ' + path });
 

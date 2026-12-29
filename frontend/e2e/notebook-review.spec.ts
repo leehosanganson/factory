@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { checkScreen } from './notebook-screens.js';
 import { expectNoBannedNotebookWords } from './notebook-wording.js';
+import { oldContainers } from './review-mock.js';
 
 // The review of an agent's result in a notebook, against mocked routes. The mock answers the review and the
 // Keep, Discard and Restore the version before this routes with the same status codes and error bodies the
@@ -606,10 +607,24 @@ for (const restore of [false, true]) {
       await review.getByRole('button', { name: 'Restore the version before this' }).click();
       await review.getByRole('button', { name: 'Yes, restore it' }).click();
     } else {
-      const undo = review.getByRole('button', { name: 'Undo', exact: true });
-      const link = (await review.getByRole('link', { name: 'Open this review on its own page' }).boundingBox())!;
-      const button = (await undo.boundingBox())!;
-      expect(button.y, 'the Undo toast clears the review link').toBeGreaterThanOrEqual(link.y + link.height);
+      const ticket = page.getByRole('dialog', { name: 'Ticket review' });
+      const undo = ticket.getByRole('button', { name: 'Undo', exact: true });
+      const clear = async () => {
+        await expect(undo).toBeInViewport({ ratio: 1 });
+        expect(await ticket.locator('.action-toast').evaluate(node => window.innerHeight - node.getBoundingClientRect().bottom), 'the message stays at the foot of the window').toBeLessThan(40);
+        const link = (await review.getByRole('link', { name: 'Open this review on its own page' }).boundingBox())!;
+        const button = (await undo.boundingBox())!;
+        expect(button.x + button.width <= link.x || link.x + link.width <= button.x ||
+          button.y + button.height <= link.y || link.y + link.height <= button.y, 'Undo clears the review link').toBe(true);
+      };
+      await expect(ticket.locator('.action-toast [data-outcome]')).toBeFocused();
+      await clear();
+      await oldContainers(page);
+      await page.setViewportSize({ width: 1180, height: 440 });
+      await ticket.evaluate(node => { node.scrollTop = 0; });
+      await clear();
+      expect(await ticket.evaluate(node => { node.scrollTop = node.scrollHeight; return node.scrollTop; })).toBeGreaterThan(0);
+      await clear();
       await undo.click();
     }
     await expect(status).toContainText('Ready to review');

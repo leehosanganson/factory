@@ -153,7 +153,6 @@ textarea::-webkit-resizer { background: transparent; }
 @keyframes sheet-in { from { bottom: -100dvh; } }
 
 /* Sheet hierarchy */
-.thread-result > .request-context { margin: var(--space-2) 0; gap: var(--space-2); }
 .request-context .assignee-field { max-width: 100%; }
 .ticket-talk > .request-details { margin-top: var(--space-3); }
 .ticket-talk > .request-details > summary { width: 100%; color: var(--ink); }

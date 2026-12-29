@@ -340,6 +340,8 @@ test('on the full page the heading fills the list up to the Add asset button', a
   await openReview(page, { assets: [changedNote, note] });
   await page.getByRole('button', { name: 'Open full page' }).or(page.getByRole('link', { name: 'Open full page' })).click();
   await expect(page).toHaveURL(/\/page$/);
+  // The address changes before the pop-up is gone.
+  await expect(page.getByRole('dialog', { name: 'Ticket review' })).toHaveCount(0);
   const right = async (part: ReturnType<typeof mentioned>) => { const box = (await part.boundingBox())!; return Math.round(box.x + box.width); };
   const list = page.getByRole('region', { name: 'Mentioned' });
   await expect(list).toBeVisible();
