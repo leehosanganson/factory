@@ -41,7 +41,7 @@ for (const scheme of schemes) {
       await page.getByRole('button', { name: 'New ticket' }).click();
       await chooseProject(page, 'fixture');
       await page.getByLabel('Ticket title', { exact: true }).fill(task);
-      await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+      await page.getByRole('button', { name: 'Save draft', exact: true }).click();
       await page.locator('.drafts-tray summary').click();
       await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
       await shoot(page, `not-ready-${scheme}-${width}`);

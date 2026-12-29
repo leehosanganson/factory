@@ -245,7 +245,7 @@ test('a saved draft shows its criteria and lets you change them', async ({ page 
   await form.getByLabel('Ticket title').fill('Later');
   await form.getByRole('button', { name: 'Add success criteria' }).click();
   await form.getByLabel('Success criteria', { exact: true }).fill('One\nTwo');
-  await form.getByRole('button', { name: 'Save as draft' }).click();
+  await form.getByRole('button', { name: 'Save draft' }).click();
   const tray = page.locator('.drafts-tray');
   if (!await tray.evaluate((node: HTMLDetailsElement) => node.open)) await tray.locator('summary').click();
   await expect(tray.getByText('2 success criteria')).toBeVisible();

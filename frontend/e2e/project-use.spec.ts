@@ -608,7 +608,7 @@ test('a request added after the person left the page leaves no choice behind', a
     await route.fulfill({ status: 201, json: { thread: { id: 'loaf', title: 'Bake the first loaf', status: 'todo', project: 'bakery', job_ids: [], created_at: '2026-02-09T09:00:00Z', updated_at: '2026-02-09T09:00:00Z' } } });
   });
   await page.route('**/ui/api/v1/threads/loaf/goal', route => route.fulfill({ json: {} }));
-  await page.locator('#assign-request').click();
+  await form.getByRole('button', { name: 'Add to Todo' }).click();
   await expect.poll(() => asked).toBe(true);
   await page.evaluate(() => { location.hash = '#project/p2'; });
   await expect(page.locator('h1')).toHaveText('Garden');

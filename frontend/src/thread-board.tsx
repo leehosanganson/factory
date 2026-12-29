@@ -98,7 +98,7 @@ function useBoardNews(threads: Thread[]) {
   }, [threads]);
 }
 
-export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], morePages = false, assign }: {
+export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
   loading?: boolean;
   // subtitle sits under the page title; messages are the page's own notices.
@@ -118,7 +118,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   onSelect: SelectCard;
   onQueue: (request: ThreadRequest, key: string, goalID?: string) => Promise<void>;
   // onAddTicket adds a ticket that no agent works on yet; it rejects with a message to show in the composer.
-  onAddTicket: (ticket: TicketRequest, key: string, goalID?: string) => Promise<void>;
+  onAddTicket: (ticket: TicketRequest, key: string, goalID: string | undefined, signal: AbortSignal) => Promise<void>;
   // onQuickAdd does the same for the title field in Todo, without a toast.
   onQuickAdd: (ticket: TicketRequest, key: string) => Promise<void>;
   // onAskCheck sends the request page's check follow-up for a finished card; it rejects with a message to show on the card.
@@ -133,6 +133,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   onScope?: (scope: 'mine' | 'project') => void;
   // people fills the owner filter; morePages is true when older requests exist beyond the loaded rows.
   people?: Person[];
+  // peopleLoaded is false until that list is read.
+  peopleLoaded?: boolean;
   morePages?: boolean;
   // assign lets a card's Assignee picker save a pick; without it cards show the assignee only.
   assign?: ThreadAssign;
@@ -626,7 +628,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       </span>
     </div>
     <div className={phone ? 'board-tools is-line' : 'board-tools'}>{!belowSetup && ticketTools}</div>
-    <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
+    <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} peopleLoaded={peopleLoaded} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
   return <Page id="requests" title="Board" label={label} subtitle={subtitle} tools={tools} messages={<>

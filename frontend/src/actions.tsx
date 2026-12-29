@@ -214,9 +214,10 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
 
 // notify shows the result of a change that is reported without running it here, such as a schedule paused on
 // its own card. It follows the same rules as runAction's toast. page is where the toast belongs, for an action that
-// goes on to open another page itself. next is offered as a button beside the words.
-export function notify(text: string, tone: Toast['tone'] = 'note', page?: string, next?: NextStep) {
-  showToast(text, tone, undefined, undefined, false, page, next);
+// goes on to open another page itself. next is offered as a button beside the words. scope sends it to a slot of the same
+// scope while there is one.
+export function notify(text: string, tone: Toast['tone'] = 'note', page?: string, next?: NextStep, scope?: string) {
+  showToast(text, tone, undefined, scope, false, page, next);
   announce(text, tone === 'error' ? 'assertive' : 'polite');
 }
 

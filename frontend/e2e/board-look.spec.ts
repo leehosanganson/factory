@@ -196,7 +196,7 @@ async function saveDraft(page: Page, words: string) {
   await page.locator('#new-request').click();
   await chooseProject(page, 'fixture');
   await page.getByLabel('Ticket title', { exact: true }).fill(words);
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
 }
 
 for (const phone of [false, true]) {

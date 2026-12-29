@@ -9,9 +9,10 @@ export type OwnerFields = { owner?: string; owner_name?: string; owner_mine?: bo
 // People change their names while others have Factory open, so the list is read again this often and when the window is used again.
 const peopleRefreshMs = 30000;
 
-// usePeople loads the people a request can be assigned to, once the session is signed in, and keeps their names fresh. A failed load leaves the list as it was.
-export function usePeople(enabled: boolean, csrf: string, accountName?: string): Person[] {
+// usePeople loads the people a request can be assigned to, once the session is signed in, and keeps their names fresh. A failed load leaves the list as it was. loaded is false until the first list is here, so an empty one is not taken for everyone being gone.
+export function usePeople(enabled: boolean, csrf: string, accountName?: string): { people: Person[]; loaded: boolean } {
   const [people, setPeople] = useState<Person[]>([]);
+  const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
@@ -19,7 +20,9 @@ export function usePeople(enabled: boolean, csrf: string, accountName?: string):
       .then(async (response) => {
         if (!response.ok) return;
         const next = (await response.json() as { people?: Person[] }).people ?? [];
-        if (!controller.signal.aborted) setPeople((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+        if (controller.signal.aborted) return;
+        setPeople((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+        setLoaded(true);
       })
       .catch(() => undefined);
     void load();
@@ -31,7 +34,7 @@ export function usePeople(enabled: boolean, csrf: string, accountName?: string):
       window.removeEventListener('focus', load);
     };
   }, [enabled, csrf, accountName]);
-  return people;
+  return { people, loaded };
 }
 
 // ownerLabel is the request page's owner text: the name, marked "(you)" for the signed-in owner, or "No owner yet".

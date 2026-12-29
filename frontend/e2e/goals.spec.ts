@@ -516,7 +516,7 @@ async function draftFlow(page: Page, width: number, height: number, suffix: stri
   await page.getByLabel('Ticket title', { exact: true }).fill('Update the spring menu page.');
   await picker.scrollIntoViewIfNeeded();
   await shot(page, `new-request-goal-${suffix}`);
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await reopen(page);
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -595,7 +595,7 @@ test('a failed goal attach keeps the request and says so', async ({ page }) => {
   await picker.click();
   await page.getByRole('option', { name: 'Launch the spring menu' }).click();
   await page.getByLabel('Ticket title', { exact: true }).fill('Update the spring menu page.');
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByText('Your ticket was sent, but it could not be added to the goal. Try again from the ticket page.')).toBeVisible();
@@ -662,7 +662,7 @@ test('a failed goal picker on a request says so, and Try again loads the goals',
   await expect(page.getByLabel('Ticket title', { exact: true })).toBeVisible();
   failing = true;
   await page.getByLabel('Ticket title', { exact: true }).fill('Update the spring menu page.');
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   const control = page.getByRole('form', { name: 'Ticket goal' });

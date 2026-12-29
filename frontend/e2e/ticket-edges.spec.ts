@@ -10,14 +10,15 @@ for (const width of [1440, 390]) {
     const dialog = page.getByRole('dialog', { name: 'New ticket' });
     const title = dialog.getByLabel('Ticket title');
     await title.fill('Compare flour prices');
-    const draft = dialog.getByRole('button', { name: 'Save as draft' });
-    const start = await draft.evaluate(button => {
+    const draft = dialog.getByRole('button', { name: 'Save draft' });
+    const start = await draft.boundingBox();
+    expect(start!.x).toBe((await title.boundingBox())!.x);
+    const padding = await draft.evaluate(button => {
       const range = document.createRange();
       range.selectNodeContents(button);
-      return range.getBoundingClientRect().left;
+      return range.getBoundingClientRect().left - button.getBoundingClientRect().left;
     });
-    expect(start - (await draft.boundingBox())!.x).toBeGreaterThanOrEqual(12);
-    expect.soft(start).toBe((await title.boundingBox())!.x);
+    expect(padding).toBeGreaterThanOrEqual(12);
     await dialog.locator('.assignee-trigger').click();
     const menu = dialog.locator('.assignee-menu');
     await expect(menu).toBeInViewport({ ratio: 1 });

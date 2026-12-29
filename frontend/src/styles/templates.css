@@ -31,10 +31,11 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .draft-chips .composer-project { grid-template-columns: minmax(0, 1fr); }
 .draft-chips > * { max-width: 100%; overflow-wrap: anywhere; }
 .workbench .draft-chips .draft-chip[data-set=true] { background: var(--accent-tint); color: var(--accent); border-color: var(--accent); }
-.draft-chips .assignee-trigger { --face-size: 18px; }
-.workbench .draft-chips button.draft-chip { white-space: nowrap; }
+.draft-chips .assignee-trigger { --face-size: 18px; width: 100%; }
+.draft-chips .assignee-name { margin-right: auto; }
+.workbench .draft-chips button.draft-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Escape the scrolling dialog, even when a long project name wraps the chips. */
-.ticket-compose .draft-chips > .assignee-picker { anchor-name: --draft-assignee; }
+.ticket-compose .draft-chips > .assignee-picker { anchor-name: --draft-assignee; width: 180px; }
 .ticket-compose .draft-chips > .assignee-picker > .assignee-menu {
   position: fixed; inset: 0; margin: auto; width: 408px; height: fit-content; max-width: 65vw; max-height: min(360px, 60dvh); background: var(--panel);
 }
@@ -47,7 +48,10 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .ticket-compose .assignee-menu:not([data-search]):has(.assignee-group + .assignee-group), .ticket-compose .assignee-menu[data-search] .assignee-groups:has(.assignee-group + .assignee-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ticket-compose .assignee-group { align-content: start; }
 .ticket-compose .assignee-group .assignee-option-name { white-space: normal; overflow-wrap: anywhere; }
-.ticket-compose .template-start .select-list { top: auto; bottom: calc(100% + 4px); right: 0; left: auto; min-width: 260px; }
+/* As wide as its names, up to the free room left of the two ticket buttons; a longer name wraps. */
+.ticket-compose .template-start .select-picker > .select-list { top: auto; bottom: calc(100% + 4px); right: 0; left: auto; width: max-content; min-width: 260px; max-width: min(360px, 94vw - 310px); }
+.ticket-compose .template-start .assignee-option { padding-block: 6px; }
+.ticket-compose .template-start .assignee-option-name { white-space: normal; overflow-wrap: anywhere; }
 .ticket-compose .composer-project .select-list { min-width: min(320px, 80vw); }
 .ticket-compose .draft-chips > .select-picker > .select-list { min-width: 124px; right: 0; left: auto; }
 .ticket-compose .assignee-group + .assignee-group { margin: 0; padding: 0; border: 0; }
@@ -58,21 +62,32 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .draft-dates > button { flex: 1; }
 .draft-dates > input { width: 100%; }
 .draft-dates button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-tint); }
-.ticket-compose .request-send { display: flex; align-items: center; padding-top: 16px; }
+/* A message about an earlier ticket stands in the form, so it lies over no button. */
+.ticket-compose .action-toast { position: static; width: auto; max-width: none; margin: 0; }
+.request-foot { container: compose-foot / inline-size; margin-top: var(--space-1); }
+.ticket-compose .request-send { align-items: center; margin-top: 0; }
+.ticket-compose .request-send > :is(#add-ticket, #assign-request) { font-weight: 600; }
+.ticket-compose .request-send > #save-draft { margin-right: auto; }
+/* The longer of its two labels always holds the width, so a new pick moves nothing. */
+.ticket-compose #add-ticket::after { content: 'Add unassigned'; display: block; height: 0; overflow: hidden; visibility: hidden; }
 .ticket-compose .template-start .select-trigger { border: 0; box-shadow: none; margin: 0; }
-.ticket-compose .request-send > kbd { font: var(--type-small); color: var(--muted); }
 .quick-add button[type=submit] { justify-self: end; }
 @media (max-width: 640px) {
   dialog.ticket-compose { width: 100%; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); margin-bottom: var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(12px, env(safe-area-inset-top))); }
   .workbench .ticket-compose #draft-body { font-size: 16px; min-height: 56px; }
-  .ticket-compose .request-send > kbd { display: none; }
   .ticket-compose .request-send { gap: 4px; }
+  /* It takes the free room of its line. Its own width is fixed, so another pick moves nothing. */
+  .ticket-compose .draft-chips > .assignee-picker { flex: 1 1 220px; }
   .ticket-compose:has(.assignee-sheet[open])::before { visibility: hidden; }
   .ticket-compose .assignee-sheet .assignee-option { min-height: 52px; gap: 4px; padding-inline: 4px; }
   .ticket-compose .assignee-group-name { flex-direction: column; gap: 0; }
-  .ticket-compose .request-send > .template-start { margin: 0 auto 0 0; }
-  .ticket-compose .request-send > .template-start .select-trigger { padding-inline: 4px; }
-  .ticket-compose .request-send:has(.template-start) > button:first-child { margin-right: 0; }
+  .ticket-compose .request-send > .template-start { margin: 0 auto 0 0; flex-basis: 100%; justify-items: start; }
+}
+/* Too narrow for three buttons in a row (339px): two even columns instead of one button left over. */
+@container compose-foot (width < 21.5rem) {
+  .ticket-compose .request-send { display: grid; grid-template-columns: 1fr 1fr; }
+  .ticket-compose .request-send > #save-draft { margin: 0; }
+  .ticket-compose .request-send > #save-draft:first-child { grid-column: 1 / -1; justify-self: start; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

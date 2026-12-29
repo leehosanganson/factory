@@ -6,7 +6,7 @@ Then('the new ticket is for {string}', ({ page }, project: string) => expect(she
 async function ask(page: Page, task: string) {
   await startTicket(page);
   await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(task);
-  await sheet(page, 'New ticket').getByRole('button', { name: 'Start', exact: true }).click();
+  await sheet(page, 'New ticket').getByRole('button', { name: 'Start now', exact: true }).click();
   // Sending opens the ticket. A step that came before it would find the ticket over its page.
   await expect(review(page)).toBeVisible();
 }
@@ -239,7 +239,7 @@ When('I use the template {string} in {string}', async ({ page }, name: string, p
   await page.getByRole('region', { name: 'Templates' }).getByRole('button', { name: `Use ${name}`, exact: true }).click();
   const form = sheet(page, 'New ticket');
   await expect(form.getByRole('button', { name: 'Project', exact: true })).toHaveText(project);
-  await form.getByRole('button', { name: 'Start', exact: true }).click();
+  await form.getByRole('button', { name: 'Start now', exact: true }).click();
   await expect(form).toBeHidden();
 });
 Then('the Board shows {int} tickets {string} under {string}', async ({ page }, count: number, title: string, name: string) => {
@@ -250,7 +250,7 @@ Then('the Board shows {int} tickets {string} under {string}', async ({ page }, c
 When('I save the draft {string}', async ({ page }, title: string) => {
   await startTicket(page);
   await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(title);
-  await sheet(page, 'New ticket').getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await sheet(page, 'New ticket').getByRole('button', { name: 'Save draft', exact: true }).click();
   await expect(sheet(page, 'New ticket')).toBeHidden();
 });
 When('I change the draft {string} to {string} and send it', async ({ page }, title: string, words: string) => {

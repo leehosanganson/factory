@@ -24,7 +24,7 @@ async function addDraft(page: Page, task: string) {
   await chooseProject(page, 'fixture');
   await page.getByLabel('Ticket title', { exact: true }).fill(task);
   await expect(page.getByLabel('Ticket title', { exact: true })).toHaveAccessibleDescription('Never paste passwords or API keys.');
-  await page.getByRole('button', { name: 'Save as draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
   await page.locator('.drafts-tray summary').click();
 }
 

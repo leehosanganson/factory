@@ -1,6 +1,7 @@
 import { api } from './api';
 import type { Thread } from './thread-card';
 import { clearQuickTickets } from './quick-tickets';
+import { setTicketAttempt } from './ticket-attempt';
 import type { ThreadRequest } from './thread-board';
 import type { Criterion } from './ticket-criteria';
 
@@ -12,6 +13,8 @@ import type { Criterion } from './ticket-criteria';
 export type StoredDraft = { key: string; requestKey: string; request: ThreadRequest; goalID?: string };
 
 const draftsKey = 'factory.drafts.v1';
+// ownerKey names the person whose unsent text this tab keeps.
+const ownerKey = 'factory.unsent.owner.v1';
 const trayKey = 'factory.drafts.open';
 const foldedKey = 'factory.board.folded';
 const composeKey = 'factory.compose.v1';
@@ -229,7 +232,19 @@ export function saveLineNotes(threadID: string, notes: LineNote[]) {
   write(notesPrefix + threadID, notes.length ? JSON.stringify(notes) : '');
 }
 
-// Signing out must not leave one person's unsent text for the next person in this browser.
+// claimUnsentText runs before anything is shown to the person who is signed in. Another tab may have signed in someone
+// else, so text that belongs to another person is dropped. Text without an owner is from before owners were kept: it stays
+// with the first person seen, but a ticket that was being sent does not.
+export function claimUnsentText(person?: string) {
+  if (!person) return;
+  const owner = read(ownerKey);
+  if (owner && owner !== person) clearUnsentText();
+  else if (!owner) setTicketAttempt(null);
+  write(ownerKey, person);
+}
+
+// Signing out must not leave one person's unsent text for the next person in this browser. The owner stays named, so text
+// written after this is not taken for older text without one.
 export function clearUnsentText() {
   unsentFollowups.clear();
   unsentAnswers.clear();
@@ -237,6 +252,7 @@ export function clearUnsentText() {
   unsentCriteria.clear();
   unsentNotes.clear();
   clearQuickTickets();
+  setTicketAttempt(null);
   try {
     for (const key of Object.keys(window.sessionStorage)) {
       if (key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
@@ -248,11 +264,11 @@ export type TicketDetails = Pick<Thread, 'priority' | 'due_date' | 'labels'>;
 
 // Creation does not accept dates, priority or labels. Like a goal, these are separate writes:
 // failure must not turn a successful creation into a second ticket on retry.
-export async function attachTicketDetails(thread: Thread, details: TicketDetails | undefined, csrf?: string) {
+export async function attachTicketDetails(thread: Thread, details: TicketDetails | undefined, csrf?: string, signal?: AbortSignal) {
   if (!details) return true;
   const save = async (path: string, fields: TicketDetails) => {
     await api('/v1/threads/' + encodeURIComponent(thread.id) + '/' + path, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields),
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fields), signal,
     }, csrf);
     Object.assign(thread, fields);
   };
