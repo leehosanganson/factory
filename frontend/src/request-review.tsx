@@ -1,4 +1,4 @@
-import { TicketHeader } from './request-peek';
+import { TicketHeader, useOpenColumn } from './request-peek';
 import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
@@ -603,6 +603,18 @@ function EarlierChangeNote({ job }: { job: Job }) {
   );
 }
 
+function FoldedCriteria({ thread }: { thread: Thread }) {
+  const rows = thread.criteria ?? [];
+  const openColumn = useOpenColumn();
+  return rows.length ? <button type="button" className="quiet folded-criteria" onClick={event => {
+    const layout = event.currentTarget.closest('.ticket-layout')!;
+    openColumn();
+    const list = layout.querySelector<HTMLElement>('.success-criteria');
+    list?.focus({ preventScroll: true });
+    list?.scrollIntoView({ block: 'nearest' });
+  }}><CriteriaCount rows={rows}/></button> : null;
+}
+
 function OpenCriteria({ thread }: { thread: Thread }) {
   const rows = thread.criteria ?? [];
   return rows.some(row => !row.checked) ? <small className="criteria-open"><CriteriaCount rows={rows}/></small> : null;
@@ -679,6 +691,7 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
           {job && <ChangesLink job={job} lands={!!approval.button}/>}
           {destination && <span className="decision-destination" title={`Into ${destination}`}>Into {destination}</span>}
         </span>
+        <FoldedCriteria thread={thread}/>
         {(children || approval.button) && <div className="choice-buttons">
           {!approval.question && <OpenCriteria thread={thread}/>}
           {children}
@@ -831,6 +844,7 @@ export function RequestReview(props: ReviewProps) {
   useLayoutEffect(() => { newest.current = latest?.id; });
   const ticket = useRef<HTMLDivElement>(null);
   const outcome = useRef<HTMLSpanElement>(null);
+  const openColumn = useOpenColumn();
   async function approveThread(wanted: () => boolean) {
     const run = latest?.id;
     const answer = await props.approveThread(wanted);
@@ -875,7 +889,7 @@ export function RequestReview(props: ReviewProps) {
   const turn = todo || answering || threadReadOnly && status.key === 'needs_you' ? personTurn(thread) : undefined;
   const ownerTurn = canAssign && turn?.owner && !thread.assigned_agent && !agent ? turn : undefined;
   const assignment = canAssign ? (
-    <span className="assignee-field" data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
+    <span className="assignee-field" data-unassigned={!thread.owner && !assignee || undefined} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
@@ -950,6 +964,12 @@ export function RequestReview(props: ReviewProps) {
               onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
             {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
           </div>
+          <FoldedCriteria thread={thread}/>
+          {(missing || canAssign) && <IconButton className="folded-add" icon="plus" label="Add ticket fields" onClick={() => {
+            openColumn();
+            setExtra(true);
+            outcome.current?.focus();
+          }}/>}
           <div className="ticket-tools">
             {ticketAssets.trigger}
             {criteria.trigger}
