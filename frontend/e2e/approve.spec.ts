@@ -352,6 +352,7 @@ for (const width of [390, 1280]) {
       await expect(approve).toBeVisible();
       // The sticky decision row ends with the primary action.
       if (width === 390) await expect(review.locator('.ticket-choice button')).toHaveText(['Send back', 'Approve']);
+      await expect(review.getByText('No files were changed.', { exact: true })).toHaveCount(kind === 'answer' ? 1 : 0);
       if (kind === 'practice') {
         await expect(approve).toHaveAttribute('title', 'Approve marks this as done. Your files stay as they are.');
         await expect(download).toHaveClass(/secondary/);
@@ -375,6 +376,36 @@ for (const width of [390, 1280]) {
     });
   }
 }
+
+// The run after a pull request only answered. Approve is about that answer, and the pull request keeps its link.
+test('approves an answer that follows a pull request without merging', async ({ page }) => {
+  let done = false;
+  const thread = () => ({ id, title: 'Check the footer', project: 'site', status: 'done', created_at: now, updated_at: now, pull_request: { url: prLink, number: 3 }, ...(done ? { completed_at: now } : {}) });
+  const path = '**/ui/api/v1/threads/' + id;
+  await page.route('**/ui/api/v1/threads?limit=50', route => route.fulfill({ json: { threads: [thread()] } }));
+  await page.route(path, route => route.fulfill({ json: { thread: thread(), assets: [{ title: '', at: now, group: 'changed', kind: 'pull_request', number: 3, url: prLink, state: '', removable: false }], jobs: [
+    { id: 'change', status: 'succeeded', created_at: now, updated_at: now, changes, reply: 'Updated the footer links.', specification: { repository: 'site', task: 'Check the footer' }, pull_request: { url: prLink, number: 3 } },
+    { id: 'answer', status: 'succeeded', created_at: now, updated_at: now, can_accept: !done, reply: 'The header links already work.', specification: { repository: 'site', task: 'And the header?' } },
+  ] } }));
+  await page.route(path + '/entries**', route => route.fulfill({ json: { entries: [
+    { id: 'reply:change', job_id: 'change', kind: 'result', author_kind: 'agent', author: 'helper', author_name: 'Pi', body: 'Updated the footer links.', created_at: now },
+    { id: 'reply:answer', job_id: 'answer', kind: 'result', author_kind: 'agent', author: 'helper', author_name: 'Pi', body: 'The header links already work.', created_at: now },
+  ], has_more: false, next_cursor: '' } }));
+  await page.route(path + '/merge', route => {
+    expect(route.request().headers()['if-match']).toBe('"answer"');
+    done = true;
+    return route.fulfill({ json: { thread: thread(), merged: false, already_merged: false } });
+  });
+  await signIn(page, (await fixture()).submitterToken);
+  await page.evaluate(target => { window.location.hash = target; }, '#request/' + id);
+  const review = sheet(page);
+  await expect(review.getByText('No files were changed.', { exact: true })).toBeVisible();
+  await expect(review.getByRole('region', { name: 'Changed' }).locator(`a[href="${prLink}"]`)).toBeVisible();
+  await expect(approveButton(page)).toHaveText('Approve');
+  await expect(approveButton(page)).toHaveAttribute('title', 'Approve marks this answer as done.');
+  await approveButton(page).click();
+  await expect(page.locator('[data-announcer="polite"]')).toContainText('Approved. Ticket marked as done.');
+});
 
 test('a reader sees who can approve a practice result', async ({ page }) => {
   await openResult(page, 'practice', true);

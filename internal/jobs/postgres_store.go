@@ -1720,10 +1720,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if err != nil {
 		return err
 	}
-	// A Thread run that asked the person a question has not finished the work, so
-	// it may succeed with nothing published. Outside a Thread nobody can answer.
-	// So may one whose result is the notes and tickets it handed in.
-	unpublished := threadID != "" && evidence.AwaitingAnswer != nil
+	// A ticket can receive a question, a text answer or a hand-in instead of a published change.
+	unpublished := threadID != "" && (evidence.AwaitingAnswer != nil || evidence.AnswerOnly())
 	if threadID != "" && !unpublished {
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID).Scan(&unpublished); err != nil {
 			return errors.New("read PostgreSQL hand-in")

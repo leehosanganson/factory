@@ -400,6 +400,11 @@ func ValidAwaitingAnswer(answer *AwaitingAnswer) bool {
 	return utf8.RuneCountInString(answer.Question) >= 1 && utf8.RuneCountInString(answer.Question) <= MaxAwaitingQuestionRunes && validText(answer.Question, 1, 4*MaxAwaitingQuestionRunes, false)
 }
 
+// AnswerOnly reports a public reply without a question or file changes.
+func (e VerificationEvidence) AnswerOnly() bool {
+	return e.AwaitingAnswer == nil && strings.TrimSpace(e.Reply) != "" && len(e.Changes) == 0 && !e.ChangesTruncated
+}
+
 func ValidTaskReply(reply string, truncated bool) bool {
 	return (reply != "" || !truncated) && validText(reply, 0, MaxTaskReplyBytes, true)
 }

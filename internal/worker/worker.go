@@ -21,6 +21,7 @@ type ExecutionResult struct {
 	ProviderOutcome                *restjobs.ProviderOutcome
 	ProviderOutcomeRequired        bool
 	ProviderWriteMayHaveDispatched bool
+	answerOnly                     bool
 	Err                            error
 }
 

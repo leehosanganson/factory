@@ -507,6 +507,31 @@ func TestShortDeadlinePublishesWithoutCopy(t *testing.T) {
 	}
 }
 
+func TestAnswerAfterPublishedChange(t *testing.T) {
+	for _, mode := range []string{"process", "host"} {
+		t.Run(mode, func(t *testing.T) {
+			root, results := resolvedTempDir(t), resolvedTempDir(t)
+			initE2ERepository(t, root)
+			controller := &agentGitController{}
+			publisher := &remotePublisherFake{}
+			agent := scriptAgent{script: "echo kept > draft"}
+			if mode == "host" {
+				agent.host = requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir(), Protected: []string{results}})
+			}
+			runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, results, publisher)
+			if controller.finished.Status != restjobs.StatusSucceeded || publisher.calls != 1 {
+				t.Fatal("first run did not publish")
+			}
+			agent.script = "cat draft"
+			runScriptAttempt(t, controller, 1, agent, []string{"true"}, root, results, publisher)
+			finish := controller.finished
+			if finish.Status != restjobs.StatusSucceeded || finish.Publication != nil || publisher.calls != 1 || finish.Evidence.Reply != "done kept" || len(finish.Evidence.Changes) != 0 {
+				t.Fatalf("follow-up answer: %+v", finish)
+			}
+		})
+	}
+}
+
 func TestStartAgainAfterUncertainPublication(t *testing.T) {
 	for _, script := range []string{"true", "echo more > more"} {
 		root, results := resolvedTempDir(t), resolvedTempDir(t)
@@ -520,7 +545,7 @@ func TestStartAgainAfterUncertainPublication(t *testing.T) {
 		publisher.err = nil
 		runScriptAttempt(t, controller, 1, scriptAgent{script: script}, []string{"true"}, root, results, publisher)
 		if script == "true" {
-			if publisher.calls != 1 || controller.finished.Evidence.Failure != restjobs.FailureNoChanges {
+			if publisher.calls != 1 || controller.finished.Status != restjobs.StatusSucceeded || controller.finished.Publication != nil {
 				t.Error("retried uncertain publication")
 			}
 		} else if publisher.calls != 2 || controller.finished.Status != restjobs.StatusSucceeded || changedPaths(controller.finished.Evidence.Changes) != "more" {

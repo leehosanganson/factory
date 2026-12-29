@@ -39,6 +39,8 @@ elif asked '^Plan: '; then
   echo 'Buy the seeds' > "$folder/tickets/2.md"
   echo 'Rent a tractor' > "$folder/tickets/3.md"
   echo 'I proposed three tickets.'
+elif asked '^Which finish'; then
+  echo 'Use a matt finish.'
 elif asked '^Choose a paint'; then
   echo 'The shed gets sage green.'
 elif asked '^Order the paint'; then

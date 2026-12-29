@@ -372,9 +372,29 @@ func TestMergeEarlierPullRequestSafety(t *testing.T) {
 	}
 }
 
+func TestApproveAnswerLeavesEarlierPullRequestAlone(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.finish(t, f.followUp(t, "Is the title readable?"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Yes"})
+	f.github.onRead = func() { t.Error("read GitHub to approve an answer") }
+	s, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(f.handler.projectThreadJobs(t.Context(), s, alice))
+	if err != nil || strings.Contains(string(data), "can_merge") || !strings.Contains(string(data), `"can_accept":true`) || !strings.Contains(string(data), s.Jobs[0].Provider.URL) {
+		t.Fatalf("expected a linked change and an approvable answer: %s %v", data, err)
+	}
+	wantMergeError(t, f.merge(t, mallory, false), 404, "not_found")
+	res := f.merge(t, alice, true)
+	if res.Code != 200 || !strings.Contains(res.Body.String(), `"merged":false`) || f.github.puts.Load() != 0 {
+		t.Fatalf("approve: %d %s", res.Code, res.Body.String())
+	}
+	wantMergeError(t, f.merge(t, bob, true), 409, "thread_closed")
+}
+
 func TestMergeEarlierPullRequestRequiresHead(t *testing.T) {
 	f := newMergeFixture(t, githubOutcome("invalid"), restjobs.StatusSucceeded)
-	f.finish(t, f.followUp(t, "answer"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Yes"})
+	f.finish(t, f.followUp(t, "answer"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{})
 	f.github.onRead = func() { t.Error("read GitHub without a valid head") }
 	f.wantOffer(t, false)
 	wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
