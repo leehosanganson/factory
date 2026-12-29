@@ -208,7 +208,7 @@ body:has(.request-composer[open]) { overflow: hidden; }
 .workbench .ticket-lane .request-card { padding: var(--space-3) var(--space-4); }
 .workbench .ticket-lanes .request-card > .ticket-open { margin-bottom: var(--space-2); }
 /* Keep the face in its usual column, even when it is the only detail. */
-.workbench .ticket-lanes .request-card:has(> .ticket-label > .ticket-progress:only-child > :only-child:not(.ticket-state)):not(:has(.ticket-reason, .live-step, .draft-error)) {
+.workbench .ticket-lanes .request-card:has(> .ticket-label:not([data-undo-in-toast]) > .ticket-progress:only-child > :only-child:not(.ticket-state)):not(:has(.ticket-reason, .live-step, .draft-error)) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;

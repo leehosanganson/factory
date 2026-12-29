@@ -214,6 +214,26 @@ test('editing a saved draft without randomUUID renews the request key', async ({
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('factory.drafts.v1')!)[0].requestKey)).toMatch(/^[a-f0-9]{32}$/);
 });
 
+test('the latest visibility report wins when a question comes fully into view', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    window.IntersectionObserver = class extends IntersectionObserver {
+      constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        super((entries, observer) => {
+          const entry = entries[entries.length - 1];
+          if (!entry.target.matches('.ticket-open') || entry.intersectionRatio < 0.999) return callback(entries, observer);
+          const report = (intersectionRatio: number) => ({ target: entry.target, intersectionRatio } as IntersectionObserverEntry);
+          callback([report(0.5), report(0.999999)], observer);
+          entry.target.setAttribute('data-reported', 'true');
+        }, options);
+      }
+    };
+  });
+  await mockTickets(page, [question(), ...tasks()]);
+  await signIn(page, info);
+  await expect(card(page, 'colour').locator('.ticket-open')).toHaveAttribute('data-reported', 'true');
+  await expect(page.locator('.answer-jump')).toBeHidden();
+});
+
 for (const width of [390, 820, 1440]) test(`sticky header marks a covered question out of sight at ${width}`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });

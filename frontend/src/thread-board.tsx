@@ -423,8 +423,10 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     const resize = new ResizeObserver(() => {
       observer?.disconnect();
       const top = header.getBoundingClientRect().bottom;
-      observer = new IntersectionObserver(([entry]) => setVisibleAnswer(entry.intersectionRatio >= 1 ? firstAnswer : undefined), {
-        rootMargin: `-${top}px 0px 0px`, threshold: 1,
+      // A fully visible title can round to a ratio just below one.
+      const threshold = 0.999;
+      observer = new IntersectionObserver(entries => setVisibleAnswer(entries[entries.length - 1].intersectionRatio >= threshold ? firstAnswer : undefined), {
+        rootMargin: `-${top}px 0px 0px`, threshold,
       });
       observer.observe(button);
     });
