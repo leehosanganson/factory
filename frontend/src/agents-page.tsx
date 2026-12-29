@@ -171,7 +171,8 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   </Page>;
   const { view, state, reason, program, hosts, blocked, away } = facts ?? {};
   const movable = operator && snapshot?.move_agents && snapshot.setups && view?.worker && view.harness;
-  const model = (view?.settings.in_use ? view.settings.in_use.model : view?.settings.model || agent?.model) || (blocked === 'needs_model' ? 'Not chosen' : 'Harness default');
+  const model = !operator && !agent?.ready ? 'Not in use'
+    : (view?.settings.in_use ? view.settings.in_use.model : view?.settings.model || agent?.model) || (blocked === 'needs_model' ? 'Not chosen' : 'Harness default');
   const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
   if (unnamed || (operator && subpage === 'model' && !view?.worker)) return <Page id="agents" title={agent ? agent.label + ' · Model' : 'Model'} className="settings-page agents-page agent-page" back={agent ? <IconLink className="settings-back" icon="back" label={'Back to ' + agent.label} href={agentHref(name)}/> : back}>
     {issue}
