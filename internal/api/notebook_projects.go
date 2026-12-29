@@ -523,6 +523,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
+		if h.onlyInDatabase(person.NotebookNames()) {
+			writePageAnswer(w, nil, errNotebookNotAvailable)
+			return
+		}
 		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", person.pageSearch(q)); ok {
 			writeNotebookAnswer(w, h.withPageIDs("", person.OpenPages(data)))
 		}
@@ -544,6 +548,12 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 	if !projectsfolder.ValidName(route.name) || !person.CanOpen(route.name) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
+	}
+	if !route.inDatabase() {
+		if err := h.refuseInDatabase(r.Context(), route.name); err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
 	}
 	if route.result != "" {
 		h.serveNotebookResult(w, r, route, caller)
@@ -928,7 +938,7 @@ type notebookSummary struct {
 	Title string `json:"title"`
 }
 
-// listNotebooks answers from the Worker's last folder report, so it needs no call.
+// listNotebooks answers from the Worker's last folder report and the database, so it needs no call.
 func listNotebooks(w http.ResponseWriter, person viewer) {
 	ready := person.Notebooks()
 	if ready == nil {

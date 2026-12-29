@@ -83,6 +83,9 @@ type livePages struct {
 
 	mu       sync.Mutex
 	sessions map[string]*liveSession
+
+	// refuse, when set, says why a notebook cannot be edited live.
+	refuse func(ctx context.Context, notebook string) error
 }
 
 func newLivePages(clock livepage.Clock) *livePages {
@@ -170,6 +173,11 @@ func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pag
 func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
 	if live := l.lookup(notebook, pagePath); live != nil {
 		return live, nil
+	}
+	if l.refuse != nil {
+		if err := l.refuse(ctx, notebook); err != nil {
+			return nil, err
+		}
 	}
 	text, hash, err := readLivePage(ctx, pages, notebook, pagePath)
 	if err != nil {

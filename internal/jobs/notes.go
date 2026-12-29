@@ -30,10 +30,13 @@ var (
 
 // NoteStore keeps the notes of notebooks whose home is the database. Refusals a person can meet are the errors of
 // projectsfolder, so they read the same as for a notebook on a Worker. Each call changes
-// a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Every call but NotebookTitle and ExpiredNoteFiles answers
-// ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
+// a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Every call but NotebookHomes, NotebookTitle and
+// ExpiredNoteFiles answers ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
 type NoteStore interface {
 	CreateNotebook(ctx context.Context, notebook, title string) error
+	// NotebookHomes tells which of the named notebooks, or of all when none is named, are in the database or on their
+	// way there, by name. A notebook it leaves out is a Worker's.
+	NotebookHomes(ctx context.Context, only ...string) ([]NotebookHome, error)
 	// NotebookTitle returns false for a notebook that a Worker still keeps, also while it is copied here.
 	NotebookTitle(ctx context.Context, notebook string) (string, bool, error)
 
@@ -75,6 +78,12 @@ func Notes(store any) (NoteStore, error) {
 		return notes, nil
 	}
 	return nil, ErrNotesUnsupported
+}
+
+// NotebookHome is a notebook in the database, or one that is being copied there while a Worker still keeps it.
+type NotebookHome struct {
+	Notebook, Title string
+	Copying         bool
 }
 
 // NoteRef names a note by its ID, which a rename keeps. The notebook is part of it so that a caller who may open one

@@ -115,7 +115,7 @@ func (h *Handler) assignmentAllowed(alias string) bool {
 	if h.repositoryAllowed(alias) {
 		return true
 	}
-	if h.folders != nil && !h.folderTaken()(alias) {
+	if h.folders != nil && !h.folderTaken()(alias) && !h.inDatabase()(alias) {
 		projects, _ := h.folders.known(h.folderWorkers())
 		for _, project := range projects {
 			if project.Name == alias {

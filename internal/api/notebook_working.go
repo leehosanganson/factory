@@ -183,7 +183,7 @@ func waitingShortIDs(data json.RawMessage) (map[string]bool, bool) {
 	return set, true
 }
 
-// readyNotebookNames lists the ready notebooks in the folder report, or returns nil when the report is stale.
+// readyNotebookNames names what readyNotebooks lists, or returns nil as it does.
 func (h *Handler) readyNotebookNames() []string { return notebookNames(h.readyNotebooks()) }
 
 func notebookNames(notebooks []FolderProject) []string {
@@ -197,21 +197,26 @@ func notebookNames(notebooks []FolderProject) []string {
 	return names
 }
 
-// readyNotebooks lists the ready notebooks in the folder report, or returns nil when the report is stale.
+// readyNotebooks lists the notebooks of the database and the other ready ones in the folder report. It returns nil when the
+// database cannot say which it has, or when the report is stale and the database has none.
 func (h *Handler) readyNotebooks() []FolderProject {
+	kept, err := h.databaseNotebooks(context.Background())
+	if err != nil {
+		return nil
+	}
 	f := h.folders
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.freshLocked() {
-		return nil
+		return kept
 	}
 	notebooks := []FolderProject{}
 	for _, project := range f.projects {
-		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) {
+		if project.Kind == projectsfolder.NotebookKind && project.State == string(projectsfolder.StateReady) && !namesFolder(kept, project.Name) {
 			notebooks = append(notebooks, project)
 		}
 	}
-	return notebooks
+	return append(notebooks, kept...)
 }
 
 // hasSucceededJob reports whether one of a notebook's hand-offs in a Thread has succeeded.

@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
@@ -278,6 +279,12 @@ func (f *folderRegistry) storedFolderResult(job restjobs.Snapshot) (FolderResult
 // freshLocked reports whether a Worker with the projects folder has synced recently.
 func (f *folderRegistry) freshLocked() bool {
 	return !f.reportedAt.IsZero() && f.now().Sub(f.reportedAt) <= folderReportTTL
+}
+
+func (f *folderRegistry) fresh() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.freshLocked()
 }
 
 func (f *folderRegistry) readyProject(name string) bool {
@@ -584,12 +591,13 @@ func randomHex() (string, error) {
 
 func (h *Handler) folderOffered() bool { return h.folders != nil }
 
-// claimableFolderNames are the ready folder projects whose aliases no other project uses.
+// claimableFolderNames are the ready folder projects whose aliases no other project uses. No agent works in a notebook of
+// the database yet.
 func (h *Handler) claimableFolderNames() []string {
-	taken := h.folderTaken()
+	taken, inDatabase := h.folderTaken(), h.inDatabase()
 	var names []string
 	for _, name := range h.folders.readyNames() {
-		if !taken(name) {
+		if !taken(name) && !inDatabase(name) {
 			names = append(names, name)
 		}
 	}
@@ -606,12 +614,20 @@ func (h *Handler) folderTaken() func(string) bool {
 	}
 }
 
-// folderAliases are the projects of the projects folder that a request can name, as last reported.
+// folderAliases are the projects of the projects folder that a request can name, as last reported, and the notebooks of
+// the database.
 func (h *Handler) folderAliases() []string {
 	if h.folders == nil {
 		return nil
 	}
-	return slices.DeleteFunc(h.folders.reportedNames(), h.folderTaken())
+	names := h.folders.reportedNames()
+	kept, _ := h.databaseNotebooks(context.Background()) // Without an answer a notebook here only waits, like one of a new Worker.
+	for _, notebook := range kept {
+		if !slices.Contains(names, notebook.Name) {
+			names = append(names, notebook.Name)
+		}
+	}
+	return slices.DeleteFunc(names, h.folderTaken())
 }
 
 // remoteFolderSync is the Worker's sync endpoint. It accepts the Worker's report

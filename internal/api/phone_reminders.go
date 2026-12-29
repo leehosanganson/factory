@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"net/http"
 	"net/url"
 	"slices"
 	"time"
@@ -77,7 +76,7 @@ func reminderMessage(due dueReminder, link string, named bool) alertMessage {
 // when the folder report is stale or a notebook did not answer, so a later check asks again.
 func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueReminder, complete bool) {
 	notebooks := h.readyNotebooks()
-	if notebooks == nil {
+	if notebooks == nil || !h.folders.fresh() {
 		return nil, false
 	}
 	if len(notebooks) > digestMaxReminderNotebooks {
@@ -85,14 +84,13 @@ func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueRemind
 	}
 	ctx, cancel := context.WithTimeout(ctx, reminderPassBudget)
 	defer cancel()
-	probe, err := http.NewRequestWithContext(ctx, http.MethodGet, "/", nil)
-	if err != nil {
-		return nil, false
-	}
 	complete = true
 	for _, notebook := range notebooks {
-		data, ok, _ := h.answerNotebookCall(probe, "reminders", notebook.Name, map[string]string{})
-		if !ok {
+		data, err := h.backend.callNotebook(ctx, "reminders", notebook.Name, map[string]string{})
+		if refusedAs(err, notebookNotAvailableCode) {
+			continue // Reminders of notes in the database come later. The others must not wait for them.
+		}
+		if err != nil {
 			return due, false
 		}
 		var answer struct {

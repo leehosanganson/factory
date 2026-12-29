@@ -51,7 +51,7 @@ func (h *Handler) repositoryAdmission(alias string) (allowed, folder bool) {
 		return true, false
 	}
 	if h.folders != nil && !h.folderTaken()(alias) {
-		ready := h.folders.readyProject(alias)
+		ready := h.folders.readyProject(alias) && !h.inDatabase()(alias)
 		return ready, ready
 	}
 	if !h.config.GitHubProjectsRemote {

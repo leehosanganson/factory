@@ -132,8 +132,10 @@ type Handler struct {
 	digestCalls *digestCalls
 	// pictures reads the pictures of notebooks and keeps the last ones.
 	pictures *pictureReader
-	// backend keeps the notebooks: the Worker does, through notebooks.
+	// backend keeps the notebooks: the Worker does, through notebooks, or routedPages picks the database.
 	backend notebookBackend
+	// notes keeps the notebooks of the database. It is nil on a server without PostgreSQL.
+	notes restjobs.NoteStore
 	// pages reads and writes notebook pages; it is backend unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
@@ -224,10 +226,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		enabled := func(id string) bool { _, ok := h.enabledPerson(id); return ok }
 		store.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: h.isAdmin, IsEnabled: enabled})
 	}
-	h.backend = workerPages{h: h}
-	h.pages = h.backend
-	h.pictures = newPictureReader(h.backend.callNotebook)
 	h.live = newLivePages(systemLiveClock{})
+	notes, _ := restjobs.Notes(manager) // Only PostgreSQL has them.
+	h.keepNotebooksIn(notes)
 	h.threadEvents = newThreadEvents()
 	h.threadPresence = newThreadPresence()
 	if store, ok := manager.(restjobs.LivePageStore); ok {
@@ -905,6 +906,12 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		}
 	}
 	allowed, folder := h.repositoryAdmission(request.Repository)
+	if !allowed && person.CanOpen(request.Repository) {
+		if err := h.refuseInDatabase(r.Context(), request.Repository); err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
+	}
 	if !allowed || !person.CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return

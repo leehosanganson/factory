@@ -1632,15 +1632,20 @@ func (s scheduleChanges) RunNow(id string) (restjobs.ScheduleRun, error) {
 	return s.store.RunScheduleNow(id, s.person.caller.ID, s.person.operator())
 }
 
-// Notebooks lists the ready notebooks the person may open, or returns nil when the folder report is stale.
+// Notebooks lists the ready notebooks the person may open. It returns nil when readyNotebooks does. It also does when the
+// folder report is stale and they may open none of the database's, so the answer does not tell that there are some.
 func (v viewer) Notebooks() []FolderProject {
-	return slices.DeleteFunc(v.h.readyNotebooks(), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
+	open := slices.DeleteFunc(v.h.readyNotebooks(), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
+	if len(open) == 0 && !v.h.folders.fresh() {
+		return nil
+	}
+	return open
 }
 
-// NotebookNames names what Notebooks lists, or returns nil when the folder report is stale.
+// NotebookNames names what Notebooks lists, or returns nil as it does.
 func (v viewer) NotebookNames() []string { return notebookNames(v.Notebooks()) }
 
-// AskNotebook asks the Worker about a notebook the person may open. The bool is false when it did not answer.
+// AskNotebook asks a notebook the person may open, wherever it is kept. The bool is false when it did not answer.
 func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMessage, bool) {
 	if !v.CanOpen(name) {
 		return nil, false
