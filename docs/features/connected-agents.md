@@ -33,7 +33,7 @@ An agent of one project:
 - sees and changes only the tickets, goals and notes in the folders that the project has now. For everything else it gets the answer for something that does not exist. A folder that you move out of the project is closed to it at the next call.
 - has no tools for the calendar, schedules or the week's summary, and cannot make a project or notebook or move folders.
 - never has admin rights. When you are the admin, it changes only the tickets and goals that you made or that you may change as an ordinary user.
-- sees only the people and agents who can work in the project.
+- sees only the people who can work in the project.
 - stops working when the project is deleted or you can no longer open it. The page then says **Project unavailable**.
 
 An agent with **Read and write** can still start work on a ticket. The agent that does this work has its own rules for what it may read, so choose **Read only** if yours must stay inside one project in every way. A person may also have written about another project in a ticket or note of this one; the agent can read those words.
