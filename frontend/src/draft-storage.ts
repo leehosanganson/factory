@@ -117,18 +117,18 @@ export function saveCompose(task: string) {
 }
 
 // The picker value is person:<id>, agent:<name>, or an explicit empty string for No one.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; assignee?: string } {
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; assignee?: string; assigneeName?: string } {
   try {
-    const { project, goal, details, criteria, assignee } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    const { project, goal, details, criteria, assignee, assigneeName } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
     if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
-      return { project, goal, assignee: typeof assignee === 'string' ? assignee : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
+      return { project, goal, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
   return { project: '', goal: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string) {
-  write(composeForKey, assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria, assignee }) : '');
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string) {
+  write(composeForKey, assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria, assignee, assigneeName }) : '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.

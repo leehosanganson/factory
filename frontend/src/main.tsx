@@ -305,7 +305,7 @@ function App() {
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
   // Before the effects of the pages, whose first reads belong to the new session.
   useLayoutEffect(forgetActions, [session.authenticated]);
-  const { people, loaded: peopleLoaded } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
+  const { people, loaded: peopleLoaded, peopleError } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
   const [projectStatus, setProjectStatus] = useState('');
@@ -1372,6 +1372,7 @@ function App() {
       </>}
       people={people}
       peopleLoaded={peopleLoaded}
+      peopleError={peopleError}
       morePages={boardScope === 'project' ? projectHasMore : threadPagination.page.has_more}
       scope={boardScope}
       onScope={session.role === 'submitter' ? chooseScope : undefined}

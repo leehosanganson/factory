@@ -5,6 +5,7 @@ import { smallScreen } from './layout';
 import { useKeyboardInset, useNarrowScreen } from './phone-fold';
 import { criteriaError, criterionLines } from './ticket-criteria';
 import { DraftFields } from './draft-fields';
+import { ListError } from './page';
 import { Hint } from './hint';
 import { IconButton } from './icons';
 import { Sheet, useShortcut } from './layer';
@@ -46,9 +47,11 @@ type UnsentDraft = StoredDraft & { error?: string };
 
 // formOf is everything the window holds that makes its ticket, so an answer can tell whether it still shows those words.
 const formOf = (task: string, criteria = '', project = '', goal = '', details: TicketDetails = {}, owner = '') => JSON.stringify([task, criteria, project, goal, details, owner]);
-const storedForm = (owner: string) => {
-  const { criteria, project, goal, details } = loadComposeFor();
-  return formOf(loadCompose(), criteria, project, goal, details, owner);
+// Older records did not keep the choice, so only those borrow it from the attempt.
+const matchesStored = (attempt: TicketAttempt) => {
+  const { criteria, project, goal, details, assignee } = loadComposeFor();
+  return (assignee === undefined || assignee === attempt.assignee)
+    && attempt.form === formOf(loadCompose(), criteria, project, goal, details, ownerOf(attempt.assignee));
 };
 const ownerOf = (assignee: string) => {
   const choice = parseAssignee(assignee);
@@ -56,7 +59,7 @@ const ownerOf = (assignee: string) => {
 };
 
 // live is the window on this page, if there is one. Without it the stored words stand for it.
-let live: { form: string; open: boolean; clear: () => void; keep: (draft: UnsentDraft) => void } | null = null;
+let live: { form: string; assignee: string; open: boolean; clear: () => void; keep: (draft: UnsentDraft) => void } | null = null;
 const composerScope = 'composer';
 // An attempt without an answer by then has failed, so the person can go on. The server may still have added the ticket;
 // the same key keeps a retry from adding it twice.
@@ -74,7 +77,7 @@ async function addTicketOnce(sent: TicketAttempt, draft: StoredDraft, add: (sign
   finally { window.clearTimeout(timer); }
   // Signing out forgets the attempt, so its answer says nothing to the next person.
   if (ticketAttempt() !== sent) return false;
-  const unchanged = (live?.form ?? storedForm(ownerOf(sent.assignee))) === sent.form;
+  const unchanged = live ? live.assignee === sent.assignee && live.form === sent.form : matchesStored(sent);
   setTicketAttempt(error && unchanged ? { ...sent, sending: false, error } : null);
   if (!error) {
     if (unchanged && live) live.clear();
@@ -87,9 +90,10 @@ async function addTicketOnce(sent: TicketAttempt, draft: StoredDraft, add: (sign
   return false;
 }
 
-export function RequestComposer({ repositories, agents, people, peopleLoaded, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
+export function RequestComposer({ repositories, agents, people, peopleLoaded, peopleError, labels, queueBlocked, pending, onCreate, onAddTicket, onOpen }: Availability & {
   people: Person[];
   peopleLoaded: boolean;
+  peopleError?: { retry: () => void; pending: boolean };
   labels?: string[];
   pending: boolean;
   onCreate: (draft: UnsentDraft, assign: boolean) => void;
@@ -103,8 +107,9 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
   const [restored, setRestored] = useState(false);
   const [title, setTitle] = useState(() => loadCompose().split('\n', 1)[0]);
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
-  const [details, setDetails] = useState<TicketDetails>(() => loadComposeFor().details ?? {});
-  const [criteriaText, setCriteriaText] = useState(() => loadComposeFor().criteria ?? '');
+  const [saved] = useState(loadComposeFor);
+  const [details, setDetails] = useState<TicketDetails>(saved.details ?? {});
+  const [criteriaText, setCriteriaText] = useState(saved.criteria ?? '');
   const [showCriteria, setShowCriteria] = useState(!!criteriaText);
   const criteria = criterionLines(criteriaText);
   const invalid = criteriaError(criteria);
@@ -121,17 +126,16 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
     write(first, rest.join('\n'));
     field.current?.focus();
   }
-  const [project, setProject] = useState(() => loadComposeFor().project);
-  const [goal, setGoal] = useState(() => loadComposeFor().goal);
+  const [project, setProject] = useState(saved.project);
+  const [goal, setGoal] = useState(saved.goal);
   const hasWords = !!(task + criteriaText).trim();
   const attempt = useTicketAttempt();
-  // A window built anew while its ticket is being added, or before it is tried again, keeps the assignee it was sent with.
+  // Only a matching attempt can restore its assignee. A later pick belongs to the unsent words.
   const [assignee, setAssignee] = useState(() => {
-    if (attempt && attempt.form === storedForm(ownerOf(attempt.assignee))) return attempt.assignee;
-    return hasWords ? loadComposeFor().assignee ?? '' : startingAgent(agents);
+    if (attempt && matchesStored(attempt)) return attempt.assignee;
+    return hasWords ? saved.assignee ?? '' : startingAgent(agents);
   });
-  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined),
-    [project, goal, details, criteriaText, hasWords, assignee]);
+  const [missing, setMissing] = useState(false);
   // offer is the project or goal whose page this was opened from, while a draft for another one stays as it is.
   const [offer, setOffer] = useState<{ project: string; goal?: GoalRef } | null>(null);
   // The goal it was opened from is known before the list of goals is, and also when that list does not load.
@@ -146,13 +150,24 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
   const choice = parseAssignee(assignee);
   const unread = choice.kind === 'person' ? !peopleLoaded : choice.kind === 'agent' && !agents;
   const verifyingPerson = unread && choice.kind === 'person';
-  const assigneeName = unread && attempt?.assignee === assignee ? attempt.assigneeName : '';
-  const options = assigneeOptions(people, agents, { keep: unread ? [{ value: assignee, name: assigneeName || assignee, agent: choice.kind === 'agent' }] : [] });
-  if (!options.some(option => option.value === assignee)) setAssignee(!hasWords && assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
+  const savedName = (saved.assignee === assignee ? saved.assigneeName : undefined)
+    || (attempt?.assignee === assignee ? attempt.assigneeName : undefined);
+  const options = assigneeOptions(people, agents, { keep: unread ? [{ value: assignee, name: savedName || 'Loading…', agent: choice.kind === 'agent' }] : [] });
+  const selected = options.find(option => option.value === assignee);
+  if (!selected) {
+    setMissing(hasWords);
+    setAssignee(!hasWords && assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
+  }
+  const assigneeName = unread ? savedName : selected?.name;
+  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined, hasWords ? assigneeName : undefined),
+    [project, goal, details, criteriaText, hasWords, assignee, assigneeName]);
+  useAnnounce(open && missing && !assignee && 'Assignee unavailable. No one selected.');
+  const loadFailure = 'Could not load people.';
+  useAnnounce(open && verifyingPerson && peopleError && !peopleError.pending && loadFailure + ' Try again.', 'assertive');
   const formElement = useRef<HTMLFormElement>(null);
   const form = formOf(task, criteriaText, project, goal, details, ownerOf(assignee));
   // An answer shows only under the words it is about.
-  const own = attempt?.form === form ? attempt : null;
+  const own = attempt?.form === form && attempt.assignee === assignee ? attempt : null;
   const waiting = !!attempt?.sending;
   const adding = waiting && !!own;
   const ticketError = own?.error ?? '';
@@ -180,11 +195,13 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
 
   const returnTo = useRef<string | undefined>(undefined);
   function cancel() {
+    setMissing(false);
     setOpen(false);
     if (returnTo.current && location.hash === '#workbench') location.replace(returnTo.current);
   }
 
   function finish() {
+    setMissing(false);
     write('', '');
     setCriteriaText('');
     setShowCriteria(false);
@@ -199,7 +216,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
   }
 
   useLayoutEffect(() => {
-    const mine = { form, open, clear: finish, keep: (draft: UnsentDraft) => onCreate(draft, false) };
+    const mine = { form, assignee, open, clear: finish, keep: (draft: UnsentDraft) => onCreate(draft, false) };
     live = mine;
     return () => { if (live === mine) live = null; };
   });
@@ -222,7 +239,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
       const fingerprint = JSON.stringify([ticket, goal]);
       const key = attempt?.fingerprint === fingerprint ? attempt.key : crypto.randomUUID();
       const draft = { key: crypto.randomUUID(), requestKey: key, request: fields, goalID: goal || undefined };
-      const added = await addTicketOnce({ form, fingerprint, key, assignee, assigneeName: options.find(option => option.value === assignee)?.name ?? '', sending: true, error: '' }, draft, signal => onAddTicket(ticket, key, goal || undefined, signal));
+      const added = await addTicketOnce({ form, fingerprint, key, assignee, assigneeName: assigneeName ?? '', sending: true, error: '' }, draft, signal => onAddTicket(ticket, key, goal || undefined, signal));
       if (added && label(repository).project) remember(repository);
       return;
     }
@@ -259,11 +276,11 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
         setDetails({});
         setAssignee(agents?.some((item) => item.name === start.agent) ? agentValue(start.agent) : startingAgent(agents));
       }
-      setRestored((!start || !('task' in start)) && task.trim() !== '');
+      setRestored((!start || !('task' in start)) && hasWords);
       setOpen(true);
     }}>New ticket</button>
     <Sheet open={open} onClose={cancel} className="request-composer ticket-compose" labelledBy="composer-title"
-      initialFocus={() => field.current} kept={() => task.trim() !== ''}>
+      initialFocus={() => field.current} kept={() => hasWords}>
       <div className="request-heading">
         <h2 id="composer-title">New ticket</h2>
         <Hint id="draft-task-warning" label="Ticket privacy" icon="shield">Never paste passwords or API keys.</Hint>
@@ -301,8 +318,9 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
           <DraftFields details={details} labels={labels} change={setDetails}/>
           <GoalSelect id="draft-goal" repository={repository} value={goal} current={startGoal?.id === goal ? startGoal : undefined} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
+        {verifyingPerson && peopleError && <ListError message={loadFailure} {...peopleError}/>}
         <ResultDestination project={repository}/>
-        {(offer || (restored && task.trim() !== '')) && <p className="draft-kept" role="note">Draft kept{offer && <button type="button" className="quiet" onClick={() => {
+        {(offer || (restored && hasWords)) && <p className="draft-kept" role="note">Draft kept{offer && <button type="button" className="quiet" onClick={() => {
           moveTo(offer);
           setOffer(null);
           field.current?.focus();
