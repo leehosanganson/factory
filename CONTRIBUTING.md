@@ -43,7 +43,7 @@ An issue for a new feature or a changed screen is ready to build when it has use
 
 - **User stories** say who wants what and why, with checks that a person can see to be true. They describe the outcome, not the code.
 - **The mock-up** shows the picked form with sample data, in the [style of Factory](docs/ux/taste.md). It may be rough, but it must settle where things are and what happens when someone uses them. Work without a screen shows a command and its output, or a request and its answer.
-- On GitHub, drop the picture into the text. From a command line, add it to the `mock-ups` branch as `<issue number>/<name>.png` and link it by its commit, so that the picture in the issue never changes by itself. That branch is never merged.
+- On GitHub, drop the picture into the text. From a command line, add it to the `mock-ups` branch as `<issue number>/<name>.png` and link it by its commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<name>.png`), so that the picture in the issue never changes by itself. [#1104](https://github.com/leehosanganson/factory/issues/1104) shows the result. That branch is never merged.
 
 A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes a screen, add a picture of the new look.
 
