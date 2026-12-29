@@ -297,6 +297,7 @@ type ThreadStore interface {
 	ChangeCriterionAs(id, actor string, operator bool, change CriterionChange) (Criterion, error)
 	// ThreadAssets are the assets on a Thread, the last added first, without those taken off.
 	ThreadAssets(ctx context.Context, id string) ([]ThreadAsset, error)
+	ThreadLinks(context.Context, ThreadLinkQuery) ([]ThreadLinkSource, bool, error)
 	// LinkThreadAsset puts an asset of a run or a tool on a Thread. A new run replaces the credit unless a person took the asset off.
 	LinkThreadAsset(ctx context.Context, id string, asset ThreadAsset) error
 	// AddThreadAssetAs puts an asset on a Thread for a person, also one that was taken off, and returns it as it is there.

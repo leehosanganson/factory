@@ -137,6 +137,8 @@ export function ProjectCanvas({ home, folders, requests, directory, csrf, lists,
   const failed = [...lists.books].filter(([, book]) => book.error);
   const pending = failed.some(([, book]) => book.pending) || put.pending;
   const failure = failed.length ? 'Some notes could not be loaded.' : put.failed ? 'The places of the cards could not be loaded.' : '';
+  const missing = ready && !failure && graph.incomplete && 'Some lines may be missing.';
+  useAnnounce(missing);
   useAnnounce(ready && !pending && failure, 'assertive');
   useAnnounce(!ready && 'Loading notes', 'polite', 1000);
   if (!ready) return <LoadingRows/>;
@@ -153,6 +155,7 @@ export function ProjectCanvas({ home, folders, requests, directory, csrf, lists,
     }
   }
   return <>
+    {missing && <p className="muted canvas-missing" data-message="note">{missing}</p>}
     {failure && <ListError message={failure} pending={pending} retry={() => { for (const alias of lists.books.keys()) void lists.retry(alias); put.retry(); }}/>}
     {cards.length ? <Board id={'project' in home ? home.project : home.folder} cards={cards} cache={directory.cache} put={put}/>
       : <div className="project-canvas is-empty"><span>Nothing here yet.</span><div className="project-starts">{children}</div></div>}

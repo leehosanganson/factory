@@ -5,7 +5,7 @@
 .has-canvas > .page-head { flex: none; padding: 6px var(--page-edge); }
 .has-canvas > .page-messages { padding: 0 var(--space-6) var(--space-3); }
 .has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
-.has-canvas :is(.list-error, .new-page) { margin: 0 var(--space-6) var(--space-3); }
+.has-canvas :is(.list-error, .new-page, .canvas-missing) { margin: 0 var(--space-6) var(--space-3); }
 .project-canvas { --wire: color-mix(in srgb, var(--hue-edge) 62%, var(--ground)); position: relative; flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: clip; background: var(--ground); }
 .project-canvas.is-empty { display: grid; place-content: center; justify-items: center; gap: var(--space-2); color: var(--muted); background: var(--ground) radial-gradient(circle, var(--dot) 1px, transparent 1.5px) 0 0 / 24px 24px; }
 .is-empty .project-starts { margin-top: var(--space-2); }
@@ -77,7 +77,7 @@
   .workbench .page-frame.has-canvas { height: calc(100dvh - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
   .has-canvas > .page-head { min-height: 53px; padding: 4px var(--page-edge); }
   .has-canvas > .page-messages { padding-inline: var(--space-3); }
-  .has-canvas :is(.list-error, .new-page) { margin-inline: var(--space-3); }
+  .has-canvas :is(.list-error, .new-page, .canvas-missing) { margin-inline: var(--space-3); }
 }
 @media (width < 560px) {
   .canvas-tools { bottom: var(--space-2); }

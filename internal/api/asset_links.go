@@ -8,10 +8,73 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
-// Both ends must be in the reader's project list. In particular, numbers in
-// Markdown are untrusted: a guessed ID must not add a line or affect a count.
-func visibleLinks(ctx context.Context, person viewer, list assetList, pages map[string]notebookFiles) (assetList, error) {
-	visible := make(map[string]bool, len(list.Assets))
+// Keep the ticket page's access and discussion checks after the store's literal
+// prefilter. In particular, a teammate cannot read the first request by guessing IDs.
+func (v viewer) linkedTickets(ctx context.Context, folders []string, target int64) ([]restjobs.ThreadSummary, map[string][]int64, bool, error) {
+	store, err := v.threads()
+	if errors.Is(err, errThreadsUnavailable) {
+		return nil, nil, false, nil
+	}
+	if err != nil {
+		return nil, nil, false, err
+	}
+	open, err := v.openProjects()
+	if err != nil {
+		return nil, nil, false, err
+	}
+	q := restjobs.ThreadLinkQuery{Folders: v.openNames(slices.Clone(folders)), Open: open, Limit: maxListedTickets, Target: target}
+	if !v.operator() {
+		if v.teammate {
+			q.Folders = slices.DeleteFunc(q.Folders, func(folder string) bool { return !v.ReadsProject(folder) })
+		} else {
+			q.Holder = v.caller.ID
+		}
+	}
+	sources, more, err := store.ThreadLinks(ctx, q)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	links := map[string][]int64{}
+	var threads []restjobs.ThreadSummary
+	for _, s := range sources {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, false, err
+		}
+		t := s.Thread
+		if !v.readsTicket(s.ThreadSnapshot) || !slices.Contains(folders, restjobs.ThreadRepository(s.ThreadSnapshot)) {
+			continue
+		}
+		seen := map[int64]bool{}
+		add := func(n int64) bool {
+			if !seen[n] && (target == 0 || target == n) {
+				seen[n] = true
+				links[t.ID] = append(links[t.ID], n)
+			}
+			return target == 0 || target != n
+		}
+		for _, n := range s.Manual {
+			add(n)
+		}
+		if restjobs.HoldsThread(v.caller.ID, t.Submitter, t.Owner) {
+			restjobs.VisitAssetLinks(t.Task, add)
+		}
+		for _, entry := range timeline(s.ThreadSnapshot, s.Entries, nil, v.caller.ID) {
+			if target != 0 && seen[target] {
+				break
+			}
+			restjobs.VisitAssetLinks(entry.Body, add)
+		}
+		if target == 0 || seen[target] {
+			threads = append(threads, restjobs.SummarizeThread(s.ThreadSnapshot))
+		}
+	}
+	return threads, links, more, nil
+}
+
+// Canvas lines join returned rows only. Incoming sources instead have one
+// independently authorized destination, even when it predates the source cap.
+func visibleLinks(list assetList, pages map[string]notebookFiles, tickets map[string][]int64) assetList {
+	visible := map[string]bool{}
 	files := map[string]string{}
 	for _, row := range list.Assets {
 		visible[row.AssetID] = true
@@ -20,63 +83,30 @@ func visibleLinks(ctx context.Context, person viewer, list assetList, pages map[
 		}
 	}
 	for i, row := range list.Assets {
-		if err := ctx.Err(); err != nil {
-			return assetList{}, err
-		}
-		add := func(number int64) bool {
-			id := assetID(number)
+		add := func(id string) {
 			if visible[id] && id != row.AssetID && !slices.Contains(list.Assets[i].Links, id) {
 				list.Assets[i].Links = append(list.Assets[i].Links, id)
 			}
-			return true
 		}
 		switch row.Kind {
 		case restjobs.AssetPage:
 			book := pages[row.Project]
-			for _, number := range book.AssetLinks[row.File] {
-				add(number)
+			for _, n := range book.AssetLinks[row.File] {
+				add(assetID(n))
 			}
 			for _, page := range book.Pages {
-				if page.File != row.File {
-					continue
-				}
-				for _, file := range page.Links {
-					if number, ok := assetNumber(files[row.Project+"/"+file]); ok {
-						add(number)
+				if page.File == row.File {
+					for _, file := range page.Links {
+						add(files[row.Project+"/"+file])
 					}
+					break
 				}
-				break
 			}
 		case restjobs.AssetTicket:
-			snapshot, _, err := person.Thread(row.ID)
-			if errors.Is(err, restjobs.ErrNotFound) {
-				delete(visible, row.AssetID)
-				continue
-			}
-			if err != nil {
-				return assetList{}, err
-			}
-			entries, err := assetEntries(ctx, person, snapshot)
-			if err != nil {
-				return assetList{}, err
-			}
-			for _, entry := range entries {
-				restjobs.VisitAssetLinks(entry.Body, add)
-			}
-			stored, err := person.threadAssets(ctx, snapshot)
-			if err != nil {
-				return assetList{}, err
-			}
-			for _, asset := range stored {
-				if asset.Origin == restjobs.ThreadAssetPerson {
-					add(asset.Number)
-				}
+			for _, n := range tickets[row.ID] {
+				add(assetID(n))
 			}
 		}
 	}
-	list.Assets = slices.DeleteFunc(list.Assets, func(row assetRow) bool { return !visible[row.AssetID] })
-	for i, row := range list.Assets {
-		list.Assets[i].Links = slices.DeleteFunc(row.Links, func(id string) bool { return !visible[id] })
-	}
-	return list, nil
+	return list
 }

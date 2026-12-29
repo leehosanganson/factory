@@ -25,6 +25,7 @@ import { tableCsv } from './table-csv';
 import { notify } from './actions';
 import { announce, useAnnounce } from './announcer';
 import { Incoming } from './ticket-asset-lists';
+import { useTabReturn } from './project-directory';
 import { useAssetLinks } from './use-asset-links';
 import { AssetTag } from './asset-tag';
 import { MarkdownEditor } from './markdown-editor';
@@ -150,16 +151,18 @@ function savePageText(pagePath: string, csrf: string, content: string, baseHash:
 }
 
 function useBacklinks(path: string) {
-  const [links, setLinks] = useState<PageMatch[]>();
+  const version = useTabReturn(path);
+  const [answer, setAnswer] = useState<{ path: string; links: PageMatch[] }>();
   useEffect(() => {
+    setAnswer(undefined);
     if (!path) return;
     const controller = new AbortController();
     findPages<{ links: PageMatch[] }>(path + '/links', controller.signal)
-      .then(data => { if (!controller.signal.aborted) setLinks(data.links); })
-      .catch(() => {});
+      .then(data => { if (!controller.signal.aborted) setAnswer({ path, links: data.links }); })
+      .catch(() => { if (!controller.signal.aborted) setAnswer(undefined); });
     return () => controller.abort();
-  }, [path]);
-  return links ?? [];
+  }, [path, version]);
+  return answer?.path === path ? answer.links ?? [] : [];
 }
 
 function LinkedFrom({ name, links }: { name: string; links: PageMatch[] }) {
@@ -309,7 +312,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   const holdTimer = useRef<number | undefined>(undefined);
   const pagePath = `/${encodeURIComponent(name)}/pages/${encodeURIComponent(file)}`;
   const incoming = useAssetLinks('linked_from', loaded?.page.asset_id);
-  const backlinks = useBacklinks(loaded && (!loaded.page.asset_id || incoming.legacy) ? pagePath : '');
+  const legacy = !loaded?.page.asset_id || incoming.legacy;
+  const backlinks = useBacklinks(loaded && legacy ? pagePath : '');
   const dirty = !liveSession && !!loaded && draft !== loaded.content;
   const title = loaded?.page.title || file;
   // Hide only the repeated Markdown title. Keep its exact spacing in saves and line references.
@@ -909,7 +913,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
             : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
           {updated && <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>{updated.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</time>}
           <span className="note-space" />
-          {!preview && <PageOutline body={body} backlinks={incoming.assets.length || backlinks.length} jump={jump} />}
+          {!preview && <PageOutline body={body} backlinks={legacy ? backlinks.length : incoming.assets.length} jump={jump} />}
           {liveStatus && <LiveStatusWord status={liveStatus} />}
           {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
           <button type="button" aria-description={agent} title={`Assign to ${agent}`} className={live ? 'page-agent live' : 'page-agent'} ref={toolRef} disabled={saving || handing} aria-expanded={handing} onClick={() => setHanding(true)}>Assign</button>
@@ -1088,7 +1092,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
           </div>
         </section>
       )}
-      {!loaded?.page.asset_id || incoming.legacy ? <LinkedFrom name={name} links={backlinks} />
+      {legacy ? <LinkedFrom name={name} links={backlinks} />
         : (incoming.assets.length > 0 || incoming.incomplete) && <div className="linked-from incoming-links" tabIndex={-1}>
           <Incoming assets={incoming.assets} incomplete={incoming.incomplete}/>
         </div>}

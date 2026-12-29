@@ -302,18 +302,20 @@ func (v viewer) assetRows(ctx context.Context, numbers []int64) ([]assetRow, err
 	return rows, nil
 }
 
+func (v viewer) readsTicket(ticket restjobs.ThreadSnapshot) bool {
+	return v.opensThread(ticket) && (v.operator() || restjobs.HoldsThread(v.caller.ID, ticket.Thread.Submitter, ticket.Thread.Owner) ||
+		v.teammate && v.ReadsProject(restjobs.ThreadRepository(ticket)))
+}
+
 func (v viewer) visibleAsset(number int64, ref restjobs.AssetDetails) (assetRow, error) {
 	answer := assetRow{assetResponse: assetResponse{AssetID: assetID(number), Kind: ref.Kind}}
 	switch ref.Kind {
 	case restjobs.AssetTicket:
 		ticket := ref.Ticket
-		if ticket == nil || !v.opensThread(*ticket) {
+		if ticket == nil || !v.readsTicket(*ticket) {
 			return assetRow{}, restjobs.ErrNotFound
 		}
 		project := restjobs.ThreadRepository(*ticket)
-		if !v.operator() && !restjobs.HoldsThread(v.caller.ID, ticket.Thread.Submitter, ticket.Thread.Owner) && !(v.teammate && v.ReadsProject(project)) {
-			return assetRow{}, restjobs.ErrNotFound
-		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.SnapshotTitle(*ticket), project
 		done := ticket.Thread.Status == restjobs.ThreadStatusDone
 		answer.Done = &done

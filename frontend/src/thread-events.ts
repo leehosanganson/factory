@@ -3,6 +3,12 @@ import { heardCalendar } from './calendar-news';
 import { heardCanvas } from './canvas-places';
 import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
 
+const ticketListeners = new Set<(ids?: string[]) => void>();
+export function onTicketNews(listener: (ids?: string[]) => void) {
+  ticketListeners.add(listener);
+  return () => { ticketListeners.delete(listener); };
+}
+
 const busyWaitMs = 250;
 const retryMs = 60_000;
 
@@ -40,6 +46,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         let ids: string[] | undefined;
         try { ids = (JSON.parse((event as MessageEvent<string>).data) as { ids?: string[] }).ids; } catch { /* Without ids everything is read again. */ }
         tell(ids);
+        for (const notify of ticketListeners) notify(ids);
         heardCalendar();
       });
       source.addEventListener('calendar', heardCalendar);

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -254,6 +255,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		var args struct {
 			// Links also asks which files each page links to. An older Controller does not send it.
 			Links string `json:"links"`
+			File  string `json:"file"`
 		}
 		if json.Unmarshal(call.Args, &args) != nil {
 			return nil, projectsfolder.ErrBadInput
@@ -262,7 +264,21 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		var links map[string][]string
 		// Only the Controller asks for asset numbers. Never pass unfiltered IDs to a browser.
 		var assets map[string][]int64
-		if args.Links == "assets" {
+		if id, ok := strings.CutPrefix(args.Links, "A-"); ok {
+			target, parseErr := strconv.ParseInt(id, 10, 64)
+			if parseErr != nil || target <= 0 {
+				return nil, projectsfolder.ErrBadInput
+			}
+			list, err = folder.IncomingPages(ctx, call.Notebook, args.File, func(body string) bool {
+				found := false
+				restjobs.VisitAssetLinks(body, func(n int64) bool { found = n == target; return !found })
+				return found
+			})
+			assets = make(map[string][]int64)
+			for _, page := range list.Pages {
+				assets[notebookPageFor(page).File] = []int64{target}
+			}
+		} else if args.Links == "assets" {
 			var contents map[string]string
 			list, contents, err = folder.PagesWithText(ctx, call.Notebook)
 			if err != nil {

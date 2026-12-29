@@ -411,7 +411,11 @@ The address `#asset/A-142` opens the asset and gives way to the asset's own addr
 
 `GET /v1/assets?project=<folder>` lists the assets of the project that holds the folder, at most 1000 and at most 500 of them tickets, each with its title. `GET /v1/assets?ids=A-142,A-31` answers up to 100 assets by ID. Both leave out what you cannot see. `incomplete` says that a notebook did not answer within four seconds, or that there are more assets.
 
-`GET /v1/assets?linked_from=A-142` answers with sources from that same project list. `GET /v1/assets?links=<folder>` adds destination IDs to the list for the canvas. Both ends must be visible. Connected agents cannot use these asset queries. The Worker collects up to 2,000 distinct source and destination pairs per notebook. A partial read, including an older Worker, sets `incomplete`. An older server still shows the original note links.
+`GET /v1/assets?linked_from=A-142` looks for that one ID in the project, including up to 500 tickets and the first 8 MB of notes in each notebook by file name. The target need not be in those first tickets or notes. At most 1,000 sources come back. Both ends must be visible. Connected agents cannot use these asset queries.
+
+`GET /v1/assets?links=<folder>` adds destination IDs to the project list for the canvas. Each notebook supplies up to 50 file or title links per note and 2,000 in all, plus up to 2,000 links by asset ID. Those limits do not apply to a lookup for one target.
+
+A partial read sets `incomplete`. Some incoming sources or canvas lines can be missing. With an older Worker, Factory still asks for links by file and title to the open note and includes them with the ticket links. An older server shows only the original note links. Links refresh on live ticket changes and after a minute away.
 
 ## Weekly digest ("This week")
 
