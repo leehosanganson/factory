@@ -3,6 +3,21 @@ import { addTicket, choose, Given, openPage, openProject, openSettings, review, 
 
 When('I start a new ticket', ({ page }) => startTicket(page));
 Then('the new ticket is for {string}', ({ page }, project: string) => expect(sheet(page, 'New ticket').getByRole('button', { name: 'Project', exact: true })).toHaveText(project));
+When('I leave the new ticket {string} for {string} unsent', async ({ page }, title: string, name: string) => {
+  await startTicket(page);
+  const form = sheet(page, 'New ticket');
+  await form.getByLabel('Ticket title', { exact: true }).fill(title);
+  await form.getByRole('button', { name: /^Assignee/ }).click();
+  await page.getByRole('menuitemradio', { name, exact: true }).click();
+});
+When('I reload the Board without sending', async ({ page }) => { await page.reload(); });
+Then('the unfinished ticket {string} is still for {string}', async ({ page }, title: string, name: string) => {
+  const form = sheet(page, 'New ticket');
+  await expect(form.getByLabel('Ticket title', { exact: true })).toHaveValue(title);
+  await expect(form.getByRole('button', { name: 'Assignee: ' + name, exact: true })).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Start now', exact: true })).toBeDisabled();
+});
+When('I press Control and Enter together', ({ page }) => page.keyboard.press('Control+Enter'));
 async function ask(page: Page, task: string) {
   await startTicket(page);
   await sheet(page, 'New ticket').getByLabel('Ticket title', { exact: true }).fill(task);
