@@ -239,6 +239,40 @@ func TestGetTicket(t *testing.T) {
 	api.refused("get_ticket", `{"id":"t2"}`, "Not found.")
 }
 
+func TestTicketCriteria(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads", 202, `{"thread":{"id":"t1"}}`)
+	api.want("create_ticket", `{"folder":"web","text":"Fix it","criteria":["Fits"]}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`POST /v1/threads {"criteria":["Fits"],"repository":"web","start":false,"task":"Fix it"}`)
+
+	const open = `{"id":"c2","text":"Prints","checked":false,"revision":1}`
+	const ticked = `{"id":"c2","text":"Prints","checked":true,"checked_by":{"id":"connected-1","name":"Claude","kind":"agent"},"revision":2}`
+	api.on("POST /v1/threads/t1/criteria", 201, open)
+	api.want("add_criterion", `{"id":"t1","text":"Prints"}`, open)
+	api.called(`POST /v1/threads/t1/criteria {"text":"Prints"}`)
+	api.on("POST /v1/threads/t1/criteria", 400, `{"error":{"code":"invalid_request","message":"Request is invalid."}}`)
+	api.refused("add_criterion", `{"id":"t1","text":"One too many"}`, "up to 30 lines")
+	api.called(`POST /v1/threads/t1/criteria {"text":"One too many"}`)
+	const tick = `{"id":"t1","criterion_id":"c2","checked":true,"revision":1}`
+	api.on("PUT /v1/threads/t1/criteria/c2", 200, ticked)
+	api.want("set_criterion_checked", tick, ticked)
+	api.called(`PUT /v1/threads/t1/criteria/c2 {"checked":true} at 1`)
+
+	api.on("GET /v1/threads/t1", 200, `{"thread":{"id":"t1"},"criteria":[`+ticked+`]}`)
+	api.on("GET /v1/threads/t1/entries", 200, `{}`)
+	api.want("get_ticket", `{"id":"t1"}`, `{"id":"t1","title":"","state":"","updated_at":"","link":"https://factory.example/ui#request/t1","criteria":[`+ticked+`],"runs":0,"comments":[]}`)
+
+	api.on("PUT /v1/threads/t1/criteria/c2", 409, `{"error":{"code":"revision_conflict","message":"This criterion changed. Read it again."}}`)
+	api.refused("set_criterion_checked", tick, "This criterion changed.")
+	api.called(`PUT /v1/threads/t1/criteria/c2 {"checked":true} at 1`)
+	api.on("PUT /v1/threads/t1/criteria/c2", 200, strings.Replace(open, `"revision":1`, `"revision":3`, 1))
+	api.want("set_criterion_checked", `{"id":"t1","criterion_id":"c2","checked":false,"revision":2}`, `{"id":"c2","text":"Prints","checked":false,"revision":3}`)
+	api.called(`PUT /v1/threads/t1/criteria/c2 {"checked":false} at 2`)
+	api.refused("set_criterion_checked", `{"id":"t1","criterion_id":"c2","revision":2}`, `"checked" is needed`)
+	api.refused("set_criterion_checked", `{"id":"t1","criterion_id":"../owner","checked":true,"revision":2}`, "not a criterion id")
+	api.called()
+}
+
 func TestCreateTicket(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1"},"job":null}`)

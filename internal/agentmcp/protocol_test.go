@@ -146,7 +146,7 @@ func TestToolList(t *testing.T) {
 		}
 	}
 	// Every connected agent carries this list along, so it stays small.
-	if size := len(encode(toolList)); size > 23500 {
+	if size := len(encode(toolList)); size > 24700 {
 		t.Errorf("the tools take %d bytes", size)
 	}
 	schema := toolsByName["edit_page"].InputSchema
