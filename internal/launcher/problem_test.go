@@ -219,8 +219,8 @@ func TestStatusPageShowsADiskThatIsFullAndPointsAtTheLog(t *testing.T) {
 	if view.Problem == nil || view.Problem.Kind != string(problemDiskFull) || view.Problem.Title != "Docker is out of disk space" {
 		t.Fatalf("problem = %+v, want the disk-full screen", view.Problem)
 	}
-	if view.Log != filepath.Join(options.Home, logFileName) {
-		t.Fatalf("log = %q, want the launcher log path", view.Log)
+	if want := displayPath(filepath.Join(options.Home, logFileName)); view.Log != want {
+		t.Fatalf("log = %q, want %q", view.Log, want)
 	}
 	if response := pageRequest(t, http.MethodGet, address+"status", ""); response.status != http.StatusOK || strings.Contains(string(response.body), "no space left") {
 		t.Fatalf("status response shows raw Docker output: %d %s", response.status, response.body)

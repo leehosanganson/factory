@@ -32,7 +32,7 @@ for (const [width, height] of [[390, 900], [820, 1180], [1180, 820], [1440, 900]
     await expect(rows.filter({ hasText: 'greenhouse temperature' })).toContainText('Needs an answer');
     await expect(rows.filter({ hasText: 'seed list' })).toContainText('Run failed');
     await expect(profile.getByText('Needs you')).toHaveCount(0);
-    await expect(profile.getByRole('heading', { level: 3 })).toHaveText(['Working on', 'Up next', 'Needs a person', 'Finished lately', ...(user === agent ? ['How to work'] : [])]);
+    await expect(profile.getByRole('heading', { level: 3 })).toHaveText([...(user === agent ? ['Tools and skills'] : []), 'Working on', 'Up next', 'Needs a person', 'Finished lately', ...(user === agent ? ['How to work'] : [])]);
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);

@@ -119,7 +119,9 @@ type Handler struct {
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
 	combineMu sync.Mutex
 	// settling holds the results being kept or restored now; see lockResult.
-	settling sync.Map
+	settling  sync.Map
+	startLog  startFailures
+	startWake chan struct{}
 
 	harness  harnessState
 	alerts   *phoneAlerts
@@ -210,7 +212,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls()}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1)}
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
@@ -957,6 +959,12 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	fields, err := person.blockerFields(r.Context(), []string{id})
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	snapshot.Thread.BlockerFields = fields[id]
 	lines, err := person.threadCriteria(r.Context(), snapshot)
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -1764,6 +1772,14 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "reconciliation_not_allowed", "Job is not eligible for provider reconciliation.")
 	case errors.Is(err, restjobs.ErrDeliveryBusy):
 		writeError(w, http.StatusConflict, "delivery_busy", "Wait for delivery to finish.")
+	case errors.Is(err, restjobs.ErrThreadBlocked):
+		writeError(w, 409, "thread_blocked", "This ticket is waiting for another ticket. Complete or remove its blockers first.")
+	case errors.Is(err, restjobs.ErrBlockerCycle):
+		writeError(w, 409, "blocker_cycle", "Tickets cannot wait for each other.")
+	case errors.Is(err, restjobs.ErrBlockerLimit):
+		writeError(w, 409, "blocker_limit", "A ticket can wait for at most 20 tickets.")
+	case errors.Is(err, restjobs.ErrBlockerState):
+		writeError(w, 409, "blocker_state", "Only an unstarted ticket can wait for an unfinished ticket in the same project.")
 	case errors.Is(err, restjobs.ErrThreadClosed):
 		writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
 	case errors.Is(err, restjobs.ErrNotFound):

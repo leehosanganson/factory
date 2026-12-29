@@ -7,7 +7,13 @@ import { Face } from './face';
 import { agentMarks } from './face-initials';
 import { Sheet } from './layer';
 
-export type Profile = { program?: string; compute?: string; label: string; initials?: string; profile_revision?: string; role?: string; instructions?: string };
+export type CapabilityReport = {
+  reported_at?: string;
+  remaining_ms?: number;
+  stale: boolean;
+  items?: { id: string; label: string; kind: 'tool' | 'skill'; state: 'missing' | 'available' | 'reported' | 'unknown' }[];
+};
+export type Profile = { capabilities?: CapabilityReport; program?: string; compute?: string; label: string; initials?: string; profile_revision?: string; role?: string; instructions?: string };
 export const readProfile = (name: string, signal?: AbortSignal) => api<Profile>('/v1/agents/' + encodeURIComponent(name), { signal });
 
 export function Brief({ role, instructions, change, busy }: {
