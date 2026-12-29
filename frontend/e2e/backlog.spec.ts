@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixture.js';
-import { card, lane, mockTickets, signIn, todoRow } from './tickets-mock.js';
+import { card, lane, mockEvents, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 const toggle = (page: Page) => page.getByRole('button', { name: /^Backlog \d+$/ });
 const list = (page: Page) => page.locator('[data-lane="backlog"]');
@@ -105,8 +105,132 @@ test('hover opens Backlog and Working still asks who will start', async ({ page 
   await expect(lane(page, 'work').getByText('Build a shed')).toBeVisible();
 });
 
+test('a second viewer sees older tickets move and disappear when access ends', async ({ page, browser }, info) => {
+  const rows = Array.from({ length: 51 }, (_, n) => todoRow(String(n), 'Plan ' + n, { position: 100 - n, backlog: false }));
+  const other = await browser.newPage({ ignoreHTTPSErrors: true });
+  try {
+    const edits = await mockTickets(other, rows.slice(50), 'bob');
+    await signIn(other, info);
+    await mockTickets(page, rows, 'alice');
+    await page.route('**/threads?limit=50', route => route.fulfill({ json: { threads: rows.slice(0, 50), has_more: true, next_cursor: 'more' } }));
+    await page.route('**/threads?limit=50&cursor=more', route => route.fulfill({ json: { threads: rows.slice(50) } }));
+    await signIn(page, info);
+    const events = await mockEvents(page);
+    await page.reload();
+    await page.getByRole('button', { name: 'Load older tickets' }).click();
+    await expect(title(page, '50')).toBeVisible();
+    await title(other, '50').press('Shift+ArrowLeft');
+    await expect.poll(() => edits.fieldPuts.length).toBe(1);
+    await events.send(['50']);
+    await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
+    await page.route('**/threads/50', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    const failure = page.waitForResponse('**/threads/50');
+    await events.send(['50']);
+    await failure;
+    await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
+    await page.route('**/threads/50', route => route.fulfill({ status: 404, json: {} }));
+    await events.send(['50']);
+    await expect(toggle(page)).toHaveAccessibleName('Backlog 0');
+  } finally {
+    await other.close();
+  }
+});
+
+for (const sort of ['Priority, highest first', 'Due date, soonest first']) test('automatic order: ' + sort, async ({ page }, info) => {
+  const state = await mockTickets(page, [
+    todoRow('a', 'Plant beans', { position: 60, backlog: false, priority: 'high', due_date: '2027-01-01' }),
+    todoRow('b', 'Gather seeds', { position: 40, backlog: true }),
+    todoRow('c', 'Build shed', { position: 20, backlog: true }),
+  ]);
+  await signIn(page, info);
+  await toggle(page).click();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.locator('#board-sort').click();
+  await page.getByRole('option', { name: sort }).click();
+  await title(page, 'b').hover();
+  await page.mouse.down();
+  await title(page, 'a').hover();
+  await expect(lane(page, 'todo')).toHaveAttribute('data-drop', 'assign');
+  await expect(page.locator('.transfer-gap')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(lane(page, 'todo').locator('.ticket-open')).toHaveText(['Plant beans', 'Gather seeds']);
+  await expect.poll(() => state.fieldPuts[0]?.body).toEqual({ backlog: false });
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect.poll(() => state.fieldPuts[1]?.body).toEqual({ backlog: true });
+});
+
+test('a scrolled person filter keeps the lifted row distinct with reduced motion', async ({ page }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockTickets(page, [todoRow('other', 'Not mine', { position: 100, backlog: true }),
+    ...Array.from({ length: 40 }, (_, n) => todoRow(String(n), 'Plan ' + n, { position: 90 - n, backlog: n > 0, owner_mine: true, owner: 'alice' }))]);
+  await signIn(page, info);
+  await toggle(page).click();
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await page.locator('#board-owner-filter').click();
+  await page.getByRole('option', { name: 'Me', exact: true }).click();
+  await expect(toggle(page)).toHaveAccessibleName('Backlog 39');
+  await title(page, '39').hover();
+  expect(await list(page).evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await page.mouse.down();
+  await title(page, '0').hover();
+  await expect(page.locator('.transfer-gap')).toBeVisible();
+  const held = page.locator('.card-ghost');
+  await expect(held).toHaveCSS('border-left-width', '1px');
+  await expect(held).not.toHaveCSS('border-radius', '0px');
+  await expect(held).not.toHaveCSS('box-shadow', 'none');
+  await expect(held).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.mouse.up();
+  await expect(lane(page, 'todo').getByText('Plan 39')).toBeVisible();
+});
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, isMobile: true });
+  test('phone tools fit with large counts and double text', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 720 });
+    await mockTickets(page, Array.from({ length: 24 }, (_, n) => todoRow(String(n), 'Plan ' + n, {
+      position: 100 - n, backlog: n < 12, status: n < 12 ? 'todo' : 'needs_answer',
+    })));
+    await signIn(page, info);
+    await expect(toggle(page)).toHaveAccessibleName('Backlog 12');
+    await expect(page.locator('.waiting-toggle')).toBeVisible();
+    await page.evaluate(() => document.documentElement.style.fontSize = '200%');
+    const tools = page.locator('.board-tools');
+    expect(await tools.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  });
+
+  test('phone sheet offers Undo and Z and recovers a refused touch move', async ({ page }, info) => {
+    const state = await open(page, info, 390);
+    const sheet = page.getByRole('dialog', { name: 'Backlog' });
+    const undo = page.getByRole('button', { name: 'Undo', exact: true });
+    const client = await page.context().newCDPSession(page);
+    async function move(id: string, name: string) {
+      const source = title(page, id);
+      await source.hover();
+      const box = (await source.boundingBox())!;
+      await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 20, y: box.y + box.height / 2 }] });
+      const item = page.getByRole('menuitem', { name });
+      await expect(item).toBeVisible();
+      await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await item.tap();
+    }
+    await move('c', 'Move to Todo');
+    await undo.tap();
+    await expect(toggle(page)).toHaveAccessibleName('Backlog 2');
+    for (const key of [false, true]) {
+      await move('a', 'Move to Backlog');
+      await expect(sheet.getByText('Plant beans')).toBeVisible();
+      await expect(sheet.locator('.toast-undo')).toBeVisible();
+      if (key) await page.keyboard.press('z');
+      else await undo.tap();
+      await expect(sheet.getByText('Plant beans')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+    }
+    state.refuse = field => field === 'position' ? 'abort' : undefined;
+    await move('a', 'Move to Backlog');
+    await expect(sheet.getByText(/The card was not moved/)).toBeVisible();
+    await expect(sheet.getByText('Plant beans')).toHaveCount(0);
+  });
+
   for (const width of [390, 820, 1180]) test(`move from Backlog at ${width}`, async ({ page }, info) => {
     await open(page, info, width);
     const sheet = page.getByRole('dialog', { name: 'Backlog' });

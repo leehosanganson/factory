@@ -428,6 +428,16 @@ async function carryCard(page: Page, title: string, above: string) {
   await expect(card(above)).toBeVisible();
   await carry(page, card(title), card(above));
 }
+When('I put {string} in the phone Backlog sheet', async ({ page }, title: string) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, 'Board');
+  await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
+  await expect(page.getByRole('dialog', { name: 'Backlog' }).getByText(title)).toBeVisible();
+});
+When('I undo the move from the sheet', async ({ page }) => {
+  await page.getByRole('dialog', { name: 'Backlog' }).getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.keyboard.press('Escape');
+});
 When('I put {string} in Backlog with the keyboard', async ({ page }, title: string) => {
   await openPage(page, 'Board');
   await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');

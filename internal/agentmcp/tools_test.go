@@ -281,6 +281,9 @@ func TestTicketBacklog(t *testing.T) {
 	api.called(`POST /v1/threads {"backlog":true,"repository":"web","start":false,"task":"Later"}`)
 	api.want("update_ticket", `{"id":"t1","backlog":false}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
 	api.called(`PUT /v1/threads/t1/position {"backlog":false}`)
+	api.on("PUT /v1/threads/t1/owner", 200, `{}`)
+	api.want("update_ticket", `{"id":"t1","assignee":"Dana","backlog":true}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called("GET /v1/people", `PUT /v1/threads/t1/owner {"backlog":true,"owner":"p1"}`)
 }
 
 func TestCreateTicket(t *testing.T) {

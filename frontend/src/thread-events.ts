@@ -22,9 +22,12 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
     let source: EventSource | undefined;
     let busy: number | undefined;
     let retry: number | undefined;
+    const pending = new Set<string>();
     const tell = (ids?: string[]) => {
       window.clearTimeout(busy);
-      if (!latest.current(ids)) busy = window.setTimeout(() => tell(), busyWaitMs);
+      for (const id of ids ?? []) pending.add(id);
+      if (latest.current(pending.size ? [...pending] : ids)) pending.clear();
+      else busy = window.setTimeout(() => tell(), busyWaitMs);
     };
     read.current = () => tell();
     const connect = () => {

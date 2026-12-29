@@ -22,6 +22,7 @@ import { personWorking, requestStatus, StateMark, statuses, type StatusKey } fro
 import { announce, useAnnounce } from './announcer';
 import { boardLabels, movable, sameLabel, savePlace, useTicketFields } from './ticket-fields';
 import { BoardLanes } from './board-lanes';
+import { ToastSlot } from './actions';
 import { useBoardMove } from './board-move';
 import { CardMenu, type CardMenuView, type Move } from './card-menu';
 import { FailedTickets, QuickAdd } from './quick-add';
@@ -182,7 +183,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   const [sheetOpen, setSheetOpen] = useState(false);
   const showBacklog = hasBacklog && (narrow ? sheetOpen : expanded);
   const backlogButton = useRef<HTMLButtonElement>(null);
-  function toggleBacklog(open: boolean) {
+  const toggleBacklog = useCallback((open: boolean) => {
     if (narrow) setSheetOpen(open);
     else {
       setExpanded(open);
@@ -190,7 +191,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     }
     if (!open) backlogButton.current?.focus();
     else requestAnimationFrame(() => document.querySelector('.ticket-lanes')?.scrollTo(0, 0));
-  }
+  }, [narrow]);
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filters = useRef<HTMLElement>(null);
@@ -497,9 +498,10 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     const thread = rowOf(id);
     if (!thread || !assign || !canTransfer(thread) || threadLane(thread) === target) return false;
     const later = target === 'backlog';
-    const from = laneRows(later ? 'todo' : 'backlog');
+    const manual = sortOrder === 'newest';
+    const from = manual ? laneRows(later ? 'todo' : 'backlog') : [];
     const at = from.findIndex(row => row.id === id);
-    const to = laneRows(target);
+    const to = manual ? laneRows(target) : [];
     if (later && !control && !showBacklog) toggleBacklog(true);
     if (!later && narrow) setSheetOpen(false);
     void savePlace(thread, { above: to[index - 1], below: to[index], backlog: later },
@@ -584,7 +586,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     if (!hovering || expanded || narrow) return;
     const timer = window.setTimeout(() => toggleBacklog(true), 500);
     return () => window.clearTimeout(timer);
-  }, [hovering, expanded, narrow]);
+  }, [hovering, expanded, narrow, toggleBacklog]);
   useEffect(() => {
     if (!showBacklog || narrow || drag || selectedID) return;
     const escape = (event: KeyboardEvent) => {
@@ -592,7 +594,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     };
     document.addEventListener('keydown', escape);
     return () => document.removeEventListener('keydown', escape);
-  }, [showBacklog, narrow, drag, selectedID]);
+  }, [showBacklog, narrow, drag, selectedID, toggleBacklog]);
   // P and L act on the card with focus, then the one under the pointer, then the open request.
   function openMarks(view: 'priority' | 'labels') {
     const card = document.activeElement?.closest('.request-card') ?? document.querySelector('.request-card:hover');
@@ -641,9 +643,11 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   // The lane a held card can be dropped on to start it or put it back. The card may leave the board while it is held.
   const heldRow = drag && rowOf(drag.id);
   const target = drag?.from === 'todo' || drag?.from === 'backlog' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
+  const sortedDrop = sortOrder !== 'newest' && !drag?.control && canTransfer(heldRow ?? undefined) &&
+    (drag?.from === 'todo' && drag.over === 'backlog' || drag?.from === 'backlog' && drag.over === 'todo') ? drag.over : undefined;
   const backlogRows = laneRows('backlog');
   const gap = (id: BoardLane) => drag?.over === id && drag.gap && <div aria-hidden="true" className="transfer-gap" style={drag.gap}/>;
-  const backlog = <aside className="backlog-list" aria-labelledby="backlog-title" data-lane="backlog">
+  const backlog = <aside className="backlog-list" aria-labelledby="backlog-title" data-lane="backlog" data-drop={sortedDrop === 'backlog' ? 'assign' : undefined}>
     <div className="lane-heading">
       <h2 id="backlog-title">Backlog</h2>
       {canAdd && <IconButton icon="plus" label="Add to Backlog" className="lane-add" onClick={() => {
@@ -658,7 +662,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
     const work = group.id === 'work';
-    return <section className="ticket-lane" data-lane={group.id} data-drop={group.id === target && drag?.over === target ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
+    return <section className="ticket-lane" data-lane={group.id} data-drop={group.id === sortedDrop || group.id === target && drag?.over === target ? 'assign' : undefined} key={group.id} aria-labelledby={`lane-${group.id}`}>
       {heading(group.id === 'attention' ? { ...group, word: needsWord(rows) } : group, rows.length)}
       {group.id === 'todo' && quick.open && <QuickAdd repositories={repositories ?? []} repository={quick.repository}
         onRepository={(repository) => setQuickTickets({ repository })} text={quick.text} onText={(text) => setQuickTickets({ text })} onAdd={(ticket) => void sendQuickTicket(ticket, onQuickAdd)}
@@ -825,6 +829,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
       <div className="ticket-board" {...handlers}>
         {narrow && showBacklog && <Sheet open label="Backlog" className="assignee-sheet backlog-sheet" onClose={() => toggleBacklog(false)} returnFocus={() => backlogButton.current}>
           {backlog}
+          <ToastSlot rank={2} />
         </Sheet>}
         {listError && <div className="board-error">{listError}</div>}
         {loading ? <>{draftsTray}{emptyState(false)}</> : threads.length || showBacklog || draftsTray || quick.failed.length || quick.open ? board : morePages ? null : emptyState(noMatches)}

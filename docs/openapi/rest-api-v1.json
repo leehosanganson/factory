@@ -3223,17 +3223,17 @@
         "operationId": "setThreadOwner",
         "summary": "Name the person who owns a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets or clears the owner label of a request. Starting an agent sets the starter as owner only if nobody has chosen or cleared one. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. Setting the same value again changes nothing. To take a change back, send its earlier object as the body and its revision as If-Match. That restores the earlier owner, a cleared owner, or that nobody had chosen yet, and returns 409 when the owner changed or work started since. Missing and unauthorized requests return 404.",
+        "description": "Sets or clears the owner label of a request. Starting an agent sets the starter as owner only if nobody has chosen or cleared one. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. You may also send backlog to move an unstarted ticket you own or that is unassigned. Both changes succeed together or neither is saved. To take only the owner change back, send its earlier object as the body and its revision as If-Match. That restores the earlier owner, a cleared owner, or that nobody had chosen yet, and returns 409 when the owner changed or work started since. Missing and unauthorized requests return 404.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "If-Match", "in": "header", "required": false, "description": "The revision of the owner change to take back, in double quotes. Required with chosen, ignored without it.", "schema": { "type": "string", "pattern": "^\"[1-9][0-9]*\"$" } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerInput" } } } },
         "responses": {
           "200": { "description": "The request ID and its owner label, with what is needed to take the change back; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
-          "400": { "description": "Body must include owner. A non-empty owner must be an enabled submitter or operator (invalid_owner); an empty string clears it. chosen false needs an empty owner. If-Match must be one quoted revision. Otherwise the body must be a valid JSON object with only owner and chosen.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "400": { "description": "Body must include owner. A non-empty owner must be an enabled submitter or operator (invalid_owner); an empty string clears it. chosen false needs an empty owner. If-Match must be one quoted revision. Otherwise the body must be a valid JSON object with owner and at most one of chosen or backlog.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
-          "409": { "description": "revision_conflict: the owner changed or work started after the change to take back.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "revision_conflict: the owner changed or work started after the change to take back. cannot_move: the ticket is no longer unstarted or someone else owns it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "428": { "description": "precondition_required: chosen was sent without If-Match.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -7297,6 +7297,7 @@
         "additionalProperties": false,
         "properties": {
           "owner": { "type": "string", "description": "Principal ID of an enabled submitter or operator on this server, or an empty string to clear the owner. Required." },
+          "backlog": { "type": "boolean", "description": "Move to Backlog (true) or Todo (false) without changing position. Not allowed with chosen." },
           "chosen": { "type": "boolean", "description": "Send it only to take a change back; it needs If-Match. True puts back this owner, or a cleared one. False puts back that nobody has chosen yet, so the person who starts an agent becomes the owner, and needs an empty owner." }
         }
       },

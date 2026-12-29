@@ -232,9 +232,9 @@ export function useOutsidePointer(wrapper: RefObject<HTMLElement | null>, open: 
   }, [wrapper, open, close]);
 }
 
-// useShortcut runs action when the single letter key is pressed, except while a modal layer is open,
+// useShortcut runs action when the single letter key is pressed, except in modal layers other than within,
 // while focus is in a text field, or with a modifier key held.
-export function useShortcut(key: string, action: () => void) {
+export function useShortcut(key: string, action: () => void, within?: string) {
   const latest = useRef(action);
   useLayoutEffect(() => {
     latest.current = action;
@@ -242,13 +242,14 @@ export function useShortcut(key: string, action: () => void) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== key || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.repeat) return;
-      if (modalOpen() || isTyping(event.target) || isTyping(document.activeElement)) return;
+      if (modalOpen() && !(within && layers.at(-1)?.element.current?.matches(within))) return;
+      if (isTyping(event.target) || isTyping(document.activeElement)) return;
       event.preventDefault();
       latest.current();
     }
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [key]);
+  }, [key, within]);
 }
 
 // Sheet is a modal dialog: the composer, the phone menu and confirms. Escape, the backdrop and Cancel

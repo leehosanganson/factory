@@ -20,7 +20,7 @@
   .request-card:not(.is-selected):hover .card-tools { visibility: visible; }
   /* A lane card has one tool, More, in the corner its title always leaves free, so it covers nothing and moves nothing. */
   .request-card .card-tools { top: 2px; right: 2px; background: transparent; box-shadow: none; }
-  .workbench .ticket-lane .request-card:has(> .card-tools) > .ticket-open { padding-right: 24px; }
+  .workbench .ticket-lane .request-card:has(> .card-tools) > .ticket-open { width: calc(100% - 24px); }
   /* On a Done or Stopped row the tools take their own place before the meta, hidden until hover or focus, so they never cover the face, project or time and the row never moves. */
   /* The title keeps at least two fifths of the row; the details leave out what does not fit the rest. */
   .workbench .ticket-rows .request-card { grid-template-columns: minmax(40%, 1fr) auto minmax(0, max-content); }

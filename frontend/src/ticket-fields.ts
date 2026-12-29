@@ -133,7 +133,8 @@ function between({ above, below }: Place) {
 export function savePlace(thread: Thread, to: Place, from: Place, words: string, assign: ThreadAssign) {
   const save = (place: Place) => {
     const placement = place.backlog === undefined ? {} : { backlog: place.backlog };
-    return write(thread.id, 'position', { above: place.above?.id ?? null, below: place.below?.id ?? null, ...placement },
+    const body = place.above || place.below ? { above: place.above?.id ?? null, below: place.below?.id ?? null, ...placement } : placement;
+    return write(thread.id, 'position', body,
       { position: between(place) ?? thread.position, ...placement }, 'The card was not moved.', assign);
   };
   return runAction({

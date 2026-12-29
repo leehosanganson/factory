@@ -309,12 +309,31 @@ func runConcurrentMoves(t *testing.T, stores ...ThreadStore) {
 }
 
 func runBacklog(t *testing.T, store ThreadStore) {
+	yes := true
+	for _, handoff := range []bool{false, true} {
+		id := boardTicket(t, store, fmt.Sprintf("race-%t", handoff))
+		var wait sync.WaitGroup
+		var move, start error
+		wait.Go(func() {
+			if handoff {
+				_, move = store.AssignThreadOwnerWithBacklogAs(id, "alice", false, "bob", &yes)
+			} else {
+				_, move = store.MoveThreadAs(id, "alice", false, "", "", &yes)
+			}
+		})
+		wait.Go(func() { _, start = store.SetThreadWorkingAs(id, "bob", true, true) })
+		wait.Wait()
+		got, err := store.GetThread(id)
+		if err != nil || start != nil || move != nil && !errors.Is(move, ErrNotPlain) || got.Thread.StartedAt == nil || got.Thread.Backlog || got.Thread.Owner != "bob" {
+			t.Fatalf("handoff=%t: start=%v move=%v read=%v ticket=%+v", handoff, start, move, err, got.Thread)
+		}
+	}
 	id := boardTicket(t, store, "now")
 	later, _, err := store.CreateTicketAs("later", "alice", Ticket{Repository: "widget", Task: "Later", Backlog: true})
 	if err != nil || !later.Thread.Backlog {
 		t.Fatalf("create: %v", err)
 	}
-	yes, no := true, false
+	no := false
 	if _, err = store.MoveThreadAs(id, "bob", false, "", "", &yes); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stranger: %v", err)
 	}

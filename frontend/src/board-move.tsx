@@ -196,8 +196,9 @@ export function useBoardMove(enabled: boolean, options: Options) {
       let shifts: Drag['shifts'];
       if (control) return { id, from, over, control };
       if ((from === 'backlog' && over === 'todo' || from === 'todo' && over === 'backlog') && latest.current.canTransfer(id)) {
+        if (!latest.current.manual) return { id, from, over };
         const cards = cardsIn(over);
-        index = latest.current.manual ? slotAt(cards, point.x, point.y) : 0;
+        index = slotAt(cards, point.x, point.y);
         const height = cards[index]?.offsetHeight ?? cards.at(-1)?.offsetHeight ?? card.offsetHeight;
         const space = parseFloat(getComputedStyle(hit!.closest('[data-lane]')!.querySelector('.ticket-stack')!).rowGap) || 0;
         const top = cards[index]?.offsetTop ?? (cards.length ? cards.at(-1)!.offsetTop + cards.at(-1)!.offsetHeight + space : 0);

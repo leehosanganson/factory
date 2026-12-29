@@ -258,9 +258,9 @@ export function undoLatest() {
   void undoRecord(record);
 }
 
-// useUndoShortcut makes Z undo the latest change, except while typing or while a modal layer is open.
+// useUndoShortcut makes Z undo the latest change, except while typing or in a modal other than the Backlog sheet.
 export function useUndoShortcut() {
-  useShortcut('z', undoLatest);
+  useShortcut('z', undoLatest, '.backlog-sheet');
 }
 
 // toastLive reports whether a toast for scope is showing, so a screen can hold back its own state line until it ends.

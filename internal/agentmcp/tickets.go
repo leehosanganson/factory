@@ -407,7 +407,7 @@ type createTicket struct {
 	Folder   string   `json:"folder" desc:"The folder the ticket belongs to, by its name from list_projects."`
 	Text     string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
 	Assignee string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
-	Agent    string   `json:"start_agent,omitempty" desc:"Start work now with this agent: a name from list_projects, or automatic. Leave it out to only write the ticket down."`
+	Agent    string   `json:"start_agent,omitempty" desc:"Name from list_projects or automatic. Starts work even if backlog is true. Omit to leave unstarted."`
 	Backlog  bool     `json:"backlog,omitempty" desc:"Keep in Backlog."`
 	Priority string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`
 	Start    string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD. Not after the day it is due."`
@@ -518,7 +518,7 @@ func (f Factory) saveSettings(ctx context.Context, id string, settings []ticketS
 type updateTicket struct {
 	ID       string    `json:"id" desc:"The ticket's id."`
 	Assignee *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
-	Agent    *string   `json:"agent,omitempty" desc:"The agent for it: a name from list_projects, or automatic. On a ticket in todo this starts its work now. Empty for none."`
+	Agent    *string   `json:"agent,omitempty" desc:"Name from list_projects or automatic. Starts todo work even if backlog is true. Empty for none."`
 	Backlog  *bool     `json:"backlog,omitempty" desc:"True for Backlog, false for Todo."`
 	Priority *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
 	Start    *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
@@ -540,9 +540,12 @@ func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicke
 				return nil, err
 			}
 		}
-		settings = append(settings, ticketSetting{"owner", "owner", owner})
-	}
-	if arguments.Backlog != nil {
+		body := map[string]any{"owner": owner}
+		if arguments.Backlog != nil {
+			body["backlog"] = *arguments.Backlog
+		}
+		settings = append(settings, ticketSetting{"owner", "owner", body})
+	} else if arguments.Backlog != nil {
 		settings = append(settings, ticketSetting{"position", "backlog", *arguments.Backlog})
 	}
 	if arguments.Priority != nil {

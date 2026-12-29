@@ -590,11 +590,36 @@ function App() {
     };
   }, []);
 
+  // A position-preserving move may never reach the first page. Recheck only changed tickets in loaded history.
+  async function refreshOlderTicket(id: string) {
+    const order = ++threadReadOrder.current;
+    const generation = loginGeneration.current;
+    const projects = openProjects.current;
+    let next: Thread | undefined;
+    try {
+      const result = await api<{ thread: Thread; read_only?: boolean }>(`/v1/threads/${encodeURIComponent(id)}`, {}, session.csrf);
+      if (result.thread.id !== id) return;
+      next = withSaved(savedFields.current, { ...result.thread, mine: !result.read_only }, order);
+    } catch (error) {
+      if (![403, 404].includes((error as ApiError).status ?? 0)) return;
+    }
+    if (!mounted.current || generation !== loginGeneration.current || projects !== openProjects.current) return;
+    const ticket = next;
+    setThreadReads(rows => rows.flatMap(row => {
+      if (row.thread.id !== id || row.order > order) return row;
+      return ticket?.mine ? newestThreadRead(row, { thread: ticket, order }) : [];
+    }));
+    setProjectThreads(rows => rows.flatMap(row => row.id !== id ? row : ticket ?? []));
+  }
+
   // refreshFromEvents reads what a ticket event says changed. It answers false while the list is already being read, so
   // the event is not lost.
   function refreshFromEvents(ids?: string[]) {
     if (threadListRead.current) return false;
     void refreshThreads('quiet');
+    if (ids && (threadPagination.extended || threadPagination.expired || projectThreads.length > 50)) {
+      for (const id of ids) if (teamThreads.some(row => row.id === id)) void refreshOlderTicket(id);
+    }
     if (boardScope === 'project') void loadProjectThreads(false, true);
     if (activeThreadID.current && (!ids || ids.includes(activeThreadID.current))) void inspectThread(activeThreadID.current, undefined, true);
     return true;

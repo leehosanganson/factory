@@ -151,6 +151,27 @@ func TestBacklogPlacement(t *testing.T) {
 	}
 }
 
+func TestBacklogHandoff(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.created(aliceHere, "/v1/threads", `{"repository":"widget","task":"Later","start":false}`)
+	path := "/v1/threads/" + id
+	give := func() int { return w.asAgent(aliceHere, "PUT", path+"/owner", `{"owner":"bob","backlog":true}`).Code }
+	w.must(aliceHere, "PUT", path+"/working", `{"working":true}`)
+	if code := give(); code != 409 {
+		t.Fatalf("handoff while working: %d", code)
+	}
+	if body := w.must(aliceHere, "GET", path, "").Body.String(); !strings.Contains(body, `"owner":"alice"`) || strings.Contains(body, `"backlog":true`) {
+		t.Fatal("refused handoff changed ticket")
+	}
+	w.must(aliceHere, "PUT", path+"/working", `{"working":false}`)
+	if code := give(); code != 200 {
+		t.Fatalf("handoff: %d", code)
+	}
+	if body := w.must(bobHere, "GET", path, "").Body.String(); !strings.Contains(body, `"owner":"bob"`) || !strings.Contains(body, `"backlog":true`) {
+		t.Fatal("incomplete handoff")
+	}
+}
+
 func TestAgentTicketNamesTheAgent(t *testing.T) {
 	w := newLeakWorld(t)
 	filed := w.asAgent(aliceHere, "POST", "/v1/threads", `{"repository":"widget","task":"Tidy the shed","start":false}`)

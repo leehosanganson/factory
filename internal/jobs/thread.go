@@ -293,6 +293,7 @@ type ThreadStore interface {
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
 	SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
+	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
@@ -661,7 +662,12 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 // gets ErrNotFound. Assigning the current owner again changes nothing. The
 // caller validates that newOwner is an enabled submitter or operator.
 func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
+	return m.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, nil)
+}
+
+func (m *LocalManager) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error) {
 	change, err := newOwnerChange(newOwner)
+	change.backlog = backlog
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -694,8 +700,12 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	current := m.threadSnapshotLocked(thread)
-	if err := change.check(current); err != nil {
+	if err := change.check(current, actorID); err != nil {
 		return ThreadSnapshot{}, err
+	}
+	if change.backlog != nil && thread.backlog != *change.backlog {
+		thread.backlog = *change.backlog
+		m.touchThreadLocked(id)
 	}
 	if change.changes(current.Thread) {
 		now := nextOwnerChange(thread.ownerAt)
