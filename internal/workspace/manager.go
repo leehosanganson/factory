@@ -1176,28 +1176,32 @@ func mkdirProtected(path string) error {
 			continue
 		}
 		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if errors.Is(err, os.ErrNotExist) {
-			if err := os.Mkdir(current, 0o700); err != nil {
-				return err
-			}
-			continue
-		}
-		if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return errors.New("results root path contains a non-directory or symlink")
+		if err := ensureDirectory(current); err != nil {
+			return err
 		}
 	}
 	if err := verifyProtectedDir(current); err != nil {
 		return errors.New("results root parent is not a private server-specific directory")
 	}
-	rootInfo, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return os.Mkdir(path, 0o700)
-	}
-	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
-		return errors.New("results root path contains a non-directory or symlink")
+	if err := ensureDirectory(path); err != nil {
+		return err
 	}
 	return verifyProtectedDir(path)
+}
+
+func ensureDirectory(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if err := os.Mkdir(path, 0o700); !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		// Another job may have created this component. Check it before descending.
+		info, err = os.Lstat(path)
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return errors.New("results root path contains a non-directory or symlink")
+	}
+	return nil
 }
 
 func verifyProtectedDir(path string) error {
