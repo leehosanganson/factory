@@ -130,3 +130,20 @@ Feature: Tickets from the first idea to done
     Then the Board shows "Repair the roof" but not "Buy paint"
     When I clear the filters and filter by the label "house"
     Then the Board shows "Repair the roof" but not "Buy paint"
+
+  Scenario: Put the first job first without a mouse
+    Given the ticket "Water plants"
+    And I reach the Board with the keyboard
+    When I choose "Add to Todo" with the keyboard
+    And I type "Buy seeds" and press Enter
+    Then I can type another title straight away
+    When I type "Dig beds" and press Enter
+    And I press Escape
+    And I move to the second ticket in Todo
+    And I press Shift and Up together
+    Then that ticket is first in Todo
+    And I am still on that ticket
+    When I press Enter
+    And I close the ticket with Escape
+    Then I am back on the first ticket in Todo
+    And the new order survives a reload

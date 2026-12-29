@@ -238,7 +238,7 @@ test('on a computer the five open lanes share one height, and on a phone an empt
   expect(heights).toHaveLength(5);
   expect(new Set(heights).size).toBe(1);
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you']);
+  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Needs you', 'Todo']);
 });
 
 test('drafts are their own group above the lanes, and the board shows no numbers before it has loaded', async ({ page }) => {

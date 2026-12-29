@@ -122,7 +122,7 @@ test('Inbox remembers the highest seen notice after reload until a newer one arr
 test('the last phone card scrolls fully above the bottom bar', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const cards = Array.from({ length: 10 }, (_, i) => ({ ...row, id: String(i) }));
+  const cards = Array.from({ length: 18 }, (_, i) => ({ ...row, id: String(i) }));
   await page.route(threads, route => route.fulfill({ json: { threads: cards } }));
   await page.route(notices, route => route.fulfill({ json: { notifications: [] } }));
   await page.route('**/ui/api/v1/templates', route => route.fulfill({ status: 404 }));

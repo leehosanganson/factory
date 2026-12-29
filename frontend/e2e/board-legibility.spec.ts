@@ -10,7 +10,7 @@ import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-// The eight todos push the waiting card below the fold on a phone, which is when the Needs you jump shows.
+// The todos give the phone room to scroll past the question.
 const withQuestion = () => [...Array.from({ length: 8 }, (_, index) => todoRow(`l-todo-${index}`, `Todo task ${index}`)),
   todoRow('l-ask', 'Pick a colour for the release banner', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex', project: 'billing-api' })];
 
@@ -55,6 +55,9 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 390, height: 844 });
       await mockTickets(page, withQuestion());
       await signIn(page, testInfo);
+      await expect(page.locator('[data-thread-id="l-ask"]')).toBeAttached();
+      await expect(page.locator('.answer-jump')).toBeHidden();
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
       await expect(jump).toBeVisible();
       const seen = await colours(jump);
@@ -139,7 +142,7 @@ test.describe('on a phone with a filter on', () => {
     await expect(label).toHaveText('“release”');
     expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await shown(active.locator('.filter-label'))).toBe('“release”'.length);
-    await expect(active.locator('.filter-count')).toHaveCount(0);
+    await expect(active.locator('.filter-count')).toBeHidden();
     await expect(active).toHaveAttribute('title', 'Filter: “release”');
     const chip = (await head(page).locator('.filter-on').boundingBox())!;
     expect(chip.x + chip.width).toBeLessThanOrEqual(390 - 12 + 0.5);

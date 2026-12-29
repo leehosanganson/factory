@@ -8,7 +8,7 @@
 .ticket-progress .agent-name { display: none; }
 /* In light mode the jump takes the stronger amber fill and an amber edge, so it reads as a chip on the pale page;
    dark mode keeps its soft fill, which already stands out. */
-.workbench .answer-jump { --jump-fill: var(--warn-tint); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: 44px; border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }
+.workbench .answer-jump { --jump-fill: var(--warn-tint); display: flex; align-items: center; margin: 0; padding: 0 var(--space-3); gap: var(--space-1); min-height: var(--button-height); border: 0; background: var(--jump-fill); box-shadow: inset 0 0 0 1px light-dark(var(--waiting-line), transparent); color: var(--warn); white-space: nowrap; }
 .workbench .answer-jump:hover { background: var(--jump-fill); color: var(--ink); }
 @media (--phone) { .workbench .answer-jump { min-width: 44px; padding-inline: var(--space-2); justify-content: center; } }
 /* A phone shows the short words Needs you before the count; a computer says the whole sentence after it. */
