@@ -19,6 +19,7 @@ import { Excerpt, RequestRow } from './project-parts';
 import { usePreview, type useProjectPages, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
 import { type Thread, threadLabel } from './thread-card';
+import { useAssetLinks } from './use-asset-links';
 import { useLatestCallback } from './use-latest-callback';
 import './project-canvas.css';
 
@@ -131,15 +132,30 @@ type Props = { lists: Lists; home: CanvasHome; folders: Folder[]; requests: Thre
 // The children are what can be started while the canvas is empty.
 export function ProjectCanvas({ home, folders, requests, directory, csrf, lists, children }: Props) {
   const put = usePlaces(home, csrf, directory.version);
+  const graph = useAssetLinks('links', folders.find(folder => folder.there)?.alias, requests.map(({ id }) => id));
   const ready = put.ready && !lists.loading;
   const failed = [...lists.books].filter(([, book]) => book.error);
   const pending = failed.some(([, book]) => book.pending) || put.pending;
   const failure = failed.length ? 'Some notes could not be loaded.' : put.failed ? 'The places of the cards could not be loaded.' : '';
+  const missing = ready && !failure && graph.incomplete && 'Some lines may be missing.';
+  useAnnounce(missing);
   useAnnounce(ready && !pending && failure, 'assertive');
   useAnnounce(!ready && 'Loading notes', 'polite', 1000);
   if (!ready) return <LoadingRows/>;
   const cards = cardsOf(folders, lists.books, requests);
+  const byID = new Map(graph.assets.map(row => [row.asset_id, row.kind === 'ticket' ? 'request/' + row.id
+    : row.kind === 'schedule' ? undefined : cardID(row.project, row.file)]));
+  const byCard = new Map(cards.map(card => [card.id, card]));
+  for (const row of graph.assets) {
+    const card = byCard.get(byID.get(row.asset_id) ?? '');
+    if (!card) continue;
+    for (const target of row.links ?? []) {
+      const id = byID.get(target);
+      if (id && byCard.has(id) && !card.links.includes(id)) card.links.push(id);
+    }
+  }
   return <>
+    {missing && <p className="muted canvas-missing" data-message="note">{missing}</p>}
     {failure && <ListError message={failure} pending={pending} retry={() => { for (const alias of lists.books.keys()) void lists.retry(alias); put.retry(); }}/>}
     {cards.length ? <Board id={'project' in home ? home.project : home.folder} cards={cards} cache={directory.cache} put={put}/>
       : <div className="project-canvas is-empty"><span>Nothing here yet.</span><div className="project-starts">{children}</div></div>}

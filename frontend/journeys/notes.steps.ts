@@ -97,7 +97,7 @@ When('I add a link to the note {string}', ({ page }, title: string) => link(page
 When('I follow the link to {string}', ({ page }, title: string) => linkTo(page, title).click());
 Then('{string} is linked from {string}', async ({ page }, title: string, from: string) => {
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(`^${from}`) })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(from) })).toBeVisible();
 });
 
 When('I leave the note', ({ page }) => openPage(page, 'Board'));

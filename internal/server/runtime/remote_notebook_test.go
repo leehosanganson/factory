@@ -65,12 +65,41 @@ func TestNotebookCallsRoundTripThroughTheFolder(t *testing.T) {
 	if strings.Contains(string(listed.Data), `"links"`) {
 		t.Fatalf("a list that did not ask for links has them: %s", listed.Data)
 	}
-	if err := os.WriteFile(filepath.Join(root, made.Name, "pages", "links.md"), []byte("# Links\n[[budget]]\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, made.Name, "pages", "links.md"), []byte("# Links\n[[budget]]\n> [Old](#asset/A-42) [New](#asset/A-42) `[code](#asset/A-5)`\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	linked := deliverNow(ctx, root, notebookCallFor(t, "c2l", "list_pages", made.Name, map[string]string{"links": "true"}))
 	if !linked.OK || !strings.Contains(string(linked.Data), `"links":["budget.md"]`) {
 		t.Fatalf("list with links: %+v", linked)
+	}
+	assets := deliverNow(ctx, root, notebookCallFor(t, "c2a", "list_pages", made.Name, map[string]string{"links": "assets"}))
+	if !assets.OK || !strings.Contains(string(assets.Data), `"links.md":[42]`) {
+		t.Fatalf("asset links: %s", assets.Data)
+	}
+	var many strings.Builder
+	for i := range 50 {
+		file := fmt.Sprintf("n%d.md", i)
+		if err := os.WriteFile(filepath.Join(root, made.Name, "pages", file), []byte("# Note"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&many, "[n](%s) ", file)
+	}
+	many.WriteString("[[budget]] [Other](#asset/A-43)")
+	if err := os.WriteFile(filepath.Join(root, made.Name, "pages", "links.md"), []byte(many.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	graph := deliverNow(ctx, root, notebookCallFor(t, "graph", "list_pages", made.Name, map[string]string{"links": "assets"}))
+	if !strings.Contains(string(graph.Data), `"truncated":true`) {
+		t.Error("missing truncation flag at 51st file")
+	}
+	incoming := deliverNow(ctx, root, notebookCallFor(t, "incoming", "list_pages", made.Name, map[string]string{"links": "A-42", "file": "budget.md"}))
+	if !strings.Contains(string(incoming.Data), `"links.md":[42]`) || strings.Contains(string(incoming.Data), `"n0.md"`) {
+		t.Error("expected only links.md to the 51st destination")
+	}
+	for i := range 50 {
+		if err := os.Remove(filepath.Join(root, made.Name, "pages", fmt.Sprintf("n%d.md", i))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.Remove(filepath.Join(root, made.Name, "pages", "links.md")); err != nil {
 		t.Fatal(err)
