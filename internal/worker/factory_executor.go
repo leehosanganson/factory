@@ -388,19 +388,19 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	completedChecks := 0
 	checkRunner := &recordingCheckRunner{}
 	agent := e.agent(workflowConfig, append([]string(nil), e.env...), capture)
-	criteria, instructions := restjobs.CriteriaInstructions(attempt.CriteriaPrompt() + job.AgentPrompt)
+	criteria, format := restjobs.CriteriaInstructions(attempt.CriteriaPrompt() + job.AgentPrompt)
 	var report restjobs.CriteriaReport
-	if runner, ok := agent.(workflow.Runner); ok && instructions != "" {
+	if runner, ok := agent.(workflow.Runner); ok && format.Prompt != "" {
 		final := workflow.NewBoundedOutputWriter(jobCtx, nil, e.server.Limits.HarnessOutput)
 		runner.DocumentOutput = final
-		runner.DocumentPrompt = instructions
+		runner.DocumentPrompt = format.Prompt
 		// Before the workflow records whether the log is full, and before the checks write to it.
 		runner.DocumentDone = func() {
 			text, cut := final.String(), final.Truncated()
 			if cut {
 				text = strings.TrimSuffix(text, workflow.OutputTruncatedMarker)
 			}
-			report = restjobs.ParseCriteria(text, instructions, cut, func(text string) string {
+			report = restjobs.ParseCriteria(text, format, cut, func(text string) string {
 				text = workflow.TerminalSafeText(text)
 				if e.redactCheckOutput != nil {
 					text = e.redactCheckOutput(text)

@@ -2,13 +2,18 @@ package restapi
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"net/url"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 type dashboardJobDetail struct {
+	CloseCheckFailed      bool                           `json:"close_check_failed,omitempty"`
+	CanClose              bool                           `json:"can_close,omitempty"`
+	Agent                 string                         `json:"agent,omitempty"`
 	ID                    string                         `json:"id"`
 	Submitter             string                         `json:"submitted_by"`
 	Status                restjobs.Status                `json:"status"`
@@ -96,7 +101,106 @@ func (h *Handler) writeDashboardJob(w http.ResponseWriter, ctx context.Context, 
 	if operatorID != "" && job.Submitter == operatorID {
 		detail.Title = restjobs.TaskTitle(job.Request.Task)
 	}
+	if state == "needs_operator" {
+		detail.Agent = h.interruptedAgent(job)
+		if reader, ok := h.manager.(restjobs.ProviderRecoveryReader); ok && job.Provider == nil && h.config.ResolveInterrupted != nil {
+			_, err := reader.ReadProviderRecovery(job.ID)
+			detail.CanClose = errors.Is(err, restjobs.ErrProviderRecoveryUnavailable)
+			detail.CloseCheckFailed = err != nil && !detail.CanClose
+		}
+	}
 	writeJSON(w, http.StatusOK, detail)
+}
+
+func (h *Handler) interruptedAgent(job restjobs.Snapshot) string {
+	name := job.ClaimedAgent
+	if name == "" {
+		name = job.Request.Agent
+	}
+	if name == "" || name == restjobs.AgentAutomatic {
+		return ""
+	}
+	if label := agentLabel(name, h.agentStatuses()); label != "" {
+		return label
+	}
+	return name
+}
+
+// The dashboard lists interrupted runs separately: a newer attempt can be healthy,
+// and the interrupted one can be much older than the recent tickets window.
+func (h *Handler) listInterrupted(w http.ResponseWriter, r *http.Request, v viewer) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || query.Get("interrupted") != "true" || len(query["interrupted"]) != 1 || len(query["after"]) > 1 || len(query) != 1+len(query["after"]) {
+		writeError(w, 400, "invalid_request", "Request is invalid.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	ids, err := v.InterruptedIDs(ctx)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	type row struct {
+		ID            string    `json:"id"`
+		ThreadID      string    `json:"thread_id,omitempty"`
+		Title         string    `json:"title,omitempty"`
+		SubmitterName string    `json:"submitter_name"`
+		Agent         string    `json:"agent,omitempty"`
+		Computer      string    `json:"computer,omitempty"`
+		UpdatedAt     time.Time `json:"updated_at"`
+	}
+	page := struct {
+		Jobs  []row `json:"jobs"`
+		Count int   `json:"recovery_needed"`
+		More  bool  `json:"has_more"`
+	}{Jobs: []row{}, Count: len(ids)}
+	for _, id := range ids {
+		if id <= query.Get("after") {
+			continue
+		}
+		if len(page.Jobs) == 10 {
+			page.More = true
+			break
+		}
+		job, err := v.Job(id)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		if job.Status != restjobs.StatusRunning {
+			page.Count--
+			continue
+		}
+		item := row{ID: id, SubmitterName: h.PersonName(job.Submitter), Agent: h.interruptedAgent(job), UpdatedAt: job.UpdatedAt}
+		if job.Worker != nil {
+			item.Computer = job.Worker.WorkerID
+		}
+		if job.Submitter == v.caller.ID {
+			item.Title = restjobs.TaskTitle(job.Request.Task)
+		}
+		if store, err := v.threads(); err == nil {
+			threadID, err := store.JobThreadID(ctx, id)
+			if err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+			if threadID != "" {
+				thread, err := v.OwnThread(threadID)
+				if err != nil {
+					h.writeManagerError(w, err)
+					return
+				}
+				item.ThreadID = threadID
+				item.Title = restjobs.SnapshotPublicTitle(thread)
+				if restjobs.HoldsThread(v.caller.ID, thread.Thread.Submitter, thread.Thread.Owner) {
+					item.Title = restjobs.SnapshotTitle(thread)
+				}
+			}
+		}
+		page.Jobs = append(page.Jobs, item)
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 // jobSnapshotView is the job snapshot a teammate sees, plus where a folder job's result is kept.

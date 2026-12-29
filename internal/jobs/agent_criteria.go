@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -58,26 +60,61 @@ func claimCriteria(ctx context.Context, tx *sql.Tx, job, agent string) (*criteri
 }
 
 const criteriaStart = "FACTORY-CRITERIA-"
-const criteriaEnd = "END-FACTORY-CRITERIA"
-const reportInstruction = "Use your own judgement. Unless asking a question, end your final reply with a plain block, no code fence. Start with the line below, then one line per open ID: <id>: done or <id>: not done: <short reason>. End with " + criteriaEnd + " on its own line.\n" + criteriaStart
+const reportInstruction = "Use your own judgement. Unless asking a question, finish your final reply with one line per open ID, starting with the ID itself, in exactly one of two forms: ID: done, or ID: not done: short reason. Write nothing else on these lines, and no list, quote or code fence. Then copy the line below, exactly, as the very last line.\n"
 
 // A line's text cannot look like one of the markers in a prompt.
 var criterionMarkers = strings.NewReplacer("FACTORY-ASK-", " ", "FACTORY-CRITERIA", " ")
+
+const lineDecoration = "^(?:[\\s>*+_`#•-]|\\d+[.)]\\s|\\[[ xX]\\])*"
+
+var (
+	decoration = regexp.MustCompile(lineDecoration)
+	// answerLine finds the ID of a decorated or bare answer.
+	answerLine = regexp.MustCompile(lineDecoration + "([^\\s:*_`]+)[\\s*_`]*:[\\s*_`]*(?i:not\\s+)?(?i:done)\\b")
+	// markerLine also finds a marker with a wrong code, and the last line of the format before this one.
+	markerLine = regexp.MustCompile(lineDecoration + "(?:END-FACTORY-CRITERIA|" + criteriaStart + "[A-Z0-9]*)[\\s*_`.]*$")
+)
 
 func criteriaMarker(line string) bool {
 	suffix, ok := strings.CutPrefix(line, criteriaStart)
 	return ok && len(suffix) == 26 && strings.Trim(suffix, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") == ""
 }
 
+// ReportFormat is how one run was told to report, and what it takes to recognise that report. The zero value is no report.
+type ReportFormat struct {
+	Prompt string
+	marker string
+	ids    []string
+}
+
 // CriteriaInstructions separates the final stage's reporting instructions from the shared list.
-func CriteriaInstructions(prompt string) (string, string) {
-	if i := strings.LastIndexByte(prompt, '\n'); i > 0 && criteriaMarker(prompt[i+1:]) {
-		start := strings.LastIndex(prompt[:i], "\n")
-		if start >= 0 {
-			return prompt[:start], prompt[start:]
-		}
+func CriteriaInstructions(prompt string) (string, ReportFormat) {
+	i := strings.LastIndexByte(prompt, '\n')
+	if i <= 0 || !criteriaMarker(prompt[i+1:]) {
+		return prompt, ReportFormat{}
 	}
-	return prompt, ""
+	start := strings.LastIndexByte(prompt[:i], '\n')
+	if start < 0 {
+		return prompt, ReportFormat{}
+	}
+	format := ReportFormat{Prompt: prompt[start:], marker: prompt[i+1:]}
+	lines := strings.Split(prompt[:start], "\n")
+	for _, line := range slices.Backward(lines) {
+		fields := strings.SplitN(line, " ", 3)
+		if len(fields) < 3 || fields[0] != "open" && fields[0] != "ticked" {
+			break
+		}
+		format.ids = append(format.ids, fields[1])
+	}
+	return prompt[:start], format
+}
+
+func (r *criteriaRun) format() ReportFormat {
+	format := ReportFormat{marker: criteriaStart + r.Nonce}
+	for _, c := range r.Lines {
+		format.ids = append(format.ids, c.ID)
+	}
+	return format
 }
 
 func (a AttemptHandle) CriteriaPrompt() string {
@@ -100,7 +137,7 @@ func (a AttemptHandle) CriteriaPrompt() string {
 		fmt.Fprintf(&b, "%s %s %s\n", state, c.ID, text)
 	}
 	if open {
-		b.WriteString(reportInstruction + r.Nonce)
+		b.WriteString(reportInstruction + criteriaStart + r.Nonce)
 	}
 	return b.String()
 }
@@ -109,7 +146,7 @@ func (a AttemptHandle) CriteriaPrompt() string {
 type CriteriaReport struct {
 	Text    string // without the report
 	full    string
-	answers []string
+	answers map[string]string // by ID, empty when unclear
 	cut     bool
 }
 
@@ -122,49 +159,52 @@ func (r CriteriaReport) IsReply() bool {
 }
 
 // ParseCriteria cleans text before it looks for the report, so colours cannot hide a marker.
-// Without instructions there is nothing to look for, and text stays as it is.
-func ParseCriteria(text, instructions string, cut bool, clean func(string) string) CriteriaReport {
-	_, nonce, ok := strings.Cut(instructions, "\n"+criteriaStart)
-	if !ok {
+// Without a format there is nothing to look for, and text stays as it is.
+func ParseCriteria(text string, format ReportFormat, cut bool, clean func(string) string) CriteriaReport {
+	if format.marker == "" {
 		return CriteriaReport{Text: text, full: text}
 	}
-	return splitCriteria(clean(text), nonce, cut)
+	return splitCriteria(clean(text), format, cut)
 }
 
-// Hide even invalid, quoted or cut-off reports. Only a single complete, bare
-// trailing block outside Markdown fences can carry decisions.
-func splitCriteria(text, nonce string, cut bool) CriteriaReport {
+// Hide every marker and answer of this run, also in a wrong format. Only the
+// answers right above a single bare marker, which ends the text, can carry decisions.
+func splitCriteria(text string, format ReportFormat, cut bool) CriteriaReport {
 	report := CriteriaReport{Text: text, full: text, cut: cut}
-	if !cut && !strings.Contains(text, criteriaStart) {
-		return report
-	}
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), " \t\n"), "\n")
-	var visible, answers []string
+	last := len(lines) - 1
+	valid := !cut && lines[last] == format.marker && strings.Count(text, format.marker) == 1
+	first := last
+	if first > 0 && strings.TrimSpace(lines[first-1]) == "" {
+		first--
+	}
+	for first > 0 && answerLine.MatchString(lines[first-1]) {
+		first--
+	}
+	var visible []string
 	var fence string
-	inside, valid := false, false
-	starts := 0
+	found := false
+	answers := map[string]string{}
 	for i, line := range lines {
+		if id := format.answers(line); id != "" {
+			found = true
+			value, bare := strings.CutPrefix(line, id+": ")
+			if _, duplicate := answers[id]; duplicate || !bare || i < first {
+				value = ""
+			}
+			answers[id] = value
+			continue
+		}
+		if markerLine.MatchString(line) {
+			found = true
+			valid = valid && i == last && fence == ""
+			continue
+		}
+		if cut && i == last && format.begins(line) {
+			found = true
+			continue
+		}
 		trimmed := strings.TrimSpace(line)
-		marker := strings.TrimLeft(trimmed, "> \t")
-		if cut && i == len(lines)-1 && marker != "" && strings.HasPrefix(criteriaStart+nonce, marker) {
-			inside = true
-			break
-		}
-		if inside && marker == criteriaEnd {
-			valid = valid && line == criteriaEnd && i == len(lines)-1
-			inside = false
-			continue
-		}
-		if criteriaMarker(marker) {
-			starts++
-			inside = true
-			valid = starts == 1 && fence == "" && line == criteriaStart+nonce && nonce != ""
-			continue
-		}
-		if inside {
-			answers = append(answers, line)
-			continue
-		}
 		if fence != "" {
 			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
 				fence = ""
@@ -172,16 +212,42 @@ func splitCriteria(text, nonce string, cut bool) CriteriaReport {
 		} else if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
 		}
-		visible = append(visible, line)
+		rest := strings.ReplaceAll(line, format.marker, "")
+		found = found || rest != line
+		visible = append(visible, rest)
 	}
-	if starts == 0 && !inside {
+	if !found {
 		return report
 	}
-	if !inside && valid {
+	if valid {
 		report.answers = answers
 	}
 	report.Text = strings.TrimSpace(strings.Join(visible, "\n"))
 	return report
+}
+
+// answers returns the ID of this run that a line answers, or nothing.
+func (f ReportFormat) answers(line string) string {
+	if m := answerLine.FindStringSubmatch(line); m != nil {
+		for _, id := range f.ids {
+			if strings.EqualFold(id, m[1]) {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+// begins says that a line can be the first part of a marker or an answer.
+func (f ReportFormat) begins(line string) bool {
+	line = strings.NewReplacer("*", "", "_", "", "`", "").Replace(decoration.ReplaceAllString(line, ""))
+	if line == "" {
+		return false
+	}
+	starts := func(whole string) bool { return strings.HasPrefix(whole, line) }
+	return starts(f.marker) || slices.ContainsFunc(f.ids, func(id string) bool {
+		return starts(id+": done") || starts(id+": not done")
+	})
 }
 
 // report puts the public text and the reasons in e, and returns the lines to check.
@@ -191,17 +257,6 @@ func (r *criteriaRun) report(e *VerificationEvidence, report CriteriaReport) []c
 		e.ReplyTruncated = e.Reply != "" && e.ReplyTruncated
 		return nil
 	}
-	byID := map[string]string{}
-	for _, answer := range report.answers {
-		id, value, ok := strings.Cut(answer, ": ")
-		if !ok {
-			continue
-		}
-		if _, duplicate := byID[id]; duplicate {
-			value = ""
-		}
-		byID[id] = value
-	}
 	var done []criterionAtClaim
 	var unfinished [][2]string
 	open := 0
@@ -210,7 +265,7 @@ func (r *criteriaRun) report(e *VerificationEvidence, report CriteriaReport) []c
 			continue
 		}
 		open++
-		value := byID[c.ID]
+		value := report.answers[c.ID]
 		if value == "done" {
 			done = append(done, c)
 			continue

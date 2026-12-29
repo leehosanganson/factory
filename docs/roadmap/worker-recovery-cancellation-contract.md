@@ -2,9 +2,7 @@
 
 ## Status and current behavior
 
-**Future distributed-worker contract only; none of the remote recovery protocol is implemented.** The current REST server supports memory, SQLite, and PostgreSQL persistence; PostgreSQL may be shared by a workers-disabled API control plane and separately launched workers. All-in-one server workers remain the default, with no fleet coordinator. Queued jobs in durable stores resume after restart; durable jobs found `running` remain for operator investigation or an eligible read-only provider observation and are not automatically replayed. An observation can record a matching PR, but it does not resolve the job or record a provider outcome. Current per-job cancellation is cooperative: queued jobs can be canceled before claim; running jobs receive context cancellation and remain running until their executor exits. Service shutdown stops claims, closes the manager, cancels workers, and waits only until the shared shutdown deadline. A process or child that ignores cancellation can outlive that wait; there is no durable remote process supervisor or stop-proof protocol. See [implemented REST server features](../features/README.md) and [REST operations](../features/rest-server-operations.md).
-
-Only the isolated `PostgresOwnership` protocol fixture is test-only. Its lease expiry is not proof of process death, does not authorize reassignment, and ambiguous transaction/commit results remain unknown; it establishes no production failover/HA guarantees. This document does not add distributed recovery behavior or permit automatic replay/reassignment. The PostgreSQL Store, REST runtime, and separately launched worker support are existing behavior documented in the [PostgreSQL Store](../features/postgres-store.md) and [REST worker process](../features/rest-worker.md) guides.
+This proposal concerns proof that a remote process stopped and that it is safe to reassign work. The [HTTP Worker](../features/rest-worker.md) already claims jobs, retries transient heartbeat failures for a bounded interval, receives cancellation requests and reports results. The [server](../features/rest-server-operations.md) does not blindly replay interrupted work. A lease ending is not proof of process death.
 
 ## Safety objective and invariants
 
@@ -108,12 +106,4 @@ CI fault injection proves protocol behavior only for tested components. It does 
 
 ## Dependencies and rollout gates
 
-- #258: currently closed test-only PostgreSQL 18 single-primary contract. It provides no production recovery authority, failover, or reassignment.
-- #259: worker principal/session authentication and revocation contract; PR #270 documents design only and must be reviewed/tested before authentication is implemented.
-- #264/#250 sandbox or host-isolation validation is not a prerequisite or Factory guarantee. The supervisor must still produce reliable evidence about tracked process stop before recovery/reassignment; if it cannot, work remains suspect for operator handling. See the [Factory-unit MVP architecture](factory-unit-mvp.md) for the canonical target boundaries.
-- #261: per-attempt workspace/artifact isolation and serialized provider side-effect uncertainty protocol.
-- #248: must incorporate #259/#260/#261 and implement/test production ownership, generations, supervisor coordination, cancellation, and conservative recovery before any independent worker deployment.
-- #247/#262: worker progress remains unavailable until safe ownership/recovery state is implemented; submitter auth is distinct.
-- #249 Kubernetes packaging remains downstream and cannot substitute for process-stop evidence or provider resolution; Kubernetes does not imply Factory security isolation.
-
-No automatic requeue, production Store/runtime integration, direct worker-to-database access, Kubernetes worker deployment, or exactly-once guarantee is authorized. Keep current single-server behavior and operator-only handling until all gates are implemented, reviewed, and tested.
+Require [authenticated Worker identity](worker-identity-credential-contract.md), [private workspaces and safe publication](attempt-workspace-provider-write-contract.md) and tests beyond the [single-primary ownership fixture](postgresql-ownership-deployment-contract.md). Neither a Kubernetes deployment nor a sandbox proves that it is safe to repeat work.

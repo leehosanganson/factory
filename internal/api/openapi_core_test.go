@@ -129,118 +129,6 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		t.Fatalf("OpenAPI spec %s: paths must be an object", specPath)
 	}
 
-	want := map[string]string{
-		"POST /v1/worker/attempts/{id}/provider-intent":  "recordRemoteProviderIntent",
-		"POST /v1/worker/attempts/{id}/live-notes/take":  "takeLiveNotes",
-		"POST /v1/worker/attempts/{id}/live-notes/ack":   "acknowledgeLiveNotes",
-		"POST /v1/worker/attempts/{id}/live-notes/close": "closeLiveNotes",
-		"GET /healthz":                              "healthCheck",
-		"GET /readyz":                               "readinessCheck",
-		"GET /v1/jobs":                              "listJobs",
-		"POST /v1/jobs":                             "createJob",
-		"POST /v1/webhooks/github/issues":           "receiveGitHubIssueWebhook",
-		"GET /v1/threads":                           "listThreads",
-		"GET /v1/worker-sessions":                   "listWorkerSessions",
-		"POST /v1/worker/probe":                     "probeWorker",
-		"POST /v1/worker/claims":                    "claimWorkerJob",
-		"POST /v1/worker/attempts/{id}/heartbeat":   "heartbeatWorkerAttempt",
-		"POST /v1/worker/attempts/{id}/finish":      "finishWorkerAttempt",
-		"POST /v1/threads":                          "createThread",
-		"GET /v1/schedules":                         "listSchedules",
-		"POST /v1/schedules":                        "createSchedule",
-		"GET /v1/schedules/{id}":                    "getSchedule",
-		"GET /v1/schedules/{id}/runs":               "listScheduleRuns",
-		"GET /v1/schedules/{id}/history":            "getScheduleHistory",
-		"POST /v1/schedules/{id}/run":               "runScheduleNow",
-		"PATCH /v1/schedules/{id}":                  "mutateSchedule",
-		"DELETE /v1/schedules/{id}":                 "removeSchedule",
-		"GET /v1/threads/{id}":                      "getThread",
-		"GET /v1/notifications":                     "listNotifications",
-		"GET /v1/digest":                            "getDigest",
-		"POST /v1/threads/{id}/jobs":                "addThreadJob",
-		"POST /v1/threads/{id}/comments":            "addThreadComment",
-		"GET /v1/threads/{id}/entries":              "listThreadEntries",
-		"POST /v1/threads/{id}/presence":            "setThreadPresence",
-		"POST /v1/threads/{id}/complete":            "completeThread",
-		"POST /v1/threads/{id}/merge":               "mergeThread",
-		"GET /v1/jobs/{id}":                         "getJob",
-		"GET /v1/jobs/{id}/issue-provenance":        "getJobIssueProvenance",
-		"GET /v1/jobs/{id}/provider-recovery":       "getJobProviderRecovery",
-		"GET /v1/jobs/{id}/history":                 "getJobHistory",
-		"GET /v1/jobs/{id}/events":                  "streamJobEvents",
-		"GET /v1/threads/events":                    "streamThreadEvents",
-		"POST /v1/worker/attempts/{id}/download":    "recordWorkerDownload",
-		"POST /v1/worker/cleanup":                   "workerCleanup",
-		"POST /v1/worker/delivery":                  "workerDelivery",
-		"POST /v1/jobs/{id}/publish":                "publishJob",
-		"POST /v1/jobs/{id}/publication-check":      "checkJobPublication",
-		"POST /v1/jobs/{id}/cancel":                 "cancelJob",
-		"POST /v1/jobs/{id}/reconcile":              "reconcileJob",
-		"POST /v1/jobs/{id}/disposition/failed":     "dispositionJobFailed",
-		"POST /v1/jobs/{id}/disposition/canceled":   "dispositionJobCanceled",
-		"GET /v1/operations":                        "getOperations",
-		"GET /v1/goals":                             "listGoals",
-		"POST /v1/goals":                            "createGoal",
-		"GET /v1/goals/{id}":                        "getGoal",
-		"PUT /v1/goals/{id}":                        "updateGoal",
-		"DELETE /v1/goals/{id}":                     "deleteGoal",
-		"POST /v1/goals/{id}/plan":                  "planGoal",
-		"POST /v1/goals/{id}/plan/send-back":        "sendBackGoalPlan",
-		"POST /v1/goals/{id}/proposals/accept":      "acceptGoalProposals",
-		"POST /v1/goals/{id}/proposals/dismiss":     "dismissGoalProposals",
-		"POST /v1/goals/{id}/proposals/restore":     "restoreGoalProposals",
-		"GET /v1/calendar":                          "getCalendar",
-		"GET /v1/users/{kind}/{id}/work":            "getUserWork",
-		"POST /v1/events":                           "createEvent",
-		"GET /v1/events/{id}":                       "getEvent",
-		"PUT /v1/events/{id}":                       "updateEvent",
-		"DELETE /v1/events/{id}":                    "deleteEvent",
-		"PUT /v1/events/{id}/occurrences/{date}":    "replaceEventOccurrence",
-		"DELETE /v1/events/{id}/occurrences/{date}": "skipEventOccurrence",
-		"PUT /v1/threads/{id}/goal":                 "setThreadGoal",
-		"PUT /v1/threads/{id}/working":              "setThreadWorking",
-		"PUT /v1/threads/{id}/owner":                "setThreadOwner",
-		"PUT /v1/threads/{id}/agent":                "setThreadAgent",
-		"PUT /v1/threads/{id}/due-date":             "setThreadDueDate",
-
-		"POST /v1/threads/{id}/criteria":               "addThreadCriterion",
-		"PUT /v1/threads/{id}/criteria/{cid}":          "updateThreadCriterion",
-		"DELETE /v1/threads/{id}/criteria/{cid}":       "deleteThreadCriterion",
-		"PUT /v1/threads/{id}/criteria/{cid}/position": "moveThreadCriterion",
-
-		"PUT /v1/threads/{id}/assets/{asset_id}":    "addThreadAsset",
-		"DELETE /v1/threads/{id}/assets/{asset_id}": "removeThreadAsset",
-		"PUT /v1/threads/{id}/priority":             "setThreadPriority",
-		"PUT /v1/threads/{id}/labels":               "setThreadLabels",
-		"PUT /v1/threads/{id}/position":             "moveThread",
-		"GET /v1/assets":                            "listAssets",
-		"GET /v1/assets/{id}":                       "getAsset",
-		"GET /v1/people":                            "listPeople",
-		"GET /v1/agents/{name}":                     "getAgent",
-		"GET /v1/harness":                           "getHarnessSettings",
-		"POST /v1/harness":                          "changeHarnessSettings",
-		"GET /v1/compute":                           "listCompute",
-		"PATCH /v1/compute/{id}":                    "updateCompute",
-		"DELETE /v1/compute/{id}":                   "forgetCompute",
-		"GET /v1/projects/access":                   "listProjectAccess",
-		"PUT /v1/projects/{alias}/access":           "setProjectAccess",
-		"GET /v1/project-groups":                    "listProjectGroups",
-		"POST /v1/project-groups":                   "createProjectGroup",
-		"PUT /v1/project-groups/{id}":               "updateProjectGroup",
-		"DELETE /v1/project-groups/{id}":            "deleteProjectGroup",
-		"PUT /v1/project-folders/{alias}":           "setFolderProject",
-		"GET /v1/project-groups/{id}/canvas":        "getProjectCanvas",
-		"PUT /v1/project-groups/{id}/canvas":        "moveProjectCards",
-		"DELETE /v1/project-groups/{id}/canvas":     "clearProjectCanvas",
-		"GET /v1/project-folders/{alias}/canvas":    "getFolderCanvas",
-		"PUT /v1/project-folders/{alias}/canvas":    "moveFolderCards",
-		"DELETE /v1/project-folders/{alias}/canvas": "clearFolderCanvas",
-		"GET /v1/templates":                         "listRequestTemplates",
-		"POST /v1/templates":                        "createRequestTemplate",
-		"GET /v1/templates/{id}":                    "getRequestTemplate",
-		"PUT /v1/templates/{id}":                    "updateRequestTemplate",
-		"DELETE /v1/templates/{id}":                 "deleteRequestTemplate",
-	}
 	methods := map[string]struct{}{
 		"get": {}, "put": {}, "post": {}, "delete": {}, "options": {},
 		"head": {}, "patch": {}, "trace": {},
@@ -275,17 +163,39 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 
 	var missing, extra []string
-	for route, operationID := range want {
-		gotID, ok := got[route]
-		if !ok {
-			missing = append(missing, route)
-		} else if gotID != operationID {
-			t.Errorf("OpenAPI operation %s has operationId %q, want %q", route, gotID, operationID)
+	// As in the server, a request belongs to the first route of its table that fits. An operation may name one fixed
+	// word where the table has a parameter, such as apply for {action}.
+	parameter := regexp.MustCompile(`\\\{[^}]*\\\}`)
+	documented := make(map[string]struct{}, len(got))
+	for operation := range got {
+		method, path, _ := strings.Cut(operation, " ")
+		i := slices.IndexFunc(routes, func(route route) bool {
+			pattern := parameter.ReplaceAllStringFunc(regexp.QuoteMeta(route.path), func(name string) string {
+				if strings.Contains(name, `\.\.\.`) {
+					return ".*"
+				}
+				return "[^/]+"
+			})
+			return route.takes(method) && regexp.MustCompile("^"+pattern+"$").MatchString(path)
+		})
+		if i < 0 {
+			extra = append(extra, operation)
+			continue
 		}
+		documented[method+" "+routes[i].path] = struct{}{}
 	}
-	for route := range got {
-		if _, ok := want[route]; !ok {
-			extra = append(extra, route)
+	type apiRoute = route
+	for _, route := range routes {
+		for _, method := range strings.Split(route.methods, ", ") {
+			// A second route to the same place, with {name...}, only catches what the first one refuses.
+			start, _, rest := strings.Cut(route.path, "{")
+			again := rest && strings.HasSuffix(route.path, "...}") && slices.ContainsFunc(routes, func(first apiRoute) bool {
+				_, ok := documented[method+" "+first.path]
+				return ok && first.path != route.path && strings.HasPrefix(first.path, start+"{") && !strings.Contains(first.path[len(start):], "/")
+			})
+			if _, ok := documented[method+" "+route.path]; !ok && !again {
+				missing = append(missing, method+" "+route.path)
+			}
 		}
 	}
 	sort.Strings(missing)

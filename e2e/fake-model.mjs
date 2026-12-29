@@ -22,7 +22,7 @@ function recall(task, earlier) {
   const file = task.match(/^open (\S+) "The file exists"/m)?.[1];
   const copy = task.match(/^open (\S+) "There is a copy"/m)?.[1];
   if (!marker || !file || !copy) return answer;
-  return `${answer}\n${marker}\n${file}: done\n${copy}: not done: Only one file was requested.\nEND-FACTORY-CRITERIA`;
+  return `${answer}\n${file}: done\n${copy}: not done: Only one file was requested.\n${marker}`;
 }
 
 function reply(messages) {

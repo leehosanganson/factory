@@ -85,12 +85,13 @@ func TestTeammateNotebookHandOffAndReview(t *testing.T) {
 	if err != nil || len(lines) != 1 {
 		t.Fatal(err, lines)
 	}
-	_, nonce, ok := strings.Cut(claim.Attempt.CriteriaPrompt(), "FACTORY-CRITERIA-")
-	if !ok {
+	_, format := restjobs.CriteriaInstructions(claim.Attempt.CriteriaPrompt())
+	i := strings.LastIndexByte(format.Prompt, '\n')
+	if i < 0 {
 		t.Fatal("missing criteria")
 	}
-	reply := "FACTORY-CRITERIA-" + nonce + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"
-	claim.Attempt.ReadCriteriaReport(&restjobs.VerificationEvidence{}, restjobs.ParseCriteria(reply, claim.Attempt.CriteriaPrompt(), false, strings.TrimSpace))
+	reply := lines[0].ID + ": done" + format.Prompt[i:]
+	claim.Attempt.ReadCriteriaReport(&restjobs.VerificationEvidence{}, restjobs.ParseCriteria(reply, format, false, strings.TrimSpace))
 	if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
 		t.Fatal(err)
 	}

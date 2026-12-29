@@ -1,8 +1,8 @@
-# Phase 5a: Kubernetes execution architecture
+# A Kubernetes Pod per job
 
 ## Status and scope
 
-This is an existing design proposal for a later, **opt-in experimental** Kubernetes execution mode, written before the North Star direction that users/operators own repository/model/harness risk and Factory makes no security-isolation guarantee. The proposal remains unimplemented and is not a current product commitment or deployment authorization. Its sandbox claims and requirements are not Factory guarantees or prerequisites. Any later Kubernetes execution capability must align with the current North Star trust boundary, require explicit operator configuration and acceptance of workload risk, and cannot be marketed as a Factory-provided sandbox. Factory currently runs local-process workers; a process, container, or Pod alone is not a security sandbox. Kubernetes mechanics may be operator-chosen hardening, but do not change the product boundary.
+This is a proposal for running each job in a new Pod. It is not the [Kubernetes installation](../features/kubernetes.md), which already runs Factory on a cluster. The server rejects `execution.mode: kubernetes`; the [Docker sandbox](../features/docker-sandbox-execution.md) is a different execution path.
 
 The first deployment shape is an operator-managed Kustomize base with explicit environment overlays. Execution images are immutable digest references. Each job's workflow execution and its later verification execution use separate, short-lived pods. Both pods must run under an explicitly configured gVisor- or Kata-backed `RuntimeClass`. If the class is missing, unusable, or rejected, the job fails closed; there is no ordinary-container fallback. The worker remains the trusted coordinator, retains provider credentials, and mediates a Pi-specific model gateway. Workflow and verifier pods receive no provider, Factory API, database, or model-provider credential.
 
@@ -188,7 +188,7 @@ Before implementation, resolve and approve: supported cluster/Kubernetes version
 ## Related contracts
 
 - [REST job contract](rest-api-contract.md) defines admission, provider success, cancellation, persistence, and recovery semantics.
-- [REST server execution modes](execution-modes.md) describes the current local executor boundary and the non-sandbox status of shipped execution.
+- [Execution modes](execution-modes.md) distinguishes Worker deployment from per-job isolation.
 - [Credential custody design](credential-custody-design.md) is a future credential proposal, not the Kubernetes model or an approved GitHub App choice.
 - [REST worker](../features/rest-worker.md) documents the currently implemented PostgreSQL worker process and its limits.
 - [REST server](../features/rest-server.md) documents current local execution and server behavior.

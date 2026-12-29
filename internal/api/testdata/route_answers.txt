@@ -603,12 +603,14 @@
   worker token, no sign-in: any 401 unauthenticated
 /v1/jobs/{job}/reconcile
 
-  dashboard admin, dashboard submitter, submitter token: any 404 not_found
+  dashboard admin: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 409 reconciliation_not_allowed
+  dashboard submitter, submitter token: any 404 not_found
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 409 reconciliation_not_allowed
   worker token, no sign-in: any 401 unauthenticated
 /v1/jobs/{job}/disposition/failed
 
-  dashboard admin, dashboard submitter, submitter token: any 404 not_found
+  dashboard admin: GET HEAD PUT PATCH DELETE OPTIONS 404 not_found; POST 400 invalid_request
+  dashboard submitter, submitter token: any 404 not_found
   operator token, shared key: GET HEAD PUT PATCH DELETE OPTIONS 405 "POST" method_not_allowed; POST 400 invalid_request
   worker token, no sign-in: any 401 unauthenticated
 /v1/jobs/{job}/disposition/

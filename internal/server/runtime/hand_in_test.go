@@ -276,13 +276,14 @@ say done
 func TestAgentCriteriaHandIn(t *testing.T) {
 	const marker = "FACTORY-CRITERIA-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	const plain = "\x1b[31mRed\x1b[0m\r\nFACTORY-CRITERIA-short \r\n\n"
-	const reported = "Paint it\n\n\x1b[32m" + marker + "\x1b[0m\na: done\nEND-FACTORY-CRITERIA\n"
-	left := map[string]string{"notes/plain.md": plain, "notes/result.md": reported, "tickets/next.md": reported, "tickets/plain.md": plain}
+	const reported = "Paint it\n\na: done\n\x1b[32m" + marker + "\x1b[0m\n"
+	const unmarked = "Paint it\n\n- `a`: not done: it is \x1b[32mwet\x1b[0m\n"
+	left := map[string]string{"notes/plain.md": plain, "notes/result.md": reported, "tickets/next.md": unmarked, "tickets/plain.md": plain}
 	for _, criteria := range []bool{true, false} {
-		want := []string{"note/plain.md: " + plain, "note/result.md: " + reported, "ticket/next.md: " + reported, "ticket/plain.md: " + plain}
+		want := []string{"note/plain.md: " + plain, "note/result.md: " + reported, "ticket/next.md: " + unmarked, "ticket/plain.md: " + plain}
 		prompt := ""
 		if criteria {
-			prompt = "\n\nSuccess criteria.\n" + marker
+			prompt = "\n\nSuccess criteria.\nopen a \"Dry\"\nReport.\n" + marker
 			want[1], want[2] = "note/result.md: Paint it", "ticket/next.md: Paint it"
 		}
 		t.Run(fmt.Sprintf("run/criteria=%t", criteria), func(t *testing.T) {

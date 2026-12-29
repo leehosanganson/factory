@@ -190,6 +190,10 @@ var routes = append([]route{
 		case c.submitter():
 			h.listJobsForPrincipal(c.w, c.r, c.caller)
 		default:
+			if isDashboardOperator(c.r) && c.r.URL.Query().Has("interrupted") {
+				h.listInterrupted(c.w, c.r, h.viewer(c.r, c.caller))
+				return
+			}
 			h.listJobs(c.w, c.r, c.caller.ID)
 		}
 	}},
@@ -211,7 +215,7 @@ var routes = append([]route{
 	{path: "/v1/jobs/{id}/issue-provenance", methods: "GET", callers: tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getIssueProvenance(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/provider-recovery", methods: "GET", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) { h.getProviderRecovery(c.w, c.params["id"]) }},
 	{path: "/v1/jobs/{id}/reconcile", methods: "POST", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) { h.reconcileProvider(c.w, c.r, c.params["id"]) }},
-	{path: "/v1/jobs/{id}/disposition/{status?}", methods: "POST", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/jobs/{id}/disposition/{status?}", methods: "POST", callers: dashboardAdmin | operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) {
 		h.resolveInterrupted(c.w, c.r, c.params["id"], c.params["status"])
 	}},
 

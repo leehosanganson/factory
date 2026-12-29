@@ -3,10 +3,12 @@ package restworkspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -50,6 +52,52 @@ func gitTest(t *testing.T, root string, args ...string) {
 	command := exec.Command("git", append([]string{"-C", root}, args...)...)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v: %s", args, err, output)
+	}
+}
+
+func TestConcurrentJobStartsInOneCheckout(t *testing.T) {
+	now := time.Now()
+	_, repo, root := testManager(t, &now, nil)
+	for _, count := range []int{2, 5} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			// The remote Worker opens a separate manager per job, even on first use.
+			config := Config{RepositoryRoot: repo, ResultsRoot: filepath.Join(root, fmt.Sprintf("%064x", count), "threads")}
+			start := make(chan struct{})
+			var jobs sync.WaitGroup
+			files := make([]string, count)
+			for i := range count {
+				jobs.Go(func() {
+					<-start
+					manager, err := New(config)
+					if err != nil {
+						t.Errorf("job %d: New: %v", i, err)
+						return
+					}
+					ws, err := manager.CreateContext(t.Context(), fmt.Sprintf("%08x-89ab-4cde-8fab-0123456789ab", i))
+					if err != nil {
+						t.Errorf("job %d: create: %v", i, err)
+						return
+					}
+					files[i] = filepath.Join(ws.WorktreePath, "original.txt")
+					if err := os.WriteFile(files[i], []byte(fmt.Sprint(i)), 0o600); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			close(start)
+			jobs.Wait()
+			if t.Failed() {
+				return
+			}
+			for i, path := range files {
+				if got, err := os.ReadFile(path); err != nil || string(got) != fmt.Sprint(i) {
+					t.Errorf("job %d: got %q, %v", i, got, err)
+				}
+			}
+			if got, err := os.ReadFile(filepath.Join(repo, "original.txt")); err != nil || string(got) != "original" {
+				t.Errorf("source changed: got %q, %v", got, err)
+			}
+		})
 	}
 }
 
