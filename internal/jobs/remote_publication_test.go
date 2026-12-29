@@ -218,6 +218,31 @@ func TestPostgresRemotePublicationPolicyIsStable(t *testing.T) {
 		if err != nil || got.Status != StatusSucceeded || got.Verification == nil || got.Verification.AwaitingAnswer == nil || got.Provider != nil {
 			t.Fatalf("question not kept: %+v %v", got, err)
 		}
+		created, _, err = store.AdmitThreadAs("publication-answer-thread", "alice", Request{Repository: "widget", Task: "task"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		attempt = claimed(t, created.Jobs[0].ID, "answer-thread-claim")
+		answer := VerificationEvidence{Reply: "The title is clear."}
+		withFiles := answer
+		withFiles.Changes = []ChangedFile{{Path: "title", Added: 1}}
+		if err := store.FinishRemoteAttempt(attempt, StatusSucceeded, withFiles); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("unpublished files accepted: %v", err)
+		}
+		for range 2 {
+			if err := store.FinishRemoteAttempt(attempt, StatusSucceeded, answer); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err = store.Get(attempt.JobID)
+		if err != nil || got.Status != StatusSucceeded || got.Verification == nil || got.Verification.Reply != answer.Reply || got.Provider != nil {
+			t.Fatalf("answer not kept: %+v %v", got, err)
+		}
+		// The Board, Inbox, Goals and Schedules all read this state.
+		waiting, err := store.GetThread(created.Thread.ID)
+		if err != nil || DeriveThreadState(SummarizeThread(waiting)) != ThreadStateReview {
+			t.Fatalf("answer does not wait for review: %+v %v", waiting.Thread, err)
+		}
 		// New notes and tickets are a result of their own.
 		created, _, err = store.AdmitThreadAs("publication-hand-in-thread", "alice", Request{Repository: "widget", Task: "task"})
 		if err != nil {

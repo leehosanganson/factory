@@ -679,7 +679,7 @@ func newExecutorFixture(t *testing.T, timeout string, outputLimit int, agent *ex
 }
 
 func TestAgentCriteriaExecutor(t *testing.T) {
-	for _, mode := range []string{"colour", "failed document", "long document", "unmarked document", "cut document", "full log", "failed full log"} {
+	for _, mode := range []string{"colour", "own commit", "own files", "failed document", "long document", "unmarked document", "cut document", "full log", "failed full log"} {
 		t.Run(mode, func(t *testing.T) { testCriteriaExecutor(t, mode) })
 	}
 }
@@ -720,7 +720,13 @@ func testCriteriaExecutor(t *testing.T, mode string) {
 	executor.agent = func(config workflow.Config, env []string, output io.Writer) workflow.Agent {
 		config.Command = "sh"
 		config.Args = []string{"-c", `printf '%s\n' "$1" | awk '/^open / { id[++n]=$2 } /^FACTORY-CRITERIA-/ { print "visible document"; print id[1] ": done"; print id[2] ": not done: needs paint"; printf "%c[32m%s%c[0m\n", 27, $0, 27; report=1 } END { if (n==2 && !report) print "saw both lines" }'`, "sh", "{task}", "{system_prompt}"}
-		if mode != "colour" {
+		switch mode {
+		case "colour":
+		case "own commit":
+			config.Args[1] = "test -f own || { echo x > own; git add own; git -c user.name=a -c user.email=a@example.test commit -qm own; }\n" + config.Args[1]
+		case "own files":
+			config.Args[1] = "echo x > own\n" + config.Args[1]
+		default:
 			config.Args[1] = `if [ "$3" = document ]; then
   echo 'document error' >&2
   printf "%0$5d\n" 1 >&2
@@ -744,6 +750,25 @@ fi`
 		return workflow.Runner{Config: config, Env: env, OutputWriter: output, DisableTranscript: true}
 	}
 	executor.recordVerificationEvidence = s.RecordVerificationEvidenceForAttempt
+	var evidence restjobs.VerificationEvidence
+	if mode == "own files" {
+		executor.changedFiles = func(_ context.Context, worktree string) ([]restjobs.ChangedFile, bool) {
+			if _, err := os.Stat(filepath.Join(worktree, "own")); err != nil {
+				return nil, false
+			}
+			return []restjobs.ChangedFile{{Path: "own", Added: 1}}, false
+		}
+		executor.recordVerificationEvidence = func(_ restjobs.AttemptHandle, value restjobs.VerificationEvidence) error {
+			evidence = value
+			return nil
+		}
+	}
+	if mode == "colour" || mode == "own commit" {
+		executor.provider = testJobPublisher(func(context.Context, restprovider.PublishRequest) (restprovider.Outcome, error) {
+			t.Fatal("published an answer without changes")
+			return restprovider.Outcome{}, nil
+		})
+	}
 	var ended workflow.WorkflowEvent
 	executor.observer = workflow.WorkflowObserverFunc(func(event workflow.WorkflowEvent) error {
 		if event.Stage == "document" && (event.Type == "stage.completed" || event.Type == "stage.failed") {
@@ -753,6 +778,21 @@ fi`
 	})
 	a := claim.ProcessAttempt()
 	res := executor.Execute(t.Context(), claim.Job, a)
+	switch mode {
+	case "own commit":
+		if res.Err == nil {
+			t.Fatal("work that the agent committed itself passed as an answer without changes")
+		}
+		return
+	case "own files":
+		if res.Err != nil || evidence.Reply == "" || len(evidence.Changes) != 1 {
+			t.Fatal("the changed file is not named beside the reply", res.Err, evidence)
+		}
+		return
+	}
+	if mode == "colour" && (res.ProviderOutcomeRequired || executor.Complete(t.Context(), claim.Job, a, res) != nil) {
+		t.Fatal("could not complete the answer without publication")
+	}
 	log, err := os.ReadFile(filepath.Join(serverRoot, "results", a.JobID, "attempts", "1", "output", "workflow.log"))
 	if (res.Err != nil) != fail {
 		t.Fatal(res.Err)

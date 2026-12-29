@@ -593,6 +593,7 @@ func runSandboxedHarnessWith(t *testing.T, config restserver.RemoteWorkerConfig,
 	claim := remoteWorkerClaim{ProjectNotes: notes, Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: sandboxTestJob}, Attempt: remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
 	claim.Job.Request.Task = "add a verified result file"
+	claim.Job.ThreadID, claim.Job.ThreadPosition = sandboxTestJob, 1
 	claim.Harness = &restapi.WorkerHarnessReply{HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}}
 	heartbeats := make(chan remoteHeartbeatResult, 1)
 	heartbeats <- heartbeat
@@ -674,6 +675,19 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 		t.Fatalf("changes = %+v", finished.Evidence.Changes)
 	}
 	grants.allRevoked(t)
+}
+
+func TestSandboxedAnswerWithoutChanges(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		result := succeeded("The links work.")
+		result.checks = []sandbox.CheckResult{{Name: "check-01", Outcome: sandbox.CheckPassed}}
+		return result.write(t, resultDir)
+	}
+	config := configRemoteWithChecks([][]string{{"make", "test"}}, nil)
+	finished, publisher, _, err, ranOnHost := runSandboxedHarness(t, config, remoteHeartbeatResult{}, t.Context(), agent)
+	if err != nil || finished.Status != restjobs.StatusSucceeded || publisher.calls != 0 || ranOnHost || finished.Evidence.Reply != "The links work." || finished.Publication != nil {
+		t.Fatalf("sandbox answer: %+v error=%v", finished, err)
+	}
 }
 
 func TestSandboxedConfiguredCheckFailureFailsTheJob(t *testing.T) {
