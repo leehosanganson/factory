@@ -22,7 +22,9 @@ import { threadAgentLabel } from './agent-field';
 import { AdminInvites } from './assignee-picker';
 import { usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
-import { boardLabels, dropQueuedWrites } from './ticket-fields';
+import { boardLabels } from './ticket-fields';
+import { clearComments, commentFailure, nextSequence, removeStoredComment, restoreWrites, storeComment, ticketWrites, type CommentWrite } from './ticket-writes';
+import type { Entry } from './discussion-rows';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
 import { documentsResult } from './run-checks';
@@ -133,6 +135,8 @@ function App() {
       started.prompted = replacement;
       // Unmount first so the old editor cannot block navigation or write back a draft after cleanup.
       const replaced = current.authenticated && (!started.principal_id || current.principal_id !== started.principal_id);
+      if (replaced || !current.authenticated) clearComments();
+      else ticketWrites.reset();
       if (replaced) root.unmount();
       // Without a personal ID we cannot tell who returns, so remove the words even on expiry.
       if (replaced || !started.principal_id) clearUnsentText();
@@ -305,6 +309,10 @@ function App() {
   const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
   // Before the effects of the pages, whose first reads belong to the new session.
   useLayoutEffect(forgetActions, [session.authenticated]);
+  useLayoutEffect(() => {
+    if (authenticated) restoreWrites(principal_id);
+    return () => ticketWrites.reset();
+  }, [authenticated, principal_id, csrf, must_change_password]);
   const { people, loaded: peopleLoaded } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
   const [projectCursor, setProjectCursor] = useState('');
   const [projectHasMore, setProjectHasMore] = useState(false);
@@ -535,9 +543,12 @@ function App() {
   }, [route, hash]);
 
   useEffect(() => {
-    void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
+    void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
+      if (!response.ok) throw new Error('Session unavailable');
+      const value: Session = await response.json();
       // A sign-in that started meanwhile owns the session; a late initial read must not sign it out.
       if (loginGeneration.current === 0) {
+        if (value.authenticated === false) clearComments();
         claimUnsentText(value);
         setSession(value);
         setLoginError(signInOutcome(value.sign_in_names?.oidc).message);
@@ -638,7 +649,7 @@ function App() {
   }
   async function logout() {
     mounted.current = false;
-    dropQueuedWrites();
+    clearComments();
     const read = threadListRead.current;
     threadListRead.current = null;
     read?.controller.abort();
@@ -814,6 +825,11 @@ function App() {
       if (pending?.id === id) setThreadFocus(pending);
       return true;
     } catch (error) {
+      if (current() && [403, 404].includes((error as ApiError).status ?? 0)) {
+        setUnavailable(id);
+        setThread(null);
+        return false;
+      }
       if (quiet) return false;
       if (mounted.current && selection && threadSelection.current === selection && (current() || session.role === 'operator')) threadSelection.current = null;
       if (current()) {
@@ -990,7 +1006,43 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  async function sendComment(text: string, key: string, steerJob?: string, stop?: boolean) {
+  function sendComment(body: string, starting: boolean, steerJob?: string, noteCount?: number, retry?: CommentWrite) {
+    if (!thread || activeThreadID.current !== thread.id || threadPending || !mounted.current) return false;
+    const id = thread.id;
+    const author = session.principal_id ?? '';
+    if (retry && (retry.author !== author || retry.id !== id || !retry.reason || !ticketWrites.snapshot().includes(retry))) return false;
+    const row: CommentWrite = retry ? { ...retry, reason: undefined } : {
+      id, author, body, starting, steerJob, noteCount, key: idempotency(), sequence: nextSequence(),
+    };
+    storeComment(row);
+    void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
+      '/v1/threads/' + encodeURIComponent(id) + '/comments', {
+        signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
+        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob }),
+      }, session.csrf), {
+      retry,
+      saved: result => {
+        removeStoredComment(row);
+        if (ticketWrites.snapshot().includes(row)) {
+          if (result.started_job_id) notify(answerPending(thread) ? 'Answer sent.' : 'Follow-up sent.');
+          else announce(row.steerJob ? 'Note saved.' : 'Comment added.');
+        }
+        void ticketChanged(id);
+        // Keep the returned entry visible until a timeline read catches up.
+        if (result.entry?.id) return { ...row, saved: { ...result.entry, client_id: row.key } };
+      },
+      failed: error => {
+        if (!ticketWrites.snapshot().includes(row)) return;
+        const reason = commentFailure(error as ApiError);
+        const failed = { ...row, reason };
+        storeComment(failed);
+        announce('Not sent. ' + reason + '. Try again or discard.', 'assertive');
+        return failed;
+      },
+    }).catch(() => { /* The comment itself shows the refusal. */ });
+    return true;
+  }
+  async function sendInstruction(text: string, key: string, steerJob: string) {
     if (!thread || activeThreadID.current !== thread.id || threadPending) return false;
     const id = thread.id;
     setThreadPending(true);
@@ -998,12 +1050,10 @@ function App() {
       const outcome = await runAction({
         label: (result) => {
           if (result.started_job_id && result.already_finished) return 'It had already finished, so your message was sent as a follow-up.';
-          if (result.started_job_id) return answerPending(thread) ? 'Answer sent. The agent is working on it.' : 'Follow-up sent.';
-          if (stop) return 'Instructions saved.';
-          return steerJob ? 'Note saved. The agent will read it now if it can.' : 'Comment added.';
+          return result.started_job_id ? 'Follow-up sent.' : 'Instructions saved.';
         },
         run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop }),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop: true }),
         }, session.csrf),
       });
       if (!outcome.ok) return false;
@@ -1294,7 +1344,7 @@ function App() {
         threadHeading={threadHeading} session={session} firstRequestID={firstRequestID}
         threadGoal={threadGoal} setThreadGoal={setThreadGoal} projectSource={projectSource}
         limitationWords={limitationWords} threadPending={threadPending} assign={assign} applyDates={applyFields}
-        sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment}
+        sendFollowup={sendFollowup} readEntries={readEntries} sendComment={sendComment} sendInstruction={sendInstruction}
         completeThread={completeThread} approveThread={approveThread} inspectThread={inspectThread} ticketChanged={ticketChanged} repeatOnSchedule={repeatOnSchedule}
         cancel={(id) => api(`/v1/jobs/${encodeURIComponent(id)}/cancel`, { method: 'POST' }, session.csrf).then(() => undefined)}
         readStatus={(id) => api<Job>(`/v1/jobs/${encodeURIComponent(id)}`, {}, session.csrf).then((latest) => latest.status)}

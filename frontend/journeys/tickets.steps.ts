@@ -98,7 +98,6 @@ async function comment(page: Page, words: string) {
   }
   await box.pressSequentially(rest ?? words);
   await review(page).getByRole('button', { name: 'Comment', exact: true }).click();
-  // The field keeps the words until the server has them.
   await expect(box).toHaveValue('');
 }
 
@@ -190,6 +189,33 @@ Then('I am the reviewer on the ticket and the Board', async ({ page, isMobile })
 });
 Then('the ticket is with {string}', ({ page }, name: string) => expect(review(page).getByRole('button', { name: new RegExp(`^Assignee: ${name}(, waiting for (you|them))?$`) })).toBeVisible());
 Then('the ticket says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true }).first()).toBeVisible({ timeout: 45_000 }));
+const releaseComment = new WeakMap<Page, () => void>();
+When('the next comment takes a while', async ({ page }) => {
+  const held = new Promise<void>(resolve => releaseComment.set(page, resolve));
+  await page.route('**/threads/*/comments', async route => {
+    await held;
+    await route.continue();
+  }, { times: 1 });
+});
+When(/^the next comment is (offline|refused)$/, async ({ page }, problem: string) => {
+  await page.route('**/threads/*/comments', route => problem === 'offline' ? route.abort() : route.fulfill({ status: 409, json: {} }), { times: 1 });
+});
+Then('the comment says {string}', ({ page }, status: string) => expect(review(page).getByText(status, { exact: true })).toBeVisible());
+Then('the comment {string} is saved', ({ page }, words: string) =>
+  expect(review(page).locator('.ticket-discussion li').filter({ hasText: words }).locator('time')).toBeVisible());
+Then('I see {string} before {string} in the discussion', ({ page }, first: string, second: string) =>
+  expect(review(page).locator('.discussion-text')).toContainText([first, second]));
+When('I discard the comment {string}', ({ page }, words: string) =>
+  review(page).locator('.ticket-discussion li').filter({ hasText: words }).getByRole('button', { name: 'Discard' }).click());
+When('I try the comment again', ({ page }) => review(page).getByRole('button', { name: 'Try again' }).click());
+Then('the comment arrives once', async ({ page }) => {
+  releaseComment.get(page)?.();
+  const row = review(page).locator('.ticket-discussion li').filter({ hasText: 'Get blue paint' });
+  await expect(row.locator('time')).toBeVisible();
+  await page.reload();
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('time')).toBeVisible();
+});
 When('I comment {string}', ({ page }, words: string) => comment(page, words));
 Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());
 Then('the answer links to the decision {string} by {string}', async ({ page }, title: string, agent: string) => {
