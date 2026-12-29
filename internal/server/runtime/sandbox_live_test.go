@@ -26,6 +26,7 @@ import (
 // the first container's note in the worktree, the agent state the container before it kept, and the project's notes.
 type containerView struct {
 	prompt string
+	fresh  string
 	resume bool
 	checks []sandbox.CheckSpec
 	note   string
@@ -71,7 +72,7 @@ func newLiveSandbox(t *testing.T, f *liveFake, script func(s *liveSandbox, ctx c
 		notes, _ := os.ReadFile(filepath.Join(workDir, sandbox.JobNotesDir, "index.md"))
 		s.mu.Lock()
 		n := len(s.views)
-		s.views = append(s.views, containerView{prompt: spec.Prompt, resume: spec.Resume, checks: spec.Checks, note: string(note), state: string(state), notes: string(notes)})
+		s.views = append(s.views, containerView{prompt: spec.Prompt, fresh: spec.FreshHistory, resume: spec.Resume, checks: spec.Checks, note: string(note), state: string(state), notes: string(notes)})
 		s.mu.Unlock()
 		return script(s, ctx, n, resultDir)
 	})
@@ -234,12 +235,19 @@ func TestSandboxInterruptKeepsWorkAndResumesWithTheNote(t *testing.T) {
 		}
 		return succeeded("done").write(t, resultDir)
 	})
+	s.task.FreshHistory = ticketHistory(s.task.Prompt, strings.Repeat("history\n", 140000))
 	s.task.NotesDir = t.TempDir()
 	mustWrite(t, filepath.Join(s.task.NotesDir, "index.md"), "the notes", 0o400)
 	if reply, err := s.run(); err != nil || reply != "done" {
 		t.Fatalf("reply=%q err=%v, want done", reply, err)
 	}
-	second := s.containers(2)[1]
+	first, second := s.containers(2)[0], s.containers(2)[1]
+	if !strings.Contains(first.prompt, "history\n") || strings.Contains(second.prompt, "history\n") {
+		t.Error("only first turn should receive ticket history")
+	}
+	if !strings.Contains(second.fresh, "history\n") {
+		t.Error("the resumed turn has no ticket history for a session that is gone")
+	}
 	if !second.resume || second.note != "first draft" || second.state != "turn one" || second.notes != "the notes" {
 		t.Fatalf("second container = %+v; want the first container's worktree, state and notes kept", second)
 	}
@@ -371,6 +379,7 @@ func TestSandboxLostWorkStartsAgainWithEveryNote(t *testing.T) {
 		time.Sleep(50 * time.Millisecond) // many poll intervals
 		return succeeded("done").write(t, resultDir)
 	})
+	s.task.FreshHistory = ticketHistory(s.task.Prompt, strings.Repeat("history\n", 140000))
 	if reply, err := s.run(); err != nil || reply != "done" {
 		t.Fatalf("reply=%q err=%v, want done", reply, err)
 	}
@@ -378,7 +387,7 @@ func TestSandboxLostWorkStartsAgainWithEveryNote(t *testing.T) {
 	if last.resume || last.note != "first draft" {
 		t.Fatalf("restarted container = %+v, want a new session on the kept worktree", last)
 	}
-	wantPrompt(t, last.prompt, "original task", "use the new schema", "keep the old names")
+	wantPrompt(t, last.prompt, "original task", "use the new schema", "keep the old names", "history\n")
 	if strings.Contains(last.prompt, sandboxPausedSentence) {
 		t.Errorf("prompt = %q says the work so far is there", last.prompt)
 	}

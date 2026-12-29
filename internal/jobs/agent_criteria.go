@@ -17,7 +17,8 @@ import (
 // Keep them alongside the frozen brief, never in the job or public harness settings.
 type claimSettings struct {
 	HarnessSelection
-	Criteria *criteriaRun `json:"criteria,omitempty"`
+	Criteria *criteriaRun     `json:"criteria,omitempty"`
+	History  *historyBoundary `json:"history,omitempty"`
 }
 
 type criteriaRun struct {
@@ -155,6 +156,20 @@ func (r CriteriaReport) Found() bool { return r.Text != r.full }
 // IsReply says that the output has a report, is complete and fits in a reply.
 func (r CriteriaReport) IsReply() bool {
 	return r.Found() && !r.cut && ValidTaskReply(r.full, false)
+}
+
+// Answered says that people get an answer: text, or a decision about a criterion, which the Controller puts into words.
+func (r CriteriaReport) Answered() bool {
+	if strings.TrimSpace(r.Text) != "" {
+		return true
+	}
+	for _, value := range r.answers {
+		reason, open := strings.CutPrefix(value, "not done: ")
+		if value == "done" || open && strings.TrimSpace(reason) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseCriteria cleans text before it looks for the report, so colours cannot hide a marker.

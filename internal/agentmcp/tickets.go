@@ -225,10 +225,24 @@ type ticketRun struct {
 
 func (run ticketRun) underWay() bool { return run.Status == "queued" || run.Status == "running" }
 
+type criterion struct {
+	ID        string `json:"id"`
+	Text      string `json:"text"`
+	Checked   bool   `json:"checked"`
+	CheckedBy *struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+		Kind string `json:"kind"`
+	} `json:"checked_by,omitempty"`
+	CheckedAt string `json:"checked_at,omitempty"`
+	Revision  int64  `json:"revision"`
+}
+
 type ticketDetail struct {
-	Thread ticketRow   `json:"thread"`
-	Jobs   []ticketRun `json:"jobs"`
-	Goal   *struct {
+	Criteria []criterion `json:"criteria"`
+	Thread   ticketRow   `json:"thread"`
+	Jobs     []ticketRun `json:"jobs"`
+	Goal     *struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"goal"`
@@ -273,12 +287,14 @@ func runGetTicket(ctx context.Context, factory Factory, arguments getTicket) (an
 		ticketView
 		Link     string        `json:"link"`
 		Text     string        `json:"text,omitempty"`
+		Criteria []criterion   `json:"criteria,omitempty"`
 		Goal     any           `json:"goal,omitempty"`
 		Runs     int           `json:"runs"`
 		Last     *runView      `json:"last_run,omitempty"`
 		Omitted  int           `json:"earlier_comments_left_out,omitempty"`
 		Comments []commentView `json:"comments"`
 	}{ticketView: detail.Thread.view(), Link: factory.link("request", detail.Thread.ID), Text: shorten(detail.Thread.Task, maxTicketText), Runs: len(detail.Jobs)}
+	answer.Criteria = detail.Criteria
 	if detail.Goal != nil {
 		answer.Goal = detail.Goal
 	}
@@ -341,7 +357,51 @@ func (f Factory) comments(ctx context.Context, id string) (comments []commentVie
 	return comments, 0, nil
 }
 
+type addCriterion struct {
+	ID   string `json:"id" desc:"The ticket's id."`
+	Text string `json:"text" desc:"One line of 1 to 500 characters."`
+}
+
+func runAddCriterion(ctx context.Context, factory Factory, arguments addCriterion) (any, error) {
+	id, err := segment("a ticket id", arguments.ID)
+	if err != nil {
+		return nil, err
+	}
+	var line criterion
+	err = send(ctx, factory, http.MethodPost, "/v1/threads/"+id+"/criteria", map[string]any{"text": arguments.Text}, &line)
+	if hasStatus(err, http.StatusBadRequest) {
+		return nil, refuse("The line was not added. It must be one line of 1 to 500 characters, and a ticket holds up to 30 lines.")
+	}
+	return line, err
+}
+
+type setCriterionChecked struct {
+	ID          string `json:"id" desc:"The ticket's id."`
+	CriterionID string `json:"criterion_id" desc:"The line's id from get_ticket."`
+	Revision    int    `json:"revision" desc:"The line's revision from get_ticket."`
+	Checked     *bool  `json:"checked" desc:"True to tick the line, false to untick it."`
+}
+
+func runSetCriterionChecked(ctx context.Context, factory Factory, arguments setCriterionChecked) (any, error) {
+	id, err := segment("a ticket id", arguments.ID)
+	if err != nil {
+		return nil, err
+	}
+	cid, err := segment("a criterion id", arguments.CriterionID)
+	if err != nil {
+		return nil, err
+	}
+	if arguments.Revision < 1 {
+		return nil, refuse("Use the line's revision from get_ticket.")
+	}
+	var line criterion
+	path := "/v1/threads/" + id + "/criteria/" + cid
+	err = factory.requestAt(ctx, http.MethodPut, path, nil, map[string]any{"checked": *arguments.Checked}, int64(arguments.Revision), &line)
+	return line, err
+}
+
 type createTicket struct {
+	Criteria []string `json:"criteria,omitempty" desc:"Up to 30 success criteria, each one line of 1 to 500 characters."`
 	Folder   string   `json:"folder" desc:"The folder the ticket belongs to, by its name from list_projects."`
 	Text     string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
 	Assignee string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
@@ -363,6 +423,9 @@ type savedTicket struct {
 
 func runCreateTicket(ctx context.Context, factory Factory, arguments createTicket) (any, error) {
 	body := map[string]any{"repository": arguments.Folder, "task": arguments.Text, "start": false}
+	if len(arguments.Criteria) > 0 {
+		body["criteria"] = arguments.Criteria
+	}
 	if arguments.Assignee != "" {
 		owner, err := factory.personID(ctx, arguments.Assignee)
 		if err != nil {
@@ -387,7 +450,7 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 	}
 	if err := send(ctx, factory, http.MethodPost, "/v1/threads", body, &created); err != nil {
 		if hasStatus(err, http.StatusBadRequest) && hasCode(err, "invalid_request") {
-			return nil, refuse("The ticket was not made. Check that list_projects names the folder %q, and that the text is not empty or very long.", shorten(arguments.Folder, 80))
+			return nil, refuse("The ticket was not made. Check that list_projects names the folder %q, and that the text and any success criteria are not empty or too long.", shorten(arguments.Folder, 80))
 		}
 		return nil, err
 	}

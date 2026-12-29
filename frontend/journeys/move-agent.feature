@@ -1,0 +1,19 @@
+Feature: Change an agent's setup
+  Scenario: A moved agent carries on with its open ticket
+    Given a computer with the folder "garden" that Factory does not follow yet
+    And a computer with two agent setups
+    And I am signed in
+    When I set up the folder "garden" in the settings
+    When I open Users
+    And I add the agent "Writer"
+    Then the agent "Writer" is ready
+    When I open the project "garden"
+    And I ask "Writer" to "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I open the page of the agent "Writer"
+    And I switch to the reviewer setup
+    Then the agent "Writer" is ready
+    When I open the Board
+    And I open the ticket "Write three ideas"
+    And I send it back with "Count the ideas"
+    Then the agent answers "I found three ideas in the same file."

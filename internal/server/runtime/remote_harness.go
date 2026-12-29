@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/checkoutput"
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -21,6 +22,18 @@ import (
 	"github.com/leehosanganson/factory/internal/workflow"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
+
+func ticketHistory(prompt, history string) string {
+	return restapi.FitTicketHistory(history, sandbox.MaxPromptBytes-len(prompt))
+}
+
+func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (harness.Reply, error) {
+	if !task.Resume {
+		task.Prompt += task.FreshHistory
+		task.FreshHistory = ""
+	}
+	return harness.RunCounted(ctx, runner, task)
+}
 
 // runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
 // own state directory; empty keeps the workspace's state directory.
@@ -191,7 +204,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		Usage:   &harness.UsageLog{},
 		OnStep:  claim.Attempt.steps.record,
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir, HandInDir: handIn.dir(),
-		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
+		Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
 	}
 	var reply harness.Reply
 	var plan remoteCheckPlan
@@ -384,7 +397,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var published string
 	_, format := restjobs.CriteriaInstructions(claim.AgentPrompt)
 	clean := func(text string) string { return redact(workflow.TerminalSafeText(text)) }
-	publicReply := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean).Text
+	report := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean)
+	publicReply := report.Text
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply}
@@ -451,12 +465,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit, change)
 			})
 			publication, err = &result, publishErr
-		} else if awaitingAnswer != nil && errors.Is(err, restworker.ErrNoProviderChanges) {
-			// The agent asked before it changed anything, so there is nothing to publish yet.
-			err = nil
-		} else if handedInFiles(left) && errors.Is(err, restworker.ErrNoProviderChanges) {
-			// The new notes and tickets are the result.
-			err = nil
+		} else if errors.Is(err, restworker.ErrNoProviderChanges) {
+			// Only a ticket can receive an answer instead of a published change.
+			if awaitingAnswer != nil || handedInFiles(left) || thread && report.Answered() && len(evidence.Changes) == 0 && !evidence.ChangesTruncated {
+				err = nil
+			}
 		}
 		if errors.Is(err, restworker.ErrNoProviderChanges) {
 			evidence.Failure = restjobs.FailureNoChanges
@@ -630,10 +643,10 @@ func redactSecret(text, secret string) string {
 // once more in the same retained worktree without chat memory: the files
 // remain, only the conversation is lost.
 func runHarnessTask(ctx context.Context, runner harness.Runner, task harness.Task) (harness.Reply, error) {
-	reply, err := harness.RunCounted(ctx, runner, task)
+	reply, err := runTurn(ctx, runner, task)
 	if task.Resume && errors.Is(err, harness.ErrSessionUnavailable) {
 		task.Resume = false
-		return harness.RunCounted(ctx, runner, task)
+		return runTurn(ctx, runner, task)
 	}
 	return reply, err
 }
