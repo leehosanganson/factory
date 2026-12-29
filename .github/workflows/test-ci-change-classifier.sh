@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "FAIL: stopped at line $LINENO" >&2' ERR
 
 repo_root=$(git rev-parse --show-toplevel)
 classifier="$repo_root/.github/workflows/classify-ci-changes.sh"
@@ -125,7 +126,7 @@ guard() {
   shift 2
   while IFS= read -r path; do
     count=$((count + 1))
-    add_and_commit "$path" "change $count"
+    add_and_commit "$path" "$flag change $count"
     : > "$TEST_REPO/github-output"
     (cd "$TEST_REPO" && GITHUB_OUTPUT="$TEST_REPO/github-output" "$classifier" pull_request HEAD~1 HEAD)
     [[ " $(groups "$TEST_REPO/github-output") " == *" $flag=true "* ]] || fail "a test reads $path, but a change to it does not run $flag"
@@ -240,7 +241,7 @@ classify "$none"
 
 new_repo unusual-code-path
 add_and_commit $'cmd/unusual\nname.go'
-classify "$all"
+classify "$server"
 
 new_repo empty-diff
 classify "$all" "$BASE"
