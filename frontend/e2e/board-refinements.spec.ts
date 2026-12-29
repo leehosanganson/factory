@@ -241,6 +241,8 @@ for (const width of [390, 820, 1440]) test(`sticky header marks a covered questi
   await signIn(page, info);
   const questionTitle = card(page, 'colour').locator('.ticket-open');
   const jump = page.locator('.answer-jump');
+  // On an upright iPad Needs you starts partly past the right edge: bring its lane into sight first.
+  await page.locator('.ticket-lanes').evaluate((one, width) => { if (width === 820) one.scrollLeft = 300; }, width);
   await expect(questionTitle).toBeInViewport({ ratio: 1 });
   await expect(jump).toBeHidden();
   for (const gap of [2, -2, -1, 1, 2, -2]) {

@@ -22,12 +22,16 @@ assignees: ''
 
 ## Mock-up
 
-<!-- The picked form, with believable sample data. Show the phone and the computer, and the iPad when its layout differs. Show light and dark when colour matters. Add the state that is hardest to get right: empty, crowded, waiting or failed. Say in one line why this form was picked.
-No screen? Show what the person or program sees instead: the command and its output, the message, or the request and its answer. -->
+<!-- What Factory looks like when this issue is done, with believable sample data. Draw it in an open design tool on a copy of the real screen; CONTRIBUTING.md, "Issues", says how. Show the phone and the computer, and the iPad when its layout differs. Show light and dark when colour matters. Add the state that is hardest to get right: empty, crowded, waiting or failed. Say in one line why this form was picked.
+A small change needs one picture only. No screen? Show the command and its output, the message, or the request and its answer in a code block, and remove the rest of this part. -->
+
+<!-- When something moves, opens or changes after a press: a film of under ten seconds that plays here. A linked film must be an animated WebP or GIF. -->
 
 | Computer | Phone |
 | --- | --- |
 | | |
+
+Design file: <!-- link to the .fig file on the mock-ups branch -->
 
 ## Not included
 
