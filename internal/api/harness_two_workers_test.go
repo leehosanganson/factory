@@ -128,6 +128,34 @@ func twoWorkers(t *testing.T, agents map[string]string) (*harnessFixture, *testW
 	return f, a, &now
 }
 
+func TestRestartIgnoresLateResultFromPreviousBoot(t *testing.T) {
+	f, old, _ := twoWorkers(t, map[string]string{"claude": "passed"})
+	fresh := f.join(old.id, "new-boot", old.agents)
+	fresh.report()
+	fresh.wantOffered()
+	old.report()
+	fresh.wantOffered()
+	fresh.report()
+	fresh.wantOffered("claude")
+	if fresh.checks != 1 {
+		t.Fatalf("fresh checks = %d", fresh.checks)
+	}
+}
+
+func TestRestartWithAnUnconfiguredAgentChecksEverySavedAgent(t *testing.T) {
+	f, a, _ := twoWorkers(t, map[string]string{"claude": "passed", "codex": "passed"})
+	a.agents["pi"] = "passed"
+	a = f.join(a.id, "new-boot", a.agents)
+	a.report()
+	if slices.Contains(a.offered(), "claude") || slices.Contains(a.offered(), "codex") {
+		t.Fatal("a match on the unconfigured agent kept the previous boot's checks")
+	}
+	rounds(4, a)
+	if a.checks != 2 || !slices.Contains(a.offered(), "claude") || !slices.Contains(a.offered(), "codex") {
+		t.Fatalf("checks = %d, offered = %v", a.checks, a.offered())
+	}
+}
+
 func TestTwoWorkersDoNotRestartEachOthersChecks(t *testing.T) {
 	f, a, _ := twoWorkers(t, map[string]string{"claude": "passed"})
 	b := f.join("worker-b", "boot-b", map[string]string{"claude": "passed"})
@@ -139,7 +167,7 @@ func TestTwoWorkersDoNotRestartEachOthersChecks(t *testing.T) {
 	}
 	// Only the Worker that restarts is checked again.
 	b = f.join("worker-b", "boot-b2", b.agents)
-	rounds(2, b)
+	b.report()
 	b.wantOffered()
 	a.wantOffered("claude")
 	rounds(3, a, b)
@@ -147,6 +175,52 @@ func TestTwoWorkersDoNotRestartEachOthersChecks(t *testing.T) {
 		t.Fatalf("checks after a restart = %d and %d, want 0 and 1", a.checks, b.checks)
 	}
 	b.wantOffered("claude")
+}
+
+func TestMentionNeedsOneReadyReplyWorker(t *testing.T) {
+	for _, tc := range []struct {
+		name, passed, failed string
+		failedLast, want     bool
+	}{
+		{"Pi fails first", "codex", "pi", false, false},
+		{"Pi fails last", "codex", "pi", true, false},
+		{"Pi passes", "pi", "codex", true, true},
+		{"older Pi alone", "pi", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, a, now := twoWorkers(t, map[string]string{tc.passed: "passed"})
+			if tc.failed != "" {
+				b := f.join("worker-b", "boot-b", map[string]string{tc.passed: "timeout"})
+				b.adapter = tc.failed
+				rounds(3, a, b)
+				if !tc.failedLast {
+					a.report()
+				}
+				b.wantOffered()
+			}
+			a.wantOffered(tc.passed)
+			check := func(want bool) {
+				t.Helper()
+				policy := &restjobs.ReplyPolicy{}
+				f.h.mentionDirectory(httptest.NewRequest("GET", "/", nil), restjobs.ThreadSnapshot{}, policy)
+				if slices.Contains(policy.ReadyAgents, tc.passed) != want {
+					t.Errorf("reply agents %v, want %s eligible: %v", policy.ReadyAgents, tc.passed, want)
+				}
+			}
+			check(tc.want)
+			// Saving an untested replacement must not switch the check away from the model in use.
+			f.operator(fmt.Sprintf(`{"action":"save","agent":%q,"revision":1,"provider":"fake","model":"replacement"}`, tc.passed))
+			check(tc.want)
+			if tc.failed != "" {
+				f.h.keepWorkerLocked("worker-b", func(worker *workerIsolation) {
+					worker.ready, worker.projectReplies = []string{tc.passed}, true
+				})
+				check(tc.want)
+			}
+			*now = now.Add(workerIsolationLifetime)
+			check(false)
+		})
+	}
 }
 
 func TestAFailureOnOneWorkerStaysThere(t *testing.T) {

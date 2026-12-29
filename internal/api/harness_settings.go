@@ -205,10 +205,10 @@ type harnessState struct {
 // runs. An empty mode means the Worker did not say.
 type workerIsolation struct {
 	seen time.Time
-	// boot and agreed are from the Worker's last report that matched the settings of an agent.
-	boot   string
-	agreed time.Time
-	agents map[string]string
+	// Only a matching report from the current boot sets agreed.
+	boot, previousBoot string
+	agreed             time.Time
+	agents             map[string]string
 	// busy is when the Worker last said that a run goes on. It asks for no other run meanwhile, so seen gets old.
 	busy time.Time
 	// readyUntil is how long the Worker's last word that it can run counts; zero after it said that it cannot.
@@ -220,9 +220,9 @@ type workerIsolation struct {
 	sandboxed, folders bool
 	// ready are the agents the Worker said it can run when it last asked for a run.
 	ready []string
-	// projectReplies is what the Worker said then about giving a mentioned agent its own copy of the project.
-	projectReplies bool
-	handIn         bool
+	// Reply modes advertised in the last claim.
+	replyJobs, projectReplies bool
+	handIn                    bool
 	// offer is what the Worker could run when it last asked. It is nil until it asks.
 	offer *workerOffer
 	// former are the IDs the Worker had before.
@@ -543,6 +543,14 @@ func (h *Handler) harnessReady() bool {
 	return false
 }
 
+// readyOnLocked checks the choice in use on this Worker, not a check passed elsewhere.
+func (h *Handler) readyOnLocked(workerID string, agent *agentHarness) bool {
+	if agent.settings.Revision == 0 {
+		return h.config.HarnessSettingsFile == ""
+	}
+	return agent.settings.Confirmed && h.checkedOnLocked(workerID, agent)
+}
+
 // claimableHarnessSelectionsLocked lists every agent that both the Controller
 // and the claiming Worker report ready, in default order. The first entry runs
 // Jobs that name no agent; a Job that names an agent runs only on its entry.
@@ -551,7 +559,7 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerID string, workerReady 
 	var selections []restjobs.HarnessSelection
 	for _, name := range h.visibleAgentsLocked() {
 		agent := h.harness.agents[name].current()
-		if workerReady(name) && h.agentReadyLocked(agent) && (agent.settings.Revision == 0 || h.checkedOnLocked(workerID, agent)) {
+		if workerReady(name) && h.readyOnLocked(workerID, agent) {
 			s := agent.settings
 			if s.Revision != 0 {
 				s.Validation = agent.check(workerID).validation
@@ -600,17 +608,37 @@ func (h *Handler) agentStatuses() map[string]agentStatus {
 		}
 		statuses[name] = agentStatus{
 			Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Role: h.harness.names[name].Role, Program: agentProgram(agent.adapter), DefaultLabel: h.agentDefaultLabelLocked(name), ServiceLabel: serviceLabel(current.settings.Provider), Model: model, Isolation: h.isolationLocked(name), Ready: h.agentReadyLocked(agent), Returning: current.standsConfirmed(),
-			supportsReply: agent.present && (harness.SupportsTextOnly(agent.adapter) || h.repliesInProjectLocked(name)),
+			supportsReply: agent.present && h.workerRepliesLocked(name, current),
 		}
 	}
 	return statuses
 }
 
-// repliesInProjectLocked reports whether a connected Worker can run the agent in its own copy of a project to reply. Such
-// an agent does not have to answer from text alone.
-func (h *Handler) repliesInProjectLocked(name string) bool {
-	for _, worker := range h.harness.isolation {
-		if worker.projectReplies && !worker.silent(h.now()) && slices.Contains(worker.ready, name) {
+// Workers may offer different programs under the same agent name.
+func (h *Handler) canReplyLocked(workerID, name string, text, project bool) bool {
+	if project || !text {
+		return project
+	}
+	if agent := h.harness.agents[name]; agent != nil && agent.created.worker != "" {
+		if agent.created.worker != workerID {
+			return false
+		}
+		name = agent.created.harness
+	}
+	return harness.SupportsTextOnly(h.harness.isolation[workerID].setups[name].adapter)
+}
+
+func (h *Handler) workerRepliesLocked(name string, current *agentHarness) bool {
+	for id, worker := range h.harness.isolation {
+		if worker.silent(h.now()) || worker.cannotRun || h.harness.compute[id].paused || !h.readyOnLocked(id, current) {
+			continue
+		}
+		// Before a first claim, an older Worker's harness report alone identifies its text-only agents.
+		reportOnly := worker.offer == nil && worker.ready == nil
+		if !reportOnly && !slices.Contains(worker.ready, name) {
+			continue
+		}
+		if h.canReplyLocked(id, name, reportOnly || worker.replyJobs, worker.projectReplies) {
 			return true
 		}
 	}
@@ -1052,6 +1080,10 @@ func (h *Handler) agentLocked(name string) *agentHarness {
 func (h *Handler) applyHarnessReport(report harnessReport) bool {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
+	// A final report from the previous process can arrive during its replacement's check.
+	if previous := h.harness.isolation[report.WorkerID].previousBoot; previous != "" && previous == report.BootID {
+		return true
+	}
 	reports := report.agentReports()
 	now := h.now()
 	if !h.recordWorkerLocked(report, reports, now) {
@@ -1062,23 +1094,25 @@ func (h *Handler) applyHarnessReport(report harnessReport) bool {
 	h.recordOffersLocked(report.WorkerID, reports)
 	worker := h.harness.isolation[report.WorkerID]
 	bootChanged := worker.boot != "" && worker.boot != report.BootID
-	matched := false
+	if bootChanged {
+		worker.previousBoot, worker.boot, worker.agreed = worker.boot, report.BootID, time.Time{}
+	}
 	for _, r := range reports {
 		agent := h.harness.agents[r.Name]
 		choices := agent.choices()
-		// Usually none or one matches: a late result of an older choice or check changes nothing.
-		answered := slices.DeleteFunc(slices.Clone(choices), func(choice *agentHarness) bool { return !choice.answeredBy(report.WorkerID, r) })
-		if len(answered) == 0 {
-			continue
-		}
-		matched = true
 		if bootChanged {
-			// The new process checked neither choice, although it names only one of them.
+			// A fresh process can report revision zero for every saved agent. Reset both choices even without a match.
 			for _, choice := range choices {
 				h.applyWorkerRestartLocked(report.WorkerID, choice)
 			}
 			continue
 		}
+		// A late result of an older choice or check changes nothing.
+		answered := slices.DeleteFunc(slices.Clone(choices), func(choice *agentHarness) bool { return !choice.answeredBy(report.WorkerID, r) })
+		if len(answered) == 0 {
+			continue
+		}
+		worker.boot, worker.agreed = report.BootID, now
 		for _, choice := range answered {
 			h.applyWorkerResultLocked(report.WorkerID, choice, r, now)
 		}
@@ -1087,10 +1121,7 @@ func (h *Handler) applyHarnessReport(report harnessReport) bool {
 			agent.inUse = nil
 		}
 	}
-	if matched {
-		worker.boot, worker.agreed = report.BootID, now
-		h.harness.isolation[report.WorkerID] = worker
-	}
+	h.harness.isolation[report.WorkerID] = worker
 	// Every accepted report is contact for the helper line only; readiness keeps requiring agreement through agreed.
 	h.harness.contact = now
 	return true

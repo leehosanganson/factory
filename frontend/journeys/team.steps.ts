@@ -197,20 +197,39 @@ When('I open the ticket {string} from there', ({ page }, title: string) => page.
 // My own agent is a program outside Factory. It writes tickets through the address and the key that the page shows.
 const own = (page: Page) => page.getByRole('main');
 let access = { address: '', key: '' };
-const writeTicket = (request: APIRequestContext, folder: string, text: string) => request.post(access.address, {
+const callTool = (request: APIRequestContext, name: string, input: object) => request.post(access.address, {
   headers: { Authorization: access.key, Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
-  data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'create_ticket', arguments: { folder, text } } },
+  data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } },
 });
+const writeTicket = (request: APIRequestContext, folder: string, text: string) => callTool(request, 'create_ticket', { folder, text });
+const askFactory = async (request: APIRequestContext, name: string, input: object): Promise<{ isError?: boolean; content: { text: string }[] }> => (await (await callTool(request, name, input)).json()).result;
 
-When('I connect my own agent {string}', async ({ page, factory }, name: string) => {
-  await page.goto(`${factory.url}/ui#users`);
+async function connectOwn(page: Page, url: string, name: string, choices: [field: string, option: string][]) {
+  await page.goto(`${url}/ui#users`);
   await own(page).getByRole('button', { name: 'Add agent' }).click();
   await own(page).getByRole('button', { name: 'I run it' }).click();
   await own(page).getByLabel("Name", { exact: true }).fill(name);
+  for (const [field, option] of choices) {
+    await own(page).getByRole('button', { name: field, exact: true }).click();
+    await page.getByRole('option', { name: option, exact: true }).click();
+  }
   await own(page).getByRole('button', { name: 'Get command', exact: true }).click();
   const command = await own(page).getByRole('group', { name: 'connect command' }).textContent();
   const [, address, key] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(command!)!;
   access = { address, key };
+}
+When('I connect my own agent {string}', ({ page, factory }, name: string) => connectOwn(page, factory.url, name, [['Access', 'Read and write']]));
+When('I connect my own agent {string}, which may only read {string}', ({ page, factory }, name: string, project: string) =>
+  connectOwn(page, factory.url, name, [['Access', 'Read only'], ['Projects', 'One project'], ['Project', project]]));
+Then('my agent sees only the project {string}', async ({ request }, project: string) => {
+  const answer = await askFactory(request, 'list_projects', {});
+  expect(answer.isError).toBeFalsy();
+  expect(JSON.parse(answer.content[0].text).projects.map(({ name }: { name: string }) => name)).toEqual([project]);
+});
+Then('my agent cannot write a ticket in {string}', async ({ request }, project: string) => {
+  const answer = await askFactory(request, 'create_ticket', { folder: project.toLowerCase(), text: 'Not allowed' });
+  expect(answer.isError).toBe(true);
+  expect(answer.content[0].text).toContain('may only read');
 });
 When('my agent writes the ticket {string} in {string}', async ({ request }, title: string, project: string) => {
   const answer = await writeTicket(request, project.toLowerCase(), title);

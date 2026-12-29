@@ -154,6 +154,8 @@ type leakWorld struct {
 	// notes is what the limited notebook holds, and worker the calls that reached the Worker. See addLimitedNotebook.
 	notes  []leakTarget
 	worker *leakWorker
+	// agent, when set, makes every request that of the caller's connected agent.
+	agent *ActingAgent
 }
 
 // leakTarget is what one call names, by ID. filled puts an ID that does not exist where a target has none.
@@ -298,6 +300,8 @@ func (w *leakWorld) askWith(caller leakCaller, method, path, body, key string, r
 		r.Header.Set("X-Hub-Signature-256", "sha256="+strings.Repeat("0", 64)) // Only GitHub can sign it.
 	}
 	switch {
+	case w.agent != nil:
+		w.handler.ServeAgent(response, r, map[bool]restserver.Principal{true: {ID: caller.id, Role: "operator"}, false: {ID: caller.id, Role: "submitter"}}[caller.id == "admin"], *w.agent)
 	case caller == signedOut:
 		w.handler.ServeHTTP(response, r)
 	case !caller.dashboard:

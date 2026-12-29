@@ -23,6 +23,12 @@ const (
 	maxAgentKeyNameRunes = 40
 )
 
+// What a connected agent may do.
+const (
+	AgentKeyRead  = "read"
+	AgentKeyWrite = "write"
+)
+
 // AgentKey lets a person's own agent act for them. KeyHash is the SHA-256 of the key, so a copy of
 // the database cannot be used to act as anyone. What the person may do is read from their account at
 // each use and is never stored here.
@@ -36,7 +42,11 @@ type AgentKey struct {
 	Username    string
 	// Credential is the password of an account in a password file as it was then, as a fingerprint. Empty otherwise.
 	Credential string
-	CreatedAt  time.Time
+	// Access is AgentKeyRead or AgentKeyWrite. A stored key can have another value, which allows nothing.
+	Access string
+	// Project is the ID of the one project the agent works in. Empty means all that the person may open.
+	Project   string
+	CreatedAt time.Time
 	// LastUsedAt is zero until the key is used.
 	LastUsedAt time.Time
 }
@@ -78,15 +88,16 @@ func showsNothing(r rune) bool {
 }
 
 func (k AgentKey) valid() bool {
-	return k.ID != "" && k.KeyHash != "" && k.Kind != "" && k.PrincipalID != "" && ValidAgentKeyName(k.Name) && !k.CreatedAt.IsZero()
+	return k.ID != "" && k.KeyHash != "" && k.Kind != "" && k.PrincipalID != "" && ValidAgentKeyName(k.Name) &&
+		(k.Access == AgentKeyRead || k.Access == AgentKeyWrite) && !k.CreatedAt.IsZero()
 }
 
-const agentKeyColumns = `id,name,key_hash,kind,principal_id,username,credential,created_at_ms,last_used_at_ms`
+const agentKeyColumns = `id,name,key_hash,kind,principal_id,username,credential,access_mode,project_id,created_at_ms,last_used_at_ms`
 
 func scanAgentKey(row interface{ Scan(...any) error }) (AgentKey, error) {
 	var key AgentKey
 	var created, used int64
-	if err := row.Scan(&key.ID, &key.Name, &key.KeyHash, &key.Kind, &key.PrincipalID, &key.Username, &key.Credential, &created, &used); err != nil {
+	if err := row.Scan(&key.ID, &key.Name, &key.KeyHash, &key.Kind, &key.PrincipalID, &key.Username, &key.Credential, &key.Access, &key.Project, &created, &used); err != nil {
 		return AgentKey{}, err
 	}
 	key.CreatedAt = time.UnixMilli(created).UTC()
@@ -114,8 +125,8 @@ func createAgentKey(ctx context.Context, db *sql.DB, key AgentKey, postgres bool
 			return errAgentKeysUnavailable
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_agent_keys(`+agentKeyColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,0)`,
-		key.ID, key.Name, key.KeyHash, key.Kind, key.PrincipalID, key.Username, key.Credential, key.CreatedAt.UnixMilli()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_agent_keys(`+agentKeyColumns+`) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,0)`,
+		key.ID, key.Name, key.KeyHash, key.Kind, key.PrincipalID, key.Username, key.Credential, key.Access, key.Project, key.CreatedAt.UnixMilli()); err != nil {
 		return errAgentKeysUnavailable
 	}
 	var count int
