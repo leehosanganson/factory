@@ -11,7 +11,7 @@ const head = (page: Page) => page.locator('[data-page="requests"] .page-head');
 const noSideScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const rows = () => [todoRow('s-1', 'Write the release notes'), todoRow('s-2', 'Tidy the backlog')];
 const title = (page: Page) => page.getByRole('heading', { name: 'Board', exact: true, level: 1 });
-// The eight todos push the waiting card below the fold, which is when the Needs you jump shows.
+// A question takes precedence even with a long list of tasks.
 const withQuestion = () => [...Array.from({ length: 8 }, (_, index) => todoRow(`s-todo-${index}`, `Todo task ${index}`)),
   todoRow('s-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })];
 
@@ -54,6 +54,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(empty.locator('li svg')).toHaveCount(4);
         // One primary action and three examples, no chat composer or Ask agent.
         await expect(empty.getByRole('button')).toHaveCount(4);
+        await expect(empty.getByRole('button', { name: 'Add to Todo' })).toHaveCount(0);
         await expect(empty.getByRole('group', { name: 'Examples' }).getByRole('button')).toHaveCount(3);
         await expect(empty.getByRole('textbox')).toHaveCount(0);
         await expect(page.getByRole('button', { name: /ask agent/i })).toHaveCount(0);
@@ -105,17 +106,14 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(mine).toHaveAttribute('aria-pressed', 'false');
       });
 
-      test('Needs you stays on the scope row and Tab follows both rows', async ({ page }, testInfo) => {
+      test('Needs you leads Todo and Tab follows the screen', async ({ page }, testInfo) => {
         await mockTickets(page, withQuestion());
         await signIn(page, testInfo);
         const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
-        await expect(jump).toBeVisible();
+        await expect(lanes(page).first()).toHaveText('Needs you');
+        await expect(jump).toBeHidden();
         await toolsUnderTitle(page);
-        const heading = (await title(page).boundingBox())!;
-        const jumpBox = (await jump.boundingBox())!;
         const headBox = (await head(page).boundingBox())!;
-        expect(jumpBox.y).toBeGreaterThanOrEqual(heading.y + heading.height);
-        expect(jumpBox.height).toBeGreaterThanOrEqual(44);
         const search = head(page).getByRole('button', { name: 'Search Factory' });
         const filter = head(page).getByRole('button', { name: 'Filter', exact: true });
         const filterBox = (await filter.boundingBox())!;
@@ -126,7 +124,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
           head(page).getByRole('button', { name: 'Refresh', exact: true }), filter,
           scope(page).getByRole('button', { name: 'Mine', exact: true }),
           scope(page).getByRole('button', { name: 'Everyone', exact: true }),
-          head(page).getByRole('button', { name: /^Waiting for you:/ }), jump,
+          head(page).getByRole('button', { name: /^Waiting for you:/ }), page.locator('[data-thread-id="s-ask"]'),
         ];
         await search.focus();
         for (const next of order) {

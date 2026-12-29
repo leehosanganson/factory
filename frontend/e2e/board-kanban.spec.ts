@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { colour } from './colours.js';
 import { openAccount } from './controls.js';
 import { expect, test } from './fixture.js';
-import { card, lane, lanes, mockEvents, mockTickets, signIn, todoRow, type Row } from './tickets-mock.js';
+import { card, lane, lanes, mockEvents, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
 
 // The movable board against mocked routes: the server's own rules (who may write, respacing) have their Go tests.
 const laptop = { width: 1440, height: 900 };
@@ -31,11 +31,74 @@ async function middle(target: Locator) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2, top: box.y + 4, bottom: box.y + box.height - 4 };
 }
 async function lift(page: Page, id: string) {
+  // The DOM order changes before the slide ends. A stale centre can land in the gap between cards.
+  await card(page, id).evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   const from = await middle(card(page, id));
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(from.x + 4, from.y + 10, { steps: 3 });
 }
+
+for (const cancel of [true, false]) test(`offscreen drag returns to the card (Escape: ${cancel})`, async ({ page }, info) => {
+  await open(page, info, [...boardRows(), ...Array.from({ length: 30 }, (_, i) => todoRow('more' + i, 'Extra ' + i, { position: 29 - i }))]);
+  const title = card(page, 'a').locator('.ticket-open');
+  await lift(page, 'a');
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await expect(title).not.toBeInViewport();
+  const review = await middle(lane(page, 'finished'));
+  await page.mouse.move(review.x, 300);
+  if (cancel) await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport({ ratio: 1 });
+});
+
+for (const sort of ['Priority, highest first', 'Due date, soonest first']) test(`sorted lane changes still work: ${sort}`, async ({ page }, info) => {
+  await page.setViewportSize(laptop);
+  const state = await mockTickets(page, boardRows(), self);
+  const writes: boolean[] = [];
+  await page.route('**/ui/api/v1/threads/*/working', async route => {
+    const id = route.request().url().split('/').at(-2)!;
+    const { working } = route.request().postDataJSON();
+    writes.push(working);
+    const owner = { id, owner: self, owner_mine: true, owner_name: 'Alice Ray' };
+    Object.assign(state.rows.find(row => row.id === id)!, owner, working ? { state: 'working', started_at: new Date().toISOString() } : { state: 'todo', started_at: undefined });
+    await route.fulfill({ json: owner });
+  });
+  await signIn(page, info);
+  await page.locator('.filter-button').click();
+  await page.locator('#board-sort').click();
+  await page.getByRole('option', { name: sort }).click();
+  await page.keyboard.press('Escape');
+  await card(page, 'a').locator('.ticket-open').press('Shift+ArrowUp');
+  await expect(page.locator('.action-toast')).toContainText('Sort by Manual to reorder cards.');
+  for (const [id, method] of [['a', 'keyboard'], ['b', 'drag'], ['c', 'menu']]) {
+    const ticket = card(page, id);
+    for (const working of [true, false]) {
+      if (method === 'keyboard') {
+        await ticket.locator('.ticket-open').press(working ? 'Shift+ArrowRight' : 'Shift+ArrowLeft');
+      } else if (method === 'drag') {
+        await lift(page, id);
+        const target = await middle(card(page, working ? 'w' : 'a'));
+        await page.mouse.move(target.x, target.y);
+        await page.mouse.up();
+      } else {
+        await ticket.hover();
+        await ticket.getByRole('button', { name: 'More' }).click();
+        await expect(page.getByRole('menuitem', { name: /Move (up|down|to top|to bottom)/ })).toHaveCount(0);
+        await page.getByRole('menuitem', { name: working ? 'Move to Working' : 'Move to Todo' }).click();
+      }
+      if (working) {
+        await expect(page.locator(`#assignee-${id}`)).toHaveAttribute('aria-expanded', 'true');
+        await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
+      }
+      await expect(lane(page, working ? 'work' : 'todo').locator(`[data-thread-id="${id}"]`)).toBeVisible();
+      await expect(page.locator('.action-toast')).toContainText(working ? 'Moved to Working' : 'Moved to Todo');
+    }
+  }
+  expect(writes).toEqual([true, false, true, false, true, false]);
+  expect(state.fieldPuts).toEqual([]);
+});
 
 test('drags a card into a gap its own size, and Z puts it back', async ({ page }, info) => {
   const state = await open(page, info);
@@ -214,7 +277,7 @@ test('sets a priority inside the modal sheet with the keyboard', async ({ page }
   await expect(sheet).toBeVisible();
 });
 
-test('filters by priority and label, and sorts; dragging says why it is off', async ({ page }, info) => {
+test('filters by priority and label, and sorts; dragging within a sorted lane says why ordering is off', async ({ page }, info) => {
   const state = await open(page, info);
   const choose = async (field: string, name: string) => {
     await page.getByRole('combobox', { name: field, exact: true }).or(page.locator('.board-owner', { hasText: field }).getByRole('button')).first().click();
@@ -232,8 +295,9 @@ test('filters by priority and label, and sorts; dragging says why it is off', as
   await expect.poll(() => order(page)).toEqual(['Bravo', 'Alpha', 'Charlie']);
   await page.keyboard.press('Escape');
   await lift(page, 'a');
+  await expect(page.locator('.card-ghost')).toContainText('Alpha');
   await page.mouse.up();
-  await expect(page.locator('.action-toast')).toContainText('Sort by Manual to move cards.');
+  await expect(page.locator('.action-toast')).toContainText('Sort by Manual to reorder cards.');
   await expect(page.locator('.request-peek')).toHaveCount(0);
   expect(state.fieldPuts).toEqual([]);
 });
