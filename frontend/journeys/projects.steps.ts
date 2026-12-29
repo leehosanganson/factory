@@ -38,5 +38,5 @@ Then('{string} has the ticket {string}', async ({ page }, project: string, title
 });
 Then('the agent was given the note {string}', async ({ page }, title: string) => {
   await review(page).getByText('Given 1 note', { exact: true }).first().click();
-  await expect(review(page).getByRole('link', { name: new RegExp(`^${title}`) })).toBeVisible();
+  await expect(review(page).locator('.given-notes[open]').getByRole('link', { name: new RegExp(`^${title}`) })).toBeVisible();
 });
