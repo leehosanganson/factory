@@ -48,6 +48,27 @@ func TestNotebookKeepSkipsPagesWithProblemsOnlyWhenAsked(t *testing.T) {
 	}
 }
 
+func TestNotebookKeepReviewedPaths(t *testing.T) {
+	clock := time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+	handler := notebookTestHandler(t, &clock)
+	notebookWorkerSync(handler)
+	job := finishedNotebookJob(t, handler, "reviewed-keep", "plan", "Draft the plan")
+	path := "/v1/folder/notebooks/plan/results/" + job + "/keep"
+	body := `{"skip_pages_with_problems":true,"expected_paths":["pages/Peas.md"]}`
+	for _, tc := range []struct{ code, message, want string }{
+		{"result_paths_changed", "The changes are different now.", "result_paths_changed"},
+		{"invalid", notebookKindUnknownMessage, "worker_outdated"},
+	} {
+		response, call := historyAnswer(t, handler, http.MethodPost, path, body, notebookResultDTO{Code: tc.code, Message: tc.message})
+		if call.Kind != "keep_reviewed" || !strings.Contains(string(call.Args), `"expected_paths":["pages/Peas.md"]`) {
+			t.Fatalf("call = %s %s", call.Kind, call.Args)
+		}
+		if response.Code != http.StatusConflict || !strings.Contains(response.Body.String(), `"code":"`+tc.want+`"`) {
+			t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
+		}
+	}
+}
+
 // TestNotebookKeepSupportedRefusalsAnswerBeforeAnyCall checks that a Keep body that is not the
 // flag object is refused, and that a job the route does not serve is refused before the body is read.
 func TestNotebookKeepSupportedRefusalsAnswerBeforeAnyCall(t *testing.T) {
@@ -63,6 +84,8 @@ func TestNotebookKeepSupportedRefusalsAnswerBeforeAnyCall(t *testing.T) {
 		path, body string
 		status     int
 	}{
+		{"/v1/folder/notebooks/plan/results/" + done + "/keep", `{"skip_pages_with_problems":true,"expected_paths":null}`, http.StatusBadRequest},
+		{"/v1/folder/notebooks/plan/results/" + done + "/keep", `{"expected_paths":[]}`, http.StatusBadRequest},
 		{"/v1/folder/notebooks/plan/results/" + done + "/keep", `{"skip_pages_with_problems":"yes"}`, http.StatusBadRequest},
 		{"/v1/folder/notebooks/plan/results/" + done + "/keep", `{"pages":["pages/welcome.md"]}`, http.StatusBadRequest},
 		{"/v1/folder/notebooks/plan/results/" + done + "/keep", `{"skip_pages_with_problems":true}extra`, http.StatusBadRequest},

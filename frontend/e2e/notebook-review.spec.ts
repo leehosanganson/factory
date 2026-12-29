@@ -71,7 +71,7 @@ const cantKeepSentences = {
 };
 const keepRefusedUnsupported = "Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.";
 const keepRestShots = resolve(process.cwd(), '..', '.local', 'keep-rest-shots');
-const keepRestButton = 'Keep the 3 pages that can be kept';
+const keepRestButton = 'Keep 3 pages that can be kept';
 const keepRestAsk = "Keep the 3 pages that can be kept? Shared links can't be kept, so it is left out and not changed. You can restore the version before this from History.";
 const keepRestYes = 'Yes, keep the 3 pages';
 const keepRestNotice = 'Kept 3 pages. Shared links was left out, so it is not in your notes.';
@@ -300,7 +300,7 @@ test('a result counts its pictures apart from pages and files, and gives the rea
   const fake = page.getByRole('list', { name: 'Changed pages', exact: true }).locator(':scope > li').filter({ hasText: 'Fake' });
   await expect(fake.locator('.review-problem')).toHaveText("This file is not the kind of picture its name says, so Factory can't show or keep it. It will be left out if you keep the rest.");
   await expect(fake.getByRole('button')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Keep the 1 page and 1 picture that can be kept', exact: true }).click();
+  await page.getByRole('button', { name: 'Keep 1 page and 1 picture that can be kept', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep the 1 page and 1 picture', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: 'Kept 1 page and 1 picture. Fake and notes.txt were left out, so they are not in your notes.' })).toBeVisible();
 });
@@ -786,7 +786,7 @@ test('a double click on Yes, keep sends one request', async ({ page }) => {
 // A mixed result offers Keep of the pages that can be kept. It asks first and names the page left out, then keeps
 // only the pages that can be kept as one version. The screenshots show the mixed review, the confirm panel and the
 // result after Keep, in both colour schemes at both widths.
-test('a mixed result offers Keep the pages that can be kept, asks first, and keeps only those pages', async ({ page }) => {
+test('a mixed result offers Keep for the pages that can be kept, asks first, and keeps only those pages', async ({ page }) => {
   const mock = freshMock();
   await openResult(page, mock);
   await checkScreen(page, 'mixed-before', { dark: true, dir: keepRestShots });
