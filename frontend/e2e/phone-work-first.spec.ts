@@ -61,10 +61,10 @@ async function signIn(page: Page) {
   await expect(page.locator('[data-lane="work"]')).toBeVisible();
 }
 
-async function left(locator: Locator) {
+async function top(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error('element has no box');
-  return box.x;
+  return box.y;
 }
 
 async function expectNoSidewaysScroll(page: Page) {
@@ -252,10 +252,11 @@ test.describe('on a 360px phone', () => {
   test('Needs you comes first, on screen and in keyboard order', async ({ page }) => {
     await signIn(page);
     await expect(page.locator('[data-lane="attention"]')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['attention', 'finished', 'work']);
+    expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished']);
     const positions: number[] = [];
-    for (const lane of ['attention', 'finished', 'work']) positions.push(await left(page.locator(`[data-lane="${lane}"]`)));
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    for (const lane of ['attention', 'work', 'finished']) positions.push(await top(page.locator(`[data-lane="${lane}"]`)));
+    expect(positions[1]).toBeGreaterThan(positions[0]);
+    expect(positions[2]).toBeGreaterThan(positions[1]);
     await expect(card(page, 'ask-thread')).toBeInViewport();
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
@@ -265,7 +266,7 @@ test.describe('on a 360px phone', () => {
       await expect(card(page, 'ask-thread').getByRole('button', { name })).toBeFocused();
     }
     await page.keyboard.press('Tab');
-    expect(await laneOf(page)).toBe('finished');
+    expect(await laneOf(page)).toBe('work');
     await expectNoSidewaysScroll(page);
   });
 });
@@ -410,7 +411,7 @@ test.describe('on a desktop', () => {
     await expect(refresh).toHaveAccessibleName('Refresh');
     await expect(page.getByLabel('Owner', { exact: true })).toBeVisible();
     await expect(page.locator('#new-request')).toBeVisible();
-    expect(await laneOrder(page)).toEqual(['todo', 'attention', 'finished', 'work', 'done']);
+    expect(await laneOrder(page)).toEqual(['todo', 'work', 'attention', 'finished', 'done']);
 
     await card(page, 'ask-thread').locator('.thread-select').click();
     await expect(review(page).locator('.request-context').getByRole('button', { name: /^Assignee:/ })).toBeVisible();
