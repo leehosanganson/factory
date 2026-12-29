@@ -11,6 +11,12 @@
 .ticket-asset-lists a:focus .asset-title > :last-child { white-space: normal; overflow-wrap: anywhere; }
 .ticket-asset-lists a:hover { background: var(--hover); color: var(--accent); }
 .ticket-asset-lists small, .ticket-undo { font: var(--type-small); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ticket-asset-lists[data-incoming] li { padding-right: 0; }
+.ticket-asset-lists[data-incoming] a { grid-template-columns: minmax(0, 1fr) auto; }
+.ticket-asset-lists[data-incoming] a > span:last-child { display: none; }
+.ticket-asset-lists[data-incoming] .ticket-id { position: static; clip-path: none; }
+.ticket-asset-lists[data-incoming] h3 { margin: 0; flex: 1; }
+.writing-page .incoming-links .asset-title { display: flex; }
 .ticket-asset-lists .quiet { margin-left: var(--space-3); }
 @media (max-width: 440px) {
   .ticket-id { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -261,6 +261,44 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 	if err != nil {
 		return PageList{}, nil, err
 	}
+	links, err := list.FileLinks(ctx, contents)
+	return list, links, err
+}
+
+// IncomingPages checks one destination without the canvas's fan-out limits.
+// Use the same file and title rules as PageLinks, even for a target beyond the scan.
+func (f *Folder) IncomingPages(ctx context.Context, name, file string, mentions func(string) bool) (PageList, error) {
+	var title string
+	if strings.HasSuffix(file, pageExtension) {
+		path := "pages/" + file
+		_, text, err := f.ReadPage(ctx, name, path)
+		if err != nil {
+			return PageList{}, err
+		}
+		title = pageTitle(path, text)
+	}
+	remaining := int64(maxSearchBytes)
+	list, contents, err := f.scanPagesWithin(ctx, name, keepAll, &remaining)
+	if err != nil {
+		return PageList{}, err
+	}
+	list.Pictures = nil
+	found := list.Pages[:0]
+	for _, page := range list.Pages {
+		if err := ctx.Err(); err != nil {
+			return PageList{}, err
+		}
+		body := PageBody(contents[page.Path])
+		if mentions(body) || file != "" && linkLine(body, file, title) != "" {
+			found = append(found, page)
+		}
+	}
+	list.Pages = found
+	return list, nil
+}
+
+// FileLinks resolves notebook links from the same scan used for asset IDs.
+func (list *PageList) FileLinks(ctx context.Context, contents map[string]string) (map[string][]string, error) {
 	files := make(map[string]bool, len(list.Pages)+len(list.Pictures))
 	names := make(map[string]string, 2*len(list.Pages))
 	for _, page := range list.Pages {
@@ -279,14 +317,11 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 	links, total := map[string][]string{}, 0
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {
-			return PageList{}, nil, err
+			return nil, err
 		}
 		own := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
 		var found []string
 		for _, link := range textLinks(PageBody(contents[page.Path])) {
-			if total == maxNotebookLinks || len(found) == maxListedLinks {
-				break
-			}
 			file := link.file
 			if link.name != "" {
 				name, _, _ := strings.Cut(link.name, "|")
@@ -296,6 +331,10 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 				}
 			}
 			if file != own && files[file] && !slices.Contains(found, file) {
+				if total == maxNotebookLinks || len(found) == maxListedLinks {
+					list.Truncated = true
+					break
+				}
 				found, total = append(found, file), total+1
 			}
 		}
@@ -303,7 +342,7 @@ func (f *Folder) PagesWithLinks(ctx context.Context, name string) (PageList, map
 			links[page.Path] = found
 		}
 	}
-	return list, links, nil
+	return links, nil
 }
 
 // textLink is one link of a page: the file its address names, or the name written as [[name]]. A shown one is a picture.

@@ -261,7 +261,12 @@ func TestMoveAcrossWorkersAndRestartBeforeCheck(t *testing.T) {
 	}
 	f = f.restart(a, b)
 	before.Program, before.Compute = "Pi", b.id
-	if got := f.profile(id); got != before {
+	got := f.profile(id)
+	if got.Capabilities == nil || !got.Capabilities.Stale {
+		t.Fatal("expected unknown tools after restart")
+	}
+	got.Capabilities = nil
+	if got != before {
 		t.Fatalf("got %+v want %+v", got, before)
 	}
 	b.wantOffered()
