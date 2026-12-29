@@ -130,10 +130,11 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		SteerJobID json.RawMessage `json:"steer_job_id"`
 		Stop       json.RawMessage `json:"stop"`
 		Start      *bool           `json:"start"`
+		ReplyOnly  bool            `json:"reply_only"`
 	}
 	if resource == "plan" {
 		input.Body = planComment
-	} else if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start"}, &input) {
+	} else if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start", "reply_only"}, &input) {
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder || resource == "plan", RequireRun: resource == "plan"}
@@ -144,6 +145,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		comment.Via = agent.Name
 		comment.NoStart = true // unless it says so
+	}
+	if input.ReplyOnly && (input.Start != nil || input.SteerJobID != nil || comment.Via != "") {
+		writeError(w, 400, "invalid_request", "Only a person's ordinary comment can request just a reply.")
+		return
 	}
 	if input.Start != nil {
 		if input.SteerJobID != nil {
@@ -191,6 +196,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}
 		}
 		comment.Directory = h.mentionDirectory(r, snapshot, comment.Reply)
+	}
+	// Keep the reply policy above, but never fall back to a run if the mention no longer resolves.
+	if input.ReplyOnly {
+		comment.NoStart = true
 	}
 	if holds && (comment.SteerJobID == "" || comment.Stop) {
 		comment.Agent = h.inheritedAgent(id, person)

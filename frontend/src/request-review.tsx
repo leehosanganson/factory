@@ -1149,7 +1149,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
         busy={threadPending}
         cancel={cancel}
         readStatus={readStatus}
-        sendInstruction={(text, key) => review.sendComment(text, key, job.id, true)}
+        sendInstruction={(text, key) => review.sendComment(text, key, { steerJob: job.id, stop: true })}
         refresh={() => inspectThread(thread.id)}
       />
     )}
@@ -1202,7 +1202,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
     decision={deciding ? ({ earlier, showResult, pending, sendBack }) => {
-      const back = canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
+      const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}
       </button>;

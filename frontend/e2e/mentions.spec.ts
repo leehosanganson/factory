@@ -3,13 +3,13 @@ import { expect, test, type Page, type Route } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // steer.now says whether the running agent can read a note now; steer.notes are extra timeline rows.
-type Steer = { now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
+type Steer = { review?: boolean; now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
 
 async function discussion(page: Page, replyState?: () => string, teammate = false, steer: Steer = {}) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const now = new Date().toISOString();
-  const thread = { id: 'mentions', status: 'in_progress', title: 'Review the release notes', created_at: now, updated_at: now };
-  const jobs = [{ id: 'notes', status: 'running', created_at: now, updated_at: now, specification: { repository: 'fixture', task: thread.title } }];
+  const thread = { id: 'mentions', status: steer.review ? 'done' : 'in_progress', title: 'Review the release notes', created_at: now, updated_at: now };
+  const jobs = [{ id: 'notes', status: steer.review ? 'succeeded' : 'running', can_accept: steer.review, created_at: now, updated_at: now, specification: { repository: 'fixture', task: thread.title } }];
   const choices = [
     { kind: 'person', id: 'mira', name: 'Mira Chen' },
     { kind: 'person', id: 'sam', name: 'Sam Jones' },
@@ -38,6 +38,30 @@ async function discussion(page: Page, replyState?: () => string, teammate = fals
   await expect(page.getByRole('list', { name: 'Discussion' })).toContainText(/Thanks|Show \d+ earlier/);
   return page.getByRole('textbox', { name: 'Add a comment' });
 }
+
+test('only a resolved agent mention replaces Send back with Comment', async ({ page }) => {
+  const input = await discussion(page, undefined, false, { review: true });
+  const back = page.getByRole('button', { name: 'Send back', exact: true });
+  const comment = page.getByRole('button', { name: 'Comment', exact: true });
+  await input.fill('@Mira Chen @unknown @codex-tools [Ask @Codex](#asset/A-12)');
+  await expect(back).toBeVisible();
+  await input.fill('@Codex make tickets');
+  await expect(comment).toBeVisible();
+  await expect(back).toHaveCount(0);
+  await input.fill('Make it shorter');
+  await expect(back).toBeVisible();
+  const body = 'Please @CODEX make tickets';
+  await input.fill(body);
+  const sent: unknown[] = [];
+  await page.route('**/threads/mentions/comments', route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 500, json: { error: { code: 'unavailable', message: 'Unavailable.' } } });
+  });
+  await input.press('Enter');
+  await expect.poll(() => sent).toEqual([{ body, reply_only: true }]);
+  await expect(comment).toBeEnabled();
+  await expect(input).toHaveValue(body);
+});
 
 function noteEntry(id: string, body: string, fields: Record<string, unknown>) {
   return { id, kind: 'steer_note', author_kind: 'person', author: 'Alex', author_name: 'Alex Smith', created_at: new Date().toISOString(), body, mentions: [], ...fields };

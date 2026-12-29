@@ -11,7 +11,7 @@ import { assetLink, AssetLinks } from './asset-links';
 import { ReplyNotes } from './reply-notes';
 import { Markdown } from './markdown';
 import type { Job } from './request-review';
-import { CommentField, commentText, mentionText, type Mention } from './mentions';
+import { CommentField, commentText, mentionsAgent, mentionText, type Mention } from './mentions';
 import { announce, useAnnounce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
@@ -20,9 +20,10 @@ import { discussionRows, earlierRows, filterRows, filters, rowKey, type Entry, t
 import './discussion.css';
 
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
+export type CommentOptions = { steerJob?: string; stop?: boolean; replyOnly?: boolean };
 export type DiscussionProps = {
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
-  sendComment: (text: string, key: string, steerJob?: string, stop?: boolean) => Promise<boolean>;
+  sendComment: (text: string, key: string, options?: CommentOptions) => Promise<boolean>;
 };
 
 // rowTop measures from the top of the ticket's sheet, which may still slide in, or of the window on the full page.
@@ -33,7 +34,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -132,7 +133,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const [readNow, setReadNow] = useState<'now' | 'next'>('next');
   const [fallback, setFallback] = useState('');
   const liveSeen = useRef(new Map<string, string>());
-  const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
+  const attempt = useRef<{ text: string; key: string; steerJob?: string; replyOnly: boolean } | undefined>(undefined);
   const composer = useRef<HTMLFormElement>(null);
   const latest = threadJobs.at(-1);
   const earlierResult = actionable && actionable !== latest ? actionable : undefined;
@@ -156,7 +157,10 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   // Only "Interrupt" sends a steer note. "Later" is an ordinary comment, which the next run reads.
   const canReadNow = !!running && steerableNow;
   const steerJob = canReadNow && readNow === 'now' ? running : undefined;
-  const canStart = canSendBack(thread, threadJobs, threadReadOnly);
+  const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
+  const eligible = canSendBack(thread, threadJobs, threadReadOnly);
+  const replyOnly = eligible && mentionsAgent(linked, choices);
+  const canStart = eligible && !replyOnly;
   const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
   // Keep focus in the field when a question is settled.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
@@ -167,11 +171,10 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   // Notes on lines go only with Send back, together with the typed text as one message.
   const notes = useLineNotes(thread.id);
   const going = canStart ? notes : [];
-  const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
   const message = messageWithNotes(linked, going, noteJobs);
   const tooLong = [...message].length > 4000;
   const tooLarge = steerJob && new TextEncoder().encode(message).length > 8192;
-  const ready = !threadPending && !!message && !tooLong && !tooLarge;
+  const ready = !threadPending && !(eligible && !entries && linked.includes('@')) && !!message && !tooLong && !tooLarge;
 
   // Each successful detail refresh supplies a fresh jobs array, including on quiet polls.
   useEffect(() => {
@@ -281,8 +284,8 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   async function send() {
     const body = message;
     if (!ready) return;
-    if (attempt.current?.text !== body || attempt.current.steerJob !== steerJob) attempt.current = { text: body, key: crypto.randomUUID(), steerJob };
-    if (await sendComment(body, attempt.current.key, steerJob)) {
+    if (attempt.current?.text !== body || attempt.current.steerJob !== steerJob || attempt.current.replyOnly !== replyOnly) attempt.current = { text: body, key: crypto.randomUUID(), steerJob, replyOnly };
+    if (await sendComment(body, attempt.current.key, { steerJob, replyOnly })) {
       setReadNow('next');
       setFallback('');
       attempt.current = undefined;
@@ -392,7 +395,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
     <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
-    {answering || (decision && !going.length)
+    {answering || (decision && !going.length && !replyOnly)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
@@ -450,5 +453,5 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
       </div>}
       {details}
     </div>
-  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack })}</AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack: canStart ? sendBack : undefined })}</AssetLinks>;
 }

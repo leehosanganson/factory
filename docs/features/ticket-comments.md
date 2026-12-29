@@ -50,7 +50,7 @@ Pick an asset and the draft shows `@Order the soil`. Reloading this tab or tryin
 
 **Changed** lists work the ticket made or edited, including pages you kept, a pull request or a download. When an asset belongs in both lists, it appears once, under **Changed**. Each list starts with its five newest items. Select **Show N more** to see the rest.
 
-Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. The usual **Answer** and **Send back** rules still apply. A comment that starts a Job never requests a separate reply.
+Factory matches names and IDs without regard to case. It keeps the first ten distinct matches. Unknown names, ambiguous names and people without access stay plain text. Mentioning someone does not grant access. When you mention a known agent, **Send back** changes to **Comment**. The agent can reply and make tickets without restarting the original work. Review notes stay for the next **Send back**. Remove the agent mention to send work back instead. **Answer** and **Send now** still go to the current agent without requesting a separate reply.
 
 ## Agent replies
 
@@ -117,7 +117,7 @@ For a comment, `job_id` identifies a Job the comment started. A separate `delive
 
 `POST /v1/threads/{id}/comments` takes JSON such as `{"body":"Please keep both versions."}`. Supply a unique `Idempotency-Key` for each comment. Retry the same body with the same key to get the retained entry, including its `started_job_id` if it started a Job. Reusing the key on the same ticket as the same person with different text returns 409. Browser writes also require a same-origin session and CSRF token.
 
-The body must contain 1 to 4,000 Unicode characters after cleaning. Factory strips control characters other than tabs and line feeds and trims surrounding whitespace. Job task limits also apply if the comment starts work. Omit `steer_job_id` for an ordinary comment. `"start":false` keeps the comment from starting work. A person may leave it out, but a comment from a [connected agent](connected-agents.md) starts work only with `"start":true`. The controller limits comment submissions to 20 per person per minute and returns 429 when the limit is reached.
+The body must contain 1 to 4,000 Unicode characters after cleaning. Factory strips control characters other than tabs and line feeds and trims surrounding whitespace. Job task limits also apply if the comment starts work. Omit `steer_job_id` for an ordinary comment. `"start":false` keeps the comment from starting work or requesting a reply. For an agent mention, a person can send `"reply_only":true` instead, without `start` or `steer_job_id`, to request a reply without starting a follow-up. If the agent is no longer known, the comment still cannot start a follow-up. A person may leave it out, but a comment from a [connected agent](connected-agents.md) starts work only with `"start":true`. The controller limits comment submissions to 20 per person per minute and returns 429 when the limit is reached.
 
 To steer, post `{"body":"Keep both versions.","steer_job_id":"<running Job ID>"}`. Steer notes must also fit in 8,192 UTF-8 bytes. A reader who is not the submitter gets 403. A new note targeting a Job that is not running on this ticket gets 409, never a follow-up Job. Retry with the same key, text and target, even after that Job ends. Changing the target or dropping it with the same key returns 409.
 

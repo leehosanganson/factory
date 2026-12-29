@@ -68,7 +68,7 @@ import { AppShell, type ShellPage } from './app-shell';
 import { EntryLoading, InsecureAddress, insecure, unreachable } from './entry-page';
 import { SignInPage, addressChanged, passwordAdvice, passwordRefused, signInFailed, tokenRefused } from './sign-in-page';
 import { attachTicketDetails, claimUnsentText, clearUnsentText, loadCompose } from './draft-storage';
-import type { EntryPage } from './discussion';
+import type { CommentOptions, EntryPage } from './discussion';
 import { ProjectSourceContext, useProjectSource } from './project-source';
 import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
@@ -990,7 +990,7 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  async function sendComment(text: string, key: string, steerJob?: string, stop?: boolean) {
+  async function sendComment(text: string, key: string, { steerJob, stop, replyOnly }: CommentOptions = {}) {
     if (!thread || activeThreadID.current !== thread.id || threadPending) return false;
     const id = thread.id;
     setThreadPending(true);
@@ -1003,7 +1003,7 @@ function App() {
           return steerJob ? 'Note saved. The agent will read it now if it can.' : 'Comment added.';
         },
         run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop }),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop, reply_only: replyOnly || undefined }),
         }, session.csrf),
       });
       if (!outcome.ok) return false;
