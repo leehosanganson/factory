@@ -66,6 +66,27 @@ Feature: Tickets from the first idea to done
     Then the ticket is done
     And the note "Hello" in "Garden" says "Bake bread."
 
+  Scenario: Decide again when the list of notes changes
+    When I ask for "Write three planting notes"
+    Then the agent answers "I wrote three planting notes."
+    When I press "Keep 2 pages that can be kept"
+    And I create the note "Beans" in another tab
+    And I press "Yes, keep the 2 pages"
+    Then the ticket says "The changes are different now. Review them again."
+    When I press "Keep 1 page that can be kept"
+    And I press "Yes, keep the 1 page"
+    Then the ticket is done
+    And the note "Peas" in "Garden" says "Sow in March."
+
+  Scenario: Read a long note from the agent and keep it from where I am
+    When I ask for "Write the sowing calendar"
+    Then the agent answers "I wrote the sowing calendar."
+    When I read the changes from the first line
+    Then Keep is in sight, though the changes go on below
+    When I keep the result without scrolling
+    Then the ticket is done
+    And the note "Calendar" in "Garden" says "Week 1: sow a row of beans."
+
   Scenario: Put the work where the team can find it
     Given the ticket "Write the planting guide"
     When I open the project "Garden"
@@ -119,6 +140,16 @@ Feature: Tickets from the first idea to done
     When "Sam" asks for "Count the stars" in "Garden"
     And "Sam" stops the agent and sends "Write three ideas instead."
     Then the agent answers "Sam" with "I wrote a note with three ideas."
+
+  Scenario: Close an interrupted run without starting it again
+    When I ask for "Count the stars"
+    Then the ticket says "Reading the files"
+    When Factory loses touch with the computer
+    And I mark the interrupted run for "Count the stars" as stopped in Activity
+    Then Activity has no interrupted runs
+    When I open the ticket "Count the stars"
+    Then the ticket says "Stopped"
+    And I can start the ticket again
 
   Scenario: Stop work that nobody needs any more
     When I ask for "Count the stars"

@@ -1,7 +1,7 @@
 import { smallScreen } from './layout';
 import { Icon, IconLink, type IconName } from './icons';
 import { MenuButton } from './layer';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { StatusChip } from './status';
 import { Markdown } from './markdown';
@@ -269,24 +269,361 @@ function ReviewPicture({ page, folder }: { page: ReviewPage; folder: string }) {
   );
 }
 
+type Decided = {
+  jobID: string;
+  review?: ReviewResult;
+  loadError: ReviewLoad;
+  loadAttempt: number;
+  // The question that is open, and what it was asked about.
+  pending: ReviewAction | '';
+  askedFor: string;
+  // The last action, which says where its error belongs.
+  last: ReviewAction | '';
+  busy: boolean;
+  outcome: ReviewOutcome;
+  error: string;
+  clash?: string[];
+  stale?: string[];
+  released: boolean;
+  limited: boolean;
+  // A result settled another way stays open with only Discard, so the person can still remove the saved copy.
+  elsewhere: boolean;
+  combineJob?: JobStatus;
+  settled: number;
+  // Whether the ticket was done when the last action had settled.
+  settledDone?: boolean;
+};
+const undecided = (jobID: string): Decided =>
+  ({ jobID, loadError: '', loadAttempt: 0, pending: '', askedFor: '', last: '', busy: false, outcome: '', error: '', released: false, limited: false, elsewhere: false, settled: 0 });
+// The main step of a result. In a ticket it stands in the decision row, with its question and its errors.
+const isStep = (action: ReviewAction | '') => action === 'keep' || action === 'keep-rest' || action === 'combine';
+
+type ReviewOptions = {
+  name: string;
+  jobID: string;
+  csrf: string;
+  standalone?: boolean;
+  // The change is saved when onUpdate runs. The buttons wait until it has read the ticket again.
+  onUpdate?: () => unknown;
+  // A ticket's own state. When about changes, the result is read again; when run changes, an open question closes.
+  ticket?: { run: string; about: string; done: boolean };
+};
+export type NotebookDecision = ReturnType<typeof useNotebookReview>;
+
+// useNotebookReview holds one result and everything a person can decide about it, so a ticket can offer Keep in its
+// decision row and the rest beside the changes. Without a jobID it does nothing.
+export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpdate, ticket }: ReviewOptions) {
+  const [held, setHeld] = useState(() => undecided(jobID));
+  const state = held.jobID === jobID ? held : undecided(jobID);
+  if (state !== held) setHeld(state);
+  // A late answer about another result changes nothing here.
+  const set = useCallback((patch: Partial<Decided> | ((now: Decided) => Partial<Decided>)) =>
+    setHeld((now) => now.jobID !== jobID ? now : { ...now, ...(typeof patch === 'function' ? patch(now) : patch) }), [jobID]);
+  const { review, loadError, loadAttempt, busy, outcome, error, clash, stale, released, limited, elsewhere, combineJob, settled, last } = state;
+  const inFlight = useRef('');
+  // A read that started before an action ended says nothing about the result any more.
+  const writes = useRef<Record<string, number>>({});
+  // An Idempotency-Key is kept until its request is answered, so a retry after a lost reply does not run twice.
+  const keys = useRef<Record<string, string>>({});
+  const sectionRef = useRef<HTMLElement>(null);
+  const stepRef = useRef<HTMLButtonElement>(null);
+  const questionRef = useRef<HTMLDivElement>(null);
+  const messageRef = useRef<HTMLDivElement>(null);
+  const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
+  // An action's result shows in place, as this review's toast; once it ends, the state line and its Undo chip show.
+  const resultScope = `review:${jobID}`;
+  const toastLive = useToastLive(resultScope);
+  const about = ticket?.about;
+
+  useEffect(() => {
+    if (!jobID) return;
+    let active = true;
+    const started = writes.current[jobID];
+    const current = () => active && started === writes.current[jobID] && inFlight.current !== jobID;
+    notebookCall<ReviewResult>(resultPath)
+      .then((value) => {
+        if (!current()) return;
+        // Another person restored the version before this result.
+        set((now) => ({ review: { ...value, pages: value.pages ?? [] }, loadError: '',
+          ...(value.kept && { clash: undefined }),
+          ...(!value.kept && (now.review?.kept || now.outcome === 'kept') && { outcome: 'restored' as const }) }));
+        // A combine still running from an earlier visit is shown again, so a reload does not offer the clash afresh.
+        if (value.combine_job) {
+          jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(value.combine_job)}`)
+            .then((job) => { if (active) set({ combineJob: job }); })
+            .catch(() => undefined);
+        }
+      })
+      .catch((caught) => {
+        if (!current()) return;
+        const missing = caught instanceof NotebookError && caught.code === 'not_found';
+        // What is on the page stays, unless another person discarded it.
+        set((now) => now.review && (!missing || now.review.kept || now.outcome) ? {} : { loadError: missing ? 'missing' : 'failed' });
+      });
+    return () => { active = false; };
+  }, [jobID, resultPath, loadAttempt, about, set]);
+
+  // A combine job is checked again while it is queued or running, with the same delay as a hand-off's status.
+  useEffect(() => {
+    if (!combineJob || (combineJob.status !== 'queued' && combineJob.status !== 'running')) return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(combineJob.id)}`)
+        .then((latest) => { if (active) set({ combineJob: latest }); })
+        .catch(() => undefined);
+    }, 3000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [combineJob, set]);
+
+  // The outcome of this screen decides what is offered: a result that is closed has no actions left.
+  const closed = outcome === 'discarded' || outcome === 'restored' || outcome === 'settled' || outcome === 'superseded';
+  const kept = !closed && (outcome === 'kept' || !!review?.kept);
+  const pages = review?.pages ?? [];
+  const cannotKeepPages = pages.filter((page) => page.problem);
+  const keepablePages = pages.filter((page) => !page.problem);
+  const cannotKeep = cannotKeepPages.length;
+  // Some pages can be kept: Keep offers those pages and leaves out the rest, including files outside the notebook's
+  // pages, and the whole-result Keep is not offered. When no page can be kept, the whole-result summary stays.
+  const keepSome = cannotKeep > 0 && keepablePages.length > 0;
+  // keepNone: the server would refuse the whole result, so Keep is not offered and Discard becomes the main action.
+  const keepNone = cannotKeep > 0 && !keepSome;
+  const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
+  const combineEnded = combineJob !== undefined && !combining;
+  // Hand choices replace Combine once the combine has failed or has reached its limit.
+  const handChoices = !closed && !kept && !released && !combining && !elsewhere && (limited || combineEnded);
+  // A question is about one result as it was shown. When that changes, it closes.
+  const subject = JSON.stringify([ticket?.run, ticket?.done, loadError, kept, closed, combining, handChoices, pages.map((page) => [page.path, page.problem])]);
+  const pending = state.askedFor === subject ? state.pending : '';
+  if (state.pending && !pending) set({ pending: '', askedFor: '' });
+  const ask = (action: ReviewAction) => set({ pending: action, askedFor: subject });
+  const step: ReviewAction | '' = loadError || kept || closed || released || elsewhere || combining || handChoices ? ''
+    : clash ? 'combine' : keepSome ? 'keep-rest' : keepNone ? '' : 'keep';
+
+  // A refusal of the main step that leaves nothing to decide. The row stays to say it, as the review can be out of sight.
+  // Once the ticket is finished or opened again, that is history, and the words stand beside the changes.
+  const done = !!ticket?.done;
+  const refusal = !isStep(last) || (state.settledDone !== undefined && state.settledDone !== done) ? '' : loadError === 'missing' ? reviewMissingWords : closed || kept ? error : '';
+
+  useEffect(() => { if (settled && !busy) set((now) => now.settledDone === undefined ? { settledDone: done } : {}); }, [settled, busy, done, set]);
+
+  // Moving focus keeps keyboard and screen reader users on what changed: a confirm panel takes focus when it opens,
+  // and the message an action leaves takes focus once the action has settled.
+  // Cancel hands focus back to the action button that opened the confirm panel.
+  const cancelledFrom = useRef<ReviewAction | ''>('');
+  const cancel = () => { cancelledFrom.current = pending; set({ pending: '' }); };
+  useEffect(() => {
+    if (pending) {
+      const confirm = questionRef.current;
+      // In the row focus starts on the question, so a second press of Enter keeps nothing.
+      (confirm?.closest('.ticket-choice') ? confirm : confirm?.querySelector<HTMLElement>('[data-confirm]'))?.focus();
+      if (standalone && window.matchMedia(smallScreen).matches) confirm?.scrollIntoView({ block: 'nearest' });
+    } else if (cancelledFrom.current) (isStep(cancelledFrom.current) ? stepRef.current : sectionRef.current?.querySelector<HTMLElement>(`[data-action="${cancelledFrom.current}"]`))?.focus();
+    cancelledFrom.current = '';
+  }, [pending, standalone]);
+  useEffect(() => {
+    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome], .review-choices') ?? messageRef.current?.querySelector<HTMLElement>('[data-outcome]')
+      ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]') ?? document.querySelector<HTMLElement>('.action-toast [data-outcome]'))?.focus();
+  }, [settled]);
+
+  // An action's outcome takes focus, so it is read from there; loading and a failed load are announced.
+  useAnnounce(loadError === 'failed' && reviewLoadFailure, 'assertive');
+  useAnnounce(!!jobID && !loadError && !review && 'Loading the review', 'polite', 1000);
+
+  // keyFor reuses the key of a request that is not answered yet, and makes a new one otherwise.
+  const keyName = (action: ReviewAction) => `${jobID} ${action}`;
+  function keyFor(action: ReviewAction): string {
+    return keys.current[keyName(action)] ??= crypto.randomUUID();
+  }
+
+  // restoreBefore restores the pages. When another plan is open the ticket stays closed, and the answer says so.
+  async function restoreBefore() {
+    const answer = await notebookCall<{ ticket_reopened?: boolean; message?: string } | undefined>(`${resultPath}/${reviewActionPaths.restore}`, 'POST', csrf);
+    set({ error: answer?.ticket_reopened === false ? answer.message ?? '' : '', last: 'restore' });
+  }
+
+  // undoKeep takes a kept result back by restoring the version before it, as Restore does without its question.
+  async function undoKeep() {
+    try {
+      await restoreBefore();
+    } catch (caught) {
+      throw new Error(caught instanceof NotebookError && caught.message ? caught.message : reviewActionFailure, { cause: caught });
+    }
+    writes.current[jobID] = (writes.current[jobID] ?? 0) + 1;
+    set((now) => ({ outcome: 'restored', review: now.review && { ...now.review, kept: false } }));
+    void onUpdate?.();
+  }
+
+  // write runs one review change through the action toast, which shows here in the review or in its ticket's message slot. A refusal is shown
+  // inline below, with what it means for this result. A change that keeps pages can be undone.
+  async function write(label: string, call: () => Promise<unknown>, undoable: boolean) {
+    const outcome = await runAction({ label, run: call, undo: undoable ? undoKeep : undefined, target: resultScope, scope: resultScope, inlineFailure: true });
+    if (!outcome.ok) throw outcome.error;
+  }
+
+  async function send(action: ReviewAction): Promise<Partial<Decided>> {
+    if (action === 'combine') {
+      const created = await notebookCall<{ job: JobStatus }>(`${resultPath}/combine`, 'POST', csrf, undefined, keyFor(action));
+      return { combineJob: created.job };
+    }
+    if (action === 'mine' || action === 'factory' || action === 'both') {
+      await write(choiceNotices[action], () => notebookCall(`${resultPath}/choose`, 'POST', csrf, { choice: action }, keyFor(action)), action !== 'mine');
+      return { outcome: action === 'mine' ? 'settled' : 'kept' };
+    }
+    if (action === 'keep-rest') {
+      const body = { skip_pages_with_problems: true, expected_paths: keepablePages.map(page => page.path) };
+      await write(keptSomeWords(keepablePages, cannotKeepPages), () => notebookCall(`${resultPath}/keep`, 'POST', csrf, body), true);
+      return { outcome: 'kept' };
+    }
+    const words = action === 'keep' ? keptWords : action === 'discard' ? discardedWords : restoredWords;
+    await write(words, () => action === 'restore' ? restoreBefore() : notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf), action === 'keep');
+    return { outcome: action === 'keep' ? 'kept' : action === 'discard' ? 'discarded' : 'restored' };
+  }
+
+  async function act(action: ReviewAction) {
+    if (inFlight.current === jobID) return;
+    inFlight.current = jobID;
+    set({ busy: true, last: action, settledDone: undefined, error: '', clash: undefined, stale: undefined });
+    let refreshed: unknown;
+    try {
+      const done = await send(action);
+      delete keys.current[keyName(action)];
+      set((now) => ({ ...done, pending: '', ...(done.outcome && done.outcome !== 'settled' && done.outcome !== 'discarded' && { review: now.review && { ...now.review, kept: done.outcome === 'kept' } }) }));
+      if (action !== 'combine' && action !== 'discard' && action !== 'mine') refreshed = onUpdate?.();
+    } catch (caught) {
+      set({ pending: '' });
+      if (!(caught instanceof NotebookError)) {
+        set({ error: reviewActionFailure });
+        return;
+      }
+      // A refusal changed nothing on the server, so the next try sends a new request.
+      delete keys.current[keyName(action)];
+      set((now) => refused(caught, now));
+      // Somebody else settled this result, so the ticket is not as it is shown either.
+      if (ticket && settledElsewhere.has(caught.code)) refreshed = onUpdate?.();
+    } finally {
+      writes.current[jobID] = (writes.current[jobID] ?? 0) + 1;
+      // In a ticket the buttons wait for its new state, so the next press is not about the old one.
+      if (ticket) await refreshed;
+      if (inFlight.current === jobID) inFlight.current = '';
+      set((now) => ({ busy: false, settled: now.settled + 1 }));
+    }
+  }
+  return { name, jobID, csrf, resultPath, resultScope, toastLive, review, loadError, busy, outcome, error, clash, stale, released, elsewhere, limited, combineJob, last, pages, cannotKeepPages, keepablePages, keepSome, keepNone,
+    closed, kept, refusal, combining, handChoices, pending, step, ask, cancel, act, sectionRef, stepRef, questionRef, messageRef,
+    retry: () => set((now) => ({ loadError: '', loadAttempt: now.loadAttempt + 1 })),
+    // Something is still to decide here.
+    waiting: loadError !== 'missing' && !closed && !combining };
+}
+
+const settledElsewhere = new Set(['result_kept', 'result_superseded', 'result_handled', 'result_restored', 'not_found']);
+
+// refused says what the server's refusal means for the result on the page.
+function refused(caught: NotebookError, now: Decided): Partial<Decided> {
+  const files = caught.pages.map(pageFile);
+  const error = caught.message;
+  switch (caught.code) {
+    case 'result_paths_changed': return { error, review: undefined, loadAttempt: now.loadAttempt + 1 };
+    case 'notebook_changes_clash': return { clash: files };
+    case 'notebook_pages_changed': return { stale: files };
+    case 'combine_limit': return { limited: true };
+    case 'result_kept': return { error, review: now.review && { ...now.review, kept: true } };
+    case 'result_superseded': return { error, outcome: 'superseded' };
+    case 'result_handled': return { error, outcome: 'settled' };
+    case 'result_settled_elsewhere': return { error, elsewhere: true };
+    case 'result_released': return { error, released: true };
+    case 'result_not_kept': return { error, review: now.review && { ...now.review, kept: false } };
+    case 'result_restored': return { error, outcome: 'restored' };
+    case 'not_found': return { loadError: 'missing' };
+    default: return { error: error || reviewActionFailure };
+  }
+}
+
+// ReviewStep is the main step: Keep, Keep the pages that can be kept, or Combine. The words are short; the name says it whole.
+function ReviewStep({ decision }: { decision: NotebookDecision }) {
+  const { step, busy, ask, stepRef, keepablePages } = decision;
+  if (!step) return null;
+  const words = step === 'keep' ? 'Keep' : step === 'combine' ? 'Combine' : `Keep ${changeCount(keepablePages)}`;
+  const label = words + (step === 'keep' ? ' these changes' : step === 'combine' ? ' the changes' : ' that can be kept');
+  return <button ref={stepRef} type="button" data-action={step} onClick={() => ask(step)} disabled={busy} aria-label={label} title={label}>{words}</button>;
+}
+
+// ReviewQuestion asks before a change and names what it does.
+function ReviewQuestion({ decision }: { decision: NotebookDecision }) {
+  const { pending, busy, act, cancel, keepablePages, cannotKeepPages, questionRef, jobID } = decision;
+  if (!pending) return null;
+  const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
+  const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', 'keep-rest': `Yes, keep the ${changeCount(keepablePages)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
+  return (
+    <div className="review-confirm" ref={questionRef} role="group" tabIndex={-1} aria-labelledby={`review-question-${jobID}`}>
+      <p id={`review-question-${jobID}`}>{asks[pending]}</p>
+      <div className="actions">
+        <button type="button" className={pending === 'discard' ? 'danger' : undefined} data-confirm onClick={() => void act(pending)} disabled={busy}>{busy ? busyWords[pending] : yes[pending]}</button>
+        <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+const busyWords: Record<ReviewAction, string> = { keep: 'Keeping…', 'keep-rest': 'Keeping…', discard: 'Discarding…', restore: 'Restoring…', combine: 'Starting…', mine: 'Keeping…', factory: 'Applying…', both: 'Keeping…' };
+
+function ReviewClash({ decision: { clash, closed, kept, elsewhere, combining, pending, pages, name }, inRow }: { decision: NotebookDecision; inRow?: boolean }) {
+  if (!clash || kept || closed || elsewhere || combining || pending) return null;
+  const titleOf = (file: string) => pages.find((page) => pageFile(page.path) === file)?.title || file;
+  return (
+    <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
+      <p>{inRow ? 'Your pages changed while Factory was working. Combine or discard the changes.' : clashLead}</p>
+      <ul className="review-links review-history" aria-label="Pages to check">
+        {clash.map((file) => <li key={file}>{hasHistory(file) ? <a href={historyHref(name, file)}>History for {titleOf(file)}</a> : titleOf(file)}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+// ReviewState says where the changes are now, once the toast of the action has gone.
+function ReviewState({ decision: { kept, outcome, error, toastLive, resultScope } }: { decision: NotebookDecision }) {
+  const words = kept ? keptStateWords : outcome === 'discarded' || (outcome === 'settled' && !error) ? notKeptStateWords : outcome === 'restored' && !error ? restoredStateWords : '';
+  if (!words || toastLive) return null;
+  return (
+    <div className="review-state">
+      <p data-message="note" tabIndex={-1} data-outcome className="review-notice">{words}</p>
+      <UndoChip target={resultScope} />
+    </div>
+  );
+}
+
+const ReviewError = ({ error }: { error: string }) => error ? <p data-message="error" tabIndex={-1} data-outcome className="notebook-error">{error}</p> : null;
+
+// notebookRow is what a ticket's decision row shows of a result: the main step, its question, and what came of it.
+export function notebookRow(decision: NotebookDecision, complete?: ReactNode) {
+  const { loadError, retry, busy, kept, last, pending, error, refusal, limited, messageRef } = decision;
+  const failed = loadError === 'failed';
+  return {
+    error: <div ref={messageRef} className="row-message">
+      {failed && <ReviewError error={reviewLoadFailure} />}
+      {kept && !busy && !refusal && <ReviewState decision={decision} />}
+      <ReviewClash decision={decision} inRow />
+      {limited && !kept && last === 'combine' && <ReviewError error={combineLimitWords} />}
+      {isStep(last) && <ReviewError error={refusal || error} />}
+    </div>,
+    question: isStep(pending) && <ReviewQuestion decision={decision} />,
+    button: isStep(pending) ? undefined : failed ? <button type="button" className="secondary" onClick={retry}>Try again</button>
+      : kept && busy && last !== 'restore' ? <button type="button" disabled>Keeping…</button>
+      : kept ? complete
+      : decision.review ? <ReviewStep decision={decision} />
+      : <button type="button" disabled aria-label="Keep these changes">Keep</button>,
+  };
+}
+
+type ReviewProps = { level: 1 | 2 | 3; standalone?: boolean; threadID?: string; keptAction?: ReactNode };
 // NotebookReview shows one agent result. Level 1 stands alone, level 2 sits below the page title and level 3 is inside a request.
 // keptAction is what a request that is still open offers once the result is kept.
-export function NotebookReview({ name, jobID, csrf, level, standalone = false, threadID = '', onUpdate, keptAction }: { name: string; jobID: string; csrf: string; level: 1 | 2 | 3; standalone?: boolean; threadID?: string; onUpdate?: () => void; keptAction?: ReactNode }) {
-  const [review, setReview] = useState<ReviewResult>();
-  const [loadError, setLoadError] = useState<ReviewLoad>('');
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [pending, setPending] = useState<ReviewAction | ''>('');
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<ReviewOutcome>('');
-  const [error, setError] = useState('');
-  const [clash, setClash] = useState<string[]>();
-  const [stale, setStale] = useState<string[]>();
-  const [released, setReleased] = useState(false);
-  const [limited, setLimited] = useState(false);
-  // A result settled another way stays open with only Discard, so the person can still remove the saved copy.
-  const [elsewhere, setElsewhere] = useState(false);
-  const [combineJob, setCombineJob] = useState<JobStatus>();
-  const [settled, setSettled] = useState(0);
+export function NotebookReview(props: ReviewProps & { name: string; jobID: string; csrf: string; onUpdate?: () => unknown }) {
+  return <NotebookChanges {...props} decision={useNotebookReview(props)} />;
+}
+
+// NotebookChanges shows a result and what can be done about it. With inRow, the ticket's decision row has the main step.
+export function NotebookChanges({ decision, inRow = false, level, standalone = false, threadID = '', keptAction }: ReviewProps & { decision: NotebookDecision; inRow?: boolean }) {
+  const { name, jobID, csrf, resultScope, review, loadError, retry, busy, outcome, error, stale, released, limited, elsewhere, combineJob, last, cannotKeepPages, keepablePages, keepSome,
+    closed, kept, combining, handChoices, pending, ask, sectionRef } = decision;
   // Change this sends more instructions on the result's Thread. The thread id comes from the page when it is known,
   // and otherwise from the hand-off lookup, which names the Thread of each hand-off whose changes wait for review.
   const [askOpen, setAskOpen] = useState(false);
@@ -297,17 +634,9 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
   const [lookedUpThread, setLookedUpThread] = useState('');
   const changeAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const changesField = useRef<HTMLTextAreaElement>(null);
-  const inFlight = useRef(false);
-  // An Idempotency-Key is kept until its request is answered, so a retry after a lost reply does not run twice.
-  const keys = useRef<Partial<Record<ReviewAction, string>>>({});
-  const sectionRef = useRef<HTMLElement>(null);
-  const resultPath = `/${encodeURIComponent(name)}/results/${encodeURIComponent(jobID)}`;
   // The pictures the review shows are the result's own, so they do not change when the notebook does.
   const pictures = `results/${encodeURIComponent(jobID)}/pictures`;
   const headingID = `review-heading-${jobID}`;
-  // An action's result shows in place, as this review's toast; once it ends, the state line and its Undo chip show.
-  const resultScope = `review:${jobID}`;
-  const toastLive = useToastLive(resultScope);
   const Heading = level === 1 ? 'h1' : level === 2 ? 'h2' : 'h3';
   const Subheading = level === 1 ? 'h2' : level === 2 ? 'h3' : 'h4';
 
@@ -327,230 +656,27 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     if (standalone && window.matchMedia(smallScreen).matches) changesField.current?.form?.scrollIntoView({ block: 'nearest' });
   }, [askOpen, standalone]);
 
-  useEffect(() => {
-    let active = true;
-    notebookCall<ReviewResult>(resultPath)
-      .then((value) => {
-        if (!active) return;
-        setReview({ ...value, pages: value.pages ?? [] });
-        // A combine still running from an earlier visit is shown again, so a reload does not offer the clash afresh.
-        if (value.combine_job) {
-          jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(value.combine_job)}`)
-            .then((job) => { if (active) setCombineJob(job); })
-            .catch(() => undefined);
-        }
-      })
-      .catch((caught) => {
-        if (!active) return;
-        setLoadError(caught instanceof NotebookError && caught.code === 'not_found' ? 'missing' : 'failed');
-      });
-    return () => { active = false; };
-  }, [resultPath, loadAttempt]);
-
-  // Moving focus keeps keyboard and screen reader users on what changed: a confirm panel takes focus when it opens,
-  // and the message an action leaves takes focus once the action has settled.
-  // Cancel hands focus back to the action button that opened the confirm panel.
-  const cancelledFrom = useRef('');
-  const cancel = () => { cancelledFrom.current = pending; setPending(''); };
-  useEffect(() => {
-    if (pending) {
-      const confirm = sectionRef.current?.querySelector<HTMLElement>('[data-confirm]');
-      confirm?.focus();
-      if (standalone && window.matchMedia(smallScreen).matches) confirm?.closest('.review-confirm')?.scrollIntoView({ block: 'nearest' });
-    } else if (cancelledFrom.current) sectionRef.current?.querySelector<HTMLElement>(`[data-action="${cancelledFrom.current}"]`)?.focus();
-    cancelledFrom.current = '';
-  }, [pending, standalone]);
-  useEffect(() => {
-    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]')
-      ?? document.querySelector<HTMLElement>('.action-toast [data-outcome]'))?.focus();
-  }, [settled]);
-
-  // A combine job is checked again while it is queued or running, with the same delay as a hand-off's status.
-  useEffect(() => {
-    if (!combineJob || (combineJob.status !== 'queued' && combineJob.status !== 'running')) return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      jobCall<JobStatus>(`/v1/jobs/${encodeURIComponent(combineJob.id)}`)
-        .then((latest) => { if (active) setCombineJob(latest); })
-        .catch(() => undefined);
-    }, 3000);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [combineJob]);
-
   const heading = <Heading id={headingID} className={level === 1 ? undefined : 'sr-only'}>Review</Heading>;
-  // An action's outcome takes focus, so it is read from there; loading and a failed load are announced.
-  useAnnounce(loadError === 'failed' && reviewLoadFailure, 'assertive');
-  useAnnounce(!loadError && !review && 'Loading the review', 'polite', 1000);
+  const section = { className: 'review', 'aria-labelledby': headingID, ref: sectionRef, tabIndex: -1 };
   if (loadError === 'failed') {
     return (
-      <section className="review" aria-labelledby={headingID}>
+      <section {...section}>
         {heading}
-        <p data-message="error" tabIndex={-1} data-outcome className="notebook-error">{reviewLoadFailure}</p>
-        <p><button type="button" className="secondary" onClick={() => { setLoadError(''); setLoadAttempt((count) => count + 1); }}>Try again</button></p>
+        {!inRow && <>
+          <ReviewError error={reviewLoadFailure} />
+          <p><button type="button" className="secondary" onClick={retry}>Try again</button></p>
+        </>}
       </section>
     );
   }
   if (loadError === 'missing') {
-    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted">{reviewMissingWords}</p></section>;
+    return <section {...section}>{heading}{!inRow && <p className="muted" data-message="note" tabIndex={-1} data-outcome>{reviewMissingWords}</p>}</section>;
   }
   if (!review) {
-    return <section className="review" aria-labelledby={headingID}>{heading}<p className="muted" data-message="note">Loading the review…</p></section>;
+    return <section {...section}>{heading}<p className="muted" data-message="note">Loading the review…</p></section>;
   }
-  // The outcome of this screen decides what is offered: a result that is closed has no actions left.
-  const closed = outcome === 'discarded' || outcome === 'restored' || outcome === 'settled' || outcome === 'superseded';
-  const kept = !closed && (outcome === 'kept' || review.kept);
-  const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
-  const cannotKeepPages = review.pages.filter((page) => page.problem);
-  const keepablePages = review.pages.filter((page) => !page.problem);
-  const stateText = kept ? keptStateWords : outcome === 'discarded' || (outcome === 'settled' && !error) ? notKeptStateWords : outcome === 'restored' && !error ? restoredStateWords : '';
   const cannotKeep = cannotKeepPages.length;
-  // Some pages can be kept: Keep offers those pages and leaves out the rest, including files outside the notebook's
-  // pages, and the whole-result Keep is not offered. When no page can be kept, the whole-result summary stays.
-  const keepSome = cannotKeep > 0 && keepablePages.length > 0;
-  // keepNone: the server would refuse the whole result, so Keep is not offered and Discard becomes the main action.
-  const keepNone = cannotKeep > 0 && !keepSome;
-  const combining = combineJob !== undefined && (combineJob.status === 'queued' || combineJob.status === 'running' || combineJob.status === 'succeeded');
-  const combineEnded = combineJob !== undefined && !combining;
-  // Hand choices replace Combine once the combine has failed or has reached its limit.
-  const handChoices = !closed && !kept && !released && !combining && !elsewhere && (limited || combineEnded);
-
-  // keyFor reuses the key of a request that is not answered yet, and makes a new one otherwise.
-  function keyFor(action: ReviewAction): string {
-    keys.current[action] ??= crypto.randomUUID();
-    return keys.current[action];
-  }
-
-  // restoreBefore restores the pages. When another plan is open the ticket stays closed, and the answer says so.
-  async function restoreBefore() {
-    const answer = await notebookCall<{ ticket_reopened?: boolean; message?: string } | undefined>(`${resultPath}/${reviewActionPaths.restore}`, 'POST', csrf);
-    setError(answer?.ticket_reopened === false ? answer.message ?? '' : '');
-  }
-
-  // undoKeep takes a kept result back by restoring the version before it, as Restore does without its question.
-  async function undoKeep() {
-    try {
-      await restoreBefore();
-    } catch (caught) {
-      throw new Error(caught instanceof NotebookError && caught.message ? caught.message : reviewActionFailure, { cause: caught });
-    }
-    setOutcome('restored');
-    setReview((current) => current && { ...current, kept: false });
-    onUpdate?.();
-  }
-
-  // write runs one review change through the action toast, which shows here in the review or in its ticket's message slot. A refusal is shown
-  // inline below, with what it means for this result. A change that keeps pages can be undone.
-  async function write(label: string, call: () => Promise<unknown>, undoable: boolean) {
-    const outcome = await runAction({ label, run: call, undo: undoable ? undoKeep : undefined, target: resultScope, scope: resultScope, inlineFailure: true });
-    if (!outcome.ok) throw outcome.error;
-  }
-
-  async function act(action: ReviewAction) {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setBusy(true);
-    setError('');
-    setClash(undefined);
-    setStale(undefined);
-    try {
-      if (action === 'combine') {
-        const created = await notebookCall<{ job: JobStatus }>(`${resultPath}/combine`, 'POST', csrf, undefined, keyFor(action));
-        delete keys.current[action];
-        setPending('');
-        setCombineJob(created.job);
-      } else if (action === 'mine' || action === 'factory' || action === 'both') {
-        await write(choiceNotices[action], () => notebookCall(`${resultPath}/choose`, 'POST', csrf, { choice: action }, keyFor(action)), action !== 'mine');
-        delete keys.current[action];
-        setPending('');
-        if (action === 'mine') {
-          setOutcome('settled');
-        } else {
-          setOutcome('kept');
-          setReview((current) => current && { ...current, kept: true });
-        }
-      } else if (action === 'keep-rest') {
-        // The body asks the server to keep the pages that can be kept and leave out the rest; the server checks them again.
-        await write(keptSomeWords(keepablePages, cannotKeepPages), () => notebookCall(`${resultPath}/keep`, 'POST', csrf, { skip_pages_with_problems: true }), true);
-        setPending('');
-        setOutcome('kept');
-        setReview((current) => current && { ...current, kept: true });
-      } else {
-        const words = action === 'keep' ? keptWords : action === 'discard' ? discardedWords : restoredWords;
-        await write(words, () => action === 'restore' ? restoreBefore() : notebookCall(`${resultPath}/${reviewActionPaths[action]}`, 'POST', csrf), action === 'keep');
-        setPending('');
-        if (action === 'keep') {
-          setOutcome('kept');
-          setReview((current) => current && { ...current, kept: true });
-        } else if (action === 'discard') {
-          setOutcome('discarded');
-        } else {
-          setOutcome('restored');
-          setReview((current) => current && { ...current, kept: false });
-        }
-      }
-      if (action !== 'combine' && action !== 'discard' && action !== 'mine') onUpdate?.();
-    } catch (caught) {
-      setPending('');
-      if (!(caught instanceof NotebookError)) {
-        setError(reviewActionFailure);
-        return;
-      }
-      // A refusal changed nothing on the server, so the next try sends a new request.
-      delete keys.current[action];
-      const pages = caught.pages.map(pageFile);
-      switch (caught.code) {
-        case 'notebook_changes_clash':
-          setClash(pages);
-          break;
-        case 'notebook_pages_changed':
-          setStale(pages);
-          break;
-        case 'notebook_no_clash':
-          setError(caught.message);
-          break;
-        case 'combine_limit':
-          setLimited(true);
-          break;
-        case 'result_kept':
-          setReview((current) => current && { ...current, kept: true });
-          setError(caught.message);
-          break;
-        case 'result_superseded':
-          setOutcome('superseded');
-          setError(caught.message);
-          break;
-        case 'result_handled':
-          setOutcome('settled');
-          setError(caught.message);
-          break;
-        case 'result_settled_elsewhere':
-          setElsewhere(true);
-          setError(caught.message);
-          break;
-        case 'keep_both_too_long':
-          setError(caught.message);
-          break;
-        case 'result_released':
-          setReleased(true);
-          setError(caught.message);
-          break;
-        case 'result_not_kept':
-          setReview((current) => current && { ...current, kept: false });
-          setError(caught.message);
-          break;
-        case 'result_restored':
-          setOutcome('restored');
-          setError(caught.message);
-          break;
-        default:
-          setError(caught.message || reviewActionFailure);
-      }
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-      setSettled((count) => count + 1);
-    }
-  }
+  const titleOf = (file: string) => review.pages.find((page) => pageFile(page.path) === file)?.title || file;
 
   const askThread = threadID || lookedUpThread;
   // sendChanges sends the instructions as a follow-up on the result's Thread. An identical retry reuses its Idempotency-Key.
@@ -583,12 +709,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     sectionRef.current?.querySelector<HTMLButtonElement>('.review-actions .icon-action')?.focus();
   };
 
-  const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
-  const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', 'keep-rest': `Yes, keep the ${changeCount(keepablePages)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
-  const busyWords: Record<ReviewAction, string> = { keep: 'Keeping…', 'keep-rest': 'Keeping…', discard: 'Discarding…', restore: 'Restoring…', combine: 'Starting…', mine: 'Keeping…', factory: 'Applying…', both: 'Keeping…' };
-
   return (
-    <section className="review" aria-labelledby={headingID} ref={sectionRef}>
+    <section {...section}>
       {heading}
       {(level !== 3 || review.checks_skipped) && (
         <div className="review-line">
@@ -604,12 +726,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
       )}
       {/* Inside a ticket use its message slot, outside the scrolling review. */}
       {level !== 3 && <ToastSlot rank={3} scope={resultScope} />}
-      {stateText && !toastLive && (
-        <div className="review-state">
-          <p data-message="note" tabIndex={-1} data-outcome className="review-notice">{stateText}</p>
-          <UndoChip target={resultScope} />
-        </div>
-      )}
+      {!(inRow && kept) && <ReviewState decision={decision} />}
       {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
       {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
@@ -644,14 +761,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
             : <p className="muted">Its progress also shows under <a className="back-link" href="#threads-title">Board</a>.</p>}
         </section>
       )}
-      {clash && !closed && !elsewhere && !combining && !pending && (
-        <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
-          <p>{clashLead}</p>
-          <ul className="review-links review-history" aria-label="Pages to check">
-            {clash.map((file) => <li key={file}>{hasHistory(file) ? <a href={historyHref(name, file)}>History for {titleOf(file)}</a> : titleOf(file)}</li>)}
-          </ul>
-        </div>
-      )}
+      {!inRow && <ReviewClash decision={decision} />}
       {stale && !closed && (
         <div className="review-confirm" data-message="error" tabIndex={-1} data-outcome>
           <p>{stale.some(hasHistory) ? staleWords : stalePictureWords}</p>
@@ -660,46 +770,36 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           </ul>
         </div>
       )}
-      {error && <p data-message="error" tabIndex={-1} data-outcome className="notebook-error">{error}</p>}
+      {!(inRow && isStep(last)) && <ReviewError error={error} />}
       {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep' || pending === 'keep-rest') && (
         <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages) : cannotKeepWords(cannotKeepPages)}</p>
       )}
-      {pending && !closed && (
-        <div className="review-confirm">
-          <p>{asks[pending]}</p>
-          <div className="actions">
-            <button type="button" className={pending === 'discard' ? 'danger' : undefined} data-confirm onClick={() => void act(pending)} disabled={busy}>{busy ? busyWords[pending] : yes[pending]}</button>
-            <button type="button" className="secondary" onClick={cancel} disabled={busy}>Cancel</button>
-          </div>
-        </div>
-      )}
+      {!closed && !(inRow && isStep(pending)) && <ReviewQuestion decision={decision} />}
       {handChoices && !pending && (
-        <section className="review-choices" aria-labelledby={`${headingID}-choices`}>
+        <section className="review-choices" tabIndex={-1} data-outcome aria-labelledby={`${headingID}-choices`}>
           <p id={`${headingID}-choices`} className="review-caption">{combineFailedWords}</p>
-          {limited && <p className="muted">{combineLimitWords}</p>}
+          {limited && !(inRow && last === 'combine') && <p className="muted">{combineLimitWords}</p>}
           <ul className="review-choice-list">
             {(['mine', 'factory', 'both'] as const).map((choice) => (
               <li key={choice} className="review-choice">
-                <button type="button" className="secondary" data-action={choice} aria-describedby={`${headingID}-${choice}`} onClick={() => setPending(choice)} disabled={busy}>{choiceLabels[choice]}</button>
+                <button type="button" className="secondary" data-action={choice} aria-describedby={`${headingID}-${choice}`} onClick={() => ask(choice)} disabled={busy}>{choiceLabels[choice]}</button>
                 <p id={`${headingID}-${choice}`} className="muted">{choiceLines[choice]}</p>
               </li>
             ))}
             <li className="review-choice review-choice-discard">
-              <button type="button" className="danger-text" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => setPending('discard')} disabled={busy}>Discard these changes</button>
+              <button type="button" className="danger-text" data-action="discard" aria-describedby={`${headingID}-discard`} onClick={() => ask('discard')} disabled={busy}>Discard these changes</button>
               <p id={`${headingID}-discard`} className="muted">{choiceLines.discard}</p>
             </li>
           </ul>
         </section>
       )}
-      {!closed && !pending && !combining && !handChoices && (
+      {!closed && (!pending || inRow && isStep(pending)) && !combining && !handChoices && (
         <>
           <div className="review-actions actions">
-            {!kept && !released && !clash && !elsewhere && !keepSome && !keepNone && <button type="button" data-action="keep" onClick={() => setPending('keep')} disabled={busy} aria-label="Keep these changes" title="Keep these changes">Keep</button>}
-            {!kept && !released && !clash && !elsewhere && keepSome && <button type="button" data-action="keep-rest" onClick={() => setPending('keep-rest')} disabled={busy}>Keep the {changeCount(keepablePages)} that can be kept</button>}
-            {!kept && !released && clash && !elsewhere && <button type="button" data-action="combine" onClick={() => setPending('combine')} disabled={busy}>Combine the changes</button>}
-            {!kept && <button type="button" className="danger-text" data-action="discard" onClick={() => setPending('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
-            {kept && keptAction}
-            {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => setPending('restore')} disabled={busy}>Restore the version before this</button>}
+            {!inRow && <ReviewStep decision={decision} />}
+            {!kept && <button type="button" className="danger-text" data-action="discard" onClick={() => ask('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
+            {!inRow && kept && keptAction}
+            {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => ask('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <PageMenu label="Review options">
               <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Change this</button>
             </PageMenu>}

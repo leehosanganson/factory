@@ -2,9 +2,7 @@
 
 ## Status and product boundary
 
-Factory does **not** provide or guarantee sandboxing, security isolation, or protection from repository-controlled or model/harness behavior. Users and operators are responsible for assessing and accepting those risks in their deployment environment. Operators still control the repositories, harness profiles, credentials, and bounded job policy that Factory will accept; request content cannot override those settings or authorize arbitrary host commands, network access, or credential use.
-
-This document is retained as optional deployment-hardening reference material for operators considering host isolation. It is not a Factory support contract, product requirement, prerequisite for job execution or the Factory-unit MVP, or evidence that a host/runtime is secure. A container, rootless runtime, worktree, process, or Kubernetes Pod does not create a Factory security guarantee. No sandboxed executor is implemented or supported.
+Factory supports a [Docker sandbox](../features/docker-sandbox-execution.md) and a [host sandbox](../features/rest-worker.md#host-sandbox). The separate rootless container profile below is an option to evaluate, not a supported configuration. Operators must assess the risk of running code and agents with the access they grant.
 
 ## Optional Linux OCI considerations
 
@@ -33,4 +31,4 @@ Factory's product requirements remain separate from optional host isolation:
 - Job-specific workspaces and bounded artifact validation prevent accidental cross-job or stale-generation mix-ups when implemented. They are not a security boundary against malicious local processes with sufficient account access.
 - Users and operators decide whether their repositories, models, harnesses, and deployment environment are trusted for the authority available to Factory.
 
-The current REST worker executes local processes with server-account authority. See the [implemented REST server guide](../features/rest-server.md), [worker identity contract](worker-identity-credential-contract.md), [worker recovery contract](worker-recovery-cancellation-contract.md), and [workspace/provider contract](attempt-workspace-provider-write-contract.md) for current behavior and future lifecycle requirements. None of these documents promises sandboxing.
+See [Worker configuration](../features/rest-worker.md) for available isolation modes. Host isolation does not resolve [Worker identity](worker-identity-credential-contract.md) or [recovery](worker-recovery-cancellation-contract.md).

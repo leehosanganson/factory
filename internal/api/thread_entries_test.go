@@ -296,7 +296,11 @@ func TestCommentMentionsRespectVisibility(t *testing.T) {
 
 func TestAgentReplyTimeline(t *testing.T) {
 	h, m := ticketHandler(t)
-	h.harness.agents["helper"] = &agentHarness{present: true, adapter: "pi"}
+	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Agents: []harnessAgentReport{
+		{Name: "helper", Adapter: "pi", Result: "idle"},
+		{Name: "claude", Adapter: "claude", Result: "idle"},
+		{Name: "codex", Adapter: "codex", Result: "idle"},
+	}})
 	ticket, _, err := m.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "task", Owner: "bob"})
 	if err != nil {
 		t.Fatal(err)

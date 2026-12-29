@@ -81,7 +81,13 @@ func TestReplyClaimCarriesTheProjectForACapableWorker(t *testing.T) {
 func TestAnyAgentRepliesOnACapableWorker(t *testing.T) {
 	for _, capable := range []bool{false, true} {
 		h := newGitHubTestHandlerWith(t, newFakeGitHub(t).URL, &RemoteWorkerAPIConfig{Secret: []byte(remoteTestSecret), Store: &remoteWorkerStoreFake{claimErr: restjobs.ErrNoQueuedJobs}}, true)
-		h.harness.agents = map[string]*agentHarness{"codex": {present: true, adapter: "codex"}, "pi": {present: true, adapter: "pi"}}
+		testChoosableAgents(h, "pi", "codex")
+		if h.agentStatuses()["pi"].supportsReply {
+			t.Fatal("no Worker has reported Pi")
+		}
+		h.applyHarnessReport(harnessReport{WorkerID: "worker-1", BootID: "boot-1", Agents: []harnessAgentReport{
+			{Name: "codex", Adapter: "codex", Result: "idle"}, {Name: "pi", Adapter: "pi", Result: "idle"},
+		}})
 		body := strings.TrimSuffix(claimBody(false), "}") + `,"ready_agents":["codex","pi"],"reply_jobs":true`
 		if capable {
 			body += `,"project_replies":true`
@@ -95,7 +101,8 @@ func TestAnyAgentRepliesOnACapableWorker(t *testing.T) {
 	}
 }
 
-func TestReplyClaimFailsOldWorkerOrStaleJob(t *testing.T) {
+// A store without capability filtering can still return an incompatible claim.
+func TestReplyClaimRejectsInvalidStoreResultOrStaleJob(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
 		age        time.Duration
@@ -119,10 +126,98 @@ func TestReplyClaimFailsOldWorkerOrStaleJob(t *testing.T) {
 	}
 }
 
+func TestPostgresReplyWaitsForCapableWorker(t *testing.T) {
+	for _, tc := range []struct{ name, first, last, capable, flags string }{
+		{"pi last", "codex", "pi", "pi", `,"reply_jobs":true`},
+		{"codex last", "pi", "codex", "pi", `,"reply_jobs":true`},
+		{"project only", "codex", "codex", "codex", `,"project_replies":true`},
+		{"expired", "codex", "codex", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, h := newPostgresRemoteWorkerHTTPFixture(t)
+			th, _, err := store.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "title"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			entry, err := store.AddComment(t.Context(), restjobs.Comment{ThreadID: th.Thread.ID, Key: "comment", Author: "alice", Body: "@writer hi", Directory: restjobs.MentionDirectory{{Mention: restjobs.Mention{Kind: "agent", ID: "writer"}}}, Reply: &restjobs.ReplyPolicy{Repository: "widget", ReadyAgents: []string{"writer"}}})
+			if err != nil || len(entry.SkippedReplies) > 0 {
+				t.Fatalf("comment %+v: %v", entry, err)
+			}
+			reply := func() restjobs.ThreadReply {
+				rows, err := store.ThreadReplies(t.Context(), th.Thread.ID)
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("replies %+v: %v", rows, err)
+				}
+				return rows[0]
+			}
+			queued := reply()
+			// The job enters the queue just after its triggering comment is recorded.
+			job, err := store.Get(queued.JobID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := job.CreatedAt.Add(restjobs.ReplyQueueLimit)
+			h.now = func() time.Time { return now }
+			for _, adapter := range []string{tc.first, tc.last} {
+				h.applyHarnessReport(harnessReport{WorkerID: adapter, BootID: "boot", Agents: []harnessAgentReport{{Name: "writer", Adapter: adapter, Result: "idle"}, {Name: "editor", Adapter: "pi", Result: "idle"}}})
+			}
+			poll := func(worker, id, flags string, want int) postgresHTTPWorkerClaim {
+				t.Helper()
+				body := `{"claim_id":"` + id + `","worker_id":"` + worker + `","boot_id":"boot","repositories":["widget"],"ready_agents":["writer","editor"],"thread_sessions":true` + flags + "}"
+				r := remoteRequest(h, "/v1/worker/claims", body, remoteTestSecret)
+				var claim postgresHTTPWorkerClaim
+				if r.Code != want || want == http.StatusOK && json.Unmarshal(r.Body.Bytes(), &claim) != nil {
+					t.Errorf("%s: status %d, want %d", id, r.Code, want)
+				}
+				return claim
+			}
+			if tc.capable == "pi" && !h.agentStatuses()["writer"].supportsReply {
+				t.Error("another report hid the Pi Worker")
+			}
+			poll("unknown", "missing-setup", `,"reply_jobs":true`, http.StatusNoContent)
+			poll("codex", "legacy", "", http.StatusNoContent)
+			poll("codex", "text", `,"reply_jobs":true`, http.StatusNoContent)
+			if tc.name == "expired" {
+				now = now.Add(time.Microsecond)
+				poll("codex", "expired", `,"reply_jobs":true`, http.StatusNoContent)
+				if got := reply().Status; got != restjobs.StatusFailed {
+					t.Fatalf("expired reply: %s", got)
+				}
+				return
+			}
+			ordinary, _, err := store.AdmitAs("ordinary", "alice", restjobs.Request{Repository: "widget", Agent: "writer", Task: "work"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := poll("codex", "work", `,"reply_jobs":true`, http.StatusOK); got.Job.ID != ordinary.ID {
+				t.Fatal("skipped ordinary work behind reply")
+			}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				poll("codex", "repeat", `,"reply_jobs":true`, http.StatusNoContent)
+			}()
+			claim := poll(tc.capable, "capable", tc.flags, http.StatusOK)
+			<-done
+			if claim.Job.ID != queued.JobID {
+				t.Fatal("wrong reply")
+			}
+			finish := strings.Replace(postgresHTTPFinishBody(claim), `"checks":[]`, `"reply":"hello","checks":[]`, 1)
+			if r := remoteRequest(h, "/v1/worker/attempts/"+claim.Job.ID+"/finish", finish, remoteTestSecret); r.Code != http.StatusOK || reply().Text != "hello" {
+				t.Fatalf("reply finish: %d", r.Code)
+			}
+		})
+	}
+}
+
 func TestPostgresReplyFinishRejectsChangesAndPublication(t *testing.T) {
 	store, h := newPostgresRemoteWorkerHTTPFixture(t)
-	h.harness.agents = map[string]*agentHarness{"pi": {present: true, settings: HarnessSettings{Revision: 1, Validation: 1, Provider: "anthropic", Model: "m", Status: "passed", Confirmed: true}}}
+	h.harness.agents = map[string]*agentHarness{"pi": {present: true, created: createdAgent{worker: "http-worker", harness: "writer"}, adapter: "pi", settings: HarnessSettings{Revision: 1, Validation: 1, Provider: "anthropic", Model: "m", Status: "passed", Confirmed: true}}}
 	passOnTestWorker(h, "http-worker")
+	h.keepWorkerLocked("http-worker", func(w *workerIsolation) {
+		w.createdAgents = true
+		w.setups = map[string]harnessSetup{"writer": {adapter: "pi"}}
+	})
 	h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "owner/widget", BaseBranch: "main"}}
 	th, _, err := store.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "title"})
 	if err != nil {

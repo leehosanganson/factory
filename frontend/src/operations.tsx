@@ -4,7 +4,9 @@ import { type ApiError, api } from './api';
 import { useChangeRequest } from './change-request';
 import { date, shortDate } from './dates';
 import { Hint } from './hint';
+import { confirmLayer } from './layer';
 import { limitationWords } from './limitation-words';
+import { ListError } from './page';
 import { jobLabel } from './recent-requests';
 import { checkSentence } from './check-results';
 import { setupAgent } from './route';
@@ -254,7 +256,12 @@ export function WorkerSessions({ csrf }: { csrf: string }) {
   );
 }
 
-export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history: History; csrf: string; onRefresh: () => void }) {
+const runEvents: Record<string, string> = {
+  queued: 'Waiting to start', running: 'Started', canceled: 'Stopped', failed: 'Failed', succeeded: 'Finished',
+  workflow_progress: 'Progress update', terminal_snapshot: 'Final result',
+};
+
+export function JobDetail({ job, history, csrf, onRefresh, onResolved, onSaving }: { onSaving: (saving: boolean) => void; onResolved?: (result: string) => void; job: Job & { can_close?: boolean; close_check_failed?: boolean }; history: History; csrf: string; onRefresh: () => void }) {
   const cr = useChangeRequest();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -263,6 +270,25 @@ export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const field = (label: string, value?: string) => <div key={label}><span className="detail-label">{label}</span><span className="detail-value">{value || 'Not available'}</span></div>;
   const recoveryLabel = job.recovery_state === 'needs_operator' ? 'Needs an admin' : job.recovery_state === 'not_needed' ? 'Not needed' : 'Unavailable';
+  const interrupted = !!onResolved && job.recovery_state === 'needs_operator';
+  async function finish(outcome: 'failed' | 'canceled') {
+    const word = outcome === 'failed' ? 'failed' : 'stopped';
+    if (!onResolved || !await confirmLayer({ title: 'Mark this run as ' + word + '?', body: 'Check that work has stopped on the computer. This only records the result. It cannot be undone.', action: 'Mark as ' + word, danger: true }) || !mounted.current) return;
+    onSaving(true);
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/v1/jobs/${encodeURIComponent(job.id)}/disposition/${outcome}`, { method: 'POST' }, csrf);
+      if (mounted.current) onResolved('Run marked as ' + word + '.');
+    } catch (failure) {
+      if (!mounted.current) return;
+      if ((failure as ApiError).status === 409) onResolved('This run changed or can no longer be closed. Check Activity.');
+      else setError('Factory could not confirm the result. Check the run before trying again.');
+    } finally {
+      onSaving(false);
+      if (mounted.current) setBusy(false);
+    }
+  }
   async function cancel() {
     setBusy(true);
     setError('');
@@ -277,7 +303,7 @@ export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history
   }
   return (
     <section id="detail" className="panel detail" aria-labelledby="detail-title">
-      <h2 id="detail-title">{jobLabel(job)}</h2>
+      <h2 id="detail-title" tabIndex={-1}>{jobLabel(job)}</h2>
       <details className="technical-details">
         <summary>More details</summary>
         <p>
@@ -285,22 +311,21 @@ export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history
         </p>
       </details>
       <div className="detail-grid">
-        {field('Status', jobStatus(job).word)}
-        {field('Recovery', recoveryLabel)}
+        {field('Status', interrupted ? 'Interrupted' : jobStatus(job).word)}
+        {!interrupted && field('Recovery', recoveryLabel)}
         {field('Submitted by', job.submitted_by)}
         {field('Created', date(job.created_at))}
         {field('Updated', date(job.updated_at))}
-        {job.worker && field("Factory's helper", job.worker.worker_id)}
-        {job.worker && field('Helper start ID', job.worker.boot_id)}
+        {interrupted && field('Agent', job.agent)}
+        {interrupted ? field('Computer', job.worker?.worker_id) : job.worker && field("Factory's helper", job.worker.worker_id)}
+        {!interrupted && job.worker && field('Helper start ID', job.worker.boot_id)}
         {job.progress && field('Stage', `${job.progress.stage} · ${job.progress.state}`)}
         {job.provider && field(cr.title, `${job.provider.repository}${cr.prefix}${job.provider.number}`)}
       </div>
-      {job.recovery_state === 'needs_operator' && (
-        <p className="muted">
-          Investigate this ticket before taking action. This signal does not prove the process stopped or that retrying is safe.
-        </p>
-      )}
-      {job.status === 'running' && job.progress && (
+      {job.recovery_state === 'needs_operator' && <p className="muted">{interrupted
+        ? 'Factory lost track of this run and won’t repeat it.'
+        : 'Investigate this ticket before taking action. This signal does not prove the process stopped or that retrying is safe.'}</p>}
+      {!interrupted && job.status === 'running' && job.progress && (
         <>
           <p>
             Current stage: {job.progress.stage} — {job.progress.state}
@@ -328,20 +353,27 @@ export function JobDetail({ job, history, csrf, onRefresh }: { job: Job; history
           Open {cr.noun}
         </a>
       )}
-      <h3>Lifecycle</h3>
+      {interrupted && (job.close_check_failed ? (
+        <ListError message="Factory could not check whether this run can be closed." retry={onRefresh}/>
+      ) : job.can_close && !job.provider ? <div className="actions" aria-busy={busy}>
+        {error && <p className="error" data-message="error">{error}</p>}
+        <button className="secondary" type="button" disabled={busy} onClick={() => void finish('failed')}>Mark as failed</button>
+        <button className="secondary" type="button" disabled={busy} onClick={() => void finish('canceled')}>Mark as stopped</button>
+      </div> : <p className="muted">This run can’t be closed here. Check for changes outside Factory.</p>)}
+      <h3>{interrupted ? 'Run history' : 'Lifecycle'}</h3>
       {history.events?.length ? (
         <ol className="event-list">
           {history.events.map((event, index) => (
             <li key={`${event.at}-${index}`}>
-              {date(event.at)} · {event.type}
+              {date(event.at)} · {interrupted ? runEvents[event.type] ?? 'Run update' : event.type}
               {event.stage ? ` · ${event.stage} ${event.state || ''}` : ''}
             </li>
           ))}
         </ol>
       ) : (
-        <p className="muted">No retained lifecycle events.</p>
+        <p className="muted">{interrupted ? 'No history available.' : 'No retained lifecycle events.'}</p>
       )}
-      {!['succeeded', 'failed', 'canceled'].includes(job.status) && (
+      {!interrupted && !['succeeded', 'failed', 'canceled'].includes(job.status) && (
         <div className="actions">
           {error && <p className="error" data-message="error">{error}</p>}
           {['queued', 'running'].includes(job.status) && (
