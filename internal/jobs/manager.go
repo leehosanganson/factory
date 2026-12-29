@@ -605,6 +605,7 @@ type ProgressEventStore interface {
 type AttemptIdentityStore interface{ SetAttemptIdentity(AttemptHandle) error }
 
 type AttemptHandle struct {
+	criteria   *criteriaRun
 	service    string
 	model      string
 	JobID      string `json:"-"`
@@ -678,7 +679,8 @@ type Snapshot struct {
 	// from remote claim records and is never part of the public JSON form.
 	ClaimedAgent string `json:"-"`
 	// Comments exist only on the claim, never on the stored Job or its public JSON.
-	Comments *TicketComments `json:"-"`
+	Comments    *TicketComments `json:"-"`
+	AgentPrompt string          `json:"-"`
 }
 
 func (s Snapshot) MarshalJSON() ([]byte, error) {
@@ -1288,9 +1290,12 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
 	m.running++
+	a := AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken}
+	if t := m.threads[entry.threadID]; t != nil {
+		a.criteria = newCriteriaRun(entry.threadID, t.criteria, m.config.LocalHarness.Agent)
+	}
 	return AttemptClaim{
-		Job: m.claimSnapshotLocked(entry), Harness: m.config.LocalHarness,
-		Attempt: AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken},
+		Job: m.claimSnapshotLocked(entry), Harness: m.config.LocalHarness, Attempt: a,
 	}, nil
 }
 
@@ -1919,6 +1924,17 @@ func (m *LocalManager) FinishAttempt(attempt AttemptHandle, terminalStatus Statu
 	}
 	if !m.appendEventLocked(entry, string(terminalStatus), "Job finished") {
 		entry.truncated = true
+	}
+	if r := attempt.criteria; r != nil && terminalStatus == StatusSucceeded && !entry.snapshot.CancellationRequested {
+		if t := m.threads[entry.threadID]; t != nil && entry.threadID == r.Thread {
+			yes := true
+			for _, line := range r.done {
+				ch := CriterionChange{ID: line.ID, Revision: line.Revision, Checked: &yes, Agent: r.Agent}
+				if _, _, err := ch.apply(t.criteria, ""); err == nil {
+					m.touchThreadLocked(entry.threadID)
+				}
+			}
+		}
 	}
 	m.finishThreadTransitionLocked(entry, terminalStatus, time.Now().UTC())
 	m.running--

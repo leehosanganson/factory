@@ -119,6 +119,41 @@ func remoteRequest(handler http.Handler, path, body, secret string) *httptest.Re
 	return response
 }
 
+func TestAgentCriteriaClaim(t *testing.T) {
+	m := newTestManager(t, restjobs.Config{QueueCapacity: 2, MaxConcurrentJobs: 1})
+	_, _, err := m.AdmitThreadAs("key", "alice", restjobs.Request{Task: "paint", Repository: "widget", InitialCriteria: []string{"Dry"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := m.ClaimNextAttemptForWorker("worker-1", "boot-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{claim: claim})
+	for version := range 3 {
+		req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+		want := ""
+		if version == 2 {
+			req.Header.Set("Factory-Criteria", "1")
+			want = claim.Attempt.CriteriaPrompt()
+		}
+		if version > 0 {
+			req.Header.Set("Factory-Agent-Prompt", "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var got remoteClaimResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatal(w.Code)
+		}
+		if got.Job.Request.Task != "paint" || got.AgentPrompt != want {
+			t.Fatal("missing criteria")
+		}
+	}
+}
+
 func TestRemoteWorkerProbe(t *testing.T) {
 	h := newRemoteWorkerHandler(t, &remoteWorkerStoreFake{})
 	for key, want := range map[string]int{"": 401, testAPIKey: 401, remoteTestSecret: 204} {

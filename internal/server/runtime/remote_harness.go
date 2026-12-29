@@ -374,9 +374,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		return remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, commit).Run()
 	}
 	var published string
+	_, instructions := restjobs.CriteriaInstructions(claim.AgentPrompt)
+	clean := func(text string) string { return redact(workflow.TerminalSafeText(text)) }
+	publicReply := restjobs.ParseCriteria(reply.Text, instructions, reply.Truncated, clean).Text
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
-		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text}
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply}
 		var commit string
 		commitErr := startErr
 		if commitErr == nil {
@@ -401,7 +404,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var publication *restjobs.RemotePublicationResult
 	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
-		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: reply.Text, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
+		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
 		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber

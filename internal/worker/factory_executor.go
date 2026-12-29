@@ -387,6 +387,35 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	workflowConfig.AutoPublish = false
 	completedChecks := 0
 	checkRunner := &recordingCheckRunner{}
+	agent := e.agent(workflowConfig, append([]string(nil), e.env...), capture)
+	criteria, instructions := restjobs.CriteriaInstructions(attempt.CriteriaPrompt() + job.AgentPrompt)
+	var report restjobs.CriteriaReport
+	if runner, ok := agent.(workflow.Runner); ok && instructions != "" {
+		final := workflow.NewBoundedOutputWriter(jobCtx, nil, e.server.Limits.HarnessOutput)
+		runner.DocumentOutput = final
+		runner.DocumentPrompt = instructions
+		// Before the workflow records whether the log is full, and before the checks write to it.
+		runner.DocumentDone = func() {
+			text, cut := final.String(), final.Truncated()
+			if cut {
+				text = strings.TrimSuffix(text, workflow.OutputTruncatedMarker)
+			}
+			report = restjobs.ParseCriteria(text, instructions, cut, func(text string) string {
+				text = workflow.TerminalSafeText(text)
+				if e.redactCheckOutput != nil {
+					text = e.redactCheckOutput(text)
+				}
+				return text
+			})
+			_, _ = io.WriteString(capture, report.Text)
+			if cut {
+				capture.Truncate()
+			} else {
+				_, _ = io.WriteString(capture, "\n")
+			}
+		}
+		agent = runner
+	}
 	observer := workflow.WorkflowObserverFunc(func(event workflow.WorkflowEvent) error {
 		if event.Type == "stage.started" || event.Type == "stage.completed" || event.Type == "stage.failed" {
 			state := map[string]string{"stage.started": "started", "stage.completed": "completed", "stage.failed": "failed"}[event.Type]
@@ -417,8 +446,8 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		}
 		return nil
 	})
-	workflow := workflow.Workflow{
-		Agent: e.agent(workflowConfig, append([]string(nil), e.env...), capture), Config: workflowConfig,
+	pipeline := workflow.Workflow{
+		Agent: agent, Config: workflowConfig,
 		In: strings.NewReader(""), Out: io.Discard, Workdir: workspace.WorktreePath,
 		Stages: []string{"requirements", "implement", "review", "document"},
 		Gate:   false, RequireComplete: true, OutputWriter: capture, DisableTranscripts: true,
@@ -429,7 +458,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		result.Err = errExecutionFailed
 		return result
 	}
-	runErr := workflow.RunContext(jobCtx, job.Comments.Prompt(job.Request.Task))
+	runErr := pipeline.RunContext(jobCtx, job.Comments.Prompt(job.Request.Task)+criteria)
 	flushErr := capture.Flush()
 	closeErr := outputFile.Close()
 	if runErr != nil || flushErr != nil || closeErr != nil || jobCtx.Err() != nil {
@@ -446,6 +475,15 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			result.Err = fmt.Errorf("%w: %w", errExecutionFailed, context.Canceled)
 		}
 		return result
+	}
+	// A workflow command can print diagnostics. Only forward a report,
+	// not arbitrary stdout, where the job had no text reply before.
+	if report.IsReply() {
+		attempt.ReadCriteriaReport(&evidence, report)
+		if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
+			result.Err = errExecutionFailed
+			return result
+		}
 	}
 	var checkNames []string
 	noChecksReason := ""

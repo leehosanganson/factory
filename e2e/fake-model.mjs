@@ -15,6 +15,16 @@ const text = (message) => typeof message?.content === 'string'
   ? message.content
   : (message?.content ?? []).map((part) => part.text ?? '').join('');
 
+function recall(task, earlier) {
+  if (!earlier) return 'I have not created anything in this Thread.';
+  const answer = `Earlier in this Thread: ${earlier}`;
+  const marker = task.match(/^FACTORY-CRITERIA-[A-Z2-7]+/m)?.[0];
+  const file = task.match(/^open (\S+) "The file exists"/m)?.[1];
+  const copy = task.match(/^open (\S+) "There is a copy"/m)?.[1];
+  if (!marker || !file || !copy) return answer;
+  return `${answer}\n${marker}\n${file}: done\n${copy}: not done: Only one file was requested.\nEND-FACTORY-CRITERIA`;
+}
+
 function reply(messages) {
   const last = messages.at(-1);
   const task = text(messages.findLast((message) => message.role === 'user'));
@@ -26,7 +36,7 @@ function reply(messages) {
   }
   if (/what did you create\?/i.test(task)) {
     const earlier = messages.map(text).reverse().find((content) => /^Created \S+\.$/.test(content));
-    return { content: earlier ? `Earlier in this Thread: ${earlier}` : 'I have not created anything in this Thread.' };
+    return { content: recall(task, earlier) };
   }
   return { content: 'Done. No files changed.' };
 }
@@ -91,7 +101,7 @@ function anthropicTurn(body) {
     const earlier = messages.filter((message) => message.role === 'assistant')
       .map((message) => anthropicText(message.content).trim()).reverse()
       .find((content) => /^Created \S+\.$/.test(content));
-    return textTurn(earlier ? `Earlier in this Thread: ${earlier}` : 'I have not created anything in this Thread.');
+    return textTurn(recall(task, earlier));
   }
   return textTurn('Done. No files changed.');
 }
@@ -139,7 +149,7 @@ function responsesTurn(body) {
   if (/what did you create\?/i.test(task)) {
     const earlier = input.filter((item) => item.role === 'assistant').map((item) => responseText(item.content).trim()).reverse()
       .find((content) => /^Created \S+\.$/.test(content));
-    return [assistantText(earlier ? `Earlier in this Thread: ${earlier}` : 'I have not created anything in this Thread.')];
+    return [assistantText(recall(task, earlier))];
   }
   return [assistantText('Done. No files changed.')];
 }
@@ -275,7 +285,7 @@ function geminiTurn(body) {
   }
   if (/what did you create\?/i.test(task)) {
     const earlier = contents.filter((content) => content.role === 'model').map((content) => geminiText(content).trim()).reverse().find((content) => /^Created \S+\.$/.test(content));
-    return geminiModelTurn([{ text: earlier ? `Earlier in this Thread: ${earlier}` : 'I have not created anything in this Thread.' }]);
+    return geminiModelTurn([{ text: recall(task, earlier) }]);
   }
   return geminiModelTurn([{ text: 'Done. No files changed.' }]);
 }

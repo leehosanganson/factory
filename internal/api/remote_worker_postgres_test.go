@@ -481,3 +481,58 @@ func assertPostgresHTTPInbox(t *testing.T, handler http.Handler, principal strin
 	}
 	return response
 }
+
+// A lost claim answer can be asked again by a Worker that was updated or put back meanwhile.
+func TestPostgresCriteriaClaimRetry(t *testing.T) {
+	for _, first := range []string{"", "1"} {
+		t.Run("first header "+first, func(t *testing.T) {
+			store, handler := newPostgresRemoteWorkerHTTPFixture(t)
+			ticket, _, err := store.AdmitThreadAs("work", "alice", restjobs.Request{Repository: "widget", Task: "paint", InitialCriteria: []string{"Dry"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			lines, err := store.ThreadCriteria(t.Context(), ticket.Thread.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var saved restjobs.AttemptHandle
+			var prompt string
+			for i, header := range []string{first, map[string]string{"": "1", "1": ""}[first], first} {
+				req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim","worker_id":"worker","boot_id":"boot","repositories":["widget"]}`))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+				if header != "" {
+					req.Header.Set("Factory-Criteria", header)
+				}
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, req)
+				var got remoteClaimResponse
+				if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
+					t.Fatal(w.Code, w.Body.String())
+				}
+				if got.Job.Request.Task != "paint" || header == "" && got.AgentPrompt != "" || header != "" && !strings.Contains(got.AgentPrompt, "open "+lines[0].ID+` "Dry"`) {
+					t.Fatalf("claim %d with header %q: %q", i, header, got.AgentPrompt)
+				}
+				if header != "" {
+					if prompt != "" && prompt != got.AgentPrompt {
+						t.Fatal("the retry changed the instructions")
+					}
+					prompt = got.AgentPrompt
+				}
+				attempt := restjobs.AttemptHandle{JobID: got.Job.ID, Generation: got.Attempt.Generation, OwnerToken: got.Attempt.OwnerToken, WorkerID: "worker", BootID: "boot"}
+				if i > 0 && attempt != saved {
+					t.Fatal("the retry claimed again")
+				}
+				saved = attempt
+			}
+			block := prompt[strings.LastIndex(prompt, "FACTORY-CRITERIA-"):] + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"
+			evidence := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: block}
+			if err := store.FinishRemoteAttempt(saved, restjobs.StatusSucceeded, evidence); err != nil {
+				t.Fatal(err)
+			}
+			if lines, err = store.ThreadCriteria(t.Context(), ticket.Thread.ID); err != nil || !lines[0].Checked {
+				t.Fatal(lines, err)
+			}
+		})
+	}
+}

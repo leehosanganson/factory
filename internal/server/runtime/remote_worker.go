@@ -336,6 +336,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	req.Header.Set("Authorization", "Bearer "+c.secret)
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
+		req.Header.Set("Factory-Criteria", "1")
 		req.Header.Set("Factory-Delivery", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
@@ -1466,7 +1467,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if provenance := claim.Job.Request.IssueProvenance; provenance != nil {
 		jobRequest.IssueProvenance = &restjobs.IssueProvenance{Tracker: provenance.Tracker, SourceRepository: provenance.SourceRepository, IssueNumber: provenance.IssueNumber, Version: provenance.Version, URL: provenance.URL, Title: provenance.Title}
 	}
-	job := restjobs.Snapshot{ID: claim.Job.ID, Request: jobRequest, Comments: claim.Job.Comments}
+	job := restjobs.Snapshot{ID: claim.Job.ID, Request: jobRequest, Comments: claim.Job.Comments, AgentPrompt: claim.AgentPrompt}
 	attemptHandle := restjobs.AttemptHandle{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID}
 	result := executor.Execute(jobCtx, job, attemptHandle)
 	if result.Err == nil && executor.Complete(jobCtx, job, attemptHandle, result) != nil {
