@@ -594,6 +594,32 @@ for (const leave of ['reload', 'another page']) {
   });
 }
 
+test('a failed assignee write cannot bring back an earlier agent on reload', async ({ page }, info) => {
+  const state = await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const title = page.getByPlaceholder('Ticket title');
+  await title.fill('Buy seeds');
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Any agent');
+  await page.route('**/ui/api/v1/threads', route => route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'You cannot add tickets to this project.' } } }), { times: 1 });
+  await addButton(page).click();
+  await expect(page.getByRole('dialog')).toContainText('You cannot add tickets to this project.');
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && key === 'factory.compose.for.v1') throw new DOMException('Full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  await pick(page, 'Bob Lee');
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Bob Lee');
+  await reloadComposer(page);
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: No one');
+  await title.press('Control+Enter');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Buy seeds', start: false }]);
+});
+
 test('unsent assignee with only success criteria is kept', async ({ page }, info) => {
   await mockTickets(page, []);
   await signIn(page, info);

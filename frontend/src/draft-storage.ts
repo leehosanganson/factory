@@ -124,11 +124,18 @@ export function loadComposeFor(): { project: string; goal: string; details?: Tic
       return { project, goal, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
-  return { project: '', goal: '' };
+  // Only a valid older record can borrow a choice from a previous send attempt.
+  return { project: '', goal: '', assignee: '' };
 }
 
 export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string) {
-  write(composeForKey, assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria, assignee, assigneeName }) : '');
+  if (assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length)) {
+    try {
+      window.sessionStorage.setItem(composeForKey, JSON.stringify({ project, goal, details, criteria, assignee, assigneeName }));
+      return;
+    } catch { /* A full tab must not leave an older assignee with the new text. */ }
+  }
+  write(composeForKey, '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.

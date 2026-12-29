@@ -265,7 +265,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
       setOffer(null);
       if (start && 'folders' in start) {
         setStartGoal(start.goal);
-        if (start.goal ? !task.trim() : !repository || (!task.trim() && !goal)) moveTo(start);
+        if (start.goal ? !hasWords : !repository || (!hasWords && !goal)) moveTo(start);
         else if (start.goal ? start.goal.id !== goal : !start.folders.includes(repository)) setOffer(start);
       } else if (start) {
         if (start.project) setProject(start.project);
