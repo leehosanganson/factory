@@ -101,7 +101,7 @@ func TestScheduleListingScopesOwnersAndRetainsRemovedSchedules(t *testing.T) {
 		}
 		allowedFields := map[string]bool{
 			"id": true, "owner": true, "cron": true, "time_zone": true, "repository": true, "task": true,
-			"status": true, "revision": true, "created_at": true, "updated_at": true,
+			"status": true, "revision": true, "created_at": true, "updated_at": true, "updated_by": true,
 			"assignee": true, "needs_assignee": true, "next_run_at": true, "pending_occurrence_at": true, "skipped_occurrences": true,
 			"asset_id": true,
 		}

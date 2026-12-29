@@ -42,6 +42,14 @@ func (h *Handler) people() []Person {
 
 // PersonName resolves public names only. Sign-in and provider names are not part of Person.
 func (h *Handler) PersonName(id string) string {
+	if name := h.knownPersonName(id); name != "" {
+		return name
+	}
+	return id
+}
+
+// knownPersonName is PersonName, but empty for somebody Factory has no name for, such as a removed person.
+func (h *Handler) knownPersonName(id string) string {
 	for _, p := range h.people() {
 		if p.ID == id {
 			if p.Role == "operator" && p.AccountName != "" {
@@ -59,7 +67,7 @@ func (h *Handler) PersonName(id string) string {
 	if id != "" && id == h.config.DashboardOperatorID {
 		return "Admin"
 	}
-	return id
+	return ""
 }
 
 // threadOwner projects a Thread's owner label for callerID; an unassigned Thread projects no owner.

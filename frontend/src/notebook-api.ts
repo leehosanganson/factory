@@ -7,7 +7,7 @@ import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
 export type PageInfo = { file: string; asset_id?: string; title: string; type?: string; hash: string; size: number; updated_at: string; links?: string[] };
-export type PageList = { pages: PageInfo[]; pictures?: { file: string; asset_id?: string; size: number }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
+export type PageList = { pages: PageInfo[]; pictures?: { file: string; asset_id?: string; size: number; updated_at?: string }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 export type PageRead = { page: PageInfo; content: string };
 // makers is missing when no names were recorded, and who still says so.
 export type Version = { id: string; time: string; who: string; makers?: Maker[]; description: string; added?: number; removed?: number };

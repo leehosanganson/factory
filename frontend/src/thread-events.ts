@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { noteNews, scheduleNews, ticketNews } from './asset-news';
 import { heardCalendar } from './calendar-news';
 import { heardCanvas } from './canvas-places';
 import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
@@ -20,6 +21,7 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
   useEffect(() => {
     if (!enabled) return;
     let source: EventSource | undefined;
+    let connected = false;
     let busy: number | undefined;
     let retry: number | undefined;
     const tell = (ids?: string[]) => {
@@ -35,14 +37,19 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         heardCanvas();
         heardCalendar();
         tell();
+        // The pages read everything when they open, so only a connection that came back can have missed something.
+        if (connected) for (const news of [noteNews, ticketNews, scheduleNews]) news.heard();
+        connected = true;
       });
       source.addEventListener('threads', (event) => {
         let ids: string[] | undefined;
         try { ids = (JSON.parse((event as MessageEvent<string>).data) as { ids?: string[] }).ids; } catch { /* Without ids everything is read again. */ }
         tell(ids);
+        ticketNews.heard((event as MessageEvent<string>).data);
         heardCalendar();
       });
-      source.addEventListener('calendar', heardCalendar);
+      source.addEventListener('calendar', () => { heardCalendar(); scheduleNews.heard(); });
+      source.addEventListener('notes', (event) => noteNews.heard((event as MessageEvent<string>).data));
       source.addEventListener('presence', (event) => readPresence((event as MessageEvent<string>).data));
       source.addEventListener('canvas', (event) => heardCanvas((event as MessageEvent<string>).data));
       source.addEventListener('error', () => {

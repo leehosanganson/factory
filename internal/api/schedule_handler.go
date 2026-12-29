@@ -62,6 +62,7 @@ type dashboardScheduleResponse struct {
 	OpenThreadID string    `json:"open_thread_id,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+	UpdatedBy    string    `json:"updated_by,omitempty"`
 }
 
 type scheduleResponse struct {
@@ -78,6 +79,7 @@ type scheduleResponse struct {
 	Revision          int64                                `json:"revision"`
 	CreatedAt         time.Time                            `json:"created_at"`
 	UpdatedAt         time.Time                            `json:"updated_at"`
+	UpdatedBy         string                               `json:"updated_by,omitempty"`
 	PauseReason       string                               `json:"pause_reason,omitempty"`
 	NextRunAt         *time.Time                           `json:"next_run_at,omitempty"`
 	PendingOccurrence *time.Time                           `json:"pending_occurrence_at,omitempty"`
@@ -98,7 +100,7 @@ func (h *Handler) scheduleRow(r *http.Request, person viewer, schedule restjobs.
 	return scheduleResponse{
 		AssetID: assetID, Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Owner: schedule.Owner, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Repository: schedule.Repository,
 		Task: schedule.Task, Status: schedule.Status, Revision: schedule.Revision,
-		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
+		CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt, UpdatedBy: h.changerName(restjobs.Changer{Kind: restjobs.ChangerPerson, ID: schedule.UpdatedBy}, person.caller.ID),
 		PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), PendingOccurrence: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
 	}
 }
@@ -128,7 +130,7 @@ func (h *Handler) handleDashboardScheduleList(w http.ResponseWriter, r *http.Req
 		response = append(response, dashboardScheduleResponse{
 			AssetID: assets[schedule.ID], Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
 			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
-			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
+			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt, UpdatedBy: h.changerName(restjobs.Changer{Kind: restjobs.ChangerPerson, ID: schedule.UpdatedBy}, person.caller.ID),
 		})
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -447,7 +449,7 @@ func (h *Handler) createSchedule(w http.ResponseWriter, r *http.Request, person 
 		projected := dashboardScheduleResponse{
 			AssetID: h.scheduleAssetIDs(schedule)[schedule.ID], Assignee: schedule.Assignee, NeedsAssignee: h.scheduleNeedsAssignee(r, schedule), ID: schedule.ID, Cron: schedule.Cron, TimeZone: schedule.TimeZone, Status: schedule.Status, Revision: schedule.Revision,
 			PauseReason: schedule.PauseReason.Reason(), NextRunAt: schedule.NextRunAt(), Pending: schedule.PendingOccurrence(), Skipped: schedule.SkippedOccurrences(), OpenThreadID: person.OpenScheduleTicket(r.Context(), schedule),
-			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt,
+			CreatedAt: schedule.CreatedAt, UpdatedAt: schedule.UpdatedAt, UpdatedBy: h.changerName(restjobs.Changer{Kind: restjobs.ChangerPerson, ID: schedule.UpdatedBy}, person.caller.ID),
 		}
 		writeJSON(w, status, struct {
 			Schedule dashboardScheduleResponse `json:"schedule"`

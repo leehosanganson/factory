@@ -65,6 +65,9 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 	if !holds {
 		row.Status = restjobs.TeammateThreadStatus(thread.Status)
 	}
+	if holds {
+		row.UpdatedBy = h.changerName(thread.UpdatedBy, callerID)
+	}
 	h.setLatestJob(&row, thread, mine, holds)
 	return teammateThreadRow{dashboardThreadResponse: row, Mine: holds}
 }

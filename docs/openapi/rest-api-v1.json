@@ -4251,10 +4251,10 @@
         "operationId": "streamThreadEvents",
         "summary": "Stream which requests changed",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. On a dashboard session's stream, while a tab of that person has a Thread open, a presence event carries that Thread and everyone else who has it open: once when the tab opens it, also when nobody else is there, and then each time this changes. After each ready the whole list comes again within about a second; forget who was there when it does not. While the server cannot read its projects to decide this, the changes wait and the stream stays open. When cards move on a project's canvas, a canvas event names the project, or the folder that stands alone, in every dashboard tab of the people who see one of those cards, also of the person who moved them; read the canvas again then. It never goes to a bearer token. It covers only changes made through the API process that holds the stream. A calendar event with empty data says to read the calendar again: an event the caller could see before or after the change was made, changed or deleted, or a schedule the caller can see changed. It too covers only changes made through that API process. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
+        "description": "Server-Sent Events stream that tells an open board which requests to read again. A ready event with empty data comes first, once later changes will be seen; there is no replay, so read the list after each ready. A threads event then carries the IDs of requests the caller can read that were created or changed: fields, order, comments, status or run state. Changes made by another API or worker process on the same database are included. A connection gets at most one threads event per second, with the IDs merged, and never an ID the caller cannot read nor any request content. On a dashboard session's stream, while a tab of that person has a Thread open, a presence event carries that Thread and everyone else who has it open: once when the tab opens it, also when nobody else is there, and then each time this changes. After each ready the whole list comes again within about a second; forget who was there when it does not. While the server cannot read its projects to decide this, the changes wait and the stream stays open. When cards move on a project's canvas, a canvas event names the project, or the folder that stands alone, in every dashboard tab of the people who see one of those cards, also of the person who moved them; read the canvas again then. It never goes to a bearer token. It covers only changes made through the API process that holds the stream. A calendar event with empty data says to read the calendar again: an event the caller could see before or after the change was made, changed or deleted, or a schedule the caller can see changed. It too covers only changes made through that API process. A notes event names the projects the caller may open in which a note or a picture was made, changed or deleted, and not which one; it covers changes made through that API process. A comment is sent every 15 seconds as a heartbeat. A stream ends after 10 minutes, when the dashboard session behind it ends, when the server shuts down, or when the server can no longer watch its store; reconnect then. One API process holds at most 256 streams and 16 for each person. The route takes no query parameters.",
         "security": [ { "bearerAuth": [] } ],
         "responses": {
-          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready, threads, presence, canvas and calendar events. The data of threads is a ThreadChangesEvent, that of presence a ThreadPresenceEvent, that of canvas a CanvasChangedEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" }, { "$ref": "#/components/schemas/ThreadPresenceEvent" }, { "$ref": "#/components/schemas/CanvasChangedEvent" } ] } } },
+          "200": { "description": "The event stream.", "content": { "text/event-stream": { "schema": { "type": "string", "description": "ready, threads, presence, canvas, calendar and notes events. The data of threads is a ThreadChangesEvent, that of presence a ThreadPresenceEvent, that of canvas a CanvasChangedEvent, that of notes a NotesChangedEvent." }, "x-sse-control-frame-schemas": [ { "$ref": "#/components/schemas/ThreadChangesEvent" }, { "$ref": "#/components/schemas/ThreadPresenceEvent" }, { "$ref": "#/components/schemas/CanvasChangedEvent" }, { "$ref": "#/components/schemas/NotesChangedEvent" } ] } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "405": { "description": "Only GET is supported on this path." },
@@ -5054,6 +5054,7 @@
         "properties": {
           "file": {"type": "string", "description": "A human name ending in .png, .jpg, .jpeg, .gif or .webp."},
           "asset_id": {"$ref": "#/components/schemas/AssetID"},
+          "updated_at": {"type": "string", "format": "date-time", "description": "File modification time in page lists. Older Workers omit it."},
           "size": {"type": "integer", "maximum": 10485760, "description": "In bytes."}
         }
       },
@@ -7097,7 +7098,8 @@
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ] },
           "created_at": { "type": "string", "format": "date-time" },
-          "updated_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time", "description": "When the ticket last changed: a comment or an answer, a field, a criterion, working or completed state, or a run that was queued, started, asked, or ended. Reading, a card's place on the Board and the progress of a run do not count." },
+          "updated_by": { "type": "string", "description": "Dashboard only. The name of the person or agent who made that change, or you for the reader. Only for people who hold the ticket, and omitted when Factory does not know." },
           "started_at": { "type": "string", "format": "date-time", "description": "When the owner started working without a run. Omitted otherwise." },
           "completed_at": { "type": "string", "format": "date-time" },
           "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
@@ -7413,6 +7415,7 @@
           "rest": { "type": "array", "items": { "$ref": "#/components/schemas/CanvasPlace" }, "description": "Cards the browser placed. One that has a place already keeps it." }
         }
       },
+      "NotesChangedEvent": { "type": "object", "additionalProperties": false, "required": [ "projects" ], "properties": { "projects": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } } } },
       "CanvasChangedEvent": { "type": "object", "additionalProperties": false, "minProperties": 1, "maxProperties": 1, "properties": { "project": { "type": "string", "description": "The ID of the project." }, "folder": { "type": "string", "description": "The alias of the folder that stands alone." } } },
       "ProjectGroupCreate": {
         "type": "object",
@@ -7485,7 +7488,7 @@
           "title": { "type": "string", "description": "First non-empty line of the first Job's task, at most 80 characters. Returned when reading one Thread." },
           "submitted_by": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" },
-          "updated_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time", "description": "When the ticket last changed: a comment or an answer, a field, a criterion, working or completed state, or a run that was queued, started, asked, or ended. Reading, a card's place on the Board and the progress of a run do not count." },
           "job_ids": { "type": "array", "items": { "type": "string" }, "description": "Member Job IDs in order; empty for a todo ticket." },
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Aggregate projection from member Jobs; todo for a Thread with no Jobs. Does not close the Thread." },
@@ -7982,8 +7985,10 @@
           },
           "updated_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When the settings of the schedule last changed, or it was paused or resumed. Its runs do not count."
           },
+          "updated_by": { "type": "string", "description": "The name of the person who made that change, or you for the reader. Omitted when Factory made it or no longer knows the name." },
           "pause_reason": {
             "type": "string",
             "description": "Why Factory itself paused the schedule: its owner or its assigned person can no longer open the project. It starts again only when a person resumes it. Omitted when a person paused it."

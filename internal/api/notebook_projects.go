@@ -945,6 +945,9 @@ func listNotebooks(w http.ResponseWriter, person viewer) {
 // notebookCreateNamedKind makes a notebook under a name this server chose. An old Worker refuses it.
 const notebookCreateNamedKind = "create_named"
 
+// notebookChangingKinds are the calls after which a note or a picture of the notebook is new, changed or gone.
+var notebookChangingKinds = []string{"create", notebookCreateNamedKind, "save_page", "restore_page", notebookAddPictureKind, "keep", notebookKeepSupportedKind, notebookKeepReviewedKind, "choose", "restore_before"}
+
 const createOutdatedMessage = "Factory's helper for your notebooks is an older version. Update it to add a notebook."
 
 func (h *Handler) createNotebook(w http.ResponseWriter, r *http.Request, maker viewer) {
@@ -1175,6 +1178,9 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 	data := op.result.data
 	if len(data) == 0 {
 		data = json.RawMessage("{}")
+	}
+	if slices.Contains(notebookChangingKinds, kind) {
+		p.h.threadEvents.notesChanged(notebook)
 	}
 	return data, nil
 }

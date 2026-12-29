@@ -11,8 +11,8 @@ import ts from 'typescript';
 const root = resolve(process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), 'src'));
 
 const shared = [
-  'actions', 'announcer', 'asset-links', 'dates', 'face', 'face-initials', 'icons', 'layer', 'layout', 'markdown', 'markdown-lines', 'page',
-  'notebook-links', 'page-names', 'page-types', 'picture', 'project-look', 'reply-text', 'route', 'user-mentions', 'shortcuts', 'status', 'ticket-status',
+  'actions', 'announcer', 'asset-links', 'card-clock', 'dates', 'face', 'face-initials', 'icons', 'layer', 'layout', 'markdown', 'markdown-lines', 'page',
+  'notebook-links', 'page-names', 'page-types', 'picture', 'project-look', 'reply-text', 'route', 'user-mentions', 'shortcuts', 'status', 'ticket-status', 'updated',
 ];
 const extra = {
   shared: ['markdown -> page-links', 'picture -> page-links'],
@@ -27,7 +27,7 @@ const extra = {
 };
 const loopLinks = [
   'alerts -> thread-card', 'app-shell -> command-results', 'card-fit -> thread-card', 'given-notes -> request-review',
-  'goals -> everything', 'project-parts -> everything', 'thread-card -> assignee-picker', 'ticket-fields -> thread-card',
+  'thread-card -> assignee-picker', 'ticket-fields -> thread-card',
 ];
 
 const files = readdirSync(root, { recursive: true }).map((file) => file.replaceAll('\\', '/')).filter((file) => /\.tsx?$/.test(file));

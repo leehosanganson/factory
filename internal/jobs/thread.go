@@ -28,10 +28,12 @@ const AgentAutomatic = "automatic"
 // Thread is an ordered user-facing work context. Its status and updated time
 // are projections of its retained Jobs; completion is explicit lifecycle state.
 type Thread struct {
-	ID          string       `json:"id"`
-	Submitter   string       `json:"submitted_by"`
-	CreatedAt   time.Time    `json:"created_at"`
+	ID        string    `json:"id"`
+	Submitter string    `json:"submitted_by"`
+	CreatedAt time.Time `json:"created_at"`
+	// UpdatedAt is when the ticket itself last changed; see lastThreadChange.
 	UpdatedAt   time.Time    `json:"updated_at"`
+	UpdatedBy   Changer      `json:"-"`
 	JobIDs      []string     `json:"job_ids"`
 	State       ThreadState  `json:"state,omitempty"`
 	Status      ThreadStatus `json:"status"`
@@ -83,6 +85,7 @@ type ThreadSummary struct {
 	Status          ThreadStatus     `json:"status"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
+	UpdatedBy       Changer          `json:"-"`
 	StartedAt       *time.Time       `json:"started_at,omitempty"`
 	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
 	// Priority, Labels and Position are the board fields; see Thread.
@@ -353,6 +356,8 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
+	// changed is the last change of the fields; see lastThreadChange for what else counts.
+	changed         threadChange
 	pendingStops    int
 	id              string
 	submitter       string
@@ -506,7 +511,7 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
-		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
@@ -642,6 +647,7 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 			return ThreadSnapshot{}, ErrPlanRunning
 		}
 		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
+		thread.mark(Changer{ChangerPerson, principalID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -677,6 +683,7 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 		m.notifyAssignedLocked(id, actorID, newOwner, now)
 		thread.startedAt = nil
 		thread.owner = newOwner
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 		thread.ownerBy = actorID
 		thread.ownerAt = &now
@@ -711,6 +718,7 @@ func (m *LocalManager) AssignThreadDatesAs(id, actorID string, operator bool, du
 	}
 	if thread.dueDate != dueDate || thread.startDate != start {
 		thread.dueDate, thread.startDate = dueDate, start
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -886,7 +894,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 	result := ThreadSnapshot{
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
-			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
+			JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate, StartDate: thread.startDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent, Via: thread.via,
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,
@@ -911,11 +919,9 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 			continue
 		}
 		result.Jobs = append(result.Jobs, cloneSnapshot(entry.snapshot))
-		if entry.snapshot.UpdatedAt.After(result.Thread.UpdatedAt) {
-			result.Thread.UpdatedAt = entry.snapshot.UpdatedAt
-		}
 	}
 	result.Thread.Status = DeriveThreadStatus(result.Jobs, nil)
+	m.lastThreadChangeLocked(thread, &result.Thread, result.Jobs)
 	return result
 }
 

@@ -191,12 +191,11 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 		return ThreadSnapshot{}, errors.New("close PostgreSQL Thread members")
 	}
 	thread.JobIDs = make([]string, len(jobs))
-	thread.UpdatedAt = thread.CreatedAt
 	for i, job := range jobs {
 		thread.JobIDs[i] = job.ID
-		if job.UpdatedAt.After(thread.UpdatedAt) {
-			thread.UpdatedAt = job.UpdatedAt
-		}
+	}
+	if err := lastThreadChange(ctx, tx, &thread, jobs); err != nil {
+		return ThreadSnapshot{}, err
 	}
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }

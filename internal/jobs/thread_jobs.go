@@ -418,12 +418,11 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID string, postgr
 		}
 	}
 	thread.JobIDs = make([]string, len(jobs))
-	thread.UpdatedAt = thread.CreatedAt
 	for i, job := range jobs {
 		thread.JobIDs[i] = job.ID
-		if job.UpdatedAt.After(thread.UpdatedAt) {
-			thread.UpdatedAt = job.UpdatedAt
-		}
+	}
+	if err := lastThreadChange(ctx, tx, &thread, jobs); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, err
 	}
 	thread.Status = DeriveThreadStatus(jobs, nil)
 	if len(jobs) == 0 {

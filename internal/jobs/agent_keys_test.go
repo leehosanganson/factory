@@ -133,11 +133,11 @@ func checkAgentKeyLimit(t *testing.T, store AgentKeyStore) {
 func checkOldAgentKey(t *testing.T, store AgentKeyStore, db *sql.DB, ledger string, version int, migrate func(context.Context) error) {
 	t.Helper()
 	ctx := context.Background()
-	for _, statement := range []string{
+	for _, statement := range append(rewindLastUpdated(strings.Contains(ledger, "rest")),
 		`ALTER TABLE factory_agent_keys DROP COLUMN access_mode`, `ALTER TABLE factory_agent_keys DROP COLUMN project_id`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version),
 		`INSERT INTO factory_agent_keys(id,name,key_hash,kind,principal_id,username,credential,created_at_ms,last_used_at_ms) VALUES('old','Claude','hash-old','password','olga','olga','',1790000000000,0)`,
-	} {
+	) {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
 		}

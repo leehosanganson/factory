@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
-import { api } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { api, type ApiError } from './api';
+import { follow, ticketNews } from './asset-news';
 import { notebookCall } from './notebook-api';
 import type { Thread } from './thread-card';
-import type { ThreadPage } from './thread-reads';
+import { newestThreadRead, type ThreadPage } from './thread-reads';
 
 const requestPageSize = 100;
 // A notebook call that does not answer in time counts as unreadable, so it cannot hold up the rest.
@@ -58,30 +59,50 @@ async function readRequests(submitter: boolean, scope: string, signal: AbortSign
   }
 }
 
+// putSingle puts one ticket that was read on its own into the list, unless the list has a newer one.
+function putSingle(threads: Thread[], id: string, thread?: Thread) {
+  const at = threads.findIndex(row => row.id === id);
+  if (!thread) return at < 0 ? threads : threads.filter(row => row.id !== id);
+  if (at < 0) return [...threads, thread];
+  const newest = newestThreadRead({ thread: threads[at], order: 0 }, { thread, order: 1 }).thread;
+  return threads.map((row, index) => index === at ? newest : row);
+}
+
 type RequestLoad = { threads: Thread[]; state: 'loading' | 'done' | 'partial' | 'failed'; pending: boolean; retry: () => void };
 
-export function useRequests(role: string | undefined, version?: number): RequestLoad {
+// With live, a ticket that changes is read again on its own, and the rest stays as it is.
+export function useRequests(role: string | undefined, version?: number, live = false): RequestLoad {
   const [pending, setPending] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [state, setState] = useState<RequestLoad['state']>('loading');
   const [attempt, setAttempt] = useState(0);
+  // quiet is set for a read that nobody asked for, which must not empty the list. order tells an older answer from a newer one.
+  const quiet = useRef(false);
+  const order = useRef(0);
+  // singles are the tickets that were read on their own, without a thread when the person may no longer open it.
+  const singles = useRef(new Map<string, { thread?: Thread; order: number }>());
   useEffect(() => {
     if (role === undefined) return;
     const controller = new AbortController();
     const submitter = role === 'submitter';
     const scopes = submitter ? ['', 'project'] : [''];
     let incoming: Thread[] = [];
+    const started = ++order.current;
+    const streams = version === undefined && !quiet.current;
+    quiet.current = false;
     // The project page replaces a snapshot only once all pages have arrived. Everything streams rows.
-    if (version === undefined) { setThreads([]); setState('loading'); }
+    if (streams) { setThreads([]); setState('loading'); }
     const add = (rows: Thread[]) => {
       if (controller.signal.aborted) return;
       incoming = mergeThreads(incoming, rows);
-      if (version === undefined) setThreads(incoming);
+      if (streams) setThreads(incoming);
     };
     (async () => {
       try {
         for (const scope of scopes) await readRequests(submitter, scope, controller.signal, add);
         if (controller.signal.aborted) return;
+        for (const [id, single] of singles.current) if (single.order > started) incoming = putSingle(incoming, id, single.thread);
+        singles.current.clear();
         setThreads(incoming);
         setState('done');
       } catch {
@@ -94,5 +115,26 @@ export function useRequests(role: string | undefined, version?: number): Request
     })();
     return () => controller.abort();
   }, [role, attempt, version]);
+  useEffect(() => {
+    if (!live || role === undefined) return;
+    const page = new AbortController();
+    const { signal } = page;
+    const stop = follow(ticketNews, async ids => {
+      if (!ids) { quiet.current = true; setAttempt(value => value + 1); return; }
+      for (const id of ids) {
+        const started = ++order.current;
+        let thread: Thread | undefined;
+        try {
+          thread = (await api<{ thread: Thread }>('/v1/threads/' + encodeURIComponent(id), { signal })).thread;
+        } catch (error) {
+          if (signal.aborted) return;
+          if ((error as ApiError).status !== 404) continue;
+        }
+        singles.current.set(id, { thread, order: started });
+        setThreads(previous => putSingle(previous, id, thread));
+      }
+    });
+    return () => { stop(); page.abort(); };
+  }, [role, live]);
   return { threads, state, pending, retry: () => { setPending(true); setAttempt(value => value + 1); } };
 }

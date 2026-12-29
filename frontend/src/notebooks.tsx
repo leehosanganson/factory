@@ -1,5 +1,4 @@
 import { Icon, IconButton, IconLink } from './icons';
-import { date, shortAgo } from './dates';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
@@ -13,6 +12,8 @@ import { handService, type HandSetup } from './notebook-hand';
 import { NotebookPage, PageBoundary } from './notebook-page';
 import { OldVersion, PageHistory } from './notebook-history';
 import { ResultScreen } from './notebook-review';
+import { Updated } from './updated';
+import { follow, noteNews } from './asset-news';
 
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
 // folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see under Users.
@@ -127,6 +128,15 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
       .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : loadFailure); });
     return () => { active = false; };
   }, [name, attempt]);
+  useEffect(() => {
+    let active = true;
+    const stop = follow(noteNews, async (names) => {
+      if (names && !names.includes(name)) return;
+      const pages = await notebookCall<PageList>(`/${encodeURIComponent(name)}/pages`);
+      if (active) setList(pages);
+    });
+    return () => { active = false; stop(); };
+  }, [name]);
   const downloadNotebook = async () => {
     setDownloading(true);
     setActionError('');
@@ -165,7 +175,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
             <li key={page.file}>
               <PageTypeMark type={page.type} />
               <a className="page-link" href={pageHref(name, page.file)}>{page.title || page.file}</a>
-              <time dateTime={page.updated_at} title={date(page.updated_at)}>{shortAgo(page.updated_at)}</time>
+              <Updated time={page.updated_at}/>
             </li>
           ))}
         </ul>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { follow, noteNews } from './asset-news';
 import { NotebookError, type PageInfo, type PageList, type PageRead } from './notebook-api';
 import { readQueue } from './read-queue';
 import { notebookLoad, notebookLoadsAtOnce } from './resource-loads';
@@ -9,12 +10,12 @@ export const previewLoad = <T>(path: string, signal: AbortSignal, limit = notebo
   queued(() => notebookLoad<T>(path, signal), limit, signal);
 
 export const unavailable = 'Notes unavailable.';
-type Book = { pages?: PageInfo[]; pictures?: string[]; error?: string; pending?: boolean };
+type Book = { pages?: PageInfo[]; pictures?: NonNullable<PageList['pictures']>; error?: string; pending?: boolean };
 
 async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
   try {
     const { pages, pictures } = await previewLoad<PageList>(`/${encodeURIComponent(alias)}/pages?links=true`, signal);
-    if (Array.isArray(pages)) return { pages, pictures: pictures?.map(({ file }) => file) };
+    if (Array.isArray(pages)) return { pages, pictures };
   } catch (error) {
     if (error instanceof NotebookError && error.code === 'not_found') return { error: 'Not available' };
   }
@@ -60,6 +61,19 @@ export function useProjectPages(aliases: string[], version: number) {
     })).then(publish);
     return () => { request.abort(); window.clearTimeout(timer); };
   }, [key, version]);
+  // A changed note or picture reads its own folder again, and its cards stay until the answer is there.
+  useEffect(() => {
+    const page = new AbortController();
+    const stop = follow(noteNews, async changed => {
+      for (const alias of JSON.parse(key) as string[]) {
+        if (changed && !changed.includes(alias)) continue;
+        const answer = await readBook(alias, page.signal);
+        if (page.signal.aborted) return;
+        setBooks(previous => new Map(previous).set(alias, keepPages(answer, previous.get(alias))));
+      }
+    });
+    return () => { stop(); page.abort(); };
+  }, [key]);
   async function retry(alias: string) {
     const signal = controller.current!.signal;
     setBooks(previous => new Map(previous).set(alias, { ...previous.get(alias), pending: true }));
@@ -68,7 +82,7 @@ export function useProjectPages(aliases: string[], version: number) {
   }
   const pages = aliases.flatMap(folder => (books.get(folder)?.pages ?? []).map(page => ({ folder, page })))
     .sort((a, b) => Date.parse(b.page.updated_at) - Date.parse(a.page.updated_at));
-  const pictures = aliases.flatMap(folder => (books.get(folder)?.pictures ?? []).map(file => ({ folder, file })));
+  const pictures = aliases.flatMap(folder => (books.get(folder)?.pictures ?? []).map(({ file, updated_at }) => ({ folder, file, updated_at })));
   return { books, pages, pictures, retry, loading: aliases.some(alias => !books.has(alias)) };
 }
 

@@ -245,6 +245,7 @@ func (m *LocalManager) SetThreadPriorityAs(id, actorID string, operator bool, pr
 	}
 	if thread.priority != priority {
 		thread.priority = priority
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -268,6 +269,7 @@ func (m *LocalManager) SetThreadLabelsAs(id, actorID string, operator bool, labe
 	}
 	if !slices.Equal(thread.labels, labels) {
 		thread.labels = labels
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil

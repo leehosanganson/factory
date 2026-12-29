@@ -39,7 +39,7 @@ async function openCanvas(page: Page, { notes = plan, view = 'canvas', failed = 
     if (file === 'shop.png') return route.fulfill({ body: shop, contentType: 'image/svg+xml' });
     if (state.failed) return route.fulfill({ status: 503, json: { error: { code: 'folder_unavailable' } } });
     const infos = state.notes.map(({ file, title, type, links }, i) => ({ file, title, type, links, hash: file, size: (state.notes[i].text ?? '').length + title.length + 5, updated_at: day(10 - i) }));
-    if (file === 'pages') return route.fulfill({ json: { pages: infos, pictures: alone ? [] : [{ file: 'shop.png', size: 9 }], truncated: false, skipped: [] } });
+    if (file === 'pages') return route.fulfill({ json: { pages: infos, pictures: alone ? [] : [{ file: 'shop.png', size: 9, updated_at: day(10) }], truncated: false, skipped: [] } });
     const at = state.notes.findIndex((note) => note.file === file);
     if (at < 0) return route.fulfill({ status: 404, json: { error: { code: 'page_not_found' } } });
     return route.fulfill({ json: { page: infos[at], content: `# ${infos[at].title}\n\n${state.notes[at].text ?? ''}\n` } });

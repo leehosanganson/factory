@@ -99,7 +99,8 @@ for (const width of [1440, 390]) {
     await expect(found).toBeInViewport({ ratio: 1 });
     expect(await found.evaluate(cell => cell.scrollWidth <= cell.clientWidth && cell.getClientRects().length === 1 && cell.getBoundingClientRect().height < 24)).toBe(true);
     await page.getByRole('searchbox', { name: 'Search', exact: true }).fill(run);
-    await expect(found).toHaveText([id, /^A-\d+$/]);
+    // The schedule was made after the ticket, and the newest change comes first.
+    await expect(found).toHaveText([/^A-\d+$/, id]);
     await expect(found.locator('mark')).toHaveCount(0);
     await expectNoHorizontalScroll(page);
 

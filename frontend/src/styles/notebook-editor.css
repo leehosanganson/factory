@@ -32,7 +32,6 @@
 .note-project > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .note-heading { position: relative; min-width: 0; padding-inline: var(--space-2); }
 .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-2); color: var(--muted); font: var(--type-small); }
-.note-meta time { font-variant-numeric: tabular-nums; }
 .note-meta .live-status { margin-right: var(--space-2); }
 .note-meta .page-type { min-width: 44px; margin-left: -8px; padding-inline: var(--space-2); background: transparent; border: none; color: var(--ink-soft); box-shadow: none; }
 .note-meta .page-type:enabled:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--accent); }

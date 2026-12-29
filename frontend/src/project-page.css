@@ -64,6 +64,7 @@
 .project-pictures { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: var(--space-2); }
 .workbench .project-pictures .page-picture { display: block; width: 100%; height: 96px; max-width: none; margin: 0; padding: 0; border: 0; border-radius: var(--radius); overflow: hidden; background: var(--sunk); box-shadow: 0 0 0 1px var(--line); }
 .workbench .project-pictures .page-picture:hover { box-shadow: 0 0 0 1px var(--accent); }
+.project-pictures time, .project-caption > time { flex: none; font: var(--type-small); font-variant-numeric: tabular-nums; color: var(--muted); }
 .project-pictures .page-picture img { width: 100%; height: 100%; max-height: none; object-fit: cover; }
 .project-section-head, .project-book-error { display: flex; align-items: center; gap: var(--space-2); }
 .project-section-head { justify-content: space-between; margin-bottom: var(--space-3); min-height: 32px; }

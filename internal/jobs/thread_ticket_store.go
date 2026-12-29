@@ -54,6 +54,9 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := markThreadChanged(ctx, tx, threadID, personOrVia(principalID, ticket.Via)); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -127,6 +130,11 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=? WHERE id=?`, agent, id); err != nil {
 		return AgentAssignment{}, errors.New("persist SQLite Thread agent")
+	}
+	if jobID != "" || current.Thread.Agent != agent {
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
+			return AgentAssignment{}, err
+		}
 	}
 	if key != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
@@ -277,6 +285,9 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := markThreadChanged(ctx, tx, threadID, personOrVia(principalID, ticket.Via)); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -382,6 +393,11 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
 		return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent")
+	}
+	if jobID != "" || current.Thread.Agent != agent {
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
+			return AgentAssignment{}, err
+		}
 	}
 	if key != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {

@@ -119,6 +119,9 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 			return "", err
 		}
 	}
+	if err := markThreadChanged(ctx, tx, t.ID, personOrVia(a.Actor, a.Via)); err != nil {
+		return "", err
+	}
 	notify := a.Owner
 	if waiting {
 		notify = a.Actor

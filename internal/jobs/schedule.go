@@ -86,7 +86,8 @@ type Schedule struct {
 	Status              ScheduleStatus              `json:"status"`
 	Revision            int64                       `json:"revision"`
 	CreatedAt           time.Time                   `json:"created_at"`
-	UpdatedAt           time.Time                   `json:"updated_at"`
+	UpdatedAt           time.Time                   `json:"updated_at"` // Only the settings and the status count, never a run.
+	UpdatedBy           string                      `json:"-"`          // Who made this revision: a person, or Factory for its own pause.
 	Skipped             *SkippedScheduleOccurrences `json:"skipped_occurrences,omitempty"`
 	PauseReason         SchedulePauseReason         `json:"-"`
 	ticketSessions      bool

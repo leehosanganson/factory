@@ -10,7 +10,7 @@ import type { useProjects } from './project-directory';
 import { Select, type Look } from './select';
 import { personWorking, requestStatus, type Status, type StatusKey } from './status';
 import { threadLabel, type Thread } from './thread-card';
-import { findPages, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
+import { findPages, NotebookError, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { NewPage } from './notebooks';
 import { assetID, pictureHref } from './asset-links';
@@ -24,6 +24,8 @@ import type { ScheduleDefinition } from './schedule-sheet';
 import { ProjectSourceContext } from './project-source';
 import { ProjectPictureMark } from './project-pictures';
 import { StateMark } from './status';
+import { Updated } from './updated';
+import { follow, noteNews, scheduleNews } from './asset-news';
 import { Excerpt } from './project-parts';
 import { usePreview, type ObservePreview, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
@@ -80,25 +82,6 @@ function openAddress(next: Address, replace = false) {
   else window.location.hash = target;
 }
 
-// Updated is when something last changed, with the full time on hover. A time that cannot be read shows nothing.
-export function Updated({ time }: { time: string }) {
-  const date = Date.parse(time);
-  return Number.isFinite(date) ? <time dateTime={time} title={new Date(date).toLocaleString()}>{shortAge(date)}</time> : null;
-}
-
-// shortAge words a time the way a row shows it: minutes, hours, days, then the day, and for an earlier year the month.
-export function shortAge(time: number, now = Date.now()) {
-  const minutes = Math.floor((now - time) / 60000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d`;
-  const thisYear = new Date(time).getFullYear() === new Date(now).getFullYear();
-  return new Date(time).toLocaleDateString(undefined, { month: 'short', ...(thisYear ? { day: 'numeric' } : { year: 'numeric' }) });
-}
-
 type NotebookPages = { pages: PageInfo[]; pictures?: PageList['pictures']; truncated: boolean; failed: boolean };
 type NotebookLoad = { list?: NotebookSummary[]; listFailed: boolean; pending: boolean; pages: Record<string, NotebookPages>; retry: () => void };
 
@@ -147,6 +130,25 @@ function useNotebooks(folders: string): NotebookLoad {
     })();
     return () => controller.abort();
   }, [attempt, folders]);
+  // A changed note or picture reads its own project again. The rows stay as they are until the answer is there.
+  useEffect(() => {
+    if (!list) return;
+    const page = new AbortController();
+    const { signal } = page;
+    const stop = follow(noteNews, async (names) => {
+      for (const { name } of list) {
+        if (signal.aborted || names && !names.includes(name)) continue;
+        try {
+          const value = await notebookLoad<PageList>(`/${encodeURIComponent(name)}/pages`, signal);
+          setPages(previous => ({ ...previous, [name]: { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false } }));
+        } catch (error) {
+          // A project the person may no longer open leaves the list. One that does not answer keeps its rows.
+          if (!signal.aborted && error instanceof NotebookError && error.code === 'not_found') setPages(previous => ({ ...previous, [name]: { pages: [], truncated: false, failed: true } }));
+        }
+      }
+    });
+    return () => { stop(); page.abort(); };
+  }, [list]);
   return { list, listFailed, pending, pages, retry: () => setAttempt((value) => value + 1) };
 }
 
@@ -185,7 +187,7 @@ function usePageSearch(term: string): SearchLoad {
 }
 
 type Row = {
-  key: string; assetID?: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; href: string; rank: number;
+  key: string; assetID?: string; kind: RowKind; title: string; project: string; label: FolderLabel; updated: number; updatedBy?: string; href: string; rank: number;
   page?: PageInfo; contents?: PageInfo[]; count?: string; picture?: string; preview?: string;
   status?: Status; started?: boolean; agent?: string; owner?: string; textMatch: boolean; type?: string;
 };
@@ -214,7 +216,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     const project = thread.project ?? '';
     rows.push({
       key: `request:${thread.id}`, assetID: thread.asset_id, kind: 'request', title: threadLabel(thread), project, label: labelOf(project),
-      updated: Date.parse(thread.updated_at) || 0, href: `#request/${encodeURIComponent(thread.id)}`,
+      updated: Date.parse(thread.updated_at) || 0, updatedBy: thread.updated_by, href: `#request/${encodeURIComponent(thread.id)}`,
       rank: status.key === 'needs_you' ? 0 : status.key === 'review' ? 1 : 2, status, started: personWorking(thread),
       preview: thread.question || (thread.task !== threadLabel(thread) ? thread.task : undefined),
       agent: thread.assigned_agent || undefined, owner: thread.owner ? thread.owner_name || thread.owner : undefined, textMatch: false,
@@ -224,7 +226,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
   for (const notebook of list ?? []) {
     const book = pages[notebook.name];
     const loaded = book?.pages ?? [];
-    const latest = loaded.reduce((most, page) => Math.max(most, Date.parse(page.updated_at) || 0), 0);
+    const latest = [...loaded, ...book?.pictures ?? []].reduce((most, item) => Math.max(most, Date.parse(item.updated_at ?? '') || 0), 0);
     rows.push({
       key: `notebook:${notebook.name}`, kind: 'notebook', title: notebook.title || notebook.name, project: notebook.name, label: labelOf(notebook.name),
       picture: book?.pictures?.[0]?.file, contents: loaded.slice(0, 3),
@@ -234,8 +236,8 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
   }
   const keys = new Set<string>();
   for (const [name, state] of Object.entries(pages)) {
-    for (const { file, asset_id } of state.pictures ?? []) {
-      rows.push({ key: 'file:' + name + '/' + file, assetID: asset_id, kind: 'file', title: file, project: name, label: labelOf(name), updated: 0,
+    for (const { file, asset_id, updated_at } of state.pictures ?? []) {
+      rows.push({ key: 'file:' + name + '/' + file, assetID: asset_id, kind: 'file', title: file, project: name, label: labelOf(name), updated: Date.parse(updated_at ?? '') || 0,
         picture: file, href: pictureHref(name, file), rank: 2, textMatch: false });
     }
     for (const page of state.pages) {
@@ -350,7 +352,7 @@ function EverythingRow({ row, gap, term, wantedID, scoped, cache }: { wantedID: 
     {row.assetID && <span className="every-id"><Match title={row.assetID} term={row.assetID === wantedID ? wantedID : ''}/></span>}
     {row.count ? <span className="every-face every-count"><Icon name="page"/>{row.count}<span className="sr-only">{row.count === '1' ? ' page' : ' pages'}</span></span>
       : <span className="every-face">{row.agent ? <Face name={row.agent} agent /> : row.owner ? <Face name={row.owner} /> : null}</span>}
-    {row.updated > 0 && <time className="every-time" dateTime={new Date(row.updated).toISOString()} title={new Date(row.updated).toLocaleString()}>{shortAge(row.updated)}</time>}
+    {row.updated > 0 && <Updated className="every-time" time={new Date(row.updated).toISOString()} by={row.updatedBy}/>}
   </>;
   return <li className={cache ? 'canvas-card asset-card' : gap ? 'every-row every-gap' : 'every-row'} data-kind={row.kind} data-type={type?.value} data-scoped={scoped || undefined} data-priority={row.rank < 2 || undefined}>
     {cache ? <>
@@ -398,6 +400,25 @@ function useAssetSchedules(enabled: boolean, csrf: string) {
     void load().catch(() => { if (!signal.aborted) setData(null); });
     return () => controller.abort();
   }, [enabled, csrf, attempt]);
+  // A changed schedule reads the list again, and then only the schedules whose time in it is another one.
+  const known = useRef(data);
+  useEffect(() => { known.current = data; });
+  useEffect(() => {
+    if (!enabled) return;
+    const page = new AbortController();
+    const { signal } = page;
+    const stop = follow(scheduleNews, async () => {
+      if (!known.current) return;
+      const { schedules = [] } = await api<{ schedules?: { id: string; status: string; updated_at?: string }[] }>('/v1/schedules', { signal }, csrf);
+      const values: ScheduleDefinition[] = [];
+      for (const { id, updated_at } of schedules.filter(item => item.status !== 'removed')) {
+        const old = known.current.find(item => item.id === id && item.updated_at === updated_at);
+        values.push(old ?? await api<ScheduleDefinition>('/v1/schedules/' + encodeURIComponent(id), { signal }, csrf));
+      }
+      if (!signal.aborted) setData(values);
+    });
+    return () => { stop(); page.abort(); };
+  }, [enabled, csrf]);
   return { data, retry: () => retry(n => n + 1) };
 }
 
@@ -429,7 +450,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const [cache] = useState<PreviewCache>(() => new Map());
   const address = useMemo(() => readAddress(hash), [hash]);
   const term = address.q.trim();
-  const requests = useRequests(role);
+  const requests = useRequests(role, undefined, true);
   const notebooks = useNotebooks(folders);
   const search = usePageSearch(term);
   const tooLong = [...term].length > searchLimit;
@@ -495,9 +516,9 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const schedules = useAssetSchedules(role === 'operator', csrf);
   const rows = useMemo(() => {
     const items = buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf);
-    for (const { id, asset_id, task, repository, cron, time_zone } of schedules.data ?? []) {
+    for (const { id, asset_id, task, repository, cron, time_zone, updated_at, updated_by } of schedules.data ?? []) {
       items.push({ key: 'schedule:' + id, assetID: asset_id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
-        preview: describeSchedule(onReaderClock({ cron, time_zone })), href: scheduleHref(id), updated: 0, rank: 2, textMatch: false });
+        preview: describeSchedule(onReaderClock({ cron, time_zone })), href: scheduleHref(id), updated: Date.parse(updated_at ?? '') || 0, updatedBy: updated_by, rank: 2, textMatch: false });
     }
     const codeIDs = new Map(code?.map(({ folder, asset_id }) => [folder, asset_id]));
     for (const project of projects) {
@@ -508,6 +529,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         const id = codeIDs.get(alias);
         if (!host && ((address.kind !== 'code' && (!id || id !== wantedID)) || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
         items.push({ key: 'code:' + alias, assetID: id, kind: 'code', project: alias, label: nameOf(alias), title: alias,
+          // Factory does not know when the code itself last changed, so this row shows no time.
           preview: host, href: project.href, updated: 0, rank: 2, textMatch: false });
       }
     }

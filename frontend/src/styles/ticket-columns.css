@@ -4,7 +4,7 @@
 .ticket-body { display: grid; grid-template-columns: minmax(0, 1fr); }
 /* In one column the facts stand under the title, and the lists after the text. The keyboard and a screen reader still reach
    the text before the facts: reading-flow cannot put it between parts of .ticket-side, and Tab would then skip the criteria. */
-.ticket-body > h2 { order: -2; }
+.ticket-body > :is(h2, .updated-line) { order: -2; }
 .ticket-about { order: -1; min-width: 0; }
 .ticket-side { display: contents; }
 .ticket-talk { min-width: 0; }
@@ -16,11 +16,12 @@
   .workbench .request-top { position: sticky; top: 0; z-index: 5; background: var(--paper); }
   .workbench .ticket-page > .thread-review { max-width: 1080px; padding-bottom: 0; }
   .thread-result { --side-width: 332px; margin-right: calc(-1 * var(--space-2)); }
-  .ticket-body { grid-template: auto auto 1fr / minmax(0, 1fr) var(--side-width); column-gap: var(--space-6); }
+  .ticket-body { grid-template: auto auto auto 1fr / minmax(0, 1fr) var(--side-width); column-gap: var(--space-6); }
   .ticket-choice { margin-right: calc(var(--side-width) + var(--space-6)); }
   .ticket-body > h2 { grid-area: 1 / 1; order: 0; }
-  .ticket-body > .ticket-story { grid-area: 2 / 1; }
-  .ticket-body > .ticket-talk { grid-area: 3 / 1; }
+  .ticket-body > .updated-line { grid-area: 2 / 1; order: 0; }
+  .ticket-body > .ticket-story { grid-area: 3 / 1; }
+  .ticket-body > .ticket-talk { grid-area: 4 / 1; }
   /* The inner space is where the check boxes, hover grounds and focus rings reach to, so the scrolling edge cuts none off. */
   .ticket-side {
     /* The first fact stands beside the first line of the title. */
