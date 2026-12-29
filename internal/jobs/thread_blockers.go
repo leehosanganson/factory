@@ -15,7 +15,10 @@ var (
 	ErrBlockerState  = errors.New("only an unstarted ticket can wait for an unfinished ticket in the same project")
 )
 
-// MaxBlockers is how many unfinished tickets one ticket can wait for.
+// MaxBlockers is how many links one ticket keeps, also those to finished blockers. A new link drops the oldest finished
+// one when there is no room. If that blocker is opened again, it no longer holds the ticket, so undo cannot pass the
+// limit. An editor who fills the list learns from the limit how many blockers they may not open. That is accepted: it
+// is a number only.
 const MaxBlockers = 20
 
 // BlockerFields is filled only after the viewer has checked access to the other ticket.
@@ -28,6 +31,8 @@ type BlockerFields struct {
 
 type BlockerStore interface {
 	SetBlockerAs(id, target, actor string, operator, add bool) error
+	// RemoveBlockersAs removes all given links in one change, or none.
+	RemoveBlockersAs(id string, targets []string, actor string, operator bool) error
 	Blockers(context.Context, []string) (map[string]BlockerLinks, error)
 	BlockerEvents(context.Context, string) ([]BlockerEvent, error)
 	// ReadyStarts returns every start that nothing holds, so that one which cannot go on does not hide another.
@@ -54,6 +59,12 @@ type BlockerEvent struct {
 	ID, Kind, Blocker string
 	At                time.Time
 }
+
+// These kinds only keep the history right about which blockers still held a ticket. Nobody sees them as an entry.
+const (
+	BlockerFinished = "blocker_finished"
+	BlockerReopened = "blocker_reopened"
+)
 
 const (
 	NeedsAssignment = "needs_assignment"
@@ -132,70 +143,95 @@ func (m *LocalManager) recordBlocker(t *threadRecord, kind, blocker string) {
 func (m *LocalManager) releaseLocked(t *threadRecord) {
 	if !m.blocked(t) {
 		m.recordBlocker(t, "unblocked", "")
-	} else {
-		m.touchThreadLocked(t.id)
 	}
 }
 
 func (m *LocalManager) SetBlockerAs(id, target, actor string, operator, add bool) error {
+	if !add {
+		return m.RemoveBlockersAs(id, []string{target}, actor, operator)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, err := m.changeThreadLocked(id, actor, operator)
 	if err != nil {
 		return err
 	}
-	if !add && strings.HasPrefix(target, "relation-") {
-		relation := strings.TrimPrefix(target, "relation-")
-		target = ""
-		for other, edge := range t.blockers {
-			if edge.relation == relation {
-				target = other
-				break
-			}
-		}
-		if target == "" {
-			return nil
-		}
-	}
 	b := m.threads[target]
 	if b == nil {
 		return ErrNotFound
 	}
-	if _, ok := t.blockers[target]; ok == add {
+	if _, ok := t.blockers[target]; ok {
 		return nil
 	}
-	if add {
-		if t.startedAt != nil || t.completedAt != nil || len(t.jobIDs) > 0 || b.completedAt != nil || t.repository != ThreadRepository(m.threadSnapshotLocked(b)) {
-			return ErrBlockerState
+	if t.startedAt != nil || t.completedAt != nil || len(t.jobIDs) > 0 || b.completedAt != nil || t.repository != ThreadRepository(m.threadSnapshotLocked(b)) {
+		return ErrBlockerState
+	}
+	drop := ""
+	if len(t.blockers) >= MaxBlockers {
+		for other, edge := range t.blockers {
+			if o := m.threads[other]; (o == nil || o.completedAt != nil) && (drop == "" || edge.addedAt.Before(t.blockers[drop].addedAt)) {
+				drop = other
+			}
 		}
-		if len(m.waitingFor(t)) >= MaxBlockers {
+		if drop == "" {
 			return ErrBlockerLimit
 		}
-		if m.reaches(target, id) {
-			return ErrBlockerCycle
+	}
+	if m.reaches(target, id) {
+		return ErrBlockerCycle
+	}
+	relation, err := newJobID()
+	if err != nil {
+		return err
+	}
+	if drop != "" {
+		m.unlinkLocked(t, drop)
+	}
+	if t.blockers == nil {
+		t.blockers = map[string]blockerEdge{}
+	}
+	if b.dependents == nil {
+		b.dependents = map[string]bool{}
+	}
+	t.blockers[target] = blockerEdge{relation, actor, time.Now().UTC()}
+	b.dependents[id] = true
+	m.recordBlocker(t, "blocker_added", target)
+	m.touchThreadLocked(target)
+	return nil
+}
+
+func (m *LocalManager) unlinkLocked(t *threadRecord, target string) {
+	delete(t.blockers, target)
+	if b := m.threads[target]; b != nil {
+		delete(b.dependents, t.id)
+	}
+}
+
+func (m *LocalManager) RemoveBlockersAs(id string, targets []string, actor string, operator bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, err := m.changeThreadLocked(id, actor, operator)
+	if err != nil {
+		return err
+	}
+	blocked := m.blocked(t)
+	for _, target := range targets {
+		if relation, ok := strings.CutPrefix(target, "relation-"); ok {
+			for other, edge := range t.blockers {
+				if edge.relation == relation {
+					target = other
+				}
+			}
 		}
-		relation, err := newJobID()
-		if err != nil {
-			return err
-		}
-		if t.blockers == nil {
-			t.blockers = map[string]blockerEdge{}
-		}
-		if b.dependents == nil {
-			b.dependents = map[string]bool{}
-		}
-		t.blockers[target] = blockerEdge{relation, actor, time.Now().UTC()}
-		b.dependents[id] = true
-		m.recordBlocker(t, "blocker_added", target)
-	} else {
-		delete(t.blockers, target)
-		delete(b.dependents, id)
-		m.recordBlocker(t, "blocker_removed", target)
-		if b.completedAt == nil {
-			m.releaseLocked(t)
+		if _, ok := t.blockers[target]; ok {
+			m.unlinkLocked(t, target)
+			m.recordBlocker(t, "blocker_removed", target)
+			m.touchThreadLocked(target)
 		}
 	}
-	m.touchThreadLocked(target)
+	if blocked {
+		m.releaseLocked(t)
+	}
 	return nil
 }
 

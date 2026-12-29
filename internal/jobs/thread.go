@@ -628,6 +628,7 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 		thread.keptJobID = keptID
 		for d := range thread.dependents {
 			if dep := m.threads[d]; dep != nil {
+				m.recordBlocker(dep, BlockerFinished, id)
 				m.releaseLocked(dep)
 			}
 		}
@@ -661,7 +662,9 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 		m.touchThreadLocked(id)
 		// Tickets that have not started wait for this one again.
 		for dependent := range thread.dependents {
-			m.touchThreadLocked(dependent)
+			if dep := m.threads[dependent]; dep != nil {
+				m.recordBlocker(dep, BlockerReopened, id)
+			}
 		}
 	}
 	return m.threadSnapshotLocked(thread), nil

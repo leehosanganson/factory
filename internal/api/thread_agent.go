@@ -128,13 +128,7 @@ func (h *Handler) assignmentProject(alias string) (allowed, certain bool) {
 	if h.folders == nil || h.folderTaken()(alias) {
 		return false, true
 	}
-	projects, complete := h.folders.known(h.folderWorkers())
-	for _, project := range projects {
-		if project.Name == alias {
-			return project.State == "ready", true
-		}
-	}
-	return false, complete && h.folders.wasMet(alias)
+	return h.folders.find(h.folderWorkers(), alias)
 }
 
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to

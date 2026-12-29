@@ -75,6 +75,9 @@ func releaseTx(ctx context.Context, tx *sql.Tx, id string) error {
 // the admission lock, so the number of statements does not grow with them. The factory_blocker_completion trigger tells
 // the Board.
 func releaseDependents(ctx context.Context, tx *sql.Tx, id string, dialect projectSQL) error {
+	if err := recordDependents(ctx, tx, id, BlockerFinished, dialect); err != nil {
+		return err
+	}
 	const free = `SELECT d.thread_id FROM factory_thread_blockers d WHERE d.blocker_thread_id=$1 AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=d.thread_id AND t.completed_at IS NULL)`
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_pending_start SET state='ready' WHERE state='waiting' AND thread_id IN (`+free+`)`, id); err != nil {
 		return err
@@ -83,13 +86,33 @@ func releaseDependents(ctx context.Context, tx *sql.Tx, id string, dialect proje
 	return err
 }
 
+// recordDependents notes in every ticket that waits for this one that it finished or was opened again.
+func recordDependents(ctx context.Context, tx *sql.Tx, id, kind string, dialect projectSQL) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_blocker_events(id,thread_id,kind,blocker_thread_id,created_at) SELECT `+dialect.newID+`,thread_id,$2,blocker_thread_id,$3 FROM factory_thread_blockers WHERE blocker_thread_id=$1`, id, kind, time.Now().UnixMicro())
+	return err
+}
+
 // Use the same lock order as admission: the PostgreSQL admission lock (or SQLite writer), then the ticket.
 func (s *SQLiteStore) SetBlockerAs(id, target, actor string, operator, add bool) error {
-	_, err := s.changeThreadAs(id, actor, operator, changeBlocker(s, target, actor, add))
+	if !add {
+		return s.RemoveBlockersAs(id, []string{target}, actor, operator)
+	}
+	_, err := s.changeThreadAs(id, actor, operator, addBlocker(s, target, actor))
+	return err
+}
+func (s *SQLiteStore) RemoveBlockersAs(id string, targets []string, actor string, operator bool) error {
+	_, err := s.changeThreadAs(id, actor, operator, removeBlockers(targets, sqliteProjectSQL))
 	return err
 }
 func (s *PostgresStore) SetBlockerAs(id, target, actor string, operator, add bool) error {
-	_, err := s.changeThreadAs(id, actor, operator, true, changeBlocker(s, target, actor, add))
+	if !add {
+		return s.RemoveBlockersAs(id, []string{target}, actor, operator)
+	}
+	_, err := s.changeThreadAs(id, actor, operator, true, addBlocker(s, target, actor))
+	return err
+}
+func (s *PostgresStore) RemoveBlockersAs(id string, targets []string, actor string, operator bool) error {
+	_, err := s.changeThreadAs(id, actor, operator, true, removeBlockers(targets, postgresProjectSQL))
 	return err
 }
 
@@ -98,23 +121,54 @@ type blockerWriter interface {
 	admitMemberTx(context.Context, *sql.Tx, string, string, string, Request, int) (string, error)
 }
 
-func changeBlocker(s blockerWriter, target, actor string, add bool) func(context.Context, *sql.Tx, string) error {
+// removeBlockers removes any number of links with the same few statements, so neither the time nor the Board tells how
+// many there were.
+func removeBlockers(targets []string, dialect projectSQL) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
-		if !add && strings.HasPrefix(target, "relation-") {
-			err := tx.QueryRowContext(ctx, `SELECT blocker_thread_id FROM factory_thread_blockers WHERE thread_id=$1 AND relation_id=$2`, id, strings.TrimPrefix(target, "relation-")).Scan(&target)
-			if err == sql.ErrNoRows {
-				return nil
+		ids := make([]string, 0, len(targets))
+		for _, target := range targets {
+			if relation, ok := strings.CutPrefix(target, "relation-"); ok {
+				err := tx.QueryRowContext(ctx, `SELECT blocker_thread_id FROM factory_thread_blockers WHERE thread_id=$1 AND relation_id=$2`, id, relation).Scan(&target)
+				if err == sql.ErrNoRows {
+					continue
+				}
+				if err != nil {
+					return err
+				}
 			}
-			if err != nil {
-				return err
-			}
+			ids = append(ids, target)
 		}
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id=$2)`, id, target).Scan(&exists); err != nil {
+		data, err := json.Marshal(ids)
+		if err != nil {
 			return err
 		}
-		if exists == add {
-			return nil
+		blocked, err := blockedTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		listed := ` IN ` + fmt.Sprintf(dialect.list, "$2")
+		result, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_blocker_events(id,thread_id,kind,blocker_thread_id,created_at) SELECT `+dialect.newID+`,thread_id,'blocker_removed',blocker_thread_id,$3 FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id`+listed, id, string(data), time.Now().UnixMicro())
+		if err != nil {
+			return err
+		}
+		if removed, err := result.RowsAffected(); err != nil || removed == 0 {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET labels=labels WHERE id=$1 OR id`+listed, id, string(data)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id`+listed, id, string(data)); err != nil || !blocked {
+			return err
+		}
+		return releaseTx(ctx, tx, id)
+	}
+}
+
+func addBlocker(s blockerWriter, target, actor string) func(context.Context, *sql.Tx, string) error {
+	return func(ctx context.Context, tx *sql.Tx, id string) error {
+		var exists bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id=$2)`, id, target).Scan(&exists); err != nil || exists {
+			return err
 		}
 		b, err := s.threadMembersTx(ctx, tx, target, "")
 		if err != nil {
@@ -123,18 +177,6 @@ func changeBlocker(s blockerWriter, target, actor string, add bool) func(context
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET labels=labels WHERE id=$1 OR id=$2`, id, target); err != nil {
 			return err
 		}
-		if !add {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id=$2`, id, target); err != nil {
-				return err
-			}
-			if err := recordBlockerTx(ctx, tx, id, "blocker_removed", target); err != nil {
-				return err
-			}
-			if b.Thread.CompletedAt == nil {
-				return releaseTx(ctx, tx, id)
-			}
-			return nil
-		}
 		t, err := s.threadMembersTx(ctx, tx, id, "")
 		if err != nil {
 			return err
@@ -142,12 +184,21 @@ func changeBlocker(s blockerWriter, target, actor string, add bool) func(context
 		if t.Thread.StartedAt != nil || t.Thread.CompletedAt != nil || len(t.Jobs) > 0 || b.Thread.CompletedAt != nil || ThreadRepository(t) != ThreadRepository(b) {
 			return ErrBlockerState
 		}
-		var waiting int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+unresolved+`) waiting`, id).Scan(&waiting); err != nil {
+		// See MaxBlockers for what dropping a finished link means.
+		var links int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_thread_blockers WHERE thread_id=$1`, id).Scan(&links); err != nil {
 			return err
 		}
-		if waiting >= MaxBlockers {
-			return ErrBlockerLimit
+		if links >= MaxBlockers {
+			result, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_blockers WHERE relation_id=(SELECT b.relation_id FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=$1 AND t.completed_at IS NOT NULL ORDER BY b.added_at,b.relation_id LIMIT 1)`, id)
+			if err != nil {
+				return err
+			}
+			if dropped, err := result.RowsAffected(); err != nil {
+				return err
+			} else if dropped == 0 {
+				return ErrBlockerLimit
+			}
 		}
 		var cycle bool
 		if err := tx.QueryRowContext(ctx, `WITH RECURSIVE chain(id) AS (SELECT CAST($1 AS TEXT) UNION SELECT b.blocker_thread_id FROM chain c JOIN factory_thread_blockers b ON b.thread_id=c.id JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE t.completed_at IS NULL) SELECT EXISTS (SELECT 1 FROM chain WHERE id=$2)`, target, id).Scan(&cycle); err != nil {

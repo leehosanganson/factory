@@ -11,8 +11,12 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -422,4 +426,171 @@ func TestTicketBlockersRestart(t *testing.T) {
 	site.Projects = nil
 	h.folders.sync(site)
 	check("the folder is gone", later, false, restjobs.CannotStart, 0)
+}
+
+// failSecondRemoval refuses the second removal of a request, as a database that goes away does.
+type failSecondRemoval struct {
+	*restjobs.LocalManager
+	removed *int
+}
+
+func (f failSecondRemoval) SetBlockerAs(id, target, actor string, operator, add bool) error {
+	if !add {
+		if *f.removed++; *f.removed > 1 {
+			return errors.New("unavailable")
+		}
+	}
+	return f.LocalManager.SetBlockerAs(id, target, actor, operator, add)
+}
+
+func TestTicketBlockersRemovedTogether(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	h.manager = failSecondRemoval{m, new(int)}
+	a := createTicket(t, h, "a", `{"task":"Publish","owner":"bob","repository":"widget","start":false}`).Thread.ID
+	for _, key := range []string{"one", "two", "three"} {
+		b := createTicket(t, h, key, `{"task":"`+key+`","repository":"widget","start":false}`).Thread.ID
+		if err := m.SetBlockerAs(a, b, "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := keyedRequest(h, "DELETE", "/v1/threads/"+a+"/blockers/relation-"+a, "", namedPrincipalToken("bob"), "")
+	links, err := m.Blockers(t.Context(), []string{a})
+	if err != nil || r.Code != 200 || len(links[a].WaitingFor) != 0 {
+		t.Fatalf("%d, %d of 3 links left, %v", r.Code, len(links[a].WaitingFor), err)
+	}
+}
+
+// Hidden blockers that finished or were opened again still count right for the entries after that.
+func TestTicketBlockersHistory(t *testing.T) {
+	m := newTestManager(t, managerConfig(8, 50, 50))
+	h := ownerControlHandler(t, m)
+	testChoosableAgents(h, "codex")
+	defer m.Close()
+	create := func(key, owner string) string {
+		return createTicket(t, h, key, `{"task":"`+key+`","owner":"`+owner+`","repository":"widget","start":false}`).Thread.ID
+	}
+	a, open, one, two := create("Publish", "bob"), create("Open", "bob"), create("one", ""), create("two", "")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(b string, add bool) { t.Helper(); must(m.SetBlockerAs(a, b, "alice", false, add)) }
+	entries := func(want ...string) {
+		t.Helper()
+		events, err := m.BlockerEvents(t.Context(), a)
+		must(err)
+		got, err := h.viewerOf(restserver.Principal{ID: "bob", Role: "submitter"}).blockerEntries(events)
+		must(err)
+		var bodies []string
+		for _, entry := range got {
+			bodies = append(bodies, strings.TrimSuffix(entry.Body, " a blocker."))
+		}
+		if !slices.Equal(bodies, want) {
+			t.Fatalf("got %q, want %q", bodies, want)
+		}
+	}
+	set(open, true)
+	set(one, true)
+	_, err := m.FinishKeptThreadAs(one, "alice", false, restjobs.NoRun, "kept")
+	must(err)
+	entries("Added", "Added")
+	set(two, true)
+	set(two, false)
+	entries("Added", "Added", "Added", "Removed")
+	_, err = m.ReopenKeptThreadAs(one, "alice", false, "kept")
+	must(err)
+	set(two, true)
+	set(one, false)
+	entries("Added", "Added", "Added", "Removed")
+	set(two, false)
+	entries("Added", "Added", "Added", "Removed", "Removed")
+}
+
+// The first report of a computer can arrive while the loop looks for a project. It never makes the project look gone.
+func TestAssignmentProjectDuringReport(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	site := folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready"}}}
+	for i := range 3000 {
+		h.folders = newFolderRegistry(time.Now)
+		h.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-two"})
+		var gone atomic.Bool
+		var wg sync.WaitGroup
+		// Many readers wait for the same lock, so the report often gets it between two reads.
+		for range 8 {
+			wg.Go(func() {
+				for allowed := false; !allowed && !gone.Load(); {
+					certain := false
+					if allowed, certain = h.assignmentProject("site"); !allowed && certain {
+						gone.Store(true)
+					}
+				}
+			})
+		}
+		wg.Go(func() { h.folders.sync(site) })
+		wg.Wait()
+		if gone.Load() {
+			t.Fatalf("gone in round %d", i)
+		}
+	}
+}
+
+// Every way to finish a ticket goes through threadChanges, which wakes the loop.
+func TestCompletionWakesStarts(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	store := threadChanges{person: h.viewerOf(restserver.Principal{ID: "alice", Role: "submitter"}), store: m}
+	for name, finish := range map[string]func(string) error{
+		"complete": func(id string) error { _, err := store.CompleteThreadAs(id, "alice", false); return err },
+		"latest": func(id string) error {
+			_, err := store.CompleteLatestThreadAs(id, "alice", false, restjobs.NoRun)
+			return err
+		},
+		"kept": func(id string) error {
+			_, err := store.FinishKeptThreadAs(id, "alice", false, restjobs.NoRun, "kept")
+			return err
+		},
+	} {
+		id := createTicket(t, h, name, `{"task":"Check","repository":"widget","start":false}`).Thread.ID
+		if err := finish("00000000-0000-4000-8000-000000000000"); err == nil || len(h.startWake) != 0 {
+			t.Fatal(name, "a refused completion woke the loop", err)
+		}
+		if err := finish(id); err != nil || len(h.startWake) != 1 {
+			t.Fatal(name, len(h.startWake), err)
+		}
+		<-h.startWake
+	}
+}
+
+type slowStarts struct {
+	*restjobs.LocalManager
+	begin, end *[]time.Time
+}
+
+func (s slowStarts) ReadyStarts(context.Context) ([]restjobs.PendingStart, error) {
+	*s.begin = append(*s.begin, time.Now())
+	time.Sleep(3 * time.Second)
+	*s.end = append(*s.end, time.Now())
+	return nil, errors.New("slow")
+}
+
+func TestPendingStartsWaitAfterSlowPass(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var begin, end []time.Time
+		h := &Handler{manager: slowStarts{nil, &begin, &end}, startWake: make(chan struct{}, 1)}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan struct{})
+		go h.RunPendingStarts(ctx, done)
+		time.Sleep(14 * time.Second)
+		cancel()
+		<-done
+		for i := range end[:len(end)-1] {
+			if wait := begin[i+1].Sub(end[i]); wait != 2*time.Second {
+				t.Fatalf("pass %d began %s after the one before it", i+1, wait)
+			}
+		}
+	})
 }

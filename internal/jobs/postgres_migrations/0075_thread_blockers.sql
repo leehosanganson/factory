@@ -52,10 +52,10 @@ WHEN ((OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_
 EXECUTE FUNCTION factory_guard_blocked_start();
 
 -- Another owner ends a waiting start. So does any write of the agent, also of the same one: an older Controller then set
--- the agent without a start. Only a start saved by the transaction that writes the agent stays.
+-- the agent without a start. This version saves the new waiting start after the agent.
 CREATE FUNCTION factory_cancel_waiting_start() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id AND (COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR xmin <> pg_current_xact_id()::xid);
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id;
     RETURN NULL;
 END;
 $$;

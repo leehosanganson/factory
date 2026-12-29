@@ -111,7 +111,7 @@ func (v viewer) blockerEntries(events []restjobs.BlockerEvent) ([]restjobs.Threa
 			return nil, err
 		} else if ticket.ID == "" {
 			before := len(waiting)
-			if event.Kind == "blocker_added" {
+			if event.Kind == "blocker_added" || event.Kind == restjobs.BlockerReopened {
 				waiting[event.Blocker] = true
 			} else {
 				delete(waiting, event.Blocker)
@@ -119,6 +119,9 @@ func (v viewer) blockerEntries(events []restjobs.BlockerEvent) ([]restjobs.Threa
 			if before > 0 && len(waiting) > 0 || before == len(waiting) {
 				continue
 			}
+		}
+		if event.Kind == restjobs.BlockerFinished || event.Kind == restjobs.BlockerReopened {
+			continue
 		}
 		entries = append(entries, event.Entry())
 	}
@@ -193,11 +196,14 @@ func (h *Handler) threadBlockers(c routeCall) {
 				return
 			}
 		}
-		for _, target := range targets {
-			if err := store.SetBlockerAs(id, target, c.caller.ID, v.operator(), add); err != nil {
-				h.writeManagerError(w, err)
-				return
-			}
+		if add {
+			err = store.SetBlockerAs(id, target, c.caller.ID, v.operator(), true)
+		} else {
+			err = store.RemoveBlockersAs(id, targets, c.caller.ID, v.operator())
+		}
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
 		}
 		if !add {
 			h.wakeStarts()
@@ -242,14 +248,13 @@ func (h *Handler) wakeStarts() {
 // the assignment identity under the admission lock before consuming it.
 func (h *Handler) RunPendingStarts(ctx context.Context, done chan<- struct{}) {
 	defer close(done)
-	tick := time.NewTicker(2 * time.Second)
-	defer tick.Stop()
 	for {
 		h.drainStarts(ctx)
+		// Wait from here, so that a slow record does not keep the loop busy all the time.
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(2 * time.Second):
 		case <-h.startWake:
 		}
 	}

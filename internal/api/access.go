@@ -930,6 +930,15 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 	return change()
 }
 
+// complete is a change that finishes a ticket. Work that waited for it can start now.
+func (t threadChanges) complete(id string, change func() (restjobs.ThreadSnapshot, error)) (restjobs.ThreadSnapshot, error) {
+	thread, err := t.change(id, change)
+	if err == nil {
+		t.person.h.wakeStarts()
+	}
+	return thread, err
+}
+
 func (t threadChanges) ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error) {
 	if err := t.check(id); err != nil {
 		return restjobs.Criterion{}, err
@@ -976,13 +985,13 @@ func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, e
 }
 
 func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
-	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
 	})
 }
 
 func (t threadChanges) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error) {
-	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.FinishKeptThreadAs(id, principalID, operator, latestID, keptID)
 	})
 }
@@ -994,7 +1003,7 @@ func (t threadChanges) ReopenKeptThreadAs(id, principalID string, operator bool,
 }
 
 func (t threadChanges) CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error) {
-	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteThreadAs(id, principalID, operator)
 	})
 }

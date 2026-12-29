@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -396,6 +397,8 @@ func TestBlockerManyDependents(t *testing.T) {
 		if err := s.SetBlockerAs(ids[0], other, "alice", false, true); err != nil {
 			t.Fatal(err)
 		}
+		watch := watchChanges(t, s.(ThreadChangeStore))
+		watch.quiet(300 * time.Millisecond)
 		begin := time.Now()
 		if _, err := s.CompleteThreadAs(b, "alice", false); err != nil {
 			t.Fatal(err)
@@ -405,13 +408,20 @@ func TestBlockerManyDependents(t *testing.T) {
 		if err != nil || len(ready) != many-1 {
 			t.Fatal(len(ready), err)
 		}
+		notices := map[string]int{}
+		for _, id := range append(watch.expect("the completion", ids[many-1]), watch.quiet(1300*time.Millisecond)...) {
+			notices[id]++
+		}
 		seen := map[string]bool{}
 		for i, id := range ids {
 			events, err := s.BlockerEvents(t.Context(), id)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := 2
+			if notices[id] != 1 {
+				t.Fatalf("ticket %d has %d Board notices", i, notices[id])
+			}
+			const want = 3 // Added, then finished, and unblocked or the other one added.
 			for _, event := range events {
 				if event.ID == "" || seen[event.ID] {
 					t.Fatalf("event %+v", event)
@@ -420,6 +430,124 @@ func TestBlockerManyDependents(t *testing.T) {
 			}
 			if last := events[len(events)-1].Kind; len(events) != want || (last == "unblocked") != (i > 0) {
 				t.Fatalf("ticket %d: %+v", i, events)
+			}
+		}
+	})
+}
+
+// A finished blocker makes room for a new one, and undoing it then holds the ticket no more.
+func TestBlockerLimitAndUndo(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		id := boardTicket(t, s, "waits")
+		blockers := make([]string, 21)
+		for i := range blockers {
+			blockers[i] = boardTicket(t, s, fmt.Sprint("blocker ", i))
+		}
+		for _, b := range blockers[:20] {
+			if err := s.SetBlockerAs(id, b, "alice", false, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// The second one finishes first, but the first link is the oldest.
+		for _, b := range []string{blockers[1], blockers[0]} {
+			if _, err := s.FinishKeptThreadAs(b, "alice", false, NoRun, "kept"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.SetBlockerAs(id, blockers[20], "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []int{19, 20} {
+			if _, err := s.ReopenKeptThreadAs(blockers[i], "alice", false, "kept"); err != nil {
+				t.Fatal(err)
+			}
+			links, err := s.Blockers(t.Context(), []string{id, blockers[0]})
+			if err != nil || len(links[id].WaitingFor) != want || len(links[blockers[0]].Blocks) != 0 {
+				t.Fatalf("after undo %d the ticket waits for %d: %v", i, len(links[id].WaitingFor), err)
+			}
+		}
+	})
+}
+
+func TestBlockerLimitRace(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		id := boardTicket(t, s, "waits")
+		for i := range 19 {
+			if err := s.SetBlockerAs(id, boardTicket(t, s, fmt.Sprint("blocker ", i)), "alice", false, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		left, right := boardTicket(t, s, "left"), boardTicket(t, s, "right")
+		x, y := raceBlockers(func() error { return s.SetBlockerAs(id, left, "alice", false, true) }, func() error { return s.SetBlockerAs(id, right, "alice", false, true) })
+		if !(x == nil && errors.Is(y, ErrBlockerLimit) || y == nil && errors.Is(x, ErrBlockerLimit)) {
+			t.Fatal(x, y)
+		}
+		if links, err := s.Blockers(t.Context(), []string{id}); err != nil || len(links[id].WaitingFor) != 20 {
+			t.Fatal(len(links[id].WaitingFor), err)
+		}
+	})
+}
+
+// Several links go in one change, which the Board hears about once.
+func TestBlockerRemoveSeveral(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxEventsPerJob = 50
+	eachBlockerStoreWith(t, cfg, func(t *testing.T, s blockerTestStore) {
+		id := boardTicket(t, s, "waits")
+		blockers := make([]string, 4)
+		for i := range blockers {
+			blockers[i] = boardTicket(t, s, fmt.Sprint("blocker ", i))
+			if err := s.SetBlockerAs(id, blockers[i], "alice", false, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.AssignThreadAgentAs(id, "", "alice", false, "codex", true); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RemoveBlockersAs(id, blockers, "mallory", false); !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+		watch := watchChanges(t, s.(ThreadChangeStore))
+		watch.quiet(300 * time.Millisecond)
+		for _, step := range []struct {
+			remove         []string
+			waiting, ready int
+			kinds          []string
+		}{
+			{blockers[:2], 2, 0, []string{"blocker_removed", "blocker_removed"}},
+			{blockers, 0, 1, []string{"blocker_removed", "blocker_removed", "unblocked"}},
+			{blockers, 0, 1, nil},
+		} {
+			before, err := s.BlockerEvents(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.RemoveBlockersAs(id, step.remove, "alice", false); err != nil {
+				t.Fatal(err)
+			}
+			after, err := s.BlockerEvents(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var kinds []string
+			for _, event := range after[len(before):] {
+				kinds = append(kinds, event.Kind)
+			}
+			links, err := s.Blockers(t.Context(), []string{id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ready, err := s.ReadyStarts(t.Context())
+			if err != nil || len(links[id].WaitingFor) != step.waiting || len(ready) != step.ready || !slices.Equal(kinds, step.kinds) {
+				t.Fatalf("%v %v %v %v", links[id], ready, kinds, err)
+			}
+			var seen []string
+			if step.kinds != nil {
+				seen = watch.expect("a removal", id)
+			}
+			seen = slices.DeleteFunc(append(seen, watch.quiet(1300*time.Millisecond)...), func(other string) bool { return other != id })
+			if len(seen) > 1 {
+				t.Fatalf("%d Board notices for %v", len(seen), step.kinds)
 			}
 		}
 	})

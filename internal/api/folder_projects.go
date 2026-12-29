@@ -201,6 +201,10 @@ func newFolderRegistry(now func() time.Time) *folderRegistry {
 func (f *folderRegistry) known(holders []string) (projects []FolderProject, complete bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.knownLocked(holders)
+}
+
+func (f *folderRegistry) knownLocked(holders []string) (projects []FolderProject, complete bool) {
 	complete = len(f.lastKnown) > 0 || !f.configured
 	for _, worker := range holders {
 		_, reported := f.lastKnown[worker]
@@ -233,10 +237,18 @@ func (f *folderRegistry) met(name string) {
 	f.seen[name] = true
 }
 
-func (f *folderRegistry) wasMet(name string) bool {
+// find says whether a project is ready, and whether that is certain. It reads everything under one lock, so a report
+// that arrives meanwhile counts for all of it or for nothing.
+func (f *folderRegistry) find(holders []string, name string) (ready, certain bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.seen[name]
+	projects, complete := f.knownLocked(holders)
+	for _, project := range projects {
+		if project.Name == name {
+			return project.State == "ready", true
+		}
+	}
+	return false, complete && f.seen[name]
 }
 
 // takesSources reports whether the Worker behind the latest folder report can give a hand-off its sources.

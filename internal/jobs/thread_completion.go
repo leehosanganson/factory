@@ -187,9 +187,17 @@ func reopenKeptThread(keptID string, postgres bool) func(context.Context, *sql.T
 				return ErrPlanRunning
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=NULL,completed_by=NULL,kept_job_id='' WHERE id=$1 AND kept_job_id=$2 AND kept_job_id<>''`, id, keptID); err != nil {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=NULL,completed_by=NULL,kept_job_id='' WHERE id=$1 AND kept_job_id=$2 AND kept_job_id<>''`, id, keptID)
+		if err != nil {
 			return errors.New("reopen Thread")
 		}
-		return nil
+		if reopened, err := result.RowsAffected(); err != nil || reopened == 0 {
+			return err
+		}
+		dialect := sqliteProjectSQL
+		if postgres {
+			dialect = postgresProjectSQL
+		}
+		return recordDependents(ctx, tx, id, BlockerReopened, dialect)
 	}
 }

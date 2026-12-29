@@ -120,6 +120,10 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		return AgentAssignment{}, err
 	}
 	jobID := ""
+	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=? WHERE id=?`, agent, id); err != nil {
+		return AgentAssignment{}, errors.New("persist SQLite Thread agent")
+	}
 	deferred, err := deferAssignment(ctx, tx, id, agent, actorID, start)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -128,9 +132,6 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=? WHERE id=?`, agent, id); err != nil {
-		return AgentAssignment{}, errors.New("persist SQLite Thread agent")
 	}
 	if key != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
@@ -382,6 +383,10 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		return AgentAssignment{}, err
 	}
 	jobID := ""
+	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
+		return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent")
+	}
 	deferred, err := deferAssignment(ctx, tx, id, agent, actorID, start)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -390,9 +395,6 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
-		return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent")
 	}
 	if key != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {

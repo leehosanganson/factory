@@ -41,10 +41,10 @@ WHEN (OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_a
     DELETE FROM factory_thread_blockers WHERE thread_id=NEW.id;
 END;
 
--- Another owner or agent ends a waiting start, except the one just saved for the new agent.
+-- Another owner or agent ends a waiting start. This version saves the new waiting start after the agent.
 CREATE TRIGGER factory_cancel_waiting_start AFTER UPDATE OF owner, agent ON factory_threads
 WHEN COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR OLD.agent <> NEW.agent BEGIN
-    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id AND (agent <> NEW.agent OR COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,''));
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id;
 END;
 
 -- Tell the Board about waiting tickets when a blocker finishes or opens again. Opening it holds a ready start again.
