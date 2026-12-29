@@ -102,7 +102,7 @@ export function ChoosePasswordPage({ csrf, known, onChanged, onSignOut }: { csrf
 
 // PasswordSettings is the Password section of the Account page. Factory never writes the server's password file, so
 // someone whose password is set there is told that instead of offered a change.
-export function PasswordSettings({ csrf, change, operator }: { csrf: string; change: 'here' | 'password_file'; operator: boolean }) {
+export function PasswordSettings({ csrf, change, operator, onChanged }: { csrf: string; change: 'here' | 'password_file'; operator: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
   const [changed, setChanged] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -119,7 +119,7 @@ export function PasswordSettings({ csrf, change, operator }: { csrf: string; cha
       : "Your password is set in a file on the server, so you can't change it here. Ask your Factory admin to change it."}</p>
       : open ? <>
         <p>Your other browsers will be signed out. This one stays signed in.</p>
-        <PasswordForm csrf={csrf} submitLabel="Save password" onChanged={() => { setOpen(false); setChanged(true); announce(done); }} onCancel={() => setOpen(false)}/>
+        <PasswordForm csrf={csrf} submitLabel="Save password" onChanged={() => { onChanged(); setOpen(false); setChanged(true); announce(done); }} onCancel={() => setOpen(false)}/>
       </> : <>
         {changed && <p data-message="note">{done}</p>}
         <div className="actions"><button type="button" className="secondary" ref={button} onClick={() => { setChanged(false); setOpen(true); }}>Change password</button></div>
