@@ -276,17 +276,25 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	var started *Snapshot
 	current := m.threadSnapshotLocked(thread)
-	if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
+	var pending *PendingStart
+	if agent != "" && start && m.blocked(thread) {
+		assignmentID, err := newJobID()
+		if err != nil {
+			return AgentAssignment{}, err
+		}
+		pending = &PendingStart{ThreadID: id, Agent: agent, RequestedBy: actorID, AssignmentID: assignmentID}
+	} else if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
 		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
 		}
 		started = &job
 	}
-	if thread.agent != agent || started != nil {
+	if thread.agent != agent || started != nil || thread.pending != pending {
 		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
+	thread.pending, thread.reason = pending, ""
 	thread.agent = agent
 	if key != "" {
 		record := agentKeyRecord{agent: assignmentIdentity(agent, start)}
@@ -299,6 +307,9 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 }
 
 func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request) (Snapshot, error) {
+	if m.blocked(thread) {
+		return Snapshot{}, ErrThreadBlocked
+	}
 	jobID, err := newJobID()
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create job ID: %w", err)
@@ -307,6 +318,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	if err != nil {
 		return Snapshot{}, err
 	}
+	m.startedLocked(thread)
 	thread.recordStarter(submitter, created.CreatedAt)
 	m.jobs[jobID].threadID = thread.id
 	if thread.initialJobID == "" {

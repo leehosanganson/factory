@@ -112,12 +112,12 @@ func (o OpenProjects) param() (string, error) {
 }
 
 // projectSQL is how one database reads the project of a run, and the projects of an OpenProjects parameter.
-// The formats take a factory_jobs table name and a placeholder.
-type projectSQL struct{ run, list string }
+// run and list are formats that take a factory_jobs table name and a placeholder. newID is a new random ID in each row.
+type projectSQL struct{ run, list, newID string }
 
 var (
-	sqliteProjectSQL   = projectSQL{run: `json_extract(%s.request_json,'$.repository')`, list: `(SELECT value FROM json_each(%s))`}
-	postgresProjectSQL = projectSQL{run: `(%s.request_json::jsonb)->>'repository'`, list: `(SELECT jsonb_array_elements_text(%s::jsonb))`}
+	sqliteProjectSQL   = projectSQL{run: `json_extract(%s.request_json,'$.repository')`, list: `(SELECT value FROM json_each(%s))`, newID: `lower(hex(randomblob(16)))`}
+	postgresProjectSQL = projectSQL{run: `(%s.request_json::jsonb)->>'repository'`, list: `(SELECT jsonb_array_elements_text(%s::jsonb))`, newID: `gen_random_uuid()::text`}
 )
 
 func (p projectSQL) runProject(table string) string { return fmt.Sprintf(p.run, table) }
@@ -162,7 +162,7 @@ func (p projectSQL) scheduleRunOpen(placeholder string) string {
 }
 
 // projectAdmin is what a store needs from the server to ask who may open a project while no one makes a request.
-// The memory store needs none of this, because it cannot limit a project.
+// The memory store cannot limit a project. It only asks whether a person may still start work.
 type projectAdmin struct {
 	people atomic.Pointer[ProjectPeople]
 }
@@ -177,6 +177,13 @@ type ProjectPeople struct {
 
 // SetProjectPeople tells the store who the admin is and who still has an account.
 func (p *projectAdmin) SetProjectPeople(people ProjectPeople) { p.people.Store(&people) }
+
+// mayStart reports whether a person can still start work they asked for earlier. A nil receiver knows nobody, so it
+// turns nobody away for their account and lets nobody in as the admin.
+func (p *ProjectPeople) mayStart(personID, submitter, owner string) bool {
+	admin := p != nil && p.IsAdmin(personID)
+	return (p == nil || admin || p.IsEnabled(personID)) && threadOwnerMayChange(personID, admin, submitter, owner)
+}
 
 // projectRule is who may open which project, as of one read.
 type projectRule struct {
@@ -361,7 +368,9 @@ func (s *SQLiteStore) RemoveProjectAccess(ctx context.Context, alias, actor stri
 	})
 }
 
-// lockProjectAccess makes Controllers sharing the database change access one at a time. Readers do not wait.
+// lockProjectAccess makes Controllers sharing the database change access one at a time. Readers do not wait, except the
+// release of a waiting start. The order of locks is always admission, ticket row, access. A change of access takes none
+// of the others, so nothing can wait in a circle. A SQLite writer holds the whole database instead.
 const lockProjectAccess = `SELECT pg_advisory_xact_lock(hashtextextended('factory_project_access', 0))`
 
 func (s *PostgresStore) ProjectAccess(ctx context.Context) (ProjectAccessState, error) {

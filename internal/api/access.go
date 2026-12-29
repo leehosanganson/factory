@@ -302,18 +302,20 @@ func (v viewer) assetRows(ctx context.Context, numbers []int64) ([]assetRow, err
 	return rows, nil
 }
 
+func (v viewer) readsTicket(ticket restjobs.ThreadSnapshot) bool {
+	return v.opensThread(ticket) && (v.operator() || restjobs.HoldsThread(v.caller.ID, ticket.Thread.Submitter, ticket.Thread.Owner) ||
+		v.teammate && v.ReadsProject(restjobs.ThreadRepository(ticket)))
+}
+
 func (v viewer) visibleAsset(number int64, ref restjobs.AssetDetails) (assetRow, error) {
 	answer := assetRow{assetResponse: assetResponse{AssetID: assetID(number), Kind: ref.Kind}}
 	switch ref.Kind {
 	case restjobs.AssetTicket:
 		ticket := ref.Ticket
-		if ticket == nil || !v.opensThread(*ticket) {
+		if ticket == nil || !v.readsTicket(*ticket) {
 			return assetRow{}, restjobs.ErrNotFound
 		}
 		project := restjobs.ThreadRepository(*ticket)
-		if !v.operator() && !restjobs.HoldsThread(v.caller.ID, ticket.Thread.Submitter, ticket.Thread.Owner) && !(v.teammate && v.ReadsProject(project)) {
-			return assetRow{}, restjobs.ErrNotFound
-		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.SnapshotTitle(*ticket), project
 		done := ticket.Thread.Status == restjobs.ThreadStatusDone
 		answer.Done = &done
@@ -713,8 +715,27 @@ func (v viewer) Entries(ctx context.Context, thread restjobs.ThreadSnapshot) ([]
 	if err != nil {
 		return nil, nil, err
 	}
+	if blockers, ok := v.h.manager.(restjobs.BlockerStore); ok {
+		events, err := blockers.BlockerEvents(ctx, thread.Thread.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		entries, err := v.blockerEntries(events)
+		if err != nil {
+			return nil, nil, err
+		}
+		comments = append(comments, entries...)
+	}
 	replies, err := store.ThreadReplies(ctx, thread.Thread.ID)
 	return comments, replies, err
+}
+
+func (h *Handler) blockerStore() (restjobs.BlockerStore, error) {
+	store, ok := h.manager.(restjobs.BlockerStore)
+	if !ok {
+		return nil, errThreadsUnavailable
+	}
+	return store, nil
 }
 
 // OwnThreads lists what OwnThread reads.
@@ -911,6 +932,15 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 	return change()
 }
 
+// complete is a change that finishes a ticket. Work that waited for it can start now.
+func (t threadChanges) complete(id string, change func() (restjobs.ThreadSnapshot, error)) (restjobs.ThreadSnapshot, error) {
+	thread, err := t.change(id, change)
+	if err == nil {
+		t.person.h.wakeStarts()
+	}
+	return thread, err
+}
+
 func (t threadChanges) ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error) {
 	if err := t.check(id); err != nil {
 		return restjobs.Criterion{}, err
@@ -957,13 +987,13 @@ func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, e
 }
 
 func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
-	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
 	})
 }
 
 func (t threadChanges) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error) {
-	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.FinishKeptThreadAs(id, principalID, operator, latestID, keptID)
 	})
 }
@@ -975,7 +1005,7 @@ func (t threadChanges) ReopenKeptThreadAs(id, principalID string, operator bool,
 }
 
 func (t threadChanges) CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error) {
-	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteThreadAs(id, principalID, operator)
 	})
 }
@@ -1642,10 +1672,14 @@ func (v viewer) NotebookNames() []string { return notebookNames(v.Notebooks()) }
 
 // AskNotebook asks the Worker about a notebook the person may open. The bool is false when it did not answer.
 func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMessage, bool) {
+	return v.askNotebook(ctx, kind, name, map[string]string{})
+}
+
+func (v viewer) askNotebook(ctx context.Context, kind, name string, args map[string]string) (json.RawMessage, bool) {
 	if !v.CanOpen(name) {
 		return nil, false
 	}
-	data, err := v.h.backend.callNotebook(ctx, kind, name, map[string]string{})
+	data, err := v.h.backend.callNotebook(ctx, kind, name, args)
 	return data, err == nil
 }
 

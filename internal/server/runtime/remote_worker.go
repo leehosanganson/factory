@@ -111,6 +111,7 @@ type remoteWorkerClient struct {
 	// createdAgentsRejected is when the Controller rejected created_agents, in Unix seconds. Later reports omit it for
 	// createdAgentsPause, and then ask again, because the Controller can be updated while the Worker runs.
 	createdAgentsRejected atomic.Int64
+	capabilitiesRejected  atomic.Int64
 	// folderMu guards folderPublished, results stored in projects for the next folder sync.
 	folderMu        sync.Mutex
 	folderPublished []folderPublished

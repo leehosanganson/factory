@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { announce, useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
+import { useAssetLinks } from './use-asset-links';
 import { useAssetChoices } from './asset-data';
 import { assetHref, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
 import { assetFolded, saveAssetFold } from './draft-storage';
@@ -46,6 +47,50 @@ function AssetSearch({ project, excluded, pick, close }: {
     </div>
     {!matches.length && query && <span className="muted">No matches</span>}
   </div>;
+}
+
+function AssetSection({ heading, id, open, expanded, result: { lines, more, total }, toggle, show, triggerButton, remove, busy }: {
+  heading: string; id: string; open: boolean; expanded: boolean; result: ReturnType<typeof assetLines>;
+  toggle: () => void; show: () => void; triggerButton?: React.ReactNode; remove?: (row: TicketAsset) => void; busy?: boolean;
+}) {
+  return !!lines.length && <section data-incoming={heading === 'Linked from' || undefined} className="ticket-asset-lists" aria-label={heading}>
+    <div className="asset-heading"><h3>
+      <button type="button" className="rows-toggle" aria-expanded={open} aria-controls={id} onClick={toggle}>
+        {heading}<small>{total}</small><Icon name="next"/>
+      </button>
+    </h3>{triggerButton}</div>
+    <div id={id} hidden={!open}>
+      <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key}>
+        <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
+          target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
+          {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={icon === 'pullRequest' ? 'GitHub' : 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
+          <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : row.state && row.state[0].toUpperCase() + row.state.slice(1)}</small>
+          <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
+        </a>
+        {remove && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => remove(row)}/>}
+      </li>)}</ul>
+      {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={show}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
+    </div>
+  </section>;
+}
+
+export function LinkedFrom({ id }: { id?: string }) {
+  const { assets, incomplete } = useAssetLinks('linked_from', id);
+  return <Incoming assets={assets} incomplete={incomplete}/>;
+}
+
+export function Incoming({ assets, incomplete }: { assets: LinkedAsset[]; incomplete: boolean }) {
+  const section = useId();
+  const [open, setOpen] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const rows = assets.map(asset => ({ ...asset, at: '', removable: false }));
+  const missing = incomplete ? 'Some links may be missing.' : '';
+  useAnnounce(missing);
+  return <>
+    <AssetSection heading="Linked from" id={section} open={open} expanded={expanded} result={assetLines(rows, expanded)}
+      toggle={() => setOpen(!open)} show={() => setExpanded(!expanded)}/>
+    {missing && <p className="muted">{missing}</p>}
+  </>;
 }
 
 export function useTicketAssets(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>) {
@@ -118,34 +163,17 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
     aria-disabled={busy} onClick={() => { if (!busy) setSearch(!search); }}/>;
   const section = <>
     {(['changed', 'mentioned'] as const).map(group => {
-      const { lines, more, total } = group === 'changed' ? changedRows : mentionedRows;
+      const result = group === 'changed' ? changedRows : mentionedRows;
       const heading = group === 'changed' ? 'Changed' : 'Mentioned';
       const expanded = showAll[group];
       const id = idPrefix + group;
       const open = !folded[group];
-      return !!lines.length && <section key={group} className="ticket-asset-lists" aria-label={heading}>
-        <div className="asset-heading"><h3>
-          <button type="button" className="rows-toggle" aria-expanded={open} aria-controls={id} onClick={() => {
-            setFolded({ ...folded, [group]: open });
-            saveAssetFold(group, open);
-          }}>
-            {heading}<small>{total}</small><Icon name="next"/>
-          </button>
-        </h3>{group === 'mentioned' && triggerButton}</div>
-        <div id={id} hidden={!open}>
-          <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key}>
-            <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
-              target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
-              {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={icon === 'pullRequest' ? 'GitHub' : 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
-              <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : row.state && row.state[0].toUpperCase() + row.state.slice(1)}</small>
-              <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
-            </a>
-            {editable && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => void change(row, false)}/>}
-          </li>)}</ul>
-          {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={() => setShowAll({ ...showAll, [group]: !expanded })}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
-        </div>
-      </section>;
+      return <AssetSection key={group} heading={heading} id={id} open={open} expanded={expanded} result={result}
+        toggle={() => { setFolded({ ...folded, [group]: open }); saveAssetFold(group, open); }}
+        show={() => setShowAll({ ...showAll, [group]: !expanded })} triggerButton={group === 'mentioned' && triggerButton}
+        busy={busy} remove={editable ? row => void change(row, false) : undefined}/>;
     })}
+    <LinkedFrom key={thread.asset_id} id={thread.asset_id}/>
     {editable && search && <AssetSearch project={project} excluded={new Set([thread.asset_id, ...rows.map(row => row.asset_id)])}
       close={close} pick={row => void change({ ...row, group: 'mentioned', at: '', removable: true }, true)}/>}
     {editable && undo && !rows.some(row => row.asset_id === undo.asset_id) && <div className="ticket-undo" data-message="note">Asset removed.<button ref={undoButton} className="quiet" type="button" onClick={() => void change(undo, true)}>Undo</button></div>}

@@ -28,6 +28,7 @@ const AgentAutomatic = "automatic"
 // Thread is an ordered user-facing work context. Its status comes from retained Jobs.
 // Fields, comments, criteria, replies and run transitions count as changes.
 type Thread struct {
+	BlockerFields
 	ID        string    `json:"id"`
 	Submitter string    `json:"submitted_by"`
 	CreatedAt time.Time `json:"created_at"`
@@ -81,6 +82,7 @@ type ThreadSnapshot struct {
 // ThreadSummary is the safe, compact representation returned by Thread listing.
 // Fields marked json:"-" are projection inputs: the API layer decides who sees each.
 type ThreadSummary struct {
+	BlockerFields
 	CriteriaSummary *CriteriaSummary `json:"criteria_summary,omitempty"`
 	State           ThreadState      `json:"state,omitempty"`
 	ID              string           `json:"id"`
@@ -303,6 +305,7 @@ type ThreadStore interface {
 	ChangeCriterionAs(id, actor string, operator bool, change CriterionChange) (Criterion, error)
 	// ThreadAssets are the assets on a Thread, the last added first, without those taken off.
 	ThreadAssets(ctx context.Context, id string) ([]ThreadAsset, error)
+	ThreadLinks(context.Context, ThreadLinkQuery) ([]ThreadLinkSource, bool, error)
 	// LinkThreadAsset puts an asset of a run or a tool on a Thread. A new run replaces the credit unless a person took the asset off.
 	LinkThreadAsset(ctx context.Context, id string, asset ThreadAsset) error
 	// AddThreadAssetAs puts an asset on a Thread for a person, also one that was taken off, and returns it as it is there.
@@ -360,7 +363,8 @@ func (f threadFilter) matchesProject(alias string) bool {
 
 type threadRecord struct {
 	// changed is the last change of the fields; see threadChange for what else counts.
-	changed         threadChange
+	changed threadChange
+	ticketWait
 	pendingStops    int
 	unsettled       bool // a removed run may have sent work that was never confirmed
 	id              string
@@ -618,13 +622,23 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	if jobID != "" && jobID != latest {
 		return ThreadSnapshot{}, ErrNotFound
 	}
+	if m.blocked(thread) {
+		return ThreadSnapshot{}, ErrThreadBlocked
+	}
 	if thread.completedAt == nil {
+		m.startedLocked(thread)
 		now := time.Now().UTC()
 		thread.startedAt = nil
 		thread.completedAt = &now
 		m.touchThreadLocked(id)
 		thread.completedBy = principalID
 		thread.keptJobID = keptID
+		for d := range thread.dependents {
+			if dep := m.threads[d]; dep != nil {
+				m.recordBlocker(dep, BlockerFinished, id)
+				m.releaseLocked(dep)
+			}
+		}
 	}
 	snapshot := m.threadSnapshotLocked(thread)
 	if summary := SummarizeCriteria(thread.criteria); summary != nil {
@@ -654,6 +668,12 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
 		thread.mark(Changer{ChangerPerson, principalID})
 		m.touchThreadLocked(id)
+		// Tickets that have not started wait for this one again.
+		for dependent := range thread.dependents {
+			if dep := m.threads[dependent]; dep != nil {
+				m.recordBlocker(dep, BlockerReopened, id)
+			}
+		}
 	}
 	return m.threadSnapshotLocked(thread), nil
 }
@@ -701,6 +721,9 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 		return ThreadSnapshot{}, err
 	}
 	if change.changes(current.Thread) {
+		if thread.owner != change.Owner {
+			thread.pending, thread.reason = nil, ""
+		}
 		now := nextOwnerChange(thread.ownerAt)
 		m.notifyAssignedLocked(id, actorID, change.Owner, now)
 		thread.startedAt = nil

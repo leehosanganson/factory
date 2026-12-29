@@ -491,7 +491,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 		queryAllowed = digestQueryAllowed(query)
 	}
 	if r.URL.Path == "/ui/api/v1/assets" && r.URL.RawQuery != "" {
-		queryAllowed = r.Method == http.MethodGet && len(query) == 1 && (len(query["project"]) == 1 || len(query["ids"]) == 1)
+		queryAllowed = r.Method == http.MethodGet && len(query) == 1 && (len(query["project"]) == 1 || len(query["ids"]) == 1 || len(query["links"]) == 1 || len(query["linked_from"]) == 1)
 	}
 	if isJobFilesPath(r.URL.Path) && r.URL.RawQuery != "" {
 		queryAllowed = r.Method == http.MethodGet && jobFilesQueryAllowed(query)

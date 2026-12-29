@@ -167,10 +167,11 @@ func (c RemoteWorkerConfig) AutoChecksEnabled() bool {
 
 // RemoteHarnessConfig is a locally trusted harness and its repository scope.
 type RemoteHarnessConfig struct {
-	Adapter      string   `json:"adapter,omitempty"`
-	Executable   string   `json:"executable"`
-	Args         []string `json:"args"`
-	Repositories []string `json:"repositories"`
+	Capabilities []CapabilityDeclaration `json:"capabilities,omitempty"`
+	Adapter      string                  `json:"adapter,omitempty"`
+	Executable   string                  `json:"executable"`
+	Args         []string                `json:"args"`
+	Repositories []string                `json:"repositories"`
 }
 
 // RemoteWorkerLimits bounds execution on this Worker.
@@ -327,6 +328,9 @@ func (c RemoteWorkerConfig) Validate() error {
 	for name, profile := range c.HarnessProfiles {
 		if !remoteWorkerProfileNamePattern.MatchString(name) || strings.TrimSpace(profile.Executable) == "" || strings.ContainsAny(profile.Executable, "{}") || strings.ContainsRune(profile.Executable, 0) {
 			return errors.New("harness profile name or executable is invalid")
+		}
+		if !validDeclarations(profile) {
+			return errors.New("invalid harness capabilities")
 		}
 		switch profile.Adapter {
 		case "":

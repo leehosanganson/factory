@@ -50,6 +50,19 @@ An issue for a new feature or a changed screen is ready to build when it has use
 
 A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes a screen, add a picture of the new look.
 
+### Start a mock-up with Factory UI
+
+From `frontend/`, install the app dependencies with `npm ci` and Chromium with `npx playwright install chromium`. Install OpenPencil separately. These commands make a local file, not a page in Factory:
+
+```sh
+npm install --prefix /tmp/pencil --ignore-scripts @open-pencil/cli@0.19.0
+OPENPENCIL_DIR=/tmp/pencil npm run library -- /tmp/factory-ui.fig
+```
+
+Open a copy of `factory-ui.fig` in OpenPencil. Add a frame beside the light and dark sheets. Place instances of the parts from the matching sheet in it. Change the button labels and export just your frame. Name any missing or changed parts under **New parts** in the issue.
+
+Only the sample buttons have editable labels. Other parts are pictures, not live controls. Widening a picture can crop its corners. The command does not publish the file or refresh other drawings. To check the list of part keys without OpenPencil, run `node --test library.test.mjs` with Chromium installed. Review changes to that list when you add, rename or remove a sample.
+
 ## Making a feature
 
 1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups, agree on one, and put it in the [issue](#issues) with the user stories before building it.

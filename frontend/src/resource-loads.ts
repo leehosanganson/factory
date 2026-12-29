@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ApiError } from './api';
 import { follow, ticketNews } from './asset-news';
 import { notebookCall } from './notebook-api';
+import { readOnNews } from './read-on-news';
 import type { Thread } from './thread-card';
 import { newestThreadRead, type ThreadPage } from './thread-reads';
 
@@ -87,50 +88,52 @@ export function useRequests(role: string | undefined, version?: number, live = f
   const refresh = useCallback(() => { quiet.current = true; setAttempt(value => value + 1); }, []);
   useEffect(() => {
     if (role === undefined) return;
-    const controller = new AbortController();
     const submitter = role === 'submitter';
     const scopes = submitter ? ['', 'project'] : [''];
-    let incoming: Thread[] = [];
-    const started = ++order.current;
-    const streams = version === undefined && !quiet.current;
-    quiet.current = again.current = false;
-    busy.current = true;
-    // The project page replaces a snapshot only once all pages have arrived. Everything streams rows.
-    if (streams) { setThreads([]); setState('loading'); }
-    // A ticket that was read on its own after this listing began is newer than its row here.
-    const settle = () => {
-      for (const [id, single] of singles.current) if (single.order > started) incoming = putSingle(incoming, id, single.thread);
-      return incoming;
-    };
-    const add = (rows: Thread[]) => {
-      if (controller.signal.aborted) return;
-      incoming = mergeThreads(incoming, rows);
-      if (streams) setThreads(settle());
-    };
-    (async () => {
+    const load = async (signal: AbortSignal, page: AbortSignal) => {
+      let incoming: Thread[] = [];
+      const started = ++order.current;
+      const streams = version === undefined && !quiet.current;
+      quiet.current = again.current = false;
+      busy.current = true;
+      // The project page replaces a snapshot only once all pages have arrived. Everything streams rows.
+      if (streams) { setThreads([]); setState('loading'); }
+      // A ticket that was read on its own after this listing began is newer than its row here.
+      const settle = () => {
+        for (const [id, single] of singles.current) if (single.order > started) incoming = putSingle(incoming, id, single.thread);
+        return incoming;
+      };
+      const add = (rows: Thread[]) => {
+        if (page.aborted) return;
+        incoming = mergeThreads(incoming, rows);
+        if (streams) setThreads(settle());
+      };
       try {
-        for (const scope of scopes) await readRequests(submitter, scope, controller.signal, add);
-        if (controller.signal.aborted) return;
+        for (const scope of scopes) await readRequests(submitter, scope, signal, add);
+        if (page.aborted) return;
         setThreads(settle());
         singles.current.clear();
         setState('done');
       } catch {
-        if (controller.signal.aborted) return;
+        if (page.aborted) return;
         settle();
         setThreads(previous => previous.length ? previous : incoming);
         setState(previous => previous === 'done' ? previous : incoming.length || previous === 'partial' ? 'partial' : 'failed');
       } finally {
-        if (!controller.signal.aborted) {
+        if (!page.aborted) {
           setPending(false);
           busy.current = false;
           if (again.current) refresh();
         }
       }
-    })();
+    };
+    if (version !== undefined) return readOnNews(load, () => true).stop;
+    const controller = new AbortController();
+    void load(controller.signal, controller.signal);
     return () => controller.abort();
   }, [role, attempt, version, refresh]);
   useEffect(() => {
-    if (!live || role === undefined) return;
+    if (!live || role === undefined || version !== undefined) return;
     const page = new AbortController();
     const { signal } = page;
     const stop = follow(ticketNews, async ids => {
@@ -153,6 +156,6 @@ export function useRequests(role: string | undefined, version?: number, live = f
       }
     });
     return () => { stop(); page.abort(); };
-  }, [role, live, refresh]);
+  }, [role, live, version, refresh]);
   return { threads, state, pending, retry: () => { setPending(true); setAttempt(value => value + 1); } };
 }

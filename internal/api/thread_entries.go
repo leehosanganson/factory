@@ -222,7 +222,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 }
 
 // timeline is the Thread's discussion for callerID. Only holders see the first request's text, and only whoever sees
-// a whole Job sees its agent's name.
+// a whole Job sees its agent's name. ThreadLinks in the stores follows the same rules for its texts.
 func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, replies []restjobs.ThreadReply, callerID string) []restjobs.ThreadEntry {
 	holds := restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	entries := make([]restjobs.ThreadEntry, 0, len(comments)+len(replies)+3*len(snapshot.Jobs))
