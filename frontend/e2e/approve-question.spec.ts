@@ -45,8 +45,8 @@ test('the question offers the check first and Approve anyway last, and says the 
   await openReview(page, { jobs: [result({ verification: { checks: [{ name: 'tests', outcome: 'failed', detail: '2 tests failed.' }, { name: 'lint', outcome: 'passed' }], limitations: [agentOnly] } })] });
   const block = page.getByRole('region', { name: 'Outcome and next action' });
   const ask = review(page).getByRole('button', { name: 'Check this work', exact: true });
-  await expect(block.locator('.check-mark')).toHaveText('1 failed');
-  await expect(block.locator('.check-mark')).toHaveAccessibleName('1 failed: Project tests failed, Project lint check passed');
+  await expect(review(page).locator('.check-mark')).toHaveText('1 failed');
+  await expect(review(page).locator('.check-mark')).toHaveAccessibleName('1 failed: Project tests failed, Project lint check passed');
   await expect(block.getByText(/The agent can still be wrong/)).toHaveCount(0);
   await expect(ask).toHaveCount(1);
 
@@ -55,7 +55,7 @@ test('the question offers the check first and Approve anyway last, and says the 
   await expect(question(page).getByRole('button', { name: 'Approve anyway', exact: true })).toHaveClass(/secondary/);
   await expect(ask).toHaveCount(1);
   await expect(ask).not.toHaveClass(/secondary/);
-  await expect(block.locator('.check-mark')).toHaveCount(0);
+  await expect(review(page).locator('.check-mark')).toHaveCount(0);
   // The check that failed stays in words, with a mark, and its detail stands in from it.
   const rows = block.locator('.check-results > li');
   await expect(rows).toHaveCount(1);
@@ -92,6 +92,7 @@ test('Approve asks when another branch is open and then adds the change to it', 
   page.on('request', (request) => { if (request.url().endsWith('/merge')) sent.push(request.headers()['factory-open-branch']); });
   await expect(review(page).locator('.approve-error')).toHaveText('Branch other is open, but this change started from main.');
   await approve(page).click();
+  await expect(review(page).getByText('Branch other is open, but this change started from main.', { exact: true })).toHaveCount(1);
   await expect(question(page)).toContainText('Branch other is open, but this change started from main.');
   await expect(question(page)).toContainText('If you approve, the change is added to other. Factory does not switch branches.');
   expect(mock.merges).toBe(0);
@@ -107,6 +108,19 @@ test('Approve names only the open branch when the start is unknown', async ({ pa
   await approve(page).click();
   await expect(question(page)).toContainText('Branch topic/新 is open.');
   await expect(question(page)).not.toContainText('started from');
+});
+
+test('Send back shows the draft and line notes it sends', async ({ page }) => {
+  const mock = await openReview(page);
+  const send = review(page).locator('.ticket-choice').getByRole('button', { name: 'Send back' });
+  await addNote(page, '“Use make run to start.”', 'Once is enough.');
+  await expect(send).toHaveText('Send back 1 note');
+  await page.locator('#thread-comment').fill('Shorter');
+  await expect(send).toHaveText('Send back Draft + 1 note');
+  await expect(send).toHaveAccessibleDescription('Draft + 1 note');
+  await send.click();
+  await expect.poll(() => mock.bodies[0]).toContain('Shorter');
+  expect(mock.bodies[0]).toContain('Once is enough.');
 });
 
 test('Approve asks when document notes were not sent', async ({ page }) => {
@@ -162,14 +176,14 @@ test('a newer result closes the question', async ({ page }) => {
   expect(mock.merges).toBe(0);
 });
 
-test('one mark counts the checks beside Approve; their words open below, and a problem is always in words', async ({ page }) => {
+test('one mark counts the checks beside Approve; their words open above it, and a problem is always in words', async ({ page }) => {
   const passed = ['tests', 'lint', 'vet', 'build', 'website'].map((name) => ({ name, outcome: 'passed' }));
   const mock = await openReview(page, { jobs: [result({ verification: { checks: passed } })] });
-  const block = page.getByRole('region', { name: 'Outcome and next action' });
+  const block = review(page);
   const mark = block.locator('.check-mark');
   await expect(mark).toHaveText('5 passed');
   await expect(mark.locator('svg')).toHaveCount(2);
-  await expect(mark).toHaveAccessibleName('5 passed: Project tests passed, Project lint check passed, Go code check passed, Project build passed, Website pages and links passed');
+  await expect(mark).toHaveAccessibleName('5 of 5 passed');
   await expect(block.locator('.check-results > li')).toHaveCount(0);
   await expect(mark).toHaveAttribute('aria-expanded', 'false');
   await mark.focus();
@@ -180,7 +194,7 @@ test('one mark counts the checks beside Approve; their words open below, and a p
   await page.reload();
   // The count is of what decides the mark, and the name still has every check.
   await expect(mark).toHaveText('1 failed');
-  await expect(mark).toHaveAccessibleName(/^1 failed: Project check 2 failed, .*, Project check 1 passed$/);
+  await expect(mark).toHaveAccessibleName('1 of 7 failed');
   await expect(block.locator('.check-results > li')).toHaveText(['Project check 2 failed.']);
   await mark.click();
   await expect(block.locator('.check-results > li')).toHaveCount(5);

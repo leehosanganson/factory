@@ -58,25 +58,35 @@ export function checkState(job: Job): CheckState | undefined {
 // The mark already says these.
 const saidByMark = [agentNotVerdictLimitation, noProjectChecksLimitation, noWebPagesLimitation, chosenNoChecksLimitation, notebookChecksSkippedLimitation, 'No operator-configured verification checks were run.'];
 
-// useRunChecks gives a run's checks as two parts: the mark, which stands beside the decision and counts the results, or names the only check when it passed, and what goes below it.
-// Below, a check that did not pass is always in words. The mark opens the rest, because a phone has no tooltips.
+export function focusWhenScrollable(list: HTMLDivElement | null) {
+  if (!list) return;
+  const overflow = new ResizeObserver(() => { list.tabIndex = list.scrollHeight > list.clientHeight ? 0 : -1; });
+  overflow.observe(list);
+  return () => overflow.disconnect();
+}
+
+// useRunChecks gives a run's checks as the mark, which counts the results, or names the only check when it passed, and the words.
+// below is always in the run's block: a check that did not pass. opened stands beside the mark once it is pressed and has them
+// all, because a phone has no tooltips and the mark may stay in sight while that block does not. Only one of the two shows.
 // While Approve asks about the same checks, only their results stay, so the page says the warning once.
 // words puts the run's limitations in plain words; without it, as for someone else's run, only the results are shown.
 export function useRunChecks(job?: Job, { words, asking = false }: { words?: Record<string, string>; asking?: boolean } = {}) {
   const [openFor, setOpenFor] = useState<string>();
   const panel = useId();
   const state = job && checkState(job);
-  if (!job || !state && !onlyDocuments(job)) return { mark: null, below: null };
+  if (!job || !state && !onlyDocuments(job)) return { mark: null, below: null, opened: null };
   const checks = problemsFirst(job.verification?.checks ?? []);
   const problems = checks.filter((check) => check.outcome !== 'passed');
   const limitations = job.verification?.limitations ?? [];
-  const open = openFor === job.id && checks.length > 0;
+  const open = !asking && openFor === job.id && checks.length > 0;
   const review = job.pull_request?.review?.state;
   const readFirst = words && open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
   const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
-  const counted = state && `${problems.length ? problems.filter((check) => state.tone !== 'failed' || check.outcome === 'failed').length : checks.length} ${state.word.toLowerCase()}`;
-  const mark = !state || asking && state.tone !== 'passed' && state.tone !== 'quiet' || job.failure_reason && !checks.length ? null : checks.length ? (
-    <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={`${counted}: ${checks.map(checkResult).join(', ')}`} onClick={() => setOpenFor(open ? undefined : job.id)}>
+  const count = problems.length ? problems.filter((check) => state?.tone !== 'failed' || check.outcome === 'failed').length : checks.length;
+  const counted = state && `${count} ${state.word.toLowerCase()}`;
+  const summary = checks.length > 3 ? `${count} of ${checks.length} ${state?.word.toLowerCase()}` : `${counted}: ${checks.map(checkResult).join(', ')}`;
+  const mark = !state || asking || job.failure_reason && !checks.length ? null : checks.length ? (
+    <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={summary} onClick={() => setOpenFor(open ? undefined : job.id)}>
       <Icon name={state.icon} />
       <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : counted}</span>
       <Icon name="chevronDown" />
@@ -89,12 +99,12 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
     </span>
   );
   const listed = open ? checks : problems;
-  const below = !!(listed.length || said.length) && (
-    <div className="safe-outcome" id={panel}>
+  const list = !!(listed.length || said.length) && (
+    <div className="safe-outcome" id={panel} ref={open ? focusWhenScrollable : undefined}>
       <CheckList key={job.id} checks={listed} commands={open} />
       {said.map((limitation) => <p className="muted" key={limitation}>{words?.[limitation] ?? limitation}</p>)}
       {readFirst && <p className="muted">{words[agentNotVerdictLimitation] ?? agentNotVerdictLimitation}</p>}
     </div>
   );
-  return { mark, below };
+  return { mark, below: open ? null : list, opened: open ? list : null };
 }

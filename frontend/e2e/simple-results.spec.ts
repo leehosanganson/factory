@@ -34,11 +34,11 @@ test('the run that Approve will merge supplies its summary, project and checks b
   const block = review(page).locator('.decision-block');
   await expect(block.locator('.result-summary')).toHaveText('Replaced the logo.');
   await expect(block.locator('.result-project')).toHaveText('Project: site');
-  await expect(block.locator('.decision-actions > .check-mark')).toHaveAttribute('data-check', 'passed');
+  await expect(review(page).locator('.ticket-choice .check-mark')).toHaveAttribute('data-check', 'passed');
   await expect(review(page).getByText('Latest run', { exact: true })).toBeVisible();
-  const top = async (selector: string) => (await block.locator(selector).boundingBox())!.y;
-  expect(await top('.approve-note')).toBeLessThan(await top('.decision-actions > .check-mark'));
-  expect(await top('.result-summary')).toBeLessThan(await top('.decision-actions > .check-mark'));
+  const top = async (selector: string) => (await review(page).locator(selector).boundingBox())!.y;
+  expect(await top('.approve-note')).toBeLessThan(await top('.ticket-choice .check-mark'));
+  expect(await top('.result-summary')).toBeLessThan(await top('.ticket-choice .check-mark'));
   expect(await top('.pr-link')).toBeLessThanOrEqual(await top('.approve-button'));
 });
 

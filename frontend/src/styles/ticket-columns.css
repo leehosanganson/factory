@@ -1,10 +1,10 @@
 /* A ticket has two columns when the ticket itself, not the window, has the room: the title, the text and the talk on the
    left, and what it is about on the right. Both come from the same elements, so what someone types stays when a tablet turns. */
 .ticket-layout { container: ticket / inline-size; }
-.thread-result { display: grid; grid-template-columns: minmax(0, 1fr); }
+.ticket-body { display: grid; grid-template-columns: minmax(0, 1fr); }
 /* In one column the facts stand under the title, and the lists after the text. The keyboard and a screen reader still reach
    the text before the facts: reading-flow cannot put it between parts of .ticket-side, and Tab would then skip the criteria. */
-.thread-result > h2 { order: -2; }
+.ticket-body > h2 { order: -2; }
 .ticket-about { order: -1; min-width: 0; }
 .ticket-side { display: contents; }
 .ticket-talk { min-width: 0; }
@@ -15,10 +15,12 @@
   .ticket-header .criteria-jump:not([hidden]) { display: none; }
   .workbench .request-top { position: sticky; top: 0; z-index: 5; background: var(--paper); }
   .workbench .ticket-page > .thread-review { max-width: 1080px; padding-bottom: 0; }
-  .thread-result { grid-template: auto auto 1fr / minmax(0, 1fr) 332px; column-gap: var(--space-6); margin-right: calc(-1 * var(--space-2)); }
-  .thread-result > h2 { grid-area: 1 / 1; order: 0; }
-  .thread-result > .ticket-story { grid-area: 2 / 1; }
-  .thread-result > .ticket-talk { grid-area: 3 / 1; }
+  .thread-result { --side-width: 332px; margin-right: calc(-1 * var(--space-2)); }
+  .ticket-body { grid-template: auto auto 1fr / minmax(0, 1fr) var(--side-width); column-gap: var(--space-6); }
+  .ticket-choice { margin-right: calc(var(--side-width) + var(--space-6)); }
+  .ticket-body > h2 { grid-area: 1 / 1; order: 0; }
+  .ticket-body > .ticket-story { grid-area: 2 / 1; }
+  .ticket-body > .ticket-talk { grid-area: 3 / 1; }
   /* The inner space is where the check boxes, hover grounds and focus rings reach to, so the scrolling edge cuts none off. */
   .ticket-side {
     /* The first fact stands beside the first line of the title. */
@@ -28,7 +30,12 @@
     margin-top: calc(var(--side-top) - var(--bar)); padding: 4px var(--space-2) var(--space-1) var(--space-4);
     max-height: calc(100dvh - var(--ticket-top) - var(--side-top) - var(--space-8) - 20px); overflow: hidden auto;
   }
+  /* The row with Approve stands below .ticket-body. The side reaches down beside it, so it does not move at the end. */
+  .ticket-body:has(+ .ticket-choice) > .ticket-side { margin-bottom: calc(-1 * (var(--button-height) + 9px + var(--space-4) + max(8px, env(safe-area-inset-bottom)))); }
   .ticket-page > .thread-review .ticket-side { --title-line: 1.875rem; --bar: calc(45px + var(--space-6)); max-height: calc(100dvh - var(--side-top) - 40px); }
+
+  /* Beside the row nothing is covered, so Tab there keeps no room for it and leaves the discussion where it is. */
+  .workbench .ticket-body:has(+ .ticket-choice) .ticket-side :is(a, button, input, textarea, summary, [tabindex]) { scroll-margin-bottom: var(--space-1); }
 
   /* One line for every word: marks, faces and check boxes stand left of it, and words without a mark start on it too. */
   .ticket-side { --face-size: 20px; --words: 24px; }
@@ -57,5 +64,5 @@
   .workbench:has(.request-peek) [inert], .peek-shade, .workbench .peek-actions { display: none; }
   .workbench .request-peek { position: static; margin: 0; width: 100%; box-shadow: none; }
   .workbench .request-peek, .workbench .thread-review .ticket-side { height: auto; max-height: none; overflow: visible; }
-  .workbench .thread-review .ticket-side { position: static; }
+  .workbench .thread-review :is(.ticket-side, .ticket-choice) { position: static; }
 }

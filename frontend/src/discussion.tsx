@@ -1,5 +1,5 @@
 import { DiscussionList } from './discussion-list';
-import { narrowDiscussion } from './layout';
+import { narrowDiscussion, shortHeight } from './layout';
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Face } from './face';
@@ -32,7 +32,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: boolean; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -134,6 +134,20 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const attempt = useRef<{ text: string; key: string; steerJob?: string } | undefined>(undefined);
   const composer = useRef<HTMLFormElement>(null);
   const latest = threadJobs.at(-1);
+  const earlierResult = actionable && actionable !== latest ? actionable : undefined;
+  const target = useRef<HTMLLIElement>(null);
+  const [jump, setJump] = useState(false);
+  useLayoutEffect(() => {
+    if (!jump) return;
+    target.current?.focus({ preventScroll: true });
+    target.current?.scrollIntoView({ block: 'start' });
+    setJump(false);
+  }, [jump]);
+  function showEarlier() {
+    setSelected('All');
+    setBoundary(undefined);
+    setJump(true);
+  }
   const submitter = !threadReadOnly && thread.mine !== false && requestStatus(thread).key !== 'done';
   const running = submitter && threadJobs.some(job => job.id === steerable && job.status === 'running') ? steerable : undefined;
   // Only "Interrupt" sends a steer note. "Later" is an ordinary comment, which the next run reads.
@@ -204,21 +218,34 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
 
   useEffect(() => {
     const viewport = window.visualViewport;
-    const sheet = composer.current?.closest<HTMLElement>('.request-peek');
-    if (!viewport) return;
+    const surface = composer.current?.closest<HTMLElement>('.request-peek, .ticket-page');
+    if (!viewport || !surface) return;
+    const sheet = surface.matches('.request-peek');
     const fit = () => {
-      if (!sheet) return;
-      if (!window.matchMedia(narrowDiscussion).matches) {
-        sheet.style.height = sheet.style.top = '';
-        return;
+      // A software keyboard can shrink only the visible viewport, leaving media queries unchanged.
+      const covered = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
+      surface.toggleAttribute('data-short', viewport.height < shortHeight);
+      surface.style.setProperty('--visible-height', viewport.height + 'px');
+      if (sheet) {
+        const fitSheet = covered > 0 || window.matchMedia(narrowDiscussion).matches;
+        surface.style.height = fitSheet ? viewport.height + 'px' : '';
+        surface.style.top = fitSheet ? viewport.offsetTop + 'px' : '';
+      } else {
+        surface.style.setProperty('--covered-bottom', covered + 'px');
+        surface.style.paddingBottom = covered ? covered + 'px' : '';
       }
-      sheet.style.height = viewport.height + 'px';
-      sheet.style.top = viewport.offsetTop + 'px';
     };
     const resize = () => {
       fit();
       const field = document.activeElement;
-      if (field instanceof HTMLTextAreaElement && field.closest('.thread-result')) field.scrollIntoView({ block: 'nearest' });
+      if (field instanceof HTMLTextAreaElement && surface.contains(field)) {
+        field.scrollIntoView({ block: 'nearest' });
+        // The decision row stands on the keyboard. A field in the column beside it is not covered.
+        const box = field.getBoundingClientRect();
+        const row = surface.querySelector('.ticket-choice')?.getBoundingClientRect();
+        const end = Math.min(viewport.offsetTop + viewport.height, row && row.left < box.right && row.right > box.left ? row.top : Infinity);
+        if (!sheet && box.bottom > end) window.scrollBy(0, box.bottom - end + 8);
+      }
     };
     fit();
     viewport.addEventListener('resize', resize);
@@ -226,7 +253,10 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
     return () => {
       viewport.removeEventListener('resize', resize);
       viewport.removeEventListener('scroll', fit);
-      if (sheet) sheet.style.height = sheet.style.top = '';
+      surface.removeAttribute('data-short');
+      surface.style.removeProperty('--visible-height');
+      surface.style.removeProperty('--covered-bottom');
+      surface.style.height = surface.style.top = surface.style.paddingBottom = '';
     };
   }, []);
 
@@ -277,7 +307,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   function runRow(job: Job) {
     const content = run?.(job);
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
-    return <li key={rowKey(job)} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
+    return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === earlierResult ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
       <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
       {content}
     </li>;
@@ -344,13 +374,19 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   }}/>;
   const readNote = readNow === 'now' ? 'The agent pauses, reads this note and carries on with its work kept.' : 'The agent keeps working and reads this when it next starts.';
   const prompt = canStart && latest?.status === 'failed' ? 'Send back to the agent' : 'Add a comment';
+  const noteCount = going.length ? `${going.length} ${going.length === 1 ? 'note' : 'notes'}` : '';
+  const pending = [text.trim() && 'Draft', noteCount].filter(Boolean).join(' + ');
+  function sendBack() {
+    if (ready) void send();
+    else composer.current?.querySelector('textarea')?.focus();
+  }
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
     <CommentField placeholder={prompt} project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering || (decision && !going.length)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
-      : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${going.length} ${going.length === 1 ? 'note' : 'notes'}` : action}</button>}
+      : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
     {running && canReadNow && <div className="read-choice">
       <div role="radiogroup" aria-label="When the agent reads it" aria-describedby="read-choice-note" title={readNote} className="segments read-choice-options">
         {([['now', 'Interrupt'], ['next', 'Later']] as const).map(([value, label]) => (
@@ -376,7 +412,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const assets = useLinkedAssets(rows.filter(row => row.kind !== 'request').map(row => row.body).join('\n'));
   const orderLabel = oldest ? 'Oldest first. Switch to newest first' : 'Newest first. Switch to oldest first';
   const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
-  return <AssetLinks value={assets}>
+  return <AssetLinks value={assets}><div className="ticket-body">
     {heading}
     {(showRequest || todo) && <ol className="ticket-story">
       {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
@@ -406,5 +442,5 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
       </div>}
       {details}
     </div>
-  </AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showEarlier : undefined, pending, sendBack })}</AssetLinks>;
 }

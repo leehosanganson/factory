@@ -281,7 +281,7 @@
 .brand::before { width: 26px; height: 26px; }
 
 /* Keep document headings separate from the dashboard hierarchy. */
-.workbench .thread-review .thread-result > h2, .workbench .request-composer h2, .workbench .confirm-layer h2, .workbench .assignee-sheet h2 { font: var(--type-title); }
+.workbench .thread-review .ticket-body > h2, .workbench .request-composer h2, .workbench .confirm-layer h2, .workbench .assignee-sheet h2 { font: var(--type-title); }
 .workbench .settings-page .panel.narrow { padding: 20px; }
 .settings-page .panel.narrow > .eyebrow { display: none; }
 .settings-list { margin: 0; padding: 0; list-style: none; }

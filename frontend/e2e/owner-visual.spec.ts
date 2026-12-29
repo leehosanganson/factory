@@ -41,7 +41,7 @@ for (const width of [1440, 1024, 390]) {
     await expect(page.locator('.check-mark')).toHaveAccessibleName('1 passed: exact-content passed');
     const changes = page.locator('.job-changes');
     await expect(changes.getByRole('heading', { name: 'What changed', exact: true })).toBeVisible();
-    await expect(page.locator('.decision-block').getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
+    await expect(page.locator('.thread-result').getByRole('link', { name: 'Open pull request #7' })).toHaveAttribute('href', 'https://github.com/example/fixture/pull/7');
     await expect(page.locator('.decision-block .file-total')).toHaveText('3+ files');
     await expect(changes).not.toContainText(/release.yaml|label: draft|logo.png/);
     await expect(changes.getByRole('group', { name: /^Change to docs\// })).toContainText("The rest of this file's change is not shown here.");

@@ -54,8 +54,9 @@ func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number i
 	return g.MergeIf(ctx, repository, number, expectedHeadSHA, nil)
 }
 
-// MergeIf checks permission after provider reads and before each merge PUT.
-func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func() error) (MergeResult, error) {
+// MergeIf reads the pull request and calls authorize before each merge PUT, with
+// the base branch GitHub just reported, empty when it reported none.
+func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func(base string) error) (MergeResult, error) {
 	if ctx == nil || !g.MergeReady() {
 		return MergeResult{}, errors.New("GitHub provider is not configured")
 	}
@@ -63,34 +64,38 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 		return MergeResult{}, errors.New("invalid GitHub merge request")
 	}
 	endpoint := g.pullEndpoint(repository, number)
-	var pr struct {
-		State          string  `json:"state"`
-		Merged         *bool   `json:"merged"`
-		MergeCommitSHA *string `json:"merge_commit_sha"`
-		MergeableState string  `json:"mergeable_state"`
-	}
-	if status, message, err := g.callJSON(ctx, http.MethodGet, endpoint, nil, &pr); err != nil {
-		return MergeResult{}, g.mergeError(status, message, "")
-	}
-	if pr.Merged == nil {
-		return MergeResult{}, fmt.Errorf("%w: pull request response was incomplete", ErrMergeUnavailable)
-	}
-	if *pr.Merged {
-		g.forgetReview(repository, number)
-		result := MergeResult{AlreadyMerged: true}
-		if pr.MergeCommitSHA != nil {
-			result.SHA = *pr.MergeCommitSHA
-		}
-		return result, nil
-	}
-	if pr.State != "open" {
-		return MergeResult{}, ErrMergeClosed
-	}
-
 	method := "squash"
 	for attempt := 0; ; attempt++ {
+		// Read again before a second attempt: the base can change meanwhile.
+		var pr struct {
+			State          string  `json:"state"`
+			Merged         *bool   `json:"merged"`
+			MergeCommitSHA *string `json:"merge_commit_sha"`
+			MergeableState string  `json:"mergeable_state"`
+			Base           struct {
+				Ref string `json:"ref"`
+			} `json:"base"`
+		}
+		if status, message, err := g.callJSON(ctx, http.MethodGet, endpoint, nil, &pr); err != nil {
+			return MergeResult{}, g.mergeError(status, message, "")
+		}
+		if pr.Merged == nil {
+			return MergeResult{}, fmt.Errorf("%w: pull request response was incomplete", ErrMergeUnavailable)
+		}
+		if *pr.Merged {
+			g.forgetReview(repository, number)
+			result := MergeResult{AlreadyMerged: true}
+			if pr.MergeCommitSHA != nil {
+				result.SHA = *pr.MergeCommitSHA
+			}
+			return result, nil
+		}
+		if pr.State != "open" {
+			return MergeResult{}, ErrMergeClosed
+		}
 		if authorize != nil {
-			if err := authorize(); err != nil {
+			if err := authorize(pr.Base.Ref); err != nil {
+				g.forgetReview(repository, number)
 				return MergeResult{}, err
 			}
 		}

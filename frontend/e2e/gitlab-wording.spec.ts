@@ -39,7 +39,7 @@ for (const provider of ['gitlab', 'github']) {
       if (width === 1280) await page.keyboard.press('Escape');
       await page.locator('[data-thread-id="footer"]').click();
       const result = page.locator('.thread-result');
-      await expect(result.locator('.decision-block').getByRole('link', { name: `Open ${label.toLowerCase()}` })).toHaveAttribute('href', link);
+      await expect(result.getByRole('link', { name: `Review changes, ${label.toLowerCase()}` })).toHaveAttribute('href', link);
       await expect(result).not.toContainText(gitlab ? /pull request/i : /merge request/i);
       await result.locator('.decision-block').scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${path}-result.png` });
