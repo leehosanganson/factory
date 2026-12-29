@@ -105,12 +105,17 @@ func runThreadChanges(t *testing.T, watched, writer ThreadStore, settle time.Dur
 		name string
 		run  func() error
 	}{
+		{"backlog", func() error {
+			yes := true
+			_, err := writer.MoveThreadAs(before, "alice", false, "", "", &yes)
+			return err
+		}},
 		{"priority", func() error { _, err := writer.SetThreadPriorityAs(before, "alice", false, "high"); return err }},
 		{"labels", func() error {
 			_, err := writer.SetThreadLabelsAs(before, "alice", false, []string{"Design"})
 			return err
 		}},
-		{"position", func() error { _, err := writer.MoveThreadAs(before, "alice", false, "", created); return err }},
+		{"position", func() error { _, err := writer.MoveThreadAs(before, "alice", false, "", created, nil); return err }},
 		{"due date", func() error {
 			_, err := writer.AssignThreadDatesAs(before, "alice", false, "2027-01-02", nil)
 			return err

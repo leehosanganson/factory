@@ -113,7 +113,7 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 		return
 	}
 	if isDashboardOperator(r) {
-		writeJSON(w, http.StatusOK, dashboardThreadPage{Threads: h.projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
+		writeJSON(w, http.StatusOK, dashboardThreadPage{SupportsBacklog: true, Threads: h.projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 		return
 	}
 	assets := h.ticketAssetIDs(page.Threads)
@@ -196,7 +196,7 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusOK, teammateThreadPage{Threads: rows, HasMore: page.HasMore, NextCursor: cursor})
 		return
 	}
-	writeJSON(w, http.StatusOK, submitterThreadPage{Threads: h.projectDashboardThreadSummaries(page.Threads, principalID), HasMore: page.HasMore, NextCursor: cursor})
+	writeJSON(w, http.StatusOK, submitterThreadPage{SupportsBacklog: true, Threads: h.projectDashboardThreadSummaries(page.Threads, principalID), HasMore: page.HasMore, NextCursor: cursor})
 }
 
 type threadListQuery struct {

@@ -398,6 +398,13 @@ func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
 		t.Fatalf("goal list status=%d body=%s, want the todo count", list.Code, list.Body.String())
 	}
 
+	yes := true
+	if _, err := manager.MoveThreadAs(ticket.Thread.ID, "alice", false, "", "", &yes); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(read(namedPrincipalToken("alice")).Progress); !strings.Contains(got, `"todo":0,"backlog":1`) {
+		t.Fatalf("progress after move = %s", got)
+	}
 	assignAgent(t, handler, ticket.Thread.ID, "automatic", namedPrincipalToken("alice"), "", http.StatusOK)
 	if want := `{"total":2,"todo":0,"done":0,"in_progress":2,"needs_attention":0,"review":0,"stopped":0}`; string(read(namedPrincipalToken("alice")).Progress) != want {
 		t.Fatalf("progress after assignment = %s, want %s", read(namedPrincipalToken("alice")).Progress, want)

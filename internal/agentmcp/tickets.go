@@ -25,6 +25,7 @@ const (
 
 // ticketRow is what the API says about a ticket in a list, and what the agent reads.
 type ticketRow struct {
+	Backlog       bool         `json:"backlog"`
 	ID            string       `json:"id"`
 	Title         string       `json:"title"`
 	State         string       `json:"state"`
@@ -52,6 +53,7 @@ type pullRequest struct {
 }
 
 type ticketView struct {
+	Backlog       bool     `json:"backlog,omitempty"`
 	ID            string   `json:"id"`
 	Title         string   `json:"title"`
 	State         string   `json:"state"`
@@ -74,7 +76,7 @@ type ticketView struct {
 func (row ticketRow) view() ticketView {
 	view := ticketView{
 		ID: row.ID, Title: row.Title, State: row.State, Folder: row.Project, Assignee: cmp.Or(row.OwnerName, row.Owner), AssigneeID: row.Owner,
-		Agent: cmp.Or(row.AssignedAgent, row.Agent), Priority: row.Priority, DueDate: row.DueDate, StartedAt: row.StartedAt, StartDate: row.StartDate, Labels: row.Labels, Question: row.Question,
+		Agent: cmp.Or(row.AssignedAgent, row.Agent), Backlog: row.Backlog, Priority: row.Priority, DueDate: row.DueDate, StartedAt: row.StartedAt, StartDate: row.StartDate, Labels: row.Labels, Question: row.Question,
 		FailureReason: row.FailureReason, Check: row.Check, UpdatedAt: row.UpdatedAt,
 	}
 	if row.PullRequest != nil {
@@ -406,6 +408,7 @@ type createTicket struct {
 	Text     string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
 	Assignee string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
 	Agent    string   `json:"start_agent,omitempty" desc:"Start work now with this agent: a name from list_projects, or automatic. Leave it out to only write the ticket down."`
+	Backlog  bool     `json:"backlog,omitempty" desc:"Keep in Backlog."`
 	Priority string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`
 	Start    string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD. Not after the day it is due."`
 	DueDate  string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
@@ -423,6 +426,9 @@ type savedTicket struct {
 
 func runCreateTicket(ctx context.Context, factory Factory, arguments createTicket) (any, error) {
 	body := map[string]any{"repository": arguments.Folder, "task": arguments.Text, "start": false}
+	if arguments.Backlog {
+		body["backlog"] = true
+	}
 	if len(arguments.Criteria) > 0 {
 		body["criteria"] = arguments.Criteria
 	}
@@ -513,6 +519,7 @@ type updateTicket struct {
 	ID       string    `json:"id" desc:"The ticket's id."`
 	Assignee *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
 	Agent    *string   `json:"agent,omitempty" desc:"The agent for it: a name from list_projects, or automatic. On a ticket in todo this starts its work now. Empty for none."`
+	Backlog  *bool     `json:"backlog,omitempty" desc:"True for Backlog, false for Todo."`
 	Priority *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
 	Start    *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
 	DueDate  *string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD. Empty for none."`
@@ -534,6 +541,9 @@ func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicke
 			}
 		}
 		settings = append(settings, ticketSetting{"owner", "owner", owner})
+	}
+	if arguments.Backlog != nil {
+		settings = append(settings, ticketSetting{"position", "backlog", *arguments.Backlog})
 	}
 	if arguments.Priority != nil {
 		settings = append(settings, ticketSetting{"priority", "priority", *arguments.Priority})

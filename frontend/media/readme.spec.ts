@@ -34,7 +34,7 @@ async function openApp(page: Page, { address, heading, leaveOut = [] }: Open) {
   await json('project-groups**', () => ({ editable: false, projects: sample.projects }));
   await json('project-*/*/canvas', () => ({ editable: true, places: [] }));
   await json('notifications**', () => ({ notifications: [], has_more: false }));
-  await json('threads?**', () => ({ threads: state.threads, has_more: false }));
+  await json('threads?**', () => ({ threads: state.threads, has_more: false, supports_backlog: true }));
   await page.route(/\/v1\/threads\/([^/?]+)(\/entries)?(\?.*)?$/, (route) => {
     const [, id, entries] = /\/threads\/([^/?]+)(\/entries)?/.exec(route.request().url())!;
     if (route.request().method() !== 'GET') return route.fallback();

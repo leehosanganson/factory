@@ -71,7 +71,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 		}
 		statements = append(statements, `DROP TABLE factory_schedule_runs`, string(runs))
 	}
-	statements = append(statements, `ALTER TABLE factory_threads DROP COLUMN started_at`, `ALTER TABLE factory_threads DROP COLUMN start_date`, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
+	statements = append(statements, `ALTER TABLE factory_threads DROP COLUMN backlog`, `ALTER TABLE factory_threads DROP COLUMN started_at`, `ALTER TABLE factory_threads DROP COLUMN start_date`, `ALTER TABLE factory_thread_entries DROP COLUMN stop_agent`, `DROP INDEX factory_threads_position_idx`,
 		`ALTER TABLE factory_threads DROP COLUMN priority`, `ALTER TABLE factory_threads DROP COLUMN labels`, `ALTER TABLE factory_threads DROP COLUMN position`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version))
 	for _, statement := range statements {
@@ -133,7 +133,7 @@ func runThreadBoardStore(t *testing.T, store ThreadStore) {
 	}
 	move := func(id, above, below string) ThreadSnapshot {
 		t.Helper()
-		snapshot, err := store.MoveThreadAs(id, "alice", false, above, below)
+		snapshot, err := store.MoveThreadAs(id, "alice", false, above, below, nil)
 		if err != nil {
 			t.Fatalf("move: %v", err)
 		}
@@ -189,7 +189,7 @@ func runThreadBoardStore(t *testing.T, store ThreadStore) {
 				return err
 			},
 			"position": func(id, actor string, operator bool) error {
-				_, err := store.MoveThreadAs(id, actor, operator, "", b)
+				_, err := store.MoveThreadAs(id, actor, operator, "", b, nil)
 				return err
 			},
 		}
@@ -208,11 +208,11 @@ func runThreadBoardStore(t *testing.T, store ThreadStore) {
 
 	t.Run("refused moves", func(t *testing.T) {
 		for _, pair := range [][2]string{{"", ""}, {a, ""}, {"", a}, {b, b}} {
-			if _, err := store.MoveThreadAs(a, "alice", false, pair[0], pair[1]); !errors.Is(err, ErrInvalidInput) {
+			if _, err := store.MoveThreadAs(a, "alice", false, pair[0], pair[1], nil); !errors.Is(err, ErrInvalidInput) {
 				t.Errorf("move beside %q error=%v, want ErrInvalidInput", pair, err)
 			}
 		}
-		if _, err := store.MoveThreadAs(a, "alice", false, "missing", b); !errors.Is(err, ErrNotFound) {
+		if _, err := store.MoveThreadAs(a, "alice", false, "missing", b, nil); !errors.Is(err, ErrNotFound) {
 			t.Errorf("missing neighbour error=%v, want ErrNotFound", err)
 		}
 	})
@@ -253,7 +253,7 @@ func runThreadBoardPaging(t *testing.T, store ThreadStore) {
 		ids[len(ids)-1-i] = boardTicket(t, store, fmt.Sprintf("page-%d", i))
 	}
 	oldest := ids[5]
-	if _, err := store.MoveThreadAs(oldest, "alice", false, "", ids[0]); err != nil {
+	if _, err := store.MoveThreadAs(oldest, "alice", false, "", ids[0], nil); err != nil {
 		t.Fatal(err)
 	}
 	first, err := store.ListThreads(t.Context(), 0, 0, 2)
@@ -263,10 +263,10 @@ func runThreadBoardPaging(t *testing.T, store ThreadStore) {
 	// Later tickets stay out of the pages that follow, and a respaced board only moves rows down.
 	later := boardTicket(t, store, "page-later")
 	for range 30 {
-		if _, err := store.MoveThreadAs(ids[3], "alice", false, ids[1], ids[2]); err != nil {
+		if _, err := store.MoveThreadAs(ids[3], "alice", false, ids[1], ids[2], nil); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.MoveThreadAs(ids[2], "alice", false, ids[1], ids[3]); err != nil {
+		if _, err := store.MoveThreadAs(ids[2], "alice", false, ids[1], ids[3], nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -294,7 +294,7 @@ func runConcurrentMoves(t *testing.T, stores ...ThreadStore) {
 		errs := make([]error, 2)
 		for i, id := range []string{one, two} {
 			wait.Go(func() {
-				_, errs[i] = stores[i%len(stores)].MoveThreadAs(id, "alice", false, high, low)
+				_, errs[i] = stores[i%len(stores)].MoveThreadAs(id, "alice", false, high, low, nil)
 			})
 		}
 		wait.Wait()
@@ -308,8 +308,49 @@ func runConcurrentMoves(t *testing.T, stores ...ThreadStore) {
 	}
 }
 
+func runBacklog(t *testing.T, store ThreadStore) {
+	id := boardTicket(t, store, "now")
+	later, _, err := store.CreateTicketAs("later", "alice", Ticket{Repository: "widget", Task: "Later", Backlog: true})
+	if err != nil || !later.Thread.Backlog {
+		t.Fatalf("create: %v", err)
+	}
+	yes, no := true, false
+	if _, err = store.MoveThreadAs(id, "bob", false, "", "", &yes); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("stranger: %v", err)
+	}
+	moved, err := store.MoveThreadAs(id, "alice", false, "", later.Thread.ID, &yes)
+	if err != nil || !moved.Thread.Backlog || moved.Thread.Position <= later.Thread.Position {
+		t.Fatalf("move: %v", err)
+	}
+	assigned, err := store.AssignThreadOwnerAs(id, "alice", false, "bob")
+	if err != nil || !assigned.Thread.Backlog {
+		t.Fatalf("assign person: %v", err)
+	}
+	if _, err = store.MoveThreadAs(id, "alice", false, "", "", &no); !errors.Is(err, ErrOwnedByOther) {
+		t.Fatalf("owner: %v", err)
+	}
+	started, err := store.SetThreadWorkingAs(id, "bob", false, true)
+	if err != nil || started.Thread.Backlog {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err = store.MoveThreadAs(id, "bob", false, "", "", &yes); !errors.Is(err, ErrNotPlain) {
+		t.Fatalf("stale: %v", err)
+	}
+	stopped, err := store.SetThreadWorkingAs(id, "bob", false, false)
+	if err != nil || stopped.Thread.Backlog {
+		t.Fatalf("stop: %v", err)
+	}
+	if _, err = store.AssignThreadAgentAs(later.Thread.ID, "start", "alice", false, "automatic", true); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetThread(later.Thread.ID)
+	if err != nil || got.Thread.Backlog || len(got.Jobs) != 1 {
+		t.Fatalf("agent: %v", err)
+	}
+}
+
 func TestThreadBoardMemory(t *testing.T) {
-	for name, run := range map[string]func(*testing.T, ThreadStore){"fields and order": runThreadBoardStore, "paging": runThreadBoardPaging, "two at once": func(t *testing.T, s ThreadStore) { runConcurrentMoves(t, s) }} {
+	for name, run := range map[string]func(*testing.T, ThreadStore){"backlog": runBacklog, "fields and order": runThreadBoardStore, "paging": runThreadBoardPaging, "two at once": func(t *testing.T, s ThreadStore) { runConcurrentMoves(t, s) }} {
 		t.Run(name, func(t *testing.T) {
 			manager, err := NewManager(testConfig())
 			if err != nil {
@@ -332,10 +373,15 @@ func openBoardSQLite(t *testing.T, path string) *SQLiteStore {
 }
 
 func TestThreadBoardSQLite(t *testing.T) {
+	t.Run("backlog", func(t *testing.T) { runBacklog(t, openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "later.db"))) })
 	path := filepath.Join(privateSQLiteDir(t), "board.db")
 	store := openBoardSQLite(t, path)
 	runThreadBoardStore(t, store)
 	before := boardIDs(t, store)
+	yes := true
+	if _, err := store.MoveThreadAs(before[0], "alice", false, "", "", &yes); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.SetThreadLabelsAs(before[0], "alice", false, []string{"kept"}); err != nil {
 		t.Fatal(err)
 	}
@@ -346,7 +392,7 @@ func TestThreadBoardSQLite(t *testing.T) {
 	if got := boardIDs(t, reopened); !slices.Equal(got, before) {
 		t.Fatalf("order after reopen=%v, want %v", got, before)
 	}
-	if got, err := reopened.GetThread(before[0]); err != nil || !slices.Equal(got.Thread.Labels, []string{"kept"}) {
+	if got, err := reopened.GetThread(before[0]); err != nil || !got.Thread.Backlog || !slices.Equal(got.Thread.Labels, []string{"kept"}) {
 		t.Fatalf("labels after reopen=(%v,%v)", got.Thread.Labels, err)
 	}
 	t.Run("paging", func(t *testing.T) {
@@ -358,6 +404,7 @@ func TestThreadBoardSQLite(t *testing.T) {
 }
 
 func TestThreadBoardPostgres(t *testing.T) {
+	t.Run("backlog", func(t *testing.T) { runBacklog(t, postgresTicketStore(t)) })
 	t.Run("fields and order", func(t *testing.T) { runThreadBoardStore(t, postgresTicketStore(t)) })
 	t.Run("paging", func(t *testing.T) { runThreadBoardPaging(t, postgresTicketStore(t)) })
 	t.Run("two at once from two processes", func(t *testing.T) {
@@ -393,7 +440,7 @@ func runBoardMigration(t *testing.T, store ThreadStore, db *sql.DB, postgres boo
 	if err != nil || oldest.Thread.Position != 1767225600123456 || oldest.Thread.Priority != "" || oldest.Thread.Labels != nil {
 		t.Fatalf("migrated row=(%+v,%v), want its creation time in microseconds and no fields", oldest.Thread, err)
 	}
-	if _, err := store.MoveThreadAs(want[3], "alice", false, want[1], want[2]); err != nil {
+	if _, err := store.MoveThreadAs(want[3], "alice", false, want[1], want[2], nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := boardIDs(t, store); !slices.Equal(got, []string{want[0], want[1], want[3], want[2]}) {

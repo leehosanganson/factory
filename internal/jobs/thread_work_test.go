@@ -184,6 +184,10 @@ func runThreadWork(t *testing.T, store ThreadStore) {
 	w.start(w.add("queued", "shop", "anna", "bob"), "codex")
 	w.start(w.add("queued for anna", "shop", "bob", "anna"), "claude")
 	w.add("todo", "bakery", "anna", "bob")
+	yes := true
+	if _, err := store.MoveThreadAs(w.add("backlog", "bakery", "anna", "bob"), "bob", false, "", "", &yes); err != nil {
+		t.Fatal(err)
+	}
 	w.add("todo of nobody", "bakery", "bob", "")
 
 	all := func(query ThreadWorkQuery) ThreadWorkQuery {

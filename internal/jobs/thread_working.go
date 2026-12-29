@@ -38,6 +38,7 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 		return ThreadSnapshot{}, err
 	}
 	if working != (t.startedAt != nil) {
+		t.backlog = false
 		t.startedAt = nil
 		if working {
 			now := time.Now().UTC()
@@ -99,9 +100,9 @@ func setWorking(actor string, working, postgres bool) func(context.Context, *sql
 			if !postgres {
 				changed = now.Format(time.RFC3339Nano)
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=$1,owner=$2,owner_changed_by=$2,owner_changed_at=$3 WHERE id=$4`, stamp, actor, changed, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=$1,owner=$2,owner_changed_by=$2,owner_changed_at=$3 WHERE id=$4`, stamp, actor, changed, id)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=$1 WHERE id=$2`, stamp, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=$1 WHERE id=$2`, stamp, id)
 		}
 		if err != nil {
 			return errors.New("persist ticket start")

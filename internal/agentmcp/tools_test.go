@@ -273,6 +273,16 @@ func TestTicketCriteria(t *testing.T) {
 	api.called()
 }
 
+func TestTicketBacklog(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1"}}`)
+	api.on("PUT /v1/threads/t1/position", 200, `{}`)
+	api.want("create_ticket", `{"folder":"web","text":"Later","backlog":true}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`POST /v1/threads {"backlog":true,"repository":"web","start":false,"task":"Later"}`)
+	api.want("update_ticket", `{"id":"t1","backlog":false}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`PUT /v1/threads/t1/position {"backlog":false}`)
+}
+
 func TestCreateTicket(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1"},"job":null}`)

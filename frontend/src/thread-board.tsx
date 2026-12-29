@@ -7,7 +7,8 @@ import { useFolderLabel } from './folder-names';
 import { setupNeeds } from './setup-checklist';
 import { RepositoryField } from './repository-field';
 import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
-import { loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
+import { startNextRequestFrom } from './request-templates';
+import { backlogOpen, saveBacklogOpen, loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
 import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
@@ -15,7 +16,7 @@ import { cardMove, gapsFor, laneOrder, ownQuestion, priorities, priorityName, th
 import { matchesDueFilter, type DueFilter } from './due-dates';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
-import { MenuButton, useLayer, useShortcut } from './layer';
+import { MenuButton, Sheet, useLayer, useShortcut } from './layer';
 import { dockedReview, phoneLayout } from './layout';
 import { personWorking, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
@@ -70,7 +71,7 @@ const rowGroups: Group[] = [
   { id: 'stopped', ...statuses.stopped },
 ];
 // laneStatus is the status each lane or row group names in its heading.
-const laneStatus: Record<BoardLane, StatusKey> = { todo: 'todo', attention: 'needs_you', finished: 'review', work: 'working', failed: 'failed', done: 'done', stopped: 'stopped' };
+const laneStatus: Record<BoardLane, StatusKey> = { backlog: 'todo', todo: 'todo', attention: 'needs_you', finished: 'review', work: 'working', failed: 'failed', done: 'done', stopped: 'stopped' };
 const dueWords: Record<Exclude<DueFilter, 'any'>, string> = { overdue: 'Overdue', week: 'Due in the next 7 days', none: 'No due date' };
 
 // news names the statuses worth a word when a request reaches them without the person doing anything.
@@ -120,8 +121,9 @@ function useCalmly(wanted: boolean) {
   return wanted && shown;
 }
 
-export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, morePages = false, assign }: {
+export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
+  supportsBacklog?: boolean;
   loading?: boolean;
   // subtitle sits under the page title; messages are the page's own notices.
   subtitle?: ReactNode;
@@ -173,6 +175,22 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [trayOpen, setTrayOpen] = useState(loadTrayOpen);
   useEffect(() => saveDrafts(drafts), [drafts]);
   const phone = useNarrowScreen(phoneLayout);
+  const hasBacklog = supportsBacklog || threads.some(thread => thread.backlog !== undefined);
+  const narrow = useNarrowScreen('(width < 941px)');
+  // Only the side list stays open between visits. A sheet would cover the Board.
+  const [expanded, setExpanded] = useState(backlogOpen);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const showBacklog = hasBacklog && (narrow ? sheetOpen : expanded);
+  const backlogButton = useRef<HTMLButtonElement>(null);
+  function toggleBacklog(open: boolean) {
+    if (narrow) setSheetOpen(open);
+    else {
+      setExpanded(open);
+      saveBacklogOpen(open);
+    }
+    if (!open) backlogButton.current?.focus();
+    else requestAnimationFrame(() => document.querySelector('.ticket-lanes')?.scrollTo(0, 0));
+  }
 
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filters = useRef<HTMLElement>(null);
@@ -464,7 +482,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     const rows = laneRows(group);
     const move = cardMove(rows, id, group, index);
     if (!move || !assign) return false;
-    const saved = savePlace(move.thread, move.to, move.from, `Moved to ${move.place + 1} of ${rows.length} in ${statuses[laneStatus[group]].word}`, assign);
+    const saved = savePlace(move.thread, move.to, move.from, `Moved to ${move.place + 1} of ${rows.length} in ${group === 'backlog' ? 'Backlog' : statuses[laneStatus[group]].word}`, assign);
     // A refused move can put the card several screens back. Follow it only while focus is still there.
     const reveal = () => requestAnimationFrame(() => {
       const button = openButton(id);
@@ -474,13 +492,31 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     void saved.then(({ ok }) => { if (!ok) reveal(); });
     return true;
   }
+  const canTransfer = (thread?: Thread) => !!thread && !!hasBacklog && editable(thread) && (!thread.owner || !!thread.owner_mine) && requestStatus(thread).key === 'todo';
+  function transfer(id: string, target: 'todo' | 'backlog', index = 0, control = false) {
+    const thread = rowOf(id);
+    if (!thread || !assign || !canTransfer(thread) || threadLane(thread) === target) return false;
+    const later = target === 'backlog';
+    const from = laneRows(later ? 'todo' : 'backlog');
+    const at = from.findIndex(row => row.id === id);
+    const to = laneRows(target);
+    if (later && !control && !showBacklog) toggleBacklog(true);
+    if (!later && narrow) setSheetOpen(false);
+    void savePlace(thread, { above: to[index - 1], below: to[index], backlog: later },
+      { above: from[at - 1], below: from[at + 1], backlog: !later }, later ? 'Moved to Backlog' : 'Moved to Todo', assign);
+    requestAnimationFrame(() => {
+      if (control && !showBacklog) backlogButton.current?.focus();
+      else openButton(id)?.focus();
+    });
+    return true;
+  }
   const openingForWork = useRef(false);
   function asks(id: string) {
     return !(rowOf(id)?.owner_mine && assign?.work);
   }
   function assignCard(id: string, ask = asks(id)) {
     const thread = rowOf(id);
-    if (!thread || !editable(thread) || threadLane(thread) !== 'todo') return;
+    if (!thread || !editable(thread) || requestStatus(thread).key !== 'todo') return;
     if (!ask) {
       if (thread.owner_mine) void assign?.work?.(thread, true);
       return;
@@ -495,6 +531,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     const thread = rowOf(id);
     if (!thread) return;
     if (move === 'working') return assignCard(id);
+    if (move === 'backlog' || move === 'todo' && thread.backlog) return transfer(id, move);
     if (move === 'todo') return void assign?.work?.(thread, false);
     const group = threadLane(thread);
     const [first, last] = spots(id, group);
@@ -503,7 +540,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   }
   function movesFor(thread: Thread): Move[] {
     const group = threadLane(thread);
-    const working: Move[] = group === 'todo' ? ['working'] : personWorking(thread) && assign?.work ? ['todo'] : [];
+    const working: Move[] = group === 'todo' || group === 'backlog' ? ['working'] : personWorking(thread) && assign?.work ? ['todo'] : [];
+    if (canTransfer(thread)) working.push(thread.backlog ? 'todo' : 'backlog');
     if (sortOrder !== 'newest') return working;
     const [first, last] = spots(thread.id, group);
     const at = laneRows(group).findIndex((row) => row.id === thread.id);
@@ -524,6 +562,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     },
     onEnd: () => setHeld(null),
     onReorder: place,
+    canTransfer: id => canTransfer(rowOf(id)),
+    onTransfer: transfer,
     onAssign: assignCard,
     asks,
     onTodo: (id) => {
@@ -538,6 +578,21 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     },
     onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ id, view: 'menu' }); },
   });
+  const accepts = drag?.from === 'todo' && canTransfer(rowOf(drag.id));
+  const hovering = accepts && drag?.control;
+  useEffect(() => {
+    if (!hovering || expanded || narrow) return;
+    const timer = window.setTimeout(() => toggleBacklog(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [hovering, expanded, narrow]);
+  useEffect(() => {
+    if (!showBacklog || narrow || drag || selectedID) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && !(event.target as Element)?.closest?.('input, textarea')) toggleBacklog(false);
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [showBacklog, narrow, drag, selectedID]);
   // P and L act on the card with focus, then the one under the pointer, then the open request.
   function openMarks(view: 'priority' | 'labels') {
     const card = document.activeElement?.closest('.request-card') ?? document.querySelector('.request-card:hover');
@@ -550,7 +605,10 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   useShortcut('l', () => openMarks('labels'));
   const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
-  const selectCard = useLatestCallback(onSelect);
+  const selectCard = useLatestCallback((...args: Parameters<SelectCard>) => {
+    setSheetOpen(false);
+    onSelect(...args);
+  });
   const checkCard = useLatestCallback((id: string) => { void askCheck(id); });
   const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
   const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
@@ -582,7 +640,21 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   </div>;
   // The lane a held card can be dropped on to start it or put it back. The card may leave the board while it is held.
   const heldRow = drag && rowOf(drag.id);
-  const target = drag?.from === 'todo' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
+  const target = drag?.from === 'todo' || drag?.from === 'backlog' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
+  const backlogRows = laneRows('backlog');
+  const gap = (id: BoardLane) => drag?.over === id && drag.gap && <div aria-hidden="true" className="transfer-gap" style={drag.gap}/>;
+  const backlog = <aside className="backlog-list" aria-labelledby="backlog-title" data-lane="backlog">
+    <div className="lane-heading">
+      <h2 id="backlog-title">Backlog</h2>
+      {canAdd && <IconButton icon="plus" label="Add to Backlog" className="lane-add" onClick={() => {
+        setSheetOpen(false);
+        startNextRequestFrom({ backlog: true, folders: repositories!, project: '' });
+        document.getElementById('board-new-request')?.click();
+      }}/>}
+    </div>
+    <div className="ticket-stack">{cards(backlogRows, 'backlog')}{gap('backlog')}</div>
+    {!backlogRows.length && !drag && <p className="muted">No tickets</p>}
+  </aside>;
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
     const work = group.id === 'work';
@@ -610,7 +682,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
           void queue(drafts.find((draft) => draft.key === draggedKey.current));
         }}><Icon name="send"/></div>}
       <div className="ticket-stack">
-        {cards(rows, group.id)}
+        {cards(rows, group.id)}{gap(group.id)}
       </div>
     </section>;
   };
@@ -667,6 +739,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
     <BoardLanes count={fullBoard ? 5 : shownLanes.length} attention={phone ? needsYou : 0} hidden={hiddenShown ? hiddenNeedsYou : 0}>
+      {showBacklog && !narrow && backlog}
       {fullBoard ? <>{[todoGroup, ...boardLanes].map(lane)}{rowGroup(rowGroups[0])}</> : shownLanes.map(lane)}
     </BoardLanes>
     {!fullBoard && rowGroup(rowGroups[0])}
@@ -700,7 +773,9 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   </button>;
   // A late ticket count must not add a row above the setup steps on a phone.
   const belowSetup = phone && !onScope && setupNeeds(!queueBlocked, repositories ?? []).length > 0;
-  const ticketTools = <>{scopeSwitch}{waitingToggle}{phone && jump}</>;
+  const ticketTools = <>{hasBacklog && <button type="button" className="quiet backlog-toggle" ref={backlogButton}
+    aria-expanded={!!showBacklog} data-drop={hovering ? 'over' : accepts ? 'accept' : undefined}
+    onClick={() => toggleBacklog(!showBacklog)}>Backlog <span>{backlogRows.length}</span></button>}{scopeSwitch}{waitingToggle}{phone && jump}</>;
   // The first desktop tool can appear and disappear without shifting its right-aligned neighbours.
   const tools = <>
     {!phone && jump}
@@ -748,11 +823,14 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     {draftsTray && queueBlocked && queueSetup}
     <div id="threads-title" className="owner-board">
       <div className="ticket-board" {...handlers}>
+        {narrow && showBacklog && <Sheet open label="Backlog" className="assignee-sheet backlog-sheet" onClose={() => toggleBacklog(false)} returnFocus={() => backlogButton.current}>
+          {backlog}
+        </Sheet>}
         {listError && <div className="board-error">{listError}</div>}
-        {loading ? <>{draftsTray}{emptyState(false)}</> : threads.length || draftsTray || quick.failed.length || quick.open ? board : morePages ? null : emptyState(noMatches)}
+        {loading ? <>{draftsTray}{emptyState(false)}</> : threads.length || showBacklog || draftsTray || quick.failed.length || quick.open ? board : morePages ? null : emptyState(noMatches)}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
-        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
+        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect: selectCard, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
         onMove={(move) => moveCard(menuThread.id, move)} assign={assign} returnFocus={() => openButton(cardMenu.id)} onClose={() => setCardMenu(null)}/>}
       {footer}
     </div>

@@ -78,6 +78,7 @@ func TestRoutesOpenToAgents(t *testing.T) {
 		"/v1/threads/{id}/owner":                   "PUT",
 		"/v1/threads/{id}/agent":                   "PUT",
 		"/v1/threads/{id}/due-date":                "PUT",
+		"/v1/threads/{id}/position":                "PUT",
 		"/v1/threads/{id}/priority":                "PUT",
 		"/v1/threads/{id}/labels":                  "PUT",
 		"/v1/threads/{id}/criteria":                "POST",
@@ -130,6 +131,23 @@ func TestAgentsAreRefusedEveryOtherRoute(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestBacklogPlacement(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.created(aliceHere, "/v1/threads", `{"repository":"widget","task":"Later","start":false,"backlog":true}`)
+	path := "/v1/threads/" + id
+	if !strings.Contains(w.must(aliceHere, "GET", path, "").Body.String(), `"backlog":true`) {
+		t.Fatal("missing backlog")
+	}
+	assertError(t, w.ask(bobHere, "PUT", path+"/position", `{"backlog":false}`), 404, "not_found")
+	if answer := w.asAgent(aliceHere, "PUT", path+"/position", `{"backlog":false}`); answer.Code != 200 || !strings.Contains(answer.Body.String(), `"backlog":false`) {
+		t.Fatalf("move %d %s", answer.Code, answer.Body)
+	}
+	w.must(aliceHere, "PUT", path+"/working", `{"working":true}`)
+	if answer := w.ask(aliceHere, "PUT", path+"/position", `{"backlog":true}`); answer.Code != 409 {
+		t.Fatalf("stale move %d", answer.Code)
 	}
 }
 

@@ -848,7 +848,7 @@ function App() {
     const { id } = before;
     if (moving.current.has(id)) return;
     const generation = loginGeneration.current;
-    const fields: Partial<Thread> = working ? { state: 'working', started_at: new Date().toISOString(), owner_mine: true,
+    const fields: Partial<Thread> = working ? { state: 'working', ...(before.backlog ? { backlog: false } : {}), started_at: new Date().toISOString(), owner_mine: true,
       owner: before.owner || session.principal_id, owner_name: before.owner_name || people.find(p => p.id === session.principal_id)?.name || session.account_name }
       : { state: 'todo', started_at: undefined };
     moving.current.set(id, { before, fields });
@@ -1314,6 +1314,7 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || (!directory.stored.length && !session.repositories?.some(name => name !== practiceProject)));
   if (current === 'workbench') return frame(
     <ThreadBoard
+      supportsBacklog={threadPagination.page.supports_backlog}
       loading={initialLoad}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}

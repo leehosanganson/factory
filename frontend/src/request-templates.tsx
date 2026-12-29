@@ -238,7 +238,7 @@ export function RequestTemplatesPanel({ csrf, repositories, agents }: { csrf: st
 
 // A saved request supplies all of the request. A project's page names only the folder to choose, and all the folders of that
 // project; a goal's page names its goal too.
-type RequestStart = Pick<RequestTemplate, 'task' | 'project' | 'agent'> | { project: string; folders: string[]; goal?: GoalRef; returnTo?: string };
+type RequestStart = Pick<RequestTemplate, 'task' | 'project' | 'agent'> | { project: string; folders: string[]; goal?: GoalRef; returnTo?: string; backlog?: boolean };
 let nextStart: RequestStart | null = null;
 export function startNextRequestFrom(template: RequestStart) {
   nextStart = 'folders' in template && /^#(project|goal)\//.test(location.hash) ? { ...template, returnTo: location.hash } : template;

@@ -1,7 +1,7 @@
 import { personWorking, requestStatus } from './status';
 import type { Thread } from './thread-card';
 
-export type ThreadPage = { threads?: Thread[]; has_more?: boolean; next_cursor?: string; next_sequence?: number; snapshot_sequence?: number };
+export type ThreadPage = { supports_backlog?: boolean; threads?: Thread[]; has_more?: boolean; next_cursor?: string; next_sequence?: number; snapshot_sequence?: number };
 export type ThreadPagination = { page: Omit<ThreadPage, 'threads'>; extended?: boolean; expired?: boolean };
 export type ThreadRead = { thread: Thread; order: number };
 export type ThreadReadMode = 'reset' | 'older' | 'quiet';
@@ -33,7 +33,7 @@ export function patchThread(thread: Thread, fields: Partial<Thread>): Thread {
   const changed = ['status', 'outcome', 'completed_at', 'queued', 'stopping'].some(key => key in fields);
   const resetStart = personWorking(thread) && (changed || ('owner' in fields && fields.owner !== thread.owner));
   // can_stop is left out when false, so a write that reports the status also settles it.
-  return { ...thread, state: changed || resetStart ? undefined : thread.state, started_at: resetStart ? undefined : thread.started_at, can_stop: 'status' in fields ? undefined : thread.can_stop, ...fields };
+  return { ...thread, backlog: changed && thread.backlog ? false : thread.backlog, state: changed || resetStart ? undefined : thread.state, started_at: resetStart ? undefined : thread.started_at, can_stop: 'status' in fields ? undefined : thread.can_stop, ...fields };
 }
 
 // A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never

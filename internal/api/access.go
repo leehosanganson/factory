@@ -811,7 +811,7 @@ type threadWriter interface {
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error)
-	MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error)
+	MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (restjobs.ThreadSnapshot, error)
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (restjobs.ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (restjobs.ThreadSnapshot, error)
@@ -973,9 +973,9 @@ func (t threadChanges) CompleteThreadAs(id, principalID string, operator bool) (
 	})
 }
 
-func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.MoveThreadAs(id, actorID, operator, above, below)
+		return t.store.MoveThreadAs(id, actorID, operator, above, below, backlog)
 	})
 }
 

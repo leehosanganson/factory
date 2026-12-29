@@ -412,6 +412,18 @@ async function carryCard(page: Page, title: string, above: string) {
   await expect(card(above)).toBeVisible();
   await carry(page, card(title), card(above));
 }
+When('I put {string} in Backlog with the keyboard', async ({ page }, title: string) => {
+  await openPage(page, 'Board');
+  await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
+  await expect(page.getByRole('complementary', { name: 'Backlog' }).getByText(title)).toBeVisible();
+});
+Then('only {string} is in Todo', ({ page }, title: string) => expect(todoTitles(page)).toHaveText([title]));
+When('I drag {string} from Backlog above {string}', async ({ page }, title: string, above: string) => {
+  const source = page.getByRole('complementary', { name: 'Backlog' }).getByRole('button', { name: title });
+  const saved = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/position') && response.request().postDataJSON().backlog === false);
+  await source.dragTo(lane(page, 'Todo').filter({ hasText: above }), { targetPosition: { x: 40, y: 3 } });
+  expect((await saved).status()).toBe(200);
+});
 When('I drag {string} to Working', async ({ page }, title: string) => {
   await openPage(page, 'Board');
   const ticket = lane(page, 'Todo').filter({ hasText: title });
