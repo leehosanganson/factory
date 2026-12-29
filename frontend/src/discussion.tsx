@@ -8,6 +8,7 @@ import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';
+import { ReplyNotes } from './reply-notes';
 import { Markdown } from './markdown';
 import type { Job } from './request-review';
 import { CommentField, commentText, mentionText, type Mention } from './mentions';
@@ -290,6 +291,11 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
 
   const rows = entries ?? [];
   const firstJob = threadJobs[0];
+  const project = thread.project ?? firstJob?.specification?.repository ?? '';
+  const noteReplies = [
+    ...rows.filter(row => (row.kind === 'agent_reply' || row.kind === 'result') && row.body.includes('pages/')).map(row => row.id),
+    ...threadJobs.filter(job => job.reply?.includes('pages/')).map(job => job.id),
+  ];
   const initial = rows.find(entry => entry.kind === 'request' && (!entry.job_id || entry.job_id === firstJob?.id));
   const author = firstJob?.submitter_name || firstJob?.submitted_by;
   const request: Entry | undefined = initial ?? (thread.via || (!threadReadOnly && author) ? {
@@ -383,7 +389,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
-    <CommentField placeholder={prompt} project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
+    <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering || (decision && !going.length)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
@@ -436,7 +442,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
           announce(oldest ? 'Newest first' : 'Oldest first');
         }}>{oldest ? 'Oldest first' : 'Newest first'}</button>
       </div>}
-      {list}
+      <ReplyNotes project={project} replies={noteReplies}>{list}</ReplyNotes>
       {failed && <div className="discussion-error">Could not refresh comments.
         <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
       </div>}
