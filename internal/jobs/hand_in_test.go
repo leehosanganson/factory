@@ -18,6 +18,71 @@ func postgresHandIn(t *testing.T, store *PostgresStore) AttemptHandle {
 	return claim.Attempt
 }
 
+func TestPostgresHandInReviewerAccess(t *testing.T) {
+	ctx := t.Context()
+	store := postgresTicketStore(t)
+	store.SetProjectPeople(accounts("alice", "bob"))
+	source, _, err := store.CreateTicketAs("source", "alice", Ticket{Repository: "widget", Task: "Plan", Owner: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A legacy ticket has no owner record, and one of its runs used another project.
+	target, _, err := store.AdmitThreadAs("first", "alice", Request{Repository: "widget", Task: "Draw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := target.Thread.ID
+	if _, err := store.Cancel(target.Jobs[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	_, job, _, err := store.AdmitThreadJobAs(id, "second", "alice", Request{Repository: "private", Task: "Check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Cancel(job.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.Exec(`UPDATE factory_threads SET owner=NULL, owner_changed_at=NULL, owner_changed_by=NULL WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetProjectAccess(ctx, ProjectAccessChange{Alias: "private", Limited: true, Members: []string{"alice"}, ChangedBy: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	a := HandInAssignment{ThreadID: id, SourceThreadID: source.Thread.ID, Actor: "alice", Repository: "widget", Agent: "pi", Name: "Product"}
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`ALTER TABLE factory_project_members RENAME TO unavailable`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.giveTicketTx(ctx, tx, a, 0); err == nil {
+		t.Fatal("failed project access read did not abort the hand-off")
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.GetThread(id); err != nil || len(got.Jobs) != 2 || got.Thread.OwnerChangedAt != nil {
+		t.Fatalf("failed hand-off changed ticket: %+v, %v", got.Thread, err)
+	}
+	tx, err = store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if reason, err := store.giveTicketTx(ctx, tx, a, 0); err != nil || reason != "" {
+		t.Fatalf("retry: %q, %v", reason, err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetThread(id)
+	if err != nil || len(got.Jobs) != 3 || got.Jobs[2].Submitter != "alice" || got.Thread.Owner != "" || got.Thread.OwnerChangedAt != nil || got.Thread.OwnerChangedBy != "" {
+		t.Fatalf("restricted earlier run: %+v, %v", got.Thread, err)
+	}
+}
+
 func TestPostgresHandInRecordsStand(t *testing.T) {
 	store := postgresTicketStore(t)
 	attempt := postgresHandIn(t, store)

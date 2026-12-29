@@ -177,7 +177,9 @@ for (const viewport of [wide, phone]) {
       await signIn(page, info);
       await openRequest(page, row.id);
       await expectRoom(sheet(page).locator('.comment-avatar', { hasText: 'MW' }).first());
-      await expectRoom(page.locator('.ticket-face', { hasText: 'MW' }).first());
+      // The card shows the agent that did the work; its owner's face is the reviewer under Details.
+      await sheet(page).locator('summary').filter({ hasText: /^Details/ }).first().click();
+      await expectRoom(sheet(page).getByRole('button', { name: 'Reviewer: Mona Wm' }).locator('.ticket-face'));
     });
 
     test('initials keep clear of the edge on a notebook page', async ({ page }) => {

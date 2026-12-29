@@ -17,6 +17,7 @@ type HandInPlan struct {
 type HandInAssignment struct {
 	Position                         int
 	ThreadID, Repository, Actor, Via string
+	SourceThreadID                   string
 	Operator, New                    bool
 	Agent, Owner, Name, Comment      string
 	Link, File                       string
@@ -77,7 +78,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	if err != nil {
 		return "", err
 	}
-	_, canOpen, err := s.threadReader(ctx, tx, t.ID, true)
+	rule, canOpen, err := s.threadReader(ctx, tx, t.ID, true)
 	if err != nil {
 		return "", err
 	}
@@ -92,7 +93,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	case t.Status != ThreadStatusTodo && t.Status != ThreadStatusDone:
 		return "the ticket already has work in progress", nil
 	}
-	// Keep the human holder when giving work to an agent. The next run belongs to that person, not to the agent.
+	// The run belongs to the requester, even if another person reviews it.
 	waiting := a.Agent != "" && steps >= 5
 	var jobID string
 	if a.Agent != "" && !waiting {
@@ -100,7 +101,17 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		if !ok {
 			return "the ticket cannot start now", nil
 		}
-		jobID, err = s.admitMemberTx(ctx, tx, t.ID, a.Actor, request, len(current.Jobs)+1)
+		var starter string
+		if a.SourceThreadID != "" {
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,'') FROM factory_threads WHERE id=$1`, a.SourceThreadID).Scan(&starter); err != nil {
+				return "", err
+			}
+			// An open project does not by itself require an enabled account.
+			if starter != "" && (rule.people == nil || !rule.people.IsEnabled(starter) || !canOpen(starter)) {
+				starter = ""
+			}
+		}
+		jobID, err = s.admitMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
 		if errors.Is(err, ErrQueueFull) {
 			return "the queue is full", nil
 		}
