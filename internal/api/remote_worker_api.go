@@ -403,7 +403,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		// goes on meanwhile: the same process passed it, and its asking for work shows that it is there.
 		testing := h.testsNewChoiceLocked(request.WorkerID)
 		h.keepWorkerLocked(request.WorkerID, func(worker *workerIsolation) {
-			worker.projectReplies, worker.briefs = request.ProjectReplies, request.AgentBriefs
+			worker.replyJobs, worker.projectReplies = request.ReplyJobs, request.ProjectReplies
+			worker.briefs = request.AgentBriefs
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
@@ -475,6 +476,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if legacy {
 		selections = []restjobs.HarnessSelection{{}}
 	}
+	// Use one cutoff at PostgreSQL timestamp precision for selection and expiry.
+	folders.ReplyCutoff = h.now().Add(-restjobs.ReplyQueueLimit).Truncate(time.Microsecond)
+	// A text-only Worker can offer several agents but answer mentions with only some of them.
+	for _, selection := range selections {
+		if !h.canReplyLocked(request.WorkerID, selection.Agent, request.ReplyJobs, request.ProjectReplies) {
+			folders.SkipReplies = append(folders.SkipReplies, selection.Agent)
+		}
+	}
 	if request.AgentBriefs {
 		for i := range selections {
 			selections[i].Brief = h.agentBriefLocked(selections[i].Agent)
@@ -501,7 +510,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0) {
+	}); ok && (folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -568,7 +577,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	// A project that went away since the comment fails the reply too, instead of asking for it again and again.
-	if reply && (!request.ReplyJobs && !request.ProjectReplies || inProject && sources != 1 || h.now().Sub(claim.Job.CreatedAt) > restjobs.ReplyQueueLimit) {
+	if reply && (!request.ReplyJobs && !request.ProjectReplies || inProject && sources != 1 || claim.Job.CreatedAt.Before(folders.ReplyCutoff)) {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
