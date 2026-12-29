@@ -2534,6 +2534,7 @@
       "post": {
         "operationId": "planGoal",
         "summary": "Create and assign a planning ticket",
+        "description": "The ticket includes the goal, any description and date, and public titles of open work. As space permits, it asks for a plan note and ordered ticket suggestions with plain-text prerequisites and checks. These instructions do not enforce a hand-in format or start the suggested work.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },

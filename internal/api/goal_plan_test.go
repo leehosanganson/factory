@@ -193,10 +193,81 @@ func TestGoalPlanPerson(t *testing.T) {
 	}
 }
 
+func TestGoalPlanningInstructions(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		limit, count int
+		description  string
+	}{
+		{"name only", 8192, 0, ""},
+		{"open work", 8192, 12, "Keep the Board position"},
+		{"small limit", 1024, 1, "Café"},
+		{"long word", 4096, 1, strings.Repeat("界", restjobs.MaxGoalDescriptionRunes)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := managerConfig(4, 20, 8)
+			config.MaxTaskBytes = tc.limit
+			m := newTestManager(t, config)
+			h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
+			h.config.MaxTaskBytes = tc.limit
+			h.config.People = ownerTestPeople
+			input := restjobs.GoalInput{Repository: "widget", Name: "A faster Board", Description: tc.description}
+			if tc.description != "" {
+				input.DueDate = "2028-01-02"
+			}
+			goal, err := m.CreateGoal("alice", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var titles []string
+			for i := range tc.count {
+				title := fmt.Sprintf("Open step %02d", i)
+				s, _, err := m.CreateTicketAs(title, "alice", restjobs.Ticket{Repository: "widget", Task: title + "\nPrivate details"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := m.SetThreadGoal("alice", s.Thread.ID, goal.ID, "widget", false); err != nil {
+					t.Fatal(err)
+				}
+				titles = append(titles, "- "+title)
+			}
+			planPost(t, h, "/v1/goals/"+goal.ID+"/plan", `{"assignee_kind":"person","assignee":"bob"}`, "plan", 200)
+			id, err := m.OpenPlan(goal.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := m.GetThread(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := s.Thread.Task
+			if len(task) > tc.limit || strings.Contains(task, "Private details") || strings.Contains(task, "Due:") != (input.DueDate != "") {
+				t.Fatalf("unexpected task (%d bytes): %q", len(task), task)
+			}
+			want := []string{"Plan: A faster Board", "suggestions", "notes/plan.md", "3-6", "one short choice", "tickets/01.md", "Needs:", "Context:", "Done when:", "Result:", "omit the block", "skill"}
+			if tc.description != "" {
+				want = append(want, tc.description, "Due: "+input.DueDate)
+			}
+			if tc.limit == 8192 {
+				want = append(want, "1-2", "10 ticket files", "#asset/", "ticket:", "issue number", "restricted")
+			}
+			for _, part := range append(want, titles...) {
+				if !strings.Contains(task, part) {
+					t.Errorf("missing %q", part)
+				}
+			}
+		})
+	}
+}
+
 func (test *handInTest) startPlan() (string, postgresHTTPWorkerClaim, string) {
+	return test.startNamedPlan("Launch")
+}
+
+func (test *handInTest) startNamedPlan(name string) (string, postgresHTTPWorkerClaim, string) {
 	test.Helper()
 	test.h.key = newPrincipalTestHandler(test.T, test.store, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "admin", Role: "operator", Enabled: true}).key
-	goal := createGoalForTest(test.T, test.h, namedPrincipalToken("alice"), `{"project":"widget","name":"Launch","owner":"bob"}`)
+	goal := createGoalForTest(test.T, test.h, namedPrincipalToken("alice"), fmt.Sprintf(`{"project":"widget","name":%q,"owner":"bob"}`, name))
 	path := "/v1/goals/" + goal.ID
 	planPost(test.T, test.h, path+"/plan", agentPlan, "offline", 409)
 	r := remoteRequest(test.h, "/v1/worker/claims", `{"claim_id":"ready","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true`+handInWorker+"}", remoteTestSecret)
@@ -317,6 +388,124 @@ func TestPostgresGoalPlanQueueFull(t *testing.T) {
 		t.Fatal("failed plan left a ticket")
 	}
 	planPost(t, test.h, path, `{"assignee_kind":"person","assignee":"bob"}`, "replacement", 200)
+}
+
+func TestPostgresGoalPlanQuestion(t *testing.T) {
+	test := newHandInTest(t)
+	path, claim, id := test.startPlan()
+	job, err := test.store.Get(claim.Job.ID)
+	if err != nil || !strings.Contains(job.Request.Task, "one short choice") {
+		t.Errorf("missing question guidance: %v", err)
+	}
+	body := strings.Replace(postgresHTTPFinishBody(claim), `"checks":[]`, `"awaiting_answer":{"question":"Moving cards or opening tickets?"},"checks":[]`, 1)
+	r := remoteRequest(test.h, "/v1/worker/attempts/"+claim.Job.ID+"/finish", body, remoteTestSecret)
+	if r.Code != 200 {
+		t.Fatalf("finish %d", r.Code)
+	}
+	detail := principalRequest(test.h, "GET", path, "", namedPrincipalToken("alice"))
+	if !strings.Contains(detail.Body.String(), `"state":"needs_you"`) || !strings.Contains(detail.Body.String(), `"proposals":[]`) || len(test.tickets(id)) != 0 || len(test.notes.pages) != 0 {
+		t.Fatal(detail.Body)
+	}
+}
+
+func TestPostgresGoalPlanExample(t *testing.T) {
+	test := newHandInTest(t)
+	test.h.harness.names["pi"] = agentName{Name: "Research"}
+	test.h.harness.agents["build"] = &agentHarness{present: true, settings: test.h.harness.agents["pi"].settings}
+	test.h.harness.names["build"] = agentName{Name: "Builder"}
+	passOnTestWorker(test.h, "http-worker")
+	path, claim, id := test.startNamedPlan("Make Factory feels 10x optimised and reactive to use")
+	files := []restjobs.HandInFile{
+		note("plan.md", `A faster Board
+
+**Goal.** See a response as soon as you tap.
+
+**Known.** No timings yet. I’m assuming the Board is where the wait hurts most.
+
+**Choice.** Show moves before saving. Undo a failed move instead of hiding the error. Measure first: if the delay is elsewhere, change this plan before building. Treat “10x” as a direction until we can compare the same actions. Leave the rest of the app alone for now.
+
+**Steps**
+
+1. Time three everyday actions
+2. Show moves straight away
+3. Open tickets without a blank wait
+4. Repeat the speed checks`),
+		ticket("01.md", `---
+assign: Research
+---
+Time three everyday actions
+Open a ticket, move it and return to the Board. Use one fixed sample Board on a phone and computer. Record device, browser, network, ticket count and how to repeat the test. Time input to first visible response separately from time to settled state.
+
+Needs: None
+Context: A faster Board. We do not know which wait matters most.
+Done when:
+- The middle and slowest of ten tries per action are recorded on phone and computer.
+- A recording shows the longest wait, or the report says no wait was reproduced.
+Result: Hand in Board timings as research and link the recording. Flag any action already under 100 ms on all tries. If neither proposed change addresses a measured wait, stop and send the plan back for review.`),
+		ticket("02.md", `---
+assign: Builder
+---
+Show moves straight away
+Move the card on drop, before the save returns. If saving fails, put it back and show Retry.
+
+Needs: Time three everyday actions
+Context: Read Board timings first. If moves already meet the target, return the evidence instead of changing them. Test a delayed save and a refused save. Measure from release to the first frame in the new lane.
+Done when:
+- Card moves within 100 ms on both devices.
+- Retry saves once after a failed move.
+Result: Link the check recording and note any failures. Record the chosen recovery in Undo failed moves only after the person agrees.`),
+		ticket("03.md", `---
+assign: Builder
+---
+Open tickets without a blank wait
+Show the selected ticket’s known title and state while the rest loads. Keep the Board position on return. If opening already meets the target, return the evidence instead of changing it.
+
+Needs: Time three everyday actions
+Context: Use the devices in Board timings. Check a slow response and a switch between tickets.
+Done when:
+- On both devices the right title appears within 100 ms of tapping a card, even with a delayed response.
+- Switching tickets never shows the previous body, and Back returns to the same card.
+Result: Link a recording of the slow load, switch and return.`),
+		ticket("04.md", `---
+assign: Research
+---
+Repeat the speed checks
+Repeat the first study under the same conditions. Compare first response and settled time separately. Include failures, not just the fastest run.
+
+Needs: Show moves straight away; Open tickets without a blank wait
+Context: Use Board timings and both change recordings. If only one change is in scope, revise this step before adding it.
+Done when:
+- The same three actions have before and after figures for both devices across ten tries each.
+- The report identifies every missed target, slower action and lost or duplicate move, or explicitly records none.
+Result: Update Board timings with the comparison and a recommendation. Say “10x” only for a named metric that actually improved tenfold.`),
+	}
+	answer := test.finished(claim, files...)
+	if len(test.notes.pages) != 1 || !strings.Contains(answer, "Suggested 4 tickets.") || len(test.tickets(id)) != 0 {
+		t.Fatal(answer)
+	}
+	for _, page := range test.notes.pages {
+		if strings.TrimSpace(page) != "# "+files[0].Text {
+			t.Fatal(page)
+		}
+	}
+	s, err := test.store.GetThread(id)
+	if err != nil || len(s.Jobs) != 1 || !strings.Contains(s.Thread.Task, "notes/plan.md") {
+		t.Fatalf("expected one planning run asking for a note: %v", err)
+	}
+	r := principalRequest(test.h, "GET", path, "", namedPrincipalToken("alice"))
+	var detail struct{ Proposals []restjobs.GoalProposal }
+	if json.Unmarshal(r.Body.Bytes(), &detail) != nil || len(detail.Proposals) != 4 {
+		t.Fatal(r.Body)
+	}
+	for i, p := range detail.Proposals {
+		agent := "build"
+		if i == 0 || i == 3 {
+			agent = "pi"
+		}
+		if p.Suggested != agent || p.SuggestedName != test.h.harness.names[agent].Name || fmt.Sprintf("---\nassign: %s\n---\n%s\n%s", p.SuggestedName, p.Title, p.Body) != files[i+1].Text {
+			t.Fatalf("proposal %d: %+v", i, p)
+		}
+	}
 }
 
 func TestPostgresGoalPlan(t *testing.T) {
