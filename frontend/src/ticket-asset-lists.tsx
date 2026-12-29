@@ -84,10 +84,12 @@ export function Incoming({ assets, incomplete }: { assets: LinkedAsset[]; incomp
   const [open, setOpen] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const rows = assets.map(asset => ({ ...asset, at: '', removable: false }));
+  const missing = incomplete ? 'Some links may be missing.' : '';
+  useAnnounce(missing);
   return <>
     <AssetSection heading="Linked from" id={section} open={open} expanded={expanded} result={assetLines(rows, expanded)}
       toggle={() => setOpen(!open)} show={() => setExpanded(!expanded)}/>
-    {incomplete && <p role="status" className="muted">Some links may be missing.</p>}
+    {missing && <p className="muted">{missing}</p>}
   </>;
 }
 
