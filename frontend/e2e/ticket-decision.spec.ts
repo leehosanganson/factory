@@ -504,7 +504,7 @@ test('work that is held back keeps its choice in sight', async ({ page }) => {
   await expect(link(page)).toHaveCount(0);
 });
 
-for (const [width, size] of [[320, 16], [390, 32], [1180, 32]]) test(`the row fits a very narrow page and larger text: ${width}, ${size}px`, async ({ page }) => {
+for (const [width, size] of [[320, 16], [390, 32], [1180, 24], [1180, 32]]) test(`the row fits a very narrow page and larger text: ${width}, ${size}px`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   await openReview(page, long);
   await page.evaluate(size => { document.documentElement.style.fontSize = size + 'px'; }, size);
