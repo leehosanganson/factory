@@ -5,11 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	"log"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type measuredBlockers struct {
@@ -104,6 +108,7 @@ func TestTicketBlockersRecheck(t *testing.T) {
 			assignAgent(t, h, a, "codex", namedPrincipalToken("alice"), "pending", 200)
 			if reason == restjobs.NeedsAssignment {
 				delete(h.harness.agents, "codex")
+				h.harness.removed = map[string]removedAgent{"codex": {label: "Codex"}}
 			} else {
 				h.config.LivePeople = func() []Person { return nil }
 			}
@@ -166,7 +171,30 @@ func TestTicketBlockers(t *testing.T) {
 	if err := json.Unmarshal([]byte(call("GET", links, "", bob, 200)), &hidden); err != nil || len(hidden.Blockers) != 1 || hidden.Blockers[0].RelationID == "" {
 		t.Fatalf("hidden: %+v %v", hidden, err)
 	}
+	history := func(token, what string) (n int) {
+		var timeline struct{ Entries []restjobs.ThreadEntry }
+		if err := json.Unmarshal([]byte(call("GET", path+"/entries", "", token, 200)), &timeline); err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range timeline.Entries {
+			if entry.Kind == "status" && entry.Body == what {
+				n++
+			}
+		}
+		return n
+	}
+	seenByBob := func() (all string) {
+		for _, p := range []string{path, "/v1/threads", links} {
+			all += call("GET", p, "", bob, 200)
+		}
+		return all
+	}
+	one := seenByBob()
 	call("PUT", links+"/"+c, "", alice, 200)
+	// Bob may open neither. One hidden blocker and two look the same to him.
+	if two := seenByBob(); two != one || !strings.Contains(two, `"blocked_count":1`) || history(bob, "Added a blocker.") != 1 || history(alice, "Added a blocker.") != 2 {
+		t.Fatalf("the number of hidden blockers shows:\n%s\n%s", one, two)
+	}
 	goal := createGoalForTest(t, h, alice, `{"project":"widget","name":"Ship"}`)
 	call("PUT", path+"/goal", `{"goal_id":"`+goal.ID+`"}`, alice, 200)
 	call("PUT", "/v1/threads/"+b+"/goal", `{"goal_id":"`+goal.ID+`"}`, alice, 200)
@@ -182,8 +210,8 @@ func TestTicketBlockers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if detail.Progress != (goalProgress{Total: 1, Todo: 1}) || detail.Goal.BlockedCount == nil || *detail.Goal.BlockedCount != 1 ||
-		len(detail.Requests) != 1 || detail.Requests[0].ID != a || detail.Requests[0].BlockedCount != 2 {
-		t.Fatalf("expected one visible ticket waiting on two private blockers: %s", body)
+		len(detail.Requests) != 1 || detail.Requests[0].ID != a || detail.Requests[0].BlockedCount != 1 {
+		t.Fatalf("expected one visible ticket waiting on private blockers: %s", body)
 	}
 	body = call("GET", "/v1/goals/"+goal.ID, "", alice, 200)
 	if !strings.Contains(body, `"blocked_count":1`) || !strings.Contains(body, `"blocked_count":2`) {
@@ -196,30 +224,202 @@ func TestTicketBlockers(t *testing.T) {
 	if body = call("POST", path+"/complete", "", alice, 409); !strings.Contains(body, "thread_blocked") {
 		t.Fatal(body)
 	}
-	call("DELETE", links+"/"+hidden.Blockers[0].RelationID, "", bob, 200)
-	call("DELETE", links+"/"+hidden.Blockers[0].RelationID, "", bob, 200)
-	if n, _ := jobCount(m); n != 0 {
-		t.Fatal("early start")
+	// The one entry removes every hidden link, and is safe to repeat.
+	for range 2 {
+		if body := call("DELETE", links+"/"+hidden.Blockers[0].RelationID, "", bob, 200); !strings.Contains(body, `"blockers":[]`) {
+			t.Fatal(body)
+		}
 	}
-	call("POST", "/v1/threads/"+c+"/complete", "", alice, 200)
+	if history(bob, "Removed a blocker.") != 1 || history(alice, "Removed a blocker.") != 2 || history(bob, "All blockers cleared.") != 1 {
+		t.Fatal("wrong history after the removal")
+	}
+	if n, _ := jobCount(m); n != 0 || len(h.startWake) != 1 {
+		t.Fatal("the request did the start itself", n, len(h.startWake))
+	}
+	h.drainStarts(t.Context())
 	snap, err := m.GetThread(a)
 	if err != nil || len(snap.Jobs) != 1 || snap.Jobs[0].Submitter != "bob" {
 		t.Fatalf("release: %+v %v", snap, err)
 	}
-	body = call("GET", path+"/entries", "", bob, 200)
-	var timeline struct{ Entries []restjobs.ThreadEntry }
-	if err := json.Unmarshal([]byte(body), &timeline); err != nil {
+}
+
+// One entry stands for the hidden blockers, but a person still sees and removes each one they may open.
+func TestTicketBlockersMixed(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	alice, bob := namedPrincipalToken("alice"), namedPrincipalToken("bob")
+	create := func(key, owner string) string {
+		return createTicket(t, h, key, `{"task":"`+key+`","owner":"`+owner+`","repository":"widget","start":false}`).Thread.ID
+	}
+	a, open := create("Publish", "bob"), create("Open", "bob")
+	for _, id := range []string{open, create("one", ""), create("two", ""), create("three", "")} {
+		if err := m.SetBlockerAs(a, id, "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(method, path, token string) (got blockerResponse) {
+		t.Helper()
+		r := keyedRequest(h, method, "/v1/threads/"+a+"/blockers"+path, "", token, "")
+		if err := json.Unmarshal(r.Body.Bytes(), &got); err != nil || r.Code != 200 {
+			t.Fatalf("%d %s", r.Code, r.Body.String())
+		}
+		return got
+	}
+	got := read("GET", "", bob).Blockers
+	if len(got) != 2 || got[0].ID != open || got[0].Title != "Open" || got[1] != (linkedTicket{RelationID: "relation-" + a}) {
+		t.Fatalf("%+v", got)
+	}
+	if fields, err := h.viewerOf(restserver.Principal{ID: "bob", Role: "submitter"}).blockerFields(t.Context(), []string{a}); err != nil || fields[a].BlockedCount != 2 || fields[a].BlockedByTitle != "" {
+		t.Fatalf("%+v %v", fields, err)
+	}
+	// Alice opens all of them, so for her the same address removes nothing.
+	if got = read("DELETE", "/relation-"+a, alice).Blockers; len(got) != 4 {
+		t.Fatalf("%+v", got)
+	}
+	if got = read("DELETE", "/relation-"+a, bob).Blockers; len(got) != 1 || got[0].ID != open {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestTicketBlockerLimit(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	h.manager = limitedBlockers{m}
+	a := createTicket(t, h, "a", `{"task":"Publish","repository":"widget","start":false}`).Thread.ID
+	r := keyedRequest(h, "PUT", "/v1/threads/"+a+"/blockers/"+a, "", namedPrincipalToken("alice"), "")
+	if r.Code != 409 || !strings.Contains(r.Body.String(), `"blocker_limit"`) || !strings.Contains(r.Body.String(), "at most 20 tickets") {
+		t.Fatalf("%d %s", r.Code, r.Body.String())
+	}
+}
+
+type limitedBlockers struct{ *restjobs.LocalManager }
+
+func (limitedBlockers) SetBlockerAs(string, string, string, bool, bool) error {
+	return restjobs.ErrBlockerLimit
+}
+
+// A completion only wakes the loop, which then starts the work.
+func TestTicketBlockersWake(t *testing.T) {
+	h, m := ticketHandler(t)
+	defer m.Close()
+	a := createTicket(t, h, "a", `{"task":"Publish","repository":"widget","start":false}`).Thread.ID
+	b := createTicket(t, h, "b", `{"task":"Check","repository":"widget","start":false}`).Thread.ID
+	if err := m.SetBlockerAs(a, b, "alice", false, true); err != nil {
 		t.Fatal(err)
 	}
-	statuses := map[string]bool{}
-	for _, entry := range timeline.Entries {
-		if entry.Kind == "status" {
-			statuses[entry.Body] = true
+	assignAgent(t, h, a, "codex", namedPrincipalToken("alice"), "pending", 200)
+	if r := keyedRequest(h, "POST", "/v1/threads/"+b+"/complete", "", namedPrincipalToken("alice"), ""); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	if n, _ := jobCount(m); n != 0 || len(h.startWake) != 1 {
+		t.Fatal("the completion did the start itself", n, len(h.startWake))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go h.RunPendingStarts(ctx, done)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if n, _ := jobCount(m); n == 1 {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("the loop did not start the work")
 		}
 	}
-	for _, event := range []string{"Added a blocker.", "Removed a blocker.", "All blockers cleared."} {
-		if !statuses[event] {
-			t.Fatalf("missing %s: %s", event, body)
+	cancel()
+	<-done
+}
+
+// After a restart the Controller knows no folder and not every agent until the computers report. A waiting start keeps
+// waiting for them, and does not hold back the starts that can go on.
+func TestTicketBlockersRestart(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open := func() (*Handler, *restjobs.SQLiteStore) {
+		store, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "jobs.db"), managerConfig(8, 300, 8))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = store.CloseStore() })
+		return ownerControlHandler(t, store), store
+	}
+	site := folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
+	h, store := open()
+	testChoosableAgents(h, "codex")
+	h.folders.sync(site)
+	create := func(project, key string) string {
+		ticket, _, err := store.CreateTicketAs(key, "alice", restjobs.Ticket{Task: key, Repository: project})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ticket.Thread.ID
+	}
+	blockers := map[string]string{}
+	waits := func(project, key string) string {
+		id := create(project, key)
+		if blockers[project] == "" {
+			blockers[project] = create(project, "blocker of "+key)
+		}
+		if err := store.SetBlockerAs(id, blockers[project], "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.AssignThreadAgentAs(id, "", "alice", false, "codex", true); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	for i := range 101 {
+		waits("offline", fmt.Sprint("offline ", i))
+	}
+	id, gone := waits("site", "publish"), waits("site", "publish later")
+	for _, blocker := range blockers {
+		if _, err := store.CompleteThreadAs(blocker, "alice", false); err != nil {
+			t.Fatal(err)
 		}
 	}
+	if err := store.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+
+	h, store = open()
+	state := func(id string) (restjobs.BlockerLinks, int) {
+		t.Helper()
+		links, err := store.Blockers(t.Context(), []string{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := store.GetThread(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return links[id], len(snap.Jobs)
+	}
+	check := func(when, id string, pending bool, reason string, runs int) {
+		t.Helper()
+		h.drainStarts(t.Context())
+		if links, n := state(id); links.Pending != pending || links.Reason != reason || n != runs {
+			t.Fatalf("%s: %+v, %d runs", when, links, n)
+		}
+	}
+	check("nothing reported", id, true, "", 0)
+	testChoosableAgents(h, "codex")
+	check("only the agent reported", id, true, "", 0)
+	h.harness.agents = nil
+	h.folders.sync(site)
+	check("only the folder reported", id, true, "", 0)
+	testChoosableAgents(h, "codex")
+	h.folders.sync(site)
+	check("both reported", id, false, "", 1)
+	check("both reported, again", id, false, "", 1)
+	check("both reported, second ticket", gone, false, "", 1)
+
+	// The same computer reports without the project, so now it is certain.
+	blockers = map[string]string{}
+	later := waits("site", "after")
+	if _, err := store.CompleteThreadAs(blockers["site"], "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	site.Projects = nil
+	h.folders.sync(site)
+	check("the folder is gone", later, false, restjobs.CannotStart, 0)
 }

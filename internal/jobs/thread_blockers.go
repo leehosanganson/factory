@@ -11,8 +11,12 @@ import (
 var (
 	ErrThreadBlocked = errors.New("ticket is waiting for another ticket")
 	ErrBlockerCycle  = errors.New("tickets cannot wait for each other")
+	ErrBlockerLimit  = errors.New("a ticket can wait for at most 20 tickets")
 	ErrBlockerState  = errors.New("only an unstarted ticket can wait for an unfinished ticket in the same project")
 )
+
+// MaxBlockers is how many unfinished tickets one ticket can wait for.
+const MaxBlockers = 20
 
 // BlockerFields is filled only after the viewer has checked access to the other ticket.
 type BlockerFields struct {
@@ -25,7 +29,8 @@ type BlockerFields struct {
 type BlockerStore interface {
 	SetBlockerAs(id, target, actor string, operator, add bool) error
 	Blockers(context.Context, []string) (map[string]BlockerLinks, error)
-	BlockerEvents(context.Context, string) ([]ThreadEntry, error)
+	BlockerEvents(context.Context, string) ([]BlockerEvent, error)
+	// ReadyStarts returns every start that nothing holds, so that one which cannot go on does not hide another.
 	ReadyStarts(context.Context) ([]PendingStart, error)
 	// ReleaseStart starts the work, or ends the waiting start with a reason: the one given, or CannotStart when the
 	// person who asked may no longer start it.
@@ -40,6 +45,14 @@ type BlockerLinks struct {
 }
 type PendingStart struct {
 	ThreadID, Agent, RequestedBy, AssignmentID string
+	// Repository is set by ReadyStarts.
+	Repository string
+}
+
+// BlockerEvent is a line of a ticket's history. Blocker is the other ticket, which the reader may not be allowed to open.
+type BlockerEvent struct {
+	ID, Kind, Blocker string
+	At                time.Time
 }
 
 const (
@@ -57,23 +70,25 @@ type ticketWait struct {
 	dependents map[string]bool
 	pending    *PendingStart
 	reason     string
-	history    []ThreadEntry
+	history    []BlockerEvent
 }
 
-// blockerEvent is a status entry, which every version of the web app shows as an event and not as a comment.
-func blockerEvent(id, kind string, at time.Time) ThreadEntry {
-	body := map[string]string{"blocker_added": "Added a blocker.", "blocker_removed": "Removed a blocker.", "unblocked": "All blockers cleared."}[kind]
-	return ThreadEntry{ID: id, Kind: "status", Body: body, CreatedAt: at, AuthorKind: "system", Delivery: "none", Mentions: []Mention{}}
+// Entry is a status entry, which every version of the web app shows as an event and not as a comment.
+func (e BlockerEvent) Entry() ThreadEntry {
+	body := map[string]string{"blocker_added": "Added a blocker.", "blocker_removed": "Removed a blocker.", "unblocked": "All blockers cleared."}[e.Kind]
+	return ThreadEntry{ID: e.ID, Kind: "status", Body: body, CreatedAt: e.At, AuthorKind: "system", Delivery: "none", Mentions: []Mention{}}
 }
 
-func (m *LocalManager) blocked(t *threadRecord) bool {
-	for id := range t.blockers {
+func (m *LocalManager) waitingFor(t *threadRecord) (links []BlockerLink) {
+	for id, edge := range t.blockers {
 		if b := m.threads[id]; b != nil && b.completedAt == nil {
-			return true
+			links = append(links, BlockerLink{id, edge.relation})
 		}
 	}
-	return false
+	return links
 }
+
+func (m *LocalManager) blocked(t *threadRecord) bool { return len(m.waitingFor(t)) > 0 }
 
 // startedLocked uses up a waiting start and drops the links once work starts or the ticket is complete, so a blocker
 // that is opened again does not hold it.
@@ -106,17 +121,17 @@ func (m *LocalManager) reaches(from, to string) bool {
 	return false
 }
 
-func (m *LocalManager) recordBlocker(t *threadRecord, kind string) {
+func (m *LocalManager) recordBlocker(t *threadRecord, kind, blocker string) {
 	id, _ := newJobID()
 	if len(t.history) >= m.config.MaxEventsPerJob {
 		t.history = t.history[1:]
 	}
-	t.history = append(t.history, blockerEvent(id, kind, time.Now().UTC()))
+	t.history = append(t.history, BlockerEvent{id, kind, blocker, time.Now().UTC()})
 	m.touchThreadLocked(t.id)
 }
 func (m *LocalManager) releaseLocked(t *threadRecord) {
 	if !m.blocked(t) {
-		m.recordBlocker(t, "unblocked")
+		m.recordBlocker(t, "unblocked", "")
 	} else {
 		m.touchThreadLocked(t.id)
 	}
@@ -153,6 +168,9 @@ func (m *LocalManager) SetBlockerAs(id, target, actor string, operator, add bool
 		if t.startedAt != nil || t.completedAt != nil || len(t.jobIDs) > 0 || b.completedAt != nil || t.repository != ThreadRepository(m.threadSnapshotLocked(b)) {
 			return ErrBlockerState
 		}
+		if len(m.waitingFor(t)) >= MaxBlockers {
+			return ErrBlockerLimit
+		}
 		if m.reaches(target, id) {
 			return ErrBlockerCycle
 		}
@@ -168,11 +186,11 @@ func (m *LocalManager) SetBlockerAs(id, target, actor string, operator, add bool
 		}
 		t.blockers[target] = blockerEdge{relation, actor, time.Now().UTC()}
 		b.dependents[id] = true
-		m.recordBlocker(t, "blocker_added")
+		m.recordBlocker(t, "blocker_added", target)
 	} else {
 		delete(t.blockers, target)
 		delete(b.dependents, id)
-		m.recordBlocker(t, "blocker_removed")
+		m.recordBlocker(t, "blocker_removed", target)
 		if b.completedAt == nil {
 			m.releaseLocked(t)
 		}
@@ -190,12 +208,7 @@ func (m *LocalManager) Blockers(ctx context.Context, ids []string) (map[string]B
 		if t == nil {
 			continue
 		}
-		links := BlockerLinks{Pending: t.pending != nil && t.reason == "", Reason: t.reason}
-		for target, e := range t.blockers {
-			if b := m.threads[target]; b != nil && b.completedAt == nil {
-				links.WaitingFor = append(links.WaitingFor, BlockerLink{target, e.relation})
-			}
-		}
+		links := BlockerLinks{WaitingFor: m.waitingFor(t), Pending: t.pending != nil && t.reason == "", Reason: t.reason}
 		if t.completedAt == nil {
 			for d := range t.dependents {
 				if dep := m.threads[d]; dep != nil {
@@ -207,7 +220,7 @@ func (m *LocalManager) Blockers(ctx context.Context, ids []string) (map[string]B
 	}
 	return out, ctx.Err()
 }
-func (m *LocalManager) BlockerEvents(ctx context.Context, id string) ([]ThreadEntry, error) {
+func (m *LocalManager) BlockerEvents(ctx context.Context, id string) ([]BlockerEvent, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t := m.threads[id]; t != nil {
@@ -221,7 +234,9 @@ func (m *LocalManager) ReadyStarts(ctx context.Context) ([]PendingStart, error) 
 	var ready []PendingStart
 	for _, t := range m.threads {
 		if t.pending != nil && t.reason == "" && !m.blocked(t) {
-			ready = append(ready, *t.pending)
+			p := *t.pending
+			p.Repository = t.repository
+			ready = append(ready, p)
 		}
 	}
 	return ready, ctx.Err()
@@ -233,7 +248,7 @@ func (m *LocalManager) ReleaseStart(p PendingStart, reason string) error {
 		return ErrManagerClosed
 	}
 	t := m.threads[p.ThreadID]
-	if t == nil || t.pending == nil || *t.pending != p || t.reason != "" || m.blocked(t) {
+	if t == nil || t.pending == nil || t.pending.AssignmentID != p.AssignmentID || t.reason != "" || m.blocked(t) {
 		return nil
 	}
 	if t.agent != p.Agent || t.completedAt != nil || t.startedAt != nil || len(t.jobIDs) > 0 {

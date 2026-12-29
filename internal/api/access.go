@@ -718,7 +718,11 @@ func (v viewer) Entries(ctx context.Context, thread restjobs.ThreadSnapshot) ([]
 		if err != nil {
 			return nil, nil, err
 		}
-		comments = append(comments, events...)
+		entries, err := v.blockerEntries(events)
+		if err != nil {
+			return nil, nil, err
+		}
+		comments = append(comments, entries...)
 	}
 	replies, err := store.ThreadReplies(ctx, thread.Thread.ID)
 	return comments, replies, err

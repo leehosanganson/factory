@@ -51,49 +51,36 @@ func deferAssignment(ctx context.Context, tx *sql.Tx, id, agent, actor string, s
 	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_pending_start(thread_id,agent,requested_by,requested_at,assignment_id,state) VALUES($1,$2,$3,$4,$5,'waiting')`, id, agent, actor, time.Now().UnixMicro(), key)
 	return true, err
 }
-func recordBlockerTx(ctx context.Context, tx *sql.Tx, id, kind string) error {
+func recordBlockerTx(ctx context.Context, tx *sql.Tx, id, kind, blocker string) error {
 	event, err := newJobID()
 	if err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_blocker_events(id,thread_id,kind,created_at) VALUES($1,$2,$3,$4)`, event, id, kind, time.Now().UnixMicro())
+	_, err = tx.ExecContext(ctx, `INSERT INTO factory_thread_blocker_events(id,thread_id,kind,blocker_thread_id,created_at) VALUES($1,$2,$3,$4,$5)`, event, id, kind, blocker, time.Now().UnixMicro())
 	return err
 }
+
+// releaseTx makes a ticket ready once nothing holds it.
 func releaseTx(ctx context.Context, tx *sql.Tx, id string) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=agent WHERE id=$1`, id); err != nil {
-		return err
-	}
 	if blocked, err := blockedTx(ctx, tx, id); err != nil || blocked {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_pending_start SET state='ready' WHERE thread_id=$1 AND state='waiting'`, id); err != nil {
 		return err
 	}
-	return recordBlockerTx(ctx, tx, id, "unblocked")
+	return recordBlockerTx(ctx, tx, id, "unblocked", "")
 }
-func releaseDependents(ctx context.Context, tx *sql.Tx, id string) error {
-	rows, err := tx.QueryContext(ctx, `SELECT thread_id FROM factory_thread_blockers WHERE blocker_thread_id=$1 ORDER BY thread_id`, id)
-	if err != nil {
+
+// releaseDependents does the same for every ticket that waited only for a completed one. Many can, and completing holds
+// the admission lock, so the number of statements does not grow with them. The factory_blocker_completion trigger tells
+// the Board.
+func releaseDependents(ctx context.Context, tx *sql.Tx, id string, dialect projectSQL) error {
+	const free = `SELECT d.thread_id FROM factory_thread_blockers d WHERE d.blocker_thread_id=$1 AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=d.thread_id AND t.completed_at IS NULL)`
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_pending_start SET state='ready' WHERE state='waiting' AND thread_id IN (`+free+`)`, id); err != nil {
 		return err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var d string
-		if err := rows.Scan(&d); err != nil {
-			return err
-		}
-		ids = append(ids, d)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, d := range ids {
-		if err := releaseTx(ctx, tx, d); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_blocker_events(id,thread_id,kind,created_at) SELECT `+dialect.newID+`,free.thread_id,'unblocked',$2 FROM (`+free+`) free`, id, time.Now().UnixMicro())
+	return err
 }
 
 // Use the same lock order as admission: the PostgreSQL admission lock (or SQLite writer), then the ticket.
@@ -133,14 +120,14 @@ func changeBlocker(s blockerWriter, target, actor string, add bool) func(context
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=agent WHERE id=$1 OR id=$2`, id, target); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET labels=labels WHERE id=$1 OR id=$2`, id, target); err != nil {
 			return err
 		}
 		if !add {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id=$2`, id, target); err != nil {
 				return err
 			}
-			if err := recordBlockerTx(ctx, tx, id, "blocker_removed"); err != nil {
+			if err := recordBlockerTx(ctx, tx, id, "blocker_removed", target); err != nil {
 				return err
 			}
 			if b.Thread.CompletedAt == nil {
@@ -154,6 +141,13 @@ func changeBlocker(s blockerWriter, target, actor string, add bool) func(context
 		}
 		if t.Thread.StartedAt != nil || t.Thread.CompletedAt != nil || len(t.Jobs) > 0 || b.Thread.CompletedAt != nil || ThreadRepository(t) != ThreadRepository(b) {
 			return ErrBlockerState
+		}
+		var waiting int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+unresolved+`) waiting`, id).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting >= MaxBlockers {
+			return ErrBlockerLimit
 		}
 		var cycle bool
 		if err := tx.QueryRowContext(ctx, `WITH RECURSIVE chain(id) AS (SELECT CAST($1 AS TEXT) UNION SELECT b.blocker_thread_id FROM chain c JOIN factory_thread_blockers b ON b.thread_id=c.id JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE t.completed_at IS NULL) SELECT EXISTS (SELECT 1 FROM chain WHERE id=$2)`, target, id).Scan(&cycle); err != nil {
@@ -172,7 +166,7 @@ func changeBlocker(s blockerWriter, target, actor string, add bool) func(context
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_pending_start SET state='waiting' WHERE thread_id=$1 AND state='ready'`, id); err != nil {
 			return err
 		}
-		return recordBlockerTx(ctx, tx, id, "blocker_added")
+		return recordBlockerTx(ctx, tx, id, "blocker_added", target)
 	}
 }
 
@@ -215,26 +209,27 @@ func (s sqlAssetIDs) Blockers(ctx context.Context, ids []string) (map[string]Blo
 	}
 	return out, rows.Err()
 }
-func (s sqlAssetIDs) BlockerEvents(ctx context.Context, id string) ([]ThreadEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,kind,created_at FROM factory_thread_blocker_events WHERE thread_id=$1 ORDER BY created_at`, id)
+func (s sqlAssetIDs) BlockerEvents(ctx context.Context, id string) ([]BlockerEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,kind,blocker_thread_id,created_at FROM factory_thread_blocker_events WHERE thread_id=$1 ORDER BY created_at,id`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var events []ThreadEntry
+	var events []BlockerEvent
 	for rows.Next() {
-		var key, kind string
+		var event BlockerEvent
 		var stamp int64
-		if err := rows.Scan(&key, &kind, &stamp); err != nil {
+		if err := rows.Scan(&event.ID, &event.Kind, &event.Blocker, &stamp); err != nil {
 			return nil, err
 		}
-		events = append(events, blockerEvent(key, kind, time.UnixMicro(stamp).UTC()))
+		event.At = time.UnixMicro(stamp).UTC()
+		events = append(events, event)
 	}
 	return events, rows.Err()
 }
 func (s sqlAssetIDs) ReadyStarts(ctx context.Context) ([]PendingStart, error) {
 	// The links decide, not the state, which can lag behind a write of an older Controller.
-	rows, err := s.db.QueryContext(ctx, `SELECT thread_id,agent,requested_by,assignment_id FROM factory_thread_pending_start p WHERE state<>'needs_attention' AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=p.thread_id AND t.completed_at IS NULL) ORDER BY requested_at LIMIT 100`)
+	rows, err := s.db.QueryContext(ctx, `SELECT p.thread_id,p.agent,p.requested_by,p.assignment_id,COALESCE(w.repository,'') FROM factory_thread_pending_start p JOIN factory_threads w ON w.id=p.thread_id WHERE p.state<>'needs_attention' AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=p.thread_id AND t.completed_at IS NULL) ORDER BY p.requested_at`)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +237,7 @@ func (s sqlAssetIDs) ReadyStarts(ctx context.Context) ([]PendingStart, error) {
 	var starts []PendingStart
 	for rows.Next() {
 		var p PendingStart
-		if err := rows.Scan(&p.ThreadID, &p.Agent, &p.RequestedBy, &p.AssignmentID); err != nil {
+		if err := rows.Scan(&p.ThreadID, &p.Agent, &p.RequestedBy, &p.AssignmentID, &p.Repository); err != nil {
 			return nil, err
 		}
 		starts = append(starts, p)
@@ -259,7 +254,7 @@ func (s *PostgresStore) ReleaseStart(p PendingStart, reason string) error {
 }
 
 // releaseStart runs under the admission lock. Access and the account can have changed while it waited for that lock, so
-// it asks again here.
+// it asks again here. Access then stays as it is until the start is saved, see lockProjectAccess.
 func releaseStart(s blockerWriter, admin *projectAdmin, p PendingStart, reason string, postgres bool) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
 		var current bool
@@ -268,6 +263,11 @@ func releaseStart(s blockerWriter, admin *projectAdmin, p PendingStart, reason s
 		}
 		if blocked, err := blockedTx(ctx, tx, id); err != nil || blocked {
 			return err
+		}
+		if postgres {
+			if _, err := tx.ExecContext(ctx, lockProjectAccess); err != nil {
+				return err
+			}
 		}
 		snapshot, err := s.threadMembersTx(ctx, tx, id, "")
 		if err != nil {
@@ -288,7 +288,7 @@ func releaseStart(s blockerWriter, admin *projectAdmin, p PendingStart, reason s
 			if _, err := tx.ExecContext(ctx, `UPDATE factory_thread_pending_start SET state='needs_attention',reason=$2 WHERE thread_id=$1`, id, reason); err != nil {
 				return err
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET agent=agent WHERE id=$1`, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET labels=labels WHERE id=$1`, id)
 			return err
 		}
 		_, err = s.admitMemberTx(ctx, tx, id, p.RequestedBy, p.RequestedBy, ticketRequest(t.Repository, t.Task, t.Agent), 1)

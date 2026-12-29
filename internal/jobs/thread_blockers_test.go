@@ -22,7 +22,7 @@ func rewindBlockers(t *testing.T, db *sql.DB, postgres bool) {
 	var statements []string
 	for _, name := range []string{"factory_guard_blocked_start", "factory_cancel_waiting_start", "factory_blocker_completion"} {
 		if postgres {
-			statements = append(statements, "DROP TRIGGER "+name+" ON factory_threads", "DROP FUNCTION "+name+"()")
+			statements = append(statements, "DROP TRIGGER "+name+" ON factory_threads", "DROP FUNCTION "+name+"() CASCADE")
 		} else {
 			statements = append(statements, "DROP TRIGGER "+name)
 		}
@@ -185,6 +185,9 @@ func TestBlockerConcurrency(t *testing.T) { eachBlockerStore(t, testBlockers) }
 func eachBlockerStore(t *testing.T, check func(*testing.T, blockerTestStore)) {
 	cfg := testConfig()
 	cfg.MaxRecords = 50
+	eachBlockerStoreWith(t, cfg, check)
+}
+func eachBlockerStoreWith(t *testing.T, cfg Config, check func(*testing.T, blockerTestStore)) {
 	t.Run("memory", func(t *testing.T) {
 		s, err := NewManager(cfg)
 		if err != nil {

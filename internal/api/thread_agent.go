@@ -113,18 +113,28 @@ type threadAgentResponse struct {
 
 // An assignment can wait for an offline Worker's last reported project.
 func (h *Handler) assignmentAllowed(alias string) bool {
+	allowed, _ := h.assignmentProject(alias)
+	return allowed
+}
+
+// assignmentProject also says whether that answer is certain. Folder reports are not saved, so after a restart a project
+// that nobody named yet may be on a computer that has not reported. It is gone only when it was there since the restart
+// and no report has it any more.
+func (h *Handler) assignmentProject(alias string) (allowed, certain bool) {
 	if h.repositoryAllowed(alias) {
-		return true
+		h.folders.met(alias)
+		return true, true
 	}
-	if h.folders != nil && !h.folderTaken()(alias) {
-		projects, _ := h.folders.known(h.folderWorkers())
-		for _, project := range projects {
-			if project.Name == alias {
-				return project.State == "ready"
-			}
+	if h.folders == nil || h.folderTaken()(alias) {
+		return false, true
+	}
+	projects, complete := h.folders.known(h.folderWorkers())
+	for _, project := range projects {
+		if project.Name == alias {
+			return project.State == "ready", true
 		}
 	}
-	return false
+	return false, complete && h.folders.wasMet(alias)
 }
 
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to

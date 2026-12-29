@@ -25,36 +25,51 @@ type blockerResponse struct {
 	Blocks   []linkedTicket `json:"blocks"`
 }
 
-func (v viewer) linkedTicket(link restjobs.BlockerLink) (linkedTicket, error) {
-	row := linkedTicket{RelationID: "relation-" + link.RelationID}
-	ticket, _, err := v.Thread(link.ID)
-	if errors.Is(err, restjobs.ErrNotFound) {
+// blockerReader reads each linked ticket once, because many tickets of a list can wait for the same one.
+type blockerReader struct {
+	v    viewer
+	read map[string]linkedTicket
+}
+
+func (v viewer) blockerReader() blockerReader { return blockerReader{v, map[string]linkedTicket{}} }
+
+// ticket returns the linked ticket, or an empty one when the person may not open it.
+func (r blockerReader) ticket(id string) (linkedTicket, error) {
+	row, known := r.read[id]
+	if known {
 		return row, nil
 	}
-	if err != nil {
+	ticket, _, err := r.v.Thread(id)
+	if err == nil {
+		row = linkedTicket{ID: id, Title: restjobs.SnapshotTitle(ticket)}
+	} else if !errors.Is(err, restjobs.ErrNotFound) {
 		return row, err
 	}
-	row.ID = link.ID
-	row.Title = restjobs.SnapshotTitle(ticket)
+	r.read[id] = row
 	return row, nil
 }
 
-func (v viewer) linkedTickets(edges []restjobs.BlockerLink, includeHidden bool) ([]linkedTicket, error) {
-	rows := make([]linkedTicket, 0, len(edges))
-	for _, edge := range edges {
-		row, err := v.linkedTicket(edge)
+// split separates the tickets the person may open from the links to the others.
+func (r blockerReader) split(links []restjobs.BlockerLink) (open []linkedTicket, hidden []restjobs.BlockerLink, err error) {
+	open = make([]linkedTicket, 0, len(links))
+	for _, link := range links {
+		row, err := r.ticket(link.ID)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		if row.ID != "" {
-			row.AssetID = v.h.ticketAssetID(row.ID)
-		} else if !includeHidden {
+		if row.ID == "" {
+			hidden = append(hidden, link)
 			continue
 		}
-		rows = append(rows, row)
+		row.RelationID = "relation-" + link.RelationID
+		open = append(open, row)
 	}
-	return rows, nil
+	return open, hidden, nil
 }
+
+// hiddenBlockers names all blockers of a ticket that a person may not open. It comes from the ticket alone, so it does
+// not tell how many there are.
+func hiddenBlockers(threadID string) string { return "relation-" + threadID }
 
 func (v viewer) blockerFields(ctx context.Context, ids []string) (map[string]restjobs.BlockerFields, error) {
 	store, err := v.h.blockerStore()
@@ -66,27 +81,50 @@ func (v viewer) blockerFields(ctx context.Context, ids []string) (map[string]res
 		return nil, err
 	}
 	fields := make(map[string]restjobs.BlockerFields, len(ids))
-	titles := map[string]string{} // Many tickets of a list can wait for the same one.
+	reader := v.blockerReader()
 	for _, id := range ids {
 		l := links[id]
-		row := restjobs.BlockerFields{BlockedCount: len(l.WaitingFor), StartPending: l.Pending, StartReason: l.Reason}
-		if row.BlockedCount == 1 {
-			link := l.WaitingFor[0]
-			title, known := titles[link.ID]
-			if !known {
-				ticket, err := v.linkedTicket(link)
-				if err != nil {
-					return nil, err
-				}
-				title = ticket.Title
-				titles[link.ID] = title
-			}
-			row.BlockedByTitle = title
+		open, hidden, err := reader.split(l.WaitingFor)
+		if err != nil {
+			return nil, err
+		}
+		row := restjobs.BlockerFields{BlockedCount: len(open), StartPending: l.Pending, StartReason: l.Reason}
+		if len(hidden) > 0 {
+			row.BlockedCount++
+		} else if len(open) == 1 {
+			row.BlockedByTitle = open[0].Title
 		}
 		fields[id] = row
 	}
 	return fields, nil
 }
+
+// blockerEntries is the history as this person may know it. The blockers they may not open count as one, so only the
+// first one added and the last one removed show.
+func (v viewer) blockerEntries(events []restjobs.BlockerEvent) ([]restjobs.ThreadEntry, error) {
+	var entries []restjobs.ThreadEntry
+	reader, waiting := v.blockerReader(), map[string]bool{}
+	for _, event := range events {
+		if event.Blocker == "" {
+			clear(waiting) // All blockers cleared.
+		} else if ticket, err := reader.ticket(event.Blocker); err != nil {
+			return nil, err
+		} else if ticket.ID == "" {
+			before := len(waiting)
+			if event.Kind == "blocker_added" {
+				waiting[event.Blocker] = true
+			} else {
+				delete(waiting, event.Blocker)
+			}
+			if before > 0 && len(waiting) > 0 || before == len(waiting) {
+				continue
+			}
+		}
+		entries = append(entries, event.Entry())
+	}
+	return entries, nil
+}
+
 func (v viewer) fillBlockers(ctx context.Context, rows []restjobs.ThreadSummary) error {
 	ids := make([]string, len(rows))
 	for i, row := range rows {
@@ -133,18 +171,36 @@ func (h *Handler) threadBlockers(c routeCall) {
 			h.writeManagerError(w, restjobs.ErrInvalidInput)
 			return
 		}
-		if !opaque {
+		targets := []string{target}
+		if target == hiddenBlockers(id) {
+			links, err := store.Blockers(r.Context(), []string{id})
+			if err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+			_, hidden, err := v.blockerReader().split(links[id].WaitingFor)
+			if err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+			targets = nil
+			for _, link := range hidden {
+				targets = append(targets, link.ID)
+			}
+		} else if !opaque {
 			if _, _, err = v.Thread(target); err != nil {
 				h.writeManagerError(w, err)
 				return
 			}
 		}
-		if err := store.SetBlockerAs(id, target, c.caller.ID, v.operator(), add); err != nil {
-			h.writeManagerError(w, err)
-			return
+		for _, target := range targets {
+			if err := store.SetBlockerAs(id, target, c.caller.ID, v.operator(), add); err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
 		}
 		if !add {
-			h.drainStarts(r.Context())
+			h.wakeStarts()
 		}
 	}
 	links, err := store.Blockers(r.Context(), []string{id})
@@ -152,16 +208,34 @@ func (h *Handler) threadBlockers(c routeCall) {
 		h.writeManagerError(w, err)
 		return
 	}
+	reader := v.blockerReader()
 	var response blockerResponse
-	response.Blockers, err = v.linkedTickets(links[id].WaitingFor, true)
+	var hidden []restjobs.BlockerLink
+	response.Blockers, hidden, err = reader.split(links[id].WaitingFor)
 	if err == nil {
-		response.Blocks, err = v.linkedTickets(links[id].Blocks, false)
+		response.Blocks, _, err = reader.split(links[id].Blocks)
 	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
 	}
+	for _, rows := range [][]linkedTicket{response.Blockers, response.Blocks} {
+		for i := range rows {
+			rows[i].AssetID = h.ticketAssetID(rows[i].ID)
+		}
+	}
+	if len(hidden) > 0 {
+		response.Blockers = append(response.Blockers, linkedTicket{RelationID: hiddenBlockers(id)})
+	}
 	writeJSON(w, 200, response)
+}
+
+// wakeStarts lets RunPendingStarts look now. A request never waits for the starts of other people.
+func (h *Handler) wakeStarts() {
+	select {
+	case h.startWake <- struct{}{}:
+	default:
+	}
 }
 
 // RunPendingStarts handles restart and retries after queue pressure. The store checks
@@ -176,6 +250,7 @@ func (h *Handler) RunPendingStarts(ctx context.Context, done chan<- struct{}) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		case <-h.startWake:
 		}
 	}
 }
@@ -212,9 +287,18 @@ func (h *Handler) drainStarts(ctx context.Context) {
 		h.startLog.failed(ctx, "waiting starts could not be read")
 		return
 	}
+	agents := h.agentStatuses()
 	for _, p := range pending {
 		if ctx.Err() != nil {
 			return
+		}
+		allowed, known := h.assignmentProject(p.Repository)
+		if !known {
+			continue // The computer with the project can still report it.
+		}
+		agent, known := agents[p.Agent]
+		if !known && p.Agent != restjobs.AgentAutomatic {
+			continue // Neither is every agent saved, only reported.
 		}
 		caller, enabled := h.enabledPerson(p.RequestedBy)
 		if h.isAdmin(p.RequestedBy) {
@@ -225,16 +309,16 @@ func (h *Handler) drainStarts(ctx context.Context) {
 		if !enabled {
 			reason = restjobs.CannotStart
 		} else {
-			ticket, err := h.viewerOf(caller).OwnThread(p.ThreadID)
+			_, err := h.viewerOf(caller).OwnThread(p.ThreadID)
 			switch {
 			case errors.Is(err, restjobs.ErrNotFound):
 				reason = restjobs.CannotStart
 			case err != nil:
 				h.startLog.failed(ctx, "the ticket of a waiting start could not be read")
 				continue
-			case !h.assignmentAllowed(restjobs.ThreadRepository(ticket)):
+			case !allowed:
 				reason = restjobs.CannotStart
-			case p.Agent != restjobs.AgentAutomatic && h.agentChoiceError(p.Agent) != "":
+			case agent.Removed:
 				reason = restjobs.NeedsAssignment
 			}
 		}

@@ -63,7 +63,7 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 		}
 	}
 	if !completedAt.Valid {
-		if err := releaseDependents(ctx, tx, id); err != nil {
+		if err := releaseDependents(ctx, tx, id, sqliteProjectSQL); err != nil {
 			return ThreadSnapshot{}, err
 		}
 	}
@@ -141,7 +141,7 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 		}
 	}
 	if !completedAt.Valid {
-		if err := releaseDependents(ctx, tx, id); err != nil {
+		if err := releaseDependents(ctx, tx, id, postgresProjectSQL); err != nil {
 			return ThreadSnapshot{}, err
 		}
 	}

@@ -3243,8 +3243,8 @@
       "get": {
         "operationId": "getThreadBlockers",
         "summary": "Read active blockers and tickets waiting for this ticket",
-        "description": "Hidden blockers have only a relation_id. Hidden dependents are omitted.",
-        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
+        "description": "Anyone who can open the ticket can read this, also a teammate who may not change it. All blockers the reader cannot open show as one entry with only a relation_id, however many there are. Hidden dependents are omitted.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own, assigned or visible project)" ],
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "Active connections.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadBlockers" } } } },
@@ -3261,7 +3261,7 @@
       "put": {
         "operationId": "addThreadBlocker",
         "summary": "Make an unstarted ticket wait for an unfinished ticket in the same project",
-        "description": "Idempotent. Requires edit access to the waiting ticket and read access to the blocker.",
+        "description": "Idempotent. Requires edit access to the waiting ticket and read access to the blocker. A ticket can wait for at most 20 unfinished tickets.",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
         "security": [{ "bearerAuth": [] }],
         "responses": {
@@ -3270,14 +3270,14 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The ticket is missing or unavailable." },
           "405": { "description": "Only PUT and DELETE supported." },
-          "409": { "description": "blocker_cycle or blocker_state." },
+          "409": { "description": "blocker_cycle, blocker_state, or blocker_limit when the ticket already waits for 20 tickets." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       },
       "delete": {
         "operationId": "removeThreadBlocker",
         "summary": "Remove a blocker and release pending work when clear",
-        "description": "Idempotent. Requires edit access to the waiting ticket and read access to the blocker or its opaque relation_id instead of the blocker ID.",
+        "description": "Idempotent. Requires edit access to the waiting ticket and read access to the blocker or its opaque relation_id instead of the blocker ID. The relation_id of the one entry for hidden blockers removes all blockers the caller cannot open.",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
         "security": [{ "bearerAuth": [] }],
         "responses": {
@@ -3296,7 +3296,7 @@
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On a blocked ticket the assignment returns job null and start_pending true unless start is false. On an idle unblocked open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On a blocked ticket a non-empty agent returns job null and start_pending true unless start is false. Clearing the agent ends a waiting start and returns start_pending false. On an idle unblocked open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -7174,7 +7174,7 @@
         "type": "object",
         "required": [ "relation_id" ],
         "properties": {
-          "relation_id": { "type": "string" },
+          "relation_id": { "type": "string", "description": "Names the link for removal. The one entry for all hidden blockers keeps the same value while the ticket exists." },
           "id": { "type": "string", "format": "uuid" },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "title": { "type": "string" }
@@ -7824,7 +7824,7 @@
         "type": "object",
         "required": ["id", "title", "status", "state", "mine", "can_open", "created_at", "updated_at"],
         "properties": {
-          "blocked_count": {"type":"integer","minimum":0,"description":"Unfinished blockers of this ticket, including blockers the reader cannot open."},
+          "blocked_count": {"type":"integer","minimum":0,"description":"Unfinished blockers of this ticket. All blockers the reader cannot open count as one."},
           "id": { "type": "string" },
           "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Only readable tickets are included." },
           "due_date": { "type": "string", "format": "date", "description": "Calendar day without a time zone. Omitted if unset." },

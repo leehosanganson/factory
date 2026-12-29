@@ -20,11 +20,13 @@ CREATE TABLE factory_thread_pending_start (
 );
 CREATE INDEX factory_pending_state ON factory_thread_pending_start(state, requested_at);
 
--- Keep the discussion history separate from comments delivered to agents.
+-- Keep the discussion history separate from comments delivered to agents. blocker_thread_id lets a reader learn only
+-- once about blockers they may not open. It has no reference, because the entry stays when that ticket is deleted.
 CREATE TABLE factory_thread_blocker_events (
     id TEXT PRIMARY KEY,
     thread_id TEXT NOT NULL REFERENCES factory_threads(id) ON DELETE CASCADE,
     kind TEXT NOT NULL,
+    blocker_thread_id TEXT NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL
 );
 CREATE INDEX factory_blocker_history ON factory_thread_blocker_events(thread_id, created_at);

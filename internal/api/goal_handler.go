@@ -402,12 +402,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	for i, s := range snapshots {
 		ids[i] = s.Thread.ID
 	}
-	blockers, err := h.blockerStore()
-	if err != nil {
-		h.writeManagerError(w, err)
-		return
-	}
-	links, err := blockers.Blockers(r.Context(), ids)
+	fields, err := person.blockerFields(r.Context(), ids)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -420,7 +415,7 @@ func (h *Handler) getGoal(w http.ResponseWriter, r *http.Request, caller restser
 	for _, snapshot := range snapshots {
 		row := goalRequestView(snapshot, caller, dashboard)
 		row.CanOpen = true
-		row.BlockedCount = len(links[row.ID].WaitingFor)
+		row.BlockedCount = fields[row.ID].BlockedCount
 		if row.BlockedCount > 0 {
 			blocked++
 		}

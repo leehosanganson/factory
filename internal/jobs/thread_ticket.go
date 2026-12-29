@@ -281,7 +281,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		if err != nil {
 			return AgentAssignment{}, err
 		}
-		pending = &PendingStart{id, agent, actorID, assignmentID}
+		pending = &PendingStart{ThreadID: id, Agent: agent, RequestedBy: actorID, AssignmentID: assignmentID}
 	} else if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
 		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {

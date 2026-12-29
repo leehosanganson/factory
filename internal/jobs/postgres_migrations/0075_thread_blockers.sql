@@ -20,11 +20,13 @@ CREATE TABLE factory_thread_pending_start (
 );
 CREATE INDEX factory_pending_state ON factory_thread_pending_start(state, requested_at);
 
--- Keep the discussion history separate from comments delivered to agents.
+-- Keep the discussion history separate from comments delivered to agents. blocker_thread_id lets a reader learn only
+-- once about blockers they may not open. It has no reference, because the entry stays when that ticket is deleted.
 CREATE TABLE factory_thread_blocker_events (
     id TEXT PRIMARY KEY,
     thread_id TEXT NOT NULL REFERENCES factory_threads(id) ON DELETE CASCADE,
     kind TEXT NOT NULL,
+    blocker_thread_id TEXT NOT NULL DEFAULT '',
     created_at BIGINT NOT NULL
 );
 CREATE INDEX factory_blocker_history ON factory_thread_blocker_events(thread_id, created_at);
@@ -49,15 +51,17 @@ CREATE TRIGGER factory_guard_blocked_start BEFORE UPDATE ON factory_threads FOR 
 WHEN ((OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_at IS NULL AND NEW.completed_at IS NOT NULL) OR (OLD.initial_job_id IS NULL AND NEW.initial_job_id IS NOT NULL))
 EXECUTE FUNCTION factory_guard_blocked_start();
 
--- Another owner or agent ends a waiting start, except the one just saved for the new agent.
+-- Another owner ends a waiting start. So does any write of the agent, also of the same one: an older Controller then set
+-- the agent without a start. Only a start saved by the transaction that writes the agent stays.
 CREATE FUNCTION factory_cancel_waiting_start() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id AND (agent <> NEW.agent OR COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,''));
+    DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id AND (COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR xmin <> pg_current_xact_id()::xid);
     RETURN NULL;
 END;
 $$;
-CREATE TRIGGER factory_cancel_waiting_start AFTER UPDATE OF owner, agent ON factory_threads FOR EACH ROW
-WHEN (COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR OLD.agent <> NEW.agent)
+CREATE TRIGGER factory_cancel_waiting_start AFTER UPDATE OF agent ON factory_threads FOR EACH ROW EXECUTE FUNCTION factory_cancel_waiting_start();
+CREATE TRIGGER factory_cancel_waiting_owner AFTER UPDATE OF owner ON factory_threads FOR EACH ROW
+WHEN (COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,''))
 EXECUTE FUNCTION factory_cancel_waiting_start();
 
 -- Tell the Board about waiting tickets when a blocker finishes or opens again. Opening it holds a ready start again.

@@ -300,7 +300,7 @@ func (h *Handler) completeThread(w http.ResponseWriter, r *http.Request, threadI
 		}
 		return
 	}
-	h.drainStarts(r.Context())
+	h.wakeStarts()
 	writeJSON(w, http.StatusOK, h.completedThreadView(r, snapshot, caller))
 }
 

@@ -1,7 +1,10 @@
 package restjobs
 
 import (
+	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -203,5 +206,221 @@ func TestBlockerCompletionIsReported(t *testing.T) {
 			t.Fatal(err)
 		}
 		watch.expect("a reopened blocker", id)
+	})
+}
+
+// A release waits for a change of access that has begun, and the other way round.
+func TestBlockerReleaseAndRevocation(t *testing.T) {
+	change := ProjectAccessChange{Alias: "widget", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}
+	setup := func(t *testing.T) (*PostgresStore, PendingStart) {
+		s := postgresTicketStoreWithConfig(t, testConfig())
+		s.db.SetMaxOpenConns(4)
+		s.SetProjectPeople(ProjectPeople{IsAdmin: func(string) bool { return false }, IsEnabled: func(string) bool { return true }})
+		p, _ := readyBlocker(t, s)
+		return s, p
+	}
+	waits := func(t *testing.T, what string, run func() error) chan error {
+		t.Helper()
+		done := make(chan error, 1)
+		go func() { done <- run() }()
+		select {
+		case err := <-done:
+			t.Errorf("%s did not wait", what)
+			done <- err
+		case <-time.After(200 * time.Millisecond):
+		}
+		return done
+	}
+	check := func(t *testing.T, s *PostgresStore, p PendingStart, reason string, runs int) {
+		t.Helper()
+		links, err := s.Blockers(t.Context(), []string{p.ThreadID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := s.GetThread(p.ThreadID)
+		if err != nil || len(snap.Jobs) != runs || links[p.ThreadID].Reason != reason || links[p.ThreadID].Pending {
+			t.Fatalf("%d runs, %+v, %v", len(snap.Jobs), links[p.ThreadID], err)
+		}
+	}
+	t.Run("revocation first", func(t *testing.T) {
+		s, p := setup(t)
+		held, finish := make(chan struct{}), make(chan struct{})
+		revoked := make(chan error, 1)
+		go func() {
+			revoked <- changeProjectAccess(t.Context(), s.db, lockProjectAccess, func(ctx context.Context, tx *sql.Tx) error {
+				_, err := setProjectAccessTx(ctx, tx, change, `request_json::jsonb->>'repository'`)
+				close(held)
+				<-finish
+				return err
+			})
+		}()
+		<-held
+		done := waits(t, "the release", func() error { return s.ReleaseStart(p, "") })
+		close(finish)
+		if err := <-revoked; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		check(t, s, p, CannotStart, 0)
+	})
+	t.Run("release first", func(t *testing.T) {
+		s, p := setup(t)
+		tx, err := s.db.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+			t.Fatal(err)
+		}
+		if err := releaseStart(s, &s.projectAdmin, p, "", true)(t.Context(), tx, p.ThreadID); err != nil {
+			t.Fatal(err)
+		}
+		done := waits(t, "the revocation", func() error { _, err := s.SetProjectAccess(context.Background(), change); return err })
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		check(t, s, p, "", 1)
+	})
+	t.Run("together", func(t *testing.T) {
+		s, p := setup(t)
+		x, y := raceBlockers(func() error { return s.ReleaseStart(p, "") }, func() error { _, err := s.SetProjectAccess(context.Background(), change); return err })
+		if x != nil || y != nil {
+			t.Fatal(x, y)
+		}
+		links, err := s.Blockers(t.Context(), []string{p.ThreadID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs := 1
+		if links[p.ThreadID].Reason != "" {
+			runs = 0
+		}
+		check(t, s, p, links[p.ThreadID].Reason, runs)
+	})
+}
+
+// An older Controller that sets the same agent without a start knows nothing about the waiting one.
+func TestBlockerLegacySameAgent(t *testing.T) {
+	s := postgresTicketStoreWithConfig(t, testConfig())
+	p, b := readyBlocker(t, s)
+	pending := func() bool {
+		t.Helper()
+		links, err := s.Blockers(t.Context(), []string{p.ThreadID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return links[p.ThreadID].Pending
+	}
+	// Nothing this version does to the ticket or its links ends the start, except another assignment.
+	if _, err := s.ReopenKeptThreadAs(b, "alice", false, "kept"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetThreadPriorityAs(p.ThreadID, "alice", false, "high"); err != nil {
+		t.Fatal(err)
+	}
+	other, _, err := s.CreateTicketAs("other", "alice", Ticket{Task: "other", Repository: "widget"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, add := range []bool{true, false} {
+		if err := s.SetBlockerAs(p.ThreadID, other.Thread.ID, "alice", false, add); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.CompleteThreadAs(b, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	if !pending() {
+		t.Fatal("this version lost the waiting start")
+	}
+	if _, err := s.db.Exec(`UPDATE factory_threads SET agent=$1 WHERE id=$2`, p.Agent, p.ThreadID); err != nil {
+		t.Fatal(err)
+	}
+	if ready, err := s.ReadyStarts(t.Context()); err != nil || len(ready) != 0 || pending() {
+		t.Fatalf("still waiting: %v %v", ready, err)
+	}
+}
+
+func TestBlockerLimit(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, s blockerTestStore) {
+		id := boardTicket(t, s, "waits")
+		var first string
+		for i := range 21 {
+			b := boardTicket(t, s, fmt.Sprint("blocker ", i))
+			if i == 0 {
+				first = b
+			}
+			err := s.SetBlockerAs(id, b, "alice", false, true)
+			if i < 20 && err != nil || i == 20 && !errors.Is(err, ErrBlockerLimit) {
+				t.Fatal(i, err)
+			}
+			if i == 20 {
+				// A link that is there already is still fine, and a finished blocker makes room.
+				if err := s.SetBlockerAs(id, first, "alice", false, true); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.CompleteThreadAs(first, "alice", false); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.SetBlockerAs(id, b, "alice", false, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+}
+
+// One completion releases many tickets, and leaves alone those that wait for something else too.
+func TestBlockerManyDependents(t *testing.T) {
+	const many = 200
+	cfg := testConfig()
+	cfg.MaxRecords = 300
+	eachBlockerStoreWith(t, cfg, func(t *testing.T, s blockerTestStore) {
+		b, other := boardTicket(t, s, "blocker"), boardTicket(t, s, "other")
+		ids := make([]string, many)
+		for i := range ids {
+			ids[i] = boardTicket(t, s, fmt.Sprint("waits ", i))
+			if err := s.SetBlockerAs(ids[i], b, "alice", false, true); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.AssignThreadAgentAs(ids[i], "", "alice", false, "codex", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.SetBlockerAs(ids[0], other, "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+		begin := time.Now()
+		if _, err := s.CompleteThreadAs(b, "alice", false); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("completed in %s", time.Since(begin))
+		ready, err := s.ReadyStarts(t.Context())
+		if err != nil || len(ready) != many-1 {
+			t.Fatal(len(ready), err)
+		}
+		seen := map[string]bool{}
+		for i, id := range ids {
+			events, err := s.BlockerEvents(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 2
+			for _, event := range events {
+				if event.ID == "" || seen[event.ID] {
+					t.Fatalf("event %+v", event)
+				}
+				seen[event.ID] = true
+			}
+			if last := events[len(events)-1].Kind; len(events) != want || (last == "unblocked") != (i > 0) {
+				t.Fatalf("ticket %d: %+v", i, events)
+			}
+		}
 	})
 }
