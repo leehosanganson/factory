@@ -225,6 +225,10 @@ Feature: Tickets from the first idea to done
     When I clear the filters and filter by the label "house"
     Then the Board shows "Repair the roof" but not "Buy paint"
 
+  Scenario: Follow a ticket from left to right
+    Given the ticket "Water plants"
+    Then the Board columns read "Todo, Working, Needs you, Ready to review, Done" from left to right
+
   Scenario: Put the first job first without a mouse
     Given the ticket "Water plants"
     And I reach the Board with the keyboard

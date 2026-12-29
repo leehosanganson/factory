@@ -15,7 +15,7 @@ Before opening a pull request, update your branch from its target branch (usuall
 
 Include relevant tests for changes in behavior. When a change affects behavior, update the documentation for the affected feature slice, and the code comments that describe it, as part of the same pull request. Keep documentation partitioned by feature: add or update the focused page under [`docs/features/`](docs/features/) and update its [index](docs/features/README.md) when adding a page. Keep current behavior distinct from roadmap or other planned behavior.
 
-Before you write the code of a visible change, write down its awkward cases, what should happen in each, and the test that proves it. Put this table in the pull request under **How to verify**. Go through this list and keep the cases that apply:
+Before you write the code of a visible change, write down its edge cases, what should happen in each, and the test that proves it. Put this table in the pull request under **How to verify**. Go through this list and keep the cases that apply:
 
 - nothing there yet
 - everything at once: every mark, label and long name on one item, and many items
