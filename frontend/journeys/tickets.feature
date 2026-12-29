@@ -8,6 +8,18 @@ Feature: Tickets from the first idea to done
     And the project "Garden"
 
   @phone
+  Scenario: Come back to the person I chose before sending
+    Given "Sam" is on the team
+    When I leave the new ticket "Buy seeds" for "Sam" unsent
+    And I reload the Board without sending
+    And I start a new ticket
+    Then the unfinished ticket "Buy seeds" is still for "Sam"
+    When I press Control and Enter together
+    Then the Board shows "Buy seeds" under "Todo"
+    When I open the ticket "Buy seeds"
+    Then the ticket is with "Sam"
+
+  @phone
   Scenario: See when a teammate starts a ticket
     Given "Sam" is on the team
     When I write the ticket "Water the herbs" for "Sam"

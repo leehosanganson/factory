@@ -123,10 +123,15 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
   }
   const [project, setProject] = useState(() => loadComposeFor().project);
   const [goal, setGoal] = useState(() => loadComposeFor().goal);
-  useEffect(() => saveComposeFor(project, goal, details, criteriaText), [project, goal, details, criteriaText]);
+  const hasWords = !!(task + criteriaText).trim();
   const attempt = useTicketAttempt();
   // A window built anew while its ticket is being added, or before it is tried again, keeps the assignee it was sent with.
-  const [assignee, setAssignee] = useState(() => attempt?.form === storedForm(ownerOf(attempt?.assignee ?? '')) ? attempt.assignee : startingAgent(agents));
+  const [assignee, setAssignee] = useState(() => {
+    if (attempt && attempt.form === storedForm(ownerOf(attempt.assignee))) return attempt.assignee;
+    return hasWords ? loadComposeFor().assignee ?? '' : startingAgent(agents);
+  });
+  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined),
+    [project, goal, details, criteriaText, hasWords, assignee]);
   // offer is the project or goal whose page this was opened from, while a draft for another one stays as it is.
   const [offer, setOffer] = useState<{ project: string; goal?: GoalRef } | null>(null);
   // The goal it was opened from is known before the list of goals is, and also when that list does not load.
@@ -135,14 +140,15 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
   const { remember } = useRecentFolders();
   const repository = project || (repositories?.length === 1 ? repositories[0] : '');
   // Words keep the project they were written for, also when Factory chose it. Only an empty form follows the list.
-  if (!project && repository && (task + criteriaText).trim()) setProject(repository);
+  if (!project && repository && hasWords) setProject(repository);
   // The list can change while the form is open. A pick it no longer has is dropped, never passed on to who is left.
   // A list that is not read yet says nothing about who is gone, so until then the pick stays.
   const choice = parseAssignee(assignee);
   const unread = choice.kind === 'person' ? !peopleLoaded : choice.kind === 'agent' && !agents;
+  const verifyingPerson = unread && choice.kind === 'person';
   const assigneeName = unread && attempt?.assignee === assignee ? attempt.assigneeName : '';
   const options = assigneeOptions(people, agents, { keep: unread ? [{ value: assignee, name: assigneeName || assignee, agent: choice.kind === 'agent' }] : [] });
-  if (!options.some(option => option.value === assignee)) setAssignee(assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
+  if (!options.some(option => option.value === assignee)) setAssignee(!hasWords && assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
   const formElement = useRef<HTMLFormElement>(null);
   const form = formOf(task, criteriaText, project, goal, details, ownerOf(assignee));
   // An answer shows only under the words it is about.
@@ -208,7 +214,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
       return;
     }
     const add = action === 'add-ticket';
-    if (invalid || adding || projectMissing || ((start || add) && (waiting || projectReason)) || (start && (!agentPicked || reason))) return;
+    if (invalid || adding || projectMissing || ((start || add) && (waiting || verifyingPerson || projectReason)) || (start && (!agentPicked || reason))) return;
     const fields = { details, repository: repository.trim(), task, ...(criteria.length ? { criteria } : {}) };
     if (add) {
       const ticket: TicketRequest = { ...fields, ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
@@ -309,7 +315,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, la
           {/* Templates get their own row above on a phone, so Tab reaches them first there. */}
           {phone ? [templates, saveDraft] : [saveDraft, templates]}
           <button type="submit" id="add-ticket" className={agentPicked ? 'secondary' : undefined} aria-keyshortcuts={agentPicked ? undefined : shortcut}
-            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={!!projectReason || !!invalid}>{agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>
+            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={verifyingPerson || !!projectReason || !!invalid}>{agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>
           <button type="submit" id="assign-request" aria-keyshortcuts={agentPicked ? shortcut : undefined} aria-describedby={`${projectReason && 'project-reason '}${reason && reason !== projectReason ? 'assign-reason ' : ''}draft-assignee`}
             disabled={!agentPicked || waiting || !!reason || !!invalid}>Start now</button>
         </div></div>

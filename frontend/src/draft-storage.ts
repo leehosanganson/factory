@@ -6,7 +6,7 @@ import type { ThreadRequest } from './thread-board';
 import type { Criterion } from './ticket-criteria';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, success criteria, unsent answers and stop instructions, notes on lines, the chosen agent and goal, and the
+// project alias, the task text, success criteria, unsent answers and stop instructions, notes on lines, the chosen assignee and goal, and the
 // request key that lets a retry reuse one admission are stored; no secret field is ever written here. Storage can be
 // missing (private mode, blocked site data, full quota), so every access is guarded and a
 // failure is silent.
@@ -116,19 +116,19 @@ export function saveCompose(task: string) {
   write(composeKey, task);
 }
 
-// The project and goal chosen for the unsent text stay with it when the person opens another page.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string } {
+// The picker value is person:<id>, agent:<name>, or an explicit empty string for No one.
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; assignee?: string } {
   try {
-    const { project, goal, details, criteria } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    const { project, goal, details, criteria, assignee } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
     if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
-      return { project, goal, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
+      return { project, goal, assignee: typeof assignee === 'string' ? assignee : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
   return { project: '', goal: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string) {
-  write(composeForKey, project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria }) : '');
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string) {
+  write(composeForKey, assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria, assignee }) : '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.
