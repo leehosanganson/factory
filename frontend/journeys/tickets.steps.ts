@@ -432,7 +432,7 @@ When('I put {string} in the phone Backlog sheet', async ({ page }, title: string
   await page.setViewportSize({ width: 390, height: 844 });
   await openPage(page, 'Board');
   await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
-  await expect(page.getByRole('dialog', { name: 'Backlog' }).getByText(title)).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Backlog' }).getByRole('button', { name: title })).toBeVisible();
 });
 When('I undo the move from the sheet', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Backlog' }).getByRole('button', { name: 'Undo', exact: true }).click();
