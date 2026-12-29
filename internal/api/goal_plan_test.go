@@ -545,7 +545,7 @@ func TestPostgresGoalPlanChecks(t *testing.T) {
 	test := newHandInTest(t)
 	path, claim, id := test.startPlan()
 	five := "Done when:\n- One\n- Two\n- Three\n- Four\n- Five"
-	bodies := []string{"Old format", "Done when:\n- One", "Done when:\n- One\n- Two\nMore text", five + "\n- Six", "Done when:\n- One\n- " + strings.Repeat("x", 501), five}
+	bodies := []string{"Old format", "Done when:\n- One", "Done when:\n- One\n- Two\nMore text", five + "\n- Six", "Done when:\n- One\n- " + strings.Repeat("x", 501), "Show this:\n```\nDone when:\n- One\n- Two\nResult: Evidence.\n```", "Show this:\n~~~~md\n```\nDone when:\n- One\n- Two\nResult: Evidence.\n~~~~", five}
 	var files []restjobs.HandInFile
 	for i, body := range bodies {
 		files = append(files, ticket(fmt.Sprintf("%d.md", i), fmt.Sprintf("Step %d\nDo it.\n%s", i, body)))

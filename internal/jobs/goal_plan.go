@@ -183,8 +183,18 @@ type GoalProposal struct {
 func (p GoalProposal) TicketContent() (string, []string) {
 	original := strings.TrimSpace(p.Title + "\n\n" + p.Body)
 	lines := strings.Split(p.Body, "\n")
-	start := -1
+	start, fence := -1, ""
 	for i, line := range lines {
+		// A list inside a code block is an example, not the ticket's own checks.
+		if mark := strings.TrimLeft(line, " "); fence != "" {
+			if strings.HasPrefix(mark, fence) && strings.Trim(mark, fence[:1]+" \t\r") == "" {
+				fence = ""
+			}
+			continue
+		} else if strings.HasPrefix(mark, "```") || strings.HasPrefix(mark, "~~~") {
+			fence = mark[:len(mark)-len(strings.TrimLeft(mark, mark[:1]))]
+			continue
+		}
 		if line == "Done when:" {
 			if start >= 0 {
 				return original, nil
