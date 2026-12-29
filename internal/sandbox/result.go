@@ -82,12 +82,13 @@ func ValidationReason(err error) Reason {
 
 // Status is EvidenceStatus: how the run ended and what it left out.
 type Status struct {
-	Version        int       `json:"version"`
-	Outcome        Outcome   `json:"outcome"`
-	Reason         Reason    `json:"reason,omitempty"`
-	ReplyTruncated bool      `json:"reply_truncated,omitempty"`
-	Skipped        []Skipped `json:"skipped,omitempty"`
-	SkippedCapped  bool      `json:"skipped_capped,omitempty"`
+	Usage          *harness.Usage `json:"usage,omitempty"`
+	Version        int            `json:"version"`
+	Outcome        Outcome        `json:"outcome"`
+	Reason         Reason         `json:"reason,omitempty"`
+	ReplyTruncated bool           `json:"reply_truncated,omitempty"`
+	Skipped        []Skipped      `json:"skipped,omitempty"`
+	SkippedCapped  bool           `json:"skipped_capped,omitempty"`
 	// StateDropped reports that the agent's state could not be returned,
 	// because it was too large or unreadable; the next job on the thread then
 	// starts a new conversation.
@@ -196,7 +197,7 @@ func ReadResult(bundle Bundle) (Result, error) {
 }
 
 func (s Status) valid() bool {
-	if s.Version != statusVersion || len(s.Skipped) > maxSkippedPaths || s.StateWithheld < 0 || s.StateWithheld > ResultLimits().MaxEntries || s.StateDropped && s.StateWithheld != 0 {
+	if !s.Usage.Valid() || s.Version != statusVersion || len(s.Skipped) > maxSkippedPaths || s.StateWithheld < 0 || s.StateWithheld > ResultLimits().MaxEntries || s.StateDropped && s.StateWithheld != 0 {
 		return false
 	}
 	switch s.Outcome {

@@ -6,6 +6,25 @@ const code = { path: 'app.ts', added: 1, deleted: 0, preview: '@@ -0,0 +1 @@\n+c
 const changes = [code, { ...code, path: 'build.ts' }, { path: 'logo.png', binary: true, added: 0, deleted: 0 }];
 const noChecks = { verification: { checks: [] } };
 
+test('Details shows only reported tokens for each run', async ({ page }) => {
+  const model = 'm'.repeat(128);
+  const run = { isolation: 'process', service_label: 'OpenAI', model: 'configured' };
+  await openReview(page, { jobs: [result({ run }), result({ run: { ...run, usage: { model, input: 41, cached: 0 } } })] });
+  const details = review(page).locator('.technical-details').filter({ hasText: 'First run' });
+  await details.locator('summary').first().press('Enter');
+  const line = details.getByText(/Tokens:/);
+  await expect(line).toHaveText('OpenAI · ' + model + ' · Ran without a sandbox · Tokens: 41 input · 0 cached');
+  await expect(details.getByText(/OpenAI · configured/)).toBeVisible();
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [width, height] of [[390, 844], [820, 1180], [1133, 665], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await expect(line).toBeVisible();
+      expect(await line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+  }
+});
+
 test('one file total beside the links opens names only from the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openReview(page, { jobs: [result({ changes, download: true })] });

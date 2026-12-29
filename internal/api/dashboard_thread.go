@@ -143,8 +143,9 @@ type dashboardThreadDetailResponse struct {
 }
 
 type ownerRun struct {
-	ServiceLabel string `json:"service_label"`
-	Isolation    string `json:"isolation"`
+	Usage        *restjobs.ModelUsage `json:"usage,omitempty"`
+	ServiceLabel string               `json:"service_label"`
+	Isolation    string               `json:"isolation"`
 	// Model is left out for runs from before it was recorded.
 	Model string `json:"model,omitempty"`
 }
@@ -157,7 +158,7 @@ func projectRun(run *restjobs.RunSummary) *ownerRun {
 	if label == "" {
 		label = "Other AI service"
 	}
-	return &ownerRun{ServiceLabel: label, Isolation: run.Isolation, Model: run.Model}
+	return &ownerRun{ServiceLabel: label, Isolation: run.Isolation, Model: run.Model, Usage: run.Usage}
 }
 
 type submitterDashboardJobResponse struct {
@@ -425,7 +426,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
-	pr := h.pullRequestJob(snapshot)
+	pr := h.mergeTarget(snapshot)
 	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && safeMergeHead(pr, snapshot.Jobs[len(snapshot.Jobs)-1].ID)
 	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview

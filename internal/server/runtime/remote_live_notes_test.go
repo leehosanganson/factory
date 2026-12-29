@@ -16,6 +16,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/a2api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
 // liveFake is the Controller's live-notes routes. Each take returns the next queued batch, if any.
@@ -149,6 +150,113 @@ func withFastLiveNotes(t *testing.T) {
 }
 
 var noteTime = time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+
+func TestProcessSilentTurn(t *testing.T) {
+	withFastLiveNotes(t)
+	f := newLiveFake()
+	live := liveTestLive(t, f)
+	var usage harness.UsageLog
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		if n == 0 {
+			task.Usage.Add(harness.Usage{Input: new(int64(5))})
+			f.queue <- note(1, "continue")
+			<-ctx.Done()
+			return harness.Reply{}, context.Cause(ctx)
+		}
+		started(task)
+		return harness.Reply{Text: "done"}, nil
+	}}
+	reply, err := runLiveTurns(t.Context(), runner, harness.Task{Prompt: "original task", Usage: &usage}, live)
+	if err != nil || reply.Text != "done" || usage.Report() != nil {
+		t.Fatalf("reply=%q err=%v usage=%+v", reply.Text, err, usage.Report())
+	}
+}
+
+// reportedTurn is a turn whose agent answers and says what it used.
+func reportedTurn(task harness.Task) (harness.Reply, error) {
+	started(task)
+	task.Usage.Add(harness.Usage{Input: new(int64(5))})
+	return harness.Reply{Text: "done"}, nil
+}
+
+// wantUsage checks the run's input count. 0 means that it must be unknown.
+func wantUsage(t *testing.T, usage *harness.UsageLog, want int64) {
+	t.Helper()
+	got := usage.Report()
+	if want == 0 && got != nil || want != 0 && (got == nil || got.Input == nil || *got.Input != want) {
+		t.Fatalf("usage=%+v, want input %d", got, want)
+	}
+}
+
+func TestProcessRetryCountsOnlyWhatIsKnown(t *testing.T) {
+	for name, test := range map[string]struct {
+		live, starts bool
+		err          error
+		want         int64
+	}{
+		"session gone, never started":          {err: harness.ErrSessionUnavailable, want: 5},
+		"session gone, started":                {err: harness.ErrSessionUnavailable, starts: true},
+		"steered, session gone, never started": {live: true, err: harness.ErrSessionUnavailable, want: 10},
+		"steered, session gone, started":       {live: true, err: harness.ErrSessionUnavailable, starts: true},
+		"steered, started without a reply":     {live: true, err: errors.New("no such session"), starts: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var f *liveFake
+			var live *liveNotes
+			if test.live {
+				withFastLiveNotes(t)
+				f = newLiveFake()
+				live = liveTestLive(t, f)
+			}
+			runner := &turnRunner{}
+			runner.script = func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+				if test.live && n == 0 {
+					reply, _ := reportedTurn(task)
+					f.queue <- note(1, "continue")
+					<-ctx.Done()
+					return reply, context.Cause(ctx)
+				}
+				if task.Resume {
+					if test.starts {
+						started(task)
+					}
+					return harness.Reply{}, test.err
+				}
+				return reportedTurn(task)
+			}
+			task := harness.Task{Prompt: "original task", Resume: !test.live, Usage: &harness.UsageLog{}}
+			if reply, err := runLiveTurns(t.Context(), runner, task, live); err != nil || reply.Text != "done" {
+				t.Fatalf("reply=%q err=%v", reply.Text, err)
+			}
+			wantUsage(t, task.Usage, test.want)
+		})
+	}
+}
+
+// The agent of the second turn does not stop in time, so what it uses is not known when the job fails.
+func TestProcessUsageIsUnknownWhenAnAgentDoesNotStop(t *testing.T) {
+	withFastLiveNotes(t)
+	liveNoteStopGrace = 10 * time.Millisecond
+	f := newLiveFake()
+	release := make(chan struct{})
+	defer close(release)
+	runner := &turnRunner{script: func(ctx context.Context, n int, task harness.Task) (harness.Reply, error) {
+		started(task)
+		f.queue <- note(int64(n+1), "continue")
+		<-ctx.Done()
+		if n == 0 {
+			_, _ = reportedTurn(task)
+		} else {
+			<-release
+		}
+		return harness.Reply{}, context.Cause(ctx)
+	}}
+	task := harness.Task{Prompt: "original task", Usage: &harness.UsageLog{}}
+	if _, err := runLiveTurns(t.Context(), runner, task, liveTestLive(t, f)); !errors.Is(err, errLiveStopFailed) {
+		t.Fatalf("err=%v", err)
+	}
+	wantUsage(t, task.Usage, 0)
+}
 
 func TestLiveTurnsResumeCarriesEveryNoteInTheBatchAndAcksOnceStarted(t *testing.T) {
 	withFastLiveNotes(t)
@@ -607,11 +715,19 @@ func TestLiveTurnsFallbackCarriesEveryNoteOfTheAttempt(t *testing.T) {
 		started(task)
 		return harness.Reply{Text: "fresh"}, nil
 	}}
-	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task", FreshHistory: ticketHistory("original task", strings.Repeat("history\n", 140000))}, live)
 	if err != nil || reply.Text != "fresh" {
 		t.Fatalf("reply=%+v err=%v", reply, err)
 	}
+	for _, turn := range runner.turns()[1:3] {
+		if strings.Contains(turn.Prompt, "history\n") {
+			t.Error("a resumed turn got the ticket history again")
+		}
+	}
 	last := runner.turns()[3]
+	if !strings.Contains(last.Prompt, "history\n") || len(last.Prompt) > sandbox.MaxPromptBytes {
+		t.Errorf("a fresh session needs the ticket history within the prompt limit, got %d bytes", len(last.Prompt))
+	}
 	for _, want := range []string{"original task\n\n", "first note", "second note"} {
 		if !strings.Contains(last.Prompt, want) {
 			t.Fatalf("fallback prompt = %q, want %q", last.Prompt, want)

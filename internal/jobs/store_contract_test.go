@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -1643,22 +1644,49 @@ func TestRunModelSQLite(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.CloseStore() })
 	runModelContract(t, s)
+	path := s.dbPath
+	if err := s.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.CloseStore()
+	checkRunTotals(t, reopened)
+	if _, err := reopened.db.Exec(`UPDATE factory_job_verification_evidence SET evidence_json=json_set(evidence_json,'$.run.usage.input',-1) WHERE job_id=(SELECT job_id FROM factory_job_verification_evidence LIMIT 1)`); err != nil {
+		t.Fatal(err)
+	}
+	totals, err := reopened.Usage(t.Context(), OpenProjects{All: true}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	if err == nil || len(totals.ByProject)+len(totals.ByAgent) != 0 {
+		t.Fatalf("invalid stored usage: %+v %v", totals, err)
+	}
 }
-func TestPostgresRunModel(t *testing.T) { runModelContract(t, postgresTicketStore(t)) }
+func TestPostgresRunModel(t *testing.T) {
+	s := postgresTicketStore(t)
+	runModelContract(t, s)
+	schema := currentTestSchema(t, s.db)
+	if err := s.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.CloseStore()
+	checkRunTotals(t, reopened)
+}
 
 // runModelContract changes the chosen model while a claimed run is still working.
-func runModelContract(t *testing.T, s Store) {
-	claim := func(key, model string) AttemptClaim {
+func runModelContract(t *testing.T, s ThreadStore) {
+	claim := func(key, agent, model string) AttemptClaim {
 		t.Helper()
-		if _, _, err := s.Admit(key, Request{Repository: "widget", Task: "work"}); err != nil {
-			t.Fatal(err)
-		}
-		selection := HarnessSelection{Agent: "codex", Revision: 1, Provider: "openai", Model: model}
+		selection := HarnessSelection{Agent: agent, Revision: 1, Provider: "openai", Model: model}
 		var a AttemptClaim
 		var err error
 		switch st := s.(type) {
 		case *PostgresStore:
-			a, err = st.ClaimRemoteAttemptWithHarness(context.Background(), key, "worker-"+key, "boot-"+key, []string{"widget"}, false, []string{"codex"}, []HarnessSelection{selection})
+			a, err = st.ClaimRemoteAttemptWithHarness(context.Background(), key, "worker-"+key, "boot-"+key, []string{"widget"}, false, []string{agent}, []HarnessSelection{selection})
 		case *LocalManager:
 			st.config.LocalHarness = selection
 			a, err = s.ClaimNextAttempt()
@@ -1674,6 +1702,7 @@ func runModelContract(t *testing.T, s Store) {
 	finish := func(a AttemptClaim, model string) {
 		t.Helper()
 		evidence := VerificationEvidence{Run: a.ProcessAttempt().ProcessRun()}
+		evidence.Run.Usage = &ModelUsage{Model: "actual", Input: new(int64(12)), Cached: new(int64(0))}
 		var err error
 		if pg, ok := s.(*PostgresStore); ok {
 			err = pg.FinishRemoteAttempt(a.Attempt, StatusSucceeded, evidence)
@@ -1684,12 +1713,55 @@ func runModelContract(t *testing.T, s Store) {
 			t.Fatal(err)
 		}
 		job, err := s.Get(a.Job.ID)
-		if err != nil || job.Verification == nil || job.Verification.Run == nil || *job.Verification.Run != (RunSummary{Service: "openai", Model: model, Isolation: IsolationProcess}) {
+		if err != nil || job.Verification == nil || job.Verification.Run == nil || !reflect.DeepEqual(*job.Verification.Run, RunSummary{Service: "openai", Model: model, Isolation: IsolationProcess, Usage: evidence.Run.Usage}) {
 			t.Fatalf("run evidence = %+v err=%v, want model %s", job.Verification, err, model)
 		}
 	}
-	first := claim("model-first", "model-one")
-	second := claim("model-second", "model-two")
+	for _, key := range []string{"model-first", "model-second"} {
+		if _, _, err := s.Admit(key, Request{Repository: "widget", Task: "work"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := claim("model-first", "codex", "model-one")
+	second := claim("model-second", "codex", "model-two")
 	finish(first, "model-one")
 	finish(second, "model-two")
+	checkRunTotals(t, s)
+	totals, err := s.Usage(context.Background(), OpenProjects{All: true}, first.Job.CreatedAt, second.Job.CreatedAt)
+	if err != nil || totals.ByProject["widget"].Runs != 1 {
+		t.Fatalf("half-open range: %+v %v", totals, err)
+	}
+	// A later job in another project must hide even the completed first run.
+	mixed, _, err := s.AdmitThreadAs("mixed", "alice", Request{Repository: "widget", Task: "first", Agent: "pi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(claim("mixed", "pi", "model-three"), "model-three")
+	if _, _, _, err := s.AdmitThreadJobAs(mixed.Thread.ID, "follow", "alice", Request{Repository: "secret", Task: "follow"}); err != nil {
+		t.Fatal(err)
+	}
+	totals, err = s.Usage(t.Context(), OpenProjects{All: true}, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+	if err != nil || totals.ByAgent["pi"].Runs != 1 || totals.ByProject["widget"].Runs != 3 {
+		t.Fatalf("full view: %+v %v", totals, err)
+	}
+	checkRunTotals(t, s)
+}
+
+func checkRunTotals(t *testing.T, s Store) {
+	t.Helper()
+	from, to := time.Now().Add(-time.Hour), time.Now().Add(time.Hour)
+	totals, err := s.Usage(context.Background(), OpenProjects{Aliases: []string{"widget"}}, from, to)
+	g := totals.ByProject["widget"]
+	if err != nil || g.Runs != 2 || g.Reported != 2 || g.Input == nil || *g.Input != 24 || g.Cached == nil || *g.Cached != 0 || g.Output != nil || len(totals.ByAgent) != 1 {
+		t.Fatalf("usage: %+v %v", totals, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := s.Usage(ctx, OpenProjects{All: true}, from, to); !errors.Is(err, context.Canceled) || len(got.ByProject)+len(got.ByAgent) != 0 {
+		t.Fatalf("canceled: %+v %v", got, err)
+	}
+	empty, err := s.Usage(context.Background(), OpenProjects{}, from, to)
+	if err != nil || len(empty.ByAgent)+len(empty.ByProject) != 0 {
+		t.Fatalf("no access: %+v %v", empty, err)
+	}
 }

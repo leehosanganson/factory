@@ -1,3 +1,4 @@
+import { SlidingList } from './sliding';
 import { useClockWords } from './card-clock';
 import { date, shortAgo } from './dates';
 import { Face } from './face';
@@ -71,8 +72,8 @@ export function InboxList({ rows, asked, unread, threads, agentOf, error, retry,
       {error && <ListError message={error} retry={retry}/>}
       {!rows ? !error && <LoadingRows/> : rows.length === 0 ? !error && <div className="inbox-clear"><QuietEmpty><p>All caught up</p></QuietEmpty></div>
         : Object.entries(groups).map(([heading, items]) => items.length > 0 && <section key={heading} aria-label={heading}>
-          <h2>{heading}</h2><div className="notice-stack">{items.map((item) => <NoticeRow key={item.id} item={item} thread={byID.get(item.thread_id)}
-          asked={asked(item.thread_id)} unread={unread(item)} agent={agentOf(item.thread_id)} canAnswer={canAnswer} open={open}/>)}</div></section>)}
+          <h2>{heading}</h2><SlidingList as="div" className="notice-stack">{items.map((item) => <NoticeRow key={item.id} item={item} thread={byID.get(item.thread_id)}
+          asked={asked(item.thread_id)} unread={unread(item)} agent={agentOf(item.thread_id)} canAnswer={canAnswer} open={open}/>)}</SlidingList></section>)}
     </div>
   );
 }

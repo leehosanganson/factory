@@ -6,7 +6,7 @@ import { useChangeRequest } from './change-request';
 import { Updated } from './everything';
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './layout';
@@ -16,6 +16,8 @@ import { RepositoryField } from './repository-field';
 import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
+import { localDay } from './calendar-days';
+import { useClockWords } from './card-clock';
 import { compareDue, dueWords } from './due-dates';
 import { DueDateInput, DueLine } from './thread-due-date';
 import { Face } from './face';
@@ -33,8 +35,8 @@ export type GoalRef = { id: string; name: string };
 type Progress = { total: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; can_delete: boolean; owner: string; owner_name: string; due_date: string | null; created_by?: string; created_at: string; updated_at: string };
 // An older server sends neither plan_state nor proposals. proposals counts those the reader may see.
-export type GoalListItem = Goal & { progress: Progress; plan_state?: 'none' | 'working' | 'review'; proposals?: number };
-type GoalRequest = RequestFields & { id: string; title: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
+export type GoalListItem = Goal & { progress: Progress; open_due_dates?: string[]; plan_state?: 'none' | 'assigned' | StatusKey; proposals?: number };
+type GoalRequest = RequestFields & { due_date?: string; owner_name?: string; id: string; title: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[];
   // An older server leaves these out, and then the page offers no planning.
@@ -49,9 +51,11 @@ async function goalCall<T>(path: string, method = 'GET', csrf = '', body?: unkno
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const response = await fetch(`${base}${path}`, { method, headers, credentials: 'same-origin', cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
   if (method === 'DELETE' && response.ok) return undefined as T;
-  const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(value.error?.message || 'Factory could not save this change. Try again.');
-  return value as T;
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}));
+    throw new Error(value.error?.message || 'Factory could not save this change. Try again.');
+  }
+  return response.json();
 }
 
 // goalIDFromHash reads the Goal ID from a #goal/<id> link.
@@ -123,6 +127,47 @@ function GoalFolder({ alias }: { alias: string }) {
 
 const goalsPath = (project: string) => `/goals${project ? `?project=${encodeURIComponent(project)}` : ''}`;
 
+function goalRank(goal: GoalListItem, late: number, today: string) {
+  if (goal.closed) return 4;
+  if (goal.progress.needs_attention || goal.plan_state === 'failed' || goal.plan_state === 'needs_you') return 0;
+  if (late || (goal.due_date && goal.due_date < today)) return 1;
+  if (goal.progress.review || goal.proposals || goal.plan_state === 'review') return 2;
+  return 3;
+}
+
+function LateTickets({ count }: { count: number }) {
+  return count ? <span className="goal-late">{count} {count === 1 ? 'ticket' : 'tickets'} late</span> : null;
+}
+
+function ticketState(thread: Thread) {
+  return `${thread.id} ${requestStatus(thread).key} ${thread.due_date ?? ''} ${thread.updated_at}`;
+}
+
+// Board rows don't carry goal membership. Check even a quiet Board every 15 seconds,
+// and group bursts of ticket changes into at most one background read per second.
+function useGoalRefresh(loaded: boolean, threads: Thread[], refresh: () => Promise<void>) {
+  const states = threads.map(ticketState).join('\n');
+  const previous = useRef(states);
+  const check = useEffectEvent(async (due: boolean) => {
+    if (document.hidden || (!due && previous.current === states)) return false;
+    previous.current = states;
+    await refresh();
+    return true;
+  });
+  useEffect(() => {
+    if (!loaded) return;
+    let reading = false;
+    let next = Date.now() + 15000;
+    const timer = window.setInterval(async () => {
+      if (reading) return;
+      reading = true;
+      if (await check(Date.now() >= next)) next = Date.now() + 15000;
+      reading = false;
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [loaded]);
+}
+
 // GoalsPage lists the Goals the person can read, optionally for one project.
 export function GoalsPage({ csrf, repositories, people, creator, threads }: GoalPeople & { csrf: string; repositories?: string[]; threads: Thread[] }) {
   const folderName = useContext(FolderNames);
@@ -143,23 +188,21 @@ export function GoalsPage({ csrf, repositories, people, creator, threads }: Goal
       .finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, [project, attempt]);
-  // A change on any ticket can move a goal, so the list is read again behind what is shown.
-  const ticketStates = threads.map((thread) => `${thread.id} ${requestStatus(thread).key} ${thread.updated_at}`).join('\n');
-  const listed = !!goals;
-  const lastStates = useRef(ticketStates);
-  useEffect(() => {
-    if (!listed || lastStates.current === ticketStates) return;
-    lastStates.current = ticketStates;
-    let active = true;
-    goalCall<{ goals: GoalListItem[] }>(goalsPath(project))
-      .then((value) => { if (active) setGoals(value.goals); })
-      .catch(() => { /* What is shown stays; the next change reads it again. */ });
-    return () => { active = false; };
-  }, [ticketStates, listed, project]);
-  const shown = goals?.filter((goal) => showClosed || !goal.closed)
-    .sort((a, b) => Number(a.closed) - Number(b.closed)
-      || (!a.closed ? compareDue(a.due_date ?? undefined, b.due_date ?? undefined) : 0)
-      || Number(b.progress.needs_attention > 0) - Number(a.progress.needs_attention > 0));
+  const reading = useRef(0);
+  async function refresh() {
+    const read = ++reading.current;
+    try {
+      const value = await goalCall<{ goals: GoalListItem[] }>(goalsPath(project));
+      if (read === reading.current) setGoals(value.goals);
+    } catch { /* Keep the last list until the next check. */ }
+  }
+  useEffect(() => { reading.current++; }, [project]);
+  useGoalRefresh(!!goals, threads, refresh);
+  const today = useClockWords(() => localDay(new Date()));
+  const shown = goals?.filter((goal) => showClosed || !goal.closed).map((goal) => {
+    const late = goal.open_due_dates?.filter(day => day < today).length ?? 0;
+    return { goal, late, rank: goalRank(goal, late, today) };
+  }).sort((a, b) => a.rank - b.rank || compareDue(a.goal.due_date ?? undefined, b.goal.due_date ?? undefined));
   // The filter popover is a non-modal layer, so Escape and focus return follow the shared rules.
   const filters = useRef<HTMLDivElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -192,12 +235,12 @@ export function GoalsPage({ csrf, repositories, people, creator, threads }: Goal
         {goals && goals.length > 0 && shown?.length === 0 && <p className="muted">No open goals.</p>}
         {shown && shown.length > 0 && (
           <ul className="goal-list">
-            {shown.map((goal) => {
+            {shown.map(({ goal, late }) => {
               const next = nextStep(goal);
               return <li key={goal.id} className="goal-card" style={hueStyle(folderName(goal.project).project?.id ?? goal.project)}>
                 <div className="goal-identity">
                   <a className="goal-link" href={`#goal/${encodeURIComponent(goal.id)}`} title={goal.name}><span className="two-lines">{goal.name}</span></a>
-                  <Details className="muted" items={[<GoalFolder alias={goal.project}/>, goal.closed && 'Closed']}/>
+                  <Details className="muted" items={[<GoalFolder alias={goal.project}/>, goal.closed && 'Closed', late > 0 && <LateTickets count={late}/>]}/>
                 </div>
                 {next && <span className="goal-next" data-tone={next.tone}>{next.text}</span>}
                 <GoalFacts goal={goal}/>
@@ -257,10 +300,13 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
 function GoalAssignment({ goal, people, pending, update, children }: {
   goal: Goal; people: Person[]; pending: boolean; update: (fields: { owner: string } | { due_date: string | null }) => void; children?: ReactNode;
 }) {
-  const [day, setDay] = useState(goal.due_date ?? '');
+  const saved = goal.due_date ?? '';
+  const [draft, setDraft] = useState<string>();
+  const day = draft ?? saved;
+  if (draft === saved) setDraft(undefined);
   return <div className="goal-assignment">
-    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
-      action={day !== (goal.due_date ?? '') ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
+    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDraft}
+      action={day !== saved ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
         : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
     {children}
   </div>;
@@ -298,7 +344,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     // load is a new function each render; the Goal is read again only when its id changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
-  // refresh reads the goal again behind what is shown, after a decision about its plan or when the planner moves on.
+  // refresh reads the goal again behind what is shown, after a planning decision or ticket change.
   const reading = useRef(0);
   const focusPlan = useRef(false);
   useLayoutEffect(() => {
@@ -314,31 +360,10 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       setDetail(value);
       const count = value.proposals?.length ?? 0;
       if (count > (detail?.proposals?.length ?? 0)) announce(count === 1 ? '1 proposed ticket' : `${count} proposed tickets`);
-    } catch { /* What is shown stays; the next change reads it again. */ }
+    } catch { /* Keep the last goal until the next check. */ }
   }
-  const planner = detail?.plan && threads.find((thread) => thread.id === detail.plan?.thread_id);
-  const plannerState = planner ? `${planner.id} ${requestStatus(planner).key} ${planner.updated_at}` : '';
-  // A read that was running for the goal before this one is dropped.
   useEffect(() => { reading.current++; }, [id]);
-  useEffect(() => {
-    // The first board snapshot can already be newer than the goal.
-    if (plannerState) void refresh();
-    // refresh is a new function each render; only a change of the planning ticket matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plannerState]);
-  // Older planning tickets may be outside the loaded board page.
-  useEffect(() => {
-    if (plannerState || !['working', 'queued'].includes(detail?.plan?.state ?? '')) return;
-    let stopped = false;
-    let timer = window.setTimeout(check, 15000);
-    async function check() {
-      if (!document.hidden) await refresh();
-      if (!stopped) timer = window.setTimeout(check, 15000);
-    }
-    return () => { stopped = true; window.clearTimeout(timer); };
-    // Restart with each new goal snapshot, not on unrelated board renders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, plannerState]);
+  useGoalRefresh(!!detail, threads, refresh);
   async function remove() {
     try {
       await goalCall<void>(`/goals/${encodeURIComponent(id)}`, 'DELETE', csrf);
@@ -348,6 +373,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     }
   }
   function applyGoal(goal: Goal) {
+    reading.current++;
     setDetail((current) => current && { ...current, goal });
   }
   async function update(fields: Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>) {
@@ -364,6 +390,13 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       setPending(false);
     }
   }
+  const today = useClockWords(() => localDay(new Date()));
+  const tickets = detail?.requests.map(request => {
+    const status = requestStatus(request);
+    const late = status.key !== 'done' && !!request.due_date && request.due_date < today;
+    const rank = requestRank[status.key];
+    return { request, status, late, rank: rank === 0 ? 0 : late ? 1 : rank + 1 };
+  }).sort((a, b) => a.rank - b.rank || compareDue(a.request.due_date, b.request.due_date)) ?? [];
   const overdue = dueWords(detail?.goal.due_date ?? undefined, !!detail?.goal.closed)?.overdue;
   const state = detail?.goal.closed ? 'Closed' : overdue ? 'Overdue' : 'Open';
   // The message is empty while a retry runs, so a second failure is read again.
@@ -400,7 +433,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       {!failed && !detail && <LoadingRows/>}
       {detail && (
         <>
-          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.due_date} goal={detail.goal} people={people} pending={pending} update={update}>
+          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.id} goal={detail.goal} people={people} pending={pending} update={update}>
             {detail.plan === null && !detail.goal.closed && <PlannerField goal={detail.goal} people={people} agents={agents} withAgents={!!detail.can_plan_with_agents} csrf={csrf} changed={refresh}/>}
           </GoalAssignment> : <GoalFacts goal={detail.goal}/>)}
           {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
@@ -411,25 +444,27 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
           <section aria-labelledby="goal-requests-title">
             <div className="goal-section-head">
               <h2 id="goal-requests-title">Tickets</h2>
+              <LateTickets count={tickets.filter(ticket => ticket.late).length}/>
               {!detail.goal.closed && <IconButton icon="plus" label="New ticket for this goal" title="New ticket" onClick={() => onNewTicket(detail.goal)}/>}
             </div>
             {detail.progress.total > 0 && <div className="goal-recap" style={hueStyle(folderName(detail.goal.project).project?.id ?? detail.goal.project)}><GoalProgress progress={detail.progress}/></div>}
             {detail.requests.length === 0 ? <div className="empty"><p>No tickets yet.</p></div> : <ul className="goal-requests">
-              {[...detail.requests].sort((a, b) => requestRank[requestStatus(a).key] - requestRank[requestStatus(b).key]).map((request) => {
+              {tickets.map(({ request, status }) => {
                 const title = request.title || (request.mine ? 'Untitled ticket' : "Someone else's ticket");
                 const name = <span className="two-lines" title={title}>{title}</span>;
                 // An older server does not say which requests open, so only the reader's own are links there.
                 const thread = (request.can_open ?? request.mine) && threads.find(item => item.id === request.id);
                 const agent = thread && agentOf(request.id);
+                const owner = request.owner_name ?? (thread && thread.owner && ownerName(thread.owner, thread.owner_name ?? ''));
                 return <li key={request.id}>
                   <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
                   <span className="goal-request-state">
-                    {thread && <span className="goal-team">
+                    {(owner || agent) && <span className="goal-team">
                       {agent && <Face name={agent} agent/>}
-                      {thread.owner && <Face name={ownerName(thread.owner, thread.owner_name ?? '')}/>}
+                      {owner && <Face name={owner}/>}
                     </span>}
-                    <span><Updated time={request.updated_at}/><Comma/></span>
-                    <StatusChip status={requestStatus(request)} className="status"/>
+                    <span className="goal-when">{request.due_date ? <DueLine due={request.due_date} done={status.key === 'done'}/> : <Updated time={request.updated_at}/>}<Comma/></span>
+                    <StatusChip status={status} className="status"/>
                   </span>
                 </li>;
               })}

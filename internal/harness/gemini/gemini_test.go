@@ -83,6 +83,16 @@ func runner(exe string) Runner {
 	return Runner{Executable: exe, Model: "gemini-3.8-flash", APIKey: "key", SystemSettings: settingsBeside(exe), settingsOwner: os.Getuid()}
 }
 
+func TestRunSaysThatTheAgentStarted(t *testing.T) {
+	exe, _ := fakeGemini(t, "exit 1\n")
+	starts := 0
+	job := task(t.TempDir(), t.TempDir(), "x", false)
+	job.Started = func() { starts++ }
+	if _, err := runner(exe).Run(context.Background(), job); err == nil || starts != 1 {
+		t.Fatalf("err=%v starts=%d", err, starts)
+	}
+}
+
 func TestThreadKeepsOneGeminiSessionAcrossJobs(t *testing.T) {
 	exe, log := fakeGemini(t, replyJSON("Created hello.txt.")+"exit 0\n")
 	state, work := t.TempDir(), t.TempDir()

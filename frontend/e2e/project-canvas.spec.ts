@@ -822,7 +822,7 @@ test.describe('moving cards', () => {
 });
 
 test.describe('cards that others move', () => {
-  test.use({ viewport: { width: 1280, height: 844 }, liveBoard: true });
+  test.use({ viewport: { width: 1280, height: 844 }, contextOptions: { reducedMotion: 'no-preference' }, liveBoard: true });
 
   // mockCanvasEvents holds the stream open until something is said. The browser then connects again.
   async function mockCanvasEvents(page: Page) {

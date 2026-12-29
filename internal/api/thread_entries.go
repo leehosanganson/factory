@@ -96,16 +96,7 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 			return
 		}
 		entries := timeline(snapshot, comments, replies, caller.ID)
-		statuses := h.agentStatuses()
-		for i := range entries {
-			if entries[i].Kind == "agent_reply" {
-				entries[i].RequestedByName = h.PersonName(entries[i].RequestedBy)
-			} else if entries[i].AuthorKind == "agent" {
-				entries[i].AuthorName = agentLabel(entries[i].Author, statuses)
-			} else if entries[i].AuthorKind == "person" {
-				entries[i].AuthorName = h.PersonName(entries[i].Author)
-			}
-		}
+		h.nameEntries(entries)
 		var choices []restjobs.Mention
 		if r.URL.Query().Get("after") == "" {
 			choices = h.mentionDirectory(r, snapshot, nil).Visible(snapshot.Thread)
@@ -308,6 +299,19 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 	// Ties retain comment sequence, then replies, then Job position and event order.
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].CreatedAt.Before(entries[j].CreatedAt) })
 	return entries
+}
+
+func (h *Handler) nameEntries(entries []restjobs.ThreadEntry) {
+	statuses := h.agentStatuses()
+	for i := range entries {
+		if entries[i].Kind == "agent_reply" {
+			entries[i].RequestedByName = h.PersonName(entries[i].RequestedBy)
+		} else if entries[i].AuthorKind == "agent" {
+			entries[i].AuthorName = agentLabel(entries[i].Author, statuses)
+		} else if entries[i].AuthorKind == "person" {
+			entries[i].AuthorName = h.PersonName(entries[i].Author)
+		}
+	}
 }
 
 func writeTimeline(w http.ResponseWriter, r *http.Request, entries []restjobs.ThreadEntry, choices []restjobs.Mention, steerable string, steerableNow bool) {

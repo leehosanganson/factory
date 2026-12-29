@@ -101,6 +101,26 @@ function useBoardNews(threads: Thread[], scope: string, loading: boolean) {
   }, [threads, scope, loading]);
 }
 
+// useCalmly holds back something that would push the cards down while the mouse points at one of them. It shows when the
+// mouse leaves the cards. A person who types is not pointing.
+const pointing = () => !!document.querySelector('.ticket-lanes .request-card:hover') && matchMedia('(hover: hover)').matches && !document.activeElement?.matches('input, textarea');
+function useCalmly(wanted: boolean) {
+  const [shown, setShown] = useState(wanted);
+  if (shown && !wanted) setShown(false);
+  useLayoutEffect(() => {
+    if (!wanted || shown) return;
+    const look = () => { if (!pointing()) setShown(true); };
+    look();
+    window.addEventListener('pointermove', look);
+    window.addEventListener('keyup', look);
+    return () => {
+      window.removeEventListener('pointermove', look);
+      window.removeEventListener('keyup', look);
+    };
+  }, [wanted, shown]);
+  return wanted && shown;
+}
+
 export function ThreadBoard({ loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
   loading?: boolean;
@@ -456,9 +476,16 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     return true;
   }
   const openingForWork = useRef(false);
-  function assignCard(id: string) {
+  function asks(id: string) {
+    return !(rowOf(id)?.owner_mine && assign?.work);
+  }
+  function assignCard(id: string, ask = asks(id)) {
     const thread = rowOf(id);
-    if (thread?.owner_mine && assign?.work) return void assign.work(thread, true);
+    if (!thread || !editable(thread) || threadLane(thread) !== 'todo') return;
+    if (!ask) {
+      if (thread.owner_mine) void assign?.work?.(thread, true);
+      return;
+    }
     const trigger = document.getElementById(`assignee-${id}`);
     trigger?.focus();
     openingForWork.current = true;
@@ -483,7 +510,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     const at = laneRows(group).findIndex((row) => row.id === thread.id);
     return [...working, ...(at > first ? ['top', 'up'] as const : []), ...(at < last - 1 ? ['down', 'bottom'] as const : [])];
   }
-  const { drag, handlers } = useBoardMove(kanban, {
+  const { drag, landing, handlers } = useBoardMove(kanban, {
     manual: sortOrder === 'newest',
     blocked: (id) => {
       const thread = rowOf(id);
@@ -491,10 +518,15 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       return undefined;
     },
     spots,
-    onStart: () => setHeld(threads),
+    onStart: () => {
+      setHeld(threads);
+      // The long press that lifts a card opened its menu first.
+      setCardMenu(null);
+    },
     onEnd: () => setHeld(null),
     onReorder: place,
     onAssign: assignCard,
+    asks,
     onTodo: (id) => {
       const thread = rowOf(id);
       if (!thread || !personWorking(thread) || !assign?.work) return false;
@@ -537,7 +569,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     error={cardErrors[thread.id]}
     {...cardProject(thread.project)} submitter={!!onScope} agentLabel={threadAgentLabel(agents, thread)} assign={cardAssign} laneStatus={laneStatus[group]}
     onMenu={openMenu} menuTools={!phone && (fullBoard || group !== 'done') && group !== 'stopped'} canMark={editable(thread)} menuOpen={menuThread?.id === thread.id}
-    moving={drag?.id === thread.id} shift={drag?.shifts?.[thread.id]}/>);
+    moving={drag?.id === thread.id} landing={landing === thread.id} shift={drag?.shifts?.[thread.id]}/>);
   const canAdd = !!repositories?.length;
   function toggleQuick() {
     // Pin the suggested project so a refresh cannot change the destination while someone types.
@@ -608,6 +640,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const hidden = threads.filter(thread => (waitingOnly ? waitsForMe(thread) : threadLane(thread) === 'attention') && !visible.includes(thread));
   const hiddenNeedsYou = hidden.length;
   const hiddenWords = `${waitingOnly ? hiddenNeedsYou === 1 ? 'waits for' : 'wait for' : hiddenNeedsYou === 1 ? 'needs' : 'need'} ${hidden.every(waitsForMe) ? 'you' : 'attention'}`;
+  const hiddenShown = useCalmly(hiddenNeedsYou > 0);
   const clear = !needsYou;
   // The lanes already count what is open, so this line only says what they do not: a wait for an agent, or that nothing is open.
   const open = threads.filter(thread => thread.mine !== false && !thread.completed_at);
@@ -630,11 +663,11 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     </section>}
     {clear && !hiddenNeedsYou && waiting > 0 && <p className="all-clear agent-waiting">{waiting} {waiting === 1 ? 'ticket is' : 'tickets are'} waiting for an agent</p>}
     {!morePages && !noMatches && !listError && (waitingOnly ? !waitingCount && !waiting : clear && !open.length) && <p className="all-clear">All clear<span className="visually-hidden">: nothing needs you</span></p>}
-    {hiddenNeedsYou > 0 && <p className="all-clear hidden-needs-you">
+    {hiddenShown && <p className="all-clear hidden-needs-you">
       {hiddenNeedsYou} {hiddenWords} · hidden by filter
       <button type="button" className="secondary" onClick={clearFilters}>Show</button>
     </p>}
-    <BoardLanes count={fullBoard ? 5 : shownLanes.length} attention={phone ? needsYou : 0} hidden={hiddenNeedsYou}>
+    <BoardLanes count={fullBoard ? 5 : shownLanes.length} attention={phone ? needsYou : 0} hidden={hiddenShown ? hiddenNeedsYou : 0}>
       {fullBoard ? <>{[todoGroup, ...boardLanes].map(lane)}{rowGroup(rowGroups[0])}</> : shownLanes.map(lane)}
     </BoardLanes>
     {!fullBoard && rowGroup(rowGroups[0])}

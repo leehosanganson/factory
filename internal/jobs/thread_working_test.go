@@ -28,7 +28,7 @@ func runPersonWorking(t *testing.T, store ThreadStore) {
 	if first.Thread.Owner != "alice" || first.Thread.OwnerChangedBy != "alice" || !reflect.DeepEqual(first, start(id, "alice", true)) {
 		t.Fatal("self-assignment or replay changed ticket")
 	}
-	if got, err := store.AssignThreadOwnerAs(id, "alice", false, "alice"); err != nil || !reflect.DeepEqual(first, got) {
+	if got, err := store.AssignThreadOwnerAs(id, "alice", false, "alice"); err != nil || !reflect.DeepEqual(first.Thread, got.Thread) {
 		t.Fatalf("same owner changed ticket: %+v %v", got.Thread, err)
 	}
 	q := ThreadWorkQuery{Person: "alice", Open: everyProject, Limit: 20, FinishedLimit: 5}

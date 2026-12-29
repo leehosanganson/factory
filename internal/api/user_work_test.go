@@ -61,7 +61,7 @@ func (w *leakWorld) rows(caller leakCaller) map[string]string {
 
 func TestUserWorkShowsRowsOfTheBoard(t *testing.T) {
 	w := newLeakWorld(t)
-	doing, waiting := w.ticket("alice", "dana", "widget", "Paint"), w.ticket("dana", "dana", "widget", "Review")
+	doing, waiting := w.ticket("alice", "dana", "widget", "Paint"), w.ticket("dana", "", "widget", "Review")
 	_, _, _, err := w.store.AdmitThreadJobAs(waiting, w.key(), "dana", restjobs.Request{Repository: "widget", Task: "Review"})
 	w.check(err)
 	w.finish(restjobs.StatusSucceeded, "open")

@@ -155,7 +155,7 @@ func (s *PostgresStore) admitThreadAs(idempotencyKey, principalID string, reques
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,submitter) VALUES($1,$2,'queued',clock_timestamp(),clock_timestamp(),$3,$4)`, jobID, string(requestJSON), sequence, principalID); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL Thread job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,thread_sessions) VALUES($1,$2,clock_timestamp(),$3,$4)`, threadID, principalID, jobID, threadSessions); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,thread_sessions,owner,owner_changed_by,owner_changed_at) VALUES($1,$2,clock_timestamp(),$3,$4,$2,$2,clock_timestamp())`, threadID, principalID, jobID, threadSessions); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL Thread")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,1)`, threadID, jobID); err != nil {

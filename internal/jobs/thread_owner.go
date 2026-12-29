@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // HoldsThread reports whether a Thread is principalID's: they created it, or it is assigned to them now.
@@ -22,6 +23,85 @@ func holdsThreadSQL(table, placeholder string) string {
 // whoever holds it, or an operator.
 func threadOwnerMayChange(actorID string, operator bool, submitter, owner string) bool {
 	return operator || HoldsThread(actorID, submitter, owner)
+}
+
+// ErrOwnerConflict means the owner changed, or work started, after the change to take back.
+var ErrOwnerConflict = errors.New("ticket owner changed or work started since")
+
+// OwnerChoice is who owns a Thread and whether a person has decided that. Nobody may be a choice too: a cleared owner
+// stays cleared when a run starts, while a Thread without any choice takes the person who starts it.
+type OwnerChoice struct {
+	Owner  string `json:"owner"`
+	Chosen bool   `json:"chosen"`
+}
+
+func (t Thread) ownerChoice() OwnerChoice {
+	return OwnerChoice{Owner: t.Owner, Chosen: t.Owner != "" || t.OwnerChangedAt != nil}
+}
+
+// OwnerRevision names the last owner change; zero when there is none. Microseconds are what every store keeps.
+func (t Thread) OwnerRevision() int64 {
+	if t.OwnerChangedAt == nil {
+		return 0
+	}
+	return t.OwnerChangedAt.UnixMicro()
+}
+
+// nextOwnerChange is the time of a change after the previous one, always with a newer OwnerRevision. In memory two
+// changes can fall in one microsecond; a database takes longer than that for each.
+func nextOwnerChange(previous *time.Time) time.Time {
+	now := time.Now().UTC()
+	if previous != nil && now.UnixMicro() <= previous.UnixMicro() {
+		return previous.Add(time.Microsecond)
+	}
+	return now
+}
+
+// ownerChange is a new owner, or the way back to an earlier choice while revision is still the last change.
+type ownerChange struct {
+	OwnerChoice
+	revision int64
+}
+
+func newOwnerChange(owner string) (ownerChange, error) {
+	change := ownerChange{OwnerChoice: OwnerChoice{Owner: owner, Chosen: true}}
+	if owner == "" {
+		return change, nil
+	}
+	var err error
+	change.Owner, err = normalizePrincipalID(owner)
+	return change, err
+}
+
+func ownerRestore(earlier OwnerChoice, revision int64) (ownerChange, error) {
+	if revision < 1 || !earlier.Chosen && earlier.Owner != "" {
+		return ownerChange{}, ErrInvalidInput
+	}
+	change, err := newOwnerChange(earlier.Owner)
+	change.Chosen, change.revision = earlier.Chosen, revision
+	return change, err
+}
+
+// check refuses to take back a change that something else was built on. A person's start renews the
+// revision, so it counts even after they stopped again.
+func (c ownerChange) check(current ThreadSnapshot) error {
+	if c.revision == 0 {
+		return nil
+	}
+	if current.Thread.OwnerRevision() != c.revision {
+		return ErrOwnerConflict
+	}
+	for _, job := range current.Jobs {
+		if job.CreatedAt.After(*current.Thread.OwnerChangedAt) {
+			return ErrOwnerConflict
+		}
+	}
+	return nil
+}
+
+// changes reports whether the write is needed. Clearing an owner nobody has chosen records nothing.
+func (c ownerChange) changes(current Thread) bool {
+	return c.Owner != current.Owner || !c.Chosen && current.OwnerChangedAt != nil
 }
 
 // ReadsThreadJob grants the creator every run and the current owner only their own.

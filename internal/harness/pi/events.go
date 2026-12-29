@@ -31,7 +31,7 @@ var toolSteps = map[string]string{
 
 // events gives the text of each answer to reply. In JSON mode Pi ends with status 0 even when the model failed or its
 // answer was cut short, so the reason comes with the text. A retry ends with a new answer, so the last one counts.
-func events(onStep func(string), reply func(text, failure string)) func([]byte) {
+func events(onStep func(string), usage *harness.UsageLog, reply func(text, failure string)) func([]byte) {
 	active := 0
 	return func(line []byte) {
 		var event struct {
@@ -39,6 +39,7 @@ func events(onStep func(string), reply func(text, failure string)) func([]byte) 
 			Args           struct{ Command string }
 			Message        struct {
 				Role, StopReason, ErrorMessage string
+				Model, Usage                   json.RawMessage
 				Content                        []struct{ Type, Text string }
 			}
 		}
@@ -46,6 +47,15 @@ func events(onStep func(string), reply func(text, failure string)) func([]byte) 
 			return
 		}
 		if event.Type == "message_end" && event.Message.Role == "assistant" {
+			var counts struct{ Input, CacheRead, Output *int64 }
+			// Malformed telemetry must not lose the answer or its failure status.
+			var model string
+			_ = json.Unmarshal(event.Message.Model, &model)
+			if err := json.Unmarshal(event.Message.Usage, &counts); err == nil || event.Message.Usage == nil {
+				usage.Add(harness.Usage{Model: model, Input: counts.Input, Cached: counts.CacheRead, Output: counts.Output})
+			} else {
+				usage.Add(harness.Usage{})
+			}
 			var text strings.Builder
 			for _, block := range event.Message.Content {
 				if block.Type == "text" {

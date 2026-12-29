@@ -193,7 +193,7 @@ func TestAssignmentAlertNamesTheRequestOnlyWhenAllowed(t *testing.T) {
 	}
 }
 
-// A Goal names a request in full to whoever may open it, and only publicly to an API caller who may not.
+// A Goal names a request in full to whoever may open it, and omits it for an API caller who may not.
 func TestGoalRequestTitleFollowsWhoMayOpenTheRequest(t *testing.T) {
 	handler, manager := ticketHandler(t)
 	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)

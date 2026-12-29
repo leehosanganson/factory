@@ -165,7 +165,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Stdout = output
 	var stream harness.JSONLines
 	if !task.TextOnly {
-		stream.Event = events(task.OnStep, func(text string) {
+		stream.Event = events(task.OnStep, task.Usage, func(text string) {
 			output = workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
 			_, _ = output.Write([]byte(text))
 		})

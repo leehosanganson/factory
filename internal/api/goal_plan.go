@@ -21,12 +21,12 @@ type proposalStore interface {
 }
 
 type goalPlan struct {
-	ThreadID string               `json:"thread_id"`
-	Kind     string               `json:"assignee_kind"`
-	Assignee string               `json:"assignee"`
-	Name     string               `json:"assignee_name"`
-	State    restjobs.ThreadState `json:"state"`
-	SendBack bool                 `json:"can_send_back"`
+	ThreadID string `json:"thread_id"`
+	Kind     string `json:"assignee_kind"`
+	Assignee string `json:"assignee"`
+	Name     string `json:"assignee_name"`
+	State    string `json:"state"`
+	SendBack bool   `json:"can_send_back"`
 }
 
 func canSendBackPlan(s restjobs.ThreadSnapshot, caller string) bool {
@@ -61,13 +61,18 @@ func (h *Handler) planning(r *http.Request, v viewer, goal string) (*goalPlan, [
 	}
 	var plan *goalPlan
 	if id != "" {
-		s, err := v.Discussion(id)
+		s, _, err := v.Thread(id)
 		if err != nil && !errors.Is(err, restjobs.ErrNotFound) {
 			return nil, nil, err
 		}
 		if err == nil {
 			row := goalRequestView(s, v.caller, v.teammate)
-			plan = &goalPlan{ThreadID: id, State: row.State, Kind: "person", Assignee: s.Thread.Owner, SendBack: canSendBackPlan(s, v.caller.ID)}
+			state := string(row.State)
+			// Only holders can distinguish queued work from a running plan.
+			if !row.Mine && row.State == restjobs.ThreadStateWorking {
+				state = "assigned"
+			}
+			plan = &goalPlan{ThreadID: id, State: state, Kind: "person", Assignee: s.Thread.Owner, SendBack: canSendBackPlan(s, v.caller.ID)}
 			if s.Thread.Agent != "" {
 				plan.Kind, plan.Assignee, plan.Name = "agent", s.Thread.Agent, agentLabel(s.Thread.Agent, h.agentStatuses())
 			} else if plan.Assignee != "" {
@@ -296,7 +301,7 @@ func (h *Handler) acceptProposals(w http.ResponseWriter, r *http.Request, v view
 			return
 		}
 		if p.Accepted == "" {
-			created, _, err := writer.CreateTicketAs("proposal:"+id, v.caller.ID, restjobs.Ticket{Repository: g.Repository, Task: strings.TrimSpace(p.Title + "\n\n" + p.Body), Via: p.ByName, Sessions: true, Proposal: id, ProposalGoal: g.ID, GoalOperator: v.operator()})
+			created, _, err := writer.CreateTicketAs("proposal:"+id, v.caller.ID, restjobs.Ticket{Repository: g.Repository, Task: strings.TrimSpace(p.Title + "\n\n" + p.Body), Via: p.ByName, Owner: v.caller.ID, Sessions: true, Proposal: id, ProposalGoal: g.ID, GoalOperator: v.operator()})
 			switch {
 			case err == nil:
 				p.Accepted = created.Thread.ID

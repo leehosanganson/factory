@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import { IconButton, IconLink } from './icons';
 import { useLayer } from './layer';
+import { pull } from './motion';
 import { createPortal } from 'react-dom';
 import { ToastSlot } from './actions';
 import { TicketPeople } from './ticket-presence';
@@ -32,7 +33,6 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
     closing.current = true;
     leave();
   };
-  const drag = useRef<{ id: number; y: number } | null>(null);
   const layer = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
@@ -48,26 +48,14 @@ export function RequestPeek({ id, close: leave, children }: { id: string; close:
   return (
     <div className="peek-layer" ref={layer}>
       {/* A press can make the pop-up shorter, so the second press of a double click may land out here. */}
-      <div className="peek-shade" aria-hidden="true" onClick={(event) => { if (event.detail < 2) close(); }}/>
-      <div className="request-peek" role="dialog" aria-modal="true" aria-label="Ticket review" tabIndex={-1} ref={panel}>
+      <div className="peek-shade" data-shade aria-hidden="true" onClick={(event) => { if (event.detail < 2) close(); }}/>
+      <div className="request-peek" data-panel role="dialog" aria-modal="true" aria-label="Ticket review" tabIndex={-1} ref={panel}>
         {/* Fixed messages must stay outside the size container, including on older Safari. */}
         <div className="page-messages peek-messages"><ToastSlot rank={2} /></div>
         <div className="ticket-layout">
           <header className="peek-actions">
             <span className="peek-handle" aria-hidden="true"
-              onPointerDown={event => {
-                drag.current = { id: event.pointerId, y: event.clientY };
-                try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
-              }}
-              onPointerCancel={() => { drag.current = null; }}
-              onPointerUp={event => {
-                const from = drag.current;
-                drag.current = null;
-                if (!from || from.id !== event.pointerId) return;
-                const distance = event.clientY - from.y;
-                if (distance >= 60) close();
-                if (distance <= -16) window.location.hash = '#request/' + encodeURIComponent(id) + '/page';
-              }}/>
+              onPointerDown={event => pull(event, panel.current!, { close, up: () => { window.location.hash = '#request/' + encodeURIComponent(id) + '/page'; } })}/>
             <div className="ticket-header" ref={setHeader}/>
             <TicketPeople id={id} />
             <IconLink icon="expand" label="Open full page" href={`#request/${encodeURIComponent(id)}/page`} />

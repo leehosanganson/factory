@@ -588,6 +588,7 @@ var leakReaders = map[string]func(*testing.T){
 	"GET /v1/threads/events": TestStreamsStopWhenAccessIsLost,
 	"GET /v1/jobs":           TestListsOfLimitedProjects,
 	"GET /v1/digest":         TestDigestOfLimitedProjects,
+	"GET /v1/usage":          TestUsageOfLimitedProjects,
 	"GET /v1/notifications":  TestInboxOfLimitedProjects,
 	"GET /v1/project-groups": TestProjectGroupsOfLimitedFolders,
 	"GET /v1/assets":         TestAssetsOfLimitedProjects,

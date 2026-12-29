@@ -287,6 +287,7 @@ func TestReadResultRefusesInvalidEvidence(t *testing.T) {
 	for name, entries := range map[string][]rawEntry{
 		"no status":            {file("logs/agent.txt", "x")},
 		"unknown outcome":      {status(t, map[string]any{"version": 1, "outcome": "great"})},
+		"oversized usage":      {status(t, map[string]any{"version": 1, "outcome": "succeeded", "usage": map[string]int{"input": 1000000001}})},
 		"free-text reason":     {status(t, map[string]any{"version": 1, "outcome": "failed", "reason": "see /home/me/.env"})},
 		"failure no reason":    {status(t, map[string]any{"version": 1, "outcome": "failed"})},
 		"unknown field":        {status(t, map[string]any{"version": 1, "outcome": "succeeded", "api_key": "sk"})},

@@ -67,12 +67,12 @@
       "post": {
         "operationId": "updateHarnessSettings",
         "summary": "Manage an agent or its model settings",
-        "description": "Operator only. No query parameters. Send at most 53056 bytes. Create starts an agent at revision 1. Name replaces the name and initials: resend both to keep them, even for text-only edits. A created agent needs a non-empty name. Send profile_revision with role or instructions. For model actions send the current revision (zero for unsaved settings) and identify the agent when several are visible. An administrator-created agent uses its program default: omit provider and model. Other agents may save a pair or leave both empty for the program default when supported. Only save can change a key. Validate starts a check; use=true confirms on success. Otherwise confirm with the validation number of a current passing check.",
+        "description": "Operator only. No query parameters. Send at most 53056 bytes. Create starts an agent at revision 1. Move gives an agent made in Factory another setup and keeps its ID: send settings.revision, not profile_revision. The new setup uses its own model and is checked before the next run. Moving to the same setup changes nothing. Name replaces the name and initials: resend both to keep them, even for text-only edits. A created agent needs a non-empty name. Send profile_revision with role or instructions. For model actions send the current revision (zero for unsaved settings) and identify the agent when several are visible. An administrator-created agent uses its program default: omit provider and model. Other agents may save a pair or leave both empty for the program default when supported. Only save can change a key. Validate starts a check; use=true confirms on success. Otherwise confirm with the validation number of a current passing check.",
         "security": [{"bearerAuth": []}, {"dashboardSession": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HarnessChange"}}}},
         "responses": {
           "200": {
-            "description": "Agent for create, profile for name, removed ID for remove, or model settings for save, validate and confirm.",
+            "description": "Agent for create or move, profile for name, removed ID for remove, or model settings for save, validate and confirm.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2446,7 +2446,7 @@
       "get": {
         "operationId": "listGoals",
         "summary": "List Goals for a project",
-        "description": "Returns Goals the caller can read, with progress counted from the member requests the caller may see. The optional project query must name one project; without it every readable Goal is listed. Progress is the same for every viewer: a request awaiting the owner's answer counts as in progress.",
+        "description": "Returns Goals the caller can read, with progress counted from the member requests the caller may see. The optional project query must name one project; without it every readable Goal is listed. Progress and dates include only tickets the caller can open. Private questions count as needing attention only for their holders.",
         "parameters": [
           { "name": "project", "in": "query", "required": false, "description": "Only Goals for this project alias.", "schema": { "type": "string", "maxLength": 64 } }
         ],
@@ -2486,7 +2486,7 @@
       "get": {
         "operationId": "getGoal",
         "summary": "Read a Goal with its progress and requests",
-        "description": "Returns one Goal the caller can read, its progress, the requests attached to it, and the published pull requests of done requests. A member sees other people's requests as titleless rows with their status, and never a request's owner, question, or reply. Unreadable Goals return 404.",
+        "description": "Returns one Goal the caller can read, its progress, the requests attached to it, and the published pull requests of done requests. Tickets the caller cannot open are omitted from all rows and counts. Unreadable Goals return 404.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The Goal, its progress, and its requests.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalDetail" } } } },
@@ -2575,7 +2575,7 @@
     "/v1/goals/{id}/proposals/accept": {
       "post": {
         "operationId": "acceptGoalProposals",
-        "summary": "Make unassigned Todo tickets from proposals",
+        "summary": "Make Todo tickets owned by the person accepting the proposals",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -3224,15 +3224,18 @@
         "operationId": "setThreadOwner",
         "summary": "Name the person who owns a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets or clears the owner label of a request. A request starts with no owner. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. Setting the same value again changes nothing. Missing and unauthorized requests return 404.",
+        "description": "Sets or clears the owner label of a request. Starting an agent sets the starter as owner only if nobody has chosen or cleared one. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. Setting the same value again changes nothing. To take a change back, send its earlier object as the body and its revision as If-Match. That restores the earlier owner, a cleared owner, or that nobody had chosen yet, and returns 409 when the owner changed or work started since. Missing and unauthorized requests return 404.",
         "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "name": "If-Match", "in": "header", "required": false, "description": "The revision of the owner change to take back, in double quotes. Required with chosen, ignored without it.", "schema": { "type": "string", "pattern": "^\"[1-9][0-9]*\"$" } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerInput" } } } },
         "responses": {
-          "200": { "description": "The request ID and its owner label; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
-          "400": { "description": "Body must include owner. A non-empty owner must be an enabled submitter or operator (invalid_owner); an empty string clears it. Otherwise the body must be a valid JSON object with only owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "200": { "description": "The request ID and its owner label, with what is needed to take the change back; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
+          "400": { "description": "Body must include owner. A non-empty owner must be an enabled submitter or operator (invalid_owner); an empty string clears it. chosen false needs an empty owner. If-Match must be one quoted revision. Otherwise the body must be a valid JSON object with only owner and chosen.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
+          "409": { "description": "revision_conflict: the owner changed or work started after the change to take back.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "428": { "description": "precondition_required: chosen was sent without If-Match.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -3243,7 +3246,7 @@
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. The submitter, the current owner, or an operator may set it. On an idle open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On an idle open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -4169,6 +4172,31 @@
         }
       }
     },
+    "/v1/usage": {
+      "get": {
+        "operationId": "getUsage",
+        "summary": "Get reported tokens by project and agent",
+        "description": "Retained terminal runs with run details, by job creation time, from inclusive and to exclusive, up to 366 days. Only projects the caller can open, including all projects in a ticket. Keys are project aliases and agent IDs (empty for an unnamed agent). No model names or task details.",
+        "security": [ { "bearerAuth": [] } ],
+        "parameters": [
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "Reported totals, or two empty objects when there are no visible runs.", "content": { "application/json": { "schema": {
+            "type": "object", "required": [ "by_agent", "by_project" ], "properties": {
+              "by_agent": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/UsageTotal" } },
+              "by_project": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/UsageTotal" } }
+            }
+          } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "description": "Only GET is supported." },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
+        }
+      }
+    },
     "/v1/digest": {
       "get": {
         "operationId": "getDigest",
@@ -4280,7 +4308,7 @@
         "operationId": "mergeThread",
         "summary": "Approve the latest result of a Thread",
         "x-allowed-roles": [ "submitter (Threads they submitted or own)", "operator" ],
-        "description": "For viewers already allowed to see the latest review, review.base names the branch the pull request goes into, and a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. Mark done alone is not a merge. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. If later Jobs failed, were stopped, or ended without a pull request or changed files, and no answer is pending, the earlier Job's valid recorded head commit is required and sent to GitHub as a merge condition (branch_changed if it moved). If-Match and completion still use the latest Job ID. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. Every refusal carries a plain message that is safe to show.",
+        "description": "For viewers already allowed to see the latest review, review.base names the branch the pull request goes into, and a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. Mark done alone is not a merge. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. A later successful answer without file changes leaves an earlier pull request linked but does not merge it on approval. If later Jobs failed, were stopped, or ended without an answer, a pull request or changed files, and no answer is pending, the earlier Job's valid recorded head commit is required and sent to GitHub as a merge condition (branch_changed if it moved). If-Match and completion still use the latest Job ID. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. Every refusal carries a plain message that is safe to show.",
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "in": "header", "name": "If-Match", "description": "Quoted latest Job ID seen by the reviewer, also when the approved pull request or projects-folder change comes from an earlier Job. A mismatch refuses approval; this never selects a Job. Without this header, the caller approves whatever change is newest when the request arrives.", "schema": { "type": "string" } }, { "in": "header", "name": "Factory-Open-Branch", "description": "The percent-encoded name from folder_result.other_branch.open. A name not reported for this approval returns 409 branch_changed. The Worker refuses if a different branch is now open and reports the new name. Factory never switches branches.", "schema": { "type": "string", "minLength": 1 } }, { "in": "header", "name": "Factory-Expected-Base", "description": "The percent-encoded review.base the reviewer was shown. If GitHub reports another base for the open pull request, nothing is merged and the answer is 409 base_changed. Without this header, or when GitHub reports no base, the base is not compared. Ignored when no GitHub pull request is merged.", "schema": { "type": "string", "minLength": 1 } } ],
         "responses": {
           "202": { "description": "Folder change queued. Refresh the Thread for completion.", "content": { "application/json": { "schema": { "type": "object", "required": [ "applying" ], "properties": { "applying": { "type": "boolean", "enum": [ true ] } } } } } },
@@ -5065,6 +5093,7 @@
           "label": { "type": "string", "description": "What people see: the admin's name for the agent, or a default." },
           "initials": { "type": "string", "maxLength": 2 },
           "program": { "type": "string", "description": "The program it runs, such as Claude Code." },
+          "compute": { "type": "string", "description": "Display name of the assigned computer for an agent made in Factory." },
           "role": { "type": "string", "maxLength": 80, "description": "Its responsibility in one line. Omitted when empty." },
           "instructions": { "type": "string", "maxLength": 4000, "description": "How it should work, as plain text with line breaks. Omitted when empty." },
           "profile_revision": { "type": "string", "description": "Send it back with a change of the role or the instructions. It is another one after every change of the name, initials or texts." }
@@ -5178,6 +5207,7 @@
           "harness": {"type": "string"},
           "adapter": {"type": "string"},
           "program": {"type": "string"},
+          "move": {"type": "boolean", "description": "An agent made in Factory can move here when reason is missing."},
           "reason": {"type": "string"}
         }
       },
@@ -5766,7 +5796,8 @@
           "execution_ready": {"type": "boolean"},
           "saved_keys": {"type": "array", "items": {"$ref": "#/components/schemas/SavedModelKey"}},
           "agents": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessAgent"}},
-          "setups": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessSetupView"}}
+          "setups": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessSetupView"}},
+          "move_agents": {"type": "boolean", "description": "This server can move an agent to another setup."}
         }
       },
       "HarnessChange": {
@@ -5804,6 +5835,18 @@
             "type": "object",
             "required": ["action", "agent"],
             "properties": {"action": {"type": "string", "enum": ["remove"]}, "agent": {"type": "string", "minLength": 1}},
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action", "agent", "worker", "harness", "revision"],
+            "properties": {
+              "action": {"type": "string", "enum": ["move"]},
+              "agent": {"type": "string", "minLength": 1},
+              "worker": {"type": "string", "minLength": 1},
+              "harness": {"type": "string", "minLength": 1},
+              "revision": {"type": "integer", "minimum": 1}
+            },
             "additionalProperties": false
           },
           {
@@ -6173,6 +6216,7 @@
         "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
         "properties": {
           "agent": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Named agent the claim was assigned to. Omitted for the single-agent Worker, whose settings use the legacy agent." },
+          "session_revision": { "type": "integer", "minimum": 1, "description": "Last move of this agent. Keep session state separate for every move, even back to a previous setup." },
           "harness": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The Worker's harness setup to run, when an admin made the named agent. Omitted for a setup's own agent, which has the setup's name." },
           "brief": { "$ref": "#/components/schemas/AgentBrief" },
           "revision": { "type": "integer", "minimum": 0 },
@@ -6182,7 +6226,7 @@
           "status": { "type": "string" },
           "confirmed": { "type": "boolean" },
           "checked_at": { "type": "string", "format": "date-time" },
-          "failure_reason": { "type": "string", "enum": [ "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "timeout", "unknown" ], "description": "Fixed reason for a failed Worker check; never carries Pi diagnostics." }
+          "failure_reason": { "type": "string", "enum": [ "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "timeout", "unknown", "update_worker" ], "description": "Fixed reason for a failed Worker check or a moved agent whose Worker needs an update; never carries Pi diagnostics." }
         }
       },
       "RemoteWorkerClaimRequest": {
@@ -6227,6 +6271,7 @@
           "project_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": [ "alias", "title" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "The other notebooks of the job's project on this Worker, for the agent to read. A notebook is named only when everyone who can open the job's folder can open it too, as decided at this claim. Missing when there is none, on text-only replies, and for a Worker that did not set project_notes. When the Controller cannot read the projects, the claim answers 503 and the Worker asks again with the same claim_id." },
           "past_tickets": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": [ "id", "title", "finished" ], "properties": { "id": { "type": "string", "pattern": "^A-[1-9][0-9]{0,17}$" }, "title": { "type": "string" }, "finished": { "type": "string", "format": "date-time" }, "request": { "type": "string", "description": "What was asked, up to 4 KiB. Missing when the person the job is for sees only the title and the answer of this ticket." }, "answer": { "type": "string", "description": "The answer of the ticket's last run that succeeded, up to 4 KiB. Missing when there is none." } } }, "description": "The finished tickets of the job's project for the agent to read, the newest first and at most 256 KiB together. They are of the job's folder and of folders that everyone who can open the job's folder can open too, as decided at this claim. Missing when there is none, on text-only replies, for a Worker that did not set past_tickets, and on a server without PostgreSQL. When the Controller cannot read them, the claim answers 503 and the Worker asks again with the same claim_id." },
           "project_reply": { "type": "object", "additionalProperties": false, "properties": { "thread_id": { "type": "string", "description": "The ticket whose earlier work the agent's copy may start from. Missing while a run of the ticket is waiting or going on, and when the ticket has no run or is done." } }, "description": "Set only on a reply whose agent gets its own copy of the project. The claim then names the project but has no publication and no checks_preset, and only text may come back." },
+          "ticket_history": { "type": "string", "description": "Private ticket context for follow-ups by a moved agent. Requires Factory-Agent-Sessions: 1. Frozen at claim, with author and shared-project access rechecked on retry. Append only when starting a fresh session, never on resume or live notes. Fit the title, description and newest entries into the space left after all instructions in the 1 MiB prompt; mark omitted older comments." },
           "agent_prompt": { "type": "string", "description": "Private hand-in instructions, names and roles, guidance after a secret hold or success criteria. Never include in search queries or publication text." },
           "hand_in": { "type": "boolean", "description": "The agent of this run may leave new notes and new tickets, and the finish may carry hand_in. Missing for other runs, for a Worker that does not claim with hand_in, and on a server without PostgreSQL." },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
@@ -6489,7 +6534,7 @@
       },
       "RemoteWorkerHandIn": {
         "type": "object", "additionalProperties": false, "required": [ "files" ],
-        "description": "What the agent left in its hand-in folder. Only with the status succeeded, and only when the claim carried hand_in. Replies to mentions on planning tickets never carry hand_in. The Controller accepts at most 5 note and 10 ticket files in the project of the run. A ticket file may begin with a block between lines of three dashes. Use assign: NAME for a new ticket, or add ticket: A-61 to assign an existing ticket and leave the text as a comment. An assignment to an agent queues work, up to five consecutive starts by agents. The Controller acts with the rights that the person who asked has now, and adds a list of what it made and refused to the reply. A refused file does not fail the run. An exact retry makes nothing twice. When the project cannot be reached now, the answer is 503 and nothing is recorded, so the Worker sends the same request again.",
+        "description": "What the agent left in its hand-in folder. Only with the status succeeded, and only when the claim carried hand_in. Replies to mentions on planning tickets never carry hand_in. The Controller accepts at most 5 note and 10 ticket files in the project of the run. A ticket file may begin with a block between lines of three dashes. Use assign: NAME for a new ticket, or add ticket: A-61 to assign an existing ticket and leave the text as a comment. An assignment to an agent queues work, up to five consecutive starts by agents. Unless an owner was chosen or cleared, the receiving ticket inherits the sending ticket’s owner only if that user is enabled and can open every project used by the receiving ticket and its Jobs. The Controller acts with the rights that the person who asked has now, and adds a list of what it made and refused to the reply. A refused file does not fail the run. An exact retry makes nothing twice. When the project cannot be reached now, the answer is 503 and nothing is recorded, so the Worker sends the same request again.",
         "properties": {
           "files": {
             "type": "array", "minItems": 1, "maxItems": 40,
@@ -6579,11 +6624,34 @@
           "uncertain": { "type": "boolean" }
         }
       },
+      "ModelUsage": {
+        "type": "object", "additionalProperties": false, "minProperties": 1,
+        "description": "Harness report. Missing counters are unknown. If an agent ran without a report, also in a try that was started again, the run totals are unknown. Input excludes cache hits. Cached counts reads only.",
+        "properties": {
+          "model": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$" },
+          "input": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+          "cached": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+          "output": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+        }
+      },
+      "UsageTotal": {
+        "type": "object", "required": [ "runs", "reported" ],
+        "description": "Runs includes those with no counts. Reported counts runs with at least one counter. Sums cover those reports only. A sum is absent if no report exists, any report lacks that counter or the sum exceeds the safe integer range.",
+        "properties": {
+          "runs": { "type": "integer", "minimum": 1 },
+          "reported": { "type": "integer", "minimum": 0 },
+          "input": { "type": "integer", "minimum": 0 },
+          "cached": { "type": "integer", "minimum": 0 },
+          "output": { "type": "integer", "minimum": 0 }
+        }
+      },
       "RemoteWorkerEvidence": {
         "type": "object", "additionalProperties": false, "required": [ "checks", "limitations" ],
         "properties": {
+          "isolation": { "type": "string", "enum": [ "process", "sandbox" ], "description": "Required with usage." },
+          "usage": { "$ref": "#/components/schemas/ModelUsage" },
           "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "secret", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
-          "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. Not included in public Job snapshots." },
+          "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. A nonblank answer without file changes can satisfy a publication policy without a pull request when no provider intent exists. Older Workers may still report no_changes with a reply. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
           "awaiting_answer": { "type": "object", "description": "Question the agent asked the owner in a successful Thread Job. A follow-up sent as the answer clears it. Shown only in the owner projection.", "required": [ "question" ], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 500 } } },
           "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },
@@ -6638,7 +6706,7 @@
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
           "agent": { "$ref": "#/components/schemas/AgentName" },
           "criteria": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/CriterionText" } },
-          "start": { "type": "boolean", "default": true, "description": "False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task, criteria and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
+          "start": { "type": "boolean", "default": true, "description": "True makes the caller the ticket owner. False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task, criteria and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
           "owner": { "type": "string", "description": "Only with start false: an enabled submitter or operator to own the ticket (invalid_owner otherwise), or an empty string for none." },
           "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready Projects-folder notebook only. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. See NotebookSourceListing.web_research for dashboard availability. Defaults to false." },
           "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook in the projects folder only: file names in the notebook's sources/ folder that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }
@@ -7038,7 +7106,7 @@
           "updated_at": { "type": "string", "format": "date-time" },
           "started_at": { "type": "string", "format": "date-time", "description": "When the owner started working without a run. Omitted otherwise." },
           "completed_at": { "type": "string", "format": "date-time" },
-          "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
+          "owner": { "type": "string", "description": "Owner label, omitted when unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
           "owner_name": { "type": "string", "description": "Public name. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID." },
           "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." },
           "due_date": { "type": "string", "format": "date", "description": "Calendar due date as YYYY-MM-DD with no time zone; omitted while none is set. Visible to the submitter, operators, and other people on the project." },
@@ -7226,7 +7294,8 @@
         "required": [ "owner" ],
         "additionalProperties": false,
         "properties": {
-          "owner": { "type": "string", "description": "Principal ID of an enabled submitter or operator on this server, or an empty string to clear the owner. Required." }
+          "owner": { "type": "string", "description": "Principal ID of an enabled submitter or operator on this server, or an empty string to clear the owner. Required." },
+          "chosen": { "type": "boolean", "description": "Send it only to take a change back; it needs If-Match. True puts back this owner, or a cleared one. False puts back that nobody has chosen yet, so the person who starts an agent becomes the owner, and needs an empty owner." }
         }
       },
       "ThreadOwnerResponse": {
@@ -7237,7 +7306,9 @@
           "id": { "type": "string" },
           "owner": { "type": "string" },
           "owner_name": { "type": "string" },
-          "owner_mine": { "type": "boolean" }
+          "owner_mine": { "type": "boolean" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1, "description": "Names the last owner change, for If-Match. Omitted by the working route and while nobody has chosen an owner." },
+          "earlier": { "type": "object", "required": [ "owner", "chosen" ], "additionalProperties": false, "description": "The owner before this call, as the body that puts it back. Omitted by the working route.", "properties": { "owner": { "type": "string" }, "chosen": { "type": "boolean", "description": "False when nobody had chosen or cleared an owner." } } }
         }
       },
       "ProjectAccessResponse": {
@@ -7433,7 +7504,7 @@
           "started_at": { "type": "string", "format": "date-time", "description": "When the owner started working without a run. Omitted otherwise." },
           "completed_at": { "type": "string", "format": "date-time", "description": "Present only after an explicit completion." },
           "completed_by": { "type": "string", "description": "Authenticated principal that explicitly completed the Thread." },
-          "owner": { "type": "string", "description": "Owner label, present only once assigned; a request starts unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
+          "owner": { "type": "string", "description": "Owner label, omitted when unassigned. Visible to the submitter, operators, and other people on the project; they see the owner label but never who submitted the request." },
           "owner_name": { "type": "string", "description": "Public name. Operators use their saved account name, configured display name, or Admin, in that order. Submitters without a name use their ID." },
           "owner_mine": { "type": "boolean", "description": "True when the caller is the owner." },
           "owner_changed_by": { "type": "string", "description": "Who last changed the owner. Present only after the owner was ever set or cleared." },
@@ -7667,8 +7738,8 @@
           "done": { "type": "integer", "minimum": 0, "description": "Explicitly completed or approved tickets only." },
           "review": { "type": "integer", "minimum": 0 },
           "stopped": { "type": "integer", "minimum": 0 },
-          "in_progress": { "type": "integer", "minimum": 0, "description": "Working and queued requests, including private pending questions for every viewer." },
-          "needs_attention": { "type": "integer", "minimum": 0, "description": "Failed runs and needs_you in the shared view." }
+          "in_progress": { "type": "integer", "minimum": 0, "description": "Working and queued requests, including questions hidden from this viewer." },
+          "needs_attention": { "type": "integer", "minimum": 0, "description": "Failed runs and needs_you for the caller." }
         }
       },
       "GoalRequestRow": {
@@ -7676,7 +7747,9 @@
         "required": ["id", "title", "status", "state", "mine", "can_open", "created_at", "updated_at"],
         "properties": {
           "id": { "type": "string" },
-          "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Empty for an API token submitter who may not open the request when it would be the whole task." },
+          "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Only readable tickets are included." },
+          "due_date": { "type": "string", "format": "date", "description": "Calendar day without a time zone. Omitted if unset." },
+          "owner_name": { "type": "string", "description": "Assigned person's display name, or Someone if unknown. Omitted when unassigned." },
           "state": { "$ref": "#/components/schemas/ThreadState" },
           "status": { "type": "string", "enum": [ "todo", "need_attention", "needs_answer", "in_progress", "done" ], "description": "Real status for the caller's own requests; in_progress for other people's requests awaiting an answer; todo for a ticket with no Job yet." },
           "outcome": { "type": "string", "enum": ["failed", "stopped"], "description": "Present when the latest Job failed or was canceled." },
@@ -7713,12 +7786,16 @@
         "type": "object", "required": ["ids"], "additionalProperties": false,
         "properties": { "ids": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } } }
       },
+      "GoalPlanState": {
+        "oneOf": [{ "$ref": "#/components/schemas/ThreadState" }, { "enum": ["assigned"] }],
+        "description": "For readers other than the submitter or owner, assigned covers both queued and working."
+      },
       "GoalPlan": {
         "type": ["object", "null"],
         "required": ["thread_id", "assignee_kind", "assignee", "assignee_name", "state", "can_send_back"],
         "properties": {
           "thread_id": { "type": "string" }, "assignee_kind": { "enum": ["person", "agent"] },
-          "assignee": { "type": "string" }, "assignee_name": { "type": "string" }, "state": { "$ref": "#/components/schemas/ThreadState" }, "can_send_back": { "type": "boolean" }
+          "assignee": { "type": "string" }, "assignee_name": { "type": "string" }, "state": { "$ref": "#/components/schemas/GoalPlanState" }, "can_send_back": { "type": "boolean" }
         }
       },
       "GoalProposal": { "type": "object", "required": ["id", "title", "body", "by", "by_name", "suggested_assignee", "suggested_name", "created_at"], "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "body": { "type": "string" }, "by": { "type": "string" }, "by_name": { "type": "string" }, "suggested_assignee": { "type": "string" }, "suggested_name": { "type": "string" }, "created_at": { "format": "date-time", "type": "string" } } },
@@ -7751,7 +7828,9 @@
             "items": {
               "allOf": [
                 { "$ref": "#/components/schemas/GoalResponse" },
-                { "type": "object", "required": ["progress", "plan_state", "proposals"], "properties": { "plan_state": { "enum": ["none", "working", "review"] }, "proposals": { "type": "integer", "minimum": 0 }, "progress": { "$ref": "#/components/schemas/GoalProgress" } } }
+                { "type": "object", "required": ["progress", "plan_state", "proposals", "open_due_dates"], "properties": {
+                  "open_due_dates": { "type": "array", "items": { "type": "string", "format": "date" }, "description": "One date for each dated unfinished ticket the caller may open. Repeated dates count separately." },
+                  "plan_state": { "oneOf": [{ "enum": ["none"] }, { "$ref": "#/components/schemas/GoalPlanState" }], "description": "Visible planning ticket state. Without one, review if proposals remain, otherwise none." }, "proposals": { "type": "integer", "minimum": 0 }, "progress": { "$ref": "#/components/schemas/GoalProgress" } } }
               ]
             }
           }
@@ -8109,6 +8188,11 @@
           "id": { "type": "string" },
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
+          "run": { "description": "Submitter dashboard only. The configured model and the harness report are independent.", "type": "object", "properties": {
+            "isolation": { "type": "string", "enum": [ "process", "sandbox" ] },
+            "service_label": { "type": "string" }, "model": { "type": "string" },
+            "usage": { "$ref": "#/components/schemas/ModelUsage" }
+          } },
           "steps": { "description": "Dashboard ticket jobs only. Oldest first. Repeated codes update the last time.", "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/AgentStep" } },
           "delivery": { "$ref": "#/components/schemas/Delivery" },
           "download": { "type": "boolean" },

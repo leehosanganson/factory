@@ -427,6 +427,17 @@ func (v viewer) CodeFolders() []codeFolder {
 	return folders
 }
 
+func (v viewer) Usage(ctx context.Context, from, to time.Time) (restjobs.UsageTotals, error) {
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.UsageTotals{}, err
+	}
+	if !v.operator() {
+		open = restjobs.OpenProjects{Aliases: v.Projects()}
+	}
+	return v.h.manager.Usage(ctx, open, from, to)
+}
+
 // openProjects is CanOpen for the lists of the store. Its error is the one to answer with.
 func (v viewer) openProjects() (restjobs.OpenProjects, error) {
 	switch v.caller.Role {
@@ -798,6 +809,7 @@ type threadWriter interface {
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
+	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
@@ -937,6 +949,12 @@ func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working 
 func (t threadChanges) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.AssignThreadOwnerAs(id, actorID, operator, newOwner)
+	})
+}
+
+func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error) {
+	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.RestoreThreadOwnerAs(id, actorID, operator, earlier, revision)
 	})
 }
 
@@ -1186,8 +1204,7 @@ func (v viewer) Goals(project string) ([]restjobs.Goal, error) {
 	return slices.DeleteFunc(goals, func(goal restjobs.Goal) bool { return !v.ReadsProject(goal.Repository) }), err
 }
 
-// GoalThreads reads the tickets of a goal that Goal returned. A person who reads the goal sees all of
-// them, also those Thread refuses; the handler chooses how much of each to show.
+// GoalThreads excludes unreadable tickets before deriving any goal counts or results.
 func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 	goals, err := v.goals()
 	if err != nil {
@@ -1201,6 +1218,7 @@ func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	visible := v.SeesThreads()
 	snapshots := make([]restjobs.ThreadSnapshot, 0, len(ids))
 	for _, id := range ids {
 		snapshot, err := threads.GetThread(id)
@@ -1211,7 +1229,7 @@ func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 		if err != nil {
 			return nil, err
 		}
-		if v.opensThread(snapshot) {
+		if v.opensThread(snapshot) && visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)}) {
 			snapshots = append(snapshots, snapshot)
 		}
 	}

@@ -48,9 +48,11 @@ test('keyboard: add, paste, move, edit, remove and undo', async ({ page }) => {
   await editor(page).press('Escape');
   await expect(editor(page)).toHaveCount(0);
   const hello = list(page).getByRole('button', { name: 'Edit Hello', exact: true });
-  await page.route(path + '/1/position', route => {
+  // The line moves at once, and an edit asked for before the server answered still opens.
+  await page.route(path + '/1/position', async route => {
     expect(route.request().method()).toBe('PUT');
     expect(route.request().postDataJSON()).toEqual({ below: '2' });
+    await new Promise(done => setTimeout(done, 300));
     const moved = { ...line('Hello', '1'), revision: 2 };
     mock.criteria = [mock.criteria![1], moved, mock.criteria![2]];
     return route.fulfill({ json: moved });

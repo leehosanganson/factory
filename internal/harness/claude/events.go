@@ -32,8 +32,9 @@ var toolSteps = map[string]string{
 	"SendMessage":   harness.StepHelping,
 }
 
-func events(onStep func(string), reply func(string)) func([]byte) {
+func events(onStep func(string), usage *harness.UsageLog, reply func(string)) func([]byte) {
 	active := 0
+	var model string
 	return func(line []byte) {
 		var event struct {
 			Type, Subtype string
@@ -47,6 +48,38 @@ func events(onStep func(string), reply func(string)) func([]byte) {
 		}
 		if json.Unmarshal(line, &event) != nil {
 			return
+		}
+		switch event.Type {
+		case "system":
+			if event.Subtype == "init" {
+				var init struct{ Model string }
+				if json.Unmarshal(line, &init) == nil {
+					model = init.Model
+				}
+			}
+		case "result":
+			// The result already totals the turn. Assistant messages would double count it.
+			var result struct {
+				Model      string
+				ModelUsage map[string]json.RawMessage
+				Usage      struct {
+					Input  *int64 `json:"input_tokens"`
+					Cached *int64 `json:"cache_read_input_tokens"`
+					Output *int64 `json:"output_tokens"`
+				}
+			}
+			if json.Unmarshal(line, &result) == nil {
+				if result.Model != "" {
+					model = result.Model
+				} else if len(result.ModelUsage) == 1 {
+					for id := range result.ModelUsage {
+						model = id
+					}
+				} else if len(result.ModelUsage) > 1 {
+					model = ""
+				}
+				usage.Add(harness.Usage{Model: model, Input: result.Usage.Input, Cached: result.Usage.Cached, Output: result.Usage.Output})
+			}
 		}
 		if event.Type == "result" && event.Result != nil {
 			reply(*event.Result)

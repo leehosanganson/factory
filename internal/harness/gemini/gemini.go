@@ -151,7 +151,7 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Stderr = diagnostics
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
-	runErr := cmd.Run()
+	runErr := harness.RunStarted(cmd, task.Started)
 
 	// The session ID is in the JSON even when the turn fails, so it is kept and a later Resume can continue it.
 	result, parseErr := parseOutput(output.String())

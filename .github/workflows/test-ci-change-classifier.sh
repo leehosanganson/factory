@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "FAIL: stopped at line $LINENO" >&2' ERR
 
 repo_root=$(git rev-parse --show-toplevel)
 classifier="$repo_root/.github/workflows/classify-ci-changes.sh"
@@ -26,8 +27,19 @@ new_repo() {
   BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
 }
 
+all='build=true server=true web=true'
+none='build=false server=false web=false'
+server='build=true server=true web=false'
+web='build=true server=false web=true'
+
+# The last value written for a group is the one GitHub uses.
+groups() {
+  local name
+  for name in build server web; do grep "^$name=" "$1" | tail -n1; done | paste -sd ' '
+}
+
 classify() {
-  local full=$1 head=${2:-$(git -C "$TEST_REPO" rev-parse HEAD)}
+  local wanted=$1 head=${2:-$(git -C "$TEST_REPO" rev-parse HEAD)}
   local should_fail=${3:-false} event_name=${4:-pull_request}
   local output="$TEST_REPO/github-output"
   : > "$output"
@@ -36,10 +48,7 @@ classify() {
   else
     [[ $should_fail == true ]] || fail 'classifier unexpectedly failed'
   fi
-  [[ $(grep '^run_full=' "$output" | tail -n1) == "run_full=$full" ]] || fail "expected run_full=$full, got: $(<"$output")"
-  if [[ $should_fail == true ]]; then
-    [[ $(grep '^run_full=' "$output" | tail -n1) == 'run_full=true' ]] || fail 'classification failure did not default to full CI'
-  fi
+  [[ $(groups "$output") == "$wanted" ]] || fail "expected $wanted for $(git -C "$TEST_REPO" diff --name-only "$BASE" "$head" 2>/dev/null | paste -sd ' '), got $(groups "$output")"
 }
 
 add_and_commit() {
@@ -51,28 +60,90 @@ add_and_commit() {
 }
 
 assert_path() {
-  local name=$1 path=$2 full=$3
+  local name=$1 path=$2 wanted=$3
   new_repo "$name"
   add_and_commit "$path"
-  classify "$full"
+  classify "$wanted"
 }
 
-assert_path docs-only docs/guide/topic.md false
-assert_path readme-only README.md false
-assert_path dockerfile-only Dockerfile true
-assert_path compose-production docker-compose.yaml true
-assert_path compose-development docker-compose.dev.yaml true
-assert_path unknown-compose docker-compose.custom.yaml true
-assert_path retired-compose docker-compose.custom.yml true
-assert_path go-source internal/factory/change.go true
-assert_path go-test internal/factory/change_test.go true
-assert_path module-change go.mod true
-assert_path workflow-change .github/workflows/ci.yml true
-assert_path classifier-change .github/workflows/classify-ci-changes.sh true
-assert_path classifier-test-change .github/workflows/test-ci-change-classifier.sh true
-assert_path validator-change .github/workflows/validate-ci-results.sh true
-assert_path makefile-change Makefile true
-assert_path unknown-path new-tool-config true
+assert_path docs-only docs/guide/topic.md "$none"
+assert_path readme-only README.md "$none"
+assert_path dockerfile-only Dockerfile "$all"
+assert_path compose-production docker-compose.yaml "$all"
+assert_path compose-development docker-compose.dev.yaml "$all"
+assert_path unknown-compose docker-compose.custom.yaml "$all"
+assert_path retired-compose docker-compose.custom.yml "$all"
+assert_path go-source internal/factory/change.go "$server"
+assert_path go-test internal/factory/change_test.go "$server"
+assert_path command-source cmd/factory/main.go "$server"
+assert_path web-server internal/web/web.go "$all"
+assert_path page-heads internal/projectsfolder/testdata/page-heads.json "$all"
+assert_path screen frontend/src/board.tsx "$web"
+assert_path browser-test frontend/e2e/board.spec.ts "$web"
+assert_path journey frontend/journeys/team.feature "$web"
+assert_path screen-read-by-go frontend/src/notebook-api.ts "$all"
+assert_path web-packages frontend/package-lock.json "$all"
+assert_path shipped-file frontend/public/sw.js "$all"
+assert_path root-end-to-end e2e/01-first-run.spec.ts "$all"
+assert_path api-description docs/openapi/rest-api-v1.json "$all"
+assert_path cluster-guide docs/features/kubernetes.md "$server"
+assert_path style-direction docs/ux/taste.md 'build=true server=false web=false'
+assert_path agent-guide AGENTS.md "$none"
+assert_path agent-skill .agents/skills/ui-design/SKILL.md "$none"
+assert_path issue-template .github/ISSUE_TEMPLATE/feature.md "$none"
+assert_path nested-readme frontend/README.md "$all"
+
+new_repo server-and-screen
+add_and_commit internal/api/change.go
+add_and_commit frontend/src/change.tsx
+classify "$all"
+
+new_repo server-and-docs
+add_and_commit internal/api/change.go
+add_and_commit docs/features/change.md
+classify "$server"
+
+new_repo server-moved-to-docs
+add_and_commit internal/api/change.go
+BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
+mkdir -p "$TEST_REPO/docs"
+git -C "$TEST_REPO" mv internal/api/change.go docs/change.go
+git -C "$TEST_REPO" commit -qm 'move code to docs'
+classify "$server"
+
+# A test that starts to read a file outside its own part must run when that file changes. This looks for
+# paths in quotes that start with ../ and exist in this repository.
+read_by() {
+  git -C "$repo_root" grep -hE '\.\./|"\.\."' -- "$@" | sed -E "s/\", *\"/\//g" |
+    grep -oE "[\"'\`]\.\./[^\"'\` ]*[\"'\`]" | tr -d "\"'\`" | sed -E 's#^(\.\./)+##; s#/$##' | sort -u |
+    while IFS= read -r path; do
+      [[ -z $path || $path == .. ]] || git -C "$repo_root" ls-files -- ":(literal)$path" | head -n1
+    done | sort -u
+}
+new_repo read-by-tests
+guard() {
+  local flag=$1 least=$2 path count=0
+  shift 2
+  while IFS= read -r path; do
+    count=$((count + 1))
+    add_and_commit "$path" "$flag change $count"
+    : > "$TEST_REPO/github-output"
+    (cd "$TEST_REPO" && GITHUB_OUTPUT="$TEST_REPO/github-output" "$classifier" pull_request HEAD~1 HEAD)
+    [[ " $(groups "$TEST_REPO/github-output") " == *" $flag=true "* ]] || fail "a test reads $path, but a change to it does not run $flag"
+  done < <(read_by "$@")
+  [[ $count -ge $least ]] || fail "found only $count files that the $flag tests read; the search is broken"
+}
+guard server 8 'internal/*_test.go' 'cmd/*_test.go'
+guard web 3 'frontend/e2e/*.ts' 'frontend/journeys/*.ts'
+guard build 2 'frontend/*.mjs' 'frontend/e2e/*.mjs' 'frontend/unit/*.ts'
+
+assert_path module-change go.mod "$all"
+assert_path workflow-change .github/workflows/ci.yml "$all"
+assert_path classifier-change .github/workflows/classify-ci-changes.sh "$all"
+assert_path classifier-test-change .github/workflows/test-ci-change-classifier.sh "$all"
+assert_path validator-change .github/workflows/validate-ci-results.sh "$all"
+assert_path makefile-change Makefile "$all"
+assert_path unknown-path new-tool-config "$all"
 
 new_repo all-ci-helpers
 for path in \
@@ -85,14 +156,14 @@ for path in \
 done
 git -C "$TEST_REPO" add --all
 git -C "$TEST_REPO" commit -qm 'change approved CI helpers'
-classify true
+classify "$all"
 
 new_repo ci-helper-plus-readme
 add_and_commit .github/workflows/ci.yml
 printf 'documentation change\n' >> "$TEST_REPO/README.md"
 git -C "$TEST_REPO" add README.md
 git -C "$TEST_REPO" commit -qm 'mix CI helper and README'
-classify true
+classify "$all"
 
 new_repo ci-helper-plus-docs
 add_and_commit .github/workflows/ci.yml
@@ -100,7 +171,7 @@ mkdir -p "$TEST_REPO/docs"
 printf 'documentation change\n' > "$TEST_REPO/docs/guide.md"
 git -C "$TEST_REPO" add docs/guide.md
 git -C "$TEST_REPO" commit -qm 'mix CI helper and docs'
-classify true
+classify "$all"
 
 new_repo ci-helper-plus-go
 add_and_commit .github/workflows/ci.yml
@@ -108,11 +179,11 @@ mkdir -p "$TEST_REPO/internal"
 printf 'code change\n' > "$TEST_REPO/internal/change.go"
 git -C "$TEST_REPO" add internal/change.go
 git -C "$TEST_REPO" commit -qm 'mix CI helper and Go'
-classify true
+classify "$all"
 
-assert_path other-workflow .github/workflows/release.yml true
-assert_path other-script .github/workflows/new-helper.sh true
-assert_path ci-test-doc .github/workflows/README.md true
+assert_path other-workflow .github/workflows/release.yml "$all"
+assert_path other-script .github/workflows/new-helper.sh "$all"
+assert_path ci-test-doc .github/workflows/README.md "$all"
 
 new_repo mixed-docker-and-go
 add_and_commit Dockerfile
@@ -120,7 +191,7 @@ mkdir -p "$TEST_REPO/cmd"
 printf 'code\n' > "$TEST_REPO/cmd/change.go"
 git -C "$TEST_REPO" add cmd/change.go
 git -C "$TEST_REPO" commit -qm 'add code beside Dockerfile'
-classify true
+classify "$all"
 
 new_repo mixed-docs-and-docker
 add_and_commit Dockerfile
@@ -128,7 +199,7 @@ mkdir -p "$TEST_REPO/docs"
 printf 'docs\n' > "$TEST_REPO/docs/update.md"
 git -C "$TEST_REPO" add docs/update.md
 git -C "$TEST_REPO" commit -qm 'add docs beside Dockerfile'
-classify true
+classify "$all"
 
 new_repo docs-deletion
 mkdir -p "$TEST_REPO/docs"
@@ -139,14 +210,14 @@ BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
 rm "$TEST_REPO/docs/removed.md"
 git -C "$TEST_REPO" add -u
 git -C "$TEST_REPO" commit -qm 'delete docs file'
-classify false
+classify "$none"
 
 new_repo docker-rename
 add_and_commit docker-compose.yaml
 BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
 git -C "$TEST_REPO" mv docker-compose.yaml docker-compose.dev.yaml
 git -C "$TEST_REPO" commit -qm 'rename compose file'
-classify true
+classify "$all"
 
 new_repo docker-delete
 add_and_commit Dockerfile
@@ -154,11 +225,11 @@ BASE=$(git -C "$TEST_REPO" rev-parse HEAD)
 rm "$TEST_REPO/Dockerfile"
 git -C "$TEST_REPO" add -u
 git -C "$TEST_REPO" commit -qm 'delete Dockerfile'
-classify true
+classify "$all"
 
 new_repo unusual-docker-path
 add_and_commit $'docker-compose.local\n.yml'
-classify true
+classify "$all"
 
 new_repo unusual-doc-paths
 mkdir -p "$TEST_REPO/docs"
@@ -166,69 +237,64 @@ printf 'line break\n' > "$TEST_REPO/docs/line\nbreak.md"
 printf 'tab\n' > "$TEST_REPO/docs/tab\tname.md"
 git -C "$TEST_REPO" add --all
 git -C "$TEST_REPO" commit -qm 'add unusual docs paths'
-classify false
+classify "$none"
 
 new_repo unusual-code-path
 add_and_commit $'cmd/unusual\nname.go'
-classify true
+classify "$server"
 
 new_repo empty-diff
-classify true "$BASE"
-classify true "$BASE" false push
+classify "$all" "$BASE"
+classify "$all" "$BASE" false push
 
 new_repo classifier-error
-classify true not-a-commit true
-classify true "$BASE" true invalid-event
+classify "$all" not-a-commit true
+classify "$all" "$BASE" true invalid-event
 missing_sha_output="$TEST_REPO/missing-sha-output"
 if GITHUB_OUTPUT="$missing_sha_output" "$classifier" pull_request '' "$BASE" 2>"$TEST_REPO/missing-sha-error.log"; then
   fail 'classifier unexpectedly accepted a missing pull request SHA'
 fi
-grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not default to full CI'
+[[ $(groups "$missing_sha_output") == "$all" ]] || fail 'missing SHA did not default to full CI'
 
-validator_succeeds() {
-  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4} go_tests=${8:-$2}
-  EVENT_NAME=${EVENT_NAME:-pull_request} RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
-    BUILD_RESULT=$build GO_TESTS_RESULT=$go_tests IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
-    "$validator"
+# result <build> <server> <web> [NAME=result ...]: checks the results that these groups give, with changes on top.
+result() {
+  local build=$1 server=$2 web=$3 either=skipped real=skipped
+  shift 3
+  result_of() { if [[ $1 == true ]]; then echo success; else echo skipped; fi; }
+  [[ $server$web == *true* ]] && either=success
+  [[ $server == true && $web == false ]] && real=success
+  env EVENT_NAME=pull_request BUILD="$build" SERVER="$server" WEB="$web" CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
+    BUILD_RESULT="$(result_of "$build")" GO_TESTS_RESULT="$(result_of "$server")" POSTGRES_RESULT="$(result_of "$server")" \
+    SANDBOX_RESULT="$(result_of "$server")" E2E_SANDBOX_RESULT="$(result_of "$server")" E2E_RESULT="$either" JOURNEYS_RESULT="$either" \
+    DASHBOARD_E2E_RESULT="$(result_of "$web")" CHANGED_TESTS_RESULT="$(result_of "$web")" REAL_SERVER_RESULT="$real" "$@" "$validator" 2>/dev/null
 }
-validator_fails() {
-  if validator_succeeds "$@" >/dev/null 2>&1; then
-    fail "aggregate accepted invalid job results: $*"
-  fi
+refuses() {
+  if result "$@"; then fail "aggregate accepted invalid job results: $*"; fi
 }
-validator_succeeds false skipped skipped skipped
-validator_succeeds true success success success
-validator_fails true cancelled success success
-validator_fails true success abandoned success
-validator_fails true success success missing
-validator_fails true success success success failure
-validator_fails true success success success success failure
-EVENT_NAME=push validator_succeeds true success success success success success skipped
-validator_fails true success success success success success skipped
-validator_fails true success success success success success failure
-validator_fails true success success success success success cancelled
-validator_fails false skipped skipped skipped skipped success
-validator_fails false skipped skipped skipped skipped skipped success
-validator_fails false success skipped skipped
-validator_fails true success success success success success success failure
-validator_fails true success success success success success success skipped
-validator_fails false skipped skipped skipped skipped skipped skipped success
-validator_fails invalid success success success
-validator_fails true failure success success
-validator_fails true success failure success
-if EVENT_NAME=pull_request RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
-  fail 'aggregate accepted classifier failure'
-fi
-if EVENT_NAME=pull_request RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
-  fail 'aggregate accepted attribution failure'
-fi
-for vulnerability in failure skipped cancelled; do
-  if VULNERABILITY_RESULT=$vulnerability validator_succeeds false skipped skipped skipped >/dev/null 2>&1; then
-    fail "aggregate accepted a dependency vulnerability scan result of $vulnerability"
-  fi
+jobs=(CLASSIFY ATTRIBUTION VULNERABILITY BUILD GO_TESTS POSTGRES SANDBOX E2E_SANDBOX E2E JOURNEYS DASHBOARD_E2E CHANGED_TESTS REAL_SERVER)
+for kind in 'true true true' 'true true false' 'true false true' 'true false false' 'false false false'; do
+  read -r -a flags <<< "$kind"
+  result "${flags[@]}" || fail "aggregate refused the right results of $kind"
+  for job in "${jobs[@]}"; do
+    for bad in failure cancelled abandoned ''; do refuses "${flags[@]}" "${job}_RESULT=$bad"; done
+  done
 done
+# A skipped job counts only when its group does not run, and one that ran by mistake is a mistake too.
+for job in "${jobs[@]}"; do
+  [[ $job == REAL_SERVER ]] || refuses true true true "${job}_RESULT=skipped"
+done
+for job in GO_TESTS POSTGRES SANDBOX E2E_SANDBOX; do refuses true false true "${job}_RESULT=success"; done
+for job in DASHBOARD_E2E CHANGED_TESTS; do refuses true true false "${job}_RESULT=success"; done
+refuses true true false REAL_SERVER_RESULT=skipped
+refuses '' true true
+refuses true '' true
+refuses true true maybe
+# Main runs everything except the repeated tests.
+result true true true EVENT_NAME=push CHANGED_TESTS_RESULT=skipped || fail 'aggregate refused a good run on main'
+refuses true true true EVENT_NAME=push
+refuses true true false EVENT_NAME=push CHANGED_TESTS_RESULT=skipped
+refuses true false true EVENT_NAME=push CHANGED_TESTS_RESULT=skipped
+refuses false false false EVENT_NAME=push
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
 if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v4/{found=1} END{exit !found}' "$workflow"; then
@@ -238,8 +304,9 @@ fi
 for required in \
   '  pull_request:' \
   '    branches: [main]' \
-  '      run_full: ${{ steps.changes.outputs.run_full }}' \
-  "if: \"!cancelled() && needs.classify.outputs.run_full != 'false'\"" \
+  '      build: ${{ steps.changes.outputs.build }}' \
+  '      server: ${{ steps.changes.outputs.server }}' \
+  '      web: ${{ steps.changes.outputs.web }}' \
   '  linux-build:' \
   '  go-tests:' \
   '      - go-tests' \
@@ -273,19 +340,23 @@ fi
 if grep -A4 '^  dependency-vulnerabilities:' "$workflow" | grep -Fq 'if:'; then
   fail 'the dependency vulnerability scan must run unconditionally'
 fi
-for required in \
-  'test "$CLASSIFY_RESULT" = success' \
-  'test "$ATTRIBUTION_RESULT" = success' \
-  'test "$BUILD_RESULT" = skipped' \
-  'test "$BUILD_RESULT" = success' \
-  'test "$GO_TESTS_RESULT" = success' \
-  'test "$IMAGE_RESULT" = success' \
-  'test "$POSTGRES_RESULT" = success' \
-  'test "$DASHBOARD_E2E_RESULT" = skipped' \
-  'test "$DASHBOARD_E2E_RESULT" = success' \
-  'test "$SANDBOX_RESULT" = skipped' \
-  'test "$SANDBOX_RESULT" = success'; do
-  grep -Fq -- "$required" "$validator" || fail "aggregate validator is missing contract: $required"
-done
+# Each job runs with its group, and the aggregate looks at every job.
+either="needs.classify.outputs.server != 'false' || needs.classify.outputs.web != 'false'"
+while IFS='|' read -r job condition; do
+  block=$(sed -n "/^  $job:\$/,/^    steps:/p" "$workflow")
+  grep -Fq -- "$condition" <<< "$block" || fail "$job must run when: $condition"
+  grep -Fq -- "needs.$job.result" "$workflow" || fail "CI result does not look at $job"
+done <<JOBS
+linux-build|if: "!cancelled() && needs.classify.outputs.build != 'false'"
+go-tests|if: "!cancelled() && needs.classify.outputs.server != 'false'"
+postgres-store-integration|if: "!cancelled() && needs.classify.outputs.server != 'false'"
+sandbox-docker|if: "!cancelled() && needs.classify.outputs.server != 'false'"
+end-to-end-sandbox|if: "!cancelled() && needs.classify.outputs.server != 'false'"
+end-to-end|if: "!cancelled() && ($either)"
+journeys|if: "!cancelled() && ($either)"
+dashboard-browser-e2e|if: "!cancelled() && needs.classify.outputs.web != 'false'"
+real-server-browser-tests|if: "!cancelled() && needs.classify.outputs.server != 'false' && needs.classify.outputs.web == 'false'"
+changed-browser-tests|if: "!cancelled() && needs.classify.outputs.web != 'false' && github.event_name == 'pull_request'"
+JOBS
 
 echo 'All CI change classifier and workflow contract tests passed.'

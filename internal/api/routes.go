@@ -90,6 +90,7 @@ var routes = append([]route{
 	// Push subscriptions belong to the dashboard; API tokens have no browser.
 	{path: "/v1/browser-push", methods: "GET, POST", callers: dashboard, access: accessOwn, handle: func(h *Handler, c routeCall) { h.serveBrowserPush(c.w, c.r, c.caller.ID) }},
 
+	{path: "/v1/usage", methods: "GET", callers: signedIn, access: accessProject, handle: (*Handler).getUsage},
 	{path: "/v1/digest", methods: "GET", agents: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getDigest(c.w, c.r, c.caller) }},
 	{path: "/v1/templates", methods: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
 	{path: "/v1/templates/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},

@@ -1,11 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { announce, useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
-import { longPress, slotAt, swallowClick } from './board-move';
+import { longPress, shiftsFor, slotAt, swallowClick } from './board-move';
 import { Face } from './face';
 import { Icon, IconButton } from './icons';
 import { loadCriterionDraft, saveCriterionDraft, type CriterionDraft } from './draft-storage';
-import { useLayer } from './layer';
+import { carrying, useLayer } from './layer';
+import { caught, glide, Tracker } from './motion';
+import { SlidingList } from './sliding';
 import { criteriaError, criteriaLimit, criterionLines, position, type Criterion, type CriterionChange, type Place } from './ticket-criteria';
 import './success-criteria.css';
 
@@ -36,7 +39,11 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   const [moving, setMoving] = useState<string>();
   const stopPress = useRef<() => void>(undefined);
   useEffect(() => () => stopPress.current?.(), []);
-  const [drop, setDrop] = useState<number>();
+  // held is the line in a hand, and how far the lines make room for it.
+  const [held, setHeld] = useState<{ id: string; slot: number; shifts: number[] }>();
+  // order is where a line was put down, until the server's answer has it there.
+  const [order, setOrder] = useState<string[]>();
+  const lines = order ? [...order.flatMap(line => rows.find(row => row.id === line) ?? []), ...rows.filter(row => !order.includes(row.id))] : rows;
   const list = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
@@ -60,10 +67,10 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   // Moving a line takes the focus from it, so it gets the focus back in its new place.
   const moved = useRef<{ id: string; from: number }>(undefined);
   useLayoutEffect(() => {
-    if (!moved.current || rows[moved.current.from]?.id === moved.current.id) return;
+    if (!moved.current || lines[moved.current.from]?.id === moved.current.id) return;
     if (document.activeElement === document.body) list.current?.querySelector<HTMLElement>(`[data-line="${CSS.escape(moved.current.id)}"] .criterion-text`)?.focus({ preventScroll: true });
     moved.current = undefined;
-  }, [rows]);
+  });
   const hasRows = rows.length > 0;
   useEffect(() => {
     const node = list.current;
@@ -201,10 +208,62 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
     const place = position(rows, from, to);
     if (!place || busy) return;
     moved.current = { id: rows[from].id, from };
-    void write({ row: rows[from], place }).then(done => { if (!done) moved.current = undefined; });
+    const next = rows.map(row => row.id);
+    next.splice(to, 0, ...next.splice(from, 1));
+    setOrder(next);
+    void write({ row: rows[from], place }).then(done => {
+      if (!done) moved.current = { id: rows[from].id, from: to };
+      setOrder(undefined);
+    });
   }
+  // hold lets the mouse carry a line: the line stays under the pointer, the others make room, and on release it settles.
+  // Escape, or a pointer the browser takes away, puts it back.
+  function hold(event: ReactPointerEvent, index: number) {
+    const cards = Array.from(list.current!.querySelectorAll<HTMLElement>('[data-line]'));
+    const line = cards[index], { pointerId, clientY } = event;
+    const hand = new Tracker(), stop = new AbortController(), { signal } = stop;
+    let slot: number | undefined, start = clientY;
+    const end = (keep: boolean, at?: number) => {
+      stop.abort();
+      if (slot === undefined) return;
+      const from = line.getBoundingClientRect().top, to = slot > index ? slot - 1 : slot;
+      line.style.transform = '';
+      flushSync(() => { setHeld(undefined); if (keep) move(index, to); });
+      glide(line, { x: 0, y: from - line.getBoundingClientRect().top }, { speed: { x: 0, y: hand.speed(at).y } });
+      if (keep) swallowClick(pointerId, false);
+    };
+    window.addEventListener('pointermove', next => {
+      if (next.pointerId !== pointerId) return;
+      if (slot === undefined) {
+        if (Math.abs(next.clientY - clientY) < 6) return;
+        // A line that is still on its way is held where it is.
+        start = clientY - caught(line).y;
+      }
+      carrying(() => { end(false); swallowClick(pointerId, true); });
+      hand.add(0, next.clientY, next.timeStamp);
+      line.style.transform = `translateY(${next.clientY - start}px)`;
+      const now = slotAt(cards, next.clientX, next.clientY);
+      if (now === slot) return;
+      slot = now;
+      setHeld({ id: rows[index].id, slot, shifts: shiftsFor(cards, index, slot).map(shift => shift.y) });
+    }, { signal });
+    window.addEventListener('pointerup', next => { if (next.pointerId === pointerId) end(true, next.timeStamp); }, { signal });
+    window.addEventListener('pointercancel', () => end(false), { signal });
+    window.addEventListener('blur', () => end(false), { signal });
+    signal.addEventListener('abort', () => carrying());
+    return () => stop.abort();
+  }
+  // A line already stands in its new place while the server saves that, so an edit asked for meanwhile opens right after.
+  const next = useRef<string>(undefined);
+  useLayoutEffect(() => {
+    if (order || busy || !next.current) return;
+    const row = rows.find(line => line.id === next.current);
+    next.current = undefined;
+    if (row) begin(row);
+  });
   function begin(row?: Criterion) {
-    if (busy || draft) return;
+    if (order) next.current = row?.id;
+    if (busy || order || draft) return;
     setError('');
     setMoving(undefined);
     setResumed(false);
@@ -230,10 +289,10 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
     <IconButton icon="check" label="Save criterion" disabled={busy} onClick={() => void save(draft.text)}/>
     <IconButton icon="close" label="Cancel edit" disabled={busy} onClick={cancel}/>
   </li>;
-  const items = rows.map((row, index) => {
+  const items = lines.map((row, index) => {
     if (row.id === original?.id) return input;
     const checked = checks[row.id] ?? row.checked;
-    return <li key={row.id} data-line={row.id} data-checked={checked} data-before={drop === index || undefined} data-after={drop === rows.length && index === rows.length - 1 || undefined}
+    return <li key={row.id} data-line={row.id} data-checked={checked} data-held={held?.id === row.id || undefined} style={held && held.id !== row.id && held.shifts[index] ? { translate: `0 ${held.shifts[index]}px` } : undefined}
       onKeyDown={event => {
         if (!editable || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
@@ -249,25 +308,8 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
             stopPress.current = longPress(event, () => setMoving(row.id));
             return;
           }
-          const target = event.currentTarget;
-          const cards = Array.from(list.current!.querySelectorAll<HTMLElement>('[data-line]'));
-          const start = event.clientY;
-          let slot: number | undefined;
-          target.setPointerCapture(event.pointerId);
-          target.onpointermove = next => {
-            if (slot === undefined && Math.abs(next.clientY - start) < 6) return;
-            slot = slotAt(cards, next.clientX, next.clientY);
-            setDrop(slot);
-          };
-          target.onpointerup = () => {
-            if (slot === undefined) return;
-            swallowClick(false);
-            move(index, slot > index ? slot - 1 : slot);
-          };
-          target.onlostpointercapture = () => {
-            target.onpointermove = target.onpointerup = target.onlostpointercapture = null;
-            setDrop(undefined);
-          };
+          stopPress.current?.();
+          stopPress.current = hold(event, index);
         }} onContextMenu={event => event.preventDefault()}>{row.text}</button> : <span className="criterion-text">{row.text}</span>}
       <Checker row={row}/>
       {editable && (moving === row.id ? <>
@@ -281,7 +323,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   const section = <>
     {(hasRows || draft) && <section className="success-criteria" aria-label="Success criteria" tabIndex={-1} ref={list} aria-busy={busy}>
       <div className="criteria-heading"><h3>Success criteria</h3>{hasRows && !away && <small>{count} of {rows.length}</small>}{hasRows && add}</div>
-      <ul>{items}</ul>
+      <SlidingList>{items}</SlidingList>
     </section>}
     {message && <div id="criterion-message" className="discussion-error" data-message="error">{message}</div>}
     {undo && !full && <div className="ticket-undo" data-message="note">Criterion removed.<button ref={undoButton} type="button" className="quiet" aria-disabled={busy} onClick={async () => {

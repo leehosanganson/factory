@@ -378,6 +378,34 @@ func TestRefusedPushFinishesOnOlderController(t *testing.T) {
 	}
 }
 
+func TestUsageFinishesOnOlderController(t *testing.T) {
+	for _, status := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			attempt := remoteWorkerAttempt{JobID: sandboxTestJob}
+			outcome := remoteWorkerFinish{Status: restjobs.StatusSucceeded, Evidence: remoteWorkerEvidence{Isolation: "process", Reply: "done", Usage: &restjobs.ModelUsage{Model: "actual"}}}
+			var sent []remoteWorkerFinish
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var got remoteWorkerFinish
+				if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+					t.Error(err)
+				}
+				sent = append(sent, got)
+				if got.Evidence.Usage != nil {
+					w.WriteHeader(status)
+					return
+				}
+				_, _ = w.Write([]byte(`{"status":"finished"}`))
+			}))
+			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture"}
+			err := client.finish(context.Background(), attempt, &outcome)
+			server.Close()
+			if err != nil || len(sent) != 2 || sent[0].Evidence.Usage == nil || sent[1].Evidence.Usage != nil || sent[1].Evidence.Reply != "done" || sent[1].Evidence.Isolation != "process" {
+				t.Fatalf("fallback: %+v %v", sent, err)
+			}
+		})
+	}
+}
+
 func TestFailedReplyFinishesOnOlderController(t *testing.T) {
 	attempt := remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}
 	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: restjobs.FailureNoChanges, Reply: "Already fixed", ReplyTruncated: true, Isolation: "process"}}

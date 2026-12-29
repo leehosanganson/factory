@@ -39,20 +39,20 @@
   .workbench .request-card { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 }
 
-/* Moving a card: the copy beside the pointer, and the empty place where it would land. The other cards move aside for it. */
+/* Moving a card: the card itself in the hand, and the empty place where it would land. The other cards move aside for it. */
 .is-moving-card, .is-moving-card * { cursor: grabbing !important; user-select: none; }
 .is-moving-card .ticket-lanes { align-items: stretch !important; }
 .is-moving-card .request-card:not(.card-ghost) .card-tools { visibility: hidden !important; }
 .is-moving-card .workbench .request-card:not(.card-ghost, .is-moving, .is-selected) { border-color: var(--line); box-shadow: none; }
-.workbench .request-card.card-ghost { width: max-content; padding: 6px 10px; opacity: .9; position: fixed; z-index: 60; top: 0; left: 0; margin: 0; translate: none; transform-origin: 0 0; pointer-events: none; border: 1px solid var(--control-hover); box-shadow: var(--shadow); }
-.workbench .request-card.card-ghost > .ticket-open { margin: 0; padding: 0; }
-.workbench .request-card.card-ghost .ticket-open > span { -webkit-line-clamp: 1; }
-.request-card.card-ghost > :not(.ticket-open) { display: none; }
-.workbench .request-card.is-moving { border: 2px dashed var(--accent); background: var(--accent-tint-strong); box-shadow: none; }
+.workbench .ticket-stack .request-card.card-ghost { position: fixed; inset: 0 auto auto 0; box-sizing: border-box; margin: 0; overflow: visible; color: inherit; pointer-events: none; border: 1px solid var(--line); box-shadow: var(--shadow); transition: box-shadow var(--menu) var(--ease); }
+.request-card.card-ghost .card-tools { visibility: hidden; }
+.workbench .ticket-stack .request-card.card-ghost.is-landing { box-shadow: var(--shadow-card); }
+/* Keep the focus ring at the destination while the copy carries the title. */
+.workbench .request-card.is-landing:not(.card-ghost) { background: transparent; border-color: transparent; box-shadow: none; }
+.request-card.is-landing:not(.card-ghost) > * { opacity: 0; }
+.workbench .request-card.is-landing:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.workbench .request-card.is-moving { border-color: transparent; outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-tint-strong); box-shadow: none; }
 .request-card.is-moving > * { visibility: hidden; }
-@media (prefers-reduced-motion: no-preference) {
-  .is-moving-card .request-card:not(.card-ghost) { transition: translate 120ms var(--ease); }
-}
 .ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
@@ -81,7 +81,7 @@
 /* The card whose menu is open is the marked one, whatever the pointer is over. */
 .workbench .ticket.is-menu { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 /* While the sheet is open only its own card looks selected; another keeps its focus ring for the keyboard. */
-.owner-board:has(.request-peek) .request-card:not(.is-selected, .is-menu, :has(> .ticket-open:focus-visible)) { border-color: var(--line); box-shadow: none; }
+.owner-board:has(.request-peek:where(:not(.is-leaving *))) .request-card:not(.is-selected, .is-menu, :has(> .ticket-open:focus-visible)) { border-color: var(--line); box-shadow: none; }
 /* The sheet's title takes focus so it is read out; it is not a control, so it draws no box. */
 .request-peek [data-current-thread]:focus { outline: none; }
 .ticket-board:has(.is-menu) .request-card:not(.is-menu, .is-selected) { border-color: var(--line); }

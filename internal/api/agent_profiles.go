@@ -64,6 +64,7 @@ type agentProfile struct {
 	Label           string `json:"label"`
 	Initials        string `json:"initials,omitempty"`
 	Program         string `json:"program,omitempty"`
+	Compute         string `json:"compute,omitempty"`
 	Role            string `json:"role,omitempty"`
 	Instructions    string `json:"instructions,omitempty"`
 	ProfileRevision string `json:"profile_revision"`
@@ -71,7 +72,12 @@ type agentProfile struct {
 
 func (h *Handler) agentProfileLocked(name string) agentProfile {
 	about := h.harness.names[name]
-	return agentProfile{Name: name, Label: h.agentLabelLocked(name), Initials: about.Initials, Program: agentProgram(h.harness.agents[name].adapter), Role: about.Role, Instructions: about.Instructions, ProfileRevision: about.revision()}
+	worker := h.harness.agents[name].created.worker
+	compute := h.harness.compute[worker].name
+	if compute == "" {
+		compute = worker
+	}
+	return agentProfile{Compute: compute, Name: name, Label: h.agentLabelLocked(name), Initials: about.Initials, Program: agentProgram(h.harness.agents[name].adapter), Role: about.Role, Instructions: about.Instructions, ProfileRevision: about.revision()}
 }
 
 // getAgent shows one agent with its instructions, because work with agents is open to the whole team.

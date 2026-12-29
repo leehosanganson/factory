@@ -297,9 +297,8 @@ func TestGoalRequestAttachIsOwnerOnlyAndSameProject(t *testing.T) {
 	}
 }
 
-// A teammate sees the same progress as the owner. A pending owner question reads
-// as in progress, and no private title, creator or question leaks.
-func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
+// A private question needs its holder. Other readers see work, or no ticket at all.
+func TestGoalProgressAndPullRequestsFollowTicketAccess(t *testing.T) {
 	handler, manager := goalTestHandler(t)
 	goal := createGoalForTest(t, handler, namedPrincipalToken("alice"), goalTestBody)
 	asked := finishedTeammateThread(t, manager, "alice", "widget", "private prompt", restjobs.StatusSucceeded)
@@ -314,48 +313,28 @@ func TestGoalProgressAndPullRequestsAreTheSameForEveryViewer(t *testing.T) {
 		}
 	}
 
-	var progress []string
-	var bodies = map[string]string{}
-	for _, token := range []string{namedPrincipalToken("alice"), namedPrincipalToken("bob"), namedPrincipalToken("admin")} {
+	for who, want := range map[string]goalProgress{
+		"alice": {Total: 3, InProgress: 1, NeedsAttention: 1, Review: 1},
+		"admin": {Total: 3, InProgress: 2, Review: 1},
+		"bob":   {},
+	} {
+		token := namedPrincipalToken(who)
 		response := principalRequest(handler, http.MethodGet, "/v1/goals/"+goal.ID, "", token)
-		if response.Code != http.StatusOK {
-			t.Fatalf("goal detail status=%d body=%s", response.Code, response.Body.String())
+		var detail goalDetailResponse
+		if json.Unmarshal(response.Body.Bytes(), &detail) != nil || detail.Progress != want || len(detail.Requests) != want.Total || len(detail.PullRequests) != want.Review {
+			t.Fatalf("%s goal: %s", who, response.Body)
 		}
-		var decoded struct {
-			Progress json.RawMessage `json:"progress"`
+		list := principalRequest(handler, http.MethodGet, "/v1/goals", "", token)
+		var out struct{ Goals []goalListItem }
+		if json.Unmarshal(list.Body.Bytes(), &out) != nil || len(out.Goals) != 1 || out.Goals[0].Progress != want {
+			t.Fatalf("%s list: %s", who, list.Body)
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &decoded); err != nil {
-			t.Fatal(err)
+		if who != "alice" && (strings.Contains(response.Body.String(), "needs_answer") || strings.Contains(response.Body.String(), `"queued"`)) {
+			t.Errorf("%s saw private state: %s", who, response.Body)
 		}
-		progress = append(progress, string(decoded.Progress))
-		bodies[token] = response.Body.String()
-	}
-	for _, got := range progress {
-		if got != progress[0] {
-			t.Fatalf("progress differs across viewers: %v", progress)
+		if who == "alice" && (!strings.Contains(response.Body.String(), `"queued":true`) || detail.PullRequests[0].URL != teammateLink) {
+			t.Errorf("missing queue or pull request: %s", response.Body)
 		}
-	}
-	if want := `{"total":3,"todo":0,"done":0,"in_progress":2,"needs_attention":0,"review":1,"stopped":0}`; progress[0] != want {
-		t.Fatalf("progress = %s, want %s", progress[0], want)
-	}
-
-	teammate := bodies[namedPrincipalToken("bob")]
-	for _, leak := range []string{"private prompt", "private question", "needs_answer", "private reply", `"created_by"`, "alice"} {
-		if strings.Contains(teammate, leak) {
-			t.Errorf("teammate goal view leaks %q: %s", leak, teammate)
-		}
-	}
-	if strings.Contains(teammate, `"queued"`) {
-		t.Errorf("teammate goal view shows the owner-only queued flag: %s", teammate)
-	}
-	if owner := bodies[namedPrincipalToken("alice")]; !strings.Contains(owner, `"id":"`+queued.Thread.ID+`","title":"Queued work","status":"in_progress","queued":true`) {
-		t.Errorf("owner goal view does not mark the waiting request as queued: %s", owner)
-	}
-	if !strings.Contains(teammate, `"status":"in_progress"`) {
-		t.Errorf("teammate view does not read the pending request as in progress: %s", teammate)
-	}
-	if !strings.Contains(teammate, `"pull_requests":[{"thread_id":"`+shipped+`","title":"","url":"`+teammateLink+`","number":21}]`) {
-		t.Errorf("teammate pull requests = %s, want the done request only", teammate)
 	}
 }
 
@@ -398,7 +377,7 @@ func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
 		}
 		return decoded
 	}
-	for _, token := range []string{namedPrincipalToken("alice"), namedPrincipalToken("bob")} {
+	for _, token := range []string{namedPrincipalToken("alice"), namedPrincipalToken("admin")} {
 		detail := read(token)
 		if want := `{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0,"review":0,"stopped":0}`; string(detail.Progress) != want {
 			t.Fatalf("progress = %s, want %s", detail.Progress, want)
@@ -414,7 +393,7 @@ func TestGoalProgressCountsTodoTicketsSeparately(t *testing.T) {
 			t.Fatalf("request statuses = %v, want the ticket todo and the running request in_progress", statuses)
 		}
 	}
-	list := principalRequest(handler, http.MethodGet, "/v1/goals", "", namedPrincipalToken("bob"))
+	list := principalRequest(handler, http.MethodGet, "/v1/goals", "", namedPrincipalToken("alice"))
 	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"progress":{"total":2,"todo":1,"done":0,"in_progress":1,"needs_attention":0,"review":0,"stopped":0}`) {
 		t.Fatalf("goal list status=%d body=%s, want the todo count", list.Code, list.Body.String())
 	}

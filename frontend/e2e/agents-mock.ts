@@ -7,7 +7,7 @@ import { mockTickets, todoRow, type Row } from './tickets-mock.js';
 // A server with coding agents for browser specs, built on Playwright routes. It follows internal/api/harness_settings.go and
 // agent_names.go: the session lists the agents for everyone, the harness read adds the admin's settings, and a POST saves a
 // choice, tests it, names, makes or removes an agent. A test passes at once unless failure says why it fails.
-export type Setup = { worker: string; harness: string; program: string; reason?: string };
+export type Setup = { move?: boolean; worker: string; harness: string; program: string; reason?: string };
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; in_use?: { provider: string; model: string }; failure_reason?: string };
 export type MockAgent = {
   role?: string; instructions?: string; profile_revision?: string;
@@ -16,7 +16,7 @@ export type MockAgent = {
 };
 type Write = { role?: string; instructions?: string; profile_revision?: string; action: string; agent?: string; worker?: string; harness?: string; provider?: string; model?: string; use?: boolean; api_key?: string; remove_key?: boolean; revision: number; name?: string; initials?: string };
 export type AgentsMock = {
-  setups?: Setup[]; agents: MockAgent[]; savedKeys: { provider: string; saved_at: string }[]; writes: Write[];
+  moves?: boolean; setups?: Setup[]; agents: MockAgent[]; savedKeys: { provider: string; saved_at: string }[]; writes: Write[];
   // sessionDown fails only the list that everyone reads, as when the connection drops after a write.
   online: boolean; down: boolean; sessionDown?: boolean; failure?: string;
   // refuse answers the next write of an action with an error instead.
@@ -56,7 +56,7 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
     return route.fulfill({ json: { user: { kind: 'agent', id: agent.name, name: labelOf(agent), role: agent.role, me: false },
       working: { tickets, more: false }, next: empty, waiting: empty, finished: empty } });
   });
-  const profile = (agent: MockAgent) => ({ name: agent.name, label: labelOf(agent), role: agent.role, instructions: agent.instructions, profile_revision: agent.profile_revision, initials: agent.initials });
+  const profile = (agent: MockAgent) => ({ program: agent.program, compute: agent.worker, name: agent.name, label: labelOf(agent), role: agent.role, instructions: agent.instructions, profile_revision: agent.profile_revision, initials: agent.initials });
   await page.route('**/ui/api/v1/agents/*', route => {
     const agent = mock.agents.find(item => route.request().url().endsWith('/' + item.name));
     return agent?.profile_revision ? route.fulfill({ json: profile(agent) }) : route.fulfill({ status: 404, json: {} });
@@ -66,7 +66,7 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
     const here = mock.agents.filter((agent) => !agent.away);
     if (route.request().method() === 'GET') {
       const views = here.map((agent) => ({ name: agent.name, label: labelOf(agent), role: agent.role, initials: agent.initials, program: agent.program, profile_revision: agent.profile_revision, adapter: agent.harness || agent.name, worker: agent.worker, harness: agent.harness, ready: ready(agent), settings: agent.settings, worker_models: agent.models, api_key_providers: agent.keyProviders, signed_in: agent.signedIn }));
-      return route.fulfill({ json: { settings: views[0]?.settings ?? nothingChosen(), worker_online: mock.online, execution_ready: here.some(ready), worker_models: views[0]?.worker_models ?? [], api_key_providers: views[0]?.api_key_providers ?? [], saved_keys: mock.savedKeys, agents: views, setups: mock.setups } });
+      return route.fulfill({ json: { settings: views[0]?.settings ?? nothingChosen(), worker_online: mock.online, execution_ready: here.some(ready), worker_models: views[0]?.worker_models ?? [], api_key_providers: views[0]?.api_key_providers ?? [], saved_keys: mock.savedKeys, agents: views, setups: mock.setups, move_agents: mock.moves } });
     }
     const body = route.request().postDataJSON() as Write;
     mock.writes.push(body);
@@ -90,6 +90,12 @@ export async function mockAgents(page: Page, agents: MockAgent[], options: { row
       return route.fulfill({ json: profile(agent) });
     }
     const current = agent.settings;
+    if (body.action === 'move') {
+      if (body.revision !== current.revision) return route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Setup changed.' } } });
+      const setup = mock.setups!.find(row => row.worker === body.worker && row.harness === body.harness)!;
+      Object.assign(agent, setup, { settings: { ...nothingChosen(), revision: current.revision + 1, status: 'pending' } });
+      return route.fulfill({ json: agent });
+    }
     if (body.action === 'save') {
       agent.settings = { ...current, revision: current.revision + 1, provider: body.provider ?? '', model: body.model ?? '', status: '', confirmed: false, failure_reason: undefined };
       const kept = current.in_use;

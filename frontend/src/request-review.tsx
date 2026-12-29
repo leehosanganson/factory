@@ -81,6 +81,15 @@ type PullRequestReview = {
   base?: string;
 };
 
+function runDescription(run: NonNullable<RunDetails['run']>) {
+  const { usage } = run;
+  const counts = (['input', 'cached', 'output'] as const).flatMap((key) => {
+    const count = usage?.[key];
+    return count == null ? [] : [count.toLocaleString() + ' ' + key];
+  });
+  return [run.service_label, usage?.model ?? run.model, runPlaces[run.isolation], counts.length ? 'Tokens: ' + counts.join(' · ') : ''].filter(Boolean).join(' · ');
+}
+
 export type Job = RunDetails & {
   failure_reason?: string;
   title?: string;
@@ -796,7 +805,7 @@ export function RequestReview(props: ReviewProps) {
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
   const agent = threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
-  const assignee = assignedAgentLabel(assign.agents, thread) || (!thread.owner ? agent : undefined);
+  const assignee = assignedAgentLabel(assign.agents, thread) || agent;
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const showingAgent = agent && agent === assignee;
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
@@ -866,8 +875,8 @@ export function RequestReview(props: ReviewProps) {
       {/* A card leaves the time out when its row is full, so it is always here. */}
       <p>Updated {date(thread.updated_at)}</p>
       {!canAssign && <p>Owner: {thread.owner ? <a href={userHref('person', thread.owner)}>{ownerLabel(thread)}</a> : ownerLabel(thread)}</p>}
-      {/* While an agent is assigned, the owner is the person who approves its work. */}
-      {canAssign && thread.assigned_agent && <span className="assignee-field is-quiet">
+      {/* The owner reviews the work, even when the run has no saved agent assignment. */}
+      {canAssign && assignee && <span className="assignee-field is-quiet">
         <span className="assignee-field-label" aria-hidden="true">Reviewer</span>
         <ThreadReviewerPicker id="thread-reviewer" thread={thread} assign={assign}/>
       </span>}
@@ -891,7 +900,7 @@ export function RequestReview(props: ReviewProps) {
         {threadJobs.map((job, index) => (
           <div key={job.id}>
             <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
-            {job.run && <p className="job-meta">{[job.run.service_label, job.run.model, runPlaces[job.run.isolation]].filter(Boolean).join(' · ')}</p>}
+            {job.run && <p className="job-meta">{runDescription(job.run)}</p>}
             <p className="job-meta">
               Started {date(job.created_at)} · Updated {date(job.updated_at)}
             </p>
@@ -1269,6 +1278,9 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         job.id === review.notes?.job.id ? <NotesReview review={review} notes={review.notes}/> :
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
+      )}
+      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
+        <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}

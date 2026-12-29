@@ -193,7 +193,11 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(toast(page)).toContainText('Assigned to Alice Ray.');
       expect(state.agentPuts.map(({ agent }) => agent)).toEqual(['']);
       expect(state.ownerPuts).toEqual([{ id: 't-pinned', owner: 'alice' }]);
-      await expect(ticket.getByRole('button', { name: 'Assignee: Alice Ray' })).toContainText('AR');
+      const picker = ticket.getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true });
+      await expect(picker).toContainText('CO');
+      await picker.click();
+      await expect(page.getByRole('menuitemradio', { name: 'Alice Ray' })).toHaveAttribute('aria-checked', 'true');
+      await expect(page.getByRole('menuitemradio', { name: 'Codex' })).toHaveAttribute('aria-checked', 'false');
     });
 
     test('a refused agent says why in plain words and leaves the ticket in Todo', async ({ page }) => {
@@ -287,8 +291,38 @@ test.describe('a person pick is all or nothing', () => {
     await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
     await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
     await expect(toast(page).locator('[data-outcome]')).toHaveText('Codex was removed, but Alice Ray was not set as assignee.');
-    // The card shows what the server holds: no agent, and Bob still owns it.
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+    // Clearing the pin does not hide the running agent or change its reviewer.
+    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
+  });
+
+  test('Undo takes back exactly the saved change, and says when the ticket changed since', async ({ page }) => {
+    const row = todoRow('t-open', 'Order the badges');
+    await mockTickets(page, [row]);
+    const answer = (owner: string, owner_name: string, earlier: unknown, revision?: number) => {
+      Object.assign(row, { owner, owner_name });
+      return { json: { id: 't-open', owner, owner_name, owner_mine: false, revision, earlier } };
+    };
+    const sent: { body: unknown; match?: string }[] = [];
+    let conflict = true;
+    await page.route('**/ui/api/v1/threads/t-open/owner', async (route) => {
+      const match = route.request().headers()['if-match'];
+      sent.push({ body: route.request().postDataJSON(), match });
+      if (!match) return route.fulfill(answer('bob', 'Bob Lee', { owner: '', chosen: false }, 1766000000000001));
+      if (conflict) return route.fulfill({ status: 409, json: { error: { code: 'revision_conflict', message: 'Refused.' } } });
+      return route.fulfill(answer('', '', { owner: 'bob', chosen: true }));
+    });
+    await signIn(page, test.info());
+    const ticket = card(page, 't-open');
+    await ticket.getByRole('button', { name: 'Assignee: No one' }).click();
+    await page.getByRole('menuitemradio', { name: 'Bob Lee' }).click();
+    await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(toast(page).locator('[data-outcome]')).toHaveText('Not undone. This ticket has changed.');
+    await expect(ticket.getByRole('button', { name: 'Assignee: Bob Lee, waiting for them', exact: true })).toBeVisible();
+    conflict = false;
+    await ticket.getByRole('button', { name: 'Undo: Assigned to Bob Lee' }).click();
+    await expect(ticket.getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
+    const back = { body: { owner: '', chosen: false }, match: '"1766000000000001"' };
+    expect(sent).toEqual([{ body: { owner: 'bob' }, match: undefined }, back, back]);
   });
 
   test('Undo of a person pick sets the owner back, then the agent', async ({ page }) => {
@@ -296,7 +330,7 @@ test.describe('a person pick is all or nothing', () => {
     await signIn(page, test.info());
     await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
     await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toBeVisible();
+    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
     await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
     expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
@@ -304,31 +338,20 @@ test.describe('a person pick is all or nothing', () => {
     expect(state.agentPuts.at(-1)?.start).toBe(false);
   });
 
-  test('an Undo that fails partway takes back its own first step and says nothing changed', async ({ page }) => {
+  test('an Undo that fails partway keeps the owner it put back, says so, and ends', async ({ page }) => {
     const state = await mockTickets(page, [pinned()]);
     await signIn(page, test.info());
     await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
     await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toBeVisible();
+    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
     state.refuse = (write, value) => write === 'agent' && value === 'codex' ? { status: 500, code: 'internal' } : undefined;
     await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(toast(page).locator('[data-outcome]')).toHaveText('Not undone. Codex was not set again. Nothing changed.');
-    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob', 'alice']);
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toBeVisible();
-    // Undo is still on the card, to try again.
-    await expect(pinnedCard(page).getByRole('button', { name: 'Undo: Assigned to Alice Ray' })).toBeVisible();
-  });
-
-  test('an Undo whose own take-back fails says exactly what was saved', async ({ page }) => {
-    const state = await mockTickets(page, [pinned()]);
-    await signIn(page, test.info());
-    await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
-    await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Alice Ray', exact: true })).toBeVisible();
-    state.refuse = (write, value) => (write === 'agent' && value === 'codex') || (write === 'owner' && value === 'alice') ? { status: 500, code: 'internal' } : undefined;
-    await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(toast(page).locator('[data-outcome]')).toHaveText('Bob Lee is the owner again, but Codex was not set again.');
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Bob Lee', exact: true })).toBeVisible();
+    // The owner is not written again: someone else may have changed it since.
+    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
+    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
+    // A second try could replace an agent someone picked in between.
+    await expect(pinnedCard(page).getByRole('button', { name: 'Undo: Assigned to Alice Ray' })).toHaveCount(0);
   });
 });
 

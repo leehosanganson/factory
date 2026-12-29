@@ -501,7 +501,7 @@ func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComm
 func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
 	a := t.agent
 	t.checkResults = nil
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}
@@ -530,7 +530,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	// A copy of the executor reports the container's start, which is when the turn's notes are delivered.
 	executor := *a.executor
-	executor.backend = startNotifier{sandboxBackend: a.executor.backend, started: turn.Started}
+	executor.backend = startNotifier{sandboxBackend: a.executor.backend, started: turn.Started, usage: turn.Usage}
 	if t.grants == nil {
 		t.grants = &attemptGrants{gatewayGrants: a.executor.grants}
 	}
@@ -546,6 +546,9 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 			err = errors.Join(sandbox.ErrWorkLost, err)
 		}
 		return harness.Reply{}, err
+	}
+	if result.Status.Usage != nil {
+		turn.Usage.Add(*result.Status.Usage)
 	}
 	if ctx.Err() != nil {
 		if checksMatchPlan(t.checks, result.Checks) {
@@ -623,12 +626,17 @@ func (t *sandboxTurns) keepEndedTurn(ctx context.Context, bundle sandbox.Bundle,
 type startNotifier struct {
 	sandboxBackend
 	started func()
+	// usage is the turn's.
+	usage *harness.UsageLog
 }
 
 // Start starts the container and then calls started, if it is set and the start succeeded.
 func (s startNotifier) Start(ctx context.Context, job sandbox.Job, snapshot io.Reader) (sandbox.Handle, error) {
 	handle, err := s.sandboxBackend.Start(ctx, job, snapshot)
-	if err == nil && s.started != nil {
+	if err != nil {
+		// A stop can end the start just after the container got its job, so its agent may have run.
+		s.usage.Add(harness.Usage{})
+	} else if s.started != nil {
 		s.started()
 	}
 	return handle, err

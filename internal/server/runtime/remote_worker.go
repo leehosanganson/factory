@@ -53,8 +53,8 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 // counts. The rest leaves time to stop the agent before the lease ends.
 const remoteWorkerHeartbeatGrace = time.Minute - remoteWorkerHTTPTimeout - 5*time.Second
 
-// Leave room for private hand-in instructions and past tickets without shortening the task.
-const remoteWorkerResponseLimit = 800<<10 + restjobs.MaxPastTicketsBytes
+// Leave room for private hand-in instructions, past tickets and the current ticket after a move.
+const remoteWorkerResponseLimit = 800<<10 + restjobs.MaxPastTicketsBytes + restapi.MaxTicketHistoryBytes
 
 type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
@@ -173,6 +173,7 @@ type remoteWorkerAttempt struct {
 type remoteWorkerClaim struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
+	TicketHistory string                            `json:"ticket_history,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -226,6 +227,7 @@ type remoteWorkerAttemptRequest struct {
 type remoteWorkerEvidence struct {
 	Failure          restjobs.Failure             `json:"failure,omitempty"`
 	Isolation        string                       `json:"isolation,omitempty"`
+	Usage            *restjobs.ModelUsage         `json:"usage,omitempty"`
 	Reply            string                       `json:"reply,omitempty"`
 	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
 	Checks           []restjobs.VerificationCheck `json:"checks"`
@@ -334,6 +336,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		return 0, errors.New("build remote Worker request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.secret)
+	if path == "/v1/worker/harness" || path == "/v1/worker/claims" {
+		req.Header.Set("Factory-Agent-Sessions", "1")
+	}
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
@@ -789,6 +794,11 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.Evidence.Usage != nil {
+		// Older Controllers reject unknown fields. Keep the rest of the result intact.
+		outcome.Evidence.Usage = nil
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailurePushRefused {
 		// Older Controllers require uncertainty for every failed publication with intent.
 		outcome.Evidence.Failure = restjobs.FailurePublish
@@ -797,7 +807,7 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 	}
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.HandIn != nil {
 		// Only a Controller that went back to an older version since the claim rejects a hand-in. The run stands, and its
-		// answer says what is missing. It is the newest field, so it goes first.
+		// answer says what is missing. Drop it before older result fields.
 		outcome.HandIn = nil
 		outcome.Evidence.Reply = withHandInLost(outcome.Evidence.Reply)
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
@@ -847,6 +857,8 @@ func retryRemoteFinish(ctx context.Context, client *remoteWorkerClient, attempt 
 	return retryRemoteFinishAfterStop(ctx, client, attempt, outcome, false)
 }
 
+var errRemoteFinishRejected = errors.New("remote Worker finish was rejected; assigned job remains inspectable")
+
 func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient, attempt remoteWorkerAttempt, outcome remoteWorkerFinish, cooperativelyStopped bool) error {
 	for {
 		requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
@@ -889,7 +901,7 @@ func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient,
 				continue
 			}
 		}
-		return errors.New("remote Worker finish was rejected; assigned job remains inspectable")
+		return errRemoteFinishRejected
 	}
 }
 
@@ -1433,6 +1445,10 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		}
 		if claim.Harness != nil && claim.Harness.Harness != "" {
 			stateAgent = claim.Harness.Agent
+			// Keep the original folder for existing tickets. Each move, even back to the same harness, starts fresh.
+			if claim.Harness.SessionRevision != 0 {
+				stateAgent = fmt.Sprintf("%s.%d", stateAgent, claim.Harness.SessionRevision)
+			}
 		}
 		claim.liveNotesAdapter = harness.SupportsLiveNotes(profile.Adapter)
 		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, client.claimRunner(profile, claim), root, resultsBase, publisher, stateAgent)
@@ -1537,8 +1553,21 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	}
 	if evidence.Run != nil {
 		outcome.Evidence.Isolation = evidence.Run.Isolation
+		outcome.Evidence.Usage = evidence.Run.Usage
 	}
-	if err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true); err != nil && parent.Err() == nil {
+	err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true)
+	if errors.Is(err, errRemoteFinishRejected) && status == restjobs.StatusSucceeded && publication == nil && evidence.AwaitingAnswer == nil && !handedInFiles(handIn) && claim.Publication != nil && claim.Publication.Provider != "" {
+		// An older Controller takes no answer in place of a pull request, and none does while an earlier push is uncertain. The failure it knows ends the run with the answer kept.
+		outcome.Status, outcome.HandIn, outcome.Evidence.Failure = restjobs.StatusFailed, nil, restjobs.FailureNoChanges
+		outcome.Evidence.Checks = slices.Clone(outcome.Evidence.Checks)
+		for i := range outcome.Evidence.Checks {
+			if outcome.Evidence.Checks[i].Outcome == restjobs.VerificationPassed {
+				outcome.Evidence.Checks[i].Outcome = restjobs.VerificationNotCompleted
+			}
+		}
+		err = retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true)
+	}
+	if err != nil && parent.Err() == nil {
 		return err
 	}
 	return nil

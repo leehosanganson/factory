@@ -47,7 +47,7 @@ func TestPostgresGoalPlanAccess(t *testing.T) {
 }
 
 func testGoalPlanAccess(t *testing.T, store approvalStore) {
-	h := newPrincipalTestHandlerWithPeople(t, store, ownerTestPeople, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true})
+	h := newPrincipalTestHandlerWithPeople(t, store, ownerTestPeople, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true}, restserver.PrincipalConfig{ID: "reader", Role: "submitter", Enabled: true})
 	goal := createGoalForTest(t, h, namedPrincipalToken("alice"), `{"project":"widget","name":"Menu"}`)
 	goals := store.(restjobs.GoalStore)
 	for _, task := range []string{"Shared\nDetails", "Owner only", "Restricted\nDetails"} {
@@ -75,18 +75,23 @@ func testGoalPlanAccess(t *testing.T, store approvalStore) {
 	if task := plan.Thread.Task; !strings.Contains(task, "- Shared") || strings.Contains(task, "Owner only") || strings.Contains(task, "Restricted") {
 		t.Errorf("plan task: %q", task)
 	}
+	checkHidden := func(reader string) {
+		t.Helper()
+		for url, want := range map[string]string{path: `"plan":null`, "/v1/goals": `"plan_state":"none"`} {
+			r := principalRequest(h, "GET", url, "", namedPrincipalToken(reader))
+			if r.Code != 200 || !strings.Contains(r.Body.String(), want) || !strings.Contains(r.Body.String(), goal.ID) || strings.Contains(r.Body.String(), id) {
+				t.Errorf("%s: %d %s", url, r.Code, r.Body)
+			}
+		}
+	}
+	checkHidden("reader")
 	addPrivateFollowup(t, store, id, "Plan")
 	if _, memory := store.(planAccessMemory); !memory {
 		if _, err := store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "private", Limited: true, Members: []string{"alice"}, ChangedBy: "admin"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for url, want := range map[string]string{path: `"plan":null`, "/v1/goals": `"plan_state":"none"`} {
-		r := principalRequest(h, "GET", url, "", namedPrincipalToken("bob"))
-		if r.Code != 200 || !strings.Contains(r.Body.String(), want) || !strings.Contains(r.Body.String(), goal.ID) || strings.Contains(r.Body.String(), id) {
-			t.Errorf("%s: %d %s", url, r.Code, r.Body)
-		}
-	}
+	checkHidden("bob")
 }
 
 func addPrivateFollowup(t *testing.T, store restjobs.ThreadStore, id, task string) {
@@ -96,6 +101,51 @@ func addPrivateFollowup(t *testing.T, store restjobs.ThreadStore, id, task strin
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestGoalListFollowsPlanningTicket(t *testing.T) {
+	h, manager := goalTestHandler(t)
+	h.config.People = ownerTestPeople
+	alice := namedPrincipalToken("alice")
+	goal := createGoalForTest(t, h, alice, goalTestBody)
+	path := "/v1/goals/" + goal.ID
+	planPost(t, h, path+"/plan", `{"assignee_kind":"person","assignee":"bob"}`, "person", 200)
+	id, err := manager.OpenPlan(goal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(state string) {
+		t.Helper()
+		list := principalRequest(h, "GET", "/v1/goals", "", alice)
+		if !strings.Contains(list.Body.String(), `"plan_state":"`+state+`"`) {
+			t.Fatalf("want %s, got %s", state, list.Body)
+		}
+	}
+	check("todo")
+	if _, _, _, err := manager.AdmitThreadJobAs(id, "start", "alice", restjobs.Request{Repository: "widget", Task: "Plan"}); err != nil {
+		t.Fatal(err)
+	}
+	checkReader := func() {
+		t.Helper()
+		for url, want := range map[string]string{path: `"state":"assigned"`, "/v1/goals": `"plan_state":"assigned"`} {
+			r := principalRequest(h, "GET", url, "", namedPrincipalToken("admin"))
+			if r.Code != 200 || !strings.Contains(r.Body.String(), want) || strings.Contains(r.Body.String(), "queued") {
+				t.Errorf("%s: %d %s", url, r.Code, r.Body)
+			}
+		}
+	}
+	check("queued")
+	checkReader()
+	claim, err := manager.ClaimNextAttemptForWorker("worker", "boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("working")
+	checkReader()
+	if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusFailed); err != nil {
+		t.Fatal(err)
+	}
+	check("failed")
 }
 
 func TestGoalPlanPerson(t *testing.T) {
@@ -336,8 +386,16 @@ func TestPostgresGoalPlan(t *testing.T) {
 	}
 	planPost(t, test.h, path+"/proposals/accept", `{"ids":["different"]}`, "alice", 409)
 	made := test.tickets(id)
-	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != "" || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 || !strings.Contains(get("alice", path), `"todo":1`) {
+	if a != b || a != retry || len(made) != 1 || !strings.Contains(a, made[0].Thread.ID) || !strings.Contains(a, `"asset_id":"A-`) || !strings.Contains(a, test.h.ticketAssetID(made[0].Thread.ID)) || made[0].Thread.Via != "Product" || made[0].Thread.Owner != made[0].Thread.Submitter || made[0].Thread.Agent != "" || len(made[0].Jobs) != 0 {
 		t.Fatal(a, b, retry, made)
+	}
+	// After restart Alice can only see the new ticket if she won the race.
+	want := `"todo":0`
+	if made[0].Thread.Submitter == "alice" {
+		want = `"todo":1`
+	}
+	if got := get("alice", path); !strings.Contains(got, want) {
+		t.Fatalf("want %s, got %s", want, got)
 	}
 }
 

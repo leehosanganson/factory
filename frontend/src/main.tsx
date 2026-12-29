@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { RequestPeek, TicketPage } from './request-peek';
 import { leavePresence } from './ticket-presence';
 import { ConfirmHost, confirmLayer } from './layer';
+import { appear } from './motion';
 import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
@@ -175,6 +176,7 @@ function App() {
   }, [authenticated, checkSession]);
   const [newRequest, setNewRequest] = useState(false);
   const lastHash = useRef(window.location.hash);
+  const placeOf = useRef(new Map<string, number>());
   const revertingHash = useRef(false);
   // leaving is set while a navigation the person agreed to in the leave confirm goes ahead.
   const leaving = useRef(false);
@@ -200,6 +202,8 @@ function App() {
         });
         return;
       }
+      // Board and Inbox come back where they were left. A ticket has its own way back (openThread).
+      if (!lastHash.current.startsWith('#request/')) placeOf.current.set(routeFromHash(lastHash.current), window.scrollY);
       replaceOldLinks();
       lastHash.current = window.location.hash;
       const next = routeFromHash(window.location.hash);
@@ -234,8 +238,16 @@ function App() {
       // Setup is first in Settings. Keep any load error above it in view too.
       window.scrollTo(0, 0);
       heading?.focus({ preventScroll: true });
-    } else if (route === 'inbox' || route === 'project' || hash === '#workbench') window.scrollTo(0, 0);
+    } else if (route === 'inbox' || hash === '#workbench') window.scrollTo(0, placeOf.current.get(route) ?? 0);
+    else if (route === 'project') window.scrollTo(0, 0);
   }, [route, hash, session.authenticated]);
+  const lastRoute = useRef(route);
+  useLayoutEffect(() => {
+    if (lastRoute.current === route) return;
+    lastRoute.current = route;
+    const page = document.querySelector('.page-frame');
+    if (page) appear(page);
+  }, [route]);
   // The sign-in form waits for the first session read, so a signed-in person never sees it flash before the dashboard.
   const [sessionLoaded, setSessionLoaded] = useState(false);
   const [token, setToken] = useState('');

@@ -66,7 +66,13 @@ Type is Inter; the page title is `--type-title`, a ticket `--type-ticket`, a not
 - **Status and people.** One plain state mark from `frontend/src/ticket-status.ts`, no tinted plate, no repeated lane status. Work shows on the state arc. Agents and people show initials on neutral grey: rounded squares for agents, circles for people. Project stamps mix 52% project colour with `--stamp-base`. A 1px state-colour ring marks whoever must act, including you, at 3:1 contrast.
 - **Repeats are marks.** A schedule row shows seven weekday initials: bold on soft grey squares for run days, plain for the rest, softer when paused.
 - **Small parts.** Filter and the command menu share one neutral surface; active filters are a blue count badge. Blue checks for choices; switches only for settings that save at once.
-- **Feedback.** An empty page has one short line and one action, no picture; on an empty Schedules page `New schedule` is centred with that line. Errors are inline with a retry. Inbox counts unread notices, not loaded tickets. Menus and the toast fade in over `--menu`, sheets and the drawer slide over `--rise`.
+- **Feedback.** An empty page has one short line and one action, no picture; on an empty Schedules page `New schedule` is centred with that line. Errors are inline with a retry. Inbox counts unread notices, not loaded tickets.
+- **Motion.** Quiet and quick, 100 to 250 ms, and only to show where something came from or went.
+  - A press shows in the next frame, before the server answers. A movement never holds up an action, and a new one starts from where the last one is.
+  - What a hand holds stays exactly under it. Let go, it goes on with the speed of the hand and settles without a bounce; a flick counts. Escape or a lost pointer brings it back.
+  - A menu grows from its button, a ticket from its card, and a phone sheet from the edge. They leave the same way. Neighbours slide to make room and to close a gap. A page changes with a short fade.
+  - Nothing repeats except the mark of real work. Nothing new pushes a card away from under the pointer.
+  - Only `transform` and `opacity` move, through `frontend/src/motion.ts`. Its lengths and easing are `--menu`, `--rise`, `--open` and `--ease`. A layer says in CSS where it goes; `motion.ts` explains how. With reduced motion nothing travels, and a drag still follows the pointer.
 - **Phone navigation.** A bottom bar of icons above the safe area: Inbox, Board, New ticket, Assets, More (the drawer). It stays out of the way of review and editing.
 - **Agent changes in text** are inline like tracked changes: inserted text blue on a light blue tint with an underline, removed text struck through and muted.
 

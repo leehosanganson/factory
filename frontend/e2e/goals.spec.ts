@@ -42,6 +42,46 @@ test('the creator can choose another person and a date before creating a goal', 
   await expect.poll(() => writes[0]?.body).toMatchObject({ owner: 'other', due_date: '2031-12-01' });
 });
 
+test.describe('goal deadlines', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' });
+  test('late tickets follow local days and failed planners are not planning', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await signIn(page, 'submitter');
+    // Still December 14 here, already December 15 in UTC.
+    await page.clock.setFixedTime(new Date('2026-12-15T03:00:00Z'));
+    const requests = ['done', 'todo', 'review', 'stopped', 'failed'].map((state, i) => ({
+      ...launch.requests[0], id: state, title: state === 'review' ? 'Long'.repeat(20) : state, state,
+      due_date: ['2026-12-10', '2026-12-14', '2026-12-13', '2026-12-12', undefined][i], owner_name: 'May Lee',
+    }));
+    const progress = { total: 5, done: 1, todo: 1, stopped: 1, review: 1, in_progress: 0, needs_attention: 1 };
+    const goal = { ...launch.goal, due_date: '2026-12-14' };
+    await page.route('**/ui/api/v1/goals', route => route.fulfill({ json: { goals: [
+      { ...goal, id: 'calm', name: 'Calm', progress: launch.progress },
+      { ...goal, id: 'late', name: 'Late', progress: launch.progress, open_due_dates: ['2026-12-13'] },
+      { ...goal, id: 'plan', name: 'Plan', progress: launch.progress, plan_state: 'failed' },
+      { ...goal, progress, open_due_dates: ['2026-12-14', '2026-12-13', '2026-12-12'] },
+    ] } }));
+    await page.route('**/ui/api/v1/goals/goal_launch', route => route.fulfill({ json: { goal, progress, requests, pull_requests: [] } }));
+    await openGoals(page);
+    await page.reload();
+    await expect(page.locator('.goal-link')).toHaveText(['Plan', goal.name, 'Late', 'Calm']);
+    await expect(page.getByText('Planner failed')).toBeVisible();
+    await expect(page.getByText('Planning', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('2 tickets late')).toBeVisible();
+    await expect(page.getByText('1 needs attention')).toBeVisible();
+    await page.getByRole('link', { name: goal.name }).press('Enter');
+    await expect(page.getByText('2 tickets late')).toBeVisible();
+    await expect(page.locator('.goal-state')).toHaveText('Open');
+    await expect(page.locator('.goal-requests .status')).toHaveText(['Run failed', 'Stopped', 'Ready to review', 'Todo', 'Done']);
+    await expect(page.locator('.goal-requests .is-overdue')).toHaveCount(2);
+    await expect(page.getByText('Due today')).toBeVisible();
+    await expect(page.getByRole('img', { name: 'May Lee' })).toHaveCount(5);
+    const title = page.locator('.goal-requests a').nth(1);
+    expect(await title.evaluate(link => link.clientWidth)).toBeGreaterThan(300);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
+});
+
 test('dated goals come first, only open goals show overdue, and unknown owners stay private', async ({ page }) => {
   const goals = [null, '2031-06-10', '2001-06-01', '2000-12-01'].map((due_date, i) => ({
     ...launch, goal: { ...launch.goal, id: 'goal_' + i, name: 'Menu ' + i, due_date, closed: i === 3, owner: 'raw-id', owner_name: i === 1 ? 'Alice' : 'raw-id' },
