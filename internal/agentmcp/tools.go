@@ -1,5 +1,7 @@
 package agentmcp
 
+import "slices"
+
 // toolList is every tool, always in this order, so a client can keep the list.
 var toolList = []tool{
 	define("list_projects", "List projects", "The projects with their folders, the folders without a project, and the agents that can be given a ticket.", reads, runListProjects),
@@ -51,3 +53,32 @@ var toolsByName = func() map[string]tool {
 	}
 	return byName
 }()
+
+// readTools are the tools of an agent that may only read. A new tool stays closed to it until it is listed here.
+var readTools = []string{
+	"list_projects", "list_tickets", "get_ticket", "list_people", "weekly_summary", "list_goals", "get_goal", "list_calendar",
+	"list_schedules", "get_schedule", "list_notebooks", "search_notebooks", "list_pages", "read_page",
+}
+
+// projectTools are the tools of an agent that works in one project. Left out are those that answer about several projects
+// at once, make or move a project or a notebook, or start work again and again. A new tool stays closed here too.
+var projectTools = []string{
+	"list_projects", "list_tickets", "get_ticket", "create_ticket", "update_ticket", "comment_on_ticket", "complete_ticket",
+	"stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
+	"list_pages", "read_page", "create_page", "edit_page",
+}
+
+// refusal says why the agent may not use a tool, or is empty when it may. Both the list and each call ask it.
+func (f Factory) refusal(name string) string {
+	switch {
+	case f.ReadOnly && !slices.Contains(readTools, name):
+		return "This agent may only read. Its person can connect it again with more access."
+	case f.OneProject && !slices.Contains(projectTools, name):
+		return "This agent works in one project and cannot use this tool."
+	}
+	return ""
+}
+
+func toolsFor(factory Factory) []tool {
+	return slices.DeleteFunc(slices.Clone(toolList), func(tool tool) bool { return factory.refusal(tool.Name) != "" })
+}

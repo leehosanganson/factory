@@ -28,6 +28,9 @@ type Factory struct {
 	// Person is the person's id, and Admin says that they are an admin.
 	Person string
 	Admin  bool
+	// ReadOnly and OneProject are the limits the person gave the agent. The API keeps to them by itself.
+	ReadOnly   bool
+	OneProject bool
 	// Address is where people open Factory, such as https://factory.example/ui.
 	Address string
 }

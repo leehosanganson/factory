@@ -510,7 +510,7 @@ func (f *Folder) KeepResult(ctx context.Context, name, shortID, request string) 
 // results it replaces: the result it combined and, for a combine of a combine, the root original.
 // The kept merge records each one, so those results stop being pending.
 func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request, supersedes string, credits ...string) error {
-	return f.keepResult(ctx, name, shortID, request, supersedes, false, credits)
+	return f.keepResult(ctx, name, shortID, request, supersedes, false, nil, credits)
 }
 
 // KeepSupportedPages keeps the pages of a result that Factory can keep, and leaves out every other
@@ -520,12 +520,20 @@ func (f *Folder) KeepCombinedResult(ctx context.Context, name, shortID, request,
 // left out or not, are still refused. Keep is refused with the same errors otherwise. The kept merge
 // is one version that restore-before can undo.
 func (f *Folder) KeepSupportedPages(ctx context.Context, name, shortID, request, supersedes string, credits ...string) error {
-	return f.keepResult(ctx, name, shortID, request, supersedes, true, credits)
+	return f.keepResult(ctx, name, shortID, request, supersedes, true, nil, credits)
+}
+
+// KeepReviewedPages refuses a partial Keep if a different set of paths can now be kept.
+func (f *Folder) KeepReviewedPages(ctx context.Context, name, shortID, request, supersedes string, expected []string, credits ...string) error {
+	if expected == nil {
+		return ErrBadInput
+	}
+	return f.keepResult(ctx, name, shortID, request, supersedes, true, expected, credits)
 }
 
 // keepResult is the Keep of a result. With skipProblems, pages with a problem are left out and the
 // rest are kept; without it, any problem refuses the whole result.
-func (f *Folder) keepResult(ctx context.Context, name, shortID, request, supersedes string, skipProblems bool, credits []string) error {
+func (f *Folder) keepResult(ctx context.Context, name, shortID, request, supersedes string, skipProblems bool, expected, credits []string) error {
 	replaced, err := parseSupersedes(supersedes)
 	if err != nil {
 		return err
@@ -577,6 +585,19 @@ func (f *Folder) keepResult(ctx context.Context, name, shortID, request, superse
 	if err != nil {
 		return err
 	}
+	if expected != nil {
+		if len(keep) != len(expected) {
+			return ErrKeepPathsChanged
+		}
+		for _, change := range keep {
+			if !slices.Contains(expected, change.Path) {
+				return ErrKeepPathsChanged
+			}
+		}
+	}
+	if len(keep) == 0 && len(left) > 0 {
+		return ErrResultUnsupported
+	}
 	if err := f.checkRoomAfterKeep(ctx, dir, keep, head, tip, nil); err != nil {
 		return err
 	}
@@ -618,8 +639,7 @@ func keepMessage(request string, replaced []string) string {
 
 // splitByProblems sorts a result's changed files into the ones Factory can keep and the files it
 // leaves out. Without skipProblems, any problem refuses the result as ErrResultUnsupported. With
-// skipProblems, every file with a problem is left out, including a file outside pages/. A result
-// with no page that can be kept is refused too, because a Keep would save nothing.
+// skipProblems, every file with a problem is left out, including a file outside pages/.
 func splitByProblems(ctx context.Context, dir string, changes []resultChange, base, tip, head string, skipProblems bool) (keep, left []resultChange, err error) {
 	names, err := resultNameProblems(ctx, dir, changes, tip, head)
 	if err != nil {
@@ -638,9 +658,6 @@ func splitByProblems(ctx context.Context, dir string, changes []resultChange, ba
 		default:
 			return nil, nil, ErrResultUnsupported
 		}
-	}
-	if len(keep) == 0 && len(left) > 0 {
-		return nil, nil, ErrResultUnsupported
 	}
 	return keep, left, nil
 }

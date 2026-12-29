@@ -7,6 +7,15 @@
   },
   "x-dashboard-paths": {
     "description": "These routes belong to the dashboard, not the REST bearer-token API. Teammate routes need a setup-directory operator session. Changes require a same-origin Origin and X-CSRF-Token.",
+    "/ui/api/v1/jobs": {
+      "get": { "summary": "Admin only: interrupted=true lists up to 10 interrupted runs in ID order. Send the last ID as after for more. Returns recovery_needed, has_more and jobs with id, updated_at, submitter_name and optional thread_id, title, agent and computer. This filter is not available with bearer authentication." }
+    },
+    "/ui/api/v1/jobs/{id}": {
+      "get": { "summary": "Admin run details include recovery_state and, for interrupted runs, the agent when known and can_close when eligible for manual closure. If Factory cannot read provider evidence, close_check_failed is true instead. Eligibility is checked again on write." }
+    },
+    "/ui/api/v1/jobs/{id}/disposition/{status}": {
+      "post": { "summary": "Admin only, empty body. Record failed or canceled under the same rules as the REST disposition actions. Returns 204 without a snapshot, or 409 if no longer eligible." }
+    },
     "/ui/api/v1/teammates": {
       "get": { "summary": "List members. Each record includes email (empty if absent), has_password, enabled, must_change_password, two_step and sign_in_providers. Invites are listed separately." },
       "post": { "summary": "Send name and either username or email. Returns 201 with teammate (including the assigned username) and starting_password once. Invalid email: 400 email_invalid. Duplicate: 409 email_taken." }
@@ -2649,7 +2658,7 @@
         "operationId": "listAssets",
         "summary": "List the assets of a project, or look up assets by ID",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
-        "description": "Send exactly one of project and ids. With project it lists the assets of the project that holds this folder, newest first, at most 1000. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
+        "description": "Send exactly one of project and ids. With project it lists the assets the caller can open in the project that holds this folder, newest first, at most 1000. The dashboard uses a complete list to resolve unique note file names in agent replies. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "project", "in": "query", "description": "The name of a folder.", "schema": { "type": "string", "minLength": 1 } },
@@ -4892,6 +4901,19 @@
           "provider": { "type": "string", "enum": ["github", "gitlab", ""], "description": "Configured publishing backend, or empty when none is configured. Only sent with full signed-in sessions." }
         }
       },
+      "NotebookKeepRequest": {
+        "type": "object",
+        "description": "Dashboard only: POST /ui/api/v1/folder/notebooks/{notebook}/results/{job}/keep. No body means keep all. With expected_paths, a different set at save time returns 409 result_paths_changed without keeping anything. Reload the review and ask again. A Worker without this check gives 409 worker_outdated.",
+        "additionalProperties": false,
+        "properties": {
+          "skip_pages_with_problems": { "type": "boolean", "default": false },
+          "expected_paths": { "type": "array", "items": { "type": "string" }, "description": "Exact paths offered for a partial Keep, including pictures, in any order. Omit to use the set available at save time." }
+        },
+        "oneOf": [
+          { "not": { "required": ["expected_paths"] } },
+          { "required": ["expected_paths", "skip_pages_with_problems"], "properties": { "skip_pages_with_problems": { "enum": [true] } } }
+        ]
+      },
       "NotebookCreated": {
         "type": "object",
         "description": "Dashboard only: the 201 answer of POST /ui/api/v1/folder/notebooks, whose body is {\"title\", \"template\", \"project\"}. project is optional and is the id of a project the person sees. A project that is hidden from them or does not exist answers 404 and nothing is made. The notebook is never made the project's main folder, and who can open it does not change.",
@@ -6154,7 +6176,7 @@
           "revision": { "type": "integer", "minimum": 0 },
           "provider": { "type": "string", "description": "Empty, like the model, when the harness uses its own default." },
           "model": { "type": "string" },
-          "validation": { "type": "integer", "minimum": 0 },
+          "validation": { "type": "integer", "minimum": 0, "description": "Identifies a check. Changing a shared API key can require a fresh check even when the model revision stays the same. A request to use an unconfirmed model after the previous check does not carry over." },
           "status": { "type": "string" },
           "confirmed": { "type": "boolean" },
           "checked_at": { "type": "string", "format": "date-time" },
@@ -6171,7 +6193,7 @@
           "folder_projects": { "type": "boolean", "description": "Worker has the projects folder mounted and can run jobs in its version-controlled projects. Only such a claim carries a folder_project, which names the project by alias and has no token, no zip and no publication policy." },
           "checks_presets": { "type": "boolean", "description": "Worker understands checks_preset and checks the project with its saved preset. Without this flag the claim carries no checks_preset, so an older Worker never receives a field it rejects." },
           "web_research": { "type": "boolean", "description": "This standalone Worker serves a Projects folder and can fetch web pages before a notebook agent starts." },
-          "reply_jobs": { "type": "boolean", "description": "Worker can run ticket replies from text alone, without tools or project access. Without this flag and project_replies, or after more than ten minutes in the queue, the reply fails at claim with HTTP 204." },
+          "reply_jobs": { "type": "boolean", "description": "Worker can run ticket replies from text alone, without tools or project access. Only Pi and Claude Code can answer from text alone. If neither this flag nor project_replies supports the requested agent, the claim skips that reply for another Worker. After more than ten minutes in the queue the reply fails at claim with HTTP 204." },
           "project_replies": { "type": "boolean", "description": "This Worker gives a mentioned agent its own copy of the project, with its tools. Only then does a reply claim name the project and carry project_reply, so an older Worker never receives a field it rejects." },
           "notebook_sources": { "type": "boolean", "description": "Worker copies a notebook hand-off's sources into the agent's workspace. A claim without this flag never receives a job with sources: the Controller fails that job and answers 204, so an older Worker never runs a hand-off without its sources." },
           "claim_id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$", "description": "Worker-generated idempotency identity for this claim request. Retry an ambiguous request with the same ID and exact repository alias set." },

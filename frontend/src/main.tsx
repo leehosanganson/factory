@@ -74,12 +74,13 @@ import { FolderNames, FolderProjectsContext } from './folder-names';
 import { LimitedProjectsContext } from './project-lock';
 import { type ApiError, passwordChangeRequiredEvent, api, idempotency } from './api';
 import { limitationWords } from './limitation-words';
-import { type History, WorkerSessions } from './operations';
+import type { History } from './operations';
+import { Activity } from './activity';
 import { shorten } from './recent-requests';
 import { agentAddress, agentFromHash, type Route, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash } from './route';
 import type { Schedule } from './schedule-card';
 import type { ScheduleStart } from './schedule-sheet';
-import { type Loaded, RecentPanel, RunSheet, TasksAndSchedules } from './tasks-and-schedules';
+import { type Loaded, RunSheet, TasksAndSchedules } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
 import { type ThreadPage, type ThreadPagination, type ThreadRead, type ThreadReadMode, newestThreadRead, mergeThreadReads, type SavedFields, patchThread, withSaved } from './thread-reads';
 import './style.css';
@@ -1406,9 +1407,7 @@ function App() {
       {!section && <SettingsOverview key={settingsAttempt} retry={retrySettings} session={session} source={projectSource} alertsOn={alerts.enabled} browserStatus={alerts.browserStatus} showSetup={hash === '#setup'} />}
       {section === 'activity' && <>
         {notice && <div className="notice error" data-message="error">{notice}</div>}
-        <WorkerSessions csrf={csrf}/>
-        <RecentPanel jobs={jobs} folded onOpen={inspect} retry={refreshJobs}/>
-        {runSheet}
+        <Activity csrf={csrf} detail={detail} jobs={jobs} onOpen={inspect} onCloseDetail={closeDetail} refreshJobs={refreshJobs}/>
       </>}
       {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={checkSession}/>}
       {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={checkSession} />}

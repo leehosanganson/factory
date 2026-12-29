@@ -11,7 +11,7 @@ async function team(page: Page) {
   const mock = await mockAgents(page, [agent]);
   await page.route('**/ui/api/v1/compute', route => route.fulfill({ json: { compute: [machine] } }));
   mock.setups = [{ worker: 'mac-mini', harness: 'claude', program: 'Claude Code' }];
-  await page.route('**/ui/api/v1/account/agents', route => route.fulfill({ json: { agents: [{ id: 'one', name: 'Release bot', last_used_at: new Date().toISOString() }] } }));
+  await page.route('**/ui/api/v1/account/agents', route => route.fulfill({ json: { limits: true, agents: [{ id: 'one', name: 'Release bot', last_used_at: new Date().toISOString() }] } }));
   return { agent, mock };
 }
 
@@ -178,6 +178,28 @@ test('search by service, supersede a late test and manage a saved key', async ({
   expect(mock.writes.some(write => write.remove_key)).toBeTruthy();
 });
 
+test('a mistyped model offers nearby choices for search and manual entry', async ({ page }, info) => {
+  const { agent, mock } = await team(page);
+  agent.models.push({ provider: 'google', model: 'opux' });
+  await openAgent(page, '#agents/claude/model', info);
+  const search = page.getByRole('searchbox', { name: 'Search models or services' });
+  await search.fill('z'.repeat(200));
+  await expect(page.getByText('No matching models')).toBeVisible();
+  await search.fill('opuz');
+  await expect(page.getByRole('button', { name: 'opus' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'opux' })).toBeVisible();
+  await search.clear();
+  await page.getByRole('button', { name: 'Type a model' }).click();
+  await page.getByLabel('Model name').fill('opuz');
+  const hints = page.getByRole('group', { name: 'Similar models' });
+  await expect(hints.getByRole('button')).toHaveCount(1);
+  expect(mock.writes).toHaveLength(0);
+  await hints.getByRole('button', { name: 'opus' }).press('Enter');
+  await expect(page.getByRole('button', { name: /opus In use/ })).toBeVisible();
+  expect(mock.writes[0]).toMatchObject({ action: 'save', provider: 'anthropic', model: 'opus' });
+  await expect(hints).toHaveCount(0);
+});
+
 test('a harness without a catalogue can test a typed model or return to its default', async ({ page }, info) => {
   const { agent, mock } = await team(page);
   agent.models = [];
@@ -191,6 +213,13 @@ test('a harness without a catalogue can test a typed model or return to its defa
   await page.getByRole('button', { name: 'Harness default' }).click();
   await expect(page.getByRole('button', { name: /Harness default In use/ })).toBeVisible();
   expect(mock.writes.at(-2)).toMatchObject({ action: 'save', model: '', provider: '' });
+});
+
+test('members see no model in use when the only choice failed', async ({ page }, info) => {
+  const { agent } = await team(page);
+  agent.settings = { ...agent.settings, model: 'opus', confirmed: false, status: 'failed' };
+  await openAgent(page, '#agents/claude', info, 'submitter');
+  await expect(page.locator('.agent-row').filter({ hasText: 'Model' })).toHaveText('ModelNot in use');
 });
 
 for (const kept of [{ provider: 'anthropic', model: 'sonnet' }, { provider: 'local', model: 'typed-model' }, { provider: '', model: '' }]) {

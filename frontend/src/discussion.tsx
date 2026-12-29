@@ -8,6 +8,7 @@ import { AgentChip, updatedAgo, type Thread } from './thread-card';
 import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';
+import { ReplyNotes } from './reply-notes';
 import { Markdown } from './markdown';
 import type { Job } from './request-review';
 import { CommentField, commentText, mentionText, type Mention } from './mentions';
@@ -32,7 +33,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -139,11 +140,13 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const [jump, setJump] = useState(false);
   useLayoutEffect(() => {
     if (!jump) return;
-    target.current?.focus({ preventScroll: true });
-    target.current?.scrollIntoView({ block: 'start' });
+    // A change to notes stands below the agent's reply.
+    const place = target.current?.querySelector<HTMLElement>('.review') ?? target.current;
+    place?.focus({ preventScroll: true });
+    place?.scrollIntoView({ block: 'start' });
     setJump(false);
   }, [jump]);
-  function showEarlier() {
+  function showResult() {
     setSelected('All');
     setBoundary(undefined);
     setJump(true);
@@ -290,6 +293,11 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
 
   const rows = entries ?? [];
   const firstJob = threadJobs[0];
+  const project = thread.project ?? firstJob?.specification?.repository ?? '';
+  const noteReplies = [
+    ...rows.filter(row => (row.kind === 'agent_reply' || row.kind === 'result') && row.body.includes('pages/')).map(row => row.id),
+    ...threadJobs.filter(job => job.reply?.includes('pages/')).map(job => job.id),
+  ];
   const initial = rows.find(entry => entry.kind === 'request' && (!entry.job_id || entry.job_id === firstJob?.id));
   const author = firstJob?.submitter_name || firstJob?.submitted_by;
   const request: Entry | undefined = initial ?? (thread.via || (!threadReadOnly && author) ? {
@@ -307,7 +315,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   function runRow(job: Job) {
     const content = run?.(job);
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
-    return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === earlierResult ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
+    return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
       <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
       {content}
     </li>;
@@ -383,7 +391,7 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
-    <CommentField placeholder={prompt} project={thread.project ?? firstJob?.specification?.repository ?? ''} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
+    <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering || (decision && !going.length)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
@@ -436,11 +444,11 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
           announce(oldest ? 'Newest first' : 'Oldest first');
         }}>{oldest ? 'Oldest first' : 'Newest first'}</button>
       </div>}
-      {list}
+      <ReplyNotes project={project} replies={noteReplies}>{list}</ReplyNotes>
       {failed && <div className="discussion-error">Could not refresh comments.
         <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
       </div>}
       {details}
     </div>
-  </div>{decision?.({ earlier: earlierResult ? showEarlier : undefined, pending, sendBack })}</AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack })}</AssetLinks>;
 }

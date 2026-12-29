@@ -21,6 +21,7 @@ var (
 	ErrResultRestored    = errors.New("This result was kept and then restored. Hand the work to an agent again to redo it.")
 	ErrResultNotKept     = errors.New("This result is not kept yet, so there is no earlier version to restore.")
 	ErrResultMissing     = errors.New("This result is no longer saved. It may have been discarded.")
+	ErrKeepPathsChanged  = errors.New("The changes are different now. Review them again.")
 	ErrResultUnsupported = errors.New("Factory can't keep this result. It changes files outside the notebook's pages, or a page Factory cannot read. Discard it instead.")
 	ErrChangesClash      = errors.New("Some pages changed both in this notebook and in Factory's result, so the changes clash. Nothing was kept.")
 	ErrPagesChangedSince = errors.New("These pages changed after this result was kept, so nothing was restored. Open History on each page to choose a version.")
@@ -96,7 +97,7 @@ func (e *SourceExistsError) Is(target error) bool {
 var NotebookErrors = []error{
 	ErrNotNotebook, ErrPageChanged, ErrPageExists, ErrPageNotFound, ErrPageTooLarge,
 	ErrPageUnsupported, ErrNotebookFull, ErrBadPageName, ErrBadTitle, ErrUnknownTemplate,
-	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported,
+	ErrVersionNotFound, ErrResultKept, ErrResultRestored, ErrResultNotKept, ErrResultMissing, ErrResultUnsupported, ErrKeepPathsChanged,
 	ErrChangesClash, ErrPagesChangedSince, ErrResultSuperseded, ErrNoClash, ErrResultReleased,
 	ErrResultHandled, ErrSettledElsewhere, ErrKeepBothTooLong, ErrBadSourceName, ErrSourceMissing,
 	ErrSourceTooLarge, ErrSourceUnsupported, ErrSourceWordLocked, ErrSourceWordUnreadable, ErrSourceWordTooLarge, ErrSourceExists, ErrSourceKindMismatch, ErrSourceUploadTooLarge,

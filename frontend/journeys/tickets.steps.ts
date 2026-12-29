@@ -53,6 +53,25 @@ When('I keep the result', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
 });
+When('I read the changes from the first line', async ({ page }) => {
+  await review(page).getByRole('link', { name: 'Review changes', exact: true }).click();
+  await expect(review(page).getByText('Week 1: sow a row of beans.')).toBeInViewport();
+});
+Then('Keep is in sight, though the changes go on below', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Keep these changes', exact: true })).toBeInViewport({ ratio: 1 });
+  const last = review(page).getByText('Week 60: sow a row of beans.');
+  await expect(last).toHaveCount(1);
+  await expect(last).not.toBeInViewport();
+});
+When('I keep the result without scrolling', async ({ page }) => {
+  // The mouse presses where the button stands; click() would scroll to it.
+  for (const name of ['Keep these changes', 'Yes, keep these changes']) {
+    const button = page.getByRole('button', { name, exact: true });
+    await expect(button).toBeInViewport({ ratio: 1 });
+    const box = (await button.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  }
+});
 Then('the ticket is done', ({ page }) => expect(review(page).getByText('Done', { exact: true }).first()).toBeVisible());
 
 const lane = (page: Page, name: string) => page.getByRole('region', { name, exact: true }).getByRole('article');
@@ -198,6 +217,20 @@ When('{string} stops the agent and sends {string}', async ({ users }, name: stri
   await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
 });
 Then('the agent answers {string} with {string}', ({ users }, name: string, words: string) => expect(review(users.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
+When('Factory loses touch with the computer', ({ factory }) => factory.interruptRun());
+When('I mark the interrupted run for {string} as stopped in Activity', async ({ page }, title: string) => {
+  await openSettings(page, 'Activity');
+  await page.getByRole('heading', { name: 'Interrupted runs (1)' }).click();
+  await page.getByRole('button', { name: new RegExp(title) }).click();
+  await page.getByRole('button', { name: 'Mark as stopped' }).click();
+  await page.getByRole('dialog', { name: 'Mark this run as stopped?' }).getByRole('button', { name: 'Mark as stopped' }).click();
+});
+Then('Activity has no interrupted runs', async ({ page }) => {
+  await expect(page.getByRole('main')).toContainText('Run marked as stopped.');
+  await expect(page.getByRole('heading', { name: /^Interrupted runs/ })).toHaveCount(0);
+});
+Then('I can start the ticket again', ({ page }) => expect(review(page).getByRole('button', { name: 'Start again' })).toBeEnabled());
+
 // An admin can stop any work from the list of recent tickets, also work that is not theirs.
 When('I cancel {string} under the recent tickets', async ({ page }, title: string) => {
   await openSettings(page, 'Activity');
