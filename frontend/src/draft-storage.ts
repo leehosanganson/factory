@@ -6,7 +6,7 @@ import type { ThreadRequest } from './thread-board';
 import type { Criterion } from './ticket-criteria';
 
 // Unsent text stays in this tab's sessionStorage so a reload does not lose it. Only the
-// project alias, the task text, success criteria, unsent answers and stop instructions, notes on lines, the chosen agent and goal, and the
+// project alias, the task text, success criteria, unsent answers and stop instructions, notes on lines, the chosen assignee and goal, and the
 // request key that lets a retry reuse one admission are stored; no secret field is ever written here. Storage can be
 // missing (private mode, blocked site data, full quota), so every access is guarded and a
 // failure is silent.
@@ -116,19 +116,26 @@ export function saveCompose(task: string) {
   write(composeKey, task);
 }
 
-// The project and goal chosen for the unsent text stay with it when the person opens another page.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string } {
+// The picker value is person:<id>, agent:<name>, or an explicit empty string for No one.
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; assignee?: string; assigneeName?: string } {
   try {
-    const { project, goal, details, criteria } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    const { project, goal, details, criteria, assignee, assigneeName } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
     if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
-      return { project, goal, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
+      return { project, goal, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
-  return { project: '', goal: '' };
+  // Only a valid older record can borrow a choice from a previous send attempt.
+  return { project: '', goal: '', assignee: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string) {
-  write(composeForKey, project || goal || criteria || (details && Object.keys(details).length) ? JSON.stringify({ project, goal, details, criteria }) : '');
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string) {
+  if (assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length)) {
+    try {
+      window.sessionStorage.setItem(composeForKey, JSON.stringify({ project, goal, details, criteria, assignee, assigneeName }));
+      return;
+    } catch { /* A full tab must not leave an older assignee with the new text. */ }
+  }
+  write(composeForKey, '');
 }
 
 // The follow-up text is also kept in memory for this page, so it survives a remount even when storage is blocked.

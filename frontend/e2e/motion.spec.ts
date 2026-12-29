@@ -781,9 +781,15 @@ test.describe('phone', () => {
     await open(page, info, rows(20), phone);
     const touch = await finger(page);
     let at = await middle(card(page, 'c'));
-    await touch('Start', at.x, at.y);
-    for (let i = 1; i <= 8; i++) await touch('Move', at.x + 2, at.y - i * 20);
-    await touch('End');
+    // A flick can keep moving the card even after scrollTo. Catch scrollend even if it fires at lift-off.
+    const swipe = await page.evaluateHandle(() => ({
+      ended: new Promise<Event>(resolve => document.addEventListener('scrollend', resolve, { once: true })),
+    }));
+    const time = Date.now() / 1000;
+    await touch('Start', at.x, at.y, time);
+    for (let i = 1; i <= 8; i++) await touch('Move', at.x + 2, at.y - i * 20, time + i * 0.01);
+    await touch('End', 0, 0, time + 0.09);
+    await swipe.evaluate(async ({ ended }) => { await ended; });
     await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(50);
     expect((await box(card(page, 'c'))).x).toBe((await box(card(page, 'b'))).x);
     await page.evaluate(() => window.scrollTo(0, 0));
