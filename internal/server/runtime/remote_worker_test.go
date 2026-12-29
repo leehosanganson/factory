@@ -160,6 +160,9 @@ func TestWorkerNegotiatesSteps(t *testing.T) {
 		bodies := make(chan string, 2)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/v1/worker/claims" {
+				if r.Header.Get("Factory-Criteria") != "1" {
+					t.Error("missing criteria capability")
+				}
 				if offer && r.Header.Get("Factory-Steps") == "1" {
 					w.Header().Set("Factory-Steps", "1")
 				}

@@ -533,9 +533,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				return AttemptClaim{}, postgresClaimContextError(ctx, "read retried PostgreSQL remote claim")
 			}
 			claim := AttemptClaim{Job: snap, Attempt: AttemptHandle{JobID: existingJob, Generation: existingGeneration, OwnerToken: existingToken, WorkerID: workerID, BootID: bootID}}
-			if json.Unmarshal([]byte(savedHarness), &claim.Harness) != nil {
+			var settings claimSettings
+			if json.Unmarshal([]byte(savedHarness), &settings) != nil {
 				return AttemptClaim{}, ErrInvalidInput
 			}
+			claim.Harness, claim.Attempt.criteria = settings.HarnessSelection, settings.Criteria
 			if threadSessions {
 				if err := loadClaimThread(ctx, tx, &claim); err != nil {
 					return AttemptClaim{}, err
@@ -651,8 +653,17 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			selection = &selections[i]
 		}
 	}
+	var criteria *criteriaRun
 	var generation int64
 	if attemptAware {
+		agent := s.config.LocalHarness.Agent
+		if selection != nil {
+			agent = selection.Agent
+		}
+		criteria, err = claimCriteria(ctx, tx, id, agent)
+		if err != nil {
+			return AttemptClaim{}, err
+		}
 		if err = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT generation FROM factory_rest_worker_ownership WHERE job_id=$1),0)+1`, id).Scan(&generation); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL worker generation")
 		}
@@ -673,7 +684,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				if selection != nil {
 					v = *selection
 				}
-				data, _ := json.Marshal(v)
+				data, _ := json.Marshal(claimSettings{HarnessSelection: v, Criteria: criteria})
 				return string(data)
 			}()); err != nil {
 				return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
@@ -717,7 +728,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		return AttemptClaim{}, postgresClaimContextError(ctx, "commit PostgreSQL job claim")
 	}
 	if attemptAware {
-		claim.Attempt = AttemptHandle{JobID: id, Generation: generation, OwnerToken: token, WorkerID: workerID, BootID: bootID}
+		claim.Attempt = AttemptHandle{JobID: id, Generation: generation, OwnerToken: token, WorkerID: workerID, BootID: bootID, criteria: criteria}
 	}
 	return claim, nil
 }
@@ -1614,18 +1625,28 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	// Bind the Worker's mode to the original Controller selection, even on a retry after settings changed.
-	var provider, model string
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(harness_json::jsonb->>'provider',''),COALESCE(harness_json::jsonb->>'model','') FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&provider, &model)
+	var saved string
+	err = tx.QueryRowContext(ctx, `SELECT harness_json FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&saved)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleAttempt
 	}
 	if err != nil {
 		return errors.New("validate PostgreSQL remote claim")
 	}
-	if evidence.Run != nil {
-		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: provider, Model: model}
+	var settings claimSettings
+	if json.Unmarshal([]byte(saved), &settings) != nil {
+		return ErrInvalidInput
 	}
-	encoded, err := json.Marshal(evidence)
+	if evidence.Run != nil {
+		evidence.Run = &RunSummary{Isolation: evidence.Run.Isolation, Service: settings.Provider, Model: settings.Model}
+	}
+	// Preserve exact retry identity without saving the private block.
+	retry := evidence
+	if r := settings.Criteria; r != nil {
+		r.done = r.report(&evidence, splitCriteria(evidence.Reply, r.Nonce, evidence.ReplyTruncated))
+		retry.Reply = fmt.Sprintf("%x", sha256.Sum256([]byte(retry.Reply)))
+	}
+	encoded, err := json.Marshal(retry)
 	if err != nil {
 		return ErrInvalidInput
 	}
@@ -1727,6 +1748,16 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if evidence.Reply != "" && (threadID == "" && !replyJob || status == StatusCanceled) {
 		return ErrInvalidInput
 	}
+	if r := settings.Criteria; r != nil && !cancellationRequested && status == StatusSucceeded && len(r.done) > 0 {
+		if replyJob {
+			if _, err = tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, r.Thread); err != nil {
+				return errCriteria
+			}
+		}
+		if err = r.finish(ctx, tx, status); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_results(job_id,generation,worker_id,boot_id,owner_token,status,evidence_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken, status, string(encoded)); err != nil {
 		return errors.New("record PostgreSQL remote result")
 	}
@@ -1734,6 +1765,12 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		data, _ := json.Marshal(publication)
 		if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_remote_results SET publication_json=$3 WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation, string(data)); err != nil {
 			return errors.New("record remote publication retry identity")
+		}
+	}
+	if settings.Criteria != nil {
+		encoded, err = json.Marshal(evidence)
+		if err != nil {
+			return ErrInvalidInput
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,$2,clock_timestamp()) ON CONFLICT(job_id) DO UPDATE SET evidence_json=EXCLUDED.evidence_json,updated_at=EXCLUDED.updated_at`, a.JobID, string(encoded)); err != nil {
@@ -1876,6 +1913,11 @@ func (s *PostgresStore) finish(id string, a *AttemptHandle, status Status) error
 		s.recoveryMu.RUnlock()
 		if interrupted {
 			return ErrInvalidTransition
+		}
+	}
+	if a != nil {
+		if err := a.criteria.finishLocal(ctx, tx, a.JobID, status); err != nil {
+			return err
 		}
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status=$2,cancellation_requested=false,updated_at=clock_timestamp() WHERE id=$1 AND status='running'`, id, status)

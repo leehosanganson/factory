@@ -738,13 +738,17 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 	if err := s.claimComments(ctx, tx, &snapshot, false, false); err != nil {
 		return AttemptClaim{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return AttemptClaim{}, errors.New("commit SQLite job claim")
-	}
 	claim := AttemptClaim{Job: snapshot}
 	if attemptAware {
 		claim.Harness = s.config.LocalHarness
 		claim.Attempt = AttemptHandle{JobID: id, Generation: generation, OwnerToken: token}
+		claim.Attempt.criteria, err = claimCriteria(ctx, tx, id, claim.Harness.Agent)
+		if err != nil {
+			return AttemptClaim{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return AttemptClaim{}, errors.New("commit SQLite job claim")
 	}
 	return claim, nil
 }
@@ -1151,6 +1155,9 @@ func (s *SQLiteStore) FinishAttempt(handle AttemptHandle, status Status) error {
 	defer tx.Rollback()
 	threadID, priorStatus, err := s.sqliteThreadDoneTransition(ctx, tx, handle.JobID)
 	if err != nil {
+		return err
+	}
+	if err := handle.criteria.finishLocal(ctx, tx, handle.JobID, status); err != nil {
 		return err
 	}
 	now := time.Now().UTC()

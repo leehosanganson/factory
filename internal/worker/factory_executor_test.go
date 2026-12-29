@@ -678,6 +678,129 @@ func newExecutorFixture(t *testing.T, timeout string, outputLimit int, agent *ex
 	return executor, manager, repo
 }
 
+func TestAgentCriteriaExecutor(t *testing.T) {
+	for _, mode := range []string{"colour", "failed document", "long document", "cut document", "full log", "failed full log"} {
+		t.Run(mode, func(t *testing.T) { testCriteriaExecutor(t, mode) })
+	}
+}
+
+func testCriteriaExecutor(t *testing.T, mode string) {
+	fail, limit := strings.HasPrefix(mode, "failed"), 64<<10
+	full := strings.HasSuffix(mode, "full log")
+	if full {
+		// Neither the answer nor the errors fill the log alone.
+		limit = 10500
+	}
+	if mode == "cut document" {
+		// The limit falls inside the start marker.
+		limit = 10000 + len("document error\n end of diagnostics\nFACTORY-CRITERIA-ABC") + len(workflow.OutputTruncatedMarker)
+	}
+	executor, _, repo := newExecutorFixture(t, "10s", limit, nil)
+	serverRoot := t.TempDir()
+	if err := os.Chmod(serverRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := restworkspace.New(restworkspace.Config{RepositoryRoot: repo, ResultsRoot: filepath.Join(serverRoot, "results")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor.workspaces["trusted"] = ws
+	s, err := restjobs.NewManager(restjobs.Config{QueueCapacity: 2, MaxConcurrentJobs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket, _, err := s.AdmitThreadAs("work", "alice", restjobs.Request{Repository: "trusted", Task: "paint", InitialCriteria: []string{"Dry", "Blue"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := s.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor.agent = func(config workflow.Config, env []string, output io.Writer) workflow.Agent {
+		config.Command = "sh"
+		config.Args = []string{"-c", `printf '%s\n' "$1" | awk '/^open / { id[++n]=$2 } /^FACTORY-CRITERIA-/ { print "visible document"; printf "%c[32m%s%c[0m\n", 27, $0, 27; print id[1] ": done"; print id[2] ": not done: needs paint"; print "END-FACTORY-CRITERIA"; report=1 } END { if (n==2 && !report) print "saw both lines" }'`, "sh", "{task}", "{system_prompt}"}
+		if mode != "colour" {
+			config.Args[1] = `if [ "$3" = document ]; then
+  echo 'document error' >&2
+  printf "%0$5d\n" 1 >&2
+  printf '%010000d end of diagnostics\n' 1
+  printf '%s\n' "$1" | awk '/^FACTORY-CRITERIA-/ { print; print id ": done"; print "END-FACTORY-CRITERIA" } /^open / { id=$2 }'
+  exit "$4"
+fi`
+			code := "0"
+			if fail {
+				code = "1"
+			}
+			errorBytes := "1"
+			if full {
+				errorBytes = "1000"
+			}
+			config.Args = append(config.Args, "{stage}", code, errorBytes)
+		}
+		return workflow.Runner{Config: config, Env: env, OutputWriter: output, DisableTranscript: true}
+	}
+	executor.recordVerificationEvidence = s.RecordVerificationEvidenceForAttempt
+	var ended workflow.WorkflowEvent
+	executor.observer = workflow.WorkflowObserverFunc(func(event workflow.WorkflowEvent) error {
+		if event.Stage == "document" && (event.Type == "stage.completed" || event.Type == "stage.failed") {
+			ended = event
+		}
+		return nil
+	})
+	a := claim.ProcessAttempt()
+	res := executor.Execute(t.Context(), claim.Job, a)
+	log, err := os.ReadFile(filepath.Join(serverRoot, "results", a.JobID, "attempts", "1", "output", "workflow.log"))
+	if (res.Err != nil) != fail {
+		t.Fatal(res.Err)
+	}
+	if mode != "colour" {
+		if err != nil || !strings.Contains(string(log), "document error") || !full && !strings.Contains(string(log), "end of diagnostics") || strings.Contains(string(log), "FACTORY-CRITERIA") || strings.Contains(string(log), ": done") {
+			t.Fatalf("read %v, %d diagnostic bytes, ends with %q", err, len(log), log[max(0, len(log)-100):])
+		}
+		cut := full || mode == "cut document"
+		if strings.HasSuffix(string(log), workflow.OutputTruncatedMarker) != cut || len(log) > limit {
+			t.Fatalf("wrong end of the log, %d bytes: %q", len(log), log[max(0, len(log)-100):])
+		}
+		states, err := filepath.Glob(filepath.Join(serverRoot, "results", a.JobID, "attempts", "1", "state", "runs", "*", "state.json"))
+		if err != nil || len(states) != 1 {
+			t.Fatal(states, err)
+		}
+		data, err := os.ReadFile(states[0])
+		var state struct {
+			OutputTruncated bool `json:"output_truncated"`
+		}
+		if err != nil || json.Unmarshal(data, &state) != nil || state.OutputTruncated != cut || ended.Truncated != cut {
+			t.Fatalf("truncated: state %v, end of the stage %v, want %v, %v", state.OutputTruncated, ended.Truncated, cut, err)
+		}
+	}
+	status := restjobs.StatusSucceeded
+	if fail {
+		status = restjobs.StatusFailed
+	}
+	if err := s.FinishAttempt(a, status); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "colour" {
+		lines, err := s.ThreadCriteria(t.Context(), ticket.Thread.ID)
+		if err != nil || lines[0].Checked || lines[1].Checked {
+			t.Fatal("a long or failed answer checked a line", lines, err)
+		}
+		return
+	}
+	if err != nil || strings.ContainsRune(string(log), 27) || !strings.Contains(string(log), "visible document") || strings.Contains(string(log), "FACTORY-CRITERIA") || strings.Contains(string(log), "needs paint") || strings.Count(string(log), "saw both lines") != 3 {
+		t.Errorf("workflow log: %s %v", log, err)
+	}
+	lines, err := s.ThreadCriteria(t.Context(), ticket.Thread.ID)
+	if err != nil || !lines[0].Checked || lines[1].Checked {
+		t.Fatal(lines, err)
+	}
+	job, err := s.Get(claim.Job.ID)
+	if err != nil || job.Verification.Reply != "visible document\n\nNot done: Blue — needs paint" {
+		t.Fatal(job.Verification, err)
+	}
+}
+
 func executorJob(task string) restjobs.Snapshot {
 	return restjobs.Snapshot{ID: executorJobID, Request: restjobs.Request{Repository: "trusted", Task: task}}
 }

@@ -20,10 +20,10 @@ import (
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
-type remoteFileRunner struct{}
+type remoteFileRunner struct{ suffix string }
 
-func (remoteFileRunner) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
-	return harness.Reply{Text: "changed"}, os.WriteFile(filepath.Join(task.WorkDir, "verified-result"), []byte("actual change"), 0600)
+func (r remoteFileRunner) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
+	return harness.Reply{Text: "changed" + r.suffix}, os.WriteFile(filepath.Join(task.WorkDir, "verified-result"), []byte("actual change"), 0600)
 }
 
 func TestRemoteHarnessPublishesOnlyAfterActualChecksAndIntent(t *testing.T) {
@@ -33,16 +33,22 @@ func TestRemoteHarnessPublishesOnlyAfterActualChecksAndIntent(t *testing.T) {
 		{true, true},
 	} {
 		t.Run(fmt.Sprintf("checks_pass=%t/intent_acknowledged=%t", tc.checksPass, tc.intentAcknowledged), func(t *testing.T) {
-			testRemoteHarnessPublication(t, tc.checksPass, tc.intentAcknowledged, false)
+			testRemoteHarnessPublication(t, tc.checksPass, tc.intentAcknowledged, false, false)
 		})
 	}
 }
 
 func TestRemotePublishesAgentTextWithoutNotes(t *testing.T) {
-	testRemoteHarnessPublication(t, true, true, true)
+	testRemoteHarnessPublication(t, true, true, true, false)
 }
 
-func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged, agentText bool) {
+func TestAgentCriteriaPublication(t *testing.T) {
+	for _, file := range []bool{true, false} {
+		t.Run(fmt.Sprint(file), func(t *testing.T) { testRemoteHarnessPublication(t, true, true, file, true) })
+	}
+}
+
+func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged, agentText, criteria bool) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -94,13 +100,19 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	if !checkPasses {
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}
-	var runner harness.Runner = remoteFileRunner{}
+	const marker = "FACTORY-CRITERIA-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	suffix := "\n" + marker + "\na: done\nEND-FACTORY-CRITERIA"
+	if criteria {
+		suffix = strings.Replace(suffix, marker, "\x1b[32m"+marker+"\x1b[0m", 1)
+		claim.AgentPrompt = "\n\nSuccess criteria.\n" + marker
+	}
+	var runner harness.Runner = remoteFileRunner{suffix}
 	if agentText {
 		runner = runnerFunc(func(task harness.Task) error {
 			if task.HandInDir == "" || !strings.Contains(task.Prompt, task.HandInDir+"/pull-request.md") || !strings.Contains(task.Prompt, "{number}") || strings.Contains(task.Prompt, "/notes/decision.md") {
 				return errors.New("wrong prompt")
 			}
-			mustWrite(t, task.HandInDir+"/pull-request.md", "# fix(worker): verify #{number}\nResult test-secret", 0600)
+			mustWrite(t, task.HandInDir+"/pull-request.md", "# fix(worker): verify #{number}\nResult test-secret"+suffix, 0600)
 			mustWrite(t, task.HandInDir+"/other.md", "Ignored", 0600)
 			return os.WriteFile(filepath.Join(task.WorkDir, "verified-result"), []byte("actual change"), 0600)
 		})
@@ -130,12 +142,15 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	}
 	if agentText {
 		got := publisher.last
-		if finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.Contains(got.Summary, "\n---\n\nResult ") || strings.Contains(got.Summary, "test-secret") || !strings.HasPrefix(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
+		if strings.Contains(got.Summary, marker) == criteria || finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.Contains(got.Summary, "\n---\n\nResult ") || strings.Contains(got.Summary, "test-secret") || !strings.HasPrefix(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
 			t.Errorf("unexpected publication: %q %q", got.Title, got.Summary)
 		}
 		return
 	}
 	want := "## Summary\n\nchanged\n\n## Task\n\n> add a verified result file\n\nFrom issue acme/issues#12.\n\n## What changed\n\nChanged 1 file: added 1 line to `verified-result`.\n\n## Checks\n\n- ✅ `test -f verified-result` passed\n\n---\n\nOpened by Factory job `" + claim.Job.ID + "`. An AI agent wrote this change. Review it before you merge."
+	if !criteria {
+		want = strings.Replace(want, "changed\n", "changed"+suffix+"\n", 1)
+	}
 	if got := publisher.last; got.Title != "Add a verified result file" || got.Summary != want {
 		t.Fatalf("pull request does not describe the change: %q\n%s", got.Title, got.Summary)
 	}

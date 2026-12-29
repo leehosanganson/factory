@@ -16,6 +16,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
+	"github.com/leehosanganson/factory/internal/workflow"
 )
 
 // A hand-in is the folder where an agent leaves pull request text, notes and tickets. It is in the agent's own state folder, which
@@ -28,6 +29,8 @@ type handInFolder struct {
 	// seen is the folder as the agent sees it.
 	seen                     string
 	notesAndTickets, publish bool
+	// criteria is how the agent was told to report on the success criteria, or empty.
+	criteria string
 }
 
 var handInKinds = map[string]string{"notes": restjobs.HandInNote, "tickets": restjobs.HandInTicket}
@@ -40,6 +43,7 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 		return nil
 	}
 	folder := &handInFolder{notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	_, folder.criteria = restjobs.CriteriaInstructions(claim.AgentPrompt)
 	if sandboxed {
 		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
 	}
@@ -117,9 +121,7 @@ func (f *handInFolder) pullRequest(redact func(string) string) string {
 			return nil
 		}
 		_ = root.Chmod(f.name, 0700)
-		if data, refused := readHandInFile(root, path.Join(f.name, sandbox.PullRequestFile)); refused == "" {
-			text = redact(data)
-		}
+		text, _ = f.readText(root, path.Join(f.name, sandbox.PullRequestFile), redact)
 		return nil
 	})
 	return text
@@ -139,7 +141,6 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 			return
 		}
 		if refused == "" {
-			text = redact(text)
 			if size+len(text) > restjobs.MaxHandInBytes {
 				text, refused = "", restjobs.HandInTooLarge
 			}
@@ -184,7 +185,7 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 					return err
 				}
 				for _, file := range files {
-					text, refused := readHandInFile(root, path.Join(f.name, name, file.Name()))
+					text, refused := f.readText(root, path.Join(f.name, name, file.Name()), redact)
 					add(kind, file.Name(), text, refused)
 				}
 			}
@@ -216,6 +217,20 @@ func readHandInDir(root *os.Root, name string) ([]fs.DirEntry, error) {
 	}
 	_ = root.Chmod(name, 0o700)
 	return fs.ReadDir(root.FS(), name)
+}
+
+// readText returns the text of a file as people may see it: without secrets, and without a report on the success
+// criteria. Only a file with such a report is cleaned of terminal codes; every other file stays as the agent wrote it.
+func (f *handInFolder) readText(root *os.Root, name string, redact func(string) string) (string, restjobs.HandInRefusal) {
+	text, refused := readHandInFile(root, name)
+	if refused != "" {
+		return "", refused
+	}
+	report := restjobs.ParseCriteria(text, f.criteria, false, func(text string) string { return redact(workflow.TerminalSafeText(text)) })
+	if report.Found() {
+		return report.Text, ""
+	}
+	return redact(text), ""
 }
 
 // readHandInFile returns the text of a file, or why it is refused. The checks are on the opened file, so nothing that
