@@ -20,18 +20,12 @@ Two goals follow from this. **Factory replaces Obsidian for its owner**, so Fact
 - **Notes are the team's memory.** People write them, agents add to them, and every agent that works in a project can use that project's notes, also when its ticket is about code. An agent must not carry a private note to people who may not open it (a safety rule chosen by the agents, not by the owner).
 - **Everything is live.** A note or a ticket is always open to everyone who may see it. People see each other type in a note, and comments on a ticket should appear as they are written. There are no channels, message threads or conversations beside the work, which the owner calls "a pattern we differentiate from others". What people and agents say stays on the note or ticket it is about, so the next person or agent finds it there.
 - **Agents are teammates.** People assign, tag and mention an agent as they do a person. It answers and shows its work in the same place, where everyone can see it.
-- **Bring your own agent.** On 2026-12-26 the owner described Factory as "a productivity app that seamlessly add AI agents just like another human teammates", with the Worker as "a thin layer of interfaces and adapters to help with bringing in harnesses like claude and pi". Factory manages the agent at the front of a Worker: its name, the projects it may open, its tickets and its results. The agent's skills, sub-agents, tools, instructions and memory belong to the person who runs the Worker, and Factory has no screens for them. In a managed service, whoever runs the service could curate that setup. For Claude Code and Pi on a Worker without a sandbox this is [shipped](../features/rest-worker.md#use-your-own-agent-setup). In a sandbox the owner's setup is still left out, and so it is for Codex, OpenCode and Gemini CLI.
+- **Bring your own agent.** The [Worker](../features/rest-worker.md) connects the programs you run to Factory. Admins can give an agent a name, responsibility, instructions and project access. The program and its local tools belong on the Worker, not in a ticket.
 - **Results stay at the level of the product.** A finished ticket says in a few words what changed, shows whether the checks passed, and links onward: open the app, download it, or see the pull request. Factory does not show code line by line, because that belongs to the code host and because many projects are not web pages.
 
 ## Where development focuses
 
-Other work waits unless it makes one of these stronger. The agents proposed this order on 2026-12-24 from the owner's direction.
-
-1. **Notes that agents can use.** An agent gets its project's notes with every ticket.
-2. **Notes good enough to replace Obsidian.** Pictures in notes, types and links to keep many notes in order, free choice of names, and comments. There is no import feature for Obsidian: the owner said on 2026-12-24 "i don't need an import feature for obsidian".
-3. **The project page.** One page shows all of a project's assets, as a canvas and as lists by type, and replaces the separate Notebooks section.
-4. **Live everywhere.** Live editing of notes is in place; ticket comments and comments on notes become live too. Agent edits in a note appear as tracked changes that a person keeps or drops.
-5. **Simple results.** The file by file view of code changes goes, and links take its place.
+Keep projects useful when many people and agents work together. The [project views](../features/rest-web-ui.md), [live notes](../features/notebooks.md), [ticket discussion](../features/ticket-comments.md) and [agent connections](../features/connected-agents.md) already exist. Evaluate changes by whether they help people find context, follow work and make a decision. See the [roadmap](roadmap.md) for open questions.
 
 ## Who it is for
 
@@ -48,13 +42,11 @@ On 2026-12-21 the owner named two groups, **self-hosting hobbyists** who run the
 
 Assigning work to an agent on a board is not special by itself. The combination below is.
 
-## What only Factory combines
-
-No rival offers all of these together. Some are partly in place today; the rest is the direction this brief sets.
+## What Factory combines
 
 1. **Notes, projects and building in one place.** Pages are plain Markdown files you own, the board tracks the work, and code changes come back as links to pull requests, all in one "assign, watch, approve" flow.
-2. **Multi-player with agents.** People and agents edit the same page live and appear on the same board as teammates. They share one memory, the project's notes.
-3. **Your own servers.** Code, documents and model keys can stay on servers you run. The goal is for agents to run in locked-down sandboxes on your hardware.
+2. **Shared work.** People edit a page together. Agents propose changes that people can keep or drop.
+3. **Your own servers.** Run the Controller and Workers on machines you control. Choose the [isolation mode](../features/rest-worker.md) for the work.
 4. **Any agent, no lock-in.** Claude Code, Codex, OpenCode, Gemini CLI and Pi can already run behind the same board, so you can change models without changing tools.
 5. **Nothing changes without a person saying yes.** Every agent result comes back for a person to approve, with how it was checked: tracked changes inside a note, or a short result with a link to the pull request, the app or a download.
 
@@ -69,7 +61,7 @@ Every screen serves one moment: "I assigned it, I watched it work, I approved it
 - **Agents are teammates.** Each agent has a name, a face and a status. People assign work to an agent ("Assign to Research agent") the way they assign it to a person, and send it back when it is not right. Avoid magic or chatbot words such as "summon" or "Ask Factory".
 - **No chatbot, and nothing to "ask".** On 2026-12-23 the owner said: "the product do not want any 'ask the agent' type or chatbot interface / feature". Factory has no chat window, no assistant panel, no question box for an agent and no "Ask the agent" button. People give an agent work through the work itself: they assign it a ticket, select a passage and say what should change, or leave a comment on the ticket. The answer is a result to approve, not a chat reply. When an agent needs a decision, its ticket shows [**Needs your answer**](../features/rest-web-ui.md) and a person settles it there. Agents still do things and comment on things, like any teammate: an agent named in a ticket comment [replies in that discussion](../features/ticket-comments.md#agent-replies). What the app must not have is a special "ask" action for people; the owner called it "an anti pattern to how ai gets integrated to the app" (2026-12-23).
 - **Show, do not explain.** On 2026-12-23 the owner called a mock-up "a giant wall of text" and asked for more icons and "a 9.5/10 ui that expects human to use their brains to interpret the ui". Icons, faces, small pictures, position and movement carry the meaning, not sentences about how the screen works.
-- **Show the work, calmly.** Agent work is visible where it happens — on the card, or live in the page as the agent types and as tracked changes — without alerts for every step.
+- **Show the work, calmly.** Show progress on the ticket or page and the suggestions when they arrive. Do not simulate an agent typing.
 - **Make trust visible.** The product, not only the docs, shows that work ran on your servers and was checked before you saw it.
 - **One obvious next action per screen.** Secondary options sit behind Filter, Display or More. Light and dark themes, and phone layouts, are designed, not afterthoughts.
 - **A person approves, at the right level.** Approve and Send back are on every result. In a note, Keep and Drop work on each change. For code, a person judges the result, and the lines are reviewed on the code host.
