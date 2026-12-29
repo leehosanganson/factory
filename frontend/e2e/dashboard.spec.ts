@@ -968,7 +968,7 @@ for (const role of ['submitter', 'operator'] as const) {
     await expect(detail).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(select).toBeFocused();
-    // The run may be working, in the last lane, or already failed, in the first one. Opening the card hides its tools and the
+    // The run may be working, in its lane, or already failed, in the group above the lanes. Opening the card hides its tools and the
     // poll can change its lane, so the page gets shorter: at the end of the page the browser must then scroll up. Room above
     // and below the board leaves only scrolling that the app causes.
     await page.evaluate(() => { document.body.style.paddingBlock = '100vh'; });

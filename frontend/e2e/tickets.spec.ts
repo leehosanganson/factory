@@ -555,7 +555,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await mockTickets(page, []);
       await signIn(page, test.info());
       const empty = page.locator('.empty-requests');
-      await expect(empty.getByRole('listitem')).toHaveCount(4);
+      await expect(empty.getByRole('listitem')).toHaveCount(5);
       await expect(page.locator('[data-page="requests"] .page-subtitle')).toHaveCount(0);
       const start = empty.getByRole('button', { name: 'New ticket' });
       await expect(start).not.toHaveClass(/secondary/);

@@ -188,7 +188,7 @@ test('the board shows five lanes side by side, Failed above and Stopped below', 
   // An empty Todo keeps its place on a wide screen, for its add button.
   await expect(lanes).toHaveCount(5);
   await expect(lanes.last().locator('h2')).toHaveText(/^Done/);
-  await expect(lanes.locator('.lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
+  await expect(lanes.locator('.lane-heading h2')).toHaveText(['Todo', 'Working', 'Needs you', 'Ready to review']);
   const tops = await lanes.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
   const failed = await box(page, '[data-lane="failed"]');
@@ -286,7 +286,7 @@ test('Interrupted runs come first, and the lanes stand below each other in the s
   await expect(page.locator('.all-clear')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toHaveCount(0);
   const lanes = page.locator('.ticket-lanes > .ticket-lane');
-  await expect(lanes.locator('.lane-heading h2')).toHaveText(['Ready to review', 'Working']);
+  await expect(lanes.locator('.lane-heading h2')).toHaveText(['Working', 'Ready to review']);
   const [first, second] = await lanes.evaluateAll((items) => items.map((item) => item.getBoundingClientRect()).map(({ left, top, bottom }) => ({ left, top, bottom })));
   expect(second.left).toBe(first.left);
   expect(second.top).toBeGreaterThanOrEqual(first.bottom);
