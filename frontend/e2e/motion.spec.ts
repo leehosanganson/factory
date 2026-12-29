@@ -179,7 +179,7 @@ test('the copy of a held card stays at the pointer while the lanes scroll sidewa
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await expect(page.locator('.card-ghost')).toHaveCount(0);
-  // Done is the last lane. Start just before the end, so its card can be taken and the lanes still have room to move.
+  // Romeo is in Ready to review, the fourth lane. Start just before the end, so the card can be taken and the lanes still have room to move.
   await lanes.evaluate((one) => { one.scrollLeft = one.scrollWidth - one.clientWidth - 40; });
   const romeo = await lift(page, 'r');
   await page.mouse.move(edge - 20, 300, { steps: 4 });
@@ -792,8 +792,7 @@ test.describe('phone', () => {
     at = await middle(card(page, 'c'));
     await touch('Start', at.x, at.y);
     for (let i = 1; i <= 4; i++) await touch('Move', at.x - i * 10, at.y);
-    await frames(page, 2);
-    expect((await box(card(page, 'c'))).x).toBeCloseTo(start.x - 40, 0);
+    await expect.poll(async () => (await box(card(page, 'c'))).x).toBeCloseTo(start.x - 40, 0);
     await touch('End');
     await still(page);
     expect((await box(card(page, 'c'))).x).toBe(start.x);

@@ -134,7 +134,10 @@ When('I write the ticket {string} for {string}', ({ page }, title: string, assig
 
 Then('the Board columns read {string} from left to right', async ({ page }, names: string) => {
   await openPage(page, 'Board');
-  await expect(page.locator('.ticket-lanes [id^="lane-"]')).toHaveText(names.split(', '));
+  const heads = page.locator('.ticket-lanes [id^="lane-"]');
+  await expect(heads).toHaveText(names.split(', '));
+  const places = await heads.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().x));
+  for (const [index, place] of places.entries()) if (index) expect(place).toBeGreaterThan(places[index - 1]);
 });
 
 Then('the Board shows {string} under {string}', async ({ page }, title: string, name: string) => {

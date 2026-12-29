@@ -255,7 +255,8 @@ test.describe('on a 360px phone', () => {
     expect(await laneOrder(page)).toEqual(['attention', 'work', 'finished']);
     const positions: number[] = [];
     for (const lane of ['attention', 'work', 'finished']) positions.push(await top(page.locator(`[data-lane="${lane}"]`)));
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(positions[1]).toBeGreaterThan(positions[0]);
+    expect(positions[2]).toBeGreaterThan(positions[1]);
     await expect(card(page, 'ask-thread')).toBeInViewport();
 
     await card(page, 'ask-thread').locator('.thread-select').focus();
