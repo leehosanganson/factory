@@ -338,7 +338,7 @@ test.describe('a person pick is all or nothing', () => {
     expect(state.agentPuts.at(-1)?.start).toBe(false);
   });
 
-  test('an Undo that fails partway takes back its own first step and says nothing changed', async ({ page }) => {
+  test('an Undo that fails partway keeps the owner it put back, says so, and can be tried again', async ({ page }) => {
     const state = await mockTickets(page, [pinned()]);
     await signIn(page, test.info());
     await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
@@ -346,23 +346,12 @@ test.describe('a person pick is all or nothing', () => {
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
     state.refuse = (write, value) => write === 'agent' && value === 'codex' ? { status: 500, code: 'internal' } : undefined;
     await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(toast(page).locator('[data-outcome]')).toHaveText('Not undone. Codex was not set again. Nothing changed.');
-    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob', 'alice']);
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
+    await expect(toast(page).locator('[data-outcome]')).toHaveText('Bob Lee is the owner again, but Codex was not set again.');
+    // The owner is not written again: someone else may have changed it since.
+    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
+    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
     // Undo is still on the card, to try again.
     await expect(pinnedCard(page).getByRole('button', { name: 'Undo: Assigned to Alice Ray' })).toBeVisible();
-  });
-
-  test('an Undo whose own take-back fails says exactly what was saved', async ({ page }) => {
-    const state = await mockTickets(page, [pinned()]);
-    await signIn(page, test.info());
-    await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
-    await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
-    state.refuse = (write, value) => (write === 'agent' && value === 'codex') || (write === 'owner' && value === 'alice') ? { status: 500, code: 'internal' } : undefined;
-    await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(toast(page).locator('[data-outcome]')).toHaveText('Bob Lee is the owner again, but Codex was not set again.');
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
   });
 });
 

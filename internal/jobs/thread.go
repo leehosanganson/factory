@@ -693,7 +693,7 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 		return ThreadSnapshot{}, err
 	}
 	if change.changes(current.Thread) {
-		now := time.Now().UTC()
+		now := nextOwnerChange(thread.ownerAt)
 		m.notifyAssignedLocked(id, actorID, change.Owner, now)
 		thread.startedAt = nil
 		thread.owner, thread.ownerBy, thread.ownerAt = change.Owner, actorID, &now

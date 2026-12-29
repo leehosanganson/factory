@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -341,5 +342,38 @@ func TestThreadOwnerUndoRestoresThatNobodyHadChosen(t *testing.T) {
 	started, err := manager.AssignThreadAgentAs(id, "", "alice", false, "codex", true)
 	if err != nil || started.Thread.Thread.Owner != "alice" {
 		t.Fatalf("start after undo = %+v (%v), want alice as owner", started.Thread.Thread, err)
+	}
+}
+
+// ownerReadFailsOnce answers the first read of a ticket with a passing fault.
+type ownerReadFailsOnce struct {
+	*restjobs.LocalManager
+	failed bool
+}
+
+func (m *ownerReadFailsOnce) GetThread(id string) (restjobs.ThreadSnapshot, error) {
+	if !m.failed {
+		m.failed = true
+		return restjobs.ThreadSnapshot{}, errors.New("read failed")
+	}
+	return m.LocalManager.GetThread(id)
+}
+
+func TestThreadOwnerIsNotChangedWhenTheTicketCannotBeRead(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	handler := newOwnerTestHandler(t, &ownerReadFailsOnce{LocalManager: manager}, ownerTestPeople...)
+	created, _, err := manager.CreateTicketAs("owner-unread", "alice", restjobs.Ticket{Repository: "widget", Task: "Unread"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/v1/threads/"+created.Thread.ID+"/owner", strings.NewReader(`{"owner":"bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeAsDashboardOperator(res, req)
+	if res.Code < http.StatusInternalServerError {
+		t.Errorf("status = %d %s, want a server error: Bob's access to the project was not checked", res.Code, res.Body.String())
+	}
+	if got, err := manager.GetThread(created.Thread.ID); err != nil || got.Thread.Owner != "" {
+		t.Errorf("owner = %q (%v), want nobody", got.Thread.Owner, err)
 	}
 }

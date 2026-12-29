@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 )
 
 // HoldsThread reports whether a Thread is principalID's: they created it, or it is assigned to them now.
@@ -46,6 +47,16 @@ func (t Thread) OwnerRevision() int64 {
 	return t.OwnerChangedAt.UnixMicro()
 }
 
+// nextOwnerChange is the time of a change after the previous one, always with a newer OwnerRevision. In memory two
+// changes can fall in one microsecond; a database takes longer than that for each.
+func nextOwnerChange(previous *time.Time) time.Time {
+	now := time.Now().UTC()
+	if previous != nil && now.UnixMicro() <= previous.UnixMicro() {
+		return previous.Add(time.Microsecond)
+	}
+	return now
+}
+
 // ownerChange is a new owner, or the way back to an earlier choice while revision is still the last change.
 type ownerChange struct {
 	OwnerChoice
@@ -71,13 +82,13 @@ func ownerRestore(earlier OwnerChoice, revision int64) (ownerChange, error) {
 	return change, err
 }
 
-// check refuses to take back a change that something else was built on. An owner change ends a person's start, so any
-// start on the Thread is newer.
+// check refuses to take back a change that something else was built on. A person's start renews the
+// revision, so it counts even after they stopped again.
 func (c ownerChange) check(current ThreadSnapshot) error {
 	if c.revision == 0 {
 		return nil
 	}
-	if current.Thread.OwnerRevision() != c.revision || current.Thread.StartedAt != nil {
+	if current.Thread.OwnerRevision() != c.revision {
 		return ErrOwnerConflict
 	}
 	for _, job := range current.Jobs {

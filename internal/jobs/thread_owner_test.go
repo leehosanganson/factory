@@ -281,6 +281,12 @@ func runThreadOwnerUndoStore(t *testing.T, store ThreadStore) {
 	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
 		t.Errorf("undo after bob started error=%v, want ErrOwnerConflict", err)
 	}
+	if _, err := store.SetThreadWorkingAs(id, "bob", false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := undo(id, bob); !errors.Is(err, ErrOwnerConflict) {
+		t.Errorf("undo after bob started and stopped error=%v, want ErrOwnerConflict", err)
+	}
 
 	// A run that was there before the change does not stand in the way.
 	id = ticket("earlier run")

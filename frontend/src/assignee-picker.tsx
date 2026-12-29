@@ -335,14 +335,10 @@ export function assignThread({ thread, value, options, csrf, changed }: {
         changed({ assigned_agent: previousAgent });
       } catch (error) {
         if (!ownerChanges) throw error;
-        const lost = `${agentName} was not set again`;
-        try {
-          await saveOwner();
-        } catch {
-          const ownerName = nameOf(personValue(previousOwner)) || previousOwner;
-          throw new PartlySaved(previousOwner ? `${ownerName} is the owner again, but ${lost}.` : `The owner was cleared, but ${lost}.`);
-        }
-        throw new Error(`${lost}. Nothing changed.`, { cause: error });
+        // The owner stays put back: writing the pick again could replace a choice someone made in between.
+        const ownerName = nameOf(personValue(previousOwner)) || previousOwner;
+        const saved = previousOwner ? `${ownerName} is the owner again` : 'The owner was cleared';
+        throw new PartlySaved(`${saved}, but ${agentName} was not set again.`);
       }
     },
     target,
