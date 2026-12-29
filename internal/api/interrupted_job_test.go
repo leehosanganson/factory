@@ -190,12 +190,23 @@ func TestPostgresThreadJobSaysWhenARestartInterruptedIt(t *testing.T) {
 	}
 	handler := newTestHandler(t, store, nil)
 	alice := restserver.Principal{ID: "alice", Role: "submitter"}
+	handler.config.DashboardOperatorID = "admin"
+	checkActivity := func(want bool) {
+		t.Helper()
+		res := httptest.NewRecorder()
+		handler.ServeAsDashboardOperator(res, httptest.NewRequest("GET", "/v1/jobs?interrupted=true", nil))
+		if res.Code != 200 || strings.Contains(res.Body.String(), interruptedID) != want {
+			t.Fatalf("Activity: %d %s", res.Code, res.Body.String())
+		}
+	}
+	checkActivity(false)
 	if body := teammateGet(t, handler, "/v1/threads/"+created.Thread.ID, alice).Body.String(); strings.Contains(body, "interrupted") {
 		t.Fatalf("Job with a live lease marked interrupted: %s", body)
 	}
 	if _, err := db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, interruptedID); err != nil {
 		t.Fatal(err)
 	}
+	checkActivity(true)
 	for _, principal := range []restserver.Principal{alice, {ID: "bob", Role: "submitter"}} {
 		body := teammateGet(t, handler, "/v1/threads/"+created.Thread.ID, principal).Body.String()
 		if !strings.Contains(body, `"interrupted":true`) || strings.Contains(body, "recovery_state") {

@@ -7,6 +7,15 @@
   },
   "x-dashboard-paths": {
     "description": "These routes belong to the dashboard, not the REST bearer-token API. Teammate routes need a setup-directory operator session. Changes require a same-origin Origin and X-CSRF-Token.",
+    "/ui/api/v1/jobs": {
+      "get": { "summary": "Admin only: interrupted=true lists up to 10 interrupted runs in ID order. Send the last ID as after for more. Returns recovery_needed, has_more and jobs with id, updated_at, submitter_name and optional thread_id, title, agent and computer. This filter is not available with bearer authentication." }
+    },
+    "/ui/api/v1/jobs/{id}": {
+      "get": { "summary": "Admin run details include recovery_state and, for interrupted runs, the agent when known and can_close when eligible for manual closure. If Factory cannot read provider evidence, close_check_failed is true instead. Eligibility is checked again on write." }
+    },
+    "/ui/api/v1/jobs/{id}/disposition/{status}": {
+      "post": { "summary": "Admin only, empty body. Record failed or canceled under the same rules as the REST disposition actions. Returns 204 without a snapshot, or 409 if no longer eligible." }
+    },
     "/ui/api/v1/teammates": {
       "get": { "summary": "List members. Each record includes email (empty if absent), has_password, enabled, must_change_password, two_step and sign_in_providers. Invites are listed separately." },
       "post": { "summary": "Send name and either username or email. Returns 201 with teammate (including the assigned username) and starting_password once. Invalid email: 400 email_invalid. Duplicate: 409 email_taken." }

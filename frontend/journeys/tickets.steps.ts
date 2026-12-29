@@ -196,6 +196,20 @@ When('{string} stops the agent and sends {string}', async ({ users }, name: stri
   await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
 });
 Then('the agent answers {string} with {string}', ({ users }, name: string, words: string) => expect(review(users.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
+When('Factory loses touch with the computer', ({ factory }) => factory.interruptRun());
+When('I mark the interrupted run for {string} as stopped in Activity', async ({ page }, title: string) => {
+  await openSettings(page, 'Activity');
+  await page.getByRole('heading', { name: 'Interrupted runs (1)' }).click();
+  await page.getByRole('button', { name: new RegExp(title) }).click();
+  await page.getByRole('button', { name: 'Mark as stopped' }).click();
+  await page.getByRole('dialog', { name: 'Mark this run as stopped?' }).getByRole('button', { name: 'Mark as stopped' }).click();
+});
+Then('Activity has no interrupted runs', async ({ page }) => {
+  await expect(page.getByRole('main')).toContainText('Run marked as stopped.');
+  await expect(page.getByRole('heading', { name: /^Interrupted runs/ })).toHaveCount(0);
+});
+Then('I can start the ticket again', ({ page }) => expect(review(page).getByRole('button', { name: 'Start again' })).toBeEnabled());
+
 // An admin can stop any work from the list of recent tickets, also work that is not theirs.
 When('I cancel {string} under the recent tickets', async ({ page }, title: string) => {
   await openSettings(page, 'Activity');
