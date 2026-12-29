@@ -65,6 +65,7 @@ var agentNotebookRoutes = map[string]string{
 
 // agentReadRoutes are the routes of an agent that may only read.
 var agentReadRoutes = map[string]string{
+	"/v1/threads/{id}/blockers":                "GET",
 	"/v1/notifications":                        "GET",
 	"/v1/people":                               "GET",
 	"/v1/digest":                               "GET",
@@ -90,6 +91,8 @@ var agentReadRoutes = map[string]string{
 // which holds the agent to its project. Left out is what answers about several projects at once, and what makes or
 // moves a project or a notebook.
 var agentProjectRoutes = map[string]string{
+	"/v1/threads/{id}/blockers":                "GET",
+	"/v1/threads/{id}/blockers/{blocker_id}":   "PUT, DELETE",
 	"/v1/people":                               "GET",
 	"/v1/project-groups":                       "GET",
 	"/v1/goals":                                "GET, POST",

@@ -112,6 +112,10 @@ func (h *Handler) listThreads(w http.ResponseWriter, r *http.Request, caller res
 		h.writeManagerError(w, err)
 		return
 	}
+	if err := h.viewer(r, caller).fillBlockers(ctx, page.Threads); err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
 	if isDashboardOperator(r) {
 		writeJSON(w, http.StatusOK, dashboardThreadPage{SupportsBacklog: true, Threads: h.projectDashboardThreadSummaries(page.Threads, caller.ID), SnapshotSequence: page.SnapshotSequence, NextSequence: page.NextSequence, HasMore: page.HasMore})
 		return
@@ -175,6 +179,10 @@ func (h *Handler) listThreadsForPrincipal(w http.ResponseWriter, r *http.Request
 		page, err = person.OwnThreads(ctx, query.before, query.snapshot, query.limit)
 	}
 	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	if err := person.fillBlockers(ctx, page.Threads); err != nil {
 		h.writeManagerError(w, err)
 		return
 	}

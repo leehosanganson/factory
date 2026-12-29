@@ -60,14 +60,15 @@ func (n agentName) revision() string {
 
 // agentProfile is what every signed-in person can read about one agent.
 type agentProfile struct {
-	Name            string `json:"name"`
-	Label           string `json:"label"`
-	Initials        string `json:"initials,omitempty"`
-	Program         string `json:"program,omitempty"`
-	Compute         string `json:"compute,omitempty"`
-	Role            string `json:"role,omitempty"`
-	Instructions    string `json:"instructions,omitempty"`
-	ProfileRevision string `json:"profile_revision"`
+	Capabilities    *capabilityReport `json:"capabilities,omitempty"`
+	Name            string            `json:"name"`
+	Label           string            `json:"label"`
+	Initials        string            `json:"initials,omitempty"`
+	Program         string            `json:"program,omitempty"`
+	Compute         string            `json:"compute,omitempty"`
+	Role            string            `json:"role,omitempty"`
+	Instructions    string            `json:"instructions,omitempty"`
+	ProfileRevision string            `json:"profile_revision"`
 }
 
 func (h *Handler) agentProfileLocked(name string) agentProfile {
@@ -77,7 +78,7 @@ func (h *Handler) agentProfileLocked(name string) agentProfile {
 	if compute == "" {
 		compute = worker
 	}
-	return agentProfile{Compute: compute, Name: name, Label: h.agentLabelLocked(name), Initials: about.Initials, Program: agentProgram(h.harness.agents[name].adapter), Role: about.Role, Instructions: about.Instructions, ProfileRevision: about.revision()}
+	return agentProfile{Capabilities: h.capabilitiesLocked(name), Compute: compute, Name: name, Label: h.agentLabelLocked(name), Initials: about.Initials, Program: agentProgram(h.harness.agents[name].adapter), Role: about.Role, Instructions: about.Instructions, ProfileRevision: about.revision()}
 }
 
 // getAgent shows one agent with its instructions, because work with agents is open to the whole team.

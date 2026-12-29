@@ -48,6 +48,9 @@ func (w *leakWorld) wantAssets(caller leakCaller, query string, incomplete bool,
 func newListWorld(t *testing.T) *leakWorld {
 	w := newLeakWorld(t)
 	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
+		if op.Kind == "page_links" {
+			return map[string]any{"links": []any{map[string]string{"file": "untitled.md", "title": "untitled.md", "snippet": "[[Plan the beds]]"}}}, true
+		}
 		if op.Kind != "list_pages" {
 			return nil, false
 		}
@@ -63,6 +66,123 @@ func newListWorld(t *testing.T) *leakWorld {
 	w.run("bob", "widget", "Order the soil")
 	w.created(leakCaller{"bob", false}, "/v1/schedules", `{"repository":"widget","task":"Water the plants\nEvery week","cron":"0 9 * * 1","assignee":{"kind":"person","owner":"dana"}}`)
 	return w
+}
+
+func TestLinkedFrom(t *testing.T) {
+	w := newLeakWorld(t)
+	target := w.todo("bob", "widget", "Target")
+	id := w.assetID(restjobs.AssetTicket, target)
+	query := "linked_from=" + id
+	link := "[Old title](#asset/" + id + ")"
+	w.wantAssets(bobHere, query, false)
+	source := w.todo("bob", "widget", "Source\n"+strings.Repeat(link, 5))
+	w.todo("bob", "widget", "Example\n`"+link+"`")
+	w.todo("alice", limitedProject, leakMarker+"\n"+link)
+	w.limit("alice")
+	w.wantAssets(bobHere, query, false, "ticket: Source done=false")
+	w.wantAssets(danaHere, query, false)
+	for _, ticket := range []string{target, source} {
+		_, err := w.store.AddComment(t.Context(), restjobs.Comment{ThreadID: ticket, Author: "bob", Body: "> " + link, Key: w.key()})
+		w.check(err)
+	}
+	w.wantAssets(danaHere, query, false, "ticket: Source done=false")
+	graph := w.assets(danaHere, "links=widget")
+	for _, row := range graph.Assets {
+		if row.ID == source && !slices.Equal(row.Links, []string{id}) {
+			t.Errorf("links = %v", row.Links)
+		}
+	}
+	w.limitedTo(ActingAgent{ReadOnly: true}, func() { w.wantStatus(bobHere, "GET", "/v1/assets?"+query, http.StatusForbidden) })
+}
+
+func TestLinkedFromRun(t *testing.T)         { testLinkedFromRun(t) }
+func TestPostgresLinkedFromRun(t *testing.T) { testLinkedFromRun(t) }
+func testLinkedFromRun(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.assetID(restjobs.AssetTicket, w.todo("bob", "widget", "Target"))
+	query := "linked_from=" + id
+	source, _ := w.run("bob", "widget", "Run\n[x](#asset/"+id+")")
+	w.wantAssets(bobHere, query, false, "ticket: Run done=false")
+	w.wantAssets(danaHere, query, false)
+	number, _ := assetNumber(id)
+	_, err := w.store.AddThreadAssetAs(source, "bob", false, restjobs.ThreadAsset{Number: number, AddedByKind: "person"})
+	w.check(err)
+	w.wantAssets(danaHere, query, false, "ticket: Run done=false")
+	w.check(w.store.RemoveThreadAssetAs(source, "bob", false, number))
+	w.wantAssets(danaHere, query, false)
+}
+
+func TestLinkedFromUsesCurrentPages(t *testing.T) {
+	w := newLeakWorld(t)
+	w.group(bobHere, "Garden", "widget", openNotebook)
+	target := w.assetID(restjobs.AssetTicket, w.todo("bob", "widget", "Order the soil"))
+	number, _ := assetNumber(target)
+	hidden := w.assetID(restjobs.AssetTicket, w.todo("alice", limitedProject, leakMarker))
+	secret, _ := assetNumber(hidden)
+	w.limit("alice")
+	w.wantStatus(bobHere, "GET", "/v1/assets?linked_from="+hidden, http.StatusNotFound)
+	w.limitedTo(ActingAgent{Project: "garden"}, func() {
+		w.wantStatus(bobHere, "GET", "/v1/assets?linked_from="+target, http.StatusForbidden)
+	})
+	for _, file := range []string{"plan.md", "moved.md", "", "plan.md"} {
+		var pages []any
+		var want []string
+		if file != "" {
+			pages = append(pages, map[string]string{"file": file, "title": "Garden", "type": "research"})
+			want = append(want, "page: Garden (research)")
+		}
+		stop := serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
+			return map[string]any{"pages": pages, "asset_links": map[string][]int64{file: {number, secret}}}, true
+		})
+		w.wantAssets(bobHere, "linked_from="+target, false, want...)
+		graph := w.must(bobHere, "GET", "/v1/assets?links=widget", "").Body.String()
+		stop()
+		if strings.Contains(graph, "/"+hidden) || strings.Contains(graph, `"`+hidden+`"`) {
+			t.Fatal("canvas disclosed an inaccessible ID")
+		}
+	}
+}
+
+func TestLinkedFromOlderWorker(t *testing.T) {
+	w := newListWorld(t)
+	w.wantAssets(bobHere, "linked_from="+w.assetID(restjobs.AssetPage, openNotebook+"/plan.md"), true, "page: untitled.md")
+}
+
+func TestLinkedFromOldTicket(t *testing.T) {
+	w := newLeakWorld(t)
+	id := w.assetID(restjobs.AssetTicket, w.todo("bob", "widget", "Old"))
+	for range maxListedTickets - 2 {
+		w.todo("bob", "widget", "Other")
+	}
+	link := "[old](#asset/" + id + ")"
+	w.todo("bob", "widget", "New\n"+strings.Repeat("z", 3000)+link)
+	w.wantAssets(bobHere, "linked_from="+id, false, "ticket: New done=false")
+	paths := func(leakCaller) []string { return []string{"/v1/assets?linked_from=" + id, "/v1/assets?links=widget"} }
+	readers := []leakCaller{bobHere, bobToken}
+	answers := func() map[string]string {
+		got := w.read(readers, paths)
+		for i, agent := range []ActingAgent{{ReadOnly: true}, {Project: "garden"}} {
+			w.limitedTo(agent, func() {
+				for _, path := range paths(bobHere) {
+					response := w.wantStatus(bobHere, "GET", path, http.StatusForbidden)
+					got[fmt.Sprintf("agent %d %s", i, path)] = response.Body.String()
+				}
+			})
+		}
+		return got
+	}
+	before := answers()
+	// A source in this folder is hidden too if just one of its runs is private.
+	mixed, _ := w.run("bob", "widget", leakMarker+"\n"+link)
+	w.finish(restjobs.StatusSucceeded, leakMarker)
+	_, _, _, err := w.store.AdmitThreadJobAs(mixed, w.key(), "bob", restjobs.Request{Repository: limitedProject, Task: link})
+	w.check(err)
+	w.limit("alice")
+	w.same(answers(), before)
+	w.todo("bob", "widget", "Overflow")
+	w.wantAssets(bobHere, "linked_from="+id, true, "ticket: New done=false")
+	w.todo("bob", "widget", "Over budget")
+	w.wantAssets(bobHere, "linked_from="+id, true, "ticket: New done=false")
 }
 
 func TestTheAssetsOfAProject(t *testing.T) {

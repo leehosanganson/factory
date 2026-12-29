@@ -146,6 +146,7 @@ func checkOldAgentKey(t *testing.T, store AgentKeyStore, db *sql.DB, ledger stri
 	if !ok {
 		t.Fatal("missing board trigger")
 	}
+	rewindBlockers(t, db, ledger == "factory_rest_schema_migrations")
 	for _, statement := range []string{
 		"DROP TRIGGER " + trigger,
 		`ALTER TABLE factory_threads DROP COLUMN backlog`,

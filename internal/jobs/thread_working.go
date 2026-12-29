@@ -37,10 +37,14 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 	if err := checkWorking(t.owner, actorID, t.completedAt == nil && len(t.jobIDs) == 0, working); err != nil {
 		return ThreadSnapshot{}, err
 	}
+	if working && m.blocked(t) {
+		return ThreadSnapshot{}, ErrThreadBlocked
+	}
 	if working != (t.startedAt != nil) {
 		t.backlog = false
 		t.startedAt = nil
 		if working {
+			m.startedLocked(t)
 			now := nextOwnerChange(t.ownerAt)
 			t.startedAt = &now
 			t.owner, t.ownerBy, t.ownerAt = actorID, actorID, &now
@@ -69,7 +73,7 @@ func (s *SQLiteStore) SetThreadWorkingAs(id, actorID string, operator, working b
 }
 
 func (s *PostgresStore) SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, actorID, operator, false, setWorking(actorID, working, true))
+	return s.changeThreadAs(id, actorID, operator, working, setWorking(actorID, working, true))
 }
 
 // changeThreadAs holds the ticket lock through the ownership check and the write. A start is recorded as the owner's
@@ -84,6 +88,11 @@ func setWorking(actor string, working, postgres bool) func(context.Context, *sql
 		}
 		if err := checkWorking(owner, actor, plain, working); err != nil {
 			return err
+		}
+		if working {
+			if err := checkStart(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		if working == started {
 			return nil

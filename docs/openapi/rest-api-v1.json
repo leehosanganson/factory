@@ -2658,10 +2658,12 @@
         "operationId": "listAssets",
         "summary": "List the assets of a project, or look up assets by ID",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
-        "description": "Send exactly one of project and ids. With project it lists the assets the caller can open in the project that holds this folder, newest first, at most 1000. The dashboard uses a complete list to resolve unique note file names in agent replies. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
+        "description": "Send exactly one of project, ids, links and linked_from. links is like project but includes outgoing asset IDs, only between returned rows. linked_from lists only sources linking to this ID within its project; an unknown or inaccessible ID answers 404. The list and counts exclude hidden sources and self-links. Both link queries consider the first 500 visible tickets in board order, and read at most 100 texts of a ticket that may hold a link and 5,000 in all; texts the caller cannot read do not count. For links, a notebook can supply 50 file or title destinations per note and 2,000 in total, plus 2,000 asset ID links. linked_from checks a single target independently of those destination limits and the project list, searching the first 8 MB per notebook in file name order. An older Worker can still supply file and title links to a note. Missing support, a partial read or a limit that left something out sets incomplete; incoming sources or canvas lines may be missing. Connected agents cannot use this route. With project it lists the assets the caller can open in the project that holds this folder, newest first, at most 1000. The dashboard uses a complete list to resolve unique note file names in agent replies. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "project", "in": "query", "description": "The name of a folder.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "links", "in": "query", "description": "A folder for the project canvas.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "linked_from", "in": "query", "description": "The target asset ID.", "schema": { "$ref": "#/components/schemas/AssetID" } },
           { "name": "ids", "in": "query", "description": "Up to 100 asset IDs with commas between them, in either case.", "schema": { "type": "string", "pattern": "^[Aa]-[1-9][0-9]*(,[Aa]-[1-9][0-9]*){0,99}$" } }
         ],
         "responses": {
@@ -3211,7 +3213,7 @@
           "400": { "description": "Supply only working as true or false.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "not_plain if complete or there is any run; owned_by_other if starting someone else's ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "thread_blocked if waiting for a ticket; not_plain if complete or there is any run; owned_by_other if starting someone else's ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -3239,13 +3241,66 @@
         }
       }
     },
+    "/v1/threads/{id}/blockers": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "get": {
+        "operationId": "getThreadBlockers",
+        "summary": "Read active blockers and tickets waiting for this ticket",
+        "description": "Anyone who can open the ticket can read this, also a teammate who may not change it. All blockers the reader cannot open show as one entry with only a relation_id, however many there are. Hidden dependents are omitted.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own, assigned or visible project)" ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Active connections.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadBlockers" } } } },
+          "400": { "description": "Invalid input." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The ticket is missing or unavailable." },
+          "405": { "description": "Only GET supported." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/blockers/{blocker_id}": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "blocker_id", "in": "path", "required": true, "schema": { "type": "string" } } ],
+      "put": {
+        "operationId": "addThreadBlocker",
+        "summary": "Make an unstarted ticket wait for an unfinished ticket in the same project",
+        "description": "Idempotent. Requires edit access to the waiting ticket and read access to the blocker. A ticket can wait for at most 20 unfinished tickets.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Active connections.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadBlockers" } } } },
+          "400": { "description": "Invalid input." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The ticket is missing or unavailable." },
+          "405": { "description": "Only PUT and DELETE supported." },
+          "409": { "description": "blocker_cycle, blocker_state, or blocker_limit when the ticket already waits for 20 tickets." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "removeThreadBlocker",
+        "summary": "Remove a blocker and release pending work when clear",
+        "description": "Idempotent. Requires edit access to the waiting ticket and read access to the blocker or its opaque relation_id instead of the blocker ID. The relation_id of the one entry for hidden blockers removes all blockers the caller cannot open.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "Active connections.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadBlockers" } } } },
+          "400": { "description": "Invalid input." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "The ticket is missing or unavailable." },
+          "405": { "description": "Only PUT and DELETE supported." },
+          "409": { "description": "thread_changed if the links keep changing while removing hidden blockers." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/threads/{id}/agent": {
       "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
       "put": {
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On an idle open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On a blocked ticket a non-empty agent returns job null and start_pending true unless start is false. Clearing the agent ends a waiting start and returns start_pending false. On an idle unblocked open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During a run or an unanswered question this only selects the agent for later follow-ups. Clearing it never cancels a Job. The Idempotency-Key header is optional: the same key, agent and start choice replay with replayed true. Changing the agent or start choice conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -4295,7 +4350,7 @@
           "200": { "description": "The completed Thread and unchanged member Job snapshots.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadSnapshot" } } } },
           "400": { "description": "The request must be bodyless.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "A Worker is sending or checking (delivery_busy), a projects-folder approval is in progress (merge_in_progress), or new work started while a connected agent completed the Thread (thread_changed).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The ticket is waiting (thread_blocked), a Worker is sending or checking (delivery_busy), a projects-folder approval is in progress (merge_in_progress), or new work started while a connected agent completed the Thread (thread_changed).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The Thread does not exist or this principal may not complete it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "Thread operations are unavailable or the service is shutting down.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
@@ -4461,7 +4516,7 @@
           },
           "405": { "description": "Method not allowed." },
           "409": {
-            "description": "Idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
+            "description": "thread_blocked if this would start a waiting ticket, idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
           },
           "413": {
             "description": "Body too large"
@@ -4492,7 +4547,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The Thread does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "A Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The ticket is waiting (thread_blocked), a Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "$ref": "#/components/responses/NotReady" },
@@ -5085,6 +5140,19 @@
         },
         "required": ["sources", "skipped", "truncated", "folder", "uploads", "web_research"]
       },
+      "Capability": {
+        "type": "object", "additionalProperties": false, "required": ["id", "label", "kind", "state"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+          "label": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Unicode letters, numbers and marks, spaces and the characters ._+#()&'-. No leading or trailing spaces."},
+          "kind": {"enum": ["tool", "skill"]},
+          "state": {"enum": ["available", "missing", "reported", "unknown"]}
+        }
+      },
+      "CapabilityList": {
+        "type": "array", "maxItems": 32, "items": {"$ref": "#/components/schemas/Capability"},
+        "description": "Unique IDs within a setup. Only setup rows may publish a list. Never used to decide readiness."
+      },
       "AgentProfile": {
         "type": "object", "additionalProperties": false, "required": [ "name", "label", "profile_revision" ],
         "properties": {
@@ -5095,6 +5163,16 @@
           "compute": { "type": "string", "description": "Display name of the assigned computer for an agent made in Factory." },
           "role": { "type": "string", "maxLength": 80, "description": "Its responsibility in one line. Omitted when empty." },
           "instructions": { "type": "string", "maxLength": 4000, "description": "How it should work, as plain text with line breaks. Omitted when empty." },
+          "capabilities": {
+            "type": "object", "required": ["stale"], "additionalProperties": false,
+            "description": "Absent when not reported. Stale results are unknown, including when no single setup can be identified.",
+            "properties": {
+              "items": {"$ref": "#/components/schemas/CapabilityList"},
+              "stale": {"type": "boolean"},
+              "remaining_ms": {"type": "integer", "minimum": 0, "maximum": 15000, "description": "Whole milliseconds left before expiry at the Controller, zero for stale results."},
+              "reported_at": {"type": "string", "format": "date-time", "description": "Time received by the Controller."}
+            }
+          },
           "profile_revision": { "type": "string", "description": "Send it back with a change of the role or the instructions. It is another one after every change of the name, initials or texts." }
         }
       },
@@ -5494,6 +5572,7 @@
           "api_key_providers": {"type": "array", "items": {"type": "string"}},
           "isolation": {"type": "string"},
           "harness": {"type": "string"},
+          "capabilities": {"$ref": "#/components/schemas/CapabilityList"},
           "needs_model": {"type": "boolean"}
         }
       },
@@ -6763,6 +6842,7 @@
           "author_kind": {
             "type": "string",
             "enum": [
+              "system",
               "person",
               "agent"
             ]
@@ -6958,7 +7038,7 @@
         "additionalProperties": false,
         "properties": {
           "assets": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/components/schemas/AssetRow" } },
-          "incomplete": { "type": "boolean", "description": "True when a notebook did not answer, an ID could not be read, or there are more assets than the list holds." }
+          "incomplete": { "type": "boolean", "description": "True when a notebook did not answer, an ID could not be read, or the list may omit assets or links." }
         }
       },
       "AssetRow": {
@@ -6966,6 +7046,7 @@
         "required": [ "asset_id", "kind", "title", "project" ],
         "additionalProperties": false,
         "properties": {
+          "links": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/components/schemas/AssetID" }, "description": "Visible destinations for the links query only." },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "kind": { "type": "string", "enum": [ "ticket", "page", "picture", "schedule", "code" ] },
           "title": { "type": "string", "description": "The name of the asset today. A picture, and a page whose notebook does not answer, has its file name." },
@@ -7094,6 +7175,10 @@
         "required": [ "id", "position", "status", "state", "created_at", "updated_at" ],
         "additionalProperties": false,
         "properties": {
+          "blocked_count": {"type":"integer","minimum":0},
+          "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
+          "start_pending": {"type":"boolean"},
+          "start_reason": {"enum":["needs_assignment","cannot_start"]},
           "id": { "type": "string" },
           "criteria_summary": { "$ref": "#/components/schemas/CriteriaSummary" },
           "step": { "description": "Dashboard only. The latest running job’s current step, visible with the title.", "allOf": [ { "$ref": "#/components/schemas/AgentStep" } ] },
@@ -7114,6 +7199,24 @@
           "labels": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "In the order given. Omitted while none are set." },
           "backlog": { "type": "boolean", "description": "A Todo ticket waiting outside the pipeline. Cleared on start or completion." },
           "position": { "type": "integer", "format": "int64", "description": "Place on the board; higher sorts first. Starts as the creation time in microseconds." }
+        }
+      },
+      "BlockerLink": {
+        "type": "object",
+        "required": [ "relation_id" ],
+        "properties": {
+          "relation_id": { "type": "string", "description": "Names the link for removal. The one entry for all hidden blockers keeps the same value while the ticket exists." },
+          "id": { "type": "string", "format": "uuid" },
+          "asset_id": { "$ref": "#/components/schemas/AssetID" },
+          "title": { "type": "string" }
+        }
+      },
+      "ThreadBlockers": {
+        "type": "object",
+        "required": [ "blockers", "blocks" ],
+        "properties": {
+          "blockers": { "type": "array", "items": { "$ref": "#/components/schemas/BlockerLink" } },
+          "blocks": { "type": "array", "items": { "$ref": "#/components/schemas/BlockerLink" } }
         }
       },
       "ThreadSnapshot": {
@@ -7286,6 +7389,7 @@
         "type": "object",
         "required": [ "thread", "job", "replayed" ],
         "properties": {
+          "start_pending": {"type":"boolean"},
           "thread": { "type": "object", "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
           "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
           "replayed": { "type": "boolean" }
@@ -7492,6 +7596,10 @@
         "type": "object",
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
+          "blocked_count": {"type":"integer","minimum":0},
+          "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
+          "start_pending": {"type":"boolean"},
+          "start_reason": {"enum":["needs_assignment","cannot_start"]},
           "id": { "type": "string" },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "title": { "type": "string", "description": "First non-empty line of the first Job's task, at most 80 characters. Returned when reading one Thread." },
@@ -7717,6 +7825,7 @@
         "type": "object",
         "required": ["id", "project", "name", "description", "closed", "owner", "owner_name", "due_date", "can_edit", "can_delete", "created_at", "updated_at"],
         "properties": {
+          "blocked_count": {"type":"integer","minimum":0,"description":"Goal detail only: the number of visible tickets waiting for other tickets."},
           "id": { "type": "string" },
           "project": { "type": "string" },
           "name": { "type": "string" },
@@ -7751,6 +7860,7 @@
         "type": "object",
         "required": ["id", "title", "status", "state", "mine", "can_open", "created_at", "updated_at"],
         "properties": {
+          "blocked_count": {"type":"integer","minimum":0,"description":"Unfinished blockers of this ticket. All blockers the reader cannot open count as one."},
           "id": { "type": "string" },
           "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Only readable tickets are included." },
           "backlog": { "type": "boolean" },

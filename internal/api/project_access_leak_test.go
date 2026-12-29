@@ -40,6 +40,7 @@ const (
 type leakDatabase interface {
 	restjobs.Manager
 	restjobs.ThreadStore
+	restjobs.BlockerStore
 	restjobs.ThreadChangeStore
 	restjobs.EntryStore
 	restjobs.GoalStore
@@ -860,6 +861,9 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/threads/{thread}/owner", `{"owner":"dana"}`},
 		{"/v1/threads/{thread}/owner", `{"owner":"nobody"}`},
 	},
+	"GET /v1/threads/{id}/blockers":                 {{path: "/v1/threads/{thread}/blockers"}},
+	"PUT /v1/threads/{id}/blockers/{blocker_id}":    {{path: "/v1/threads/{thread}/blockers/{open}"}, {path: "/v1/threads/{open}/blockers/{thread}"}},
+	"DELETE /v1/threads/{id}/blockers/{blocker_id}": {{path: "/v1/threads/{thread}/blockers/{open}"}, {path: "/v1/threads/{open}/blockers/{thread}"}},
 	"PUT /v1/threads/{id}/agent": {
 		{"/v1/threads/{thread}/agent", `{"agent":""}`},
 		{"/v1/threads/{thread}/agent", `{"agent":"automatic"}`},
