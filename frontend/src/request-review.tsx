@@ -1130,10 +1130,10 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // Something waits for this person's decision, so the row is there.
   const deciding = approvable || notesRow || (held && open) || !!moved;
   // Only the newest successful change can still need a merge after a follow-up.
-  const result = !target && !pendingAnswer && !cr.gitlab && (key === 'review' || key === 'failed' || key === 'stopped')
+  const result = !target && !pendingAnswer && !threadStopping && !cr.gitlab && (key === 'review' || key === 'failed' || key === 'stopped')
     ? [...threadJobs].reverse().find(row => row.status === 'succeeded' && (row.pull_request || row.changes?.length || row.folder_result)) : undefined;
   const pull = result?.pull_request;
-  const missingCommit = pull && !pull.commit && !pull.can_merge && pull.review?.state !== 'merged' && pull.review?.state !== 'closed' ? result : undefined;
+  const missingCommit = pull && !pull.commit && !pull.can_merge && !['merged', 'closed', 'changes_requested'].includes(pull.review?.state ?? '') ? result : undefined;
   const instructions = <p className="check-next">Factory cannot show the recorded commit. Merge on GitHub and ask an operator to close the ticket.</p>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;

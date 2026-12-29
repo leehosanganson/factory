@@ -57,6 +57,19 @@ for (const failed of [false, true]) test(`missing commit instructions stay with 
   await expect(review(page).getByRole('button', { name: /^Approve/ })).toHaveCount(0);
 });
 
+for (const [name, review_state, followUp] of [
+  ['a reviewer asked for changes', 'changes_requested', { status: 'failed' }],
+  ['the follow-up is still stopping', 'waiting', { status: 'running', stopping: true }],
+] as const) test(`no instruction to merge while ${name}`, async ({ page }) => {
+  const jobs = [
+    result({ pull_request: { ...pull, commit: undefined, can_merge: false, review: { ...pull.review, state: review_state } } }),
+    result({ id: 'run-2', reply: '', pull_request: undefined, changes: undefined, verification: undefined, ...followUp }),
+  ];
+  await openReview(page, { jobs, thread: { outcome: followUp.status === 'failed' ? 'failed' : 'stopped' } });
+  await expect(review(page).getByRole('listitem').filter({ hasText: 'Changed the greeting.' })).toBeVisible();
+  await expect(review(page).getByText('Factory cannot show the recorded commit')).toHaveCount(0);
+});
+
 for (const width of [320, 390]) for (const status of ['Not checked', 'Checks off']) {
   test(`a changed head overrides stale merge permission and preserves ${status} at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
