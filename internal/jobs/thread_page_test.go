@@ -52,12 +52,16 @@ func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgre
 	if err != nil || len(page.Threads) != 1 {
 		t.Fatalf("listing after upgrade: %d tickets, %v", len(page.Threads), err)
 	}
-	row := page.Threads[0]
-	data, err := json.Marshal(row)
+	snapshot, err := s.GetThread(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(snapshot.Thread)
 	var fields map[string]json.RawMessage
 	if err != nil || json.Unmarshal(data, &fields) != nil || string(fields["job_ids"]) != "[]" {
 		t.Errorf("job_ids = %s, want []", fields["job_ids"])
 	}
+	row := page.Threads[0]
 	if !row.UpdatedAt.Equal(answered) || row.UpdatedBy != (Changer{ChangerAgent, "codex"}) {
 		t.Errorf("last change = %s by %+v, want %s by codex", row.UpdatedAt, row.UpdatedBy, answered)
 	}

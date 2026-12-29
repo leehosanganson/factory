@@ -283,8 +283,9 @@ test('Assets race: a failed live read before the first note arrives offers a ret
   await tell('notes', '{"projects":["shop"]}');
   await expect.poll(() => reads).toBe(2);
   release();
-  await expect(page.getByText(/Pages of .* could not be read/)).toBeVisible();
-  await page.getByRole('button', { name: 'Try again' }).click();
+  const failure = page.locator('[data-message="error"]').filter({ hasText: 'Pages of Shop could not be read.' });
+  await expect(failure).toBeVisible();
+  await failure.getByRole('button', { name: 'Try again' }).click();
   await expect(row(page, 'The plan')).toBeVisible();
 });
 
