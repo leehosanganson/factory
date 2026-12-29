@@ -501,7 +501,7 @@ func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComm
 func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
 	a := t.agent
 	t.checkResults = nil
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}

@@ -163,12 +163,16 @@ func TestSandboxInterruptKeepsWorkAndResumesWithTheNote(t *testing.T) {
 		}
 		return succeeded("done").write(t, resultDir)
 	})
+	s.task.FreshHistory = ticketHistory(s.task.Prompt, strings.Repeat("history\n", 140000))
 	s.task.NotesDir = t.TempDir()
 	mustWrite(t, filepath.Join(s.task.NotesDir, "index.md"), "the notes", 0o400)
 	if reply, err := s.run(); err != nil || reply != "done" {
 		t.Fatalf("reply=%q err=%v, want done", reply, err)
 	}
-	second := s.containers(2)[1]
+	first, second := s.containers(2)[0], s.containers(2)[1]
+	if !strings.Contains(first.prompt, "history\n") || strings.Contains(second.prompt, "history\n") {
+		t.Error("only first turn should receive ticket history")
+	}
 	if !second.resume || second.note != "first draft" || second.state != "turn one" || second.notes != "the notes" {
 		t.Fatalf("second container = %+v; want the first container's worktree, state and notes kept", second)
 	}

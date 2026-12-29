@@ -217,6 +217,8 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"GET /v1/assets/{id}":                       "getAsset",
 		"GET /v1/people":                            "listPeople",
 		"GET /v1/agents/{name}":                     "getAgent",
+		"GET /v1/harness":                           "getHarnessSettings",
+		"POST /v1/harness":                          "changeHarnessSettings",
 		"GET /v1/compute":                           "listCompute",
 		"PATCH /v1/compute/{id}":                    "updateCompute",
 		"DELETE /v1/compute/{id}":                   "forgetCompute",

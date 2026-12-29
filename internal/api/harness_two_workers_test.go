@@ -27,7 +27,7 @@ type testWorker struct {
 	keys     []string // the providers whose saved key its agents can use
 	checks   int
 	// makes is a Worker that takes the agents an admin made of its setups; needsModel is one whose programs need a model.
-	makes, needsModel bool
+	makes, needsModel, moves bool
 }
 
 func (f *harnessFixture) join(id, boot string, agents map[string]string) *testWorker {
@@ -49,13 +49,20 @@ func (w *testWorker) report() {
 		}
 	}
 	data, _ := json.Marshal(body)
-	response := remoteRequest(w.f.h, "/v1/worker/harness", string(data), remoteTestSecret)
+	req := httptest.NewRequest("POST", "/v1/worker/harness", strings.NewReader(string(data)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	if w.moves {
+		req.Header.Set("Factory-Agent-Sessions", "1")
+	}
+	response := httptest.NewRecorder()
+	w.f.h.ServeHTTP(response, req)
 	var reply WorkerHarnessReply
 	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &reply) != nil {
 		w.f.t.Fatalf("report: %d %s", response.Code, response.Body)
 	}
 	for name, r := range w.reports {
-		if r.Harness != "" && reply.Agents[name].Harness == "" {
+		if r.Harness != "" && reply.Agents[name].Harness != r.Harness {
 			delete(w.reports, name)
 		}
 	}

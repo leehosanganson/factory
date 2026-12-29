@@ -376,6 +376,7 @@ func runLiveTurns(ctx context.Context, runner harness.Runner, task harness.Task,
 			return harness.Reply{}, contextCause(ctx)
 		}
 		reply, interrupted, err := runLiveTurn(ctx, runner, task, original, live)
+		task.FreshHistory = ""
 		if interrupted && ctx.Err() == nil && !stopRequested(ctx) {
 			continue
 		}
@@ -422,6 +423,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	paused, isPaused := runner.(pausedRunner)
 	var processStarted atomic.Bool
 	if batch != nil {
+		turn.FreshHistory = ""
 		turn.Resume = true
 		turn.Started = func() {
 			processStarted.Store(true)
@@ -440,7 +442,7 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 	}
 	done := make(chan result, 1)
 	go func() {
-		reply, err := runner.Run(turnCtx, turn)
+		reply, err := runTurn(turnCtx, runner, turn)
 		if !isPaused && turn.Resume && turnCtx.Err() == nil && err != nil && (errors.Is(err, harness.ErrSessionUnavailable) || (processStarted.Load() && reply.Text == "")) {
 			turn.Resume = false
 			if batch != nil {
@@ -448,11 +450,12 @@ func runLiveTurn(ctx context.Context, runner harness.Runner, turn harness.Task, 
 			} else {
 				turn.Prompt = original
 			}
-			reply, err = runner.Run(turnCtx, turn)
+			reply, err = runTurn(turnCtx, runner, turn)
 		}
 		restarted := false
 		if errors.Is(err, sandbox.ErrWorkLost) && !errors.Is(err, sandbox.ErrNotRemoved) && interrupted(turnCtx) && ctx.Err() == nil && !stopRequested(ctx) {
 			next := live.lostWork()
+			turn.FreshHistory = ""
 			turn.Resume = false
 			turn.Prompt = liveNotesPromptFallback(original, live.attemptNotes(next))
 			turn.Started = nil
