@@ -1,12 +1,13 @@
-import { TicketHeader } from './request-peek';
+import { TicketHeader, useOpenColumn } from './request-peek';
 import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
+import { ticketWrites } from './ticket-writes';
 import { TicketMarks } from './ticket-marks';
 import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
 import { useTicketAssets } from './ticket-asset-lists';
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
@@ -458,6 +459,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
+  sendInstruction: (text: string, key: string, job: string) => Promise<boolean>;
   detailChanged: (id: string, change?: CriterionChange) => Promise<boolean>;
   limitationWords: Record<string, string>;
   thread: Thread;
@@ -601,6 +603,18 @@ function EarlierChangeNote({ job }: { job: Job }) {
   );
 }
 
+function FoldedCriteria({ thread }: { thread: Thread }) {
+  const rows = thread.criteria ?? [];
+  const openColumn = useOpenColumn();
+  return rows.length ? <button type="button" className="quiet folded-criteria" onClick={event => {
+    const layout = event.currentTarget.closest('.ticket-layout')!;
+    openColumn();
+    const list = layout.querySelector<HTMLElement>('.success-criteria');
+    list?.focus({ preventScroll: true });
+    list?.scrollIntoView({ block: 'nearest' });
+  }}><CriteriaCount rows={rows}/></button> : null;
+}
+
 function OpenCriteria({ thread }: { thread: Thread }) {
   const rows = thread.criteria ?? [];
   return rows.some(row => !row.checked) ? <small className="criteria-open"><CriteriaCount rows={rows}/></small> : null;
@@ -677,6 +691,7 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
           {job && <ChangesLink job={job} lands={!!approval.button}/>}
           {destination && <span className="decision-destination" title={`Into ${destination}`}>Into {destination}</span>}
         </span>
+        <FoldedCriteria thread={thread}/>
         {(children || approval.button) && <div className="choice-buttons">
           {!approval.question && <OpenCriteria thread={thread}/>}
           {children}
@@ -829,6 +844,7 @@ export function RequestReview(props: ReviewProps) {
   useLayoutEffect(() => { newest.current = latest?.id; });
   const ticket = useRef<HTMLDivElement>(null);
   const outcome = useRef<HTMLSpanElement>(null);
+  const openColumn = useOpenColumn();
   async function approveThread(wanted: () => boolean) {
     const run = latest?.id;
     const answer = await props.approveThread(wanted);
@@ -873,7 +889,7 @@ export function RequestReview(props: ReviewProps) {
   const turn = todo || answering || threadReadOnly && status.key === 'needs_you' ? personTurn(thread) : undefined;
   const ownerTurn = canAssign && turn?.owner && !thread.assigned_agent && !agent ? turn : undefined;
   const assignment = canAssign ? (
-    <span className="assignee-field" data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
+    <span className="assignee-field" data-unassigned={!thread.owner && !assignee || undefined} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
@@ -948,6 +964,12 @@ export function RequestReview(props: ReviewProps) {
               onClick={() => setEditing(editing === 'goal' ? undefined : 'goal')}>{threadGoal ? <><span className="visually-hidden">Change goal: </span>{threadGoal.name}</> : 'Goal'}</button>}
             {threadGoal && (threadReadOnly || editing === 'goal') && <a className="goal-link" href={'#goal/' + encodeURIComponent(threadGoal.id)}>Open {threadGoal.name}</a>}
           </div>
+          <FoldedCriteria thread={thread}/>
+          {(missing || canAssign) && <IconButton className="folded-add" icon="plus" label="Add ticket fields" onClick={() => {
+            openColumn();
+            setExtra(true);
+            outcome.current?.focus();
+          }}/>}
           <div className="ticket-tools">
             {ticketAssets.trigger}
             {criteria.trigger}
@@ -1069,8 +1091,10 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // The run on the page: the one Approve is about, or else the latest.
   const decided = target ?? (pendingAnswer ? undefined : job);
   const notes = useLineNotes(thread.id);
+  const writes = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
+  const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !!decided && canAskForCheck(review, decided);
-  const approval = useApprove(review, waiting ?? saved, job?.id, notes.length, askCheck ? <AskForCheck review={review} /> : undefined);
+  const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
@@ -1149,7 +1173,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
         busy={threadPending}
         cancel={cancel}
         readStatus={readStatus}
-        sendInstruction={(text, key) => review.sendComment(text, key, { steerJob: job.id, stop: true })}
+        sendInstruction={(text, key) => review.sendInstruction(text, key, job.id)}
         refresh={() => inspectThread(thread.id)}
       />
     )}

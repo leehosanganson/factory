@@ -12,6 +12,20 @@ Then('the note links to the ticket {string}', async ({ page }, title: string) =>
   await expect(review(page).getByRole('heading', { name: title })).toBeVisible();
 });
 
+Then('the ticket lists the note {string}', async ({ page }, title: string) => {
+  await expect(review(page).getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(title) })).toBeVisible();
+});
+
+Then('I can follow Linked from back to {string}', async ({ page }, title: string) => {
+  const source = review(page).getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(title) });
+  await expect(source).toHaveAttribute('href', /^#notebook\//);
+  const address = new URL((await source.getAttribute('href'))!, page.url());
+  await source.click();
+  await expect(review(page)).not.toBeVisible();
+  await expect(page).toHaveURL(address.href);
+  await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
+});
+
 Then('the reply opens the note {string}', async ({ page }, title: string) => {
   await review(page).locator('.task-reply').getByRole('link', { name: title }).click({ timeout: 45_000 });
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
@@ -26,7 +40,7 @@ When('I post the comment', async ({ page }) => {
 });
 
 Then('the comment links to the decision {string}', async ({ page }, title: string) => {
-  await review(page).getByRole('link', { name: title }).click();
+  await review(page).locator('a.asset-chip').filter({ hasText: title }).click();
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Type: Decision' })).toBeVisible();
 });

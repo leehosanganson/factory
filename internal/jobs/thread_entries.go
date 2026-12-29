@@ -16,6 +16,7 @@ import (
 // ThreadEntry describes a stored comment or a read-only projection of a Job.
 type ThreadEntry struct {
 	Key        string `json:"-"`
+	ClientID   string `json:"client_id,omitempty"`
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
 	AuthorKind string `json:"author_kind"`

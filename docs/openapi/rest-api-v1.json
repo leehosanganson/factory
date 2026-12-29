@@ -2658,10 +2658,12 @@
         "operationId": "listAssets",
         "summary": "List the assets of a project, or look up assets by ID",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "named submitter" ],
-        "description": "Send exactly one of project and ids. With project it lists the assets the caller can open in the project that holds this folder, newest first, at most 1000. The dashboard uses a complete list to resolve unique note file names in agent replies. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
+        "description": "Send exactly one of project, ids, links and linked_from. links is like project but includes outgoing asset IDs, only between returned rows. linked_from lists only sources linking to this ID within its project; an unknown or inaccessible ID answers 404. The list and counts exclude hidden sources and self-links. Both link queries consider the first 500 visible tickets in board order, and read at most 100 texts of a ticket that may hold a link and 5,000 in all; texts the caller cannot read do not count. For links, a notebook can supply 50 file or title destinations per note and 2,000 in total, plus 2,000 asset ID links. linked_from checks a single target independently of those destination limits and the project list, searching the first 8 MB per notebook in file name order. An older Worker can still supply file and title links to a note. Missing support, a partial read or a limit that left something out sets incomplete; incoming sources or canvas lines may be missing. Connected agents cannot use this route. With project it lists the assets the caller can open in the project that holds this folder, newest first, at most 1000. The dashboard uses a complete list to resolve unique note file names in agent replies. With ids it answers these assets in the order asked, and leaves out those that do not exist or that the caller may not open. A folder that does not exist or that the caller may not open answers 404. The dashboard shows schedules to an administrator only.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "project", "in": "query", "description": "The name of a folder.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "links", "in": "query", "description": "A folder for the project canvas.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "linked_from", "in": "query", "description": "The target asset ID.", "schema": { "$ref": "#/components/schemas/AssetID" } },
           { "name": "ids", "in": "query", "description": "Up to 100 asset IDs with commas between them, in either case.", "schema": { "type": "string", "pattern": "^[Aa]-[1-9][0-9]*(,[Aa]-[1-9][0-9]*){0,99}$" } }
         ],
         "responses": {
@@ -6823,6 +6825,7 @@
           "id": {
             "type": "string"
           },
+          "client_id": { "type": "string", "format": "uuid", "description": "On timeline reads by the author only, the UUID from a comment:<lowercase UUID v4> Idempotency-Key. Matches a pending comment even when the POST response was lost. Older servers may omit this field; retry with the same Idempotency-Key to recover the entry ID." },
           "kind": {
             "type": "string",
             "enum": [
@@ -7035,7 +7038,7 @@
         "additionalProperties": false,
         "properties": {
           "assets": { "type": "array", "maxItems": 1000, "items": { "$ref": "#/components/schemas/AssetRow" } },
-          "incomplete": { "type": "boolean", "description": "True when a notebook did not answer, an ID could not be read, or there are more assets than the list holds." }
+          "incomplete": { "type": "boolean", "description": "True when a notebook did not answer, an ID could not be read, or the list may omit assets or links." }
         }
       },
       "AssetRow": {
@@ -7043,6 +7046,7 @@
         "required": [ "asset_id", "kind", "title", "project" ],
         "additionalProperties": false,
         "properties": {
+          "links": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/components/schemas/AssetID" }, "description": "Visible destinations for the links query only." },
           "asset_id": { "$ref": "#/components/schemas/AssetID" },
           "kind": { "type": "string", "enum": [ "ticket", "page", "picture", "schedule", "code" ] },
           "title": { "type": "string", "description": "The name of the asset today. A picture, and a page whose notebook does not answer, has its file name." },
