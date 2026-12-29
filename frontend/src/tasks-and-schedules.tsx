@@ -130,17 +130,19 @@ export function TasksAndSchedules({ opened, session, people, schedules, schedule
   </Page>;
 }
 
-export function RunSheet({ csrf, detail, jobs, onCloseDetail, refreshJobs }: {
+export function RunSheet({ csrf, detail, jobs, onCloseDetail, refreshJobs, onResolved }: {
   csrf: string;
   detail: { job: Job; history: History } | null;
   jobs: Loaded<Job>;
   onCloseDetail: () => void;
+  onResolved?: (result: string) => void;
   refreshJobs: () => Promise<void>;
 }) {
-  return detail && <Sheet open onClose={onCloseDetail} className="request-composer run-sheet" labelledBy="detail-title"
+  const [saving, setSaving] = useState(false);
+  return detail && <Sheet open onClose={() => { if (!saving) onCloseDetail(); }} className="request-composer run-sheet" labelledBy="detail-title"
     initialFocus={() => document.getElementById('detail-title')}>
-    <IconButton icon="close" label="Close" className="run-close" onClick={onCloseDetail}/>
+    <IconButton icon="close" label="Close" className="run-close" disabled={saving} onClick={onCloseDetail}/>
     <JobDetail key={detail.job.id} job={{ ...jobs.rows?.find((row) => row.id === detail.job.id && row.status === detail.job.status), ...detail.job }}
-      history={detail.history} csrf={csrf} onRefresh={() => void refreshJobs()}/>
+      history={detail.history} onSaving={setSaving} csrf={csrf} onResolved={onResolved} onRefresh={() => void refreshJobs()}/>
   </Sheet>;
 }

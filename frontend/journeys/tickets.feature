@@ -98,6 +98,16 @@ Feature: Tickets from the first idea to done
     And "Sam" stops the agent and sends "Write three ideas instead."
     Then the agent answers "Sam" with "I wrote a note with three ideas."
 
+  Scenario: Close an interrupted run without starting it again
+    When I ask for "Count the stars"
+    Then the ticket says "Reading the files"
+    When Factory loses touch with the computer
+    And I mark the interrupted run for "Count the stars" as stopped in Activity
+    Then Activity has no interrupted runs
+    When I open the ticket "Count the stars"
+    Then the ticket says "Stopped"
+    And I can start the ticket again
+
   Scenario: Stop work that nobody needs any more
     When I ask for "Count the stars"
     Then the ticket says "Working"
