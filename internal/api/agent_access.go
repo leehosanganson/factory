@@ -15,12 +15,32 @@ import (
 
 // An agent that a person connected, such as their own Claude, acts as that person: it sees what they see. It may do
 // less. A route is closed to it unless route.agents or agentNotebookRoutes opens it, and what a person has to decide,
-// above all whether a result is good, stays closed.
+// above all whether a result is good, stays closed. The person can limit an agent further, to reading or to one project.
+// A limited agent gets only what agentReadRoutes or agentProjectRoutes lists, so a new route stays closed to it.
 
 // ActingAgent is the connected agent a request comes from.
 type ActingAgent struct {
 	ID   string // of its key
 	Name string
+	// ReadOnly allows it no change.
+	ReadOnly bool
+	// Project is the ID of the only project it works in, or empty for all that its person may open.
+	Project string
+
+	person restserver.Principal // whom it acts for, set by ServeAgent
+}
+
+// agentScope is the one project that an agent works in. person decides, with their real role, what of it can be seen.
+type agentScope struct {
+	person  restserver.Principal
+	project string
+}
+
+func (agent ActingAgent) scope() *agentScope {
+	if agent.Project == "" {
+		return nil
+	}
+	return &agentScope{person: agent.person, project: agent.Project}
 }
 
 type actingAgentContextKey struct{}
@@ -43,8 +63,100 @@ var agentNotebookRoutes = map[string]string{
 	"{name}/pages/{file}": "GET, PUT",
 }
 
+// agentReadRoutes are the routes of an agent that may only read.
+var agentReadRoutes = map[string]string{
+	"/v1/notifications":                        "GET",
+	"/v1/people":                               "GET",
+	"/v1/digest":                               "GET",
+	"/v1/project-groups":                       "GET",
+	"/v1/goals":                                "GET",
+	"/v1/goals/{id}":                           "GET",
+	"/v1/calendar":                             "GET",
+	"/v1/events/{id}":                          "GET",
+	"/v1/schedules":                            "GET",
+	"/v1/schedules/{id}":                       "GET",
+	"/v1/schedules/{id}/runs":                  "GET",
+	"/v1/threads":                              "GET",
+	"/v1/threads/{id}":                         "GET",
+	threadEntriesPath:                          "GET",
+	"/v1/jobs/{id}":                            "GET",
+	"/v1/folder/notebooks":                     "GET",
+	"/v1/folder/notebooks/search":              "GET",
+	"/v1/folder/notebooks/{name}/pages":        "GET",
+	"/v1/folder/notebooks/{name}/pages/{file}": "GET",
+}
+
+// agentProjectRoutes are the routes of an agent that works in one project. Each reads and changes through a viewer,
+// which holds the agent to its project. Left out is what answers about several projects at once, and what makes or
+// moves a project or a notebook.
+var agentProjectRoutes = map[string]string{
+	"/v1/people":                               "GET",
+	"/v1/project-groups":                       "GET",
+	"/v1/goals":                                "GET, POST",
+	"/v1/goals/{id}":                           "GET, PUT",
+	"/v1/threads":                              "GET, POST",
+	"/v1/threads/{id}":                         "GET",
+	threadEntriesPath:                          "GET",
+	"/v1/threads/{id}/comments":                "POST",
+	"/v1/threads/{id}/complete":                "POST",
+	"/v1/threads/{id}/goal":                    "PUT",
+	"/v1/threads/{id}/owner":                   "PUT",
+	"/v1/threads/{id}/agent":                   "PUT",
+	"/v1/threads/{id}/due-date":                "PUT",
+	"/v1/threads/{id}/priority":                "PUT",
+	"/v1/threads/{id}/labels":                  "PUT",
+	"/v1/threads/{id}/criteria":                "POST",
+	"/v1/threads/{id}/criteria/{cid}":          "PUT, DELETE",
+	"/v1/threads/{id}/criteria/{cid}/position": "PUT",
+	"/v1/threads/{id}/assets/{asset_id}":       "PUT, DELETE",
+	"/v1/jobs/{id}":                            "GET",
+	"/v1/jobs/{id}/cancel":                     "POST",
+	"/v1/folder/notebooks":                     "GET",
+	"/v1/folder/notebooks/search":              "GET",
+	"/v1/folder/notebooks/{name}/pages":        "GET",
+	"/v1/folder/notebooks/{name}/pages/{file}": "GET, PUT",
+}
+
+func listsMethod(methods, method string) bool {
+	return methods != "" && slices.Contains(strings.Split(methods, ", "), method)
+}
+
+// refusal says why the agent may not use a route that is open to other connected agents, or is empty when it may.
+func (agent ActingAgent) refusal(path, method string, caller restserver.Principal) string {
+	switch {
+	case agent.ReadOnly && !listsMethod(agentReadRoutes[path], method):
+		return "This agent may only read."
+	case agent.Project != "" && (caller.Role != "submitter" || !listsMethod(agentProjectRoutes[path], method)):
+		return "This agent works in one project and cannot do this."
+	}
+	return ""
+}
+
+// callerFor is who the API answers for the agent. In one project that is never an admin: an admin's reads look at no
+// project access, and so would not stop at the project.
+func (h *Handler) callerFor(person restserver.Principal, agent ActingAgent) restserver.Principal {
+	if person.Role == "operator" {
+		person.ID = h.config.DashboardOperatorID
+	}
+	if agent.Project != "" {
+		person.Role = "submitter"
+	}
+	return person
+}
+
+// ServeAgent answers a request of the person's connected agent, within the limits the person gave it.
+func (h *Handler) ServeAgent(w http.ResponseWriter, r *http.Request, person restserver.Principal, agent ActingAgent) {
+	agent.person = person
+	r = r.WithContext(WithAgent(r.Context(), agent))
+	if caller := h.callerFor(person, agent); caller.Role == "operator" {
+		h.ServeAsDashboardOperator(w, r)
+	} else {
+		h.ServeAsDashboardSubmitter(w, r, caller)
+	}
+}
+
 func (route route) agentTakes(method string) bool {
-	return route.agents != "" && slices.Contains(strings.Split(route.agents, ", "), method)
+	return listsMethod(route.agents, method)
 }
 
 func writeAgentRefusal(w http.ResponseWriter, message string) {

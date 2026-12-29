@@ -50,10 +50,16 @@ func (c *controller) startAgents() {
 	c.KeepAgentKeys(c.store.(restjobs.AgentKeyStore))
 }
 
-// connect makes a key for the signed-in person's agent.
+// connect makes a key for the signed-in person's agent, which may do all that a connected agent can.
 func (c *controller) connect(t *testing.T, person webSession, name string) (id, key string) {
 	t.Helper()
-	w := person.send(t, c, http.MethodPost, agentsPath, `{"name":"`+name+`"}`)
+	return c.connectWith(t, person, name, restjobs.AgentKeyWrite, "")
+}
+
+// connectWith is connect with a choice of access and project.
+func (c *controller) connectWith(t *testing.T, person webSession, name, access, project string) (id, key string) {
+	t.Helper()
+	w := person.send(t, c, http.MethodPost, agentsPath, `{"name":"`+name+`","access":"`+access+`","project_id":"`+project+`"}`)
 	var reply struct {
 		Agent agentView `json:"agent"`
 		Key   string    `json:"key"`
