@@ -300,6 +300,50 @@ func TestNotebookResultCallsRunThroughTheFolder(t *testing.T) {
 	}
 }
 
+func TestNotebookKeepReviewedPaths(t *testing.T) {
+	root := t.TempDir()
+	name, dir := createRuntimeNotebook(t, root)
+	publishRuntimeResult(t, dir, "1a2b3c4d", func(dir string) {
+		for _, file := range []string{"Beans.md", "Peas.md"} {
+			if err := os.WriteFile(filepath.Join(dir, "pages", file), []byte("Theirs"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	// Only a name taken after the run can become available again.
+	beans := filepath.Join(dir, "pages", "beans.md")
+	if err := os.WriteFile(beans, []byte("Mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtimeGit(t, dir, "add", "pages/beans.md")
+	runtimeGit(t, dir, "commit", "-qm", "Mine")
+	if _, err := os.Stat(filepath.Join(dir, "pages", "Beans.md")); err == nil {
+		t.Skip("case-insensitive file system")
+	}
+	call := func(kind string, paths []string) notebookResult {
+		args := map[string]any{"short_id": "1a2b3c4d", "request": "Plant", "expected_paths": paths}
+		return deliverNow(t.Context(), root, notebookCallFor(t, "plant", kind, name, args))
+	}
+	var review projectsfolder.ReviewResult
+	if got := call("review", nil); !got.OK || json.Unmarshal(got.Data, &review) != nil || len(review.Pages) != 2 || review.Pages[0].Problem == "" || review.Pages[1].Problem != "" {
+		t.Fatalf("review = %s", got.Data)
+	}
+	runtimeGit(t, dir, "rm", "pages/beans.md")
+	runtimeGit(t, dir, "commit", "-qm", "Name now available")
+	head := runtimeGit(t, dir, "rev-parse", "HEAD")
+	for _, paths := range [][]string{{"pages/Peas.md"}, {}, {"pages/Peas.md", "pages/Pods.md"}, {"pages/Peas.md", "pages/Peas.md"}} {
+		if got := call("keep_reviewed", paths); got.OK || got.Code != "result_paths_changed" {
+			t.Fatalf("keep %v = %+v", paths, got)
+		}
+		if runtimeGit(t, dir, "rev-parse", "HEAD") != head || runtimeGit(t, dir, "status", "--porcelain") != "" {
+			t.Fatal("refused Keep changed the notebook")
+		}
+	}
+	if got := call("keep_reviewed", []string{"pages/Peas.md", "pages/Beans.md"}); !got.OK {
+		t.Fatalf("fresh Keep = %+v", got)
+	}
+}
+
 func TestNotebookDiscardCallRemovesAnUnkeptResult(t *testing.T) {
 	root := t.TempDir()
 	ctx := context.Background()
