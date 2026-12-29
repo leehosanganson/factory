@@ -62,12 +62,19 @@ async function openEdit(page: Page, id: string) {
   return sheet;
 }
 
+// stopClock leaves only the test's own clicks to read the lists. Stopping the clock sets off one last timed round, which starts
+// with the session; without an answer that round cannot read a list later, in the middle of the test.
+async function stopClock(page: Page) {
+  await page.route('**/ui/session', () => {});
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+}
+
 test('a request that could not be read is read again by Refresh and by Try again', async ({ page }) => {
   // The page also reads its lists on a timer; a stopped clock leaves only the clicks below to retry.
   await page.clock.install();
   const state = await openRows(page, [row('one'), row('two')], {}, true);
   await expect(listed(page, 'one').locator('h3')).toHaveText('Schedule');
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopClock(page);
 
   await listed(page, 'one').locator('.schedule-open').click();
   const retry = listed(page, 'one').getByRole('button', { name: 'Try again', exact: true });
@@ -452,10 +459,7 @@ test('a newer version that cannot be read keeps the old name and offers Try agai
   const state = await openRows(page, [row('one')]);
   await expect(listed(page, 'one').locator('h3')).toHaveText('Task of one');
   await listed(page, 'one').locator('.schedule-open').click();
-  // Stopping the clock sets off one timed read of the list. It must finish before the change below, or it finds the new version first and Refresh then retries the row by itself.
-  const timedRead = page.waitForResponse('**/ui/api/v1/schedules');
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
-  await timedRead;
+  await stopClock(page);
   state.failReads = true;
   Object.assign(state.store.get('one')!, { task: 'Their wording', revision: 2 });
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -470,7 +474,7 @@ test('a newer version that cannot be read keeps the old name and offers Try agai
 test('Pause works when another refresh overtakes its own, and tells a failed read from a removed schedule', async ({ page }) => {
   await page.clock.install();
   const state = await openRows(page, [row('one')]);
-  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  await stopClock(page);
   const choose = async (name: 'Pause' | 'Resume') => {
     await listed(page, 'one').getByRole('button', { name: /^More for / }).click();
     await page.getByRole('button', { name, exact: true }).click();

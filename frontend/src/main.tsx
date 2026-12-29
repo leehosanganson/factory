@@ -100,30 +100,78 @@ function App() {
   const [unavailable, setUnavailable] = useState('');
   const [threadGoal, setThreadGoal] = useState<GoalRef | null>(null);
   const [sessionFailed, setSessionFailed] = useState(false);
-  // Execution readiness and connected projects change in Settings, so operators re-read them instead of keeping the sign-in snapshot.
-  const refreshReadiness = useCallback(async () => {
+  const [session, setSession] = useState<Session>({ authenticated: false });
+  const { authenticated, role, csrf, principal_id, must_change_password } = session;
+  const signedIn = useRef({ authenticated, role, csrf, principal_id, must_change_password, read: 0, prompted: '' });
+  useLayoutEffect(() => {
+    signedIn.current = { authenticated, role, csrf, principal_id, must_change_password, read: 0, prompted: '' };
+  }, [authenticated, role, csrf, principal_id, must_change_password]);
+
+  const checkSession = useCallback(async (): Promise<'same' | 'changed' | 'unknown' | 'overtaken'> => {
+    const started = signedIn.current;
+    if (!started.authenticated || started.must_change_password) return 'changed';
+    const read = ++started.read;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 4000);
+    let current: Session | undefined;
     try {
-      const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
-      if (!mounted.current) return;
-      setSessionFailed(!response.ok);
-      if (!response.ok) return;
-      const current: Session = await response.json();
-      if (!current.authenticated || current.role !== 'operator' || typeof current.execution_ready !== 'boolean') return;
-      // Connected GitHub projects are listed in the session's repositories, so they are re-read with readiness.
-      setSession((previous) => {
-        if (!previous.authenticated || previous.role !== 'operator' || previous.csrf !== current.csrf) return previous;
-        const repositoriesChanged = JSON.stringify(previous.repositories ?? []) !== JSON.stringify(current.repositories ?? []);
-        const agentsChanged = JSON.stringify(previous.agents ?? []) !== JSON.stringify(current.agents ?? []);
-        const foldersChanged = JSON.stringify(previous.folder_projects ?? []) !== JSON.stringify(current.folder_projects ?? []);
-        const limitedChanged = JSON.stringify(previous.limited_projects ?? []) !== JSON.stringify(current.limited_projects ?? []);
-        if (previous.execution_ready === current.execution_ready && !repositoriesChanged && !agentsChanged && !foldersChanged && !limitedChanged && previous.account_name === current.account_name) return previous;
-        return { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, repositories: current.repositories, agents: current.agents, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
-      });
-    } catch {
-      // Keep the last known readiness when the check cannot complete.
-      if (mounted.current) setSessionFailed(true);
+      const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      if (response.ok) current = await response.json();
+    } catch { /* A failed check says nothing about who is signed in. */ }
+    finally { window.clearTimeout(timeout); }
+    if (!mounted.current || started !== signedIn.current) return 'changed';
+    const fallback = started.prompted ? 'changed' : 'unknown';
+    if (read !== started.read) return started.prompted ? 'changed' : 'overtaken';
+    if (typeof current?.authenticated !== 'boolean') { setSessionFailed(true); return fallback; }
+    setSessionFailed(false);
+    if (!current.authenticated || current.role !== started.role || current.csrf !== started.csrf || current.principal_id !== started.principal_id) {
+      // A note can block the reload. Ask only once for the same answer, but keep checking.
+      const replacement = current.authenticated ? JSON.stringify([current.principal_id, current.role, current.csrf]) : 'signed out';
+      if (started.prompted === replacement) return 'changed';
+      started.prompted = replacement;
+      // Unmount first so the old editor cannot block navigation or write back a draft after cleanup.
+      const replaced = current.authenticated && (!started.principal_id || current.principal_id !== started.principal_id);
+      if (replaced) root.unmount();
+      // Without a personal ID we cannot tell who returns, so remove the words even on expiry.
+      if (replaced || !started.principal_id) clearUnsentText();
+      window.location.reload();
+      return 'changed';
     }
+    started.prompted = '';
+    if (typeof current.execution_ready === 'boolean') setSession((previous) => {
+      // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
+      const can_invite = current.can_invite || previous.can_invite && routeFromHash(window.location.hash) === 'users';
+      return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && previous.account_name === current.account_name && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
+        ? previous : { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
+    });
+    return 'same';
   }, []);
+  useEffect(() => {
+    // Back can bring a signed-in page out of the browser's memory. Nobody sees it until the server says that it is still theirs.
+    if (!authenticated) return;
+    let visit = 0;
+    const hide = (event: PageTransitionEvent) => {
+      visit++;
+      if (event.persisted) document.documentElement.hidden = true;
+    };
+    const show = async (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      const mine = ++visit;
+      let answer;
+      let failed = 0;
+      // The checks on focus and every five seconds can overtake this one. That says nothing, so ask again.
+      // A check left over from an earlier visit stops, or the two would overtake each other for ever.
+      do {
+        answer = await checkSession();
+        if (mine !== visit) return;
+      } while (answer === 'overtaken' || answer === 'unknown' && failed++ === 0);
+      if (answer !== 'same') { root.unmount(); window.location.reload(); }
+      else document.documentElement.hidden = false;
+    };
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', show);
+    return () => { window.removeEventListener('pagehide', hide); window.removeEventListener('pageshow', show); };
+  }, [authenticated, checkSession]);
   const [newRequest, setNewRequest] = useState(false);
   const lastHash = useRef(window.location.hash);
   const revertingHash = useRef(false);
@@ -156,14 +204,13 @@ function App() {
       const next = routeFromHash(window.location.hash);
       setRoute(next);
       setHash(window.location.hash);
-      if (next === 'workbench') void refreshReadiness();
+      if (next === 'workbench') void checkSession();
     };
     window.addEventListener('hashchange', changed);
     return () => window.removeEventListener('hashchange', changed);
-  }, [refreshReadiness]);
+  }, [checkSession]);
   // A finished action's message does not follow the person to another page.
   useEffect(() => leavePage(pageOf(hash)), [hash]);
-  const [session, setSession] = useState<Session>({ authenticated: false });
   const roles = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.role ?? ''])), [session.agents]);
   const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
   const agentNames = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.label])), [session.agents]);
@@ -478,7 +525,7 @@ function App() {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.json()).then((value: Session) => {
       // A sign-in that started meanwhile owns the session; a late initial read must not sign it out.
       if (loginGeneration.current === 0) {
-        claimUnsentText(value.principal_id);
+        claimUnsentText(value);
         setSession(value);
         setLoginError(signInOutcome(value.sign_in_names?.oidc).message);
       }
@@ -492,72 +539,35 @@ function App() {
     window.addEventListener(passwordChangeRequiredEvent, requireChange);
     return () => window.removeEventListener(passwordChangeRequiredEvent, requireChange);
   }, []);
-  // checkSession reads the session again, as after a change to the folders it lists.
-  const checkSession = useRef(() => {});
   const { live: threadsLive, refresh: readBoardAgain } = useThreadEvents(session.authenticated && !session.must_change_password, refreshFromEvents);
   useEffect(() => {
     if (!session.authenticated || session.must_change_password) return;
     if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
     void refreshThreads();
     void refreshInbox();
-    let active = true;
-    async function checkSubmitterSession() {
-      try {
-        const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
-        if (!active || !mounted.current) return false;
-        setSessionFailed(!response.ok);
-        if (!response.ok) return false;
-        const current: Session = await response.json();
-        if (!active || !mounted.current) return false;
-        if (current.authenticated && current.role === session.role && current.csrf === session.csrf) {
-          // A submitter cannot change settings, but the operator's setup changes whether their sends are blocked, what runs each agent and which projects they may open, so the same check re-reads them.
-          if (typeof current.execution_ready === 'boolean') setSession((previous) => {
-            // Someone on the invite page stays there when the admin turns invites off, and the page says so on their next action.
-            const can_invite = current.can_invite || previous.can_invite && routeFromHash(window.location.hash) === 'users';
-            return previous.execution_ready === current.execution_ready && previous.can_invite === can_invite && previous.account_name === current.account_name && JSON.stringify(previous.agents ?? []) === JSON.stringify(current.agents ?? []) && projectsOf(previous) === projectsOf(current)
-              ? previous : { ...previous, account_name: current.account_name, execution_ready: current.execution_ready, can_invite, agents: current.agents, repositories: current.repositories, folder_projects: current.folder_projects, limited_projects: current.limited_projects };
-          });
-          return true;
-        }
-        // Another tab may have replaced the shared cookie. Do not carry this tab's state into that session, nor its unsent
-        // text when it is someone else's. While no one is signed in the text stays hidden, and claimUnsentText decides at the next sign-in.
-        if (current.authenticated && (!current.principal_id || current.principal_id !== session.principal_id)) clearUnsentText();
-        window.location.reload();
-      } catch {
-        // A transient connection failure does not invalidate local drafts.
-        if (active && mounted.current) setSessionFailed(true);
-      }
-      return false;
-    }
-    const checkOnFocus = () => { void checkSubmitterSession(); };
-    checkSession.current = session.role === 'submitter' ? checkOnFocus : () => { void refreshReadiness(); };
-    if (session.role === 'submitter') window.addEventListener('focus', checkOnFocus);
-    else if (session.role === 'operator') window.addEventListener('focus', refreshReadiness);
+    window.addEventListener('focus', checkSession);
     let ticks = 0;
     const timer = window.setInterval(async () => {
       // While the server sends ticket events, the timed read of the list is only a slow safety net.
       const listDue = ++ticks % 6 === 0 || !threadsLive.current;
-      if (session.role === 'submitter') {
-        if (!await checkSubmitterSession()) return;
-        if (listDue) void refreshThreads('quiet');
-      } else if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); if (listDue) void refreshThreads('quiet'); void refreshReadiness(); }
+      if (await checkSession() === 'changed') return;
+      if (session.role === 'operator') { void refreshJobs(); void refreshSchedules(); }
+      if (listDue) void refreshThreads('quiet');
       void refreshInbox();
       if (activeThreadID.current) void inspectThread(activeThreadID.current, undefined, true);
     }, 5000);
     return () => {
-      active = false;
       inboxRead.current?.abort();
       inboxRead.current = null;
       const read = threadListRead.current;
       threadListRead.current = null;
       read?.controller.abort();
-      window.removeEventListener('focus', checkOnFocus);
-      window.removeEventListener('focus', refreshReadiness);
+      window.removeEventListener('focus', checkSession);
       window.clearInterval(timer);
     };
     // inspectThread is a new function each render; depending on it would restart the session timers every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, refreshReadiness, refreshInbox]);
+  }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, checkSession, refreshInbox]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -590,7 +600,7 @@ function App() {
         setLoginHint('');
         if (newSession.second_step) setSecondStep(true);
         else {
-          claimUnsentText(newSession.principal_id);
+          claimUnsentText(newSession);
           setSession({ ...newSession, password_login: session.password_login });
         }
       }
@@ -609,7 +619,7 @@ function App() {
     try {
       const response = await fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' });
       const current: Session = await response.json();
-      if (response.ok && current.authenticated && !current.must_change_password) { claimUnsentText(current.principal_id); setSession(current); return; }
+      if (response.ok && current.authenticated && !current.must_change_password) { claimUnsentText(current); setSession(current); return; }
     } catch { /* Fall through: the page still needs to leave the password screen. */ }
     setSession((previous) => ({ ...previous, must_change_password: false }));
   }
@@ -1133,7 +1143,7 @@ function App() {
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
   if (!session.authenticated) return secondStep ? <SignInCode<Session>
-    onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); claimUnsentText(signedIn.principal_id); setSession({ ...signedIn, password_login: session.password_login }); }}
+    onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); claimUnsentText(signedIn); setSession({ ...signedIn, password_login: session.password_login }); }}
     onStartOver={(message) => { setSecondStep(false); setLoginError(message); }}
   /> : <SignInPage
     passwordLogin={session.password_login === true} username={username} onUsername={setUsername} secret={token} onSecret={setToken}
@@ -1215,7 +1225,7 @@ function App() {
           <div className="page-messages frame-messages"><ToastSlot rank={0} /></div>
           <PageNotices.Provider value={setupMessage}>{content}</PageNotices.Provider>
         </main>
-        {newProject === directory.session && directory.editable && <NewProject directory={directory} csrf={session.csrf ?? ''} changed={() => checkSession.current()} onClose={() => setNewProject('')}/>}
+        {newProject === directory.session && directory.editable && <NewProject directory={directory} csrf={session.csrf ?? ''} changed={checkSession} onClose={() => setNewProject('')}/>}
         <ConfirmHost />
         <UndoShortcut />
       </div>
@@ -1239,28 +1249,28 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={selectThread} canAnswer={!operator}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={() => checkSession.current()} />);
-  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={() => checkSession.current()} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
+  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={checkSession} />);
+  if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={checkSession} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'asset') return frame(<AssetAddress hash={hash} open={replaceAddress}/>);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
   if (current === 'digest') return frame(<WeeklyDigest />);
   if (current === 'account') return frame(<Page id="account" title="Account">
     {session.account_name && !session.sign_in_off && <AccountName name={session.account_name} csrf={session.csrf || ''} saved={name => setSession(previous => ({ ...previous, account_name: name }))}/>}
-    {session.password_change && <PasswordSettings csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
+    {session.password_change && <PasswordSettings onChanged={() => { signedIn.current.read++; }} csrf={session.csrf || ''} change={session.password_change} operator={session.role === 'operator'}/>}
     <TwoStepSettings key={`two-step-${session.csrf}`} csrf={session.csrf || ''} /><LinkedSignIns oidcName={session.sign_in_names?.oidc} key={`sign-ins-${session.csrf}`} csrf={session.csrf || ''} /></Page>);
   if (current === 'agents' || current === 'users') {
     if (hash.startsWith('#users/')) return frame(<PersonPage key={hash} id={decodeRequestID(hash.slice('#users/'.length))} threads={teamThreads}/>);
-    const known = { agents: session.agents, threads: teamThreads, operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: refreshReadiness };
+    const known = { agents: session.agents, threads: teamThreads, operator: session.role === 'operator', csrf: session.csrf || '', failed: sessionFailed, retry: async () => { await checkSession(); } };
     const id = agentFromHash(hash);
     return frame(id ? <AgentPage schedules={schedules.rows} key={id} id={id} {...known}>{firstRequest && <div className="narrow">{firstRequest}</div>}</AgentPage> :
       <UsersPage oidcName={session.sign_in_names?.oidc} key={session.csrf} csrf={known.csrf} self={session.account_name} selfID={session.principal_id} member={!known.operator} canInvite={session.can_invite} signInOff={session.sign_in_off}
-        people={people} agentsFailed={sessionFailed} retryAgents={refreshReadiness}>
+        people={people} agentsFailed={sessionFailed} retryAgents={known.retry}>
         <AgentsGroup {...known}/>
       </UsersPage>);
   }
   if (current === 'calendar') return frame(<CalendarPage key={session.principal_id ?? ''} operator={session.role === 'operator'} csrf={session.csrf || ''} repositories={session.repositories ?? noFolders}/>);
   if (current === 'goals') return frame(<GoalsPage threads={threads} people={people} creator={session.principal_id} csrf={session.csrf || ''} repositories={session.repositories}/>);
-  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ people, agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: refreshReadiness }}/>);
+  if (current === 'notebook') return frame(<NotebookScreen csrf={session.csrf || ''} hash={hash} setup={{ people, agents: session.agents, role: session.role, blocked: session.execution_ready === false, refresh: checkSession }}/>);
   if (current === 'goal') { const goalID = goalIDFromHash(hash); return frame(<GoalPage threads={threads} agentOf={agentOf} people={people} agents={session.agents} key={goalID} csrf={session.csrf || ''} id={goalID}
     onNewTicket={({ id, name, project }) => { startNextRequestFrom({ project, folders: [project], goal: { id, name } }); openNewRequest(); }}/>); }
   const review = (
@@ -1296,7 +1306,7 @@ function App() {
       listError={boardError && <ListError message={boardError} retry={() => projectFailed ? loadProjectThreads() : refreshThreads()} />}
       intro={session.role === 'operator' && directory.read && <div className="setup-home">
         <GetStarted executionReady={session.execution_ready} repositories={session.repositories ?? []} practice={firstRun && firstRequest}
-          csrf={session.csrf ?? ''} onAgentReady={refreshReadiness} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
+        csrf={session.csrf ?? ''} onAgentReady={checkSession} made={directory.stored.length > 0} newProject={directory.editable ? () => setNewProject(directory.session) : undefined}/>
       </div>}
       label={boardScope === 'project' ? "Everyone's tickets" : 'Your tickets'}
       footer={<>
@@ -1361,7 +1371,7 @@ function App() {
       assign={assign}
       onAskCheck={checkFromBoard}
       queueBlocked={session.execution_ready === false}
-      queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={refreshReadiness} />}
+      queueSetup={<DraftSetup role={session.role} csrf={session.csrf || ''} onReady={checkSession} />}
       repositories={session.repositories}
     >
       {/* An admin keeps saved requests on Schedules, beside the work that repeats. */}
@@ -1388,10 +1398,10 @@ function App() {
         <RecentPanel jobs={jobs} folded onOpen={inspect} retry={refreshJobs}/>
         {runSheet}
       </>}
-      {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={refreshReadiness}/>}
-      {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
-      {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={refreshReadiness} />}
-      {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={refreshReadiness} />}
+      {section === 'code' && <CodeOverview retry={retrySettings} session={session} source={projectSource} changed={checkSession}/>}
+      {section === 'code/link' && <GitLinkSettings csrf={csrf} onProjectsChanged={checkSession} />}
+      {section === 'code/folder' && <FolderSettings csrf={csrf} onProjectsChanged={checkSession} />}
+      {section === 'code/github' && <GitHubSettings csrf={csrf} onRepositoriesChanged={checkSession} />}
       {(section === 'issues' || section === 'code/github') && <IssueIntakeSettings csrf={csrf} monitorOnly={section === 'code/github'} />}
       {notificationsSection && <NotificationChoices alerts={alerts} csrf={csrf} operator={session.role === 'operator'} />}
       {section === 'checks' && <ProjectChecksSettings csrf={csrf} projects={session.repositories ?? []} notebooks={projectSource?.notebooks} />}
@@ -1416,4 +1426,5 @@ function App() {
 
 
 // An invite link opens its own page, before any account or setup check.
-createRoot(document.getElementById('root')!).render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? insecure ? <InsecureAddress/> : <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);
+const root = createRoot(document.getElementById('root')!);
+root.render(<StrictMode><Announcer/>{window.location.pathname === '/ui/invite' ? insecure ? <InsecureAddress/> : <InvitePage/> : <SetupGate><App/></SetupGate>}</StrictMode>);

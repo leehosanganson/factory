@@ -235,10 +235,12 @@ export function saveLineNotes(threadID: string, notes: LineNote[]) {
 // claimUnsentText runs before anything is shown to the person who is signed in. Another tab may have signed in someone
 // else, so text that belongs to another person is dropped. Text without an owner is from before owners were kept: it stays
 // with the first person seen, but a ticket that was being sent does not.
-export function claimUnsentText(person?: string) {
-  if (!person) return;
+export function claimUnsentText(session: { authenticated: boolean; principal_id?: string }) {
+  if (!session.authenticated) return;
+  // Without a personal ID we cannot tell who returns, even when the last session had no ID either.
+  const person = session.principal_id || '(shared token)';
   const owner = read(ownerKey);
-  if (owner && owner !== person) clearUnsentText();
+  if (!session.principal_id || (owner && owner !== person)) clearUnsentText();
   else if (!owner) setTicketAttempt(null);
   write(ownerKey, person);
 }
@@ -255,7 +257,7 @@ export function clearUnsentText() {
   setTicketAttempt(null);
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key.startsWith('factory-notebook-draft:') || key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }
