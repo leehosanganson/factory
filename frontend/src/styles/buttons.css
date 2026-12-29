@@ -37,7 +37,7 @@ a:is(.main, .secondary, .page-create) { display: inline-flex; align-items: cente
 }
 
 :where(button, .main, .secondary, .page-create, .icon-action):hover, .segments label:hover:not(:has(:disabled)),
-:where(.secondary, .icon-action, .assignee-trigger)[aria-expanded=true] { background: var(--over); }
+:where(.secondary, .icon-action:not(.fold-button), .assignee-trigger)[aria-expanded=true] { background: var(--over); }
 :where(button, .main, .secondary, .page-create, .icon-action):active, .segments label:active:not(:has(:disabled)) { background: var(--down); transition-duration: 40ms; }
 button:is(:disabled, [aria-disabled=true]) { opacity: 1; background: var(--button-off); color: var(--muted); cursor: not-allowed; }
 button[aria-busy=true] { background: var(--accent-tint); color: var(--accent); cursor: wait; box-shadow: inset 0 -2px var(--accent); }

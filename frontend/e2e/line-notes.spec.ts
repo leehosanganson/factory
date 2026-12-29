@@ -55,13 +55,14 @@ test('Send back sends the typed text and every note as one message', async ({ pa
   mock.refuseComment = true;
   await send.click();
   await expect.poll(() => mock.bodies.length).toBe(1);
-  await expect(send).toBeEnabled();
-  await expect(send).toHaveText('Send back with 2 notes');
-  await expect(review(page).locator('.line-note')).toHaveCount(2);
-  await expect(page.getByPlaceholder('Add a comment')).toHaveValue('Close, but see my notes.');
+  const failed = review(page).locator('.ticket-discussion li').filter({ hasText: 'Not sent' });
+  await expect(failed).toContainText('Close, but see my notes.');
+  await expect(failed).toContainText('Keep this.');
+  await expect(failed).toContainText('Say which folder.');
 
   mock.refuseComment = false;
-  await send.click();
+  await failed.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => mock.bodies.length).toBe(2);
   await expect(send).toHaveText('Comment');
   await expect(page.locator('.line-note')).toHaveCount(0);
   await expect(page.getByPlaceholder('Add a comment')).toHaveValue('');
