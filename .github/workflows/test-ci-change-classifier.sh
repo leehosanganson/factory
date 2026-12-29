@@ -186,9 +186,9 @@ fi
 grep -Fxq 'run_full=true' "$missing_sha_output" || fail 'missing SHA did not default to full CI'
 
 validator_succeeds() {
-  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4}
+  local full=$1 build=$2 image=$3 postgres=$4 browser=${5:-$4} sandbox=${6:-$4} changed=${7:-$4} go_tests=${8:-$2}
   RUN_FULL=$full CLASSIFY_RESULT=success ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=${VULNERABILITY_RESULT:-success} \
-    BUILD_RESULT=$build IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
+    BUILD_RESULT=$build GO_TESTS_RESULT=$go_tests IMAGE_RESULT=$image POSTGRES_RESULT=$postgres DASHBOARD_E2E_RESULT=$browser CHANGED_TESTS_RESULT=$changed SANDBOX_RESULT=$sandbox \
     "$validator"
 }
 validator_fails() {
@@ -209,21 +209,72 @@ validator_fails true success success success success success cancelled
 validator_fails false skipped skipped skipped skipped success
 validator_fails false skipped skipped skipped skipped skipped success
 validator_fails false success skipped skipped
+validator_fails true success success success success success success failure
+validator_fails true success success success success success success skipped
+validator_fails false skipped skipped skipped skipped skipped skipped success
 validator_fails invalid success success success
 validator_fails true failure success success
 validator_fails true success failure success
 if RUN_FULL=false CLASSIFY_RESULT=failure ATTRIBUTION_RESULT=success VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
+  BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted classifier failure'
 fi
 if RUN_FULL=false CLASSIFY_RESULT=success ATTRIBUTION_RESULT=failure VULNERABILITY_RESULT=success \
-  BUILD_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
+  BUILD_RESULT=skipped GO_TESTS_RESULT=skipped IMAGE_RESULT=skipped POSTGRES_RESULT=skipped DASHBOARD_E2E_RESULT=skipped CHANGED_TESTS_RESULT=skipped SANDBOX_RESULT=skipped "$validator" >/dev/null 2>&1; then
   fail 'aggregate accepted attribution failure'
 fi
 for vulnerability in failure skipped cancelled; do
   if VULNERABILITY_RESULT=$vulnerability validator_succeeds false skipped skipped skipped >/dev/null 2>&1; then
     fail "aggregate accepted a dependency vulnerability scan result of $vulnerability"
   fi
+done
+
+# Main skips its checks only for files that a merged, passed pull request tested. A stand-in gh gives each answer.
+new_repo reuse
+add_and_commit cmd/change.go
+MERGED=$(git -C "$TEST_REPO" rev-parse HEAD)
+TREE=$(git -C "$TEST_REPO" rev-parse 'HEAD^{tree}')
+HEAD_COMMIT=1111111111111111111111111111111111111111
+mkdir -p "$tmp_root/bin"
+cat > "$tmp_root/bin/gh" <<'GH'
+#!/usr/bin/env bash
+case $2 in
+  */pulls) answer=$FAKE_PULLS ;;
+  */git/commits/*) answer=$FAKE_TREE ;;
+  */runs\?*) answer=$FAKE_RUNS ;;
+esac
+[[ $answer != error ]] || { echo '{"message":"no"}'; exit 1; }
+jq -r "$4" <<< "$answer"
+GH
+chmod +x "$tmp_root/bin/gh"
+pull() {
+  printf '{"merge_commit_sha":"%s","merged_at":%s,"base":{"ref":"%s"},"head":{"sha":"%s"}}' "${1:-$MERGED}" "${2:-\"now\"}" "${3:-main}" "$HEAD_COMMIT"
+}
+reuse() {
+  local want=$1 name=$2 pulls=$3 tree=$4 runs=$5 got
+  got=$(cd "$TEST_REPO" && PATH="$tmp_root/bin:$PATH" FAKE_PULLS=$pulls FAKE_TREE=$tree FAKE_RUNS=$runs \
+    "$repo_root/.github/workflows/reuse-pull-request-checks.sh" owner/name "$MERGED" 2>/dev/null) || fail "reuse failed: $name"
+  [[ $got == "$want" ]] || fail "reuse, $name: expected '$want', got '$got'"
+}
+same="{\"tree\":{\"sha\":\"$TREE\"}}"
+other='{"tree":{"sha":"2222222222222222222222222222222222222222"}}'
+passed='{"total_count":1}'
+reuse run_full=false 'the same files passed' "[$(pull)]" "$same" "$passed"
+reuse '' 'main moved on' "[$(pull)]" "$other" "$passed"
+reuse '' 'no passed run' "[$(pull)]" "$same" '{"total_count":0}'
+reuse '' 'pushed without a pull request' '[]' "$same" "$passed"
+reuse '' 'two pull requests' "[$(pull),$(pull)]" "$same" "$passed"
+reuse '' 'another merge commit' "[$(pull "$HEAD_COMMIT")]" "$same" "$passed"
+reuse '' 'not merged' "[$(pull '' null)]" "$same" "$passed"
+reuse '' 'merged elsewhere' "[$(pull '' '' next)]" "$same" "$passed"
+reuse '' 'pull requests unreadable' error "$same" "$passed"
+reuse '' 'files unreadable' "[$(pull)]" error "$passed"
+reuse '' 'runs unreadable' "[$(pull)]" "$same" error
+for packages in go.sum frontend/package-lock.json; do
+  add_and_commit "$packages"
+  MERGED=$(git -C "$TEST_REPO" rev-parse HEAD)
+  TREE=$(git -C "$TEST_REPO" rev-parse 'HEAD^{tree}')
+  reuse '' "$packages changed" "[$(pull)]" "{\"tree\":{\"sha\":\"$TREE\"}}" "$passed"
 done
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
@@ -234,9 +285,11 @@ fi
 for required in \
   '  pull_request:' \
   '    branches: [main]' \
-  '      run_full: ${{ steps.changes.outputs.run_full }}' \
+  '      run_full: ${{ steps.reuse.outputs.run_full || steps.changes.outputs.run_full }}' \
   "if: always() && needs.classify.outputs.run_full != 'false'" \
   '  linux-build:' \
+  '  go-tests:' \
+  '      - go-tests' \
   '      - name: Test coverage gate' \
   '        run: make test-coverage' \
   '        run: make lint' \
@@ -268,6 +321,7 @@ for required in \
   'test "$ATTRIBUTION_RESULT" = success' \
   'test "$BUILD_RESULT" = skipped' \
   'test "$BUILD_RESULT" = success' \
+  'test "$GO_TESTS_RESULT" = success' \
   'test "$IMAGE_RESULT" = success' \
   'test "$POSTGRES_RESULT" = success' \
   'test "$DASHBOARD_E2E_RESULT" = skipped' \

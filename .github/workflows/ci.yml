@@ -14,8 +14,12 @@ jobs:
   classify:
     name: Classify changed paths
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
     outputs:
-      run_full: ${{ steps.changes.outputs.run_full }}
+      run_full: ${{ steps.reuse.outputs.run_full || steps.changes.outputs.run_full }}
     steps:
       - name: Check out repository history
         uses: actions/checkout@v4
@@ -29,6 +33,14 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_NAME: ${{ github.event_name }}
         run: .github/workflows/classify-ci-changes.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
+
+      # Most merges bring main exactly the files their pull request already tested. Main then goes straight to publishing.
+      - name: Look for the same files in a passed pull request
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/workflows/reuse-pull-request-checks.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   commit-attribution:
     name: Commit attribution
@@ -66,7 +78,7 @@ jobs:
         run: make vulncheck
 
   linux-build:
-    name: Linux build, test, and vet
+    name: Linux build, lint, and vet
     runs-on: ubuntu-latest
     needs: [classify]
     if: always() && needs.classify.outputs.run_full != 'false'
@@ -101,6 +113,33 @@ jobs:
       - name: Check Kubernetes manifests
         run: make kubernetes-check
 
+      - name: Vet
+        run: make vet
+
+      - name: Staticcheck
+        run: make lint
+
+  go-tests:
+    name: Go tests and coverage
+    runs-on: ubuntu-latest
+    needs: [classify]
+    if: always() && needs.classify.outputs.run_full != 'false'
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+
       - name: Install bubblewrap for host sandbox tests
         # Ubuntu 24.04 lets only programs with an AppArmor profile create user namespaces. This profile, the one the
         # Worker guide gives, allows it for bwrap alone and leaves the restriction on for every other program.
@@ -130,12 +169,6 @@ jobs:
           FACTORY_REQUIRE_CADDY: '1'
         run: make test-coverage
 
-      - name: Vet
-        run: make vet
-
-      - name: Staticcheck
-        run: make lint
-
   dashboard-browser-e2e:
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
@@ -145,24 +178,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Dashboard browser E2E (1 of 3)
+          - name: Dashboard browser E2E (1 of 4)
             script: test:e2e:main
-            args: --shard=1/3
+            args: --shard=1/4
             report: dashboard-1
-          - name: Dashboard browser E2E (2 of 3)
+          - name: Dashboard browser E2E (2 of 4)
             script: test:e2e:main
-            args: --shard=2/3
+            args: --shard=2/4
             report: dashboard-2
-          - name: Dashboard browser E2E (3 of 3)
+          - name: Dashboard browser E2E (3 of 4)
             script: test:e2e:main
-            args: --shard=3/3
+            args: --shard=3/4
             report: dashboard-3
+          - name: Dashboard browser E2E (4 of 4)
+            script: test:e2e:main
+            args: --shard=4/4
+            report: dashboard-4
           - name: Dashboard accounts and sign-in
             script: test:e2e:accounts
             report: dashboard-accounts
-          - name: User journeys
+          - name: User journeys (1 of 2)
             script: test:journeys
-            report: journeys
+            args: --shard=1/2
+            report: journeys-1
+          - name: User journeys (2 of 2)
+            script: test:journeys
+            args: --shard=2/2
+            report: journeys-2
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -246,9 +288,20 @@ jobs:
           name: changed-tests-report
           path: frontend/test-results
 
+  # Each suite builds its own images from the same Dockerfile, so nothing is built only to see that it builds.
   container-image:
-    name: Compose images and end-to-end suite
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: End-to-end suite
+            sandbox: 'off'
+            report: e2e
+          - name: End-to-end suite, agents in the Docker sandbox
+            sandbox: 'on'
+            report: e2e-sandbox
     env:
       POSTGRES_PASSWORD: ci-config-validation-only
     needs: [classify]
@@ -268,14 +321,8 @@ jobs:
       - name: Check Compose contract
         run: make compose-check
 
-      - name: Build images
-        run: make container-build
-
-      - name: End-to-end suite
-        run: make e2e
-
-      - name: End-to-end suite with agents in the Docker sandbox
-        run: make e2e SANDBOX=on
+      - name: Run the suite
+        run: make e2e SANDBOX=${{ matrix.sandbox }}
 
       - name: Collect end-to-end service logs
         if: failure()
@@ -285,7 +332,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-report
+          name: ${{ matrix.report }}-report
           path: e2e/report
 
   postgres-store-integration:
@@ -357,6 +404,7 @@ jobs:
       - commit-attribution
       - dependency-vulnerabilities
       - linux-build
+      - go-tests
       - container-image
       - postgres-store-integration
       - dashboard-browser-e2e
@@ -373,6 +421,7 @@ jobs:
           ATTRIBUTION_RESULT: ${{ needs.commit-attribution.result }}
           VULNERABILITY_RESULT: ${{ needs.dependency-vulnerabilities.result }}
           BUILD_RESULT: ${{ needs.linux-build.result }}
+          GO_TESTS_RESULT: ${{ needs.go-tests.result }}
           IMAGE_RESULT: ${{ needs.container-image.result }}
           POSTGRES_RESULT: ${{ needs.postgres-store-integration.result }}
           DASHBOARD_E2E_RESULT: ${{ needs.dashboard-browser-e2e.result }}
@@ -380,7 +429,7 @@ jobs:
           SANDBOX_RESULT: ${{ needs.sandbox-docker.result }}
         run: .github/workflows/validate-ci-results.sh
 
-  # Every merge that passes moves the dev tag, which a test installation can follow.
+  # Every merge whose files passed, here or in their pull request, moves the dev tag, which a test installation can follow.
   dev-images:
     name: Publish dev images
     needs: [ci-result]
