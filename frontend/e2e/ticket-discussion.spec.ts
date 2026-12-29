@@ -196,9 +196,9 @@ test('the ticket leaves room below Board and above Complete', async ({ page }, i
   const dialog = page.getByRole('dialog', { name: 'Ticket review' });
   const complete = dialog.getByRole('button', { name: 'Complete' });
   await expect(complete).toBeVisible();
-  const facts = (await dialog.locator('.ticket-facts').boundingBox())!;
+  const heading = (await dialog.getByRole('heading', { level: 2 }).boundingBox())!;
   expect.soft((await dialog.boundingBox())!.y).toBeGreaterThanOrEqual(title.y + title.height);
-  expect((await complete.boundingBox())!.y - facts.y - facts.height).toBeGreaterThanOrEqual(8);
+  expect((await complete.boundingBox())!.y - heading.y - heading.height).toBeGreaterThanOrEqual(8);
 });
 
 test('a phone on its side gives the ticket nearly the whole height', async ({ page }, info) => {

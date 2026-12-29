@@ -11,7 +11,7 @@ import { awkwardReview, expectNothingBroken, longTitle, longWord } from './awkwa
 // | Long title, labels, names; 30 criteria, 60 assets | a full ticket: the side stays while the discussion moves|
 // | 100 assets, wider text                           | the side scrolls by itself, also with wider text        |
 // | No criteria, assets or description               | an almost empty ticket has a short side                 |
-// | Todo, started, working, question, failed, done   | each state keeps its decision beside its result         |
+// | Todo, started, working, question, failed, done, merged| each state keeps its decision beside its result         |
 // | Reader without rights                            | a reader sees the same places without controls          |
 // | Menus from the side                              | menus are not cut off by the side                       |
 // | Dates, goal and asset search in a narrow place   | forms fit in the side                                   |
@@ -19,7 +19,8 @@ import { awkwardReview, expectNothingBroken, longTitle, longWord } from './awkwa
 // | Editing while live updates arrive                | a live update keeps the words and the place             |
 // | Window made narrower, iPad turned while typing   | words and focus stay when the columns change            |
 // | Work starts while the side is in use             | work that starts keeps the focus on the assignee        |
-// | Sticky Approve row; on-screen keyboard           | the decision stays in sight over the left column only   |
+// | Sticky Approve row                               | the decision stays in sight over the left column only   |
+// | Touch keyboard shrinks the viewport              | the editor stays above the keyboard                    |
 // | Print; reduced motion                            | print shows the whole side                              |
 // | Coming back from a link                          | back from a link restores the place                     |
 // | Keyboard and screen reader order                 | Tab goes through the ticket in one order                |
@@ -70,6 +71,7 @@ for (const [width, height, count] of [[390, 844, 1], [820, 1180, 1], [1180, 820,
         expect(fact.width).toBeGreaterThanOrEqual(280);
         expect(fact.width).toBeLessThanOrEqual(340);
         expect(text.width).toBeGreaterThan(fact.width * 1.4);
+        expect(await review(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
         const state = await box(facts(page).locator('.ticket-state'));
         expect(Math.abs(state.y + state.height / 2 - head.y - head.height / 2), 'the state stands beside the title').toBeLessThan(2);
         under(head, text); under(text, field); under(fact, goals); under(goals, mentioned);
@@ -79,7 +81,9 @@ for (const [width, height, count] of [[390, 844, 1], [820, 1180, 1], [1180, 820,
   });
 
   test('a full ticket: the side stays while the discussion moves', async ({ page }) => {
-    await openReview(page, awkwardReview());
+    const full = awkwardReview();
+    await openReview(page, { ...full, thread: { ...full.thread, position: 1 } });
+    await expect(facts(page).getByText(full.thread.labels![2])).toBeVisible();
     await expect(review(page).getByText('Looks good on my phone.')).toBeVisible();
     for (const place of ['pop-up', 'page']) {
       if (place === 'page') await fullPage(page);
@@ -105,7 +109,7 @@ test.describe('two columns', () => {
   test.use({ viewport: { width: 1180, height: 820 } });
 
   test('the side scrolls by itself, also with wider text', async ({ page }) => {
-    await openReview(page, { ...awkwardReview(), assets: Array.from({ length: 100 }, (_, i) => ({ ...asset(i, i % 2 ? 'changed' : 'mentioned'), title: i ? longWord : longTitle })) });
+    await openReview(page, { ...awkwardReview(), assets: Array.from({ length: 100 }, (_, i) => ({ ...asset(i, i % 2 ? 'changed' : 'mentioned'), title: i ? longWord : longTitle, by: { id: 'bob', name: 'Bob Lee', kind: 'person' } })) });
     await page.evaluate(() => { document.documentElement.style.fontSize = '107.5%'; document.querySelector<HTMLElement>('.request-peek')!.style.letterSpacing = '.02em'; });
     const more = side(page).getByRole('button', { name: /^Show \d+ more$/ });
     while (await more.count()) await more.last().click();
@@ -120,6 +124,9 @@ test.describe('two columns', () => {
     await expect(last).toHaveAttribute('title', new RegExp('A-98$'));
     const remove = side(page).getByRole('button', { name: /^Remove .* from ticket$/ }).last();
     await expect(remove).toBeInViewport({ ratio: 1 });
+    await last.focus();
+    await expect(last.getByRole('img', { name: 'Bob Lee' })).toBeInViewport({ ratio: 1 });
+    expect(await last.locator('.asset-title > :last-child').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await expectNothingBroken(page, '.thread-result');
   });
 
@@ -142,11 +149,13 @@ test.describe('two columns', () => {
     'Needs you': { set: { thread: { status: 'needs_answer' }, jobs: [asks] }, buttons: ['Answer'], text: 'Needs you' },
     'Ready to review': { set: {}, buttons: ['Send back', 'Approve'], text: 'Ready to review' },
     'Run failed': { set: { thread: { status: 'done', outcome: 'failed', failure_reason: 'The list was missing.' }, jobs: [failed] }, buttons: ['Send back'], text: 'Run failed' },
+    merged: { set: { thread: { completed_at: at }, jobs: [result({ pull_request: { number: 3, url: 'https://github.com/example/site/pull/3', review: { state: 'merged', by: 'maya', at } } })] }, buttons: ['Comment'], text: 'Done' },
     Done: { set: { thread: { completed_at: at } }, buttons: ['Comment'], text: 'Done' },
   };
   for (const [name, { set, buttons, text }] of Object.entries(states)) test(`each state keeps its decision beside its result: ${name}`, async ({ page }) => {
     await openReview(page, { ...set, criteria: three });
     await expect(facts(page).locator('.ticket-state')).toContainText(text);
+    if (name === 'merged') await expect(review(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
     const edge = (await box(side(page))).x;
     for (const label of buttons) {
       const button = review(page).getByRole('button', { name: label, exact: true });
@@ -312,8 +321,11 @@ test.describe('two columns', () => {
 
   test('print shows the whole side', async ({ page }) => {
     await openReview(page, awkwardReview());
-    await fullPage(page);
     await page.emulateMedia({ media: 'print', reducedMotion: 'reduce' });
+    const sheet = page.locator('.request-peek');
+    await expect(sheet).toHaveCSS('animation-name', 'none');
+    expect(await sheet.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true);
+    await fullPage(page);
     expect(await side(page).evaluate(node => getComputedStyle(node).display === 'contents' || node.scrollHeight <= node.clientHeight + 1)).toBe(true);
     await expect(side(page).getByRole('checkbox')).toHaveCount(30);
   });
@@ -337,8 +349,23 @@ for (const [width, height] of [[820, 1180], [1180, 820]]) test(`Tab goes through
 
 test.describe('touch', () => {
   test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
-  test('a long press moves a criterion inside the side', async ({ page }) => {
+  test('the editor stays above the keyboard', async ({ page }) => {
     await openReview(page, long);
+    await criteriaList(page).getByRole('button', { name: 'Add criterion' }).tap();
+    const editor = criteriaList(page).getByRole('textbox', { name: 'Criterion' });
+    await editor.fill('Keep typing');
+    await page.setViewportSize({ width: 1180, height: 360 });
+    await expect(editor).toBeInViewport({ ratio: 1 });
+    await expect(editor).toBeFocused();
+  });
+
+  test('a long press moves a criterion inside the side', async ({ page }) => {
+    const mock = await openReview(page, long);
+    await page.route(`**/ui/api/v1/threads/${requestID}/criteria/b/position`, route => {
+      const [a, b, c] = mock.criteria!;
+      mock.criteria = [b, a, c];
+      return route.fulfill({ json: b });
+    });
     const middle = criteriaList(page).getByRole('button', { name: 'Edit Works on a phone' });
     await middle.dispatchEvent('pointerdown', { pointerType: 'touch', button: 0, bubbles: true, isPrimary: true });
     const up = criteriaList(page).getByRole('button', { name: 'Move up' });
@@ -346,5 +373,8 @@ test.describe('touch', () => {
     const buttons = criteriaList(page).locator('[data-line=b] button');
     for (const button of await buttons.all()) expect((await box(button)).height).toBeGreaterThanOrEqual(44);
     await expectNothingBroken(page, '.thread-result');
+    await middle.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+    await up.tap();
+    await expect(criteriaList(page).getByRole('checkbox').first()).toHaveAccessibleName('Works on a phone');
   });
 });

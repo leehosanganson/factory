@@ -40,7 +40,7 @@ async function ordered(page: Page, words: string[]) {
 
 test('description, composer, controls, then newest messages', async ({ page }) => {
   await crowded(page);
-  await expect(review(page).locator('.ticket-story ~ .composer-slot ~ .discussion-tools ~ .ticket-discussion')).toBeVisible();
+  await expect(review(page).locator('.ticket-story ~ .ticket-talk > .composer-slot ~ .discussion-tools ~ .ticket-discussion')).toBeVisible();
   await expect(review(page).locator('.ticket-story')).toContainText('Greet people by name');
   await ordered(page, newest);
 });

@@ -385,9 +385,8 @@ test.describe('on a desktop', () => {
     await button.press('Enter');
     await expect(review(page).getByRole('heading', { level: 2 })).toBeFocused();
     await expect(selected).toBeInViewport({ ratio: 1 });
-    await expect.poll(async () => (await review(page).boundingBox())?.width).toBe(820);
+    await expect.poll(async () => (await review(page).boundingBox())?.width).toBe(1080);
     const box = (await review(page).boundingBox())!;
-    expect(box.width).toBe(820);
     expect(box.x * 2 + box.width).toBe(1280);
     await expect(review(page)).toHaveAttribute('aria-modal', 'true');
     await review(page).getByRole('button', { name: 'Close', exact: true }).click();

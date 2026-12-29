@@ -609,7 +609,7 @@ for (const restore of [false, true]) {
       const undo = review.getByRole('button', { name: 'Undo', exact: true });
       const link = (await review.getByRole('link', { name: 'Open this review on its own page' }).boundingBox())!;
       const button = (await undo.boundingBox())!;
-      expect(button.x + button.width, 'the link stands beside Undo').toBeLessThanOrEqual(link.x);
+      expect(button.y, 'the Undo toast clears the review link').toBeGreaterThanOrEqual(link.y + link.height);
       await undo.click();
     }
     await expect(status).toContainText('Ready to review');

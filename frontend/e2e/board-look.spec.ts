@@ -296,7 +296,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`Mine and Everyone ar
   expect(ground).not.toBe(words);
 });
 
-test('a ticket keeps its facts on one line, with its priority named and coloured', async ({ page }) => {
+test('a ticket stacks its facts, with its priority named and coloured', async ({ page }) => {
   await openBoard(page);
   await card(page, 'free').locator('.thread-select').click();
   const facts = page.locator('.request-peek .ticket-facts');
@@ -305,7 +305,8 @@ test('a ticket keeps its facts on one line, with its priority named and coloured
   await expect(priority).toHaveCSS('color', await colour(page, 'bad'));
   await expect(priority).toHaveAttribute('title', 'Urgent priority');
   const middles = await Promise.all([facts.locator('.status-chip'), facts.getByRole('button', { name: 'Assignee: No one' }), priority].map(async (item) => { const at = (await item.boundingBox())!; return Math.round(at.y + at.height / 2); }));
-  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThanOrEqual(2);
+  expect(middles[0]).toBeLessThan(middles[1]);
+  expect(middles[1]).toBeLessThan(middles[2]);
 });
 
 for (const phone of [false, true]) {

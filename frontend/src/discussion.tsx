@@ -205,8 +205,9 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
   useEffect(() => {
     const viewport = window.visualViewport;
     const sheet = composer.current?.closest<HTMLElement>('.request-peek');
-    if (!viewport || !sheet) return;
+    if (!viewport) return;
     const fit = () => {
+      if (!sheet) return;
       if (!window.matchMedia(narrowDiscussion).matches) {
         sheet.style.height = sheet.style.top = '';
         return;
@@ -214,13 +215,18 @@ export function Discussion({ heading, side, todo, actionable, run, agent, detail
       sheet.style.height = viewport.height + 'px';
       sheet.style.top = viewport.offsetTop + 'px';
     };
+    const resize = () => {
+      fit();
+      const field = document.activeElement;
+      if (field instanceof HTMLTextAreaElement && field.closest('.thread-result')) field.scrollIntoView({ block: 'nearest' });
+    };
     fit();
-    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('resize', resize);
     viewport.addEventListener('scroll', fit);
     return () => {
-      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('resize', resize);
       viewport.removeEventListener('scroll', fit);
-      sheet.style.height = sheet.style.top = '';
+      if (sheet) sheet.style.height = sheet.style.top = '';
     };
   }, []);
 

@@ -39,7 +39,7 @@ test('a Todo without assets can be edited entirely by keyboard, without duplicat
   await search(page);
   const link = mentioned(page).getByRole('link');
   await expect(link).toHaveAttribute('href', '#notebook/site/plan.md');
-  await expect(review(page).locator('.ticket-story + section')).toContainText('Mentioned');
+  await expect(review(page).locator('.ticket-story + .ticket-side')).toContainText('Mentioned');
   await add(page).press('Enter');
   await page.getByRole('searchbox').fill('release');
   await expect(page.getByRole('option')).toHaveCount(0);
@@ -335,7 +335,7 @@ test('Undo puts a changed asset back under Changed and leaves the saved folds al
   expect(await page.evaluate(() => localStorage.getItem('factory.ticket.folded.changed'))).toBe('1');
 });
 
-test('on the full page the heading is as wide as its list', async ({ page }) => {
+test('on the full page the heading fills the list up to the Add asset button', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openReview(page, { assets: [changedNote, note] });
   await page.getByRole('button', { name: 'Open full page' }).or(page.getByRole('link', { name: 'Open full page' })).click();
@@ -343,7 +343,9 @@ test('on the full page the heading is as wide as its list', async ({ page }) => 
   const right = async (part: ReturnType<typeof mentioned>) => { const box = (await part.boundingBox())!; return Math.round(box.x + box.width); };
   const list = page.getByRole('region', { name: 'Mentioned' });
   await expect(list).toBeVisible();
-  expect(await right(toggle(page, 'Mentioned 1').or(list.getByRole('button', { name: 'Mentioned 1' })).first())).toBe(await right(list));
+  const addButton = list.getByRole('button', { name: 'Add asset' });
+  expect(await right(list.getByRole('button', { name: 'Mentioned 1' }))).toBe(Math.round((await addButton.boundingBox())!.x));
+  expect(await right(addButton)).toBe(await right(list));
 });
 
 test.describe('touch targets', () => {
