@@ -80,7 +80,16 @@ Keep each pull request scoped and reviewable; split unrelated work into separate
 
 The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
 
-A pull request runs the tests and publishes nothing. After a merge, `main` runs every check again and then builds and publishes the `dev` images. You do not need to wait for `main` before the next merge.
+A pull request runs the tests its files can affect and publishes nothing:
+
+| Changed files | Checks |
+| --- | --- |
+| Documents only | None of the tests. A few documents are read by tests, such as the OpenAPI file; those run the tests that read them. |
+| Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL and sandbox tests, user journeys, the end-to-end suite, and the browser tests that read answers of the real server. |
+| Web app only (`frontend/src/` and its tests) | Build, all browser tests, user journeys and the end-to-end suite. |
+| Both, or anything else | Everything. |
+
+[`classify-ci-changes.sh`](.github/workflows/classify-ci-changes.sh) holds the list, and its test fails when a test names a file outside its own part, by a path that starts with `../`, and that file would not run it. After a merge, `main` runs every check again and then builds and publishes the `dev` images. You do not need to wait for `main` before the next merge.
 
 ## Static analysis
 
