@@ -3,6 +3,7 @@
 import type { Mention } from './user-mentions';
 
 export type Entry = {
+  client_id?: string;
   id: string;
   kind: 'request' | 'question' | 'result' | 'agent_reply' | 'comment' | 'steer_note' | 'status';
   job_id?: string;
@@ -31,7 +32,7 @@ export type Filter = typeof filters[number];
 const isEntry = (row: Entry | Run): row is Entry => 'kind' in row;
 
 export function rowKey(row: Entry | Run) {
-  return (isEntry(row) ? 'entry:' : 'job:') + row.id;
+  return isEntry(row) ? 'entry:' + (row.client_id ?? row.id) : 'job:' + row.id;
 }
 
 function category(row: Entry | Run) {
@@ -83,14 +84,14 @@ export function filterRows<R extends Run>(rows: (Entry | R)[], selected: Filter)
   return { messages: messages.length, mixed, filter, history: filter === 'All' ? rows : messages.filter(row => category(row) === filter) };
 }
 
-type Fold<R extends Run> = { placed: Set<R>; readOnly: boolean; actionable?: R; boundary?: string };
+type Fold<R extends Run> = { placed: Set<R>; readOnly: boolean; actionable?: R; boundary?: string; firstUnsent?: Entry };
 
 // earlierRows counts the oldest rows to fold away; 0 folds nothing. The last four messages stay open, and so do the
-// actionable run and `boundary`, the first open row while someone reads.
-export function earlierRows<R extends Run>(history: (Entry | R)[], { placed, readOnly, actionable, boundary }: Fold<R>) {
+// actionable run, unsent comments and `boundary`, the first open row while someone reads.
+export function earlierRows<R extends Run>(history: (Entry | R)[], { placed, readOnly, actionable, boundary, firstUnsent }: Fold<R>) {
   const fourth = history.filter(row => isEntry(row) ? row.kind !== 'status' : placed.has(row) || !readOnly && (row.reply || row.awaiting_answer)).at(-4);
   if (!fourth) return 0;
-  const open = [fourth, actionable, history.find(row => rowKey(row) === boundary)].map(row => row ? history.indexOf(row) : -1).filter(at => at >= 0);
+  const open = [fourth, actionable, firstUnsent, history.find(row => rowKey(row) === boundary)].map(row => row ? history.indexOf(row) : -1).filter(at => at >= 0);
   const earlier = Math.min(...open);
   return earlier >= 3 ? earlier : 0;
 }

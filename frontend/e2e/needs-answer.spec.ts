@@ -180,7 +180,7 @@ for (const [label, viewport] of viewports) {
       await page.getByLabel('Your answer').press('Control+Enter');
       await expect.poll(() => seen.followups.length).toBe(1);
       expect(seen.followups[0]).toEqual({ thread: 'ask-thread', task: 'Switch to the new grammar.' });
-      await expect(page.getByText('Answer sent. The agent is working on it.')).toBeVisible();
+      await expect(page.getByText('Answer sent.')).toBeVisible();
       // The answer field becomes a comment field without losing focus.
       await expect(page.getByLabel('Add a comment', { exact: true })).toBeFocused();
       await expect(page.locator('.request-details')).not.toHaveAttribute('open');
@@ -310,8 +310,10 @@ for (const [label, viewport] of viewports) {
       const field = page.locator('#thread-comment');
       await field.fill('Keep the old grammar.');
       await page.getByRole('button', { name: 'Answer', exact: true }).click();
-      await expect(page.locator('[data-message="error"]').filter({ hasText: message })).toBeVisible();
-      await expect(field).toHaveValue('Keep the old grammar.');
+      const failed = page.locator('.ticket-discussion li').filter({ hasText: 'Not sent' });
+      await expect(failed).toContainText('No agent available');
+      await expect(failed).toContainText('Keep the old grammar.');
+      await expect(field).toHaveValue('');
     });
 
     test('a queued request reads Queued, never Working, and stopping it says it will not start', async ({ page }) => {

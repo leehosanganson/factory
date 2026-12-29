@@ -142,7 +142,7 @@ test('a refused move reads the board again, so the next move uses the new neighb
   await expect.poll(() => order(page)).toEqual(['Alpha', 'Charlie', 'Delta']);
 });
 
-test('a change the server never answers ends after 15 seconds and lets the next one through', async ({ page }, info) => {
+test('a stalled change times out after 15 seconds without blocking another ticket', async ({ page }, info) => {
   await page.clock.install();
   const state = await open(page, info);
   let held = 0;
@@ -155,9 +155,8 @@ test('a change the server never answers ends after 15 seconds and lets the next 
   await page.keyboard.press('p');
   await page.getByRole('menuitemradio', { name: 'High' }).click();
   await expect(card(page, 'b').getByRole('img', { name: 'High priority' })).toBeVisible();
-  expect(state.fieldPuts).toEqual([]);
-  await page.clock.runFor(16_000);
   await expect.poll(() => state.fieldPuts).toEqual([{ id: 'b', field: 'priority', body: { priority: 'high' } }]);
+  await page.clock.runFor(16_000);
   await expect(card(page, 'a').locator('.ticket-priority')).toHaveCount(0);
   await expect(card(page, 'b').getByRole('img', { name: 'High priority' })).toBeVisible();
 });
@@ -169,16 +168,16 @@ test('signing out drops changes that were still waiting to be sent', async ({ pa
     await new Promise<void>((done) => { answer = done; });
     await route.abort().catch(() => undefined);
   });
-  for (const id of ['a', 'b']) {
-    await page.locator(`[data-thread-id="${id}"]`).focus();
+  for (const name of ['Urgent', 'High']) {
+    await page.locator('[data-thread-id="a"]').focus();
     await page.keyboard.press('p');
-    await page.getByRole('menuitemradio', { name: 'Urgent' }).click();
+    await page.getByRole('menuitemradio', { name }).click();
   }
-  await expect(card(page, 'b').getByRole('img', { name: 'Urgent priority' })).toBeVisible();
+  await expect(card(page, 'a').getByRole('img', { name: 'High priority' })).toBeVisible();
   const signBackIn = await signOutAndIn(page, info);
   answer();
   await signBackIn();
-  await expect(card(page, 'b').locator('.ticket-priority')).toHaveCount(0);
+  await expect(card(page, 'a').locator('.ticket-priority')).toHaveCount(0);
   await expect(page.locator('.action-toast')).toHaveCount(0);
   // A new change goes out at once and alone.
   await page.locator('[data-thread-id="c"]').focus();
