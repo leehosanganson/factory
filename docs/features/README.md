@@ -1,8 +1,16 @@
 # Implemented features
 
-This index links to documentation for behavior in the current Factory CLI and REST service. It describes shipped behavior, not completion of the target Factory Worker MVP. See the [Factory Worker MVP](../roadmap/factory-unit-mvp.md) for target direction. The linked guides are the detailed references; this page does not repeat their descriptions.
+Factory is a self-hosted web app for projects. People and agents share notes, tickets, goals and schedules. The Controller serves the API, keeps the work and assigns runs to Workers. A Worker runs an agent on its own computer and reports the result. See the [roadmap](../roadmap/roadmap.md) for proposals.
 
-## REST service and browser UI
+## Working in Factory
+
+- [Web app](rest-web-ui.md) - see a project as lists or a canvas, assign tickets to users or agents, review results and approve changes.
+- [Notes](notebooks.md) - edit Markdown together, comment on a passage and keep or drop agent suggestions. See the [live editing protocol](live-editing-contract.md).
+- [Tickets and runs](thread-model.md) and [ticket comments](ticket-comments.md) - plan work before starting an agent, [steer a run](live-steer.md) and discuss the result.
+- [Goals](goals.md) and [calendar](calendar.md) - plan related tickets, set dates and see upcoming schedule runs.
+- [Connect an agent](connected-agents.md) - let an agent on your computer work in Factory with your permissions.
+
+## Install and run Factory
 
 - [REST job server](rest-server.md)
 - [Run Factory with Docker Compose](docker-compose.md) - install from two files, behind your own reverse proxy or without one, update and back up.
@@ -14,11 +22,6 @@ This index links to documentation for behavior in the current Factory CLI and RE
 - [Desktop launcher core](desktop-launcher.md) - `factory start`, `stop` and `status` for the Compose stack, without a terminal.
 - [Optional three-service Compose stack](three-service-compose.md)
 - [Factory Desktop](desktop-client.md) - connect to an existing Factory server from Linux or macOS
-- [Embedded REST operator dashboard](rest-web-ui.md)
-- [Ticket comments and timeline](ticket-comments.md)
-- [Connect an agent to Factory](connected-agents.md) - let Claude or another agent on your computer manage tickets, projects, goals, schedules and notebooks for you.
-- [Goals](goals.md) - named groups of related requests in one project, with progress and pull requests.
-- [Calendar](calendar.md) - events, also repeating ones, with dated tickets and the coming runs of schedules, read as one range.
 
 ## Product evaluation
 
@@ -30,13 +33,14 @@ This index links to documentation for behavior in the current Factory CLI and RE
 
 ## Technical references
 
+- [HTTP API](../openapi/rest-api-v1.json)
 - [REST server configuration](rest-server-config.md)
 - [REST server operations](rest-server-operations.md)
 - [PostgreSQL store](postgres-store.md)
 - [Experimental Worker-local A2A Pi adapter](a2a-pi.md) - opt-in A2A 1.0 protocol bridge with native Pi supervision.
 - [REST worker processes](rest-worker.md) — standalone HTTP Worker API, its projects folder, and legacy direct-PostgreSQL Worker modes.
 - [Standalone Workers with Nix](nix-worker.md) — flake package, NixOS and nix-darwin service modules for bare-metal Workers.
-- [Notebooks](notebooks.md) — Markdown pages in a projects folder notebook, saved with conflict checks and kept in version control.
+- [Docker sandbox and model gateway](docker-sandbox-execution.md) - how a configured Worker isolates an agent run.
 - [REST job client](rest-client.md)
 - [Supervised systemd deployment](rest-server-systemd.md)
 

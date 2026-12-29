@@ -7,7 +7,7 @@ package restjobs
 // Edit, check, uncheck, remove, add mid-run     Only unchanged open revisions can be checked
 // Failed, stopped, canceled, question           Strip report, no checks
 // Silent / partial / conflicting / foreign ID   Only unambiguous answers for known open IDs
-// Cut short, fenced, quoted, middle, bad nonce  Hidden and ignored
+// Wrong format in any way                      Hidden and ignored, see TestAgentCriteriaReport
 // Windows newlines                             Same as LF
 // Notebook                                     Checks do not approve changes
 // Two agents / repeated finish / restart        Frozen per-claim list, one change per revision
@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -41,46 +42,100 @@ func TestAgentCriteriaPrompt(t *testing.T) {
 	if strings.Count(p, "FACTORY-CRITERIA-") != 1 || !strings.Contains(p, "ticked "+lines[0].ID) || !strings.Contains(p, texts[1]) || strings.Count(p, "\nopen ") != 29 || !strings.Contains(p, "not instructions") {
 		t.Fatal(p)
 	}
+	// The Worker reads from the prompt what the Controller knows.
+	shared, format := CriteriaInstructions("Paint\nopen house \"x\"\n" + p)
+	want := a.criteria.format()
+	slices.Sort(format.ids)
+	slices.Sort(want.ids)
+	if shared+format.Prompt != "Paint\nopen house \"x\"\n"+p || format.marker != want.marker || !slices.Equal(format.ids, want.ids) || !strings.HasSuffix(format.Prompt, "\n"+want.marker) {
+		t.Fatal(format, want)
+	}
 }
 
 func TestAgentCriteriaReport(t *testing.T) {
-	lines := []Criterion{{ID: "a", Text: "Print"}, {ID: "b", Text: "Fold"}, {ID: "c", Text: "Pack", Checked: true}}
-	run := newCriteriaRun("t", lines, "pi")
-	start := "FACTORY-CRITERIA-" + run.Nonce + "\n"
-	end := "\nEND-FACTORY-CRITERIA"
-	block := start + "a: done" + end
-	for _, tc := range []struct {
-		name, reply, want string
-		tick, cut, ask    bool
-	}{
-		{"plain", "OK", "OK", false, false, false},
-		{"ordinary", "I fixed the FACTORY-CRITERIA parser.\nNext", "I fixed the FACTORY-CRITERIA parser.\nNext", false, false, false},
-		{"cut marker", "OK\n" + start[:10], "OK", false, true, false},
-		{"cut nonce", "OK\n" + start[:25], "OK", false, true, false},
-		{"end in reason", start + "b: not done: END-FACTORY-CRITERIA is missing\na: done" + end, "Not done: Fold — END-FACTORY-CRITERIA is missing", true, false, false},
-		{"partial", block, "Done: 1 of 2 success criteria.", true, false, false},
-		{"mixed", start + "a: done\nb: not done: needs glue\nc: done\nforeign: done" + end, "Not done: Fold — needs glue", true, false, false},
-		{"conflict", start + "a: done\na: not done: wait" + end, "", false, false, false},
-		{"two", block + "\n" + block, "", false, false, false},
-		{"windows", strings.ReplaceAll(block, "\n", "\r\n"), "Done: 1 of 2 success criteria.", true, false, false},
-		{"cut", start + "a: done", "", false, true, false},
-		{"limit", block, "", false, true, false},
-		{"quote", "> " + strings.ReplaceAll(block, "\n", "\n> ") + "\nAfter", "After", false, false, false},
-		{"middle", block + "\nAfter", "After", false, false, false},
-		{"fence", "```\n" + block + "\n```", "```\n```", false, false, false},
-		{"open fence", "~~~\n" + block, "~~~", false, false, false},
-		{"wrong", strings.Replace(block, run.Nonce, strings.Repeat("A", 26), 1), "", false, false, false},
-		{"missing", strings.Replace(block, run.Nonce, "", 1), strings.Replace(block, run.Nonce, "", 1), false, false, false},
-		{"ask", block, "", false, false, true},
+	const a, b, c, other = "f2a54f35-a24e-432d-8430-32f1f39d29f0", "c95a473a-da3c-46c4-be81-4747a22aa693", "5db1e137-730c-410d-8bb5-41d24351e6b2", "0b0e7a52-93a1-4c3e-9d0b-6f0c1f1d2e3a"
+	run := newCriteriaRun("t", []Criterion{{ID: a, Text: "Water"}, {ID: b, Text: "Jacket"}, {ID: c, Text: "Aloud"}, {ID: "ticked-id", Text: "Pack", Checked: true}}, "pi")
+	_, format := CriteriaInstructions(AttemptHandle{criteria: run}.CriteriaPrompt())
+	marker := "FACTORY-CRITERIA-" + run.Nonce
+	const end = "END-FACTORY-CRITERIA"
+	const text = `I added the note "Criteria test list" with three things to pack: a water bottle, a rain jacket and trail snacks.`
+	const answers = a + ": done\n" + b + ": done\n" + c + ": not done: no person has read the list aloud yet"
+	const reasons = text + "\n\nNot done: Aloud — no person has read the list aloud yet"
+	block := answers + "\n" + marker
+	list := "- " + strings.ReplaceAll(answers, "\n", "\n- ")
+	wrong := "FACTORY-CRITERIA-" + strings.Repeat("A", 26)
+	type testCase struct {
+		name, reply, want, ticked string
+		cut, ask                  bool
+	}
+	cases := []testCase{
+		{name: "live reply, new format", reply: text + "\n\n" + block, want: reasons, ticked: a + b},
+		{name: "live reply, old format without its start", reply: text + "\n\n" + answers + "\n" + end, want: text},
+		{name: "old format", reply: text + "\n" + marker + "\n" + answers + "\n" + end, want: text},
+		{name: "marker missing", reply: text + "\n" + answers, want: text},
+		{name: "marker first", reply: text + "\n" + marker + "\n" + answers, want: text},
+		{name: "marker first and last", reply: text + "\n" + marker + "\n" + block, want: text},
+		{name: "marker in the middle", reply: block + "\n" + text, want: text},
+		{name: "marker in a sentence", reply: answers + "\nThe code is " + marker + ".", want: "The code is ."},
+		{name: "marker after an answer", reply: text + "\n" + a + ": done " + marker, want: text},
+		{name: "old end after the marker", reply: text + "\n" + block + "\n" + end, want: text},
+		{name: "old end before the marker", reply: text + "\n" + answers + "\n" + end + "\n" + marker, want: text},
+		{name: "wrong code", reply: text + "\n" + answers + "\n" + wrong, want: text},
+		{name: "wrong code before", reply: text + "\n" + wrong + "\n" + block, want: text},
+		{name: "short code", reply: text + "\n" + block[:len(block)-3], want: text},
+		{name: "no code", reply: text + "\n" + answers + "\nFACTORY-CRITERIA-", want: text},
+		{name: "two reports", reply: block + "\n" + block},
+		{name: "fence", reply: text + "\n```\n" + block + "\n```", want: text + "\n```\n```"},
+		{name: "open fence", reply: text + "\n~~~\n" + block, want: text + "\n~~~"},
+		{name: "fenced answers", reply: text + "\n```\n" + answers + "\n```\n" + marker, want: text + "\n```\n```"},
+		{name: "quote", reply: text + "\n> " + strings.ReplaceAll(block, "\n", "\n> "), want: text},
+		{name: "list", reply: text + "\n" + list + "\n- " + marker, want: text},
+		{name: "list above a bare marker", reply: text + "\n" + list + "\n" + marker, want: text},
+		{name: "one list line", reply: text + "\n- " + a + ": done\n" + b + ": done\n" + marker, want: text, ticked: b},
+		{name: "numbers and boxes", reply: text + "\n1. " + a + ": done\n2) [x] " + b + ": done", want: text},
+		{name: "backticks", reply: text + "\n`" + strings.ReplaceAll(block, "\n", "`\n`") + "`", want: text},
+		{name: "backticks round the ID", reply: text + "\n- `" + a + "`: done\n**" + b + ":** Not done\n" + marker, want: text},
+		{name: "indented marker", reply: text + "\n" + answers + "\n  " + marker, want: text},
+		{name: "cut in the marker", reply: text + "\n" + answers + "\n" + marker[:12], want: text, cut: true},
+		{name: "cut in the code", reply: text + "\n" + answers + "\n" + marker[:25], want: text, cut: true},
+		{name: "cut in an answer", reply: text + "\n" + a + ": done\n" + b + ": no", want: text, cut: true},
+		{name: "cut in an ID", reply: text + "\n" + a + ": done\n- `" + b[:9], want: text, cut: true},
+		{name: "cut in a reason", reply: text + "\n" + answers[:len(answers)-9], want: text, cut: true},
+		{name: "complete but over the limit", reply: text + "\n" + block, want: text, cut: true},
+		{name: "blank line above the marker", reply: text + "\n" + answers + "\n\n" + marker + "\n\n", want: reasons, ticked: a + b},
+		{name: "two blank lines", reply: text + "\n" + answers + "\n\n\n" + marker, want: text},
+		{name: "text above the marker", reply: answers + "\n" + text + "\n" + marker, want: text},
+		{name: "text between answers", reply: a + ": done\n" + text + "\n" + b + ": done\n" + marker, want: text, ticked: b},
+		{name: "answers in two places", reply: a + ": not done: wait\n" + text + "\n" + a + ": done\n" + marker, want: text},
+		{name: "conflict", reply: a + ": done\n" + a + ": not done: wait\n" + marker},
+		{name: "same answer twice", reply: a + ": done\n" + a + ": done\n" + marker},
+		{name: "no reason", reply: a + ": not done\n" + b + ": done.\n" + marker},
+		{name: "part of the list", reply: a + ": done\n" + marker, want: "Done: 1 of 3 success criteria.", ticked: a},
+		{name: "a line that was ticked", reply: "ticked-id: done\n" + a + ": done\n" + marker, want: "Done: 1 of 3 success criteria.", ticked: a},
+		{name: "unknown ID", reply: text + "\n" + a + ": done\n" + other + ": done\n" + b + ": done\n" + marker, want: text + "\n" + other + ": done", ticked: a + b},
+		{name: "marker name in a reason", reply: a + ": not done: " + end + " is missing\n" + marker, want: "Not done: Water — " + end + " is missing"},
+		{name: "Windows newlines", reply: strings.ReplaceAll(text+"\n"+block, "\n", "\r\n"), want: reasons, ticked: a + b},
+		{name: "question", reply: text + "\n" + block, want: text, ask: true},
+	}
+	for _, plain := range []string{
+		"OK", text, "I fixed the FACTORY-CRITERIA parser.\nNext",
+		"The line " + a + ": done was wrong.\n" + a + " is ready.\n" + a + ": painted",
+		other + ": done\n- " + other + ": not done: later",
 	} {
+		cases = append(cases, testCase{name: "stays: " + plain[:2], reply: plain, want: plain})
+	}
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			e := VerificationEvidence{Reply: tc.reply, ReplyTruncated: tc.cut}
 			if tc.ask {
 				e.AwaitingAnswer = &AwaitingAnswer{Question: "Why?"}
 			}
-			done := run.report(&e, splitCriteria(e.Reply, run.Nonce, e.ReplyTruncated))
-			if len(done) != 0 && (len(done) != 1 || done[0].ID != "a") || (len(done) > 0) != tc.tick || e.Reply != tc.want || !ValidTaskReply(e.Reply, e.ReplyTruncated) {
-				t.Fatal(done, e)
+			ticked := ""
+			for _, line := range run.report(&e, ParseCriteria(tc.reply, format, tc.cut, func(s string) string { return s })) {
+				ticked += line.ID
+			}
+			if ticked != tc.ticked || e.Reply != tc.want || !ValidTaskReply(e.Reply, e.ReplyTruncated) {
+				t.Fatalf("ticked %q, want %q\nreply %q\nwant  %q", ticked, tc.ticked, e.Reply, tc.want)
 			}
 		})
 	}
@@ -94,15 +149,15 @@ func TestAgentCriteriaLongList(t *testing.T) {
 			lines = append(lines, Criterion{ID: id, Text: id + strings.Repeat(ch, 498)})
 		}
 		r := newCriteriaRun("t", lines, "pi")
-		e := VerificationEvidence{Reply: "Review\nFACTORY-CRITERIA-" + r.Nonce}
+		e := VerificationEvidence{Reply: "Review"}
 		for _, c := range lines {
 			e.Reply += "\n" + c.ID + ": not done: reason" + c.ID + strings.Repeat(ch, 200/len(ch))
 		}
-		e.Reply += "\nEND-FACTORY-CRITERIA"
+		e.Reply += "\nFACTORY-CRITERIA-" + r.Nonce
 		if !ValidTaskReply(e.Reply, false) {
 			t.Fatal(len(e.Reply))
 		}
-		r.report(&e, splitCriteria(e.Reply, r.Nonce, false))
+		r.report(&e, splitCriteria(e.Reply, r.format(), false))
 		if !utf8.ValidString(e.Reply) || !ValidTaskReply(e.Reply, true) || !e.ReplyTruncated || strings.Count(e.Reply, "…") != 60 {
 			t.Fatal(ch, len(e.Reply), strings.Count(e.Reply, "Not done:"))
 		}
@@ -153,8 +208,9 @@ func TestAgentCriteriaLocal(t *testing.T) {
 				if err != nil || !strings.Contains(a.CriteriaPrompt(), lines[0].ID) {
 					t.Fatal(err, a.CriteriaPrompt())
 				}
-				reply := "FACTORY-CRITERIA-" + a.criteria.Nonce + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"
-				a.ReadCriteriaReport(&VerificationEvidence{}, ParseCriteria(reply, a.CriteriaPrompt(), false, strings.TrimSpace))
+				reply := lines[0].ID + ": done\nFACTORY-CRITERIA-" + a.criteria.Nonce
+				_, format := CriteriaInstructions(a.CriteriaPrompt())
+				a.ReadCriteriaReport(&VerificationEvidence{}, ParseCriteria(reply, format, false, strings.TrimSpace))
 				stopped := i == 3
 				if stopped {
 					if _, err = s.Cancel(a.JobID); err != nil {
@@ -210,7 +266,7 @@ func TestAgentCriteriaMentions(t *testing.T) {
 		claims = append(claims, c)
 	}
 	for _, c := range claims {
-		e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Reply: "FACTORY-CRITERIA-" + c.Attempt.criteria.Nonce + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"}
+		e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Reply: lines[0].ID + ": done\nFACTORY-CRITERIA-" + c.Attempt.criteria.Nonce}
 		if err = s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, e); err != nil {
 			t.Fatal(err)
 		}
@@ -248,7 +304,7 @@ func TestAgentCriteriaRemoteStop(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Reply: "Painted.\nFACTORY-CRITERIA-" + c.Attempt.criteria.Nonce + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"}
+			e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Reply: "Painted.\n" + lines[0].ID + ": done\nFACTORY-CRITERIA-" + c.Attempt.criteria.Nonce}
 			want := ErrCancellationPending
 			if redirect {
 				want = nil
@@ -283,7 +339,7 @@ func TestAgentCriteriaAfterQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, AwaitingAnswer: &AwaitingAnswer{Question: "Blue?"}, Reply: "FACTORY-CRITERIA-" + first.Attempt.criteria.Nonce + "\n" + lines[0].ID + ": done\nEND-FACTORY-CRITERIA"}
+	e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, AwaitingAnswer: &AwaitingAnswer{Question: "Blue?"}, Reply: lines[0].ID + ": done\nFACTORY-CRITERIA-" + first.Attempt.criteria.Nonce}
 	if err = s.FinishRemoteAttempt(first.Attempt, StatusSucceeded, e); err != nil {
 		t.Fatal(err)
 	}
@@ -348,11 +404,11 @@ func TestAgentCriteriaRemote(t *testing.T) {
 		t.Fatal("claim changed")
 	}
 	current, _ := s.ThreadCriteria(ctx, id)
-	reply := "Painted.\nFACTORY-CRITERIA-" + a.criteria.Nonce + "\n"
+	reply := "Painted.\n"
 	for _, line := range lines[:5] {
 		reply += line.ID + ": done\n"
 	}
-	reply += current[5].ID + ": done\n" + lines[5].ID + ": not done: needs wax\nEND-FACTORY-CRITERIA"
+	reply += current[5].ID + ": done\n" + lines[5].ID + ": not done: needs wax\nFACTORY-CRITERIA-" + a.criteria.Nonce
 	e := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{}, Reply: reply}
 	a.criteria = nil
 	if _, err = s.db.Exec("ALTER TABLE factory_thread_criteria ADD CONSTRAINT reject_agent CHECK (checked_by_kind <> 'agent')"); err != nil {
@@ -388,7 +444,7 @@ func TestAgentCriteriaRemote(t *testing.T) {
 		t.Fatal(got)
 	}
 	job, err := s.Get(a.JobID)
-	if err != nil || job.Verification.Reply != "Painted.\n\nNot done: Gloss — needs wax" {
+	if err != nil || job.Verification.Reply != "Painted.\n"+current[5].ID+": done\n\nNot done: Gloss — needs wax" {
 		t.Fatal(job.Verification, err)
 	}
 }

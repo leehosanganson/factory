@@ -19,7 +19,7 @@ import { awkwardReview, expectNothingBroken } from './awkward-samples.js';
 // | Approved with the mouse or the keyboard        | after approving, focus is on the outcome                     |
 // | Merged by someone else while open              | a ticket finished elsewhere keeps the focus on the page      |
 // | Typing while it is merged                      | a ticket finished elsewhere keeps the focus on the page      |
-// | Note changes waiting for Keep; Todo, working, failed, done, a question, a reader | nothing is pinned when nothing is to decide |
+// | Notes without changes (with changes: keep-in-sight.spec.ts); Todo, working, failed, done, a question, a reader | nothing is pinned when nothing is to decide |
 // | Work that was finished but not sent            | work that is held back keeps its choice in sight             |
 // | The owner of someone else's ticket             | the owner of a teammate's ticket gets the same row           |
 // | Very narrow; larger text                       | the row fits a very narrow page and larger text              |
@@ -469,7 +469,7 @@ test('a ticket finished elsewhere leaves someone who types alone', async ({ page
 });
 
 const quiet: Record<string, Parameters<typeof openReview>[1]> = {
-  'note changes waiting for Keep': { jobs: [result({ reply, pull_request: undefined, changes: undefined, can_accept: true, verification: { checks: [], limitations: ['Factory did not run checks because this is a notebook.'] } })] },
+  'notes without changes': { jobs: [result({ reply, pull_request: undefined, changes: undefined, can_accept: true, verification: { checks: [], limitations: ['Factory did not run checks because this is a notebook.'] } })] },
   Todo: { thread: { status: 'todo', task: 'Say hello' }, jobs: [] },
   Working: { thread: { status: 'in_progress' }, jobs: [runningJob()] },
   Failed: { thread: { outcome: 'failed' }, jobs: [result({ status: 'failed', pull_request: undefined, changes: undefined })] },
