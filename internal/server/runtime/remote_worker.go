@@ -857,6 +857,8 @@ func retryRemoteFinish(ctx context.Context, client *remoteWorkerClient, attempt 
 	return retryRemoteFinishAfterStop(ctx, client, attempt, outcome, false)
 }
 
+var errRemoteFinishRejected = errors.New("remote Worker finish was rejected; assigned job remains inspectable")
+
 func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient, attempt remoteWorkerAttempt, outcome remoteWorkerFinish, cooperativelyStopped bool) error {
 	for {
 		requestCtx, cancel := context.WithTimeout(ctx, remoteWorkerHTTPTimeout)
@@ -899,7 +901,7 @@ func retryRemoteFinishAfterStop(ctx context.Context, client *remoteWorkerClient,
 				continue
 			}
 		}
-		return errors.New("remote Worker finish was rejected; assigned job remains inspectable")
+		return errRemoteFinishRejected
 	}
 }
 
@@ -1553,7 +1555,19 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		outcome.Evidence.Isolation = evidence.Run.Isolation
 		outcome.Evidence.Usage = evidence.Run.Usage
 	}
-	if err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true); err != nil && parent.Err() == nil {
+	err := retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true)
+	if errors.Is(err, errRemoteFinishRejected) && status == restjobs.StatusSucceeded && publication == nil && evidence.AwaitingAnswer == nil && !handedInFiles(handIn) && claim.Publication != nil && claim.Publication.Provider != "" {
+		// An older Controller takes no answer in place of a pull request, and none does while an earlier push is uncertain. The failure it knows ends the run with the answer kept.
+		outcome.Status, outcome.HandIn, outcome.Evidence.Failure = restjobs.StatusFailed, nil, restjobs.FailureNoChanges
+		outcome.Evidence.Checks = slices.Clone(outcome.Evidence.Checks)
+		for i := range outcome.Evidence.Checks {
+			if outcome.Evidence.Checks[i].Outcome == restjobs.VerificationPassed {
+				outcome.Evidence.Checks[i].Outcome = restjobs.VerificationNotCompleted
+			}
+		}
+		err = retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true)
+	}
+	if err != nil && parent.Err() == nil {
 		return err
 	}
 	return nil

@@ -158,6 +158,20 @@ func (r CriteriaReport) IsReply() bool {
 	return r.Found() && !r.cut && ValidTaskReply(r.full, false)
 }
 
+// Answered says that people get an answer: text, or a decision about a criterion, which the Controller puts into words.
+func (r CriteriaReport) Answered() bool {
+	if strings.TrimSpace(r.Text) != "" {
+		return true
+	}
+	for _, value := range r.answers {
+		reason, open := strings.CutPrefix(value, "not done: ")
+		if value == "done" || open && strings.TrimSpace(reason) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // ParseCriteria cleans text before it looks for the report, so colours cannot hide a marker.
 // Without a format there is nothing to look for, and text stays as it is.
 func ParseCriteria(text string, format ReportFormat, cut bool, clean func(string) string) CriteriaReport {
