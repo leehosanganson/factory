@@ -269,10 +269,15 @@ jobs:
         with:
           go-version: '1.26.12'
 
-      - name: Find the tests without stand-in answers
+      - name: Find the tests that read answers of the real server
         id: real
         run: |
-          tests=$(cd frontend && grep -LE "route\(|routeWebSocket|-mock'|mock[A-Z]" e2e/*.spec.ts)
+          cd frontend
+          tests=$({
+            grep -LE "route\(|routeWebSocket|-mock'|mock[A-Z]" e2e/*.spec.ts
+            grep -lE "route\.fetch\(" e2e/*.spec.ts
+          } | sort -u)
+          test -n "$tests"
           echo "$tests"
           echo "tests=${tests//$'\n'/ }" >> "$GITHUB_OUTPUT"
 
