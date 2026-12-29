@@ -5,7 +5,7 @@ import { expect, test, type Page } from './fixture.js';
 import { LiveMock } from './live-mock.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
-import { signIn } from './tickets-mock.js';
+import { signIn, todoRow } from './tickets-mock.js';
 
 // Every asset shows when it last changed. Tickets and schedules come from the real server with its own stream; notes and
 // pictures from a mock, because this server has no Worker to read them.
@@ -211,6 +211,81 @@ test('Assets reads only the project that changed, and keeps its rows meanwhile',
   // A connection that came back may have missed something.
   await tell('ready');
   await expect.poll(() => state.lists).toBe(lists + 3);
+});
+
+for (const alone of [false, true]) test(`Assets race: late pages cannot undo an edit or restore a hidden ticket${alone ? ', also when it was the only one' : ''}`, async ({ page }, info) => {
+  const { tell } = await openShop(page, info);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const threads = [todoRow('hidden', 'Hidden ticket'), ...(alone ? [] : [todoRow('edited', 'Old ticket')])];
+  const title = 'New ticket ' + 'x'.repeat(80);
+  await page.route('**/v1/threads/hidden', route => route.fulfill({ status: 404, json: {} }));
+  await page.route('**/v1/threads/edited', route => route.fulfill({ json: { thread: todoRow('edited', title) } }));
+  await page.route(/\/v1\/threads\?limit=100/, async route => {
+    const cursor = Number(new URL(route.request().url()).searchParams.get('cursor'));
+    if (cursor === 1) await wait;
+    if (cursor === 2) return route.fulfill({ status: 500, json: {} });
+    return route.fulfill({ json: { threads, has_more: true, next_cursor: String(cursor + 1) } });
+  });
+  await go(page, '#everything');
+  await expect(row(page, 'Hidden ticket')).toBeVisible();
+  await tell('threads', JSON.stringify({ ids: threads.map(({ id }) => id) }));
+  await expect(row(page, 'Hidden ticket')).toHaveCount(0);
+  await expect(row(page, 'New ticket')).toHaveCount(alone ? 0 : 1);
+  release();
+  await expect(page.locator('main').getByText(/ickets could not be loaded/)).toBeVisible();
+  await expect(row(page, 'New ticket')).toHaveCount(alone ? 0 : 1);
+  await expect(row(page, 'Hidden ticket')).toHaveCount(0);
+});
+
+test('Assets race: steady news lets a slow listing finish and queues one more', async ({ page }, info) => {
+  const { tell } = await openShop(page, info);
+  const news = () => tell('threads', JSON.stringify({ ids: Array.from({ length: 21 }, (_, i) => String(i)) }));
+  const second = () => page.evaluate(() => new Promise(resolve => { setTimeout(resolve, 1200); }));
+  const release: (() => void)[] = [];
+  const waits = [0, 1].map(n => new Promise<void>(resolve => { release[n] = resolve; }));
+  let listings = 0;
+  await page.route(/\/v1\/threads\?limit=100/, async route => {
+    if (route.request().url().includes('scope=project')) return route.fulfill({ json: { threads: [] } });
+    const n = ++listings;
+    await waits[n - 2];
+    await route.fulfill({ json: { threads: [todoRow('one', `Listing ${n}`)] } });
+  });
+  await go(page, '#everything');
+  await expect(row(page, 'Listing 1')).toBeVisible();
+  await news();
+  await expect.poll(() => listings).toBe(2);
+  for (let i = 0; i < 3; i++) {
+    await news();
+    await second();
+  }
+  expect(listings, 'the slow listing goes on').toBe(2);
+  release[0]();
+  await expect(row(page, 'Listing 2')).toBeVisible();
+  await expect.poll(() => listings).toBe(3);
+  release[1]();
+  await expect(row(page, 'Listing 3')).toBeVisible();
+  await second();
+  expect(listings, 'one more covers all the news').toBe(3);
+});
+
+test('Assets race: a failed live read before the first note arrives offers a retry', async ({ page }, info) => {
+  const { tell } = await openShop(page, info);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  await page.route('**/shop/pages', async route => {
+    if (++reads === 1) { await wait; return route.fallback(); }
+    return route.fulfill({ status: 500, json: {} });
+  }, { times: 2 });
+  await go(page, '#everything');
+  await expect.poll(() => reads).toBe(1);
+  await tell('notes', '{"projects":["shop"]}');
+  await expect.poll(() => reads).toBe(2);
+  release();
+  await expect(page.getByText(/Pages of .* could not be read/)).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(row(page, 'The plan')).toBeVisible();
 });
 
 test('a late first version cannot replace a live save', async ({ page }, info) => {

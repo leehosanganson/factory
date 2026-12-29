@@ -105,15 +105,16 @@ function useNotebooks(folders: string): NotebookLoad {
     async function load(name: string, refresh: boolean) {
       const current = start(name);
       let state: NotebookPages;
+      let keep = false;
       try {
         const value = await notebookLoad<PageList>(`/${encodeURIComponent(name)}/pages`, signal);
         state = { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false };
       } catch (error) {
-        // Keep rows after a transient failure, but not if access was taken away.
-        if (refresh && !(error instanceof NotebookError && error.code === 'not_found')) return;
+        // Keep what a read showed after a transient failure, but not if access was taken away.
+        keep = refresh && !(error instanceof NotebookError && error.code === 'not_found');
         state = { pages: [], truncated: false, failed: true };
       }
-      if (!signal.aborted && current()) setPages(previous => ({ ...previous, [name]: state }));
+      if (!signal.aborted && current()) setPages(previous => keep && previous[name] ? previous : { ...previous, [name]: state });
     }
     (async () => {
       let notebooks: NotebookSummary[];

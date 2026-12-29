@@ -14,11 +14,11 @@ const threadRows = `SELECT t.id,t.submitter,t.created_at,t.completed_at,t.comple
  t.changed_at,t.changed_by,t.changed_by_kind,
  e.created_at,COALESCE(e.author,''),COALESCE(e.author_kind,''),COALESCE(e.via,''),COALESCE(e.job_id,''),
  COALESCE(c.checked,false),COALESCE(c.checked_by,''),COALESCE(c.checked_by_kind,''),c.checked_at,COALESCE(c.created_by,''),COALESCE(c.created_by_kind,''),c.created_at,c.updated_at,
- COALESCE(r.agent,''),a.status_changed_at
+ COALESCE(r.agent,''),a.status_changed_at,a.updated_at
  FROM factory_threads t
  LEFT JOIN factory_thread_entries e ON e.seq=(SELECT seq FROM factory_thread_entries WHERE thread_id=t.id ORDER BY seq DESC LIMIT 1)
  LEFT JOIN factory_thread_criteria c ON c.id=(SELECT id FROM factory_thread_criteria WHERE thread_id=t.id ORDER BY updated_at DESC,position,id LIMIT 1)
- LEFT JOIN factory_agent_replies r ON r.job_id=(SELECT x.job_id FROM factory_agent_replies x JOIN factory_jobs y ON y.id=x.job_id WHERE x.thread_id=t.id AND y.status='succeeded' AND y.status_changed_at IS NOT NULL ORDER BY y.status_changed_at DESC,y.queue_sequence DESC LIMIT 1)
+ LEFT JOIN factory_agent_replies r ON r.job_id=(SELECT x.job_id FROM factory_agent_replies x JOIN factory_jobs y ON y.id=x.job_id WHERE x.thread_id=t.id AND y.status='succeeded' ORDER BY y.status_changed_at DESC NULLS LAST,y.updated_at DESC,y.queue_sequence DESC LIMIT 1)
  LEFT JOIN factory_jobs a ON a.id=r.job_id `
 
 type threadRow struct {
@@ -30,7 +30,7 @@ type threadRow struct {
 func (row *threadRow) scan(rows *sql.Rows) error {
 	t := &row.Thread
 	var created string
-	var completed, completedBy, ownerBy, ownerAt, written sql.NullString
+	var completed, completedBy, ownerBy, ownerAt, written, answered sql.NullString
 	var field, comment, reply threadChange
 	var via string
 	var line Criterion
@@ -38,7 +38,7 @@ func (row *threadRow) scan(rows *sql.Rows) error {
 		microsColumn{&field.at}, &field.by.ID, &field.by.Kind,
 		&written, &comment.by.ID, &comment.by.Kind, &via, &row.commentJob,
 		&line.Checked, &line.CheckedBy, &line.CheckedByKind, microsColumn{&line.CheckedAt}, &line.createdBy, &line.createdByKind, microsColumn{&line.createdAt}, microsColumn{&line.updatedAt},
-		&reply.by.ID, microsColumn{&reply.at}); err != nil {
+		&reply.by.ID, microsColumn{&reply.at}, &answered); err != nil {
 		return err
 	}
 	var err error
@@ -73,6 +73,12 @@ func (row *threadRow) scan(rows *sql.Rows) error {
 		}
 		row.change.note(at, comment.by)
 	}
+	// A reply from before its status time was stored has the time of its last write, as in statusAt.
+	if reply.at.IsZero() && answered.Valid {
+		if reply.at, err = time.Parse(time.RFC3339Nano, answered.String); err != nil {
+			return err
+		}
+	}
 	row.change.note(reply.at, Changer{ChangerAgent, reply.by.ID})
 	return nil
 }
@@ -98,6 +104,7 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 		if err := item.scan(rows); err != nil {
 			return nil, false, errors.New("decode Thread record")
 		}
+		item.Thread.JobIDs = []string{}
 		index[item.Thread.ID] = len(tickets)
 		tickets = append(tickets, item)
 		ids = append(ids, item.Thread.ID)

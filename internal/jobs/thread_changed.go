@@ -34,6 +34,7 @@ type threadChange struct {
 
 func (c *threadChange) note(at time.Time, by Changer) {
 	// Within one microsecond, later evidence wins: criterion, field, comment, reply, then runs in order.
+	// So a run wins over a field of the same microsecond, even when the field was written last.
 	at = at.Truncate(time.Microsecond)
 	if !at.IsZero() && !at.Before(c.at) {
 		c.at, c.by = at, by

@@ -2,7 +2,10 @@ package restjobs
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -10,6 +13,55 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 )
+
+func TestThreadPageUpgrade(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) {
+		s := openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "upgrade.db"))
+		checkThreadPageUpgrade(t, s, s.db, false, s.migrate)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		s := postgresTicketStore(t)
+		checkThreadPageUpgrade(t, s, s.db, true, s.migrate)
+	})
+}
+
+func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgres bool, migrate func(context.Context) error) {
+	ctx := context.Background()
+	id := boardTicket(t, s, "question")
+	_, err := s.AddComment(ctx, Comment{ThreadID: id, Key: "ask", Author: "bob", Body: "@codex", Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: "codex"}}}, Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := "factory_schema_migrations"
+	if postgres {
+		ledger = "factory_rest_schema_migrations"
+	}
+	for _, stmt := range append(rewindLastUpdated(postgres), `DELETE FROM `+ledger+` WHERE name LIKE '%last_updated.sql'`) {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answered := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	if _, err := db.Exec(`UPDATE factory_jobs SET status='succeeded',updated_at=$1 WHERE id IN (SELECT job_id FROM factory_agent_replies WHERE thread_id=$2)`, answered.Format(time.RFC3339Nano), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, err := s.ListThreads(ctx, 0, 0, 10)
+	if err != nil || len(page.Threads) != 1 {
+		t.Fatalf("listing after upgrade: %d tickets, %v", len(page.Threads), err)
+	}
+	row := page.Threads[0]
+	data, err := json.Marshal(row)
+	var fields map[string]json.RawMessage
+	if err != nil || json.Unmarshal(data, &fields) != nil || string(fields["job_ids"]) != "[]" {
+		t.Errorf("job_ids = %s, want []", fields["job_ids"])
+	}
+	if !row.UpdatedAt.Equal(answered) || row.UpdatedBy != (Changer{ChangerAgent, "codex"}) {
+		t.Errorf("last change = %s by %+v, want %s by codex", row.UpdatedAt, row.UpdatedBy, answered)
+	}
+}
 
 type pageQueries int
 
