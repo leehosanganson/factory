@@ -153,13 +153,29 @@ test('shows a move at once and takes it back with a message when the server refu
   await expect.poll(() => order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);
 });
 
-test('dragging a ticket at the edge reveals Working on a tablet', async ({ page }, info) => {
+test('the keyboard follows the pipeline on a tablet and puts questions first on a phone', async ({ page }, info) => {
+  const rows = [...boardRows(), todoRow('q', 'Question', { status: 'needs_answer' })];
+  await open(page, info, rows, { width: 820, height: 1180 });
+  await expect(lanes(page)).toHaveText(['Todo', 'Working', 'Needs you', 'Ready to review']);
+  for (const [from, to] of [['c', 'w'], ['w', 'q'], ['q', 'r']]) {
+    await card(page, from).locator('.ticket-open').focus();
+    const next = card(page, to).locator('.ticket-open');
+    for (let i = 0; i < 8 && !await next.evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+  }
+  await page.setViewportSize(phone);
+  await expect(lanes(page)).toHaveText(['Needs you', 'Todo', 'Working', 'Ready to review']);
+});
+
+test('dragging a ticket to the edge and back reveals Working on a tablet', async ({ page }, info) => {
   await open(page, info, boardRows(), { width: 820, height: 1180 });
   const track = page.locator('.ticket-lanes');
   const box = (await track.boundingBox())!;
   await lift(page, 'a');
   await page.mouse.move(box.x + box.width - 8, box.y + 60, { steps: 5 });
   await expect.poll(() => track.evaluate(el => el.scrollLeft)).toBeGreaterThan(360);
+  await page.mouse.move(box.x + 8, box.y + 60, { steps: 5 });
+  await expect.poll(() => track.evaluate(el => el.scrollLeft)).toBe(0);
   const work = await middle(card(page, 'w'));
   await page.mouse.move(work.x, work.y);
   await expect(lane(page, 'work')).toHaveAttribute('data-drop', 'assign');

@@ -50,8 +50,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await expect(page.getByRole('region', { name: 'No tickets yet', exact: true })).toBeVisible();
         await expect(empty.getByRole('heading')).toHaveText('Your first ticket');
         await expect(empty.locator('p')).toHaveCount(0);
-        await expect(empty.getByRole('listitem')).toHaveText(['Todo', 'Working', 'Ready to review', 'Done']);
-        await expect(empty.locator('li svg')).toHaveCount(4);
+        await expect(empty.getByRole('listitem')).toHaveText(['Todo', 'Working', 'Needs you', 'Ready to review', 'Done']);
+        await expect(empty.locator('li svg')).toHaveCount(5);
         // One primary action and three examples, no chat composer or Ask agent.
         await expect(empty.getByRole('button')).toHaveCount(4);
         await expect(empty.getByRole('button', { name: 'Add to Todo' })).toHaveCount(0);

@@ -132,6 +132,11 @@ Then('{string} is still in sight', ({ page }, name: string) => expect(review(pag
 When('I write the ticket {string} for tomorrow', ({ page }, title: string) => addTicket(page, title, { due: 'Tomorrow' }));
 When('I write the ticket {string} for {string}', ({ page }, title: string, assignee: string) => addTicket(page, title, { assignee }));
 
+Then('the Board columns read {string} from left to right', async ({ page }, names: string) => {
+  await openPage(page, 'Board');
+  await expect(page.locator('.ticket-lanes [id^="lane-"]')).toHaveText(names.split(', '));
+});
+
 Then('the Board shows {string} under {string}', async ({ page }, title: string, name: string) => {
   await openPage(page, 'Board');
   await expect(lane(page, name).filter({ hasText: title })).toBeVisible();
@@ -259,7 +264,7 @@ When('I close the ticket for good', async ({ page }) => {
 });
 Then('the Board does not show {string} as open work', async ({ page }, title: string) => {
   await openPage(page, 'Board');
-  for (const name of ['Todo', 'Working', 'Ready to review', 'Needs you', 'Stopped']) await expect(lane(page, name).filter({ hasText: title })).toHaveCount(0);
+  for (const name of ['Todo', 'Working', 'Needs you', 'Ready to review', 'Stopped']) await expect(lane(page, name).filter({ hasText: title })).toHaveCount(0);
 });
 
 When('I note {string} beside {string}', async ({ page }, words: string, line: string) => {

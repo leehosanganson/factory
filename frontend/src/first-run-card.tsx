@@ -2,7 +2,7 @@ import { useChangeRequest } from './change-request';
 import { TicketExamples } from './first-request';
 import { StateMark, statuses, type StatusKey } from './status';
 
-const path: StatusKey[] = ['todo', 'working', 'review', 'done'];
+const path: StatusKey[] = ['todo', 'working', 'needs_you', 'review', 'done'];
 
 export function EmptyRequests({ onNewRequest, searching }: { onNewRequest: () => void; searching: boolean }) {
   const start = <button type="button" aria-haspopup="dialog" onClick={onNewRequest}>New ticket</button>;

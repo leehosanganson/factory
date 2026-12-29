@@ -357,7 +357,7 @@ test('a draft dropped on the Working heading is sent once, also when only what w
   const words = page.locator('.draft-task');
   if (!await words.isVisible()) await page.locator('.drafts-tray summary').click();
   await page.locator('.waiting-toggle').click();
-  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Needs you', 'Working']);
+  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Working', 'Needs you']);
   const zone = page.getByRole('region', { name: 'Working drop zone', exact: true });
   const heading = page.getByRole('heading', { name: 'Working', exact: true });
   const start = async (from: ReturnType<Page['locator']>) => {

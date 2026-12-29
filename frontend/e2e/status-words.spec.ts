@@ -162,7 +162,7 @@ test('an Inbox notice shows the same status label as the review sheet, once per 
 test('lane titles use the status words', async ({ page }) => {
   await mockStates(page);
   await signIn(page);
-  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Needs you', 'Ready to review', 'Working']);
+  await expect(page.locator('.ticket-lanes .lane-heading h2')).toHaveText(['Todo', 'Working', 'Needs you', 'Ready to review']);
   await expect(page.locator('.done-lane h2')).toHaveText(/^Done/);
   await expect(page.locator('.ticket-rows h2')).toHaveText([/^Stopped/]);
 });
