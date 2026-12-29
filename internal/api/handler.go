@@ -82,6 +82,7 @@ type Config struct {
 	DashboardOperatorID    string
 	ProviderBackend        string
 	GitHubReviewer         *restprovider.GitHubPublisher
+	GitLabReviewer         *restprovider.GitLabPublisher
 	GitHubWebhook          GitHubWebhookConfig
 	RemoteWorkerAPI        *RemoteWorkerAPIConfig
 	WorkerMappingStatus    func() restserver.WorkerMappingStatus

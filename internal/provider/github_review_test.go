@@ -42,7 +42,7 @@ func TestGitHubReview(t *testing.T) {
 			defer srv.Close()
 			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
 			for range 2 {
-				got, err := json.Marshal(p.Review(t.Context(), "example/site", 3))
+				got, err := json.Marshal(p.Review(t.Context(), "example/site", 3, "run-1"))
 				if err != nil || string(got) != tc.want {
 					t.Fatalf("got %s (%v), want %s", got, err, tc.want)
 				}
@@ -58,6 +58,43 @@ func TestGitHubReview(t *testing.T) {
 	}
 }
 
+func TestConcurrentReview(t *testing.T) {
+	for _, fresh := range []bool{false, true} {
+		var calls atomic.Int32
+		started, release := make(chan struct{}), make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if calls.Add(1) == 1 {
+				close(started)
+				<-release
+				fmt.Fprint(w, `{"state":"closed","merged":false}`)
+				return
+			}
+			fmt.Fprint(w, `{"state":"closed","merged":true}`)
+		}))
+		p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
+		read := func() *PullRequestReview { return p.Review(t.Context(), "example/site", 3, "run-1") }
+		done := make(chan *PullRequestReview, 1)
+		go func() { done <- read() }()
+		<-started
+		if fresh {
+			got := p.ReviewFresh(t.Context(), "example/site", 3, "run-1")
+			close(release)
+			<-done
+			if got == nil || got.State != "merged" || read().State != "merged" || calls.Load() != 2 {
+				t.Error("old read replaced fresh review")
+			}
+		} else {
+			time.AfterFunc(50*time.Millisecond, func() { close(release) })
+			got := read()
+			<-done
+			if got == nil || got.State != "closed" || calls.Load() != 1 {
+				t.Error("simultaneous opens did not share one read")
+			}
+		}
+		srv.Close()
+	}
+}
+
 func TestGitHubReviewUnavailable(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -69,8 +106,10 @@ func TestGitHubReviewUnavailable(t *testing.T) {
 	client.Timeout = 100 * time.Millisecond
 	for _, token := range []string{"", "test-token"} {
 		p := NewGitHubPublisherWithTokenPushAt(srv.URL, token, client, nil)
-		if p.Review(t.Context(), "example/site", 3) != nil {
-			t.Error("unexpected review")
+		for range 2 {
+			if p.Review(t.Context(), "example/site", 3, "run-1") != nil {
+				t.Error("unexpected review")
+			}
 		}
 	}
 	if calls.Load() != 1 {

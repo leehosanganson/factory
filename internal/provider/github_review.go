@@ -17,60 +17,87 @@ type PullRequestReview struct {
 	By        string     `json:"by,omitempty"`
 	At        *time.Time `json:"at,omitempty"`
 	Base      string     `json:"base,omitempty"`
+	Head      string     `json:"-"`
 }
 
 type reviewCache struct {
 	sync.Mutex
-	entries map[string]cachedReview
+	entries map[string]*cachedReview
 }
 
 type cachedReview struct {
-	review  PullRequestReview
+	run     string
+	ready   chan struct{}
+	review  *PullRequestReview
 	expires time.Time
 }
 
-// Review reads GitHub without publishing or reconciling. Unavailable data is
-// distinct from a successful lookup that found no decisions.
-func (g *GitHubPublisher) Review(ctx context.Context, repository string, number int) *PullRequestReview {
+// The dashboard adds viewer-specific attribution. Never share that mutation.
+func (entry *cachedReview) copy() *PullRequestReview {
+	if entry.review == nil {
+		return nil
+	}
+	review := *entry.review
+	return &review
+}
+
+// Review reads GitHub without publishing or reconciling. A new run may have
+// updated the same pull request, so it cannot reuse the previous run's head.
+func (g *GitHubPublisher) Review(ctx context.Context, repository string, number int, run string) *PullRequestReview {
+	return g.review(ctx, repository, number, run, false)
+}
+
+// ReviewFresh always starts a new read for an approval decision.
+func (g *GitHubPublisher) ReviewFresh(ctx context.Context, repository string, number int, run string) *PullRequestReview {
+	return g.review(ctx, repository, number, run, true)
+}
+
+func (g *GitHubPublisher) review(ctx context.Context, repository string, number int, run string, fresh bool) *PullRequestReview {
 	if g == nil || g.client == nil || g.token == "" || validateProviderURL(g.apiURL) != nil || !ValidRepository(repository) || number < 1 {
 		return nil
 	}
-	endpoint := g.pullEndpoint(repository, number)
-	g.reviews.Lock()
-	entry := g.reviews.entries[endpoint]
-	g.reviews.Unlock()
-	if time.Now().Before(entry.expires) {
-		return &entry.review
-	}
+	return g.reviews.lookup(ctx, g.pullEndpoint(repository, number), run, fresh, g.readReview)
+}
+
+func (c *reviewCache) lookup(ctx context.Context, endpoint, run string, fresh bool, read func(context.Context, string) *PullRequestReview) *PullRequestReview {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	review := g.readReview(ctx, endpoint)
-	if review == nil {
-		return nil
+	c.Lock()
+	entry := c.entries[endpoint]
+	if !fresh && entry != nil && entry.run == run && (entry.expires.IsZero() || time.Now().Before(entry.expires)) {
+		c.Unlock()
+		select {
+		case <-entry.ready:
+			return entry.copy()
+		case <-ctx.Done():
+			return nil
+		}
 	}
-	g.reviews.Lock()
-	defer g.reviews.Unlock()
-	if g.reviews.entries == nil {
-		g.reviews.entries = make(map[string]cachedReview)
+	if c.entries == nil {
+		c.entries = make(map[string]*cachedReview)
 	}
-	if len(g.reviews.entries) >= 500 {
-		for key := range g.reviews.entries {
-			delete(g.reviews.entries, key)
+	if entry == nil && len(c.entries) >= 500 {
+		for key := range c.entries {
+			delete(c.entries, key)
 			break
 		}
 	}
-	g.reviews.entries[endpoint] = cachedReview{*review, time.Now().Add(time.Minute)}
-	return review
-}
+	// Install before reading. A superseded or forgotten read finishes only
+	// its own entry, never overwriting the newer one in the map.
+	entry = &cachedReview{run: run, ready: make(chan struct{})}
+	c.entries[endpoint] = entry
+	c.Unlock()
 
-// ReviewFresh reads the review from GitHub, skipping any cached answer, for a
-// decision such as a merge that must not act on a stale review.
-func (g *GitHubPublisher) ReviewFresh(ctx context.Context, repository string, number int) *PullRequestReview {
-	if g == nil {
-		return nil
+	entry.review = read(ctx, endpoint)
+	ttl := time.Minute
+	if entry.review == nil {
+		ttl = 5 * time.Second
 	}
-	g.forgetReview(repository, number)
-	return g.Review(ctx, repository, number)
+	c.Lock()
+	entry.expires = time.Now().Add(ttl)
+	close(entry.ready)
+	c.Unlock()
+	return entry.copy()
 }
 
 // pullEndpoint is the pull request URL, which is also the review cache key.
@@ -94,7 +121,10 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		Merged   *bool      `json:"merged"`
 		MergedAt *time.Time `json:"merged_at"`
 		MergedBy reviewUser `json:"merged_by"`
-		Base     struct {
+		Head     struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
 			Ref string `json:"ref"`
 		} `json:"base"`
 	}
@@ -136,6 +166,9 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		if len(reviews) < 100 {
 			review := overallReview(latest)
 			review.Base = pr.Base.Ref
+			if ValidHeadSHA(pr.Head.SHA) {
+				review.Head = pr.Head.SHA
+			}
 			return review
 		}
 	}
