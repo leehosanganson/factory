@@ -35,6 +35,7 @@ type GitLabConfig struct {
 // request for it. The token is sent only in the PRIVATE-TOKEN header and to git
 // through its credential helper.
 type GitLabPublisher struct {
+	reviews reviewCache
 	baseURL string
 	host    string
 	token   string
@@ -78,6 +79,29 @@ func newGitLabPublisher(baseURL, token string, client *http.Client, push func(co
 	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	host, _ := gitLabHost(baseURL)
 	return &GitLabPublisher{baseURL: baseURL, host: host, token: token, client: &clientCopy, push: push}
+}
+
+// MergeRequestHead reads only the published project on this server, never a
+// fork or the address in a link. GitLab approval stays on GitLab.
+func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link, run string) string {
+	if !g.configured() || !restjobs.ValidGitLabProjectPath(repository) || number < 1 || link != g.baseURL+"/"+repository+"/-/merge_requests/"+fmt.Sprint(number) {
+		return ""
+	}
+	endpoint := g.projectEndpoint(repository, "merge_requests", fmt.Sprint(number))
+	review := g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
+		var mr gitLabMergeRequest
+		if g.doJSON(ctx, http.MethodGet, endpoint, nil, &mr) != nil || mr.IID != number || mr.WebURL != link || mr.ProjectID <= 0 || mr.ProjectID != mr.TargetProjectID || mr.SourceProjectID != mr.ProjectID {
+			return nil
+		}
+		if mr.State != "opened" || !ValidHeadSHA(mr.SHA) {
+			return &PullRequestReview{}
+		}
+		return &PullRequestReview{Head: mr.SHA}
+	})
+	if review == nil {
+		return ""
+	}
+	return review.Head
 }
 
 func (g *GitLabPublisher) configured() bool {

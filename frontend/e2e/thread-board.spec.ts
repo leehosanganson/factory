@@ -1009,7 +1009,7 @@ test('only an attempt with a pull request links to one', async ({ page }) => {
   await page.route(firstPage, (route) => route.fulfill({ json: { threads: [thread] } }));
   await page.route('**/ui/api/v1/threads/delivery-ticket', (route) => route.fulfill({ json: { thread, jobs: [
     job('no-github', { status: 'succeeded', changes }),
-    job('with-pr', { status: 'succeeded', changes, pull_request: { url: 'https://github.com/example/site/pull/3', number: 3 } }),
+    job('with-pr', { status: 'succeeded', changes, pull_request: { url: 'https://github.com/example/site/pull/3', number: 3, commit: 'a'.repeat(40) } }),
     job('failed', { status: 'failed', changes }),
     job('no-changes', { status: 'succeeded', reply: 'Nothing needed to change.' }),
   ] } }));
