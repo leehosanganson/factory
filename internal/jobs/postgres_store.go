@@ -1650,7 +1650,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	// Preserve exact retry identity without saving the private block.
 	retry := evidence
 	if r := settings.Criteria; r != nil {
-		r.done = r.report(&evidence, splitCriteria(evidence.Reply, r.Nonce, evidence.ReplyTruncated))
+		r.done = r.report(&evidence, splitCriteria(evidence.Reply, r.format(), evidence.ReplyTruncated))
 		retry.Reply = fmt.Sprintf("%x", sha256.Sum256([]byte(retry.Reply)))
 	}
 	encoded, err := json.Marshal(retry)
