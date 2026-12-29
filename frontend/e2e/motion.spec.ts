@@ -57,7 +57,7 @@ const watchTitles = (page: Page, words: string) => page.evaluate((words) => {
   Object.assign(window, { seen });
   (function look() {
     const cards = [...document.querySelectorAll<HTMLElement>('.request-card')].filter((one) => one.querySelector('.ticket-open')?.textContent === words);
-    seen.counts.push(cards.filter((one) => one.checkVisibility({ opacityProperty: true }) && getComputedStyle(one.querySelector('.ticket-open')!).visibility === 'visible').length);
+    seen.counts.push(cards.filter((one) => one.querySelector('.ticket-open')!.checkVisibility({ opacityProperty: true, visibilityProperty: true })).length);
     if (document.querySelector('.card-ghost') && document.querySelector('.assignee-menu')?.checkVisibility()) seen.listInAir = true;
     seen.wide = Math.max(seen.wide, document.documentElement.scrollWidth - innerWidth);
     requestAnimationFrame(look);
@@ -207,6 +207,7 @@ for (const how of ['Escape', 'refused lane', 'lost pointer'] as const) test(`a h
   const away = await box(ghost);
   expect(Math.abs(away.x + away.width / 2 - to.x)).toBeLessThan(120);
   await expect(title(page, 'a')).toBeFocused();
+  expect(await card(page, 'a').evaluate(one => [getComputedStyle(one).opacity, getComputedStyle(one).outlineStyle])).toEqual(['1', 'solid']);
   if (how === 'refused lane') await expect(page.locator('.action-toast')).toContainText('A card moves to Ready to review');
   await rate(1);
   await expect(ghost).toHaveCount(0);
@@ -238,7 +239,63 @@ for (const end of ['settles', 'refused lane', 'server refuses', 'Escape', 'list 
   await expect(card(page, 'a')).toHaveCSS('opacity', '1');
   const { frames: looked, ...seen } = await watched(page);
   expect(looked).toBeGreaterThan(10);
-  expect(seen).toEqual({ most: 1, least: 1, listInAir: false, wide: 0 });
+  expect(seen).toEqual({ most: 1, least: 1, listInAir: end === 'list opens', wide: 0 });
+});
+
+test('drop opens Assignee before the card lands, even if the Board refreshes', async ({ page }, info) => {
+  const state = await open(page, info, [todoRow('a', 'Long'.repeat(20), { position: 900 })]);
+  const events = await mockEvents(page);
+  await page.reload();
+  await expect(card(page, 'a')).toBeVisible();
+  await still(page);
+  const rate = await clock(page);
+  await lift(page, 'a');
+  const to = await middle(lane(page, 'work').locator('h2'));
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await expect(lane(page, 'work')).toHaveAttribute('data-drop', 'assign');
+  await rate(0);
+  await page.mouse.up();
+  await frames(page);
+  expect(await page.locator('.assignee-menu').isVisible()).toBe(true);
+  state.rows.push(todoRow('b', 'Bravo', { position: 800 }));
+  await events.send(['b']);
+  await expect(card(page, 'b')).toBeVisible();
+  await expect(page.locator('.assignee-menu')).toBeVisible();
+  await rate(1);
+});
+
+test('an owner change while landing cannot start work', async ({ page }, info) => {
+  const state = await open(page, info);
+  const events = await mockEvents(page);
+  await page.reload();
+  await expect(card(page, 'a')).toBeVisible();
+  await still(page);
+  let started = false;
+  await page.route('**/threads/a/working', route => { started = true; return route.abort(); });
+  const rate = await clock(page);
+  await lift(page, 'a');
+  const to = await middle(lane(page, 'work'));
+  await page.mouse.move(to.x, to.y);
+  await rate(0);
+  await page.mouse.up();
+  Object.assign(state.rows[0], { owner: 'alice', owner_name: 'Alice Ray', owner_mine: true });
+  await events.send(['a']);
+  await expect(page.locator('#assignee-a')).toHaveAttribute('aria-label', /Alice/);
+  await rate(1);
+  await expect(page.locator('.card-ghost')).toHaveCount(0);
+  await frames(page);
+  expect(started).toBe(false);
+  await expect(page.locator('.assignee-menu')).toBeVisible();
+});
+
+test('after Escape and blur the next Board press opens the ticket', async ({ page }, info) => {
+  await open(page, info);
+  await lift(page, 'a');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await title(page, 'b').press('Enter');
+  await expect(peek(page)).toBeVisible();
+  await page.mouse.up();
 });
 
 test('a card taken while the last one still settles leaves nothing behind', async ({ page }, info) => {
@@ -250,9 +307,11 @@ test('a card taken while the last one still settles leaves nothing behind', asyn
   await rate(.05);
   await page.mouse.up();
   await frames(page, 3);
-  await lift(page, 'b');
+  expect(await page.locator('.assignee-menu').isVisible()).toBe(true);
+  // The open list covers part of the Todo lane. Take a card in a different lane.
+  await lift(page, 'w');
   await expect(page.locator('.card-ghost')).toHaveCount(1);
-  await expect(page.locator('.card-ghost')).toContainText('Bravo');
+  await expect(page.locator('.card-ghost')).toContainText('Whiskey');
   await expect(card(page, 'a')).toHaveCSS('opacity', '1');
   await rate(1);
   await page.keyboard.press('Escape');
@@ -444,6 +503,14 @@ test.describe('success criteria', () => {
     expect((await box(line(page, 'One'))).x).toBeCloseTo(start.x, 0);
   });
 
+  test('after pointer cancellation the next criterion press edits the line', async ({ page }) => {
+    await carry(page);
+    await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1 })));
+    await line(page, 'Two').getByRole('button', { name: 'Edit Two', exact: true }).press('Enter');
+    await expect(page.getByRole('textbox', { name: 'Criterion' })).toBeVisible();
+    await page.mouse.up();
+  });
+
   test('Escape puts a held line back and keeps the ticket open', async ({ page }) => {
     const { start } = await carry(page);
     await page.keyboard.press('Escape');
@@ -458,7 +525,7 @@ test.describe('success criteria', () => {
 
 test.describe('calendar', () => {
   test.use({ timezoneId: 'UTC' });
-  test('an event stays at the pointer and slides into its day, and back after Escape', async ({ page }, info) => {
+  async function openCalendar(page: Page, info: TestInfo) {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.clock.setFixedTime(new Date('2026-12-16T10:00:00Z'));
     await mockTickets(page, []);
@@ -470,6 +537,22 @@ test.describe('calendar', () => {
     await still(page);
     const start = await box(retro), from = await middle(retro);
     const to = await middle(page.locator('.calendar-cell[data-day="2026-12-09"]'));
+    return { retro, start, from, to, state };
+  }
+
+  test('after blur the next calendar press opens the event', async ({ page }, info) => {
+    const { retro, from, to } = await openCalendar(page, info);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await retro.press('Enter');
+    await expect(page.locator('.event-sheet[open]')).toBeVisible();
+    await page.mouse.up();
+  });
+
+  test('an event stays at the pointer and slides into its day, and back after Escape', async ({ page }, info) => {
+    const { retro, start, from, to, state } = await openCalendar(page, info);
     for (const how of ['Escape', 'drop']) {
       await page.mouse.move(from.x, from.y);
       await page.mouse.down();
@@ -523,6 +606,62 @@ test.describe('phone', () => {
     return (type: 'Start' | 'Move' | 'End' | 'Cancel', x = 0, y = 0, at?: number) => client.send('Input.dispatchTouchEvent', { type: `touch${type}` as 'touchStart', timestamp: at, touchPoints: type === 'End' || type === 'Cancel' ? [] : [{ x, y }] });
   }
   const sheetTop = (page: Page) => peek(page).evaluate((one) => one.getBoundingClientRect().top);
+
+  test('catching an opening sheet without pulling does not close it', async ({ page }, info) => {
+    await open(page, info, rows(), phone);
+    const touch = await finger(page);
+    const rate = await clock(page);
+    await rate(0);
+    await title(page, 'a').tap();
+    await peek(page).evaluate(one => { one.getAnimations()[0].currentTime = 40; });
+    const top = await sheetTop(page);
+    expect(top).toBeGreaterThan(60);
+    await touch('Start', 195, top + 10);
+    await touch('End');
+    await rate(1);
+    await still(page);
+    await expect(peek(page)).toBeVisible();
+    expect(await sheetTop(page)).toBe(0);
+  });
+
+  test('a reopened sheet stays under the second finger', async ({ page }, info) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await open(page, info, rows(), phone);
+    const touch = await finger(page);
+    const sheet = page.locator('.ticket-compose[open]');
+    const start = async () => {
+      await page.locator('#new-request').evaluate((button: HTMLElement) => button.click());
+      await expect(sheet).toBeVisible();
+      const at = await middle(sheet.locator('.sheet-handle'));
+      await touch('Start', at.x, at.y);
+      await touch('Move', at.x, at.y + 90);
+      await frames(page);
+    };
+    await start();
+    await touch('End');
+    await expect(sheet).toHaveCount(0);
+    await start();
+    await page.waitForTimeout(350);
+    expect(await sheet.evaluate(one => new DOMMatrix(getComputedStyle(one).transform).m42)).toBeCloseTo(90, 0);
+    await touch('Cancel');
+  });
+
+  for (const colorScheme of ['light', 'dark'] as const) test('opaque phone card through landing: ' + colorScheme, async ({ page }, info) => {
+    await page.emulateMedia({ colorScheme });
+    await open(page, info, rows(), phone);
+    const rate = await clock(page);
+    const ghost = page.locator('.card-ghost');
+    const from = await lift(page, 'a');
+    await page.mouse.move(from.x, from.y + 90);
+    await still(page);
+    expect(await ghost.evaluate(one => getComputedStyle(one).opacity)).toBe('1');
+    await rate(0);
+    await page.keyboard.press('Escape');
+    await frames(page);
+    expect(await ghost.evaluate(one => getComputedStyle(one).opacity)).toBe('1');
+    await page.mouse.up();
+    await rate(1);
+  });
 
   test('a sheet follows the finger, returns after a short pull, and closes by a flick or Back', async ({ page }, info) => {
     await open(page, info, rows(), phone);

@@ -476,9 +476,16 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     return true;
   }
   const openingForWork = useRef(false);
-  function assignCard(id: string) {
+  function asks(id: string) {
+    return !(rowOf(id)?.owner_mine && assign?.work);
+  }
+  function assignCard(id: string, ask = asks(id)) {
     const thread = rowOf(id);
-    if (thread?.owner_mine && assign?.work) return void assign.work(thread, true);
+    if (!thread || !editable(thread) || threadLane(thread) !== 'todo') return;
+    if (!ask) {
+      if (thread.owner_mine) void assign?.work?.(thread, true);
+      return;
+    }
     const trigger = document.getElementById(`assignee-${id}`);
     trigger?.focus();
     openingForWork.current = true;
@@ -519,7 +526,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     onEnd: () => setHeld(null),
     onReorder: place,
     onAssign: assignCard,
-    asks: (id) => !(rowOf(id)?.owner_mine && assign?.work),
+    asks,
     onTodo: (id) => {
       const thread = rowOf(id);
       if (!thread || !personWorking(thread) || !assign?.work) return false;

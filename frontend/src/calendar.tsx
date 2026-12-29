@@ -76,7 +76,7 @@ const timed = (item: Item) => item.kind === 'run' && item.count > 1 ? `${item.co
 type Moving = { item: Item; shift: Shift; keys?: boolean };
 type Handlers = {
   open: (item: Item) => void; anchor?: string; today: string; operator: boolean; moving?: Moving;
-  press: (event: PointerEvent, item: Item) => void; key: (event: KeyboardEvent, item: Item) => void; clicked: () => boolean;
+  press: (event: PointerEvent, item: Item) => void; key: (event: KeyboardEvent, item: Item) => void;
 };
 
 function overdue(item: Item, today: string) {
@@ -85,7 +85,7 @@ function overdue(item: Item, today: string) {
 
 // Thing is one item wherever it stands: a bar in a week, a block among the hours, or a line in a list.
 function Thing({ item, className, tall, style, handlers, children }: { item: Item; className: string; tall?: boolean; style?: CSSProperties; handlers?: Handlers; children: ReactNode }) {
-  const { open, operator = false, moving, press, key, clicked } = handlers ?? {};
+  const { open, operator = false, moving, press, key } = handlers ?? {};
   const movable = !!press && canMove(item, operator);
   const status = item.kind === 'ticket' ? requestStatus(item.thread) : undefined;
   const folderLabel = useFolderLabel();
@@ -101,11 +101,11 @@ function Thing({ item, className, tall, style, handlers, children }: { item: Ite
     ...(movable && { onPointerDown: (event: PointerEvent) => press(event, item), onKeyDown: (event: KeyboardEvent) => key!(event, item), 'aria-keyshortcuts': 'Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown' }),
   };
   const mark = item.kind === 'event' && !className.includes('calendar-block') && <span className="calendar-stamp" aria-hidden="true"/>;
-  if (item.kind === 'event') return <button type="button" {...props} onClick={() => { if (!clicked?.()) open!(item); }}>{mark}{children}
+  if (item.kind === 'event') return <button type="button" {...props} onClick={() => open!(item)}>{mark}{children}
     {movable && (item.start === undefined || className === 'calendar-block') && style?.borderEndEndRadius !== 0 && <span aria-hidden="true" className="calendar-resize"/>}
   </button>;
   const href = item.kind === 'ticket' ? `#request/${encodeURIComponent(item.thread.id)}` : operator ? '#operations' : undefined;
-  if (href) return <a {...props} href={href} draggable={false} onClick={(event) => { if (clicked?.()) event.preventDefault(); }}>{mark}{children}</a>;
+  if (href) return <a {...props} href={href} draggable={false}>{mark}{children}</a>;
   return <span role="note" {...props}>{mark}{children}</span>;
 }
 
@@ -141,7 +141,7 @@ function MonthView({ day, today, items, handlers, add, more }: { day: string; to
       {days.map((one, index) => {
         const column = index % 7, hidden = rows[Math.floor(index / 7)].hidden[column];
         return <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} data-outside={one.slice(0, 7) !== day.slice(0, 7) || undefined} data-weekend={column > 4 || undefined}
-          onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}>
+          onClick={(event) => { if (event.target === event.currentTarget) add(one); }}>
           <button type="button" className="calendar-date" aria-label={`${longDay(one)}${one === today ? ', today' : ''}`} aria-current={one === today ? 'date' : undefined} onClick={() => more(one)}>
             {Number(one.slice(8))}{one.endsWith('-01') && ` ${shortMonth(one)}`}</button>
           {hidden > 0 && <button type="button" className="calendar-more" aria-label={`${hidden} more on ${longDay(one)}`} style={{ top: touch ? 0 : headHeight + (lanes - 1) * laneHeight }} onClick={() => more(one)}>+{hidden}</button>}
@@ -182,7 +182,7 @@ function WeekView({ day, now, items, handlers, add, more, hourHeight }: { hourHe
       <span className="calendar-hour">All day</span>
       <div className="calendar-strip" style={{ height: Math.min(lines, 6) * stripLane + 2 * stripInset }}>
         <div className="calendar-strip-lines" style={{ height: lines * stripLane + 2 * stripInset }}>
-          {days.map((one) => <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one); }}/>)}
+          {days.map((one) => <div key={one} className="calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} onClick={(event) => { if (event.target === event.currentTarget) add(one); }}/>)}
           {whole.map(({ item, column, days: length, lane, before, after }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-bar is-whole"
             style={{ top: stripInset + lane * stripLane, left: `calc(${column} * 100% / 7 + ${before ? 0 : 3}px)`, width: `calc(${length} * 100% / 7 - ${(before ? 0 : 3) + (after ? 0 : 4)}px)`, ...edges(before, after) }}><Words item={item}/></Thing>)}
         </div>
@@ -191,7 +191,7 @@ function WeekView({ day, now, items, handlers, add, more, hourHeight }: { hourHe
     <div className="calendar-hours" ref={hours} tabIndex={0} role="region" aria-label="Hours">
       <div className="calendar-hour-names" aria-hidden="true">{Array.from({ length: 23 }, (_, index) => <span key={index} className="calendar-hour" style={{ top: (index + 1) * hourHeight }}>{clockWords((index + 1) * 60)}</span>)}</div>
       {days.map((one, index) => <div key={one} className="calendar-column calendar-cell" data-day={one} data-past={one < today || undefined} data-today={one === today || undefined} style={{ height: 24 * hourHeight }}
-        onClick={(event) => { if (event.target === event.currentTarget && !handlers.clicked()) add(one, Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / hourHeight * 2) * 30); }}>
+        onClick={(event) => { if (event.target === event.currentTarget) add(one, Math.floor((event.clientY - event.currentTarget.getBoundingClientRect().top) / hourHeight * 2) * 30); }}>
         {slots[index].map(({ item, top, bottom, side, sides }) => <Thing key={item.key} item={item} handlers={handlers} className="calendar-block" tall={bottom - top >= 75}
           style={{ top: top / 60 * hourHeight + 1, height: (bottom - top) / 60 * hourHeight - 2, left: `calc(${side} * (100% - 6px) / ${sides} + 2px)`, width: `calc((100% - 6px) / ${sides} - 2px)` }}>
           {item.kind === 'run' && <Icon name="clock"/>}<span className="calendar-name">{item.title}</span>{bottom - top >= 45 && <span className="calendar-time">{sides > 1 ? clockWords(item.start!) : timeWords(item)}</span>}</Thing>)}
@@ -208,7 +208,7 @@ function DayItems({ day, items, handlers }: { day: string; items: Item[]; handle
     const when = whenOn(item, day), late = overdue(item, handlers.today);
     const meta = [item.repository && folderLabel(item.repository).text, !['Due', 'All day'].includes(when) && when];
     return <li key={item.key}>
-      <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined!, clicked: () => false }}>
+      <Thing item={item} className="calendar-line" handlers={{ ...handlers, press: undefined! }}>
         <span className="calendar-entry"><Words item={item} time=""/>
           <span className="calendar-folder">{meta.filter(Boolean).join(' · ')}{late && <strong> Overdue</strong>}</span>
         </span>
@@ -339,11 +339,9 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   }
 
   // A press that moved something is not also a click on what lies below.
-  const justMoved = useRef(false);
   const drag = useRef<() => void>(undefined);
   useEffect(() => () => drag.current?.(), []);
   function press(event: PointerEvent, item: Item) {
-    justMoved.current = false;
     if (event.button || event.pointerType === 'touch' || isHeld(item)) return;
     const dayAt = (x: number, y: number) => document.elementsFromPoint(x, y).find((one) => one instanceof HTMLElement && one.dataset.day && surface.current?.contains(one)) as HTMLElement | undefined;
     const from = dayAt(event.clientX, event.clientY)?.dataset.day;
@@ -368,21 +366,18 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
     const end = (keep: boolean, at?: number) => {
       stop.abort(); drag.current = undefined;
       if (!now) return;
-      justMoved.current = true;
-      window.setTimeout(() => { justMoved.current = false; });
+      if (keep) swallowClick(pointerId, false);
       if (!resize) land(item.key, hand.speed(at));
       carry.current = undefined;
       setMoving(undefined);
       if (keep) void put(now);
-      // The thing glides back under the button that is still down, so letting go would open it.
-      else swallowClick(true);
     };
     const stop = new AbortController(), { signal } = stop;
     window.addEventListener('pointermove', move, { signal });
     window.addEventListener('pointerup', (at) => { if (at.pointerId === pointerId) end(true, at.timeStamp); }, { signal });
     window.addEventListener('pointercancel', (at) => { if (at.pointerId === pointerId) end(false); }, { signal });
     window.addEventListener('blur', () => end(false), { signal });
-    window.addEventListener('keydown', (typed) => { if (typed.key === 'Escape' && now) { typed.preventDefault(); typed.stopPropagation(); end(false); } }, { signal, capture: true });
+    window.addEventListener('keydown', (typed) => { if (typed.key === 'Escape' && now) { typed.preventDefault(); typed.stopPropagation(); end(false); swallowClick(pointerId, true); } }, { signal, capture: true });
     drag.current = () => { stop.abort(); carry.current = undefined; };
   }
 
@@ -422,7 +417,7 @@ export function CalendarPage({ csrf, operator, repositories }: { csrf: string; o
   }, [carrying]);
 
   const handlers: Handlers = {
-    anchor: draft && 'shown' in draft ? eventKey(draft.shown) : undefined, operator, moving, today, press, key, clicked: () => justMoved.current,
+    anchor: draft && 'shown' in draft ? eventKey(draft.shown) : undefined, operator, moving, today, press, key,
     open: (item) => { if (item.kind === 'event') setDraft({ shown: item.shown }); },
   };
   function add(on = day, minutes?: number) {

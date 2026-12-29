@@ -148,6 +148,13 @@ Feature: Tickets from the first idea to done
     Then I am back on the first ticket in Todo
     And the new order survives a reload
 
+  Scenario: Choose who works on a ticket after a drop
+    Given the tickets "Water plants" and "Buy seeds" in "Garden"
+    When I drag "Water plants" to Working
+    Then I can choose an assignee
+    When I press Escape
+    Then "Buy seeds" is above "Water plants" in Todo
+
   Scenario: Put the first job first with the mouse
     Given the tickets "Water plants" and "Buy seeds" in "Garden"
     When I drag "Water plants" above "Buy seeds" and let go halfway with Escape

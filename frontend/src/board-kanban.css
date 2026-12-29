@@ -44,13 +44,13 @@
 .is-moving-card .ticket-lanes { align-items: stretch !important; }
 .is-moving-card .request-card:not(.card-ghost) .card-tools { visibility: hidden !important; }
 .is-moving-card .workbench .request-card:not(.card-ghost, .is-moving, .is-selected) { border-color: var(--line); box-shadow: none; }
-.workbench .ticket-stack .request-card.card-ghost { position: fixed; inset: 0 auto auto 0; box-sizing: border-box; margin: 0; overflow: visible; color: inherit; pointer-events: none; border: 1px solid var(--line); box-shadow: var(--shadow); transition: opacity var(--menu) var(--ease), box-shadow var(--menu) var(--ease); }
+.workbench .ticket-stack .request-card.card-ghost { position: fixed; inset: 0 auto auto 0; box-sizing: border-box; margin: 0; overflow: visible; color: inherit; pointer-events: none; border: 1px solid var(--line); box-shadow: var(--shadow); transition: box-shadow var(--menu) var(--ease); }
 .request-card.card-ghost .card-tools { visibility: hidden; }
-/* A lane is as wide as a phone, so there the place under the card shows through a little. */
-@media (width < 941px) { .workbench .request-card.card-ghost:not(.is-landing) { opacity: .85; } }
 .workbench .ticket-stack .request-card.card-ghost.is-landing { box-shadow: var(--shadow-card); }
-/* The card keeps its place and the focus, and shows itself when the lifted one has arrived. */
-.request-card.is-landing:not(.card-ghost) { opacity: 0; }
+/* Keep the focus ring at the destination while the copy carries the title. */
+.workbench .request-card.is-landing:not(.card-ghost) { background: transparent; border-color: transparent; box-shadow: none; }
+.request-card.is-landing:not(.card-ghost) > * { opacity: 0; }
+.workbench .request-card.is-landing:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 .workbench .request-card.is-moving { border-color: transparent; outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-tint-strong); box-shadow: none; }
 .request-card.is-moving > * { visibility: hidden; }
 .ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }

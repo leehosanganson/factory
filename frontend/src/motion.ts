@@ -145,19 +145,20 @@ function wayOf(panel: HTMLElement): Way | undefined {
 const shown = (panel: HTMLElement) => { const { transform, opacity } = getComputedStyle(panel); return { transform, opacity: Number(opacity) }; };
 
 // thrown is the speed a layer was let go with, until it leaves.
-const thrown = new WeakMap<Element, number>();
+const thrown = new WeakMap<Element, { speed: number }>();
 const kindOf = (layer: HTMLElement) => layer.classList[0] ?? '';
 type Copy = { panel: HTMLElement; shade: Element | null; drop: () => void };
 const copies = new Map<string, Copy>();
 
 // enter opens a layer. One that is still leaving turns round where it is.
 export function enter(layer: HTMLElement) {
+  const panel = panelOf(layer);
+  if (thrown.delete(panel)) panel.style.transform = '';
   const last = copies.get(kindOf(layer));
   const from = last && shown(last.panel);
   const dim = last?.shade ? getComputedStyle(last.shade).opacity : 0;
   last?.drop();
   if (!moves()) return;
-  const panel = panelOf(layer);
   const way = wayOf(panel);
   if (!way) return;
   play(panel, [from ?? { transform: way.transform, opacity: way.opacity }, { transform: 'none', opacity: 1 }], { duration: way.duration, easing: ease });
@@ -227,7 +228,7 @@ export function leave(layer: HTMLElement, parent: Element | null) {
   };
   copies.set(kind, { panel: gone, shade: back, drop });
   // A thrown sheet goes at least as fast as the hand.
-  const speed = thrown.get(panel) ?? 0;
+  const speed = thrown.get(panel)?.speed ?? 0;
   const transform = thrown.has(panel) ? 'translateY(100%)' : way.transform;
   const duration = speed > 0 ? Math.max(80, Math.min(way.duration, (window.innerHeight - box.top) / speed)) : way.duration;
   if (back) play(back, [{ opacity: dim }, { opacity: 0 }], { duration, easing: ease });
@@ -244,8 +245,10 @@ export function pull(event: Press, panel: HTMLElement, { close, up }: { close: (
   const handle = event.currentTarget as HTMLElement;
   const { pointerId } = event;
   // A sheet caught on its way is held where it is.
-  let down = caught(panel).y;
-  const start = event.clientY - down;
+  thrown.delete(panel);
+  const offset = caught(panel).y;
+  let down = offset;
+  const start = event.clientY;
   const hand = new Tracker();
   hand.add(0, event.clientY, event.timeStamp);
   const shade = panel.parentElement?.querySelector<HTMLElement>(':scope > [data-shade]');
@@ -264,23 +267,29 @@ export function pull(event: Press, panel: HTMLElement, { close, up }: { close: (
   };
   handle.addEventListener('pointermove', (next) => {
     if (next.pointerId !== pointerId) return;
-    down = next.clientY - start;
+    down = offset + next.clientY - start;
     hand.add(0, next.clientY, next.timeStamp);
     show();
   }, { signal });
   handle.addEventListener('pointerup', (next) => {
     if (next.pointerId !== pointerId) return;
     stop.abort();
-    down = next.clientY - start;
+    const travel = next.clientY - start;
+    down = offset + travel;
     const speed = hand.speed(next.timeStamp).y;
-    if (closesBy(down, speed)) {
-      thrown.set(panel, speed);
+    if (closesBy(travel, speed)) {
+      const release = { speed };
+      thrown.set(panel, release);
       close();
-      // A sheet that stays, because it asks about unsaved words, goes back.
-      window.setTimeout(() => { thrown.delete(panel); if (panel.isConnected) rest(0); }, 300);
+      // A dialog can stay open to ask about unsaved words. Only undo this pull, never a later one.
+      requestAnimationFrame(() => {
+        if (thrown.get(panel) !== release || !panel.isConnected || (panel instanceof HTMLDialogElement && !panel.open)) return;
+        thrown.delete(panel);
+        rest(0);
+      });
       return;
     }
-    const lifted = down <= -16;
+    const lifted = travel <= -16;
     rest(speed);
     if (lifted) up?.();
   }, { signal });

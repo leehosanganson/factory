@@ -39,7 +39,7 @@ type Options = {
   onStart: () => void;
   onEnd: () => void;
   onReorder: (id: string, lane: BoardLane, index: number) => void;
-  onAssign: (id: string) => void;
+  onAssign: (id: string, ask: boolean) => void;
   // asks says that onAssign opens the list of people and agents rather than starting the work.
   asks: (id: string) => boolean;
   onTodo: (id: string) => boolean;
@@ -130,7 +130,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
 
   // land lets the lifted card go on with the speed of the hand to where the card is now, and then the two change places
   // in one frame. A card that left the board fades out where it was let go.
-  function land(copy: HTMLElement, card: HTMLElement, id: string, at: Point, speed: Point, then?: () => void) {
+  function land(copy: HTMLElement, card: HTMLElement, id: string, at: Point, speed: Point) {
     let tries = 3;
     const done = () => {
       settle.current = null;
@@ -144,10 +144,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const to = card && ownPlace(card);
       // A refused move or a scroll can take the place away on the way there.
       const there = to && Math.abs(to.x - at.x) < 1 && Math.abs(to.y - at.y) < 1;
-      if (there || !tries--) {
-        done();
-        return then?.();
-      }
+      if (there || !tries--) return done();
       const from = at;
       at = to ?? at;
       if (!to) tries = 0;
@@ -228,7 +225,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const reason = latest.current.blocked(id);
       if (reason) {
         end();
-        swallowClick(true);
+        swallowClick(pointer, true);
         notify(reason);
         return false;
       }
@@ -260,7 +257,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (lifted) show(locate());
       carry();
     };
-    const drop = (event?: Event, then?: () => void) => {
+    const drop = (event?: Event) => {
       const copy = ghost;
       const speed = hand.speed(event?.timeStamp);
       stop.current = null;
@@ -277,7 +274,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (!copy) return;
       setLanding(id);
       latest.current.onEnd();
-      land(copy, card, id, at, speed, then);
+      land(copy, card, id, at, speed);
     };
     const end = (event?: Event) => drop(event);
     const up = (event: PointerEvent) => {
@@ -286,16 +283,17 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const moved = !!ghost;
       const start = from === 'todo' && dropped?.over === 'work';
       const list = start && latest.current.asks(id);
-      // The list of people and agents opens at a card that stands still.
-      drop(event, list ? () => latest.current.onAssign(id) : undefined);
+      // Release the frozen rows before using the real card. A refresh must not change the chosen action.
+      if (start) flushSync(() => drop(event));
+      else drop(event);
       if (!moved) return;
-      swallowClick(false);
+      swallowClick(pointer, false);
       if (!dropped?.over) return;
       if (dropped.over === from) {
         if (!latest.current.manual) return notify(manualOnly);
         if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
       } else if (start) {
-        if (!list) latest.current.onAssign(id);
+        latest.current.onAssign(id, list);
       } else if (from !== 'work' || dropped.over !== 'todo' || !latest.current.onTodo(id)) refuseLane(dropped.over);
     };
     const key = (next: KeyboardEvent) => {
@@ -303,7 +301,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       next.preventDefault();
       next.stopPropagation();
       end();
-      swallowClick(true);
+      swallowClick(pointer, true);
     };
     stop.current?.();
     stop.current = end;
@@ -344,7 +342,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
         if (!latest.current.manual) return notify(manualOnly);
         return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
       }
-      if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id);
+      if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id, latest.current.asks(id));
       if (event.key === 'ArrowLeft' && lane === 'work' && latest.current.onTodo(id)) return;
       const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);
       const next = lanes[lanes.indexOf(lane) + (event.key === 'ArrowRight' ? 1 : -1)];
@@ -358,7 +356,7 @@ export function longPress(event: ReactPointerEvent, open: () => void) {
   const start = { x: event.clientX, y: event.clientY };
   const timer = window.setTimeout(() => {
     end();
-    swallowClick(true);
+    swallowClick(event.pointerId, true);
     open();
   }, longPressMs);
   const move = (next: PointerEvent) => { if (Math.hypot(next.clientX - start.x, next.clientY - start.y) > 10) end(); };
@@ -376,25 +374,24 @@ export function longPress(event: ReactPointerEvent, open: () => void) {
   return end;
 }
 
-// swallowClick drops the click a drag or long press ends with, so it does not open the card. down says the button or
-// finger is still pressed, so that click comes only after it lifts. A lifted finger also sends a mouse press, which would
-// move focus to the card and close the menu that just opened.
-export function swallowClick(down: boolean) {
-  const drop = (event: Event) => {
-    // Opening the Assignee list after a drop clicks its button from code.
-    if (!event.isTrusted) return;
+// Ignore only the click that ends this drag. A long press can also send a mouse press when the finger lifts.
+export function swallowClick(pointer: number, down: boolean) {
+  const controller = new AbortController();
+  const options = { capture: true, signal: controller.signal };
+  const stop = () => controller.abort();
+  window.addEventListener('pointerdown', stop, options);
+  window.addEventListener('pointercancel', stop, options);
+  window.addEventListener('blur', stop, { signal: controller.signal });
+  const drop = (event: MouseEvent) => {
+    if (!event.isTrusted || !event.detail || (event instanceof PointerEvent && event.pointerId !== pointer)) return;
     event.preventDefault();
     event.stopPropagation();
   };
-  const events = ['mousedown', 'click'];
-  for (const name of events) window.addEventListener(name, drop, true);
-  const stop = () => { for (const name of events) window.removeEventListener(name, drop, true); };
-  const done = () => {
+  const released = () => {
+    window.addEventListener('mousedown', drop, options);
+    window.addEventListener('click', drop, options);
     window.setTimeout(stop, 50);
-    // A new press is a new click, however soon it comes.
-    window.addEventListener('pointerdown', stop, { capture: true, once: true });
   };
-  if (!down) return done();
-  window.addEventListener('pointerup', done, { capture: true, once: true });
-  window.addEventListener('pointercancel', done, { capture: true, once: true });
+  if (!down) return released();
+  window.addEventListener('pointerup', event => { if (event.pointerId === pointer) released(); }, options);
 }

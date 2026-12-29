@@ -277,8 +277,9 @@ export function Sheet({ open, onClose, className, label, labelledBy, describedBy
       event.preventDefault();
       onClose();
     }}
-    onClose={() => {
-      if (!open) return;
+    onClose={(event) => {
+      // A queued close event can arrive after this same dialog has opened again.
+      if (!open || event.currentTarget.open) return;
       onClose();
       // The Back button of a phone can close a dialog without asking. When onClose kept it, show it again,
       // because the page behind it is still inert.

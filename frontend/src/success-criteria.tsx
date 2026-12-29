@@ -230,7 +230,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
       line.style.transform = '';
       flushSync(() => { setHeld(undefined); if (keep) move(index, to); });
       glide(line, { x: 0, y: from - line.getBoundingClientRect().top }, { speed: { x: 0, y: hand.speed(at).y } });
-      swallowClick(!keep);
+      if (keep) swallowClick(pointerId, false);
     };
     window.addEventListener('pointermove', next => {
       if (next.pointerId !== pointerId) return;
@@ -239,7 +239,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
         // A line that is still on its way is held where it is.
         start = clientY - caught(line).y;
       }
-      carrying(() => end(false));
+      carrying(() => { end(false); swallowClick(pointerId, true); });
       hand.add(0, next.clientY, next.timeStamp);
       line.style.transform = `translateY(${next.clientY - start}px)`;
       const now = slotAt(cards, next.clientX, next.clientY);

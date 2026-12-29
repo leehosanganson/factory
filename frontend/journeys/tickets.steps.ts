@@ -368,6 +368,14 @@ async function carryCard(page: Page, title: string, above: string) {
   await expect(card(above)).toBeVisible();
   await carry(page, card(title), card(above));
 }
+When('I drag {string} to Working', async ({ page }, title: string) => {
+  await openPage(page, 'Board');
+  const ticket = lane(page, 'Todo').filter({ hasText: title });
+  await expect(ticket).toBeVisible();
+  await carry(page, ticket, page.getByRole('region', { name: 'Working', exact: true }));
+  await page.mouse.up();
+});
+Then('I can choose an assignee', ({ page }) => expect(page.getByRole('menu', { name: 'Assignee' })).toBeVisible());
 When('I drag {string} above {string} and let go halfway with Escape', async ({ page }, title: string, above: string) => {
   await carryCard(page, title, above);
   await page.keyboard.press('Escape');
