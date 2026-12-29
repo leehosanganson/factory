@@ -756,6 +756,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		published = base
 		agentPrompt += hint
 	}
+	if r.Header.Get("Factory-Criteria") == "2" {
+		agentPrompt += claim.Attempt.CriteriaPrompt()
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		Published:        published,
 		Harness:          harnessSettings,

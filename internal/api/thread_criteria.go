@@ -30,6 +30,9 @@ func (h *Handler) criterionLine(c restjobs.Criterion) criterionLine {
 		by := assetAdder{ID: c.CheckedBy, Kind: c.CheckedByKind}
 		if by.Kind == "agent" {
 			by.ID, by.Name, _ = strings.Cut(c.CheckedBy, ":")
+			if by.Name == "" {
+				by.Name = agentLabel(by.ID, h.agentStatuses())
+			}
 		} else {
 			by.Name = h.PersonName(by.ID)
 		}

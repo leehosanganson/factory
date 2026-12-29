@@ -73,7 +73,12 @@ func TestNotebookFollowupStartsFromTheCurrentNotebookInItsOwnWorkspace(t *testin
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", workerID: "folder-worker", bootID: "folder-boot", folderProjects: true}
 	runner := &followupRunner{}
 	const request = "Add a follow-up page"
-	finished := runFolderTestClaim(t, root, client, controller, followupClaim(notebookCombineTestJobID, notebook, notebookTestJobID, request), restserver.RemoteWorkerConfig{}, runner, resolvedTempDir(t))
+	claim := followupClaim(notebookCombineTestJobID, notebook, notebookTestJobID, request)
+	claim.AgentPrompt = "\n\nSuccess criteria\nopen item \"Add a page\"\nFACTORY-CRITERIA-example"
+	finished := runFolderTestClaim(t, root, client, controller, claim, restserver.RemoteWorkerConfig{}, runner, resolvedTempDir(t))
+	if !strings.Contains(runner.prompt, claim.AgentPrompt) || gitOutput(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatal("the agent should see the criteria while its changes wait for approval")
+	}
 	if finished.Status != restjobs.StatusSucceeded {
 		t.Fatalf("follow-up status = %s", finished.Status)
 	}

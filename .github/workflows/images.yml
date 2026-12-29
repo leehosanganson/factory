@@ -2,7 +2,7 @@ name: Images
 
 # Builds the images that factory start and factory install use. release.yml calls this
 # workflow with push: true after the release tests pass. ci.yml calls it with dev: true
-# after every check on main passed, to move the dev tag; nightly.yml later moves nightly
+# after the checks of a commit on main passed, to move the dev tag; nightly.yml later moves nightly
 # to that build. A workflow_dispatch run is a dry run: it builds both platforms and
 # pushes nothing.
 
@@ -141,8 +141,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # A push to the registry can hang. Building takes about three minutes, so a stuck try ends early and starts once more.
       - name: Build image and push it without a tag
         id: build
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.image.target }}
+          platforms: linux/${{ matrix.platform.arch }}
+          outputs: type=image,name=${{ env.REGISTRY }}/${{ matrix.image.name }},push-by-digest=true,name-canonical=true,push=${{ needs.prepare.outputs.push }}
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+            GO_TAGS=
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+
+      - name: Try the build and push once more
+        id: retry
+        if: steps.build.outcome == 'failure'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -160,9 +180,9 @@ jobs:
       - name: Save digest
         if: needs.prepare.outputs.push == 'true'
         env:
-          DIGEST: ${{ steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outcome == 'success' && steps.build.outputs.digest || steps.retry.outputs.digest }}
           ARCH: ${{ matrix.platform.arch }}
-        run: echo "$DIGEST" > "$RUNNER_TEMP/$ARCH"
+        run: echo "${DIGEST:?the build gave no digest}" > "$RUNNER_TEMP/$ARCH"
 
       - name: Upload digest
         if: needs.prepare.outputs.push == 'true'

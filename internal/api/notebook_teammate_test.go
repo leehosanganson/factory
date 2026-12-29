@@ -69,7 +69,7 @@ func TestTeammateSharedNotebook(t *testing.T) {
 func TestTeammateNotebookHandOffAndReview(t *testing.T) {
 	h := sourcesTestHandler(t)
 	manager := h.manager.(*restjobs.LocalManager)
-	response := teammateRequest(h, "alice", "POST", "/v1/threads", `{"repository":"plan","task":"Alice's draft"}`)
+	response := teammateRequest(h, "alice", "POST", "/v1/threads", `{"repository":"plan","task":"Alice's draft","criteria":["Add page"]}`)
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("hand-off = %d %s", response.Code, response.Body.String())
 	}
@@ -77,8 +77,27 @@ func TestTeammateNotebookHandOffAndReview(t *testing.T) {
 	if err != nil || claim.Job.Submitter != "alice" || !strings.Contains(response.Body.String(), claim.Job.ID) {
 		t.Fatalf("claimed hand-off = %+v, %v", claim, err)
 	}
+	var created struct{ Thread struct{ ID string } }
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	lines, err := manager.ThreadCriteria(t.Context(), created.Thread.ID)
+	if err != nil || len(lines) != 1 {
+		t.Fatal(err, lines)
+	}
+	_, format := restjobs.CriteriaInstructions(claim.Attempt.CriteriaPrompt())
+	i := strings.LastIndexByte(format.Prompt, '\n')
+	if i < 0 {
+		t.Fatal("missing criteria")
+	}
+	reply := lines[0].ID + ": done" + format.Prompt[i:]
+	claim.Attempt.ReadCriteriaReport(&restjobs.VerificationEvidence{}, restjobs.ParseCriteria(reply, format, false, strings.TrimSpace))
 	if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
 		t.Fatal(err)
+	}
+	lines, err = manager.ThreadCriteria(t.Context(), created.Thread.ID)
+	if err != nil || !lines[0].Checked || lines[0].CheckedByKind != "agent" {
+		t.Fatal(err, lines)
 	}
 	if _, _, err := manager.AdmitThreadAs("private", "admin", restjobs.Request{Repository: "plan", Task: "Private request"}); err != nil {
 		t.Fatal(err)

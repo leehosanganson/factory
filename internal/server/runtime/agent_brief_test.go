@@ -54,6 +54,7 @@ func TestAMentionedAgentIsToldWhatItIsFor(t *testing.T) {
 		claim := notesClaim(site, 1)
 		claim.Harness = &restapi.WorkerHarnessReply{Brief: brief}
 		claim.Job.Request.Reply = true
+		claim.AgentPrompt = "\n\nSuccess criteria.\nopen line Draft"
 		var err error
 		if inProject {
 			claim.ProjectReply = &remoteWorkerProjectReply{}
@@ -61,7 +62,7 @@ func TestAMentionedAgentIsToldWhatItIsFor(t *testing.T) {
 		} else {
 			_, err = runThreadReply(t.Context(), runner, claim, 1024)
 		}
-		if err != nil || !strings.HasPrefix(got, brief.Prompt()) || !strings.HasSuffix(got, claim.Job.Request.Task) {
+		if err != nil || !strings.HasPrefix(got, brief.Prompt()) || !strings.HasSuffix(got, claim.Job.Request.Task+claim.AgentPrompt) {
 			t.Errorf("in the project %v: %q, %v", inProject, got, err)
 		}
 	}

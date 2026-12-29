@@ -69,7 +69,9 @@ func (s *PostgresStore) JobThreadID(ctx context.Context, jobID string) (string, 
 	return jobThreadID(ctx, s.db, jobID)
 }
 
-func jobThreadID(ctx context.Context, db *sql.DB, jobID string) (string, error) {
+func jobThreadID(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, jobID string) (string, error) {
 	var threadID string
 	err := db.QueryRowContext(ctx, `SELECT thread_id FROM factory_thread_jobs WHERE job_id=$1 UNION SELECT thread_id FROM factory_agent_replies WHERE job_id=$1`, jobID).Scan(&threadID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

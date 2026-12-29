@@ -82,6 +82,8 @@ Anyone who can open the ticket sees `criteria` in order and `criteria_summary` w
 
 Use `PUT /v1/threads/{id}/criteria/{cid}` to change `text`, `checked` or both. Send the line's quoted revision, for example `If-Match: "1"`. A missing header gives 428. A stale revision gives 409 with `error.code` set to `revision_conflict` and the line in `current`. Both PUT routes return the saved line with 200. A checked line shows who checked it in `checked_by` (`id`, `name`, `kind`) and when in `checked_at`. Repeating a value keeps the revision and credit. Changing the words of a checked line clears its check.
 
+When an agent reports a line done, Factory checks it in the agent's name only if the run succeeded without a stop request or a question and the line is still open at the revision the agent saw. A missing or conflicting answer leaves the line alone.
+
 Checking a line never completes or approves the work. Open lines do not stop completion. If any remain, the answer to `POST /v1/threads/{id}/complete` includes their count as `open_criteria`.
 
 ### Assets of a ticket

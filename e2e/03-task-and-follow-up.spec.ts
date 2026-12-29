@@ -42,7 +42,7 @@ test("phone alerts are saved and a test alert arrives", async ({ page }) => {
 
 test("a queued draft runs on the Worker and the Thread shows the task and reply", async ({ page }) => {
   await signIn(page);
-  const draft = await addDraft(page, task);
+  const draft = await addDraft(page, task, "local", "The file exists\nThere is a copy");
   await draft.getByRole("button", { name: "Send", exact: true }).click();
   await page.getByRole("dialog", { name: "Ticket review" }).getByRole("button", { name: "Close", exact: true }).click();
   await shot(page, "08-queued");
@@ -92,6 +92,11 @@ test("a follow-up in the same Thread builds on the earlier work", async ({ page 
   await review.locator(".comment-composer").getByRole("button", { name: /^Send (changes|back)$/ }).click();
 
   await expect(review.getByText("Earlier in this Thread: Created hello.txt.")).toBeVisible({ timeout: 120_000 });
+  await expect(review.getByRole("checkbox", { name: "The file exists" })).toBeChecked();
+  await expect(review.getByRole("checkbox", { name: "There is a copy" })).not.toBeChecked();
+  await expect(review.getByRole("img", { name: /^Checked by / })).toBeVisible();
+  await expect(review).toContainText("Not done: There is a copy — Only one file was requested.");
+  await expect(review).not.toContainText("FACTORY-CRITERIA");
   await shot(page, "11-follow-up-reply");
   await page.reload();
   await expect(review.locator('[data-kind="comment"]')).toHaveText(/what did you create\?/);

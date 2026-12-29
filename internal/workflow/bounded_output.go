@@ -45,6 +45,21 @@ func (w *BoundedOutputWriter) Write(p []byte) (int, error) {
 		w.capture = append(w.capture, p...)
 		return len(p), nil
 	}
+	w.cut(p)
+	return len(p), nil
+}
+
+// Truncate ends the capture as if more output had arrived than fits.
+func (w *BoundedOutputWriter) Truncate() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.limit > 0 && w.ctx.Err() == nil && !w.truncated && !w.flushed {
+		w.cut(nil)
+	}
+}
+
+// cut keeps what fits of p before the marker. The caller holds the lock.
+func (w *BoundedOutputWriter) cut(p []byte) {
 	marker := outputTruncatedMarker
 	if len(marker) > w.limit {
 		marker = marker[:w.limit]
@@ -60,7 +75,6 @@ func (w *BoundedOutputWriter) Write(p []byte) (int, error) {
 	}
 	w.capture = append(w.capture, marker...)
 	w.truncated = true
-	return len(p), nil
 }
 
 // Flush writes the bounded capture to its destination once. Write deliberately
