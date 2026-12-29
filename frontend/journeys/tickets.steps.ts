@@ -310,6 +310,12 @@ Given('the ticket {string} in {string} with high priority and the label {string}
   await openProject(page, project);
   await addTicket(page, title, { priority: 'High', label });
 });
+Given('the tickets {string} and {string} in {string}', async ({ page }, first: string, second: string, project: string) => {
+  for (const title of [first, second]) {
+    await openProject(page, project);
+    await addTicket(page, title);
+  }
+});
 async function filterBy(page: Page, field: string, option: string) {
   const filters = page.getByRole('region', { name: 'Filter and sort' });
   if (!await filters.isVisible()) await page.getByRole('button', { name: 'Filter', exact: true }).click();
@@ -385,3 +391,47 @@ When('I close the ticket with Escape', async ({ page }) => {
   await expect(review(page)).toBeHidden();
 });
 Then('I am back on the first ticket in Todo', ({ page }) => expect(todoTitles(page).first()).toBeFocused());
+
+// carry drags one thing above another with the mouse and leaves it in the hand.
+async function carry(page: Page, from: Locator, over: Locator) {
+  const start = (await from.boundingBox())!;
+  const to = (await over.boundingBox())!;
+  await page.mouse.move(start.x + 40, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 40, to.y + 2, { steps: 8 });
+}
+async function carryCard(page: Page, title: string, above: string) {
+  await openPage(page, 'Board');
+  const card = (name: string) => lane(page, 'Todo').filter({ hasText: name });
+  await expect(card(title)).toBeVisible();
+  await expect(card(above)).toBeVisible();
+  await carry(page, card(title), card(above));
+}
+When('I drag {string} to Working', async ({ page }, title: string) => {
+  await openPage(page, 'Board');
+  const ticket = lane(page, 'Todo').filter({ hasText: title });
+  await expect(ticket).toBeVisible();
+  await carry(page, ticket, page.getByRole('region', { name: 'Working', exact: true }));
+  await page.mouse.up();
+});
+Then('I can choose an assignee', ({ page }) => expect(page.getByRole('menu', { name: 'Assignee' })).toBeVisible());
+When('I drag {string} above {string} and let go halfway with Escape', async ({ page }, title: string, above: string) => {
+  await carryCard(page, title, above);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});
+When('I drag {string} above {string}', async ({ page }, title: string, above: string) => {
+  await carryCard(page, title, above);
+  await page.mouse.up();
+});
+Then('{string} is above {string} in Todo', ({ page }, first: string, second: string) => expect(todoTitles(page)).toHaveText([first, second]));
+Then('that order survives a reload: {string}, then {string}', async ({ page }, first: string, second: string) => {
+  await page.reload();
+  await expect(todoTitles(page)).toHaveText([first, second]);
+});
+const criterion = (page: Page, name: string) => review(page).getByRole('button', { name: 'Edit ' + name, exact: true });
+When('I drag the criterion {string} above {string}', async ({ page }, text: string, above: string) => {
+  await carry(page, criterion(page, text), criterion(page, above));
+  await page.mouse.up();
+});
+Then('the first criterion is {string}', ({ page }, text: string) => expect(review(page).getByRole('region', { name: 'Success criteria' }).getByRole('checkbox').first()).toHaveAccessibleName(text));
