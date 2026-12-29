@@ -9,14 +9,15 @@ const blocks = '.ticket-body > h2, .ticket-story, .ticket-talk';
 // The first line of a field or of some words.
 const topOf = (place: Element | Range) => place.getClientRects()[0]?.top;
 
-// readingPlace is what the person looks at in a scrolled ticket: the field they type in, or else the first whole line
+// Anchor to the field being edited, even at the top. After scrolling, fall back to the first whole line
 // below the bar. The browser anchors to whole paragraphs, and not at all while the pop-up is open.
-function readingPlace(root: Element, top: number): Element | Range | undefined {
+function readingPlace(root: Element, top: number, scrolled: boolean): Element | Range | undefined {
   const field = document.activeElement;
   if (field?.matches('input, textarea, [contenteditable]') && field.closest(blocks) && root.contains(field)) {
     const box = field.getBoundingClientRect();
     if (box.top >= top && box.top < innerHeight) return field;
   }
+  if (!scrolled) return;
   const words = document.createRange();
   for (const block of root.querySelectorAll(blocks)) {
     if (block.getBoundingClientRect().bottom <= top) continue;
@@ -43,10 +44,18 @@ export function useFold(part: keyof typeof choices) {
   const sidebar = part === 'sidebar';
   const name = sidebar ? 'sidebar' : 'ticket column';
 
-  // A field in the right column can disappear under the person who types in it. It keeps the words, and the button that
-  // brings it back takes the focus.
-  function keepFocus(focused: Element | null) {
-    if (focused?.isConnected && focused.closest('.ticket-side') && !focused.checkVisibility()) toggle.current?.focus({ preventScroll: true });
+  // Keep focus in the ticket bar rather than scrolling back to a field that moved under the title.
+  function keepFocus(focused: Element | null, folding = false) {
+    const button = toggle.current;
+    if (!button || !focused?.isConnected || !(focused === button || focused.closest('.ticket-side'))) return;
+    const bar = button.parentElement!;
+    if (focused.checkVisibility()) {
+      if (!folding) return;
+      const box = focused.getBoundingClientRect();
+      if (box.bottom > bar.getBoundingClientRect().bottom && box.top < innerHeight) return;
+    }
+    const target = button.checkVisibility() ? button : bar.querySelector('a');
+    target?.focus({ preventScroll: true });
   }
 
   const show = useCallback((next: boolean) => {
@@ -54,7 +63,7 @@ export function useFold(part: keyof typeof choices) {
     if (!root) return setFolded(next);
     const sheet = root.closest('.request-peek');
     const scrolled = (sheet?.scrollTop ?? window.scrollY) > 0;
-    const place = scrolled && readingPlace(root, root.querySelector('.request-top, .peek-actions')?.getBoundingClientRect().bottom ?? 0);
+    const place = readingPlace(root, root.querySelector('.request-top, .peek-actions')?.getBoundingClientRect().bottom ?? 0, scrolled);
     const top = place && topOf(place);
     const focused = document.activeElement;
 
@@ -62,8 +71,7 @@ export function useFold(part: keyof typeof choices) {
     const rows = Array.from(moving, node => [node, node] as const);
     const before = seen(rows);
     flushSync(() => setFolded(next));
-    if (!sidebar) keepFocus(focused);
-    if (place && typeof top === 'number') {
+    if (place && top !== undefined) {
       (sheet ?? window).scrollBy(0, (topOf(place) ?? top) - top);
       // A vertical transform would undo the scroll correction until the movement finishes.
       const node = place instanceof Range ? place.startContainer.parentElement! : place;
@@ -71,6 +79,7 @@ export function useFold(part: keyof typeof choices) {
       const from = before.get(block);
       if (from) from.y = block.getBoundingClientRect().top;
     }
+    if (!sidebar) keepFocus(focused, true);
     slideFrom(before, rows);
   }, [sidebar]);
 

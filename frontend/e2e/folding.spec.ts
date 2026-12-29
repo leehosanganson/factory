@@ -227,6 +227,44 @@ test.describe('wide', () => {
     await expect(open).toBeFocused();
     await open.press('Enter');
     await expect(field).toHaveValue('Half written');
+    if (by === 'resize') {
+      await expect(button(page, 'Fold ticket column')).toBeFocused();
+      await page.setViewportSize({ width: 1024, height: 820 });
+      await expect(page.locator('.request-back')).toBeFocused();
+      await expect(page.locator('.request-back')).toBeInViewport();
+    }
+  });
+  for (const view of ['page', 'pop-up']) test('focused comment at the top: ' + view, async ({ page }) => {
+    await openReview(page, awkwardReview());
+    if (view === 'page') await fullPage(page);
+    const comment = page.locator('#thread-comment');
+    await comment.fill('Keep this');
+    expect(await comment.evaluate(node => node.closest('.request-peek')?.scrollTop ?? window.scrollY)).toBe(0);
+    const top = (await comment.boundingBox())!.y;
+    for (const action of ['Fold', 'Open']) {
+      await button(page, action + ' ticket column').click();
+      await expect(comment).toBeFocused();
+      await expect(comment).toBeInViewport();
+      await page.locator('.ticket-talk').evaluate(async node => {
+        await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+      });
+      expect(Math.abs((await comment.boundingBox())!.y - top)).toBeLessThan(2);
+    }
+  });
+  test('a focused date folded out of view returns focus to the toggle', async ({ page }) => {
+    await openReview(page, awkwardReview());
+    await fullPage(page);
+    await expect(page.getByText('Looks good on my phone.')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 1200));
+    const date = page.locator('[data-ticket-dates]');
+    await date.focus();
+    await expect(date).toBeInViewport();
+    const scroll = await page.evaluate(() => window.scrollY);
+    expect(scroll).toBeGreaterThan(400);
+    await button(page, 'Fold ticket column').click();
+    await expect(date).toBeVisible();
+    await expect(date).not.toBeInViewport();
+    await expect(button(page, 'Open ticket column')).toBeFocused();
   });
   for (const view of ['page', 'pop-up']) test('words in a long description and message: ' + view, async ({ page }) => {
     const sample = awkwardReview();
