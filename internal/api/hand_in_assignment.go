@@ -95,7 +95,7 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 			}
 		}
 	}
-	a := restjobs.HandInAssignment{Position: position, Actor: r.person.caller.ID, Operator: r.person.operator(), Repository: r.folder, Via: r.label, New: !existing, File: "`" + shownLine(file.Name, maxHandInName) + "`"}
+	a := restjobs.HandInAssignment{Position: position, SourceThreadID: r.thread, Actor: r.person.caller.ID, Operator: r.person.operator(), Repository: r.folder, Via: r.label, New: !existing, File: "`" + shownLine(file.Name, maxHandInName) + "`"}
 	if existing {
 		if r.goal != "" {
 			return "", handInRefused("a plan can only suggest new tickets")

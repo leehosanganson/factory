@@ -37,10 +37,20 @@ For a screen or feature change, check the [README](README.md) words, pictures an
 
 You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec --prefix frontend -- playwright install chromium` or set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a compatible browser) and `ffmpeg` on your PATH with the `libwebp` and `libwebp_anim` encoders. `make check` type-checks the script without running the browser.
 
+## Issues
+
+An issue for a new feature or a changed screen is ready to build when it has user stories and a mock-up. Start it from the [feature template](.github/ISSUE_TEMPLATE/feature.md): on GitHub choose **Feature or screen change**, or run `gh issue create --template "Feature or screen change"`. A tool that sends its own text uses the same headings.
+
+- **User stories** say who wants what and why, with checks that a person can see to be true. They describe the outcome, not the code.
+- **The mock-up** shows the picked form with sample data, in the [style of Factory](docs/ux/taste.md). It may be rough, but it must settle where things are and what happens when someone uses them. Work without a screen shows a command and its output, or a request and its answer.
+- On GitHub, drop the picture into the text. From a command line, add it to the `mock-ups` branch as `<issue number>/<name>.png` and link it by its commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<name>.png`), so that the picture in the issue never changes by itself. [#1104](https://github.com/leehosanganson/factory/issues/1104) shows the result. That branch is never merged.
+
+A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes a screen, add a picture of the new look.
+
 ## Making a feature
 
-1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups and agree on one before building it.
-2. **Build the screens and write the journeys.** Describe the steps and visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
+1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups, agree on one, and put it in the [issue](#issues) with the user stories before building it.
+2. **Build the screens and write the journeys.** Turn each user story of the issue into steps and a visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
 3. **Build the server.** Implement that contract, including permissions and failure cases. Update the [API description](docs/openapi/rest-api-v1.json) and connect the screens.
 4. **Prove it with the journeys.** Run `make build` at the root, then `npm run test:journeys` in `frontend/`. Check that each scenario reaches the promised outcome against the real app.
 
