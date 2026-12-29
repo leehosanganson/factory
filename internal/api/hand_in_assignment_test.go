@@ -322,7 +322,7 @@ func TestPostgresHandInAssignRefused(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread := test.run()
 	files := []restjobs.HandInFile{give(thread, "Product", "Forged"), ticket("twice.md", "---\nticket: A-1\nticket: A-2\nassign: Product\n---\nTwice")}
-	for _, name := range []string{"other", "hidden", "finished", "busy"} {
+	for _, name := range []string{"other", "hidden", "finished", "busy", "blocked"} {
 		alias, who := "widget", "alice"
 		if name == "other" {
 			alias = "elsewhere"
@@ -337,6 +337,8 @@ func TestPostgresHandInAssignRefused(t *testing.T) {
 		}
 		id := target.Thread.ID
 		switch name {
+		case "blocked":
+			err = test.store.SetBlockerAs(id, thread, who, false, true)
 		case "finished":
 			_, err = test.store.CompleteThreadAs(id, who, false)
 		case "busy":
@@ -345,10 +347,14 @@ func TestPostgresHandInAssignRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		files = append(files, give(test.h.ticketAssetID(id), "Writer", "No"))
+		recipient := "Writer"
+		if name == "blocked" {
+			recipient = "Product"
+		}
+		files = append(files, give(test.h.ticketAssetID(id), recipient, "No"))
 	}
 	answer := test.finished(claim, files...)
-	if strings.Count(answer, "- ") != len(files) || !strings.Contains(answer, "Not made:") || strings.Contains(answer, "#asset/") || len(test.tickets(thread)) != 4 {
+	if strings.Count(answer, "- ") != len(files) || !strings.Contains(answer, "Not made:") || strings.Contains(answer, "#asset/") || len(test.tickets(thread)) != 5 {
 		t.Fatal(answer)
 	}
 	for _, s := range test.tickets(thread) {

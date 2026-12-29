@@ -203,8 +203,8 @@ test('a failed request says it was not finished or checked and gives one next st
   const fixture = await runtime();
   await openThread(page, fixture, [attempt('failed-evidence', { status: 'failed', reply: 'The build broke.', verification: failedEvidence })], 'need_attention');
   const job = page.locator('.thread-job');
-  await expect(job.locator('.check-mark')).toHaveText('1 not finished');
-  await expect(job).toContainText('Project check 1 did not finish.');
+  await expect(job.locator('.check-mark')).toHaveText('Project check 1 did not finish');
+  await expect(job.locator('.check-results')).toContainText('Project check 1 did not finish');
   await expect(job).not.toContainText('The agent says it finished');
   await expect(job.locator('.check-next')).toHaveCount(0);
   await expect(job.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
@@ -241,7 +241,7 @@ test('a failed request without recorded evidence still gives the next step, and 
   await expect(page.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
   const stopped = await page.context().newPage();
   await openThread(stopped, fixture, [attempt('canceled-evidence', { status: 'canceled', verification: { checks: [{ name: 'tests', outcome: 'canceled' }], limitations: ['Agent-reported completion is not an independent correctness verdict.'] } })], 'need_attention');
-  await expect(stopped.locator('.thread-job .check-mark')).toHaveText('1 not finished');
+  await expect(stopped.locator('.thread-job .check-mark')).toHaveText('Project tests were canceled');
   await expect(stopped.locator('.thread-job .check-next')).toHaveCount(0);
   await expect(stopped.getByRole('button', { name: 'Start again', exact: true })).toBeVisible();
 });

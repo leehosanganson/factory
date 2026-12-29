@@ -8,6 +8,8 @@ Long discussions show the last four matching messages and any events between the
 
 ## Sending a comment
 
+On a [blocked ticket](thread-model.md#waiting-for-other-tickets), a comment that would start a run gets 409 `thread_blocked`. Send `start: false` to leave a comment without a run. An agent mention that only requests a reply is not a ticket start.
+
 Use the box above the messages. Press Enter to do what the button beside the box says, such as **Comment**, **Answer**, **Send back** or **Send now** (an icon named **Send changes** while you can approve the result), and Shift+Enter for a new line. On a touch screen Enter makes a new line. Ctrl+Enter and Command+Enter send too. The browser keeps unsent text for the ticket in this tab, including across a reload when session storage is available. Sending empties the field immediately and puts the words in the discussion. If the send fails, the comment stays in this tab with **Not sent**, **Try again** and **Discard**. A reload keeps failed and interrupted comments for your account when session storage is available. It never sends them again on its own. If storage is full or blocked, retry before you reload. Other tabs see saved comments when the discussion refreshes. Duplicating a tab may copy an unsent comment, but retrying either copy cannot save it twice. Signing out or changing accounts clears this tab’s unsent comments. Retrying sends the same words, notes and links, even if you have since written another draft. An open review refreshes with the request, normally every five seconds.
 
 - **Answer** sends the submitter's or assigned person's answer to an open agent question as the next Job. Open the board card to answer in the ticket.

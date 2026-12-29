@@ -25,6 +25,8 @@ People can plan on every store. Agent planning needs PostgreSQL and a connected 
 
 The server counts each ticket you can open once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A private question counts as needing attention for the submitter and assigned person. To other readers it counts as work in progress, as on the Board. An open ticket with no run uses the ticket text for its title. It counts as `todo` until its owner starts work, then as `in_progress`.
 
+In goal detail, `goal.blocked_count` counts tickets you can open that are [waiting for other tickets](thread-model.md#waiting-for-other-tickets). Each row’s `blocked_count` counts its unfinished blockers. All blockers you cannot open count as one. Waiting does not change progress.
+
 Tickets you cannot open are absent from the list counts, dates, goal page and pull requests. Each list entry has `open_due_dates`, one day per dated unfinished ticket, including repeated days. Each ticket on the goal page includes its `due_date` and `owner_name` when set.
 
 ## Endpoints

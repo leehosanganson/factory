@@ -15,6 +15,7 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
+	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
 	// AssetID is the lasting ID every asset has, such as A-142. It is left out when the server cannot number it now.
@@ -210,6 +211,8 @@ func agentLabel(name string, statuses map[string]agentStatus) string {
 
 // ownerPullRequest is the published pull request a Job's owner can open.
 type ownerPullRequest struct {
+	Commit string                          `json:"commit,omitempty"`
+	Head   string                          `json:"head,omitempty"`
 	URL    string                          `json:"url"`
 	Number int                             `json:"number"`
 	Review *restprovider.PullRequestReview `json:"review,omitempty"`
@@ -217,12 +220,20 @@ type ownerPullRequest struct {
 	CanMerge bool `json:"can_merge,omitempty"`
 }
 
-// Enrich only the latest owner result, never board rows, shared links or earlier attempts.
+// Read only the latest or selected result, never board rows or shared links.
 func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest) {
-	if pr == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub {
+	if pr == nil || job.Provider == nil {
 		return
 	}
-	pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number)
+	switch job.Provider.Provider {
+	case restjobs.ProviderGitHub:
+		pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number, job.ID)
+		if pr.Review != nil {
+			pr.Head = pr.Review.Head
+		}
+	case restjobs.ProviderGitLab:
+		pr.Head = h.config.GitLabReviewer.MergeRequestHead(ctx, job.Provider.Repository, pr.Number, pr.URL, job.ID)
+	}
 }
 
 // githubPublisherFor is the server-side GitHub client for a Job's pull request:
@@ -319,7 +330,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 	assets := h.ticketAssetIDs(threads)
 	result := make([]dashboardThreadResponse, 0, len(threads))
 	for _, thread := range threads {
-		row := dashboardThreadResponse{AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
+		row := dashboardThreadResponse{BlockerFields: thread.BlockerFields, AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 		mine := callerID != "" && thread.Submitter == callerID
 		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 		h.setLatestJob(&row, thread, mine, holds)
@@ -385,7 +396,8 @@ func (h *Handler) filedFor(thread restjobs.Thread) string {
 func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, callerID string) dashboardThreadResponse {
 	thread := snapshot.Thread
 	row := dashboardThreadResponse{
-		AssetID: h.ticketAssetID(thread.ID), ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
+		BlockerFields: snapshot.Thread.BlockerFields,
+		AssetID:       h.ticketAssetID(thread.ID), ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
 		StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate},
@@ -427,9 +439,16 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
 	pr := h.mergeTarget(snapshot)
-	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && safeMergeHead(pr, snapshot.Jobs[len(snapshot.Jobs)-1].ID)
+	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
 	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
+	// An earlier GitLab result can still show its head, but is never a merge target.
+	var gitLabID string
+	if pr == nil {
+		if result := h.publishedResult(snapshot); result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
+			gitLabID = result.ID
+		}
+	}
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		selected := offerPR && job.ID == pr.ID
@@ -489,7 +508,10 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			}
 			projected = redacted
 		}
-		if (latest || selected) && pullRequest != nil {
+		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
+			pullRequest.Commit = job.Provider.Commit
+		}
+		if pullRequest != nil && (latest || selected || gitLabID == job.ID) {
 			h.loadReview(ctx, job, pullRequest)
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)

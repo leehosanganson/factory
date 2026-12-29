@@ -404,7 +404,7 @@ for (const [name, changes, fields, mark] of [
   ['a document is removed', [...guideOnly, removed('old.md', '# Old plan')], unchecked, 'Not checked'],
   ['a document is not text', [{ path: 'guide.md', added: 0, deleted: 0, binary: true }], unchecked, 'Not checked'],
   ['a check failed', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'failed' }] } }, '1 failed'],
-  ['a check did not finish', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'unavailable' }] } }, '1 not finished'],
+  ['a check did not finish', guideOnly, { verification: { checks: [{ name: 'tests', outcome: 'unavailable' }] } }, 'Project tests have no result'],
 ] as const) {
   test(`Approve still asks when ${name}`, async ({ page }) => {
     const mock = await open(page, [...changes], fields);

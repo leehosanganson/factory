@@ -468,6 +468,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		cancel()
 	}
 	githubReviewer, _ := publisher.(*restprovider.GitHubPublisher)
+	gitlabReviewer, _ := publisher.(*restprovider.GitLabPublisher)
 	apiHandler, err := restapi.New(manager, key, restapi.Config{
 		MaxRequestBodyBytes: config.Limits.RequestBodyBytes,
 		MaxTaskBytes:        config.Limits.TaskBytes,
@@ -475,6 +476,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		DashboardOperatorID: dashboardOperatorID,
 		ProviderBackend:     config.Provider.Backend,
 		GitHubReviewer:      githubReviewer,
+		GitLabReviewer:      gitlabReviewer,
 		LivePeople: func() []restapi.Person {
 			people := principalPeople(config.Principals)
 			for i, p := range people {
@@ -708,6 +710,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go apiHandler.RunPhoneAlerts(scheduleCtx, alertsDone, options.PhoneAlertPoll, logger)
 	intakeDone := make(chan struct{})
 	go apiHandler.RunIssueIntake(scheduleCtx, intakeDone, logger)
+	startsDone := make(chan struct{})
+	go apiHandler.RunPendingStarts(scheduleCtx, startsDone)
 	deliveriesDone := make(chan struct{})
 	go recoverDeliveries(scheduleCtx, deliveriesDone, store, logger)
 	filesDone := make(chan struct{})
@@ -754,6 +758,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	cancelSweep()
 	sweepErr := waitForSweep(shutdownCtx, sweepDone)
 	scheduleErr := waitForSweep(shutdownCtx, scheduleDone)
+	if startsErr := waitForSweep(shutdownCtx, startsDone); scheduleErr == nil {
+		scheduleErr = startsErr
+	}
 	if alertsErr := waitForSweep(shutdownCtx, alertsDone); scheduleErr == nil {
 		scheduleErr = alertsErr
 	}
