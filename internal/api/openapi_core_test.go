@@ -157,6 +157,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		"GET /v1/threads/{id}":                      "getThread",
 		"GET /v1/notifications":                     "listNotifications",
 		"GET /v1/digest":                            "getDigest",
+		"GET /v1/usage":                             "getUsage",
 		"POST /v1/threads/{id}/jobs":                "addThreadJob",
 		"POST /v1/threads/{id}/comments":            "addThreadComment",
 		"GET /v1/threads/{id}/entries":              "listThreadEntries",

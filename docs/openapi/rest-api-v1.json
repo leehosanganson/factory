@@ -2000,6 +2000,31 @@
         }
       }
     },
+    "/v1/usage": {
+      "get": {
+        "operationId": "getUsage",
+        "summary": "Get reported tokens by project and agent",
+        "description": "Retained terminal runs with run details, by job creation time, from inclusive and to exclusive, up to 366 days. Only projects the caller can open, including all projects in a ticket. Keys are project aliases and agent IDs (empty for an unnamed agent). No model names or task details.",
+        "security": [ { "bearerAuth": [] } ],
+        "parameters": [
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } }
+        ],
+        "responses": {
+          "200": { "description": "Reported totals, or two empty objects when there are no visible runs.", "content": { "application/json": { "schema": {
+            "type": "object", "required": [ "by_agent", "by_project" ], "properties": {
+              "by_agent": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/UsageTotal" } },
+              "by_project": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/UsageTotal" } }
+            }
+          } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "description": "Only GET is supported." },
+          "500": { "$ref": "#/components/responses/InternalError" },
+          "503": { "$ref": "#/components/responses/ProjectsUnavailable" }
+        }
+      }
+    },
     "/v1/digest": {
       "get": {
         "operationId": "getDigest",
@@ -3270,9 +3295,32 @@
           "uncertain": { "type": "boolean" }
         }
       },
+      "ModelUsage": {
+        "type": "object", "additionalProperties": false, "minProperties": 1,
+        "description": "Harness report. Missing counters are unknown. A turn without a report leaves run totals unknown. Input excludes cache hits. Cached counts reads only.",
+        "properties": {
+          "model": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$" },
+          "input": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+          "cached": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
+          "output": { "type": "integer", "minimum": 0, "maximum": 1000000000 }
+        }
+      },
+      "UsageTotal": {
+        "type": "object", "required": [ "runs", "reported" ],
+        "description": "Runs includes those with no counts. Reported counts runs with at least one counter. Sums cover those reports only. A sum is absent if no report exists, any report lacks that counter or the sum exceeds the safe integer range.",
+        "properties": {
+          "runs": { "type": "integer", "minimum": 1 },
+          "reported": { "type": "integer", "minimum": 0 },
+          "input": { "type": "integer", "minimum": 0 },
+          "cached": { "type": "integer", "minimum": 0 },
+          "output": { "type": "integer", "minimum": 0 }
+        }
+      },
       "RemoteWorkerEvidence": {
         "type": "object", "additionalProperties": false, "required": [ "checks", "limitations" ],
         "properties": {
+          "isolation": { "type": "string", "enum": [ "process", "sandbox" ], "description": "Required with usage." },
+          "usage": { "$ref": "#/components/schemas/ModelUsage" },
           "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "secret", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
           "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
@@ -4799,6 +4847,11 @@
           "id": { "type": "string" },
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
+          "run": { "description": "Submitter dashboard only. The configured model and the harness report are independent.", "type": "object", "properties": {
+            "isolation": { "type": "string", "enum": [ "process", "sandbox" ] },
+            "service_label": { "type": "string" }, "model": { "type": "string" },
+            "usage": { "$ref": "#/components/schemas/ModelUsage" }
+          } },
           "steps": { "description": "Dashboard ticket jobs only. Oldest first. Repeated codes update the last time.", "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/AgentStep" } },
           "delivery": { "$ref": "#/components/schemas/Delivery" },
           "download": { "type": "boolean" },

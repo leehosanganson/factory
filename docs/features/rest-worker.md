@@ -19,6 +19,12 @@ This process polls the Controller over HTTP, receives assigned work, runs it wit
 
 To run it as a service on a NixOS server or a Mac with nix-darwin, see [Standalone Workers with Nix](nix-worker.md).
 
+### Model use
+
+For native ticket runs, the Worker reads Claude Code's final result, Pi's completed assistant messages or Codex's completed turn. It sends only the reported model ID and token counts in optional finish evidence (`usage`). Input excludes cache hits; cached means cache reads, not cache writes. Codex includes hits in its input, so the Worker reports uncached input only when it can subtract a valid cache count. If a turn has no report, the run's totals are unknown. The Worker drops a model ID that contains a known secret. Missing counts stay absent. A model ID must start with a letter or digit and contain at most 128 ASCII letters, digits or `._:/-`. Each count must be an integer from 0 to 1,000,000,000. An older Worker can omit the report. If an older Controller rejects it, the Worker retries without it.
+
+Upgrade the Worker before or together with its sandbox helper. An older Worker rejects a helper result that includes the new field. The separate pipeline executor records configured run details but does not collect usage.
+
 ### Ticket replies
 
 Update both the Controller and the Worker to give agents the ticket’s [success criteria](rest-server-operations.md#success-criteria-on-a-ticket). Only Workers that send `Factory-Criteria: 1` receive the list in the private prompt. The agent is asked to report on each open line. Only the final stage gets this instruction in a multi-stage run. Factory removes a report that it recognises, by its marker line with a random value, from the answer, the pull request text, the notes and tickets that the agent hands in, and the normal output in the saved log. Error output is kept in the log as it is. Text that only looks like a report stays. In a multi-stage run, the log keeps the rest of the last stage's output up to its usual limit, also when the stage fails. A report that is cut off, or is in an output too long for a reply, checks nothing.

@@ -3,7 +3,7 @@ import { AgentChip } from './thread-card';
 
 export type RunDetails = {
   agent?: string;
-  run?: { service_label: string; isolation: 'sandbox' | 'process'; model?: string };
+  run?: { service_label: string; isolation: 'sandbox' | 'process'; model?: string; usage?: { model?: string; input?: number; cached?: number; output?: number } };
 };
 
 // runPlaces says where a run worked. Beside the status it is a mark with this name; Details has the words.

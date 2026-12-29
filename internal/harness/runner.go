@@ -45,6 +45,7 @@ func SupportsLiveNotes(adapter string) bool {
 
 type Task struct {
 	OnStep func(code string)
+	Usage  *UsageLog
 	// TextOnly requires a fresh, unsaved session without tools.
 	TextOnly bool
 	WorkDir  string
@@ -59,7 +60,7 @@ type Task struct {
 	ReplyLimit int
 	Resume     bool
 	// Started, when set, is called once the agent process has started with this task's prompt.
-	// A live steer note is acknowledged only after it.
+	// A live steer note is acknowledged only after it, and RunCounted takes a failed try without it as one that used nothing.
 	Started func()
 	// Log receives the agent's diagnostic output (its standard error). Nil
 	// discards it.

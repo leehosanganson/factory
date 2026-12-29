@@ -96,7 +96,7 @@ pi)
   dir=; prev=
   for arg in "$@"; do [ "$prev" = "--session-dir" ] && dir=$arg; prev=$arg; done
   [ -z "$dir" ] || echo turn >> "$dir/1_thread.jsonl"
-  case "$*" in *"--mode json"*) echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"pi replied"}]}}' ;; *) echo "pi replied" ;; esac ;;
+  case "$*" in *"--mode json"*) echo '{"type":"message_end","message":{"role":"assistant","model":"actual","usage":{"input":12,"cacheRead":0,"output":4},"content":[{"type":"text","text":"pi replied"}]}}' ;; *) echo "pi replied" ;; esac ;;
 gemini)
   sid=; prev=
   for arg in "$@"; do case "$prev" in --session-id|--resume) sid=$arg ;; esac; prev=$arg; done
@@ -282,6 +282,9 @@ func TestAgentModeReturnsTheChangesReplyAndState(t *testing.T) {
 	} {
 		t.Run(choice.adapter+"-"+choice.provider, func(t *testing.T) {
 			got := runAgent(t, agentJob(choice.adapter, choice.provider), baseProject, nil)
+			if u := got.result.Status.Usage; choice.adapter == "pi" && (u == nil || u.Model != "actual" || u.Input == nil || *u.Input != 12 || u.Cached == nil || *u.Cached != 0) {
+				t.Fatalf("sandbox usage: %+v", u)
+			}
 			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply != choice.reply {
 				t.Fatalf("result = %+v", got.result)
 			}
@@ -720,6 +723,17 @@ func TestAgentModeStartsANewConversationWhenTheSavedOneIsGone(t *testing.T) {
 	}
 	if !hasFile(got.bundle, "state/claude-session-id") {
 		t.Fatal("the new session was not returned")
+	}
+}
+
+// The try that finds no session starts no agent, so the counts of the new session are the run's.
+func TestAgentModeCountsANewSessionInPlaceOfALostOne(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("pi", "anthropic")
+	spec.Resume = true
+	got := runAgent(t, spec, baseProject, nil).result
+	if u := got.Status.Usage; got.Reply != "pi replied" || u == nil || u.Input == nil || *u.Input != 12 {
+		t.Fatalf("reply=%q usage=%+v", got.Reply, u)
 	}
 }
 

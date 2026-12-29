@@ -303,6 +303,17 @@ func (v viewer) CodeFolders() []codeFolder {
 	return folders
 }
 
+func (v viewer) Usage(ctx context.Context, from, to time.Time) (restjobs.UsageTotals, error) {
+	open, err := v.openProjects()
+	if err != nil {
+		return restjobs.UsageTotals{}, err
+	}
+	if !v.operator() {
+		open = restjobs.OpenProjects{Aliases: v.Projects()}
+	}
+	return v.h.manager.Usage(ctx, open, from, to)
+}
+
 // openProjects is CanOpen for the lists of the store. Its error is the one to answer with.
 func (v viewer) openProjects() (restjobs.OpenProjects, error) {
 	switch v.caller.Role {

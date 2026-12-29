@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -114,10 +115,12 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	events := &harness.BoundedCapture{Max: maxEventBytes}
-	cmd.Stdout = events
+	stream := harness.JSONLines{Event: func(line []byte) { recordUsage(task.Usage, line) }}
+	cmd.Stdout = io.MultiWriter(events, &stream)
 	cmd.Stderr = task.Log
 	runErr := harness.RunStarted(cmd, task.Started)
 
+	stream.Flush()
 	// The thread ID arrives first in the event stream, so it is kept even when
 	// the turn fails; a later Resume can then continue that session.
 	id := threadID(events.String())
@@ -271,6 +274,30 @@ func storedSession(stateDir string) (string, error) {
 		return "", harness.ErrSessionUnavailable
 	}
 	return id, nil
+}
+
+// Codex includes cache hits in input. Read the final event even after the bounded session capture fills.
+func recordUsage(log *harness.UsageLog, line []byte) {
+	var event struct {
+		Type, Model string
+		Usage       struct {
+			Input  *int64 `json:"input_tokens"`
+			Cached *int64 `json:"cached_input_tokens"`
+			Output *int64 `json:"output_tokens"`
+		}
+	}
+	if json.Unmarshal(line, &event) != nil || event.Type != "turn.completed" {
+		return
+	}
+	u := event.Usage
+	if u.Input == nil || u.Cached == nil {
+		u.Input = nil
+	} else if *u.Cached < 0 || *u.Cached > *u.Input {
+		u.Input, u.Cached = nil, nil
+	} else {
+		u.Input = new(*u.Input - *u.Cached)
+	}
+	log.Add(harness.Usage{Model: event.Model, Input: u.Input, Cached: u.Cached, Output: u.Output})
 }
 
 // threadID finds the session ID in the JSON event stream from `codex exec --json`.

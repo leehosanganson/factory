@@ -276,6 +276,7 @@ type remoteFinishRequest struct {
 
 type remoteEvidenceDTO struct {
 	Isolation        string                       `json:"isolation,omitempty"`
+	Usage            *restjobs.ModelUsage         `json:"usage,omitempty"`
 	Failure          restjobs.Failure             `json:"failure,omitempty"`
 	Reply            string                       `json:"reply,omitempty"`
 	ReplyTruncated   bool                         `json:"reply_truncated,omitempty"`
@@ -1012,12 +1013,16 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 		return
 	}
 	evidence := restjobs.VerificationEvidence{Failure: request.Evidence.Failure, Reply: request.Evidence.Reply, ReplyTruncated: request.Evidence.ReplyTruncated, Limitations: request.Evidence.Limitations, Checks: make([]restjobs.VerificationCheck, len(request.Evidence.Checks)), Changes: request.Evidence.Changes, ChangesTruncated: request.Evidence.ChangesTruncated, Notes: request.Evidence.Notes, NotesLeftOut: request.Evidence.NotesLeftOut, AwaitingAnswer: request.Evidence.AwaitingAnswer}
+	if !request.Evidence.Usage.Valid() || request.Evidence.Usage != nil && request.Evidence.Isolation == "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
 	if mode := request.Evidence.Isolation; mode != "" {
 		if mode != restjobs.IsolationProcess && mode != restjobs.IsolationSandbox {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
-		evidence.Run = &restjobs.RunSummary{Isolation: mode}
+		evidence.Run = &restjobs.RunSummary{Isolation: mode, Usage: request.Evidence.Usage}
 	}
 	for index, check := range request.Evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck(check)
