@@ -15,7 +15,13 @@ func TestUsageOfLimitedProjects(t *testing.T) {
 	for _, project := range []string{"widget", limitedProject} {
 		_, _, err := w.store.AdmitAs(w.key(), "alice", restjobs.Request{Repository: project, Task: "test", Agent: "codex"})
 		w.check(err)
-		a, err := w.store.ClaimNextAttempt()
+		var a restjobs.AttemptClaim
+		if pg, ok := w.store.leakDatabase.(*restjobs.PostgresStore); ok {
+			// PostgreSQL gives a run that names an agent only to a Worker with that agent.
+			a, err = pg.ClaimRemoteAttemptWithHarness(t.Context(), "claim-"+project, "worker-one", "boot-one", []string{project}, false, []string{"codex"}, []restjobs.HarnessSelection{{Agent: "codex", Revision: 1, Provider: "local", Model: "test"}})
+		} else {
+			a, err = w.store.ClaimNextAttempt()
+		}
 		w.check(err)
 		w.check(w.store.RecordVerificationEvidenceForAttempt(a.Attempt, restjobs.VerificationEvidence{Run: &restjobs.RunSummary{Isolation: "process", Usage: &restjobs.ModelUsage{Input: new(int64(7)), Cached: new(int64(0))}}}))
 		w.check(w.store.FinishAttempt(a.Attempt, restjobs.StatusSucceeded))
