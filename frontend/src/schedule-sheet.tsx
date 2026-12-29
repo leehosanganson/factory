@@ -4,6 +4,7 @@ import type { AgentChoice } from './agent-field';
 import type { Person } from './thread-owner';
 import { runAction } from './actions';
 import { useAnnounce } from './announcer';
+import { LinkedFrom } from './ticket-asset-lists';
 import { AssetTag } from './asset-tag';
 import { type ApiError, api, idempotency } from './api';
 import { Sheet } from './layer';
@@ -177,6 +178,7 @@ export function EditScheduleSheet({ definition, assign, newer, repositories, peo
         <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : newer ? 'Discard my changes' : 'Cancel'}</button>
         {!removed && <button type="submit" className={newer ? 'secondary schedule-replace' : undefined} aria-busy={pending || undefined} disabled={pending}>{pending ? 'Saving…' : newer ? 'Replace newer version' : 'Save schedule'}</button>}
       </ScheduleFields>
+      {!removed && <LinkedFrom id={definition.asset_id}/>}
     </form>
   </Sheet>;
 }

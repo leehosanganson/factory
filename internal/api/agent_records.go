@@ -28,7 +28,8 @@ type createdAgent struct{ worker, harness string }
 
 // harnessSetup is one coding agent a Worker offers under the name in its harness_profiles.
 type harnessSetup struct {
-	adapter string
+	capabilities *capabilityReport
+	adapter      string
 	// needsModel says that this setup cannot run without a model chosen here.
 	needsModel bool
 }
