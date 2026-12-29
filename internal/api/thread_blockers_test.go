@@ -106,7 +106,20 @@ func TestTicketBlockers(t *testing.T) {
 	call("PUT", links+"/"+c, "", alice, 200)
 	goal := createGoalForTest(t, h, alice, `{"project":"widget","name":"Ship"}`)
 	call("PUT", path+"/goal", `{"goal_id":"`+goal.ID+`"}`, alice, 200)
-	body := call("GET", "/v1/goals/"+goal.ID, "", alice, 200)
+	call("PUT", "/v1/threads/"+b+"/goal", `{"goal_id":"`+goal.ID+`"}`, alice, 200)
+	body := call("GET", "/v1/goals/"+goal.ID, "", bob, 200)
+	if strings.Contains(body, b) || strings.Contains(body, "SecretTitle") {
+		t.Fatal("goal exposed a private blocker")
+	}
+	var detail goalDetailResponse
+	if err := json.Unmarshal([]byte(body), &detail); err != nil {
+		t.Fatal(err)
+	}
+	if detail.Progress != (goalProgress{Total: 1, Todo: 1}) || detail.Goal.BlockedCount != 1 ||
+		len(detail.Requests) != 1 || detail.Requests[0].ID != a || detail.Requests[0].BlockedCount != 2 {
+		t.Fatalf("expected one visible ticket waiting on two private blockers: %s", body)
+	}
+	body = call("GET", "/v1/goals/"+goal.ID, "", alice, 200)
 	if !strings.Contains(body, `"blocked_count":1`) || !strings.Contains(body, `"blocked_count":2`) {
 		t.Fatal(body)
 	}

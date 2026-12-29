@@ -172,7 +172,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 	}
 	agentLog := &harness.BoundedCapture{Max: maxAgentLogBytes}
-	task := harness.Task{WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, TextOnly: r.spec.TextOnly, Resume: r.spec.Resume, Log: agentLog}
+	task := harness.Task{Usage: &harness.UsageLog{}, WorkDir: r.project, StateDir: r.state, Prompt: r.spec.Prompt, ReplyLimit: r.spec.ReplyLimit, TextOnly: r.spec.TextOnly, Resume: r.spec.Resume, Log: agentLog}
 	notes := filepath.Join(filepath.Dir(r.state), path.Base(sandbox.JobNotesDir))
 	if _, err := os.Stat(notes); err == nil {
 		task.NotesDir = notes
@@ -190,12 +190,13 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// now must not reach it: the next job would resume a session that never was.
 	reply, runErr := harness.Reply{}, ctx.Err()
 	if runErr == nil {
-		reply, runErr = agent.runner.Run(ctx, task)
+		reply, runErr = harness.RunCounted(ctx, agent.runner, task)
 	}
 	if task.Resume && errors.Is(runErr, harness.ErrSessionUnavailable) {
 		// As on a worker: the files remain, only the conversation is lost.
 		task.Resume = false
-		reply, runErr = agent.runner.Run(ctx, task)
+		task.Prompt += r.spec.FreshHistory
+		reply, runErr = harness.RunCounted(ctx, agent.runner, task)
 	}
 	if err := stopStrays(); err != nil {
 		return err
@@ -282,6 +283,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	}
+	out.status.Usage = task.Usage.Report()
 	out.addState(r.state, !r.spec.PullRequest || r.spec.HandIn)
 	// Optional publication text must never displace the agent's state.
 	if len(requestText) > 0 && !out.status.StateDropped {

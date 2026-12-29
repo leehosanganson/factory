@@ -593,6 +593,7 @@ func runSandboxedHarnessWith(t *testing.T, config restserver.RemoteWorkerConfig,
 	claim := remoteWorkerClaim{ProjectNotes: notes, Publication: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}, Job: remoteWorkerJob{ID: sandboxTestJob}, Attempt: remoteWorkerAttempt{JobID: sandboxTestJob, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"}}
 	claim.Job.Request.Repository = "widget"
 	claim.Job.Request.Task = "add a verified result file"
+	claim.Job.ThreadID, claim.Job.ThreadPosition = sandboxTestJob, 1
 	claim.Harness = &restapi.WorkerHarnessReply{HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "sonnet"}}
 	heartbeats := make(chan remoteHeartbeatResult, 1)
 	heartbeats <- heartbeat
@@ -626,6 +627,32 @@ func checkingAgent(t *testing.T, outcome sandbox.CheckOutcome, sent *[]sandbox.C
 	}
 }
 
+func TestUsageDropsAttemptSecrets(t *testing.T) {
+	report := harness.Usage{Model: "model-test-secret", Output: new(int64(2))}
+	check := func(t *testing.T, finished remoteWorkerFinish) {
+		t.Helper()
+		u := finished.Evidence.Usage
+		if u == nil || u.Model != "" || u.Output == nil || *u.Output != 2 {
+			t.Fatal("expected only the output count")
+		}
+	}
+	t.Run("process", func(t *testing.T) {
+		root, _, site := notebookTestFolder(t)
+		check(t, runNotesClaim(t, root, resolvedTempDir(t), notesClaim(site, 1), runnerFunc(func(task harness.Task) error { task.Usage.Add(report); return nil })))
+	})
+	t.Run("sandbox", func(t *testing.T) {
+		finished, _, _, err, _ := runSandboxedHarness(t, configRemoteWithChecks(nil, new(false)), remoteHeartbeatResult{}, t.Context(), func(_ context.Context, _ sandbox.Job, _, dir string) error {
+			r := succeeded("done")
+			r.status.Usage = &report
+			return r.write(t, dir)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, finished)
+	})
+}
+
 func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	var sent []sandbox.CheckSpec
 	finished, publisher, grants, err, ranOnHost := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, context.Background(), checkingAgent(t, sandbox.CheckPassed, &sent))
@@ -648,6 +675,19 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 		t.Fatalf("changes = %+v", finished.Evidence.Changes)
 	}
 	grants.allRevoked(t)
+}
+
+func TestSandboxedAnswerWithoutChanges(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		result := succeeded("The links work.")
+		result.checks = []sandbox.CheckResult{{Name: "check-01", Outcome: sandbox.CheckPassed}}
+		return result.write(t, resultDir)
+	}
+	config := configRemoteWithChecks([][]string{{"make", "test"}}, nil)
+	finished, publisher, _, err, ranOnHost := runSandboxedHarness(t, config, remoteHeartbeatResult{}, t.Context(), agent)
+	if err != nil || finished.Status != restjobs.StatusSucceeded || publisher.calls != 0 || ranOnHost || finished.Evidence.Reply != "The links work." || finished.Publication != nil {
+		t.Fatalf("sandbox answer: %+v error=%v", finished, err)
+	}
 }
 
 func TestSandboxedConfiguredCheckFailureFailsTheJob(t *testing.T) {

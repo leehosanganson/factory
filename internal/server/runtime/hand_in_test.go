@@ -218,17 +218,33 @@ func TestARunHandsInWhatItsAgentLeft(t *testing.T) {
 	})
 }
 
-// On a GitHub project new notes and tickets are a result without a pull request. A file that was refused is none.
+type silentRunner struct{ runnerFunc }
+
+func (r silentRunner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	_, err := r.runnerFunc.Run(ctx, task)
+	return harness.Reply{}, err
+}
+
+// On a GitHub project new notes and tickets are a result without a pull request. A file that was refused is none, unless the agent also answers.
 func TestAHandInNeedsNoPullRequest(t *testing.T) {
-	for name, want := range map[string]restjobs.Status{"a.md": restjobs.StatusSucceeded, "a.txt": restjobs.StatusFailed} {
+	for _, tc := range []struct {
+		name   string
+		answer bool
+		want   restjobs.Status
+	}{{"a.md", false, restjobs.StatusSucceeded}, {"a.txt", false, restjobs.StatusFailed}, {"a.txt", true, restjobs.StatusSucceeded}} {
 		thread := newAskThread(t)
 		thread.handIn = true
-		finished := thread.run(runnerFunc(func(task harness.Task) error {
-			mustWrite(t, task.HandInDir+"/notes/"+name, "Decision", 0o600)
+		leave := runnerFunc(func(task harness.Task) error {
+			mustWrite(t, task.HandInDir+"/notes/"+tc.name, "Decision", 0o600)
 			return nil
-		}))
-		if finished.Status != want || (finished.HandIn != nil) != (want == restjobs.StatusSucceeded) || finished.Publication != nil || thread.publisher.calls != 0 {
-			t.Errorf("%s: %+v, published %d times", name, finished, thread.publisher.calls)
+		})
+		var runner harness.Runner = leave
+		if !tc.answer {
+			runner = silentRunner{leave}
+		}
+		finished := thread.run(runner)
+		if finished.Status != tc.want || (finished.HandIn != nil) != (tc.want == restjobs.StatusSucceeded) || finished.Publication != nil || thread.publisher.calls != 0 {
+			t.Errorf("%+v: %+v, published %d times", tc, finished, thread.publisher.calls)
 		}
 	}
 }

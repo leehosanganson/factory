@@ -1,4 +1,5 @@
 import { Component, createRef, type ReactElement, type MouseEventHandler } from 'react';
+import { seen, slideFrom } from './motion';
 
 type Props = {
   assets?: import('./ticket-assets').TicketAsset[];
@@ -62,7 +63,7 @@ export class DiscussionList extends Component<Props> {
     if (!previous.ready || (previous.rows.length === rows.length && previous.rows.every((row, i) => row.key === rows[i].key))) return null;
     if (this.anchor && view === previous.view) return 'reading' as const;
     const list = this.list.current!;
-    const before = new Map(Array.from(list.children, row => [row, row.getBoundingClientRect().top] as const));
+    const before = seen(Array.from(list.children, row => [row, row] as const));
     return { before, width: list.clientWidth };
   }
 
@@ -74,18 +75,13 @@ export class DiscussionList extends Component<Props> {
     }
     const list = this.list.current!;
     const rows = Array.from(list.children);
-    for (const row of rows) for (const animation of row.getAnimations()) animation.cancel();
-    if (snapshot === 'reading') return this.restore();
+    const still = () => slideFrom(new Map(), rows.map(row => [row, row]));
+    if (snapshot === 'reading') { still(); return this.restore(); }
     this.anchor = undefined;
     this.remember();
     const { before, width } = snapshot;
-    if (list.clientWidth !== width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const moves = rows.map(row => ({ row, old: before.get(row), top: row.getBoundingClientRect().top }));
-    for (const { row, old, top } of moves) {
-      const dy = old !== undefined ? old - top : -10;
-      if (dy) row.animate([{ transform: `translateY(${dy}px)`, opacity: old !== undefined ? 1 : 0 }, { transform: 'none', opacity: 1 }],
-        { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    }
+    if (list.clientWidth !== width) return still();
+    slideFrom(before, rows.map(row => [row, row]));
   }
 
   render() {

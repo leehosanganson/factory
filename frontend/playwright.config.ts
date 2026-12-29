@@ -42,6 +42,9 @@ export default defineConfig({
     // net::ERR_TOO_MANY_RETRIES.
     launchOptions: { args: ['--ignore-certificate-errors'], ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}) },
     ignoreHTTPSErrors: true,
+    // Layers and rows stand still at once, so a test never measures one on its way or meets the copy of a closing one.
+    // motion.spec.ts is about the movement and turns it on.
+    contextOptions: { reducedMotion: 'reduce' },
     // With that flag the app's service worker would run in every test. Only the specs about it allow it.
     serviceWorkers: 'block',
     trace: 'off',

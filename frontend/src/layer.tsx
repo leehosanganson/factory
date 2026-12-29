@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { createPortal } from 'react-dom';
 import { IconButton, type IconName } from './icons';
 import { announce } from './announcer';
+import { enter, leave, pull } from './motion';
 
 // Every sheet, dialog, menu and confirm opens through this layer stack, so keyboard and screen-reader
 // users get the same rules everywhere:
@@ -10,6 +11,7 @@ import { announce } from './announcer';
 //   fallback when that control is gone; focus never falls to the page body.
 // - A layer whose typed text is kept says "Draft kept" when it closes.
 // - Letter shortcuts are off while a modal layer is open.
+// - A layer whose CSS sets `--away` moves in and out; closing never waits for that (motion.ts).
 type Layer = {
   element: RefObject<HTMLElement | null>;
   options: RefObject<LayerOptions>;
@@ -86,7 +88,19 @@ function isTyping(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea, select'));
 }
 
+// carrying says that a hand holds something inside a layer. Escape then puts that back and leaves the layer open.
+let putBack: (() => void) | undefined;
+export function carrying(cancel?: () => void) {
+  putBack = cancel;
+}
+
 function onKeyDown(event: KeyboardEvent) {
+  if (putBack && event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    putBack();
+    return;
+  }
   if (!layers.length) return;
   if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented) {
     const active = document.activeElement;
@@ -154,6 +168,8 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
     layers.push(layer);
     entry.current = layer;
     if (node instanceof HTMLDialogElement && !node.open) node.showModal();
+    const parent = node.parentElement;
+    enter(node);
     if (latest.current.initialFocus !== 'none') focusElement(initialTarget(node, latest.current.initialFocus));
     return () => {
       const index = layers.indexOf(layer);
@@ -164,6 +180,7 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
       const kept = latest.current.kept?.() ?? false;
       const active = document.activeElement as HTMLElement | null;
       const lost = !active || active === document.body || !active.isConnected || node.contains(active);
+      leave(node, parent);
       if (node instanceof HTMLDialogElement && node.open) node.close();
       if (kept) announce('Draft kept');
       const restore = () => {
@@ -260,8 +277,9 @@ export function Sheet({ open, onClose, className, label, labelledBy, describedBy
       event.preventDefault();
       onClose();
     }}
-    onClose={() => {
-      if (!open) return;
+    onClose={(event) => {
+      // A queued close event can arrive after this same dialog has opened again.
+      if (!open || event.currentTarget.open) return;
       onClose();
       // The Back button of a phone can close a dialog without asking. When onClose kept it, show it again,
       // because the page behind it is still inert.
@@ -274,7 +292,11 @@ export function Sheet({ open, onClose, className, label, labelledBy, describedBy
       const box = event.currentTarget.getBoundingClientRect();
       const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
       if (outside) onClose();
-    }}>{children}</dialog>;
+    }}>
+    {/* On a phone a bottom sheet has a handle at its top edge: pulled down, the sheet follows and closes. */}
+    <span className="sheet-handle" aria-hidden="true" onPointerDown={(event) => pull(event, dialog.current!, { close: onClose })}/>
+    {children}
+  </dialog>;
 }
 
 export type ConfirmOptions = { title: string; body: string; action: string; danger?: boolean };

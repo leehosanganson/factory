@@ -81,6 +81,15 @@ type PullRequestReview = {
   base?: string;
 };
 
+function runDescription(run: NonNullable<RunDetails['run']>) {
+  const { usage } = run;
+  const counts = (['input', 'cached', 'output'] as const).flatMap((key) => {
+    const count = usage?.[key];
+    return count == null ? [] : [count.toLocaleString() + ' ' + key];
+  });
+  return [run.service_label, usage?.model ?? run.model, runPlaces[run.isolation], counts.length ? 'Tokens: ' + counts.join(' · ') : ''].filter(Boolean).join(' · ');
+}
+
 export type Job = RunDetails & {
   failure_reason?: string;
   title?: string;
@@ -891,7 +900,7 @@ export function RequestReview(props: ReviewProps) {
         {threadJobs.map((job, index) => (
           <div key={job.id}>
             <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
-            {job.run && <p className="job-meta">{[job.run.service_label, job.run.model, runPlaces[job.run.isolation]].filter(Boolean).join(' · ')}</p>}
+            {job.run && <p className="job-meta">{runDescription(job.run)}</p>}
             <p className="job-meta">
               Started {date(job.created_at)} · Updated {date(job.updated_at)}
             </p>
@@ -1269,6 +1278,9 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         job.id === review.notes?.job.id ? <NotesReview review={review} notes={review.notes}/> :
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
+      )}
+      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
+        <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}

@@ -78,7 +78,7 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
   .ticket-compose .request-send { gap: 4px; }
   /* It takes the free room of its line. Its own width is fixed, so another pick moves nothing. */
   .ticket-compose .draft-chips > .assignee-picker { flex: 1 1 220px; }
-  .ticket-compose:has(.assignee-sheet[open])::before { visibility: hidden; }
+  .ticket-compose:has(.assignee-sheet[open]) > .sheet-handle { visibility: hidden; }
   .ticket-compose .assignee-sheet .assignee-option { min-height: 52px; gap: 4px; padding-inline: 4px; }
   .ticket-compose .assignee-group-name { flex-direction: column; gap: 0; }
   .ticket-compose .request-send > .template-start { margin: 0 auto 0 0; flex-basis: 100%; justify-items: start; }
@@ -88,9 +88,4 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
   .ticket-compose .request-send { display: grid; grid-template-columns: 1fr 1fr; }
   .ticket-compose .request-send > #save-draft { margin: 0; }
   .ticket-compose .request-send > #save-draft:first-child { grid-column: 1 / -1; justify-self: start; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ticket-lane[data-lane=todo] .request-card:not(.is-moving):first-of-type { animation: todo-arrive var(--open) var(--ease); }
-  @keyframes todo-arrive { from { transform: translateY(-8px); opacity: .6; } }
 }

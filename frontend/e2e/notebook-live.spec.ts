@@ -9,6 +9,9 @@ import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 import { expectPageValue, pageValue, placePageCursor, selectedPageText, selectPageText } from './page-editor.js';
 import { LiveMock } from './live-mock.js';
 
+// The name over another person's cursor shows for a while through an animation.
+test.use({ contextOptions: { reducedMotion: 'no-preference' } });
+
 // Live page editing against a mock live server (live-mock.ts): changes go out as steps, two tabs converge, held
 // changes wait for the person, and a server without live editing keeps the Save button.
 const title = '# Renovation plan\n\n';
