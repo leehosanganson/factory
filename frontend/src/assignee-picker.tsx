@@ -86,18 +86,27 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, c
   const selected = options.find((option) => option.value === value) ?? options[0];
   const close = () => { setOpen(false); setQuery(''); };
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
-  // The Board scrolls sideways, so an absolute list would be clipped by the lane track.
+  // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
+  // lie above the dialog, so it goes to the browser's top layer.
   useLayoutEffect(() => {
     const list = menu.current;
     const button = trigger.current;
-    const track = button?.closest('.ticket-lanes');
+    const track = button?.closest('.ticket-lanes, .ticket-side');
     if (!open || phone || !list || !button || !track) return;
+    const onTicket = track.matches('.ticket-side');
+    if (onTicket) {
+      list.popover = 'manual';
+      list.showPopover();
+    }
     const place = () => {
       const box = button.getBoundingClientRect();
       const below = window.innerHeight - box.bottom;
       const above = below < list.scrollHeight && box.top > below;
       list.style.position = 'fixed';
-      list.style.right = Math.max(8, Math.min(window.innerWidth - box.right, window.innerWidth - track.getBoundingClientRect().left - list.offsetWidth - 8)) + 'px';
+      if (onTicket) {
+        list.style.right = 'auto';
+        list.style.left = Math.max(8, Math.min(box.left, window.innerWidth - list.offsetWidth - 8)) + 'px';
+      } else list.style.right = Math.max(8, Math.min(window.innerWidth - box.right, window.innerWidth - track.getBoundingClientRect().left - list.offsetWidth - 8)) + 'px';
       list.style.maxHeight = Math.min(360, (above ? box.top : below) - 12) + 'px';
       // Hold the edge beside the button, so the list stays with it when a search makes it shorter.
       list.style.top = above ? 'auto' : box.bottom + 4 + 'px';

@@ -24,13 +24,13 @@ export const runningJob = (steps?: { code: string; at: string }[]) => ({
 
 export type ReviewMock = { thread: Fields; criteria?: Fields[]; assets?: Fields[]; jobs: Fields[]; readOnly: boolean; merges: number; bodies: string[]; refuseComment: boolean };
 
-export async function openReview(page: Page, options: { entries?: Fields[]; jobs?: Fields[]; thread?: Fields; criteria?: Fields[]; assets?: Fields[]; readOnly?: boolean; operator?: boolean } = {}) {
+export async function openReview(page: Page, options: { entries?: Fields[]; jobs?: Fields[]; thread?: Fields; criteria?: Fields[]; assets?: Fields[]; goal?: Fields; readOnly?: boolean; operator?: boolean } = {}) {
   const mock: ReviewMock = {
     thread: { id: requestID, title: 'Say hello', status: 'done', created_at: at, updated_at: at, project: 'site', ...(options.readOnly ? { mine: false } : {}), ...options.thread },
     criteria: options.criteria, assets: options.assets, jobs: options.jobs ?? [result()], readOnly: !!options.readOnly, merges: 0, bodies: [], refuseComment: false,
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [mock.thread] } }));
-  await page.route(`**/ui/api/v1/threads/${requestID}`, (route) => route.fulfill({ json: { thread: mock.thread, assets: mock.assets, ...(mock.criteria?.length ? { criteria: mock.criteria, criteria_summary: { total: mock.criteria.length, open: mock.criteria.filter(row => !row.checked).length } } : {}), jobs: mock.jobs, ...(mock.readOnly ? { read_only: true } : {}) } }));
+  await page.route(`**/ui/api/v1/threads/${requestID}`, (route) => route.fulfill({ json: { thread: mock.thread, assets: mock.assets, ...(mock.criteria?.length ? { criteria: mock.criteria, criteria_summary: { total: mock.criteria.length, open: mock.criteria.filter(row => !row.checked).length } } : {}), jobs: mock.jobs, goal: options.goal, ...(mock.readOnly ? { read_only: true } : {}) } }));
   await page.route(`**/ui/api/v1/threads/${requestID}/entries**`, (route) => route.fulfill({ json: { entries: options.entries ?? [], has_more: false, next_cursor: '' } }));
   await page.route(`**/ui/api/v1/threads/${requestID}/comments`, (route) => {
     mock.bodies.push(route.request().postDataJSON().body);
@@ -57,6 +57,13 @@ export async function showReview(page: Page) {
   await page.evaluate((hash) => { window.location.hash = hash; }, '#request/' + requestID);
   await expect(review(page).getByRole('heading', { level: 2 })).toBeVisible();
 }
+
+// oldContainers makes size containers hold their fixed children, as older Safari does and current Chrome no longer does.
+export const oldContainers = (page: Page) => page.evaluate(() => {
+  const found = [...document.querySelectorAll<HTMLElement>('*')].filter(node => getComputedStyle(node).containerName === 'ticket');
+  for (const node of found) node.style.contain = 'layout';
+  return found.length;
+});
 
 export const review = (page: Page) => page.locator('.thread-result');
 export const diff = (page: Page, path = 'README.md') => review(page).getByRole('group', { name: 'Change to ' + path });

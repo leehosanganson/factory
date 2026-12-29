@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { announce, useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
 import { useAssetChoices } from './asset-data';
@@ -77,6 +77,7 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
   // Every read brings a new list, also an empty one.
   useEffect(() => { if (!saving.current) setPending(undefined); }, [thread.assets]);
   function close() {
+    refocus.current = true;
     setSearch(false);
     trigger.current?.focus({ preventScroll: true });
   }
@@ -106,6 +107,13 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
       setBusy(saving.current = false);
     }
   }
+  const hasMentioned = !!mentionedRows.lines.length;
+  // The button stands beside the list's name once there is one, so an add or a remove can move it.
+  const refocus = useRef(false);
+  useLayoutEffect(() => {
+    if (refocus.current && document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
+    refocus.current = false;
+  }, [hasMentioned]);
   const triggerButton = editable && project && <IconButton ref={trigger} className="add-asset" icon="link" label="Add asset" aria-expanded={search}
     aria-disabled={busy} onClick={() => { if (!busy) setSearch(!search); }}/>;
   const section = <>
@@ -116,14 +124,14 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
       const id = idPrefix + group;
       const open = !folded[group];
       return !!lines.length && <section key={group} className="ticket-asset-lists" aria-label={heading}>
-        <h3>
+        <div className="asset-heading"><h3>
           <button type="button" className="rows-toggle" aria-expanded={open} aria-controls={id} onClick={() => {
             setFolded({ ...folded, [group]: open });
             saveAssetFold(group, open);
           }}>
             {heading}<small>{total}</small><Icon name="next"/>
           </button>
-        </h3>
+        </h3>{group === 'mentioned' && triggerButton}</div>
         <div id={id} hidden={!open}>
           <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key}>
             <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
@@ -143,5 +151,5 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
     {editable && undo && !rows.some(row => row.asset_id === undo.asset_id) && <div className="ticket-undo" data-message="note">Asset removed.<button ref={undoButton} className="quiet" type="button" onClick={() => void change(undo, true)}>Undo</button></div>}
     {error && <div className="discussion-error" data-message="error">{error}</div>}
   </>;
-  return { section, triggerButton, lines: folded.changed ? [] : changedRows.lines };
+  return { section, trigger: !hasMentioned && triggerButton, lines: folded.changed ? [] : changedRows.lines };
 }

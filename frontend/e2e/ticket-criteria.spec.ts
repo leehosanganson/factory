@@ -354,7 +354,8 @@ for (const [width, height] of sizes) test.describe(`${width}`, () => {
     await expectNothingBroken(page, '.thread-result');
     const sheet = page.locator('.request-peek');
     await sheet.evaluate(node => { node.scrollTop = node.scrollHeight; });
-    await expect(jump).toBeInViewport();
+    if (width <= 820) await expect(jump).toBeInViewport();
+    else await expect(jump).toHaveCount(0);
     for (const name of ['Approve', 'Send back']) {
       const button = review(page).getByRole('button', { name, exact: true });
       await expect(button).toBeInViewport();
@@ -362,9 +363,11 @@ for (const [width, height] of sizes) test.describe(`${width}`, () => {
     }
     if (shots) await page.screenshot({ path: `${shots}/scrolled-${width}-${colorScheme}.png` });
     // locator.click() first scrolls the sheet under this sticky bar, which can bring the list back and hide the button.
-    const box = (await jump.boundingBox())!;
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect(list(page)).toBeFocused();
+    if (width <= 820) {
+      const box = (await jump.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(list(page)).toBeFocused();
+    }
     await expect(list(page)).toBeInViewport();
     await expect(jump).toHaveCount(0);
     if (shots) {

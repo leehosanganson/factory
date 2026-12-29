@@ -28,7 +28,7 @@
   .discussion-tools button, .discussion-history button { min-height: 44px; min-width: 44px; }
 }
 .workbench .thread-result .thread-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--paper); overflow-wrap: anywhere; font: var(--type-body); }
-.thread-result > .thread-block { margin-top: var(--space-3); }
+.ticket-talk > .thread-block { margin-top: var(--space-3); }
 .discussion-byline, .discussion-event { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; font: var(--type-item); }
 .discussion-byline a { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; }
 .discussion-byline time, .discussion-event { color: var(--muted); font: var(--type-small); font-variant-numeric: tabular-nums; }

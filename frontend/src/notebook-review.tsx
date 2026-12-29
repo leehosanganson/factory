@@ -361,7 +361,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     cancelledFrom.current = '';
   }, [pending, standalone]);
   useEffect(() => {
-    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]'))?.focus();
+    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome]') ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]')
+      ?? document.querySelector<HTMLElement>('.action-toast [data-outcome]'))?.focus();
   }, [settled]);
 
   // A combine job is checked again while it is queued or running, with the same delay as a hand-off's status.
@@ -437,7 +438,7 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
     onUpdate?.();
   }
 
-  // write runs one review change through the action toast, which shows here in the review. A refusal is shown
+  // write runs one review change through the action toast, which shows here in the review or in its ticket's message slot. A refusal is shown
   // inline below, with what it means for this result. A change that keeps pages can be undone.
   async function write(label: string, call: () => Promise<unknown>, undoable: boolean) {
     const outcome = await runAction({ label, run: call, undo: undoable ? undoKeep : undefined, target: resultScope, scope: resultScope, inlineFailure: true });
@@ -601,7 +602,8 @@ export function NotebookReview({ name, jobID, csrf, level, standalone = false, t
           <p className="muted">Original ticket: “{review.combined.request}”</p>
         </div>
       )}
-      <ToastSlot rank={3} scope={resultScope} />
+      {/* Inside a ticket use its message slot, outside the scrolling review. */}
+      {level !== 3 && <ToastSlot rank={3} scope={resultScope} />}
       {stateText && !toastLive && (
         <div className="review-state">
           <p data-message="note" tabIndex={-1} data-outcome className="review-notice">{stateText}</p>

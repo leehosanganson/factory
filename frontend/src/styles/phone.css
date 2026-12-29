@@ -4,7 +4,7 @@
    in reach of the thumb. Desktop rules above are unchanged. */
 @media (max-width: 640px) {
   .workbench .thread-review { display: flex; flex-direction: column; }
-  .workbench .thread-review .thread-result { display: flex; flex-direction: column; min-width: 0; }
+  .workbench .thread-review .thread-result { min-width: 0; }
   .workbench .thread-review { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
   .workbench .thread-controls { margin-top: 0; }
   .workbench .thread-controls .thread-form { margin-top: 10px; }
