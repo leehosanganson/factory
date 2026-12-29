@@ -200,6 +200,95 @@ func TestGitHubPushIgnoresCommitGraph(t *testing.T) {
 	}
 }
 
+// Job workspaces have only the newest commit of main, and main can move on while the agent works.
+func TestGitHubPushFromShallowWorkspaceAfterMainMoved(t *testing.T) {
+	source, _ := gitLabPushWorktree(t)
+	author := []string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm"}
+	runGit(t, source, append(author, "base")...)
+	worktree := filepath.Join(t.TempDir(), "workspace")
+	runGit(t, source, "clone", "-q", "--depth=1", "file://"+source, worktree)
+	runGit(t, worktree, "remote", "remove", "origin")
+	runGit(t, worktree, append(author, "work")...)
+	commit := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD")))
+	// The agent can add a commit that is not in the history it sends.
+	hidden := strings.TrimSpace(string(gitOutputForTest(t, worktree, append(author[:4:4], "commit-tree", commit+"^{tree}", "-m", "hidden")...)))
+	shallow := filepath.Join(worktree, ".git", "shallow")
+	base, err := os.ReadFile(shallow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shallow, []byte(string(base)+hidden+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, source, append(author, "someone else's work")...)
+	seen := filepath.Join(t.TempDir(), "seen")
+	bare, _ := localGitHubPush(t, `test ! -e "$2/shallow" || cp "$2/shallow" '`+seen+`'`)
+	runGit(t, source, "push", "-q", bare, "HEAD:refs/heads/main")
+	if err := pushGitHubForTest(worktree, commit); err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteBranch(t, bare); got != commit {
+		t.Fatalf("remote branch = %q, want %q", got, commit)
+	}
+	runGit(t, bare, "fsck", "--connectivity-only")
+	if got, err := os.ReadFile(seen); err != nil || string(got) != string(base) {
+		t.Fatalf("boundary told to the remote = %q (%v), want only the base %q", got, err, base)
+	}
+}
+
+// A boundary inside the new work would hide a commit that the remote needs.
+func TestGitHubPushDoesNotPublishWorkWithAHiddenParent(t *testing.T) {
+	worktree, base := gitLabPushWorktree(t)
+	author := []string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm"}
+	runGit(t, worktree, append(author, "first")...)
+	first := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD")))
+	runGit(t, worktree, append(author, "second")...)
+	second := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD")))
+	bare, _ := localGitHubPush(t, "")
+	runGit(t, worktree, "push", "-q", bare, base+":refs/heads/main")
+	if err := os.WriteFile(filepath.Join(worktree, ".git", "shallow"), []byte(first+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := pushGitHubForTest(worktree, second); err == nil {
+		t.Fatal("reported incomplete work as sent")
+	}
+	if exec.Command("git", "-C", bare, "rev-parse", "--verify", "refs/heads/"+JobBranch(testJobID)).Run() == nil {
+		t.Fatal("the remote has a branch with a missing parent")
+	}
+}
+
+func TestGitHubPushRejectsUnsafeShallowBoundary(t *testing.T) {
+	worktree, commit := gitLabPushWorktree(t)
+	shallow := filepath.Join(worktree, ".git", "shallow")
+	secret := filepath.Join(t.TempDir(), "secret")
+	if err := os.WriteFile(secret, []byte(commit+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, plant := range map[string]func() error{
+		"link":     func() error { return os.Symlink(secret, shallow) },
+		"made up":  func() error { return os.WriteFile(shallow, []byte(strings.Repeat("ab", 20)+"\n"), 0o600) },
+		"no ID":    func() error { return os.WriteFile(shallow, []byte("not a commit\n"), 0o600) },
+		"too long": func() error { return os.WriteFile(shallow, []byte(strings.Repeat(commit+"\n", 2000)), 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := plant(); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(shallow)
+			bare, log := localGitHubPush(t, "")
+			if err := pushGitHubForTest(worktree, commit); err == nil {
+				t.Fatal("accepted an unsafe shallow file")
+			}
+			if argv, err := os.ReadFile(log); err != nil || strings.Contains(string(argv), " push --porcelain ") {
+				t.Fatal("expected rejection before push")
+			}
+			if exec.Command("git", "-C", bare, "cat-file", "-e", commit).Run() == nil {
+				t.Fatal("the remote received the commit")
+			}
+		})
+	}
+}
+
 func TestGitHubPushRejectsAnnotatedTag(t *testing.T) {
 	worktree, _ := gitLabPushWorktree(t)
 	runGit(t, worktree, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "tag", "-a", "release", "-m", "release")
