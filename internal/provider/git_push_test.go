@@ -2,6 +2,7 @@ package restprovider
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -266,7 +267,6 @@ func TestGitHubPushRejectsUnsafeShallowBoundary(t *testing.T) {
 	}
 	for name, plant := range map[string]func() error{
 		"link":     func() error { return os.Symlink(secret, shallow) },
-		"made up":  func() error { return os.WriteFile(shallow, []byte(strings.Repeat("ab", 20)+"\n"), 0o600) },
 		"no ID":    func() error { return os.WriteFile(shallow, []byte("not a commit\n"), 0o600) },
 		"too long": func() error { return os.WriteFile(shallow, []byte(strings.Repeat(commit+"\n", 2000)), 0o600) },
 	} {
@@ -287,6 +287,31 @@ func TestGitHubPushRejectsUnsafeShallowBoundary(t *testing.T) {
 			}
 		})
 	}
+}
+
+// New Git versions refuse a boundary that names no commit. Older ones ignore it,
+// and then Factory leaves it out. The remote must never hear about it.
+func TestGitHubPushNeverSendsAMadeUpBoundary(t *testing.T) {
+	worktree, commit := gitLabPushWorktree(t)
+	if err := os.WriteFile(filepath.Join(worktree, ".git", "shallow"), []byte(strings.Repeat("ab", 20)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seen := filepath.Join(t.TempDir(), "seen")
+	bare, _ := localGitHubPush(t, `test ! -e "$2/shallow" || cp "$2/shallow" '`+seen+`'`)
+	err := pushGitHubForTest(worktree, commit)
+	if _, told := os.Stat(seen); !errors.Is(told, os.ErrNotExist) {
+		t.Fatal("the remote was told about a made-up commit")
+	}
+	if err != nil {
+		if exec.Command("git", "-C", bare, "cat-file", "-e", commit).Run() == nil {
+			t.Fatal("the remote received the commit of a refused push")
+		}
+		return
+	}
+	if got := remoteBranch(t, bare); got != commit {
+		t.Fatalf("remote branch = %q, want %q", got, commit)
+	}
+	runGit(t, bare, "fsck", "--connectivity-only")
 }
 
 func TestGitHubPushRejectsAnnotatedTag(t *testing.T) {
