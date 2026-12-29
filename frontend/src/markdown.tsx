@@ -3,7 +3,7 @@ import { IconButton } from './icons';
 import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
 import { Picture } from './picture';
 import { AssetAnchor, assetAddress, assetWords } from './asset-links';
-import { ReplyText } from './reply-notes';
+import { ReplyText } from './reply-text';
 import { PageAnchor } from './page-links';
 import { linkedPage } from './page-names';
 import type { ReactNode } from 'react';
