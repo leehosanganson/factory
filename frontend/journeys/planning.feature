@@ -19,6 +19,22 @@ Feature: Plan the work ahead
     When I complete the ticket "Buy seeds"
     Then the goal "A garden in May" is at "1 of 1 done"
 
+  Scenario: See a ticket arrive while the goal stays open
+    When I set the goal "Plant the garden" for "Garden"
+    And I write the ticket "Buy seeds" for the goal "Plant the garden" in another tab
+    Then the open goal shows the ticket "Buy seeds"
+
+  Scenario: Find a late ticket and finish it
+    When I set the goal "Plant the garden" for "Garden"
+    And I write the ticket "Buy seeds" for the goal "Plant the garden"
+    And I open the ticket "Buy seeds"
+    And I set its due date in the past
+    Then the Board shows one late ticket "Buy seeds"
+    And the goal "Plant the garden" has one late ticket "Buy seeds"
+    When I complete the ticket "Buy seeds"
+    Then the goal "Plant the garden" is at "1 of 1 done"
+    And no tickets are late in this goal
+
   Scenario: Let an agent plan a rough goal and pick from its proposals
     Given "Sam" is on the team
     When I set the goal "A garden in May" for "Garden"

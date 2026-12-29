@@ -76,7 +76,7 @@ func checkPersonWorkingAccess(t *testing.T, store interface {
 	if err != nil {
 		t.Fatal(err)
 	}
-	progress := countGoalProgress([]restjobs.ThreadSnapshot{got})
+	progress := countGoalProgress([]restjobs.ThreadSnapshot{got}, restserver.Principal{ID: "alice", Role: "submitter"})
 	row := goalRequestView(got, restserver.Principal{ID: "alice", Role: "submitter"}, true)
 	if progress.InProgress != 1 || progress.Todo != 0 || row.StartedAt == nil || row.State != restjobs.ThreadStateWorking {
 		t.Fatalf("goal: %+v %+v", progress, row)

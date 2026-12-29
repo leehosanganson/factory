@@ -42,7 +42,7 @@ class Goal {
     const { goal, progress, requests, plan, proposals, can_plan_with_agents } = this;
     return { goal, progress, requests, pull_requests: [], plan, proposals, can_plan_with_agents };
   }
-  row() { return { ...this.goal, progress: this.progress, plan_state: this.proposals.length || this.plan?.state === 'review' ? 'review' : this.plan ? 'working' : 'none', proposals: this.proposals.length }; }
+  row() { return { ...this.goal, progress: this.progress, plan_state: this.plan?.state ?? (this.proposals.length ? 'review' : 'none'), proposals: this.proposals.length }; }
 
   add(proposal: Proposal) {
     this.requests = [ticket(`t-${proposal.id}`, proposal.title, 'todo'), ...this.requests];
@@ -314,6 +314,126 @@ test('a planner that failed can be sent back, and one with a question is answere
   await expect(planning(page).getByRole('link', { name: 'Answer' })).toHaveAttribute('href', '#request/plan-1');
   await expect(planning(page).getByRole('button', { name: 'Send back' })).toHaveCount(0);
   await shot(page, 'planner-asks');
+});
+
+test('live goals show a planner question alongside ticket attention', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await start(page, [new Goal({ plan: { ...plan, state: 'needs_you' }, progress: { ...none, total: 2, needs_attention: 2 } })]);
+  await expect(page.locator('.goal-next')).toHaveText('Answer planner · 2 need attention');
+  await shot(page, 'answer-and-attention');
+});
+
+test('live goals catch the first attachment and last removal without a Board change', async ({ page }) => {
+  await page.clock.install();
+  const item = new Goal();
+  const row = { ...ticket('t-1', 'Mail the issue', 'todo'), due_date: '2020-01-01' };
+  await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: [row] } }));
+  await start(page, [item], goal.name);
+  const empty = page.getByText('No tickets yet.');
+  await expect(empty).toBeVisible();
+  item.requests = [row];
+  item.progress = { ...none, total: 1, todo: 1 };
+  await page.clock.fastForward(16000);
+  await expect(page.getByText('1 ticket late')).toBeVisible();
+  item.requests = [];
+  item.progress = none;
+  await page.clock.fastForward(16000);
+  await expect(empty).toBeVisible();
+  await expect(page.getByText('1 ticket late')).toHaveCount(0);
+});
+
+test('live goals refresh when the last Board ticket disappears', async ({ page }) => {
+  const events = await mockEvents(page);
+  const row = ticket('t-1', 'Mail the issue', 'todo');
+  const item = new Goal({ requests: [row], progress: { ...none, total: 1, todo: 1 } });
+  await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: item.requests } }));
+  await start(page, [item], goal.name);
+  await expect(page.locator('.goal-requests')).toContainText(row.title);
+  item.requests = [];
+  item.progress = none;
+  await events.send([row.id]);
+  await expect(page.getByText('No tickets yet.')).toBeVisible();
+});
+
+for (const view of ['list', 'goal', 'planner']) {
+  test(`live goals retry a failed ${view} read once for 100 Board changes`, async ({ page }) => {
+    await page.clock.install();
+    const events = await mockEvents(page);
+    const planner = view === 'planner';
+    const rows = Array.from({ length: 100 }, (_, i) => ticket(planner && !i ? plan.thread_id : 't-' + i, 'Ticket ' + i, 'working'));
+    const item = new Goal(planner ? { plan: { ...plan, state: 'working' } } : { requests: [rows[0]], progress: { ...none, total: 1, in_progress: 1 } });
+    await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: rows } }));
+    await start(page, [item], view === 'list' ? undefined : goal.name);
+    const status = page.locator(view === 'list' ? '.goal-next' : planner ? '.goal-plan .status' : '.goal-requests .status');
+    const before = view === 'list' ? '1 in progress' : 'Working';
+    await expect(status).toHaveText(before);
+    let reads = 0;
+    await page.route('**/ui/api/v1/goals' + (view === 'list' ? '' : '/' + goal.id), route => {
+      if (++reads === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fallback();
+    });
+    for (const row of rows) row.state = 'failed';
+    if (item.plan) item.plan.state = 'failed';
+    else {
+      item.requests = [rows[0]];
+      item.progress = { ...none, total: 1, needs_attention: 1 };
+    }
+    await events.send(rows.map(row => row.id));
+    await expect.poll(() => reads).toBe(1);
+    await expect(status).toHaveText(before);
+    await page.clock.fastForward(16000);
+    await expect(status).toHaveText(view === 'list' ? '1 needs attention' : 'Run failed');
+    expect(reads).toBe(2);
+  });
+}
+
+test('a live ticket date and completion update the open goal', async ({ page }) => {
+  const events = await mockEvents(page);
+  const row = { ...ticket('t-1', 'Mail the issue', 'todo'), due_date: '2099-01-01' };
+  const item = new Goal({ progress: { ...none, total: 1, todo: 1 } });
+  item.requests = [row];
+  await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: [row] } }));
+  await start(page, [item], goal.name);
+  await expect(page.locator('.goal-requests .status')).toHaveText('Todo');
+  row.due_date = '2020-01-01';
+  await events.send([row.id]);
+  await expect(page.getByText('1 ticket late')).toBeVisible();
+  row.state = 'done';
+  item.progress = { ...none, total: 1, done: 1 };
+  await events.send([row.id]);
+  await expect(page.locator('.goal-requests .status')).toHaveText('Done');
+  await expect(page.getByText('1 ticket late')).toHaveCount(0);
+});
+
+test('a live list keeps its last read then catches a failed planner outside the Board', async ({ page }) => {
+  await page.clock.install();
+  const item = new Goal({ plan: { ...plan, state: 'working' } });
+  await start(page, [item]);
+  const next = page.locator('.goal-next');
+  await expect(next).toHaveText('Planning');
+  let failed = false;
+  await page.route('**/ui/api/v1/goals', async route => {
+    await route.fulfill({ status: 503, json: {} });
+    failed = true;
+  }, { times: 1 });
+  item.plan!.state = 'failed';
+  item.progress = { ...none, total: 2, needs_attention: 2 };
+  await page.clock.fastForward(16000);
+  await expect.poll(() => failed).toBe(true);
+  await expect(next).toHaveText('Planning');
+  await page.clock.fastForward(16000);
+  await expect(next).toContainText('Planner failed');
+  await expect(next).toContainText('2 need attention');
+  await shot(page, 'failure-and-attention');
+});
+
+test('a private planner run says assigned without revealing the queue', async ({ page }) => {
+  await start(page, [new Goal({ plan: { ...plan, state: 'assigned', can_send_back: false } })]);
+  await expect(page.locator('.goal-next')).toHaveText('Planner assigned');
+  await page.getByRole('link', { name: goal.name, exact: true }).click();
+  await expect(planning(page)).toContainText('Assigned');
+  await expect(planning(page)).not.toContainText(/Working|Queued/);
+  await shot(page, 'assigned-plan');
 });
 
 test('a working plan outside the board page catches up without a board event', async ({ page }) => {

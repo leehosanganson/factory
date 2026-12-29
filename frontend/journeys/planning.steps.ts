@@ -35,9 +35,44 @@ When('I write the ticket {string} for the goal {string}', async ({ page }, title
   await openProject(page, 'Garden');
   await addTicket(page, title, { goal });
 });
+When('I write the ticket {string} for the goal {string} in another tab', async ({ page, factory }, title: string, goal: string) => {
+  await expect(page.getByText('No tickets yet.')).toBeVisible();
+  const tab = await page.context().newPage();
+  await tab.goto(factory.url);
+  await openProject(tab, 'Garden');
+  await addTicket(tab, title, { goal });
+  await tab.close();
+});
+Then('the open goal shows the ticket {string}', async ({ page }, title: string) => {
+  await expect(page.getByRole('main').getByRole('link', { name: title, exact: true })).toBeVisible({ timeout: 30000 });
+});
 Then('the goal {string} is at {string}', async ({ page }, goal: string, progress: string) => {
   await openGoal(page, goal);
   await expect(page.getByRole('main').getByText(progress, { exact: true })).toBeVisible();
+});
+
+When('I set its due date in the past', async ({ page }) => {
+  const dates = page.locator('[data-ticket-dates]');
+  if (!await dates.isVisible()) await page.getByRole('button', { name: 'Add ticket fields' }).click();
+  await dates.click();
+  await page.getByLabel('Due date', { exact: true }).fill('2020-01-01');
+  await expect(page.getByText('Dates saved.', { exact: true })).toBeVisible();
+});
+Then('the Board shows one late ticket {string}', async ({ page }, title: string) => {
+  await openPage(page, 'Board');
+  const late = page.locator('.request-card').filter({ has: page.locator('.is-overdue') });
+  await expect(late).toHaveCount(1);
+  await expect(late).toContainText(title);
+});
+Then('the goal {string} has one late ticket {string}', async ({ page }, goal: string, title: string) => {
+  await openPage(page, 'Goals');
+  await expect(page.getByRole('listitem').filter({ hasText: goal })).toContainText('1 ticket late');
+  await page.getByRole('link', { name: goal, exact: true }).click();
+  await expect(page.getByText('1 ticket late')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('Overdue');
+});
+Then('no tickets are late in this goal', async ({ page }) => {
+  await expect(page.getByRole('main')).not.toContainText(/ticket late|Overdue/);
 });
 
 const plan = (page: Page) => page.getByRole('region', { name: 'Proposed tickets', exact: true });

@@ -1044,8 +1044,7 @@ func (v viewer) Goals(project string) ([]restjobs.Goal, error) {
 	return slices.DeleteFunc(goals, func(goal restjobs.Goal) bool { return !v.ReadsProject(goal.Repository) }), err
 }
 
-// GoalThreads reads the tickets of a goal that Goal returned. A person who reads the goal sees all of
-// them, also those Thread refuses; the handler chooses how much of each to show.
+// GoalThreads excludes unreadable tickets before deriving any goal counts or results.
 func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 	goals, err := v.goals()
 	if err != nil {
@@ -1059,6 +1058,7 @@ func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	visible := v.SeesThreads()
 	snapshots := make([]restjobs.ThreadSnapshot, 0, len(ids))
 	for _, id := range ids {
 		snapshot, err := threads.GetThread(id)
@@ -1069,7 +1069,7 @@ func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 		if err != nil {
 			return nil, err
 		}
-		if v.opensThread(snapshot) {
+		if v.opensThread(snapshot) && visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)}) {
 			snapshots = append(snapshots, snapshot)
 		}
 	}
