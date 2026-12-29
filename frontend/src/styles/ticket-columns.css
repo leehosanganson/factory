@@ -34,6 +34,9 @@
   .ticket-body:has(+ .ticket-choice) > .ticket-side { margin-bottom: calc(-1 * (var(--button-height) + 9px + var(--space-4) + max(8px, env(safe-area-inset-bottom)))); }
   .ticket-page > .thread-review .ticket-side { --title-line: 1.875rem; --bar: calc(45px + var(--space-6)); max-height: calc(100dvh - var(--side-top) - 40px); }
 
+  /* Beside the row nothing is covered, so Tab there keeps no room for it and leaves the discussion where it is. */
+  .workbench .ticket-body:has(+ .ticket-choice) .ticket-side :is(a, button, input, textarea, summary, [tabindex]) { scroll-margin-bottom: var(--space-1); }
+
   /* One line for every word: marks, faces and check boxes stand left of it, and words without a mark start on it too. */
   .ticket-side { --face-size: 20px; --words: 24px; }
   .ticket-side .ticket-asset-lists li:has(+ li) { border: 0; }

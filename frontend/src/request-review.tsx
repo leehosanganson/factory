@@ -611,20 +611,36 @@ function DecisionRow({ thread, job, earlier, approval, checks, children }: RowPa
     const root = bar.closest<HTMLElement>('.workbench')!;
     const observer = new ResizeObserver(() => root.style.setProperty('--decision-height', bar.offsetHeight + 'px'));
     observer.observe(bar);
-    // Some browsers take a control half behind the row for visible and leave it there, so the ticket moves it clear itself.
+    // Some browsers take a control half behind the row for visible and leave it there when Tab reaches it, so the ticket moves
+    // it clear itself. A press or a closing dialog also moves the focus, but must not move the page.
     const sheet = bar.closest<HTMLElement>('.request-peek, .ticket-page')!;
-    const clear = ({ target }: FocusEvent) => {
-      const node = target as HTMLElement;
-      if (bar.contains(node) || !bar.previousElementSibling?.contains(node) || !node.matches(':focus-visible') || getComputedStyle(bar).position !== 'sticky') return;
-      const scroller = sheet.matches('.request-peek') ? sheet : document.documentElement;
-      const { top, bottom } = node.getBoundingClientRect();
-      const covered = bottom + 8 - bar.getBoundingClientRect().top;
-      // A control taller than the room keeps its first line in sight.
-      const room = top - Math.max(0, sheet.getBoundingClientRect().top) - 72;
-      if (covered > 0 && room > 0) scroller.scrollBy({ top: Math.min(covered, room), behavior: 'instant' });
+    const clear = () => {
+      const node = document.activeElement!;
+      if (!bar.previousElementSibling?.contains(node) || getComputedStyle(bar).position !== 'sticky') return;
+      const box = node.getBoundingClientRect();
+      const edge = bar.getBoundingClientRect();
+      const covered = box.bottom + 8 - edge.top;
+      // The column beside the row is not covered, and a control taller than the room keeps its first line in sight.
+      const room = box.top - Math.max(0, sheet.getBoundingClientRect().top) - 72;
+      if (covered > 0 && room > 0 && box.right > edge.left && box.left < edge.right)
+        (sheet.matches('.request-peek') ? sheet : document.documentElement).scrollBy({ top: Math.min(covered, room), behavior: 'instant' });
     };
-    sheet.addEventListener('focusin', clear);
-    return () => { observer.disconnect(); sheet.removeEventListener('focusin', clear); root.style.removeProperty('--decision-height'); };
+    // Tab moves the focus right after this event. A dialog that keeps Tab inside may have moved it already, so look again.
+    let tabbing = false;
+    const tab = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      tabbing = true;
+      window.setTimeout(() => { tabbing = false; clear(); });
+    };
+    const arrived = () => { if (tabbing) clear(); };
+    window.addEventListener('keydown', tab, true);
+    sheet.addEventListener('focusin', arrived);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('keydown', tab, true);
+      sheet.removeEventListener('focusin', arrived);
+      root.style.removeProperty('--decision-height');
+    };
   }, []);
   // A final refusal takes Approve away while it is in use.
   const used = !!row.current?.contains(document.activeElement);

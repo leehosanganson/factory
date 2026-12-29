@@ -29,6 +29,8 @@ import { awkwardReview, expectNothingBroken } from './awkward-samples.js';
 // | Destination changed on GitHub before Approve   | a changed base shows the refusal and the new destination     |
 // | Home indicator on a phone                      | the row keeps clear of the home indicator                    |
 // | Keyboard only                                  | no focused control hides behind the row                      |
+// | A press on a field half behind the row         | only Tab moves a half covered field                          |
+// | Tab in the column beside the row               | Tab beside the row does not move the discussion              |
 // | Last line of the thread                        | the last line ends above the row                             |
 // | Simulated containment                          | the row stays with simulated containing blocks                                |
 // | A message comes up                             | a message does not lie on the row                            |
@@ -728,6 +730,48 @@ for (const place of ['pop-up', 'page']) test(`no focused control hides behind th
     if (seen.name === 'Approve') break;
   }
   expect(inRow).toEqual(['Project tests', 'Review changes', 'Send back', 'Approve']);
+});
+
+test('only Tab moves a half covered field: a press or a closing dialog does not', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 500 });
+  await openReview(page, long);
+  const field = review(page).getByRole('textbox', { name: 'Comment' });
+  await page.evaluate(() => {
+    const node = document.querySelector('.ticket-talk textarea')!;
+    document.querySelector('.request-peek')!.scrollBy(0, node.getBoundingClientRect().top + 20 - document.querySelector('.ticket-choice')!.getBoundingClientRect().top);
+  });
+  const before = await box(field);
+  expect(before.y + before.height).toBeGreaterThan((await box(row(page))).y);
+  await page.mouse.click(before.x + 40, before.y + 10);
+  await expect(field).toBeFocused();
+  expect(Math.abs((await box(field)).y - before.y)).toBeLessThan(2);
+  // A closing dialog gives the focus back in this way.
+  await page.keyboard.press('Shift');
+  await field.evaluate(node => { node.blur(); node.focus({ preventScroll: true }); });
+  await page.evaluate(() => new Promise(done => setTimeout(done, 50)));
+  expect(Math.abs((await box(field)).y - before.y)).toBeLessThan(2);
+});
+
+test('Tab beside the row does not move the discussion', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 700 });
+  const lines = Array.from({ length: 30 }, (_, i) => ({ id: 'c' + i, text: 'Line ' + (i + 1), revision: 1, checked: false }));
+  await openReview(page, { ...long, criteria: lines, jobs: [result({ reply, verification: manyChecks(0) })] });
+  await row(page).locator('.check-mark').click();
+  const boxes = review(page).locator('.ticket-side').getByRole('checkbox');
+  await boxes.first().focus();
+  const start = await scrolled(page);
+  expect(await page.locator('.request-peek').evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeGreaterThan(200);
+  let beside = false;
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab');
+    beside ||= await page.evaluate(() => {
+      const [at, edge] = [document.activeElement!, document.querySelector('.ticket-choice')!].map(node => node.getBoundingClientRect());
+      return !!document.activeElement!.closest('.ticket-side') && at.bottom + 8 > edge.top && at.left > edge.right;
+    });
+    if (!await page.evaluate(() => !!document.activeElement!.closest('.ticket-side'))) break;
+    expect(await scrolled(page)).toBe(start);
+  }
+  expect(beside).toBe(true);
 });
 
 for (const width of [390, 1180]) for (const place of ['pop-up', 'page']) test(`the last line ends above the row at ${width} in the ${place}`, async ({ page }) => {

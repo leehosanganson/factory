@@ -70,7 +70,7 @@ test('the phone keeps the review tools on one row above the decision', async ({ 
   await page.setViewportSize({ width: 390, height: 844 });
   const changes = Array.from({ length: 5 }, (_, i) => ({ path: 'page-' + i + '.ts', added: 1 }));
   await openReview(page, { jobs: [result({ changes, verification: { checks: [{ name: 'build', outcome: 'failed' }] } })] });
-  const tools = review(page).locator('.ticket-choice .decision-actions > :is(.check-mark, .result-place)');
+  const tools = review(page).locator('.ticket-choice .decision-actions :is(.check-mark, .result-place)');
   await expect(tools).toHaveCount(2);
   const sizes = await tools.evaluateAll(elements => elements.map(element => {
     const { y, height } = element.getBoundingClientRect();
