@@ -174,7 +174,7 @@ Then('the ticket says {string}', ({ page }, status: string) => expect(review(pag
 When('I comment {string}', ({ page }, words: string) => comment(page, words));
 Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());
 Then('the answer links to the decision {string} by {string}', async ({ page }, title: string, agent: string) => {
-  await review(page).getByRole('link', { name: title }).click();
+  await review(page).locator('.task-reply a.asset-chip').filter({ hasText: title }).click();
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Type: Decision' })).toBeVisible();
   await page.getByRole('link', { name: 'History', exact: true }).click();
