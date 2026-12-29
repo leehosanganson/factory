@@ -1,7 +1,7 @@
 name: Nightly images
 
 # Moves the nightly tag once a day to the newest dev build. That build passed every check
-# on main or in its pull request, so nothing is built again. Each night also keeps a dated tag to go back to.
+# on main, so nothing is built again. Each night also keeps a dated tag to go back to.
 
 on:
   schedule:
