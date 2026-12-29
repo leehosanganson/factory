@@ -51,9 +51,11 @@ async function goalCall<T>(path: string, method = 'GET', csrf = '', body?: unkno
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
   const response = await fetch(`${base}${path}`, { method, headers, credentials: 'same-origin', cache: 'no-store', body: body === undefined ? undefined : JSON.stringify(body) });
   if (method === 'DELETE' && response.ok) return undefined as T;
-  const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(value.error?.message || 'Factory could not save this change. Try again.');
-  return value as T;
+  if (!response.ok) {
+    const value = await response.json().catch(() => ({}));
+    throw new Error(value.error?.message || 'Factory could not save this change. Try again.');
+  }
+  return response.json();
 }
 
 // goalIDFromHash reads the Goal ID from a #goal/<id> link.
@@ -298,10 +300,13 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
 function GoalAssignment({ goal, people, pending, update, children }: {
   goal: Goal; people: Person[]; pending: boolean; update: (fields: { owner: string } | { due_date: string | null }) => void; children?: ReactNode;
 }) {
-  const [day, setDay] = useState(goal.due_date ?? '');
+  const saved = goal.due_date ?? '';
+  const [draft, setDraft] = useState<string>();
+  const day = draft ?? saved;
+  if (draft === saved) setDraft(undefined);
   return <div className="goal-assignment">
-    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDay}
-      action={day !== (goal.due_date ?? '') ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
+    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDraft}
+      action={day !== saved ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
         : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
     {children}
   </div>;
@@ -368,6 +373,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     }
   }
   function applyGoal(goal: Goal) {
+    reading.current++;
     setDetail((current) => current && { ...current, goal });
   }
   async function update(fields: Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>) {
@@ -427,7 +433,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       {!failed && !detail && <LoadingRows/>}
       {detail && (
         <>
-          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.due_date} goal={detail.goal} people={people} pending={pending} update={update}>
+          {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.id} goal={detail.goal} people={people} pending={pending} update={update}>
             {detail.plan === null && !detail.goal.closed && <PlannerField goal={detail.goal} people={people} agents={agents} withAgents={!!detail.can_plan_with_agents} csrf={csrf} changed={refresh}/>}
           </GoalAssignment> : <GoalFacts goal={detail.goal}/>)}
           {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}

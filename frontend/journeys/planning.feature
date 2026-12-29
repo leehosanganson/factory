@@ -19,6 +19,14 @@ Feature: Plan the work ahead
     When I complete the ticket "Buy seeds"
     Then the goal "A garden in May" is at "1 of 1 done"
 
+  Scenario: Keep an unsaved due date when another tab changes the goal
+    When I set the goal "Plant the garden" for "Garden"
+    And I enter the goal due date "2031-05-01" without saving
+    And I save "2031-05-02" for the same goal in another tab
+    And I write the ticket "Buy seeds" for the goal "Plant the garden" in another tab
+    Then the open goal shows the ticket "Buy seeds"
+    And the goal due date still reads "2031-05-01"
+
   Scenario: See a ticket arrive while the goal stays open
     When I set the goal "Plant the garden" for "Garden"
     And I write the ticket "Buy seeds" for the goal "Plant the garden" in another tab

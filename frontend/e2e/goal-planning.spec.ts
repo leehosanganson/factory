@@ -447,6 +447,48 @@ test('a working plan outside the board page catches up without a board event', a
   await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
 });
 
+test('a delayed goal read cannot undo a saved date change', async ({ page }) => {
+  await page.clock.install();
+  const item = new Goal();
+  item.answers[''] = route => route.fulfill({ json: { goal: { ...goal, due_date: null } } });
+  await start(page, [item], goal.name);
+  const path = `**/ui/api/v1/goals/${goal.id}`;
+  let hold!: (route: Route) => void;
+  const delayed = new Promise<Route>(resolve => { hold = resolve; });
+  await page.route(path, hold, { times: 1 });
+  await page.clock.fastForward(16000);
+  const read = await delayed;
+  const date = page.getByLabel('Due date', { exact: true });
+  await page.getByRole('button', { name: 'Clear due date' }).click();
+  await expect(date).toHaveValue('');
+  const finished = page.waitForEvent('requestfinished', request => request === read.request());
+  await read.fulfill({ json: item.detail() });
+  await finished;
+  await page.clock.runFor(100);
+  await expect(date).toHaveValue('');
+});
+
+for (const view of ['list', 'detail']) {
+  test(`an unreadable goal ${view} response keeps the last result until recovery`, async ({ page }) => {
+    await page.clock.install();
+    const item = new Goal();
+    const list = view === 'list';
+    await start(page, [item], list ? undefined : goal.name);
+    const title = page.getByRole(list ? 'link' : 'heading', { name: goal.name, exact: true });
+    await expect(title).toBeVisible();
+    const path = '/ui/api/v1/goals' + (list ? '' : '/' + goal.id);
+    await page.route('**' + path, route => route.fulfill({ contentType: 'application/json', body: '{' }), { times: 1 });
+    const finished = page.waitForEvent('requestfinished', request => request.url().endsWith(path));
+    await page.clock.fastForward(16000);
+    await finished;
+    await page.clock.runFor(100);
+    await expect(title).toBeVisible();
+    item.goal.name = 'Send the June issue';
+    await page.clock.fastForward(16000);
+    await expect(page.getByRole(list ? 'link' : 'heading', { name: item.goal.name, exact: true })).toBeVisible();
+  });
+}
+
 test('a slow due date change keeps proposals that just arrived', async ({ page }) => {
   const item = new Goal({ plan: { ...plan, state: 'working' } });
   const events = await mockEvents(page);

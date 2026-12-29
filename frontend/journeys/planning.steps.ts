@@ -31,6 +31,20 @@ When('I set the goal {string} for {string}', async ({ page }, goal: string, proj
   await form.getByRole('button', { name: 'Create goal', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: goal, exact: true })).toBeVisible();
 });
+When('I enter the goal due date {string} without saving', async ({ page }, date: string) => {
+  await page.getByLabel('Due date', { exact: true }).fill(date);
+});
+When('I save {string} for the same goal in another tab', async ({ page }, date: string) => {
+  const tab = await page.context().newPage();
+  await tab.goto(page.url());
+  await tab.getByLabel('Due date', { exact: true }).fill(date);
+  await tab.getByRole('button', { name: 'Save due date' }).click();
+  await expect(tab.getByRole('button', { name: 'Clear due date' })).toBeVisible();
+  await tab.close();
+});
+Then('the goal due date still reads {string}', async ({ page }, date: string) => {
+  await expect(page.getByLabel('Due date', { exact: true })).toHaveValue(date);
+});
 When('I write the ticket {string} for the goal {string}', async ({ page }, title: string, goal: string) => {
   await openProject(page, 'Garden');
   await addTicket(page, title, { goal });
