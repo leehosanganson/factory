@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { readFile } from 'node:fs/promises';
 import type { TestInfo } from '@playwright/test';
 import { expect, test, type Page } from './fixture.js';
+import { shortReads } from './link-events.js';
 import { LiveMock } from './live-mock.js';
 import { expectNoHorizontalScroll } from './notebook-screens.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
@@ -236,6 +237,37 @@ for (const alone of [false, true]) test(`Assets race: late pages cannot undo an 
   await expect(page.locator('main').getByText(/ickets could not be loaded/)).toBeVisible();
   await expect(row(page, 'New ticket')).toHaveCount(alone ? 0 : 1);
   await expect(row(page, 'Hidden ticket')).toHaveCount(0);
+});
+
+test('Assets race: reconnect during a stalled ticket page keeps rows and resumes refresh', async ({ page }, info) => {
+  await shortReads(page);
+  await page.clock.install();
+  const { tell } = await openShop(page, info);
+  let listings = 0;
+  let stalled = false;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/v1\/threads\?limit=100/, async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('scope')) return route.fulfill({ json: { threads: [] } });
+    if (params.has('cursor')) { stalled = true; return; }
+    const n = ++listings;
+    if (n === 3) await wait;
+    await route.fulfill({ json: { threads: [todoRow('one', 'Listing ' + n)], has_more: n === 2, next_cursor: 'next' } });
+  });
+  await go(page, '#everything');
+  await expect(row(page, 'Listing 1')).toBeVisible();
+  await tell('ready');
+  await page.clock.fastForward(1100);
+  await expect.poll(() => stalled).toBe(true);
+  const resumed = page.waitForRequest(request => request.url().endsWith('/v1/threads?limit=100'));
+  await tell('error');
+  await tell('ready');
+  await page.clock.fastForward(1100);
+  await resumed;
+  await expect(row(page, 'Listing 1')).toBeVisible();
+  release();
+  await expect(row(page, 'Listing 3')).toBeVisible();
 });
 
 test('Assets race: steady news lets a slow listing finish and queues one more', async ({ page }, info) => {

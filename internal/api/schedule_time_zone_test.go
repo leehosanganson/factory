@@ -37,7 +37,7 @@ func TestScheduleTimeZone(t *testing.T) {
 		t.Fatalf("London: %d %s", created.Code, created.Body)
 	}
 	path := "/v1/schedules/" + f.schedule(created, http.StatusCreated).Schedule.ID
-	for i, step := range []struct {
+	for _, step := range []struct {
 		body, want string
 		status     int
 	}{
@@ -46,7 +46,7 @@ func TestScheduleTimeZone(t *testing.T) {
 		{`{"action":"edit",` + scheduleFields + `}`, "Europe/London", http.StatusOK},
 		{`{"action":"edit",` + scheduleFields + `,"time_zone":"Asia/Tokyo"}`, "Asia/Tokyo", http.StatusOK},
 	} {
-		w := f.send(http.MethodPatch, path, step.body, "", `"`+string(rune('1'+max(0, i-2)))+`"`)
+		w := f.send(http.MethodPatch, path, step.body, "", `"1"`)
 		if w.Code != step.status || step.status == http.StatusOK && zoneOf(w.Body.String()) != step.want {
 			t.Fatalf("%s: %d %s", step.body, w.Code, w.Body)
 		}

@@ -205,7 +205,7 @@ func combineRuns(ctx context.Context, db *sql.DB, checkOpen func() error, query,
 // other Thread takes from its first Job, only decides what the snapshot includes.
 func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSequence uint64, limit int) (string, []any, error) {
 	// SQLite numbers parameters by first appearance, so args follow the query text.
-	query := threadRows + `LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
+	query := threadRows(project == postgresProjectSQL) + `LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
 	args := []any{snapshotSequence}
 	if before != 0 {
 		args = append(args, before)

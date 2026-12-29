@@ -10,7 +10,14 @@ import (
 )
 
 // One row per ticket. Limit each join to the newest matching change, including on a single ticket read.
-const threadRows = `SELECT t.id,t.submitter,t.created_at,t.completed_at,t.completed_by,COALESCE(t.owner,''),t.owner_changed_by,t.owner_changed_at,t.started_at,COALESCE(t.due_date,''),t.start_date,t.task,t.repository,t.agent,t.priority,t.labels,t.position,t.kept_job_id,t.via,
+func threadRows(postgres bool) string {
+	replyTime := "y.updated_at"
+	if !postgres {
+		// SQLite stores UTC RFC3339Nano text. Without the final Z, a shorter
+		// fraction sorts before its extensions. Only old replies need this.
+		replyTime = `CASE WHEN y.status_changed_at IS NULL THEN rtrim(y.updated_at,'Z') ELSE y.updated_at END`
+	}
+	return `SELECT t.id,t.submitter,t.created_at,t.completed_at,t.completed_by,COALESCE(t.owner,''),t.owner_changed_by,t.owner_changed_at,t.started_at,COALESCE(t.due_date,''),t.start_date,t.task,t.repository,t.agent,t.priority,t.labels,t.position,t.kept_job_id,t.via,
  t.changed_at,t.changed_by,t.changed_by_kind,
  e.created_at,COALESCE(e.author,''),COALESCE(e.author_kind,''),COALESCE(e.via,''),COALESCE(e.job_id,''),
  COALESCE(c.checked,false),COALESCE(c.checked_by,''),COALESCE(c.checked_by_kind,''),c.checked_at,COALESCE(c.created_by,''),COALESCE(c.created_by_kind,''),c.created_at,c.updated_at,
@@ -18,8 +25,9 @@ const threadRows = `SELECT t.id,t.submitter,t.created_at,t.completed_at,t.comple
  FROM factory_threads t
  LEFT JOIN factory_thread_entries e ON e.seq=(SELECT seq FROM factory_thread_entries WHERE thread_id=t.id ORDER BY seq DESC LIMIT 1)
  LEFT JOIN factory_thread_criteria c ON c.id=(SELECT id FROM factory_thread_criteria WHERE thread_id=t.id ORDER BY updated_at DESC,position,id LIMIT 1)
- LEFT JOIN factory_agent_replies r ON r.job_id=(SELECT x.job_id FROM factory_agent_replies x JOIN factory_jobs y ON y.id=x.job_id WHERE x.thread_id=t.id AND y.status='succeeded' ORDER BY y.status_changed_at DESC NULLS LAST,y.updated_at DESC,y.queue_sequence DESC LIMIT 1)
+ LEFT JOIN factory_agent_replies r ON r.job_id=(SELECT x.job_id FROM factory_agent_replies x JOIN factory_jobs y ON y.id=x.job_id WHERE x.thread_id=t.id AND y.status='succeeded' ORDER BY y.status_changed_at DESC NULLS LAST,` + replyTime + ` DESC,y.queue_sequence DESC LIMIT 1)
  LEFT JOIN factory_jobs a ON a.id=r.job_id `
+}
 
 type threadRow struct {
 	ThreadSnapshot
@@ -176,7 +184,7 @@ type memberRow struct {
 func (r memberRow) Scan(dest ...any) error { return r.rows.Scan(append(r.prefix, dest...)...) }
 
 func threadMembers(ctx context.Context, tx *sql.Tx, id, principal string, postgres bool) (ThreadSnapshot, error) {
-	query := threadRows + `WHERE t.id=$1`
+	query := threadRows(postgres) + `WHERE t.id=$1`
 	args := []any{id}
 	if principal != "" {
 		query += ` AND ` + holdsThreadSQL("t", "$2")

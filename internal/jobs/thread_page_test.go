@@ -28,9 +28,11 @@ func TestThreadPageUpgrade(t *testing.T) {
 func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgres bool, migrate func(context.Context) error) {
 	ctx := context.Background()
 	id := boardTicket(t, s, "question")
-	_, err := s.AddComment(ctx, Comment{ThreadID: id, Key: "ask", Author: "bob", Body: "@codex", Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: "codex"}}}, Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{"codex"}}})
-	if err != nil {
-		t.Fatal(err)
+	for _, agent := range []string{"codex", "pi"} {
+		_, err := s.AddComment(ctx, Comment{ThreadID: id, Key: agent, Author: "bob", Body: "@" + agent, Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: agent}}}, Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{agent}}})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	ledger := "factory_schema_migrations"
 	if postgres {
@@ -41,9 +43,16 @@ func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgre
 			t.Fatal(err)
 		}
 	}
-	answered := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
-	if _, err := db.Exec(`UPDATE factory_jobs SET status='succeeded',updated_at=$1 WHERE id IN (SELECT job_id FROM factory_agent_replies WHERE thread_id=$2)`, answered.Format(time.RFC3339Nano), id); err != nil {
-		t.Fatal(err)
+	second := time.Now().UTC().Add(2 * time.Second).Truncate(time.Second)
+	answered := second.Add(500123 * time.Microsecond)
+	for agent, at := range map[string]time.Time{"pi": second, "codex": answered} {
+		result, err := db.Exec(`UPDATE factory_jobs SET status='succeeded',updated_at=$1 WHERE id IN (SELECT job_id FROM factory_agent_replies WHERE thread_id=$2 AND agent=$3)`, at.Format(time.RFC3339Nano), id, agent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := result.RowsAffected(); err != nil || n != 1 {
+			t.Fatalf("%s replies: %d, %v", agent, n, err)
+		}
 	}
 	if err := migrate(ctx); err != nil {
 		t.Fatal(err)

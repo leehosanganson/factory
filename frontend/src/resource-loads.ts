@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ApiError } from './api';
 import { follow, ticketNews } from './asset-news';
 import { notebookCall } from './notebook-api';
-import { readOnNews } from './read-on-news';
+import { readOnNews, readSignal } from './read-on-news';
 import type { Thread } from './thread-card';
 import { newestThreadRead, type ThreadPage } from './thread-reads';
 
@@ -46,7 +46,7 @@ async function readRequests(submitter: boolean, scope: string, signal: AbortSign
       query.set('before_sequence', String(before));
       query.set('snapshot_sequence', String(snapshot));
     }
-    const page = await api<ThreadPage>(`/v1/threads?${query}`, { signal });
+    const page = await api<ThreadPage>(`/v1/threads?${query}`, { signal: readSignal(signal) });
     add(page.threads ?? []);
     if (!page.has_more) return;
     if (submitter) {
@@ -71,7 +71,7 @@ function putSingle(threads: Thread[], id: string, thread?: Thread) {
 
 type RequestLoad = { threads: Thread[]; state: 'loading' | 'done' | 'partial' | 'failed'; pending: boolean; retry: () => void };
 
-// With live, a ticket that changes is read again on its own, and the rest stays as it is.
+// Assets follows individual tickets. Projects refresh the whole list together with the canvas links.
 export function useRequests(role: string | undefined, version?: number, live = false): RequestLoad {
   const [pending, setPending] = useState(false);
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -90,7 +90,7 @@ export function useRequests(role: string | undefined, version?: number, live = f
     if (role === undefined) return;
     const submitter = role === 'submitter';
     const scopes = submitter ? ['', 'project'] : [''];
-    const load = async (signal: AbortSignal, page: AbortSignal) => {
+    const load = async (page: AbortSignal) => {
       let incoming: Thread[] = [];
       const started = ++order.current;
       const streams = version === undefined && !quiet.current;
@@ -109,7 +109,7 @@ export function useRequests(role: string | undefined, version?: number, live = f
         if (streams) setThreads(settle());
       };
       try {
-        for (const scope of scopes) await readRequests(submitter, scope, signal, add);
+        for (const scope of scopes) await readRequests(submitter, scope, page, add);
         if (page.aborted) return;
         setThreads(settle());
         singles.current.clear();
@@ -129,7 +129,7 @@ export function useRequests(role: string | undefined, version?: number, live = f
     };
     if (version !== undefined) return readOnNews(load, () => true).stop;
     const controller = new AbortController();
-    void load(controller.signal, controller.signal);
+    void load(controller.signal);
     return () => controller.abort();
   }, [role, attempt, version, refresh]);
   useEffect(() => {
@@ -146,7 +146,7 @@ export function useRequests(role: string | undefined, version?: number, live = f
         const started = ++order.current;
         let thread: Thread | undefined;
         try {
-          thread = (await api<{ thread: Thread }>('/v1/threads/' + encodeURIComponent(id), { signal })).thread;
+          thread = (await api<{ thread: Thread }>('/v1/threads/' + encodeURIComponent(id), { signal: readSignal(signal) })).thread;
         } catch (error) {
           if (signal.aborted) return;
           if ((error as ApiError).status !== 404) continue;
