@@ -188,6 +188,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	defer handIn.drop(claim)
 	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
 	harnessTask := harness.Task{
+		Usage:   &harness.UsageLog{},
 		OnStep:  claim.Attempt.steps.record,
 		WorkDir: ws.WorktreePath, StateDir: stateDir, NotesDir: notesDir, HandInDir: handIn.dir(),
 		Prompt: prompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Resume: resume,
@@ -308,7 +309,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
-	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}
+	usage := harnessTask.Usage.Report()
+	if usage != nil && redact(usage.Model) != usage.Model {
+		usage.Model = ""
+		if !usage.Valid() {
+			usage = nil
+		}
+	}
+	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess, Usage: usage}
 	if sandboxed {
 		evidence.Run.Isolation = restjobs.IsolationSandbox
 	}
@@ -374,9 +382,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		return remoteChangesGit(saveCtx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, commit).Run()
 	}
 	var published string
-	_, instructions := restjobs.CriteriaInstructions(claim.AgentPrompt)
+	_, format := restjobs.CriteriaInstructions(claim.AgentPrompt)
 	clean := func(text string) string { return redact(workflow.TerminalSafeText(text)) }
-	publicReply := restjobs.ParseCriteria(reply.Text, instructions, reply.Truncated, clean).Text
+	publicReply := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean).Text
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply}
@@ -622,10 +630,10 @@ func redactSecret(text, secret string) string {
 // once more in the same retained worktree without chat memory: the files
 // remain, only the conversation is lost.
 func runHarnessTask(ctx context.Context, runner harness.Runner, task harness.Task) (harness.Reply, error) {
-	reply, err := runner.Run(ctx, task)
+	reply, err := harness.RunCounted(ctx, runner, task)
 	if task.Resume && errors.Is(err, harness.ErrSessionUnavailable) {
 		task.Resume = false
-		return runner.Run(ctx, task)
+		return harness.RunCounted(ctx, runner, task)
 	}
 	return reply, err
 }

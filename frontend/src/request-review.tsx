@@ -22,7 +22,7 @@ import { ProjectChecksPanel, noProjectChecksLimitation, noWebPagesLimitation } f
 import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
 import { plainInline } from './markdown';
-import { NotebookReview } from './notebook-review';
+import { NotebookChanges, NotebookReview, notebookRow, useNotebookReview, type NotebookDecision } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
 import { GivenNotes, type GivenNote } from './given-notes';
@@ -80,6 +80,15 @@ type PullRequestReview = {
   // base is the branch the pull request goes into.
   base?: string;
 };
+
+function runDescription(run: NonNullable<RunDetails['run']>) {
+  const { usage } = run;
+  const counts = (['input', 'cached', 'output'] as const).flatMap((key) => {
+    const count = usage?.[key];
+    return count == null ? [] : [count.toLocaleString() + ' ' + key];
+  });
+  return [run.service_label, usage?.model ?? run.model, runPlaces[run.isolation], counts.length ? 'Tokens: ' + counts.join(' · ') : ''].filter(Boolean).join(' · ');
+}
 
 export type Job = RunDetails & {
   failure_reason?: string;
@@ -599,10 +608,10 @@ const secondPress = (event: MouseEvent) => {
 };
 const focusLost = () => !document.activeElement || document.activeElement === document.body;
 
-type RowParts = { thread: Thread; job?: Job; earlier?: () => void; approval: Partial<ReturnType<typeof useApprove>>; checks: ReturnType<typeof useRunChecks>; children?: ReactNode };
+type RowParts = { thread: Thread; job?: Job; earlier?: () => void; approval: Partial<Pick<ReturnType<typeof useApprove>, 'error' | 'question'>> & { button?: ReactNode }; checks: Partial<ReturnType<typeof useRunChecks>>; changes?: ReactNode; children?: ReactNode };
 // DecisionRow stands at the end of the ticket and stays at the bottom of the reading column while the discussion scrolls.
 // It is there only while there is something to decide. Whatever a press in it brings up opens in it too, so it is always in sight.
-function DecisionRow({ thread, job, earlier, approval, checks, children }: RowParts) {
+function DecisionRow({ thread, job, earlier, approval, checks, changes, children }: RowParts) {
   const row = useRef<HTMLElement>(null);
   const destination = approval.button && (job?.pull_request?.can_merge ? job.pull_request.review?.base : job?.folder_result?.can_approve && job.folder_result.project);
   // Zoom, expanded checks and the confirmation all change the space focus and messages must clear.
@@ -656,6 +665,7 @@ function DecisionRow({ thread, job, earlier, approval, checks, children }: RowPa
         {checks.mark}
         {earlier && <a className="result-place" href="#earlier-result" onClick={event => { event.preventDefault(); earlier(); }}>Earlier result</a>}
         <span className="decision-review">
+          {changes}
           {job && <ChangesLink job={job} lands={!!approval.button}/>}
           {destination && <span className="decision-destination" title={`Into ${destination}`}>Into {destination}</span>}
         </span>
@@ -766,6 +776,16 @@ function TeammateReview({ review, frame }: { review: OwnerProps; frame: Frame })
     decision={job && (({ earlier }) => <DecisionRow thread={thread} job={job} earlier={earlier} approval={approval} checks={checks}/>)} />;
 }
 
+// newestNotes is the newest result, when it changed notes. A later run that changed nothing does not replace it.
+function newestNotes(jobs: Job[]) {
+  for (const job of [...jobs].reverse()) {
+    if (job.status === 'queued' || job.status === 'running' || job.awaiting_answer) return undefined;
+    if (job.status === 'succeeded' && isNotebookJob(job) && job.changes?.length && job.specification) return job;
+    if (job.pull_request || job.delivery || job.changes?.length) return undefined;
+  }
+  return undefined;
+}
+
 export function RequestReview(props: ReviewProps) {
   const folderLabel = useFolderLabel();
   const delivery = props.threadJobs.at(-1)?.delivery;
@@ -807,6 +827,19 @@ export function RequestReview(props: ReviewProps) {
     return answer;
   }
   const finished = !!latest && approved === latest.id && status.key === 'done';
+  const open = status.key !== 'done';
+  const notesJob = threadReadOnly || answering ? undefined : newestNotes(threadJobs);
+  const notesRun = latest?.id ?? '';
+  const decision = useNotebookReview({ name: notesJob?.specification?.repository ?? '', jobID: notesJob?.id ?? '', csrf: session.csrf || '',
+    onUpdate: () => props.ticketChanged(thread.id),
+    ticket: { run: notesRun, about: JSON.stringify([thread.updated_at, thread.completed_at, notesRun]), done: !open } });
+  // An earlier result stands in the discussion only when it is known to wait, or was decided just now.
+  const notesShown = notesJob === latest || !!decision.refusal || open && !!decision.review && (!!decision.outcome || !decision.review.kept);
+  // Until it is read it may still wait, so the row is its own and Approve does not come before it.
+  const notesUnread = !decision.review && decision.loadError !== 'missing';
+  // A change to code that still waits takes the row once the notes are kept.
+  const notesWait = (notesShown || notesUnread) && open && decision.waiting && !(decision.kept && !decision.busy && approvalJob(thread, threadJobs));
+  const notes: NotesResult | undefined = notesJob && { job: notesJob, decision, shown: notesShown, waits: notesWait };
   // Safari does not focus a button that is pressed, so an approval moves the focus by itself, except from a field in use.
   useEffect(() => {
     if (finished && !document.activeElement?.matches('input, textarea')) outcome.current?.focus();
@@ -820,7 +853,7 @@ export function RequestReview(props: ReviewProps) {
   const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
-  const review = { ...props, threadRepository, answering, approveThread };
+  const review = { ...props, threadRepository, answering, approveThread, notes };
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -867,7 +900,7 @@ export function RequestReview(props: ReviewProps) {
         {threadJobs.map((job, index) => (
           <div key={job.id}>
             <strong>{index === 0 ? 'First run' : 'Follow-up run ' + index}</strong>
-            {job.run && <p className="job-meta">{[job.run.service_label, job.run.model, runPlaces[job.run.isolation]].filter(Boolean).join(' · ')}</p>}
+            {job.run && <p className="job-meta">{runDescription(job.run)}</p>}
             <p className="job-meta">
               Started {date(job.created_at)} · Updated {date(job.updated_at)}
             </p>
@@ -962,7 +995,9 @@ function TodoTicket({ review }: { review: ReviewProps }) {
 
 // Frame is what stands around the discussion on every ticket.
 type Frame = { heading: ReactNode; side: ReactNode; details: ReactNode };
-type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean };
+// NotesResult is the newest change to notes: whether it stands in the discussion, and whether it waits for a decision.
+type NotesResult = { job: Job; decision: NotebookDecision; shown: boolean; waits: boolean };
+type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; notes?: NotesResult };
 // MoreMenu holds actions outside the primary decision.
 function MoreMenu({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
   return <TicketHeader><MenuButton label="More actions" className="close-options" menuClassName="page-more-menu close-options-menu" disabled={disabled}>{children}</MenuButton></TicketHeader>;
@@ -1007,7 +1042,13 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
   const canStartAgain = !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
-  const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable}
+  // The newest result is decided first.
+  const notesResult = review.notes?.shown ? review.notes : undefined;
+  const notesWait = review.notes?.waits;
+  const notesRefused = !notesWait && !!notesResult?.decision.refusal;
+  // The row belongs to the notes, also to say that they were refused, unless Approve needs it.
+  const notesRow = notesWait || (notesRefused && !approvable);
+  const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable || notesWait}
     start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
   const running = key === 'working' && job?.status === 'running' && !job.interrupted && !job.stopping;
   const step = running && (job.recorded_progress ?? job.progress);
@@ -1021,6 +1062,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
   const earlierChange = waiting && waiting.id !== job?.id ? waiting : undefined;
+  const earlierNotes = notesResult && notesResult.job !== job ? notesResult.job : undefined;
   const outcome = !review.answering && outcomeSentence(thread, job);
   // Why a run ended comes before what to do about it. Who approved a result comes after the result.
   const nextStep = stoppedHere && stoppedNextStep(open, canStartAgain, canClose, thread.failure);
@@ -1073,7 +1115,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     {!copy && !reasonFirst && said}
   </>;
   // Something waits for this person's decision, so the row is there.
-  const deciding = approvable || (held && open);
+  const deciding = approvable || notesRow || (held && open);
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
   const current = <>
@@ -1102,12 +1144,12 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const decision = (
     <section className="decision-block" aria-label="Outcome and next action">
       {!earlierChange && current}
-      {earlierChange && approval.shown && <EarlierChangeNote job={earlierChange} />}
+      {earlierChange && approval.shown && !notesWait && <EarlierChangeNote job={earlierChange} />}
       {earlierChange && preview && <HtmlPreview key={'preview-' + earlierChange.id} jobID={earlierChange.id} file={preview} />}
       {earlierChange && <ChangedFiles job={earlierChange} notes={noteScope(review, earlierChange)} />}
       <div className="decision-actions" ref={row}>
-        {!deciding && (!copy || delivery) && checks.mark}
-        {earlierChange ? <ResultLinks job={earlierChange} secondary lands /> : currentActions}
+        {(!deciding || notesRow) && (!copy || delivery) && checks.mark}
+        {earlierChange ? <ResultLinks job={earlierChange} secondary lands={!notesWait} /> : currentActions}
         {saved?.status === 'succeeded' && !isNotebookJob(saved) && <FolderAction key={'folder-' + saved.id} job={saved} review={review} />}
         {check}
         {!!more.length && <MoreMenu>{more}</MoreMenu>}
@@ -1125,29 +1167,39 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
         />
       )}
       {panel === 'checks' && decided?.specification && <ProjectChecksPanel project={decided.specification.repository} csrf={session.csrf || ''} onClose={closePanel} />}
-      {!deciding && checks.opened}
+      {(!deciding || notesRow) && checks.opened}
       {checks.below}
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
   return <Discussion {...review} {...frame} agent={agent} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
-    actionable={waiting ?? (canStop || (held && open) ? job : undefined)}
+    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? waiting ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
+      if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={deciding ? ({ earlier, pending, sendBack }) => (
-      <DecisionRow thread={thread} job={waiting} earlier={earlier} approval={approvable ? approval : {}} checks={checks}>
+    decision={deciding ? ({ earlier, showResult, pending, sendBack }) => {
+      const back = canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
+        aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
+        Send back{pending && <small id="send-back-contents"> {pending}</small>}
+      </button>;
+      if (notesRow) {
+        const { decision: notes } = review.notes!;
+        const parts = notebookRow(notes, open && <CompleteButton review={review}/>);
+        return <DecisionRow thread={thread} approval={parts} checks={{}}
+          changes={notes.review && notes.loadError !== 'missing' && <a className="pr-link result-place" href="#changes" onClick={event => { event.preventDefault(); showResult(); }}>Review changes</a>}>
+          {!parts.question && back}
+        </DecisionRow>;
+      }
+      return <DecisionRow thread={thread} job={waiting} earlier={earlier} approval={approvable ? { ...approval, error: <>{notesRefused && notebookRow(notesResult!.decision).error}{approval.error}</> } : {}} checks={checks}>
         {!(approvable && approval.question) && <>
           {held && open && deliveryAction}
-          {canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className={held && !approvable ? undefined : 'secondary'} onClick={sendBack}
-            aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
-            Send back{pending && <small id="send-back-contents"> {pending}</small>}
-          </button>}
+          {back}
         </>}
-      </DecisionRow>
-    ) : undefined} />;
+      </DecisionRow>;
+    } : undefined} />;
 }
 
 function FolderAction({ review, job }: { review: OwnerProps; job: Job }) {
@@ -1192,8 +1244,16 @@ function canAskForCheck({ thread, threadJobs, threadRepository, session }: Owner
 }
 const noteScope = ({ thread, threadJobs, threadReadOnly }: OwnerProps, job: Job): NoteScope =>
   ({ threadID: thread.id, jobID: job.id, canAdd: canSendBack(thread, threadJobs, threadReadOnly) });
+const CompleteButton = ({ review: { threadPending, completeThread } }: { review: OwnerProps }) =>
+  <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>;
+// KeptAction finishes a ticket that stayed open after its result was kept.
+function KeptAction({ review }: { review: OwnerProps }) {
+  return ['review', 'failed', 'stopped'].includes(requestStatus(review.thread).key) && <><OpenCriteria thread={review.thread}/><CompleteButton review={review}/></>;
+}
+const NotesReview = ({ review, notes }: { review: OwnerProps; notes: NotesResult }) =>
+  <NotebookChanges decision={notes.decision} inRow={notes.waits || !!notes.decision.refusal} level={3} threadID={review.thread.id} keptAction={<KeptAction review={review}/>}/>;
 function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: number }) {
-  const { threadJobs, thread, session, threadPending, completeThread, ticketChanged } = review;
+  const { threadJobs, thread, session, ticketChanged } = review;
   const earlier = index < threadJobs.length - 1;
   const showNotebookReview = isNotebookJob(job) && job.status === 'succeeded' && !!job.changes?.length && !!job.specification;
   // The run the page decides shows its checks beside the decision.
@@ -1215,8 +1275,9 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
       )}
       {!earlier && !decided && approval && job.verification && !isNotebookJob(job) && <strong className="latest-label">Latest run</strong>}
       {showNotebookReview && job.specification && (
+        job.id === review.notes?.job.id ? <NotesReview review={review} notes={review.notes}/> :
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
-          keptAction={['review', 'failed', 'stopped'].includes(requestStatus(thread).key) && <><OpenCriteria thread={thread}/><button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button></>} />
+          keptAction={<KeptAction review={review}/>} />
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
       {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
@@ -1224,13 +1285,13 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   );
 }
 function EarlierAttempts(review: OwnerProps) {
-  const { threadJobs } = review;
+  const { threadJobs, notes } = review;
   const earlier = threadJobs.slice(0, -1);
   if (!earlier.length) return null;
   return (
     <details className="earlier-attempts">
       <summary>Earlier attempts</summary>
-      {earlier.map((row, index) => (
+      {earlier.map((row, index) => !(notes?.shown && notes.job === row) && (
         <article key={row.id} className="thread-job" data-status={row.status}>
           <Attempt job={row} review={review} index={index} />
         </article>

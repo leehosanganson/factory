@@ -84,12 +84,13 @@ var routes = append([]route{
 	}},
 
 	{path: "/v1/notifications", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listNotifications(c.w, c.r, c.caller) }},
-	{path: "/v1/people", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w) }},
+	{path: "/v1/people", methods: "GET", agents: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.listPeople(c.w, c.r) }},
 	{path: "/v1/agents/{agent}", methods: "GET", callers: signedIn, access: accessOwn, handle: func(h *Handler, c routeCall) { h.getAgent(c.w, c.params["agent"]) }},
 	{path: "/v1/users/{kind}/{id}/work", methods: "GET", callers: signedIn, access: accessProject, handle: (*Handler).getUserWork},
 	// Push subscriptions belong to the dashboard; API tokens have no browser.
 	{path: "/v1/browser-push", methods: "GET, POST", callers: dashboard, access: accessOwn, handle: func(h *Handler, c routeCall) { h.serveBrowserPush(c.w, c.r, c.caller.ID) }},
 
+	{path: "/v1/usage", methods: "GET", callers: signedIn, access: accessProject, handle: (*Handler).getUsage},
 	{path: "/v1/digest", methods: "GET", agents: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getDigest(c.w, c.r, c.caller) }},
 	{path: "/v1/templates", methods: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
 	{path: "/v1/templates/{id}", methods: "GET, PUT, DELETE", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveTemplates(c.w, c.r, c.caller) }},
@@ -190,6 +191,10 @@ var routes = append([]route{
 		case c.submitter():
 			h.listJobsForPrincipal(c.w, c.r, c.caller)
 		default:
+			if isDashboardOperator(c.r) && c.r.URL.Query().Has("interrupted") {
+				h.listInterrupted(c.w, c.r, h.viewer(c.r, c.caller))
+				return
+			}
 			h.listJobs(c.w, c.r, c.caller.ID)
 		}
 	}},
@@ -211,7 +216,7 @@ var routes = append([]route{
 	{path: "/v1/jobs/{id}/issue-provenance", methods: "GET", callers: tokens, access: accessJob, handle: func(h *Handler, c routeCall) { h.getIssueProvenance(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/jobs/{id}/provider-recovery", methods: "GET", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) { h.getProviderRecovery(c.w, c.params["id"]) }},
 	{path: "/v1/jobs/{id}/reconcile", methods: "POST", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) { h.reconcileProvider(c.w, c.r, c.params["id"]) }},
-	{path: "/v1/jobs/{id}/disposition/{status?}", methods: "POST", callers: operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) {
+	{path: "/v1/jobs/{id}/disposition/{status?}", methods: "POST", callers: dashboardAdmin | operatorToken, access: accessJob, handle: func(h *Handler, c routeCall) {
 		h.resolveInterrupted(c.w, c.r, c.params["id"], c.params["status"])
 	}},
 

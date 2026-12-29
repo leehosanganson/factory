@@ -60,6 +60,9 @@ func (f Factory) projectView(project projectRow) projectView {
 func runListProjects(ctx context.Context, factory Factory, _ nothing) (any, error) {
 	folders, err := factory.Folders()
 	if err != nil {
+		if _, err := factory.projects(ctx); factory.OneProject && err != nil {
+			return nil, err // It says when the one project is gone, which trying again does not change.
+		}
 		return nil, refuse("Factory cannot read the projects right now. Try again.")
 	}
 	projects, err := factory.projects(ctx)

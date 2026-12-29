@@ -27,7 +27,7 @@ type chooseReplay struct {
 // It needs one Idempotency-Key. A retry with the same key, result and choice answers the same
 // result again without changing the notebook, and a key reused for another result or choice is
 // refused as a conflict. The Worker does the change under the notebook's lock.
-func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, args map[string]string, person viewer) {
+func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name string, result restjobs.Snapshot, args map[string]any, person viewer) {
 	keys := r.Header.Values("Idempotency-Key")
 	if len(keys) != 1 || strings.TrimSpace(keys[0]) == "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -68,7 +68,7 @@ func (h *Handler) chooseResult(w http.ResponseWriter, r *http.Request, name stri
 
 // chooseOnce asks the Worker for a choice, or returns the answer the same key got before. It writes the response when
 // it returns false.
-func (h *Handler) chooseOnce(w http.ResponseWriter, r *http.Request, identity combineKey, wanted chooseReplay, name string, args map[string]string) (chooseReplay, bool) {
+func (h *Handler) chooseOnce(w http.ResponseWriter, r *http.Request, identity combineKey, wanted chooseReplay, name string, args map[string]any) (chooseReplay, bool) {
 	h.combineMu.Lock()
 	defer h.combineMu.Unlock()
 	if replay, ok := h.notebooks.chooseReplay(identity); ok {
@@ -97,7 +97,7 @@ func (h *Handler) chooseOnce(w http.ResponseWriter, r *http.Request, identity co
 // its review carries "combined" with the original request, so the review can say that it combines
 // the person's changes with Factory's. A result whose combine job is still queued or running also
 // names that job as "combine_job", so a reloaded review can show the combine in progress.
-func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name string, job restjobs.Snapshot, args map[string]string) {
+func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name string, job restjobs.Snapshot, args map[string]any) {
 	data, ok := h.awaitNotebookCall(w, r, "review", name, args)
 	if !ok {
 		return

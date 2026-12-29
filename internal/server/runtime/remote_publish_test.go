@@ -101,10 +101,14 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 		config.VerificationChecks = [][]string{{"test", "-f", "missing-result"}}
 	}
 	const marker = "FACTORY-CRITERIA-ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-	suffix := "\n" + marker + "\na: done\nEND-FACTORY-CRITERIA"
+	suffix := "\na: done\n" + marker
+	if agentText {
+		// Without the marker, only the ID says that this is a report.
+		suffix = "\n> a: done"
+	}
 	if criteria {
 		suffix = strings.Replace(suffix, marker, "\x1b[32m"+marker+"\x1b[0m", 1)
-		claim.AgentPrompt = "\n\nSuccess criteria.\n" + marker
+		claim.AgentPrompt = "\n\nSuccess criteria.\nopen a \"Dry\"\nReport.\n" + marker
 	}
 	var runner harness.Runner = remoteFileRunner{suffix}
 	if agentText {
@@ -142,7 +146,7 @@ func testRemoteHarnessPublication(t *testing.T, checkPasses, intentAcknowledged,
 	}
 	if agentText {
 		got := publisher.last
-		if strings.Contains(got.Summary, marker) == criteria || finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.Contains(got.Summary, "\n---\n\nResult ") || strings.Contains(got.Summary, "test-secret") || !strings.HasPrefix(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
+		if strings.Contains(got.Summary, "a: done") == criteria || finished.HandIn != nil || got.Title != "fix(worker): verify" || !strings.Contains(got.Summary, "\n---\n\nResult ") || strings.Contains(got.Summary, "test-secret") || !strings.HasPrefix(got.Summary, "From issue acme/issues#12.") || !strings.Contains(got.Summary, "✅ `test -f verified-result` passed") {
 			t.Errorf("unexpected publication: %q %q", got.Title, got.Summary)
 		}
 		return

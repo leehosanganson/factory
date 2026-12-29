@@ -29,8 +29,8 @@ type handInFolder struct {
 	// seen is the folder as the agent sees it.
 	seen                     string
 	notesAndTickets, publish bool
-	// criteria is how the agent was told to report on the success criteria, or empty.
-	criteria string
+	// criteria is how the agent was told to report on the success criteria, if it was.
+	criteria restjobs.ReportFormat
 }
 
 var handInKinds = map[string]string{"notes": restjobs.HandInNote, "tickets": restjobs.HandInTicket}
