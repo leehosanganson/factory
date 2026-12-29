@@ -504,7 +504,7 @@ func TestBlockerRemoveSeveral(t *testing.T) {
 		if _, err := s.AssignThreadAgentAs(id, "", "alice", false, "codex", true); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.RemoveBlockersAs(id, blockers, "mallory", false); !errors.Is(err, ErrNotFound) {
+		if err := s.RemoveBlockersAs(id, blockers, "mallory", false, nil); !errors.Is(err, ErrNotFound) {
 			t.Fatal(err)
 		}
 		watch := watchChanges(t, s.(ThreadChangeStore))
@@ -522,7 +522,7 @@ func TestBlockerRemoveSeveral(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.RemoveBlockersAs(id, step.remove, "alice", false); err != nil {
+			if err := s.RemoveBlockersAs(id, step.remove, "alice", false, nil); err != nil {
 				t.Fatal(err)
 			}
 			after, err := s.BlockerEvents(t.Context(), id)

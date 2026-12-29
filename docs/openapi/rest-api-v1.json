@@ -3286,6 +3286,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The ticket is missing or unavailable." },
           "405": { "description": "Only PUT and DELETE supported." },
+          "409": { "description": "thread_changed if the links keep changing while removing hidden blockers." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }

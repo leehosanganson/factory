@@ -9,10 +9,11 @@ import (
 )
 
 var (
-	ErrThreadBlocked = errors.New("ticket is waiting for another ticket")
-	ErrBlockerCycle  = errors.New("tickets cannot wait for each other")
-	ErrBlockerLimit  = errors.New("a ticket can wait for at most 20 tickets")
-	ErrBlockerState  = errors.New("only an unstarted ticket can wait for an unfinished ticket in the same project")
+	ErrBlockersChanged = errors.New("ticket blockers changed")
+	ErrThreadBlocked   = errors.New("ticket is waiting for another ticket")
+	ErrBlockerCycle    = errors.New("tickets cannot wait for each other")
+	ErrBlockerLimit    = errors.New("a ticket can wait for at most 20 tickets")
+	ErrBlockerState    = errors.New("only an unstarted ticket can wait for an unfinished ticket in the same project")
 )
 
 // MaxBlockers is how many links one ticket keeps, also those to finished blockers. A new link drops the oldest finished
@@ -31,8 +32,9 @@ type BlockerFields struct {
 
 type BlockerStore interface {
 	SetBlockerAs(id, target, actor string, operator, add bool) error
-	// RemoveBlockersAs removes all given links in one change, or none.
-	RemoveBlockersAs(id string, targets []string, actor string, operator bool) error
+	// RemoveBlockersAs removes all given links in one change, or none. If expected is non-nil,
+	// the active links must still match expected.WaitingFor, including their relation IDs.
+	RemoveBlockersAs(id string, targets []string, actor string, operator bool, expected *BlockerLinks) error
 	Blockers(context.Context, []string) (map[string]BlockerLinks, error)
 	BlockerEvents(context.Context, string) ([]BlockerEvent, error)
 	// ReadyStarts returns every start that nothing holds, so that one which cannot go on does not hide another.
@@ -148,7 +150,7 @@ func (m *LocalManager) releaseLocked(t *threadRecord) {
 
 func (m *LocalManager) SetBlockerAs(id, target, actor string, operator, add bool) error {
 	if !add {
-		return m.RemoveBlockersAs(id, []string{target}, actor, operator)
+		return m.RemoveBlockersAs(id, []string{target}, actor, operator, nil)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -207,14 +209,18 @@ func (m *LocalManager) unlinkLocked(t *threadRecord, target string) {
 	}
 }
 
-func (m *LocalManager) RemoveBlockersAs(id string, targets []string, actor string, operator bool) error {
+func (m *LocalManager) RemoveBlockersAs(id string, targets []string, actor string, operator bool, expected *BlockerLinks) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, err := m.changeThreadLocked(id, actor, operator)
 	if err != nil {
 		return err
 	}
-	blocked := m.blocked(t)
+	waiting := m.waitingFor(t)
+	if expected != nil && !sameBlockers(waiting, expected.WaitingFor) {
+		return ErrBlockersChanged
+	}
+	blocked := len(waiting) > 0
 	for _, target := range targets {
 		if relation, ok := strings.CutPrefix(target, "relation-"); ok {
 			for other, edge := range t.blockers {
@@ -233,6 +239,19 @@ func (m *LocalManager) RemoveBlockersAs(id string, targets []string, actor strin
 		m.releaseLocked(t)
 	}
 	return nil
+}
+
+// The store returns unique links in no particular order, at most MaxBlockers.
+func sameBlockers(current, expected []BlockerLink) bool {
+	if len(current) != len(expected) {
+		return false
+	}
+	for _, link := range current {
+		if !slices.Contains(expected, link) {
+			return false
+		}
+	}
+	return true
 }
 
 func (m *LocalManager) Blockers(ctx context.Context, ids []string) (map[string]BlockerLinks, error) {

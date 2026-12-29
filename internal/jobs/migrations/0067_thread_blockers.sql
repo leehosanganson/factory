@@ -42,6 +42,7 @@ WHEN (OLD.started_at IS NULL AND NEW.started_at IS NOT NULL) OR (OLD.completed_a
 END;
 
 -- Another owner or agent ends a waiting start. This version saves the new waiting start after the agent.
+-- Reassigning the same agent with an older Controller sharing this SQLite file is not supported.
 CREATE TRIGGER factory_cancel_waiting_start AFTER UPDATE OF owner, agent ON factory_threads
 WHEN COALESCE(OLD.owner,'') <> COALESCE(NEW.owner,'') OR OLD.agent <> NEW.agent BEGIN
     DELETE FROM factory_thread_pending_start WHERE thread_id=NEW.id;

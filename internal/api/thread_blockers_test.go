@@ -443,6 +443,90 @@ func (f failSecondRemoval) SetBlockerAs(id, target, actor string, operator, add 
 	return f.LocalManager.SetBlockerAs(id, target, actor, operator, add)
 }
 
+type blockerRaceStore interface {
+	restjobs.ThreadStore
+	restjobs.BlockerStore
+	restjobs.ProjectAccessStore
+}
+
+type editDuringVisibility struct {
+	blockerRaceStore
+	afterRead func(string)
+}
+
+func (s editDuringVisibility) GetThreadForPrincipal(id, person string) (restjobs.ThreadSnapshot, error) {
+	row, err := s.blockerRaceStore.GetThreadForPrincipal(id, person)
+	s.afterRead(id)
+	return row, err
+}
+
+func TestTicketBlockersHiddenRemovalRace(t *testing.T) {
+	cfg := managerConfig(4, 16, 32)
+	t.Run("memory", func(t *testing.T) {
+		m := newTestManager(t, cfg)
+		defer m.Close()
+		checkHiddenRemovalRace(t, m)
+	})
+	t.Run("SQLite", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		s, err := restjobs.OpenSQLiteStore(filepath.Join(dir, "jobs.db"), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.CloseStore()
+		checkHiddenRemovalRace(t, s)
+	})
+	t.Run("PostgreSQL", func(t *testing.T) {
+		checkHiddenRemovalRace(t, newPostgresAPIStore(t, 4, cfg))
+	})
+}
+
+func checkHiddenRemovalRace(t *testing.T, s blockerRaceStore) {
+	h := ownerControlHandler(t, s)
+	id := createTicket(t, h, "publish", `{"task":"Publish","owner":"bob","repository":"widget","start":false}`).Thread.ID
+	a := createTicket(t, h, "a", `{"task":"First","repository":"widget","start":false}`).Thread.ID
+	b := createTicket(t, h, "b", `{"task":"Second","repository":"widget","start":false}`).Thread.ID
+	set := func(target string, add bool) {
+		if err := s.SetBlockerAs(id, target, "alice", false, add); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, repeat := range []bool{false, true} {
+		set(a, true)
+		reads := 0
+		h.manager = editDuringVisibility{s, func(target string) {
+			if target != a {
+				return
+			}
+			reads++
+			if !repeat && reads > 1 {
+				return
+			}
+			if !repeat {
+				set(b, true)
+			}
+			set(a, false)
+			set(a, true)
+		}}
+		r := keyedRequest(h, "DELETE", "/v1/threads/"+id+"/blockers/relation-"+id, "", namedPrincipalToken("bob"), "")
+		links, err := s.Blockers(t.Context(), []string{id})
+		left := links[id].WaitingFor
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !repeat {
+			if r.Code != 200 || len(left) != 0 || reads < 2 {
+				t.Fatalf("added B and replaced A: status %d, %d reads, %d left", r.Code, reads, len(left))
+			}
+		} else if r.Code != 409 || !strings.Contains(r.Body.String(), "thread_changed") || len(left) != 1 || left[0].ID != a || reads != 3 {
+			t.Fatalf("replaced only A each time: status %d, %d reads, %d left", r.Code, reads, len(left))
+		}
+	}
+}
+
 func TestTicketBlockersRemovedTogether(t *testing.T) {
 	h, m := ticketHandler(t)
 	defer m.Close()

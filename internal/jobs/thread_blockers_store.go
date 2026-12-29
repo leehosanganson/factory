@@ -9,13 +9,31 @@ import (
 	"time"
 )
 
-const unresolved = `SELECT 1 FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=$1 AND t.completed_at IS NULL`
+const unresolved = `SELECT b.blocker_thread_id,b.relation_id FROM factory_thread_blockers b JOIN factory_threads t ON t.id=b.blocker_thread_id WHERE b.thread_id=$1 AND t.completed_at IS NULL`
 
 func blockedTx(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
 	var blocked bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (`+unresolved+`)`, id).Scan(&blocked)
 	return blocked, err
 }
+
+func waitingForTx(ctx context.Context, tx *sql.Tx, id string) ([]BlockerLink, error) {
+	rows, err := tx.QueryContext(ctx, unresolved, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var waiting []BlockerLink
+	for rows.Next() {
+		var link BlockerLink
+		if err := rows.Scan(&link.ID, &link.RelationID); err != nil {
+			return nil, err
+		}
+		waiting = append(waiting, link)
+	}
+	return waiting, rows.Err()
+}
+
 func clearPending(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_pending_start WHERE thread_id=$1`, id)
 	return err
@@ -95,24 +113,24 @@ func recordDependents(ctx context.Context, tx *sql.Tx, id, kind string, dialect 
 // Use the same lock order as admission: the PostgreSQL admission lock (or SQLite writer), then the ticket.
 func (s *SQLiteStore) SetBlockerAs(id, target, actor string, operator, add bool) error {
 	if !add {
-		return s.RemoveBlockersAs(id, []string{target}, actor, operator)
+		return s.RemoveBlockersAs(id, []string{target}, actor, operator, nil)
 	}
 	_, err := s.changeThreadAs(id, actor, operator, addBlocker(s, target, actor))
 	return err
 }
-func (s *SQLiteStore) RemoveBlockersAs(id string, targets []string, actor string, operator bool) error {
-	_, err := s.changeThreadAs(id, actor, operator, removeBlockers(targets, sqliteProjectSQL))
+func (s *SQLiteStore) RemoveBlockersAs(id string, targets []string, actor string, operator bool, expected *BlockerLinks) error {
+	_, err := s.changeThreadAs(id, actor, operator, removeBlockers(targets, expected, sqliteProjectSQL))
 	return err
 }
 func (s *PostgresStore) SetBlockerAs(id, target, actor string, operator, add bool) error {
 	if !add {
-		return s.RemoveBlockersAs(id, []string{target}, actor, operator)
+		return s.RemoveBlockersAs(id, []string{target}, actor, operator, nil)
 	}
 	_, err := s.changeThreadAs(id, actor, operator, true, addBlocker(s, target, actor))
 	return err
 }
-func (s *PostgresStore) RemoveBlockersAs(id string, targets []string, actor string, operator bool) error {
-	_, err := s.changeThreadAs(id, actor, operator, true, removeBlockers(targets, postgresProjectSQL))
+func (s *PostgresStore) RemoveBlockersAs(id string, targets []string, actor string, operator bool, expected *BlockerLinks) error {
+	_, err := s.changeThreadAs(id, actor, operator, true, removeBlockers(targets, expected, postgresProjectSQL))
 	return err
 }
 
@@ -123,8 +141,15 @@ type blockerWriter interface {
 
 // removeBlockers removes any number of links with the same few statements, so neither the time nor the Board tells how
 // many there were.
-func removeBlockers(targets []string, dialect projectSQL) func(context.Context, *sql.Tx, string) error {
+func removeBlockers(targets []string, expected *BlockerLinks, dialect projectSQL) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
+		waiting, err := waitingForTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if expected != nil && !sameBlockers(waiting, expected.WaitingFor) {
+			return ErrBlockersChanged
+		}
 		ids := make([]string, 0, len(targets))
 		for _, target := range targets {
 			if relation, ok := strings.CutPrefix(target, "relation-"); ok {
@@ -142,10 +167,6 @@ func removeBlockers(targets []string, dialect projectSQL) func(context.Context, 
 		if err != nil {
 			return err
 		}
-		blocked, err := blockedTx(ctx, tx, id)
-		if err != nil {
-			return err
-		}
 		listed := ` IN ` + fmt.Sprintf(dialect.list, "$2")
 		result, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_blocker_events(id,thread_id,kind,blocker_thread_id,created_at) SELECT `+dialect.newID+`,thread_id,'blocker_removed',blocker_thread_id,$3 FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id`+listed, id, string(data), time.Now().UnixMicro())
 		if err != nil {
@@ -157,7 +178,7 @@ func removeBlockers(targets []string, dialect projectSQL) func(context.Context, 
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET labels=labels WHERE id=$1 OR id`+listed, id, string(data)); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id`+listed, id, string(data)); err != nil || !blocked {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_blockers WHERE thread_id=$1 AND blocker_thread_id`+listed, id, string(data)); err != nil || len(waiting) == 0 {
 			return err
 		}
 		return releaseTx(ctx, tx, id)

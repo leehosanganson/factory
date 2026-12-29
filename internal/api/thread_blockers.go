@@ -174,32 +174,20 @@ func (h *Handler) threadBlockers(c routeCall) {
 			h.writeManagerError(w, restjobs.ErrInvalidInput)
 			return
 		}
-		targets := []string{target}
-		if target == hiddenBlockers(id) {
-			links, err := store.Blockers(r.Context(), []string{id})
-			if err != nil {
-				h.writeManagerError(w, err)
-				return
-			}
-			_, hidden, err := v.blockerReader().split(links[id].WaitingFor)
-			if err != nil {
-				h.writeManagerError(w, err)
-				return
-			}
-			targets = nil
-			for _, link := range hidden {
-				targets = append(targets, link.ID)
-			}
-		} else if !opaque {
+		if !opaque {
 			if _, _, err = v.Thread(target); err != nil {
 				h.writeManagerError(w, err)
 				return
 			}
 		}
-		if add {
-			err = store.SetBlockerAs(id, target, c.caller.ID, v.operator(), true)
+		if target == hiddenBlockers(id) {
+			err = v.removeHiddenBlockers(r.Context(), store, id)
+			if errors.Is(err, restjobs.ErrBlockersChanged) {
+				writeError(w, http.StatusConflict, "thread_changed", "This ticket changed meanwhile. Read it again.")
+				return
+			}
 		} else {
-			err = store.RemoveBlockersAs(id, targets, c.caller.ID, v.operator())
+			err = store.SetBlockerAs(id, target, c.caller.ID, v.operator(), add)
 		}
 		if err != nil {
 			h.writeManagerError(w, err)
@@ -234,6 +222,29 @@ func (h *Handler) threadBlockers(c routeCall) {
 		response.Blockers = append(response.Blockers, linkedTicket{RelationID: hiddenBlockers(id)})
 	}
 	writeJSON(w, 200, response)
+}
+
+func (v viewer) removeHiddenBlockers(ctx context.Context, store restjobs.BlockerStore, id string) error {
+	for range 3 {
+		links, err := store.Blockers(ctx, []string{id})
+		if err != nil {
+			return err
+		}
+		expected := links[id]
+		_, hidden, err := v.blockerReader().split(expected.WaitingFor)
+		if err != nil {
+			return err
+		}
+		var targets []string
+		for _, link := range hidden {
+			targets = append(targets, link.ID)
+		}
+		err = store.RemoveBlockersAs(id, targets, v.caller.ID, v.operator(), &expected)
+		if !errors.Is(err, restjobs.ErrBlockersChanged) {
+			return err
+		}
+	}
+	return restjobs.ErrBlockersChanged
 }
 
 // wakeStarts lets RunPendingStarts look now. A request never waits for the starts of other people.
