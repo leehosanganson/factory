@@ -321,6 +321,11 @@ function shownChip(target: string) {
   return chip.record;
 }
 
+// Reserve the card's status row before the toast hands Undo to the chip.
+export function useUndoInToast(target: string) {
+  return useSyncExternalStore(subscribe, () => !!toast && undoOf(toast)?.target === target);
+}
+
 // useCardTakeBack tells a card whether it shows a named take-back such as Stop, so it leaves out its own Stop.
 export function useCardTakeBack(target: string) {
   return useSyncExternalStore(subscribe, () => shownChip(target))?.button;

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { addTicket, choose, Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
 When('I start a new ticket', ({ page }) => startTicket(page));
@@ -300,3 +300,47 @@ When('I send the alerts to my own message server', async ({ page }) => {
 });
 Then('my phone gets a test alert', ({ factory }) => expect.poll(() => factory.messages.length).toBe(1));
 Then('my phone gets an alert about {string}', ({ factory }, title: string) => expect.poll(() => factory.messages.slice(1).join(), { timeout: 45_000 }).toContain(title));
+
+async function tabTo(page: Page, target: Locator) {
+  await expect(target).toBeVisible();
+  for (let i = 0; i < 40 && !await target.evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Tab');
+  await expect(target).toBeFocused();
+}
+
+const todoTitles = (page: Page) => lane(page, 'Todo').locator('.ticket-open');
+Given('I reach the Board with the keyboard', async ({ page }) => {
+  await tabTo(page, page.getByRole('link', { name: 'Board', exact: true }));
+  await page.keyboard.press('Enter');
+});
+When('I choose "Add to Todo" with the keyboard', async ({ page }) => {
+  await tabTo(page, page.getByRole('button', { name: 'Add to Todo' }));
+  await page.keyboard.press('Enter');
+});
+When('I type {string} and press Enter', async ({ page }, title: string) => {
+  await page.keyboard.type(title);
+  await page.keyboard.press('Enter');
+});
+Then('I can type another title straight away', async ({ page }) => {
+  const title = page.getByRole('textbox', { name: 'Title', exact: true });
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue('');
+});
+When('I press Escape', ({ page }) => page.keyboard.press('Escape'));
+When('I move to the second ticket in Todo', async ({ page }) => {
+  await expect(todoTitles(page)).toHaveText(['Dig beds', 'Buy seeds', 'Water plants']);
+  await tabTo(page, todoTitles(page).nth(1));
+});
+When('I press Shift and Up together', ({ page }) => page.keyboard.press('Shift+ArrowUp'));
+Then('that ticket is first in Todo', ({ page }) => expect(todoTitles(page)).toHaveText(['Buy seeds', 'Dig beds', 'Water plants']));
+Then('the new order survives a reload', async ({ page }) => {
+  await page.reload();
+  await expect(todoTitles(page)).toHaveText(['Buy seeds', 'Dig beds', 'Water plants']);
+});
+Then('I am still on that ticket', ({ page }) => expect(todoTitles(page).first()).toBeFocused());
+When('I press Enter', ({ page }) => page.keyboard.press('Enter'));
+When('I close the ticket with Escape', async ({ page }) => {
+  await expect(review(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(review(page)).toBeHidden();
+});
+Then('I am back on the first ticket in Todo', ({ page }) => expect(todoTitles(page).first()).toBeFocused());

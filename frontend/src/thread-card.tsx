@@ -6,7 +6,7 @@ import { Icon, IconButton, IconLink, type IconName } from './icons';
 import { dueDayWords, dueWords } from './due-dates';
 import { DueLine } from './thread-due-date';
 import { answerPending, personWorking, requestStatus, StatusChip, type StatusKey } from './status';
-import { UndoChip, useCardTakeBack } from './actions';
+import { UndoChip, useCardTakeBack, useUndoInToast } from './actions';
 import { ThreadAssigneePicker, assignedAgentLabel, reviewerNote, type ThreadAssign } from './assignee-picker';
 import { AgentNames, Face } from './face';
 import { CardLabels, CardPriority } from './ticket-marks';
@@ -168,6 +168,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const card = useRef<HTMLElement>(null);
   const start = useRef<{ id: number; x: number; y: number } | null>(null);
   const swiped = useRef(false);
+  const undoInToast = useUndoInToast(`thread:${thread.id}`);
   useCardFit(card, thread);
   useEffect(() => {
     if (!revealed) return;
@@ -229,7 +230,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     </div>}
     {live && !reason && thread.step && <LiveStep step={thread.step}/>}
     {reason && <p className="ticket-reason" title={reason}>{quoted && <span className="visually-hidden">Question for you: </span>}{reason}</p>}
-    <div className="ticket-label">
+    <div className="ticket-label" data-undo-in-toast={undoInToast || undefined}>
       {project && <div className="card-place" role="img" aria-label={project} title={project}><ProjectPictureMark mark={{ id: projectID ?? project, name: project, picture: picture ?? '' }}/><span className="ticket-project">{project}</span></div>}
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}

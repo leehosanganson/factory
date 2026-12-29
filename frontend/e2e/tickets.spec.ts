@@ -547,9 +547,12 @@ test.describe('the Needs you shortcut on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('shows the words Needs you and the count', async ({ page }) => {
-    const todos = Array.from({ length: 8 }, (_, index) => todoRow(`n-todo-${index}`, `Todo task ${index}`));
+    const todos = Array.from({ length: 16 }, (_, index) => todoRow(`n-todo-${index}`, `Todo task ${index}`));
     await mockTickets(page, [...todos, todoRow('n-ask', 'Pick a colour', { status: 'needs_answer', assigned_agent: 'codex', agent: 'Codex' })]);
     await signIn(page, test.info());
+    await expect(page.locator('[data-thread-id="n-ask"]')).toBeAttached();
+    await expect(page.locator('.answer-jump')).toBeHidden();
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const jump = page.getByRole('button', { name: '1 ticket needs you', exact: true });
     await expect(jump).toBeVisible();
     await expect(jump).toHaveText(/Needs you\s*1/);
