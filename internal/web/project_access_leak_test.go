@@ -198,7 +198,7 @@ var webLeakCalls = []webLeakCall{
 	{method: "POST", path: changePasswordPath, body: `{"current_password":"` + inviteePassword + `","new_password":"` + teammateNewPassword + `"}`, outsider: 200, signedOut: 401},
 	{method: "GET", path: teammatesPath, outsider: 404, signedOut: 401},
 	{method: "POST", path: agentsPath, body: `{"name":"Claude"}`, outsider: 201, signedOut: 401, ask: func(w *webLeakWorld) *httptest.ResponseRecorder {
-		answer := w.as(agentsPath, map[string]string{"name": "Claude"})
+		answer := w.as(agentsPath, map[string]string{"name": "Claude", "access": "write"})
 		var made struct{ Key string }
 		_ = json.Unmarshal(answer.Body.Bytes(), &made)
 		w.agentKey = made.Key

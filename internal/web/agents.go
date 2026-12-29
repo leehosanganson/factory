@@ -2,11 +2,13 @@ package restweb
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,7 +21,7 @@ import (
 
 // A person can connect their own agent, such as Claude. Factory gives them a key for it, which works only at
 // agentMCPPath and which they can remove. The agent then acts as that person, within the limits in
-// internal/api/agent_access.go.
+// internal/api/agent_access.go. The person can also limit it to reading, or to one project.
 
 const (
 	agentsPath      = "/ui/api/v1/account/agents"
@@ -27,6 +29,10 @@ const (
 	agentMCPPath    = "/ui/api/mcp"
 
 	agentKeyPrefix = "factory_"
+	// limitedKeyPrefix starts the key of an agent with a limit. A Factory from before the limits does not know them and
+	// would let the agent do everything; it refuses this key because of its length.
+	limitedKeyPrefix = "factory_limited_"
+	agentSecretSize  = 43
 	// maxAgentCalls is how many requests a connected agent may send in a minute.
 	maxAgentCalls = 120
 	// agentUseStep is how old the saved time of the last use may get, so that not every call writes it.
@@ -54,12 +60,31 @@ type agentView struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
+	// Access is read or write.
+	Access string `json:"access"`
+	// Project is the only project the agent works in. It is left out for an agent of all projects, and when the person
+	// cannot see that project now, which ProjectUnavailable says.
+	Project            *agentProject `json:"project,omitempty"`
+	ProjectUnavailable bool          `json:"project_unavailable,omitempty"`
 	// LastUsedAt is left out until the agent has called Factory.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 }
 
-func viewAgent(key restjobs.AgentKey) agentView {
-	view := agentView{ID: key.ID, Name: key.Name, CreatedAt: key.CreatedAt.UTC()}
+type agentProject struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// viewAgent shows a key to its owner. projects are the names of the projects they see now, by ID.
+func viewAgent(key restjobs.AgentKey, projects map[string]string) agentView {
+	view := agentView{ID: key.ID, Name: key.Name, CreatedAt: key.CreatedAt.UTC(), Access: key.Access}
+	if key.Project != "" {
+		if name, found := projects[key.Project]; found {
+			view.Project = &agentProject{ID: key.Project, Name: name}
+		} else {
+			view.ProjectUnavailable = true
+		}
+	}
 	if !key.LastUsedAt.IsZero() {
 		used := key.LastUsedAt.UTC()
 		view.LastUsedAt = &used
@@ -115,16 +140,25 @@ func (h *Handler) listAgents(w http.ResponseWriter, r *http.Request, current ses
 		writeAgentsUnavailable(w)
 		return
 	}
+	var projects map[string]string
+	if slices.ContainsFunc(keys, func(key restjobs.AgentKey) bool { return key.Project != "" }) {
+		// Without the names the list still shows every agent, so that a person can always disconnect one.
+		projects, _ = h.api.ProjectGroupTitles(r.Context(), current.principal)
+	}
 	agents := []agentView{}
 	for _, key := range keys {
-		agents = append(agents, viewAgent(key))
+		agents = append(agents, viewAgent(key, projects))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": agents})
+	// limits tells the web app that this server keeps to access and project_id.
+	writeJSON(w, http.StatusOK, map[string]any{"agents": agents, "limits": true})
 }
 
 func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current session) {
 	var input struct {
 		Name string `json:"name"`
+		// Access is read when it is left out.
+		Access    string `json:"access"`
+		ProjectID string `json:"project_id"`
 	}
 	if !decodeAccountBody(w, r, &input) {
 		return
@@ -134,6 +168,23 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 		writeAccountError(w, http.StatusBadRequest, "invalid_name", "Use a name of 1 to 40 characters, without a comma, @, < or >.")
 		return
 	}
+	access := cmp.Or(input.Access, restjobs.AgentKeyRead)
+	if access != restjobs.AgentKeyRead && access != restjobs.AgentKeyWrite {
+		writeAccountError(w, http.StatusBadRequest, "invalid_access", "Choose read or write.")
+		return
+	}
+	var projects map[string]string
+	if input.ProjectID != "" {
+		var err error
+		if projects, err = h.api.ProjectGroupTitles(r.Context(), current.principal); err != nil {
+			writeAgentsUnavailable(w)
+			return
+		}
+		if _, found := projects[input.ProjectID]; !found {
+			writeAccountError(w, http.StatusBadRequest, "project_unavailable", "This project is not available. Choose another one.")
+			return
+		}
+	}
 	id, idErr := randomValue()
 	secret, secretErr := randomValue()
 	if idErr != nil || secretErr != nil {
@@ -141,9 +192,12 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 		return
 	}
 	text := agentKeyPrefix + secret
+	if access != restjobs.AgentKeyWrite || input.ProjectID != "" {
+		text = limitedKeyPrefix + secret
+	}
 	key := restjobs.AgentKey{
 		ID: id, Name: name, KeyHash: sessionHash(text), Kind: string(current.kind),
-		PrincipalID: current.principal.ID, Username: current.username, CreatedAt: h.now().UTC(),
+		PrincipalID: current.principal.ID, Username: current.username, Access: access, Project: input.ProjectID, CreatedAt: h.now().UTC(),
 	}
 	if current.kind == signInPassword {
 		key.Credential = current.credential
@@ -167,7 +221,7 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 	}
 	h.logf("agent connected: account %s", h.accountDigest(current.username))
 	// This is the only time the key itself is shown.
-	writeJSON(w, http.StatusCreated, map[string]any{"agent": viewAgent(key), "key": text})
+	writeJSON(w, http.StatusCreated, map[string]any{"agent": viewAgent(key, projects), "key": text})
 }
 
 func (h *Handler) disconnectAgent(w http.ResponseWriter, r *http.Request, current session) {
@@ -213,7 +267,7 @@ func (h *Handler) serveAgentMCP(w http.ResponseWriter, r *http.Request) {
 			h.logf("the last use of a connected agent was not saved: %v", err)
 		}
 	}
-	agentmcp.Serve(w, r, h.factoryFor(key, principal, "https://"+r.Host+"/ui"))
+	agentmcp.Serve(w, r, h.factoryFor(r, key, principal))
 }
 
 // agentCaller finds the key of a request and who its owner is now. The account is read at every request, so a key
@@ -225,7 +279,7 @@ func (h *Handler) agentCaller(r *http.Request) (restjobs.AgentKey, restserver.Pr
 		return none, nobody, errNoSession
 	}
 	scheme, text, _ := strings.Cut(given[0], " ")
-	if !strings.EqualFold(scheme, "Bearer") || !strings.HasPrefix(text, agentKeyPrefix) || len(text) != len(agentKeyPrefix)+43 {
+	if !strings.EqualFold(scheme, "Bearer") || !agentKeyShape(text) {
 		return none, nobody, errNoSession
 	}
 	key, err := h.agentKeys.AgentKey(r.Context(), sessionHash(text))
@@ -234,6 +288,11 @@ func (h *Handler) agentCaller(r *http.Request) (restjobs.AgentKey, restserver.Pr
 	}
 	if err != nil {
 		return none, nobody, errSessionsUnavailable
+	}
+	// A key whose stored limits are unknown, or do not fit its form, allows nothing.
+	limited := key.Access != restjobs.AgentKeyWrite || key.Project != ""
+	if key.Access != restjobs.AgentKeyRead && key.Access != restjobs.AgentKeyWrite || limited != (len(text) == len(limitedKeyPrefix)+agentSecretSize) {
+		return none, nobody, errNoSession
 	}
 	principal, found := nobody, false
 	switch signInKind(key.Kind) {
@@ -255,6 +314,12 @@ func (h *Handler) agentCaller(r *http.Request) (restjobs.AgentKey, restserver.Pr
 	return key, principal, nil
 }
 
+// agentKeyShape reports whether the text can be a key. The length tells the two forms apart.
+func agentKeyShape(text string) bool {
+	return len(text) == len(agentKeyPrefix)+agentSecretSize && strings.HasPrefix(text, agentKeyPrefix) ||
+		len(text) == len(limitedKeyPrefix)+agentSecretSize && strings.HasPrefix(text, limitedKeyPrefix)
+}
+
 // countAgentCall reports whether the agent may still call in this minute.
 func (h *Handler) countAgentCall(id string) bool {
 	h.mu.Lock()
@@ -266,24 +331,48 @@ func (h *Handler) countAgentCall(id string) bool {
 	return h.agentCalls[id] <= maxAgentCalls
 }
 
-func (h *Handler) factoryFor(key restjobs.AgentKey, principal restserver.Principal, address string) agentmcp.Factory {
+func actingAgent(key restjobs.AgentKey) restapi.ActingAgent {
+	return restapi.ActingAgent{ID: key.ID, Name: key.Name, ReadOnly: key.Access != restjobs.AgentKeyWrite, Project: key.Project}
+}
+
+// factoryFor is what the tools use for one request r. One tool can call the API many times, and each time the key is
+// checked again, so an agent that was disconnected in between stops there.
+func (h *Handler) factoryFor(r *http.Request, key restjobs.AgentKey, principal restserver.Principal) agentmcp.Factory {
 	factory := agentmcp.Factory{
-		Person: principal.ID, Admin: principal.Role == "operator", Address: address,
+		// An agent of one project reads as a member, also for an admin.
+		Person: principal.ID, Admin: principal.Role == "operator" && key.Project == "", Address: "https://" + r.Host + "/ui",
+		ReadOnly: key.Access != restjobs.AgentKeyWrite, OneProject: key.Project != "",
 		Folders: func() ([]string, error) {
-			names, _, _, err := h.api.ProjectNames(principal)
-			return names, err
+			key, principal, err := h.agentCaller(r)
+			if err != nil {
+				return nil, err
+			}
+			return h.api.AgentFolders(principal, actingAgent(key))
 		},
 		Ticket: func(ctx context.Context, id string) (func(context.Context, string) error, int) {
-			link, err := h.api.AgentTicket(ctx, principal, restapi.ActingAgent{ID: key.ID, Name: key.Name}, id)
+			key, principal, err := h.agentCaller(r)
+			if err != nil {
+				return nil, keyRefusal(err)
+			}
+			link, err := h.api.AgentTicket(ctx, principal, actingAgent(key), id)
 			switch {
 			case errors.Is(err, restjobs.ErrNotFound):
 				return nil, http.StatusNotFound
 			case err != nil:
 				return nil, http.StatusServiceUnavailable
 			}
-			return link, 0
+			return func(ctx context.Context, assetID string) error {
+				if _, _, err := h.agentCaller(r); err != nil {
+					return err
+				}
+				return link(ctx, assetID)
+			}, 0
 		},
 		Call: func(ctx context.Context, method, path string, query url.Values, body any, revision int64) (int, []byte) {
+			key, principal, err := h.agentCaller(r)
+			if err != nil {
+				return keyRefusal(err), []byte(`{"error":{"code":"key_refused","message":"Factory no longer accepts this key, or cannot check it now."}}`)
+			}
 			return h.callAsAgent(ctx, key, principal, method, path, query, body, revision)
 		},
 	}
@@ -291,6 +380,13 @@ func (h *Handler) factoryFor(key restjobs.AgentKey, principal restserver.Princip
 		factory.Agents = append(factory.Agents, agentmcp.Agent{Name: agent.Name, Label: agent.Label, Ready: agent.Ready})
 	}
 	return factory
+}
+
+func keyRefusal(err error) int {
+	if errors.Is(err, errSessionsUnavailable) {
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusUnauthorized
 }
 
 // callAsAgent sends one request to the API inside this process, as the key's owner and marked as the agent's.
@@ -301,7 +397,6 @@ func (h *Handler) callAsAgent(ctx context.Context, key restjobs.AgentKey, princi
 			return http.StatusBadRequest, nil
 		}
 	}
-	ctx = restapi.WithAgent(ctx, restapi.ActingAgent{ID: key.ID, Name: key.Name})
 	r, err := http.NewRequestWithContext(ctx, method, "/", &sent)
 	if err != nil {
 		return http.StatusBadRequest, nil
@@ -321,11 +416,7 @@ func (h *Handler) callAsAgent(ctx context.Context, key restjobs.AgentKey, princi
 		r.Header.Set("If-Match", `"`+strconv.FormatInt(revision, 10)+`"`)
 	}
 	answer := &agentAnswer{header: http.Header{}}
-	if principal.Role == "operator" {
-		h.api.ServeAsDashboardOperator(answer, r)
-	} else {
-		h.api.ServeAsDashboardSubmitter(answer, r, principal)
-	}
+	h.api.ServeAgent(answer, r, principal, actingAgent(key))
 	if answer.status == 0 {
 		answer.status = http.StatusOK
 	}
