@@ -230,6 +230,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 }
 .ticket-choice:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
 .ticket-choice .decision-actions { column-gap: var(--space-2); }
+.decision-review { display: contents; }
 .decision-destination { flex: 1 1 4.5em; min-width: 4.5em; max-width: 15em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font: var(--type-small); }
 @container ticket (860px <= width < 980px) {
   .workbench .thread-review .ticket-choice .decision-actions :is(.check-mark, a.result-place) { padding-inline: 0; }
@@ -240,6 +241,11 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .ticket-choice .decision-actions { column-gap: var(--space-1); }
   .workbench .thread-review .ticket-choice .decision-actions :is(.check-mark, a.result-place) { gap: var(--space-1); padding-inline: 0; }
   .ticket-choice .check-mark > svg { width: 16px; height: 16px; }
+}
+@container ticket (width < 400px) {
+  /* With one more link the row may need a second line: the destination goes there with its review, never alone. */
+  .decision-actions:has(a[href="#earlier-result"]) .decision-review { display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%; }
+  .decision-review > a { flex: none; }
 }
 @container ticket (350px <= width < 400px) {
   /* Keep both links and the destination together at the desktop caption size. */

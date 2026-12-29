@@ -611,7 +611,20 @@ function DecisionRow({ thread, job, earlier, approval, checks, children }: RowPa
     const root = bar.closest<HTMLElement>('.workbench')!;
     const observer = new ResizeObserver(() => root.style.setProperty('--decision-height', bar.offsetHeight + 'px'));
     observer.observe(bar);
-    return () => { observer.disconnect(); root.style.removeProperty('--decision-height'); };
+    // Some browsers take a control half behind the row for visible and leave it there, so the ticket moves it clear itself.
+    const sheet = bar.closest<HTMLElement>('.request-peek, .ticket-page')!;
+    const clear = ({ target }: FocusEvent) => {
+      const node = target as HTMLElement;
+      if (bar.contains(node) || !bar.previousElementSibling?.contains(node) || !node.matches(':focus-visible') || getComputedStyle(bar).position !== 'sticky') return;
+      const scroller = sheet.matches('.request-peek') ? sheet : document.documentElement;
+      const { top, bottom } = node.getBoundingClientRect();
+      const covered = bottom + 8 - bar.getBoundingClientRect().top;
+      // A control taller than the room keeps its first line in sight.
+      const room = top - Math.max(0, sheet.getBoundingClientRect().top) - 72;
+      if (covered > 0 && room > 0) scroller.scrollBy({ top: Math.min(covered, room), behavior: 'instant' });
+    };
+    sheet.addEventListener('focusin', clear);
+    return () => { observer.disconnect(); sheet.removeEventListener('focusin', clear); root.style.removeProperty('--decision-height'); };
   }, []);
   // A final refusal takes Approve away while it is in use.
   const used = !!row.current?.contains(document.activeElement);
@@ -626,8 +639,10 @@ function DecisionRow({ thread, job, earlier, approval, checks, children }: RowPa
       <div className="decision-actions">
         {checks.mark}
         {earlier && <a className="result-place" href="#earlier-result" onClick={event => { event.preventDefault(); earlier(); }}>Earlier result</a>}
-        {job && <ChangesLink job={job} lands={!!approval.button}/>}
-        {destination && <span className="decision-destination" title={`Into ${destination}`}>Into {destination}</span>}
+        <span className="decision-review">
+          {job && <ChangesLink job={job} lands={!!approval.button}/>}
+          {destination && <span className="decision-destination" title={`Into ${destination}`}>Into {destination}</span>}
+        </span>
         {(children || approval.button) && <div className="choice-buttons">
           {!approval.question && <OpenCriteria thread={thread}/>}
           {children}

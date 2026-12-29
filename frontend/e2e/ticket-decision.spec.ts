@@ -656,9 +656,10 @@ for (const width of [320, 390]) test('earlier links keep the destination with th
   const previous = await box(row(page).getByText('Earlier result'));
   const reviewLink = await box(link(page));
   const into = await box(row(page).getByText('Into main'));
-  if (width === 390) expect(reviewLink.x - previous.x - previous.width).toBeGreaterThanOrEqual(8);
+  // Wider letters may need a second line; the review and the destination then stand there together.
+  if (Math.abs(reviewLink.y - previous.y) < 2) expect(reviewLink.x - previous.x - previous.width).toBeGreaterThanOrEqual(8);
   expect(Math.abs(into.y + into.height / 2 - reviewLink.y - reviewLink.height / 2)).toBeLessThan(2);
-  expect((await box(row(page))).height).toBeLessThan(width === 390 ? 125 : 180);
+  expect((await box(row(page))).height).toBeLessThan(180);
 });
 
 test('everyday decision fits one line on the full page at 1180', async ({ page }) => {
