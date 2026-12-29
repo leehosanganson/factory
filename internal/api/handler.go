@@ -417,6 +417,7 @@ func writeNotFound(w http.ResponseWriter) {
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticated *restserver.Principal) {
+	r = r.WithContext(h.notebookOperation(r.Context()))
 	path := r.URL.Path
 	encoded := !PathEncodingAllowed(r.URL)
 	route, params, found := findRoute(path)
@@ -903,23 +904,21 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		if !person.CanOpen(project) {
 			project = "" // The answer for a project that does not exist.
 		}
-		if message := h.webResearchError(project); message != "" {
+		if message := h.webResearchError(r.Context(), project); message != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
 	}
-	allowed, folder := h.repositoryAdmission(request.Repository)
-	if !allowed && person.CanOpen(request.Repository) {
-		if err := h.refuseInDatabase(r.Context(), request.Repository); err != nil {
-			writePageAnswer(w, nil, err)
-			return
-		}
+	allowed, folder, locationErr := h.repositoryAdmission(r.Context(), request.Repository)
+	if locationErr != nil && person.CanOpen(request.Repository) {
+		writePageAnswer(w, nil, locationErr)
+		return
 	}
 	if !allowed || !person.CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if message := h.notebookSourcesError(request); message != "" {
+	if message := h.notebookSourcesError(r.Context(), request); message != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}

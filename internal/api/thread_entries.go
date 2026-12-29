@@ -185,7 +185,15 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	accepts := h.AcceptsWork()
-	ready := (comment.SteerJobID == "" || comment.Stop) && accepts && h.repositoryAllowed(repository)
+	ready := (comment.SteerJobID == "" || comment.Stop) && accepts
+	if ready {
+		allowed, _, err := h.repositoryAdmission(r.Context(), repository)
+		if errors.Is(err, errLocationUnknown) {
+			writePageAnswer(w, nil, err)
+			return
+		}
+		ready = allowed
+	}
 	if strings.Contains(input.Body, "@") {
 		if ready && !comment.Stop && !comment.NoStart {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}

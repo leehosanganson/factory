@@ -41,27 +41,29 @@ func (h *Handler) githubProject(alias string) (GitHubProject, string, bool) {
 
 // repositoryAllowed reports that the project can take work now. Whether a person may see it is for viewer to say.
 func (h *Handler) repositoryAllowed(alias string) bool {
-	allowed, _ := h.repositoryAdmission(alias)
+	allowed, _, _ := h.repositoryAdmission(context.Background(), alias)
 	return allowed
 }
 
 // Use one folder report for both admission and the choice of Thread type.
-func (h *Handler) repositoryAdmission(alias string) (allowed, folder bool) {
+func (h *Handler) repositoryAdmission(ctx context.Context, alias string) (allowed, folder bool, err error) {
 	if _, ok := h.config.RepositoryAliases[alias]; ok {
-		return true, false
+		return true, false, nil
 	}
 	if h.folders != nil && !h.folderTaken()(alias) {
-		ready := h.folders.readyProject(alias) && !h.inDatabase()(alias)
-		return ready, ready
+		if err := h.refuseInDatabase(ctx, alias); err != nil {
+			return false, true, err
+		}
+		return h.folders.readyProject(alias), true, nil
 	}
 	if !h.config.GitHubProjectsRemote {
-		return false, false
+		return false, false, nil
 	}
 	if _, ok := h.gitLinks.project(alias); ok {
-		return true, false
+		return true, false, nil
 	}
 	_, _, ok := h.githubProject(alias)
-	return ok, false
+	return ok, false, nil
 }
 
 func (h *Handler) githubStatus() GitHubStatus {

@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -121,11 +122,19 @@ func (h *Handler) assignmentAllowed(alias string) bool {
 // that nobody named yet may be on a computer that has not reported. It is gone only when it was there since the restart
 // and no report has it any more.
 func (h *Handler) assignmentProject(alias string) (allowed, certain bool) {
-	if h.repositoryAllowed(alias) {
+	return h.assignmentIn(context.Background(), alias)
+}
+
+func (h *Handler) assignmentIn(ctx context.Context, alias string) (allowed, certain bool) {
+	allowed, folder, err := h.repositoryAdmission(ctx, alias)
+	if err != nil {
+		return false, !errors.Is(err, errLocationUnknown)
+	}
+	if allowed {
 		h.folders.met(alias)
 		return true, true
 	}
-	if h.folders == nil || h.folderTaken()(alias) || h.inDatabase()(alias) {
+	if !folder {
 		return false, true
 	}
 	return h.folders.find(h.folderWorkers(), alias)
@@ -207,9 +216,11 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			h.writeManagerError(w, err)
 			return
 		}
-		if current.Thread.CompletedAt == nil && !h.assignmentAllowed(restjobs.ThreadRepository(current)) {
-			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
-			return
+		if current.Thread.CompletedAt == nil {
+			if allowed, _ := h.assignmentIn(r.Context(), restjobs.ThreadRepository(current)); !allowed {
+				writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
+				return
+			}
 		}
 	}
 	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)

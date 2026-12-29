@@ -457,7 +457,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// Folder names are read before any lock: they consult the GitHub and link registries.
 	var folders restjobs.FolderEligibility
 	if request.FolderProjects && h.folders != nil {
-		inUse, inDatabase := h.folderTaken(), h.inDatabase()
+		inDatabase, err := h.blockedFolders(r.Context())
+		if err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
+		inUse := h.folderTaken()
 		taken := func(name string) bool { return inUse(name) || inDatabase(name) }
 		folders = h.folders.workerFolders(request.WorkerID, request.BootID)
 		folders.Names = slices.DeleteFunc(folders.Names, taken)

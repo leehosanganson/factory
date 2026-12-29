@@ -220,7 +220,7 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. An admin needs to finish AI model setup.")
 		return
 	}
-	if !h.repositoryAllowed(notebook) {
+	if allowed, _, _ := h.repositoryAdmission(r.Context(), notebook); !allowed {
 		writeLiveError(w, liveError(livepage.CodeNotFound, "No such notebook."))
 		return
 	}
@@ -741,10 +741,14 @@ func (h *Handler) watchDelegation(id string) {
 			}
 		case restjobs.StatusSucceeded:
 			if finished {
-				h.discardResult(notebook, jobID)
+				h.discardResult(context.Background(), notebook, jobID)
 				return
 			}
-			h.applyDelegation(entry, job)
+			ctx := h.notebookOperation(context.Background())
+			if err := h.refuseInDatabase(ctx, notebook); errors.Is(err, errLocationUnknown) {
+				continue
+			}
+			h.applyDelegation(ctx, entry, job)
 			return
 		case restjobs.StatusCanceled:
 			delegations.mu.Lock()
@@ -786,14 +790,14 @@ func (h *Handler) setDelegationActivity(entry *delegationEntry, job restjobs.Sna
 // The change is diffed from the text the agent started with, and mapped over every step taken since
 // when that text is a revision the session still has; otherwise over the change from that text to the
 // page now. The text of the page is never changed here.
-func (h *Handler) applyDelegation(entry *delegationEntry, job restjobs.Snapshot) {
-	ctx, cancel := context.WithTimeout(context.Background(), delegationApplyTimeout)
+func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, job restjobs.Snapshot) {
+	ctx, cancel := context.WithTimeout(ctx, delegationApplyTimeout)
 	defer cancel()
 	delegations := h.live.delegations
 	delegations.mu.Lock()
 	notebook, pagePath, id, agent := entry.delegation.Notebook, entry.pagePath, entry.delegation.ID, entry.delegation.Agent
 	delegations.mu.Unlock()
-	defer h.discardResult(notebook, job.ID)
+	defer h.discardResult(ctx, notebook, job.ID)
 	fail := func(activity string) {
 		delegations.mu.Lock()
 		h.finishDelegationLocked(entry, livepage.DelegationFailed, activity, nil)
@@ -861,8 +865,8 @@ func delegationMessage(changes int, otherPages bool) string {
 
 // discardResult drops the agent's saved result once its changes are suggestions or unwanted, so it
 // does not wait for a review nobody will make. It is best effort.
-func (h *Handler) discardResult(notebook, jobID string) {
-	ctx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
+func (h *Handler) discardResult(ctx context.Context, notebook, jobID string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), notebookWaitTimeout)
 	defer cancel()
 	_ = h.delegationResults().Discard(ctx, notebook, jobID)
 }

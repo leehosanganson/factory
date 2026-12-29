@@ -184,7 +184,9 @@ func waitingShortIDs(data json.RawMessage) (map[string]bool, bool) {
 }
 
 // readyNotebookNames names what readyNotebooks lists, or returns nil as it does.
-func (h *Handler) readyNotebookNames() []string { return notebookNames(h.readyNotebooks()) }
+func (h *Handler) readyNotebookNames(ctx context.Context) []string {
+	return notebookNames(h.readyNotebooks(ctx))
+}
 
 func notebookNames(notebooks []FolderProject) []string {
 	if notebooks == nil {
@@ -199,8 +201,8 @@ func notebookNames(notebooks []FolderProject) []string {
 
 // readyNotebooks lists the notebooks of the database and the other ready ones in the folder report. It returns nil when the
 // database cannot say which it has, or when the report is stale and the database has none.
-func (h *Handler) readyNotebooks() []FolderProject {
-	kept, err := h.databaseNotebooks(context.Background())
+func (h *Handler) readyNotebooks(ctx context.Context) []FolderProject {
+	kept, err := h.databaseNotebooks(ctx)
 	if err != nil {
 		return nil
 	}

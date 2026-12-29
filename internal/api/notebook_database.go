@@ -10,14 +10,15 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// This file is asleep outside tests: no route, setting or command makes a database notebook until agents, live editing,
-// search and pictures work on one.
+// PostgreSQL servers check locations even for existing Worker notebooks and job admission.
+// No route, setting or command creates or moves a database notebook yet.
 
 const (
 	notebookNotAvailableCode    = "not_available"
@@ -318,15 +319,58 @@ func noteFailure(ctx context.Context, err error) error {
 	return notebookFailure("", "")
 }
 
-// notebookHomes is NotebookHomes with a limit on the wait, and an error that can be sent to people.
+type notebookLocationsKey struct{}
+type notebookLocations func() ([]restjobs.NotebookHome, error)
+
+// Each request, hand-in or background save chooses a destination once. Nested calls share the answer,
+// including a lookup error. The store still checks that destination when admitting a write.
+func (h *Handler) notebookOperation(ctx context.Context) context.Context {
+	if ctx.Value(notebookLocationsKey{}) != nil || h.notes == nil {
+		return ctx
+	}
+	read := sync.OnceValues(func() ([]restjobs.NotebookHome, error) { return readHomes(ctx, h.notes) })
+	return context.WithValue(ctx, notebookLocationsKey{}, notebookLocations(read))
+}
+
+// Keep an unknown location distinct from an unsupported operation, even after the usual hand-in timeout.
+var errLocationUnknown = errors.New("notebook location unknown")
+
+func locationFailure(ctx context.Context, err error) error {
+	return errors.Join(errLocationUnknown, noteFailure(ctx, err))
+}
+
 func notebookHomes(ctx context.Context, notes restjobs.NoteStore, only ...string) ([]restjobs.NotebookHome, error) {
+	if notes == nil {
+		return nil, nil
+	}
+	if read, ok := ctx.Value(notebookLocationsKey{}).(notebookLocations); ok {
+		homes, err := read()
+		if len(only) == 0 || err != nil {
+			return homes, err
+		}
+		for i, home := range homes {
+			if home.Notebook == only[0] {
+				return homes[i : i+1], nil
+			}
+		}
+		return nil, nil
+	}
+	return readHomes(ctx, notes, only...)
+}
+
+func readHomes(ctx context.Context, notes restjobs.NoteStore, only ...string) ([]restjobs.NotebookHome, error) {
 	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	defer cancel()
 	homes, err := notes.NotebookHomes(limited, only...)
 	if err != nil {
-		return nil, noteFailure(ctx, err)
+		return nil, locationFailure(ctx, err)
 	}
 	return homes, nil
+}
+
+func (h *Handler) checkLocations(ctx context.Context) error {
+	_, err := notebookHomes(ctx, h.notes)
+	return err
 }
 
 // databaseNotebooks lists the notebooks of the database as a Worker reports its own. A notebook that is still being
@@ -346,24 +390,35 @@ func (h *Handler) databaseNotebooks(ctx context.Context) ([]FolderProject, error
 }
 
 // Agents must not write to a folder during or after a copy, or when its location is unknown.
-func (h *Handler) inDatabase() func(string) bool {
-	if h.notes == nil {
-		return func(string) bool { return false }
+func (h *Handler) blockedFolders(ctx context.Context) (func(string) bool, error) {
+	homes, err := notebookHomes(ctx, h.notes)
+	if err != nil {
+		return nil, err
 	}
-	homes, err := notebookHomes(context.Background(), h.notes)
 	return func(name string) bool {
-		return err != nil || slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return home.Notebook == name })
-	}
+		return slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return home.Notebook == name })
+	}, nil
 }
 
 // onlyInDatabase reports whether the database keeps all these notebooks, so a search of the Workers' finds nothing.
-func (h *Handler) onlyInDatabase(names []string) bool {
-	kept, err := h.databaseNotebooks(context.Background())
+func (h *Handler) onlyInDatabase(ctx context.Context, names []string) bool {
+	kept, err := h.databaseNotebooks(ctx)
 	return err == nil && len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !namesFolder(kept, name) })
 }
 
 func namesFolder(folders []FolderProject, name string) bool {
 	return slices.ContainsFunc(folders, func(folder FolderProject) bool { return folder.Name == name })
+}
+
+// workerOnly never hands an editor or agent a router that can select the database.
+func (h *Handler) workerOnly(ctx context.Context, notebook string) (notebookPages, error) {
+	if err := h.refuseInDatabase(ctx, notebook); err != nil {
+		return nil, err
+	}
+	if router, ok := h.pages.(routedPages); ok {
+		return router.worker, nil
+	}
+	return h.pages, nil
 }
 
 // refuseInDatabase is why what only a Worker can do is not done for this notebook, or nil when a Worker keeps it.

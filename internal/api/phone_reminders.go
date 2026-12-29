@@ -75,7 +75,8 @@ func reminderMessage(due dueReminder, link string, named bool) alertMessage {
 // dueReminders asks each ready notebook, as the digest does, for its lines dated day. complete is false
 // when the folder report is stale or a notebook did not answer, so a later check asks again.
 func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueReminder, complete bool) {
-	notebooks := h.readyNotebooks()
+	ctx = h.notebookOperation(ctx)
+	notebooks := h.readyNotebooks(ctx)
 	if notebooks == nil || !h.folders.fresh() {
 		return nil, false
 	}

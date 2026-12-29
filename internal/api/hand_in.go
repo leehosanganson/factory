@@ -104,6 +104,11 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 		if err != nil {
 			return err
 		}
+		ctx = h.notebookOperation(ctx)
+		if err := h.checkLocations(ctx); err != nil {
+			return errHandInWaits
+		}
+		run.person.locations = ctx
 		run.records, run.attempt, run.plan, run.late = records, attempt, plan, state.Age >= handInPatience
 		refused := handInLimits(files, h.config.MaxTaskBytes)
 		for i, file := range files {
@@ -123,7 +128,7 @@ func (h *Handler) takeHandIn(ctx context.Context, records handInStore, attempt r
 			}
 			var reason handInRefused
 			if err != nil && !errors.As(err, &reason) {
-				if !run.late {
+				if !run.late || errors.Is(err, errLocationUnknown) {
 					return errHandInWaits
 				}
 				reason = "Factory could not reach the project in time"
@@ -274,7 +279,9 @@ func (r *handInRun) ticket(ctx context.Context, position int, title, body string
 	if !ok {
 		return "", errThreadsUnavailable
 	}
-	if allowed, _ := r.h.repositoryAdmission(r.folder); !allowed {
+	if allowed, _, err := r.h.repositoryAdmission(ctx, r.folder); errors.Is(err, errLocationUnknown) {
+		return "", err
+	} else if !allowed {
 		return "", errHandInWaits
 	}
 	key := "hand-in:" + r.job + ":" + strconv.Itoa(position)
@@ -358,12 +365,13 @@ func (r *handInRun) made(ctx context.Context, title string, ref restjobs.AssetRe
 
 // newAgentPage makes a page that an agent wrote for a person. It never changes a page that is there.
 func (h *Handler) newAgentPage(ctx context.Context, notebook, pagePath, content, person string, agent ActingAgent) (json.RawMessage, error) {
-	if err := h.refuseInDatabase(ctx, notebook); err != nil {
+	pages, err := h.workerOnly(ctx, notebook)
+	if err != nil {
 		return nil, err
 	}
 	credit := h.contribution(person, "")
 	credit.Agent, credit.Label, credit.Direct = "connected-"+agent.ID, agent.Name, true
-	return h.pages.Save(ctx, notebook, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))
+	return pages.Save(ctx, notebook, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))
 }
 
 // wroteOwnPage reports whether the agent has written a version of the page.

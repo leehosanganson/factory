@@ -160,8 +160,10 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 		reason = "no user with that name can open this project"
 	case len(matches) > 1:
 		reason = "more than one user has that name"
-	case matches[0].agent != "" && (!r.person.CanOpen(r.folder) || !r.h.assignmentAllowed(r.folder)):
-		reason = "the person cannot start work here"
+	case matches[0].agent != "":
+		if allowed, _ := r.h.assignmentIn(ctx, r.folder); !allowed || !r.person.CanOpen(r.folder) {
+			reason = "the person cannot start work here"
+		}
 	}
 	if reason != "" {
 		if existing {

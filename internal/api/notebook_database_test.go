@@ -383,7 +383,9 @@ func TestPostgresTheDatabaseOverrulesFolderReports(t *testing.T) {
 			if body := s.want(200, "", "GET", "/v1/folder/notebooks", ""); strings.Count(body, `"plan"`) != 1 || !strings.Contains(body, `"title":"Plan"`) {
 				t.Errorf("notebooks = %s", body)
 			}
-			if allowed, _ := s.handler.repositoryAdmission("plan"); allowed || slices.Contains(s.handler.claimableFolderNames(), "plan") || s.handler.assignmentAllowed("plan") {
+			names, err := s.handler.claimableFolderNames(t.Context())
+			s.check(err)
+			if s.handler.repositoryAllowed("plan") || slices.Contains(names, "plan") || s.handler.assignmentAllowed("plan") {
 				t.Error("an agent may work in the old folder")
 			}
 			s.want(422, "not_available", "POST", "/v1/threads", `{"repository":"plan","task":"Draft"}`)
@@ -463,7 +465,9 @@ func TestPostgresANotebookBeingCopiedIsReadOnly(t *testing.T) {
 		if body := s.want(200, "", "GET", planPage, ""); !strings.Contains(body, "Old folder") {
 			t.Errorf("read while %s = %s", state, body)
 		}
-		if allowed, _ := s.handler.repositoryAdmission("plan"); allowed || slices.Contains(s.handler.claimableFolderNames(), "plan") || s.handler.assignmentAllowed("plan") {
+		names, err := s.handler.claimableFolderNames(t.Context())
+		s.check(err)
+		if s.handler.repositoryAllowed("plan") || slices.Contains(names, "plan") || s.handler.assignmentAllowed("plan") {
 			t.Errorf("an agent may write while %s", state)
 		}
 		s.want(200, "", "GET", planPages+"?links=true", "")
@@ -515,7 +519,7 @@ func TestPostgresAFailedDatabaseIsNeverAFolder(t *testing.T) {
 		}
 	}
 	s.want(503, "folder_unavailable", "GET", "/v1/folder/notebooks", "")
-	if allowed, _ := s.handler.repositoryAdmission("garden"); allowed || len(s.handler.claimableFolderNames()) > 0 {
+	if names, err := s.handler.claimableFolderNames(t.Context()); err == nil || s.handler.repositoryAllowed("garden") || len(names) > 0 {
 		t.Error("an agent may work in a folder that may be an old one")
 	}
 	if _, complete := s.handler.knownProjects(); complete {

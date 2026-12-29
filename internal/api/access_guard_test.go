@@ -17,7 +17,7 @@ import (
 // rawReadsAllowed already lists (above all a route in notebook_projects.go before its check), and a method of
 // access.go that forgets CanOpen, unless access_test.go calls it.
 var rawReads = []string{
-	"manager", "pages", "backend", "notes",
+	"manager", "pages", "backend", "notes", "workerOnly",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "databaseNotebooks", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
 	"ProjectNames",
