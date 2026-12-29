@@ -32,7 +32,7 @@ func runThreadDueDateStore(t *testing.T, store ThreadStore) {
 	}
 
 	set, err := store.AssignThreadDatesAs(id, "alice", false, "2026-12-15", nil)
-	if err != nil || set.Thread.DueDate != "2026-12-15" || set.Thread.Owner != "" {
+	if err != nil || set.Thread.DueDate != "2026-12-15" || set.Thread.Owner != created.Thread.Owner {
 		t.Fatalf("submitter sets due date=(%+v,%v), want 2026-12-15 and no owner change", set.Thread, err)
 	}
 	if _, err := store.AssignThreadOwnerAs(id, "alice", false, "bob"); err != nil {

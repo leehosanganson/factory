@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -78,7 +79,7 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	}
 
 	assigned, err := store.AssignThreadAgentAs(id, "assign-1", "bob", false, "codex", true)
-	if err != nil || assigned.Replayed || assigned.Job == nil {
+	if err != nil || assigned.Replayed || assigned.Job == nil || assigned.Thread.Thread.Owner != "bob" || assigned.Thread.Thread.OwnerChangedBy != "alice" {
 		t.Fatalf("owner assigns an agent=(%+v,%v), want one started Job", assigned, err)
 	}
 	job := *assigned.Job
@@ -137,8 +138,11 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 			t.Fatal(err)
 		}
 		started, err := store.AssignThreadAgentAs(ticket.Thread.ID, "", "alice", false, choice, true)
-		if err != nil || started.Job == nil {
+		if err != nil || started.Job == nil || started.Thread.Thread.Owner != "alice" {
 			t.Fatalf("%s: first assignment=(%+v,%v)", choice, started, err)
+		}
+		if _, err := store.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, ""); err != nil {
+			t.Fatal(err)
 		}
 		if _, err := store.Cancel(started.Job.ID); err != nil {
 			t.Fatal(err)
@@ -153,7 +157,7 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 		if _, err := store.Cancel(lastJobID(t, store, ticket.Thread.ID)); err != nil {
 			t.Fatal(err)
 		}
-		if keyed, err := store.AssignThreadAgentAs(ticket.Thread.ID, "again-"+choice, "alice", false, "claude", true); err != nil || keyed.Job == nil {
+		if keyed, err := store.AssignThreadAgentAs(ticket.Thread.ID, "again-"+choice, "alice", false, "claude", true); err != nil || keyed.Job == nil || keyed.Thread.Thread.Owner != "" || keyed.Thread.Thread.OwnerChangedAt == nil {
 			t.Fatalf("%s: new key=(%+v,%v), want it to start", choice, keyed, err)
 		}
 	}
@@ -183,11 +187,14 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 		t.Fatal(err)
 	}
 	first, _, _, err := store.AdmitThreadJobAs(fourth.Thread.ID, "ticket-four-run", "alice", Request{Repository: "widget", Task: "Started by a follow-up"})
-	if err != nil || len(first.Jobs) != 1 || first.Thread.Status != ThreadStatusInProgress {
+	if err != nil || first.Thread.Owner != "alice" || len(first.Jobs) != 1 || first.Thread.Status != ThreadStatusInProgress {
 		t.Fatalf("first Job by follow-up=(%+v,%v)", first, err)
 	}
+	if _, err := store.AssignThreadOwnerAs(fourth.Thread.ID, "alice", false, ""); err != nil {
+		t.Fatal(err)
+	}
 	second2, _, _, err := store.AdmitThreadJobAs(fourth.Thread.ID, "ticket-four-run-2", "alice", Request{Repository: "widget", Task: "more"})
-	if err != nil || len(second2.Jobs) != 2 {
+	if err != nil || second2.Thread.Owner != "" || second2.Thread.OwnerChangedAt == nil || len(second2.Jobs) != 2 {
 		t.Fatalf("second Job by follow-up=(%d,%v)", len(second2.Jobs), err)
 	}
 }
@@ -203,7 +210,7 @@ func lastJobID(t *testing.T, store ThreadStore, id string) string {
 
 func runConcurrentTicketAssign(t *testing.T, store ThreadStore) {
 	t.Helper()
-	ticket, _, err := store.CreateTicketAs("ticket-race", "alice", Ticket{Repository: "widget", Task: "race"})
+	ticket, _, err := store.CreateTicketAs("ticket-race", "alice", Ticket{Repository: "widget", Task: strings.Repeat("x", 200)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +225,11 @@ func runConcurrentTicketAssign(t *testing.T, store ThreadStore) {
 			if i%2 == 0 {
 				key = "race-" + string(rune('a'+i))
 			}
-			results[i], errs[i] = store.AssignThreadAgentAs(ticket.Thread.ID, key, "alice", false, "codex", true)
+			actor := "alice"
+			if i%2 == 0 {
+				actor = "ops"
+			}
+			results[i], errs[i] = store.AssignThreadAgentAs(ticket.Thread.ID, key, actor, actor == "ops", "codex", true)
 		}(i)
 	}
 	wg.Wait()
@@ -237,6 +248,9 @@ func runConcurrentTicketAssign(t *testing.T, store ThreadStore) {
 	}
 	if started != 1 || len(snapshot.Jobs) != 1 {
 		t.Fatalf("concurrent assigns started %d Jobs, Thread has %d; want exactly one", started, len(snapshot.Jobs))
+	}
+	if snapshot.Thread.Owner != snapshot.Jobs[0].Submitter || snapshot.Thread.OwnerChangedBy != snapshot.Thread.Owner || snapshot.Thread.OwnerChangedAt == nil {
+		t.Fatalf("expected the winning starter as owner: %+v", snapshot.Thread)
 	}
 }
 
@@ -304,7 +318,7 @@ func TestThreadTicketSQLiteSurvivesRestart(t *testing.T) {
 		t.Fatalf("replay after restart=(%v,%v)", replayed, err)
 	}
 	assigned, err := reopened.AssignThreadAgentAs(ticket.Thread.ID, "after-restart", "alice", false, "codex", true)
-	if err != nil || assigned.Job == nil {
+	if err != nil || assigned.Job == nil || assigned.Thread.Thread.Owner != "bob" {
 		t.Fatalf("assign after restart=(%+v,%v)", assigned, err)
 	}
 	claimed, err := reopened.ClaimNext()

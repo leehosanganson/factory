@@ -27,7 +27,7 @@ func TestPostgresAndSQLiteScheduledAgentWorkIsATicket(t *testing.T) {
 	for _, assignee := range []ScheduleAssignee{{Kind: "agent", Agent: "claude"}, {Kind: "automatic"}} {
 		t.Run(assignee.Kind, func(t *testing.T) {
 			eachNoticeAccessStore(t, func(t *testing.T, store noticeAccessStore, db *sql.DB) {
-				store.SetScheduleDirectory(bobDirectory(true))
+				store.SetScheduleDirectory(ScheduleDirectory{Assignable: func(id string) bool { return id == "alice" }, Sessions: true})
 				schedule := agentSchedule(t, store, &assignee)
 				count := func(want int) {
 					t.Helper()
@@ -62,7 +62,7 @@ func TestPostgresAndSQLiteScheduledAgentWorkIsATicket(t *testing.T) {
 				run := latestRuns(t, store, schedule.ID)[0]
 				ticket, err := store.GetThread(run.ThreadID)
 				noticeCheck(t, err)
-				if got := ticket.Thread; got.Submitter != "alice" || got.Owner != "" || got.Task != "Update dependencies" || got.Repository != "secret" || got.Agent != cmp.Or(assignee.Agent, AgentAutomatic) {
+				if got := ticket.Thread; got.Submitter != "alice" || got.Owner != "alice" || got.OwnerChangedBy != "alice" || got.OwnerChangedAt == nil || got.Task != "Update dependencies" || got.Repository != "secret" || got.Agent != cmp.Or(assignee.Agent, AgentAutomatic) {
 					t.Errorf("ticket %+v", got)
 				}
 				if len(ticket.Jobs) != 1 || ticket.Jobs[0].ID != run.JobID || ticket.Jobs[0].Submitter != "alice" || ticket.Jobs[0].Request.Agent != assignee.Agent || run.Status != StatusQueued {
@@ -122,7 +122,7 @@ func TestPostgresAndSQLiteScheduledRunTellsTheScheduleOwner(t *testing.T) {
 
 func TestPostgresAndSQLiteScheduleWaitsForItsOpenTicket(t *testing.T) {
 	eachNoticeAccessStore(t, func(t *testing.T, store noticeAccessStore, db *sql.DB) {
-		store.SetScheduleDirectory(bobDirectory(false))
+		store.SetScheduleDirectory(ScheduleDirectory{Assignable: func(id string) bool { return id == "alice" || id == "root" }})
 		store.SetProjectPeople(accounts("alice", "root"))
 		schedule := agentSchedule(t, store, nil)
 		at := schedule.NextOccurrence()
@@ -170,10 +170,15 @@ func TestPostgresAndSQLiteScheduleWaitsForItsOpenTicket(t *testing.T) {
 		expect(1, 1, first)
 
 		// Run now always runs, and its own ticket does not hold the schedule.
-		manual, err := store.RunScheduleNow(schedule.ID, "alice", false)
+		manual, err := store.RunScheduleNow(schedule.ID, "root", true)
 		noticeCheck(t, err)
 		if manual.ThreadID == "" || manual.ThreadID == first || manual.JobID == "" {
 			t.Fatalf("run now %+v, want a ticket of its own", manual)
+		}
+		manualTicket, err := store.GetThread(manual.ThreadID)
+		noticeCheck(t, err)
+		if manualTicket.Thread.Owner != "alice" || manualTicket.Thread.OwnerChangedBy != "alice" || len(manualTicket.Jobs) != 1 || manualTicket.Jobs[0].Submitter != "alice" {
+			t.Fatal("Run now by an operator should keep the schedule maker as owner and submitter")
 		}
 		tick()
 		expect(2, 2, first)
