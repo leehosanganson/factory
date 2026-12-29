@@ -11,6 +11,27 @@ const same = (a: Pair, b: Pair) => a.provider === b.provider && a.model === b.mo
 const defaults = { provider: '', model: '' };
 const ownService = (agent: AgentView) => agent.adapter === 'claude' ? 'anthropic' : agent.adapter === 'codex' ? 'openai' : '';
 
+// Rank small typing errors only. Model IDs are bounded to 128 characters.
+function nearby(models: Pair[], typed: string) {
+  const word = typed.trim().toLowerCase();
+  if (word.length < 2 || word.length > 128) return [];
+  const limit = word.length < 4 ? 1 : 2;
+  function distance(name: string) {
+    let row = Array.from({ length: word.length + 1 }, (_, i) => i);
+    for (const letter of name.toLowerCase()) {
+      const next = [row[0] + 1];
+      for (let i = 0; i < word.length; i++) {
+        next.push(Math.min(next[i] + 1, row[i + 1] + 1, row[i] + Number(letter !== word[i])));
+      }
+      row = next;
+    }
+    return row[word.length];
+  }
+  return models.filter(pair => Math.abs(pair.model.length - word.length) <= limit)
+    .map(pair => ({ pair, edits: distance(pair.model) })).filter(item => item.edits <= limit)
+    .sort((a, b) => a.edits - b.edits).slice(0, 3).map(item => item.pair);
+}
+
 export function ModelPicker({ agent, snapshot, csrf, refresh }: { agent: AgentView; snapshot: Snapshot; csrf: string; refresh: () => void }) {
   const setups = availableSetups(snapshot, agent);
   const allowDefault = !!agent.worker || (setups.length > 0 && setups.every(item => !item.reason));
@@ -139,22 +160,33 @@ export function ModelPicker({ agent, snapshot, csrf, refresh }: { agent: AgentVi
   const listed = inUse?.model && !models.some(pair => same(pair, inUse)) ? [...models, inUse] : models;
   const services = [...new Set(listed.map(item => item.provider))].sort();
   const matches = listed.filter(pair => `${serviceLabel(pair.provider)} ${pair.model}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const suggestions = matches.length ? [] : nearby(models, query);
   const custom = !agent.worker && (!models.length || manual.open || !!selected.model && !models.some(pair => same(pair, selected)));
+  const typed = { provider: manual.provider.trim(), model: manual.model.trim() };
+  const corrections = custom && !models.some(pair => same(pair, typed)) ? nearby(models.filter(pair => pair.provider === typed.provider), typed.model) : [];
   return <div className="model-picker">
     {!online && <p className="muted">Connect the compute to test models.</p>}
     {!!models.length && <div className="model-search"><Icon name="search"/><input type="search" aria-label="Search models or services" placeholder="Search models or services" value={query} onChange={event => setQuery(event.target.value)}/></div>}
     {(allowDefault || inUse?.model === '') && <ul className="agent-rows">{row(defaults)}</ul>}
+    {!!suggestions.length && <h3>Similar models</h3>}
     {services.map(service => {
-      const group = matches.filter(pair => pair.provider === service);
+      const group = (matches.length ? matches : suggestions).filter(pair => pair.provider === service);
       return group.length > 0 && <section key={service}><h3>{serviceLabel(service)}</h3><ul className="agent-rows">{group.map(row)}</ul></section>;
     })}
-    {!!query && !matches.length && <p className="muted">No matching models</p>}
+    {!!query && !matches.length && !suggestions.length && <p className="muted">No matching models</p>}
     {custom ? <>
       {selected.model && !listed.some(pair => same(pair, selected)) && <ul className="agent-rows">{row(selected)}</ul>}
-      <form className="new-agent-form" onSubmit={event => { event.preventDefault(); choose({ provider: manual.provider.trim(), model: manual.model.trim() }); }}>
+      <form className="new-agent-form" onSubmit={event => { event.preventDefault(); choose(typed); }}>
         <label>AI service<input value={manual.provider} maxLength={128} onChange={event => edit({ provider: event.target.value })}/></label>
         <label>Model name<input value={manual.model} maxLength={128} onChange={event => edit({ model: event.target.value })}/></label>
-        <button disabled={!online || !manual.provider.trim() || !manual.model.trim()}>Save and test</button>
+        {!!corrections.length && <div role="group" aria-label="Similar models">
+          {corrections.map(pair => <button key={pair.model} type="button" className="secondary" disabled={!online || busy} onClick={() => {
+            setManual({ ...pair, open: false });
+            setQuery('');
+            choose(pair);
+          }}>{pair.model}</button>)}
+        </div>}
+        <button disabled={!online || !typed.provider || !typed.model}>Save and test</button>
       </form>
     </> : !agent.worker && <button type="button" className="secondary" onClick={() => edit({})}>Type a model</button>}
   </div>;

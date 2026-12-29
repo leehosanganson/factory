@@ -12,6 +12,10 @@ Feature: Links to the work in a project
     And I pick the asset "Order the soil"
     Then the note links to the ticket "Order the soil"
 
+  Scenario: Follow a note in an agent's reply
+    When I ask for "Find the plans for the beds"
+    Then the reply opens the note "Raised beds"
+
   Scenario: Link a decision in a comment by its ID
     When I mark the note as a decision
     And I write down the ID of the note
