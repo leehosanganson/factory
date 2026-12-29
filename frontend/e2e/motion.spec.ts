@@ -699,6 +699,36 @@ test.describe('phone', () => {
     await expect(leaving(page)).toHaveCount(0);
   });
 
+  test('a thrown sheet stays down while the browser is slow to go back', async ({ page }, info) => {
+    await open(page, info, rows(), phone);
+    const touch = await finger(page);
+    await page.evaluate(() => {
+      const back = history.back.bind(history);
+      history.back = () => { setTimeout(back, 300); };
+    });
+    await title(page, 'a').tap();
+    await still(page);
+    await touch('Start', 195, 10);
+    for (const y of [60, 160, 300]) { await touch('Move', 195, y); await frames(page, 2); }
+    // The lowest place so far, and how far the sheet ever came back up from it.
+    await peek(page).evaluate((one) => {
+      const seen = window as unknown as { rose: number };
+      seen.rose = 0;
+      let low = one.getBoundingClientRect().top;
+      requestAnimationFrame(function look() {
+        if (!one.isConnected || one.closest('[inert]')) return;
+        const top = one.getBoundingClientRect().top;
+        seen.rose = Math.max(seen.rose, low - top);
+        low = Math.max(low, top);
+        requestAnimationFrame(look);
+      });
+    });
+    await touch('End');
+    await expect(peek(page)).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { rose: number }).rose)).toBeLessThan(2);
+    await expect(leaving(page)).toHaveCount(0);
+  });
+
   test('a menu sheet follows the finger too', async ({ page }, info) => {
     await open(page, info, rows(), phone);
     const touch = await finger(page);

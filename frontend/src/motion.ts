@@ -281,12 +281,16 @@ export function pull(event: Press, panel: HTMLElement, { close, up }: { close: (
       const release = { speed };
       thrown.set(panel, release);
       close();
-      // A dialog can stay open to ask about unsaved words. Only undo this pull, never a later one.
-      requestAnimationFrame(() => {
+      // Only undo this pull, never a later one.
+      const settle = () => {
         if (thrown.get(panel) !== release || !panel.isConnected || (panel instanceof HTMLDialogElement && !panel.open)) return;
         thrown.delete(panel);
         rest(0);
-      });
+      };
+      // A dialog can stay open to ask about unsaved words, and says so at once. Any other sheet closes through the
+      // browser's history, which can take many frames.
+      if (panel instanceof HTMLDialogElement) requestAnimationFrame(settle);
+      else setTimeout(settle, 1000);
       return;
     }
     const lifted = travel <= -16;
