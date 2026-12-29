@@ -131,8 +131,8 @@ Feature: Tickets from the first idea to done
     When I comment "Get green paint"
     Then the comment "Get green paint" is saved
     When I reload the ticket
-    Then I see "Get green paint" before "Get blue paint" in the discussion
-    When I press "Discard"
+    Then I see "Get blue paint" before "Get green paint" in the discussion
+    When I discard the comment "Get blue paint"
     Then I read the comment "Get green paint"
 
   Scenario Outline: Retry a comment without losing the words

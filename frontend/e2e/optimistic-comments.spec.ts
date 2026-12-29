@@ -275,7 +275,77 @@ test('plain HTTP without randomUUID sends a version 4 key', async ({ page }, inf
   await expect.poll(() => key).toMatch(/^comment:[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
 });
 
-for (const minutes of [-10, 10]) test('refusal stays between earlier and later comments with clock offset ' + minutes, async ({ page }, info) => {
+test('confirming the first comment leaves the second newest while waiting, refused and reloaded', async ({ page }, info) => {
+  const entries = await open(page, info);
+  let confirm!: () => void, refuse!: () => void;
+  const first = new Promise<void>(resolve => { confirm = resolve; });
+  const second = new Promise<void>(resolve => { refuse = resolve; });
+  await page.route(path, async route => {
+    if (route.request().postDataJSON().body === 'First') {
+      await first;
+      const saved = entry('First', 'first', route.request().headers()['idempotency-key'].slice(8));
+      entries.push(saved);
+      return route.fulfill({ json: { entry: saved } });
+    }
+    await second;
+    return route.fulfill({ status: 409, json: {} });
+  });
+  const rows = page.locator('.ticket-discussion .discussion-text');
+  async function bothOrders() {
+    await expect(rows).toHaveText(['Second', 'First', entries[0].body]);
+    await page.getByRole('button', { name: /Newest first/ }).click();
+    await expect(rows).toHaveText([entries[0].body, 'First', 'Second']);
+    await page.getByRole('button', { name: /Oldest first/ }).click();
+  }
+  await send(page, 'First');
+  await send(page, 'Second');
+  await expect(rows).toHaveText(['Second', 'First', entries[0].body]);
+  confirm();
+  await expect(page.locator('.ticket-discussion li').filter({ hasText: 'First' }).locator('time')).toBeVisible();
+  await bothOrders();
+  refuse();
+  await expect(page.getByText('Ticket changed')).toBeVisible();
+  await bothOrders();
+  await page.reload();
+  await expect(page.getByText('Ticket changed')).toBeVisible();
+  await bothOrders();
+});
+
+for (const failed of [false, true]) test('sending before history arrives keeps retry visible after a ' + (failed ? 'failed read' : 'slow read'), async ({ page }, info) => {
+  await mockTickets(page, [ticket], 'alice');
+  const entries = Array.from({ length: 10 }, (_, i) => entry('Earlier ' + i, String(i)));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/threads/shop/entries?*', async route => {
+    await held;
+    await route.fulfill({ json: { entries } });
+  });
+  if (failed) await page.route('**/threads/shop/entries?*', route => route.abort(), { times: 1 });
+  await page.route(path, route => route.fulfill({ status: 409, json: {} }));
+  await signIn(page, info);
+  await page.locator('[data-thread-id="shop"]').click();
+  if (failed) await expect(page.getByText('Could not refresh comments.')).toBeVisible();
+  await send(page, 'Still here');
+  await expect(page.getByText('Ticket changed')).toBeVisible();
+  if (failed) await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  release();
+  await expect(page.getByText('Earlier 9')).toBeVisible();
+  await expect(page.locator('.ticket-discussion li').first()).toContainText('Still here');
+  await expect(page.getByRole('button', { name: /Try again/ })).toBeVisible();
+});
+
+test('all refused comments keep individually named controls outside history', async ({ page }, info) => {
+  await open(page, info);
+  await page.route(path, route => route.abort());
+  for (let i = 1; i <= 7; i++) await send(page, 'Plan ' + i);
+  const list = page.locator('.ticket-discussion');
+  await expect(list.getByText('Not sent', { exact: true })).toHaveCount(7);
+  await expect(list.getByRole('button', { name: /Try again.*Plan 1/ })).toBeVisible();
+  await list.getByRole('button', { name: /Discard.*Plan 2/ }).click();
+  await expect(list.getByText('Plan 2')).toHaveCount(0);
+});
+
+for (const minutes of [-10, 10]) test('refusal stays newest with clock offset ' + minutes, async ({ page }, info) => {
   await page.clock.setFixedTime(Date.now() + minutes * 60000);
   const entries = await open(page, info);
   await page.route(path, route => route.abort(), { times: 1 });
@@ -289,14 +359,14 @@ for (const minutes of [-10, 10]) test('refusal stays between earlier and later c
   await send(page, 'Next');
   await expect(page.locator('.ticket-discussion li').filter({ hasText: 'Next' }).locator('time')).toBeVisible();
   const rows = page.locator('.ticket-discussion .discussion-text');
-  await expect(rows).toContainText(['Next', text, entries[0].body]);
+  await expect(rows).toContainText([text, 'Next', entries[0].body]);
   await page.getByRole('button', { name: /Newest first/ }).click();
-  await expect(rows).toContainText([entries[0].body, text, 'Next']);
+  await expect(rows).toContainText([entries[0].body, 'Next', text]);
   entries.push({ ...entry('Last', 'last'), author: 'bob', author_name: 'Bob Lee' });
   await page.reload();
-  await expect(rows).toContainText([entries[0].body, text, 'Next', 'Last']);
+  await expect(rows).toContainText([entries[0].body, 'Next', 'Last', text]);
   await page.getByRole('button', { name: /Oldest first/ }).click();
-  await expect(rows).toContainText(['Last', 'Next', text, entries[0].body]);
+  await expect(rows).toContainText([text, 'Last', 'Next', entries[0].body]);
 });
 
 test('older server: retry reconciles a lost answer without a client ID', async ({ page }, info) => {

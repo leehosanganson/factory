@@ -172,7 +172,7 @@ test('retry keeps the text and interrupt target while the field resets', async (
   await expect(input).toHaveValue('');
   await expect(group.getByRole('radio', { name: 'Later' })).toBeChecked();
   const request = page.waitForRequest('**/threads/mentions/comments');
-  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.getByRole('button', { name: /^Try again.*Try again please/ }).click();
   expect((await request).postDataJSON()).toEqual({ body: 'Try again please', steer_job_id: 'notes' });
 });
 

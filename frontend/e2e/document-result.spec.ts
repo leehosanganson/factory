@@ -379,7 +379,7 @@ test('Approve counts queued and refused notes until discarded', async ({ page })
     refuse();
   }
   expect(mock.merges).toBe(0);
-  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.getByRole('button', { name: /^Discard comment/ }).click();
   await approve(page).click();
   await expect.poll(() => mock.merges).toBe(1);
 });

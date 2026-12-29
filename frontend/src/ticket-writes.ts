@@ -7,7 +7,6 @@ export type CommentWrite = {
   id: string;
   key: string;
   body: string;
-  after: string;
   sequence: number;
   author: string;
   steerJob?: string;
@@ -55,19 +54,19 @@ export function restoreWrites(author?: string) {
       try {
         const row = JSON.parse(sessionStorage.getItem(key) ?? 'null') as CommentWrite;
         if (!row || row.author !== author || typeof row.key !== 'string' || key !== prefix + row.key || typeof row.body !== 'string' ||
-          typeof row.id !== 'string' || typeof row.after !== 'string' || !Number.isSafeInteger(row.sequence) ||
+          typeof row.id !== 'string' || !Number.isSafeInteger(row.sequence) ||
           (row.steerJob !== undefined && typeof row.steerJob !== 'string')) {
           sessionStorage.removeItem(key);
           continue;
         }
         sequence = Math.max(sequence, row.sequence);
-        rows.push({ id: row.id, key: row.key, author, body: row.body, after: row.after, sequence: row.sequence, steerJob: row.steerJob,
+        rows.push({ id: row.id, key: row.key, author, body: row.body, sequence: row.sequence, steerJob: row.steerJob,
           starting: !!row.starting, noteCount: Number.isSafeInteger(row.noteCount) ? row.noteCount : 0,
           reason: typeof row.reason === 'string' && row.reason || unknownResult });
       } catch { /* Ignore one damaged record. */ }
     }
   } catch { /* Storage is optional. */ }
-  ticketWrites.reset(rows);
+  ticketWrites.reset(rows.sort((a, b) => a.sequence - b.sequence));
 }
 
 export function commentFailure(error: ApiError) {

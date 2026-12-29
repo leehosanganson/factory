@@ -1006,13 +1006,13 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  function sendComment(body: string, starting: boolean, after: string, steerJob?: string, noteCount?: number, retry?: CommentWrite) {
+  function sendComment(body: string, starting: boolean, steerJob?: string, noteCount?: number, retry?: CommentWrite) {
     if (!thread || activeThreadID.current !== thread.id || threadPending || !mounted.current) return false;
     const id = thread.id;
     const author = session.principal_id ?? '';
     if (retry && (retry.author !== author || retry.id !== id || !retry.reason || !ticketWrites.snapshot().includes(retry))) return false;
     const row: CommentWrite = retry ? { ...retry, reason: undefined } : {
-      id, author, body, starting, steerJob, noteCount, key: idempotency(), after, sequence: nextSequence(),
+      id, author, body, starting, steerJob, noteCount, key: idempotency(), sequence: nextSequence(),
     };
     storeComment(row);
     void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(

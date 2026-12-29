@@ -186,6 +186,8 @@ Then('the comment {string} is saved', ({ page }, words: string) =>
   expect(review(page).locator('.ticket-discussion li').filter({ hasText: words }).locator('time')).toBeVisible());
 Then('I see {string} before {string} in the discussion', ({ page }, first: string, second: string) =>
   expect(review(page).locator('.discussion-text')).toContainText([first, second]));
+When('I discard the comment {string}', ({ page }, words: string) =>
+  review(page).locator('.ticket-discussion li').filter({ hasText: words }).getByRole('button', { name: 'Discard' }).click());
 When('I try the comment again', ({ page }) => review(page).getByRole('button', { name: 'Try again' }).click());
 Then('the comment arrives once', async ({ page }) => {
   releaseComment.get(page)?.();
