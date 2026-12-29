@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton, type IconName } from './icons';
-import { announce } from './announcer';
+import { announce, placeAnnouncer } from './announcer';
 import { enter, leave, pull } from './motion';
 
 // Every sheet, dialog, menu and confirm opens through this layer stack, so keyboard and screen-reader
@@ -142,6 +142,12 @@ function onKeyDown(event: KeyboardEvent) {
 
 if (typeof window !== 'undefined') window.addEventListener('keydown', onKeyDown, true);
 
+// speakOnTop puts the announcer where screen readers can hear it now.
+function speakOnTop() {
+  const dialog = [...layers].reverse().find(({ element }) => element.current instanceof HTMLDialogElement && element.current.open)?.element.current;
+  placeAnnouncer(dialog ?? document.body);
+}
+
 export const layerOpen = () => layers.length > 0;
 export const modalOpen = () => layers.some((layer) => layer.modal);
 
@@ -167,13 +173,18 @@ export function useLayer(element: RefObject<HTMLElement | null>, open: boolean, 
     const layer: Layer = { element, options: latest, opener: active instanceof HTMLElement && active !== document.body ? active : null, modal: false, inerted: [] };
     layers.push(layer);
     entry.current = layer;
-    if (node instanceof HTMLDialogElement && !node.open) node.showModal();
+    if (node instanceof HTMLDialogElement) {
+      if (!node.open) node.showModal();
+      speakOnTop();
+    }
     const parent = node.parentElement;
     enter(node);
     if (latest.current.initialFocus !== 'none') focusElement(initialTarget(node, latest.current.initialFocus));
     return () => {
       const index = layers.indexOf(layer);
       if (index >= 0) layers.splice(index, 1);
+      // Before leave, whose copy of the dialog must not hold the regions a second time.
+      if (node instanceof HTMLDialogElement) speakOnTop();
       entry.current = null;
       for (const sibling of layer.inerted) sibling.inert = false;
       layer.inerted = [];

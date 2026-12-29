@@ -107,7 +107,7 @@
 .review-state:has(> .undo-chip) { flex-direction: column; align-items: flex-start; gap: 0; }
 .review-state > .undo-chip { margin-block: 0; margin-inline-start: -4px; }
 /* The card draws its title's focus ring around the whole card, so the action bar inside the card never covers it. */
-.workbench .request-card > .ticket-open:focus-visible { outline: none; }
+.workbench .request-card > .ticket-open:focus-visible { outline: none; box-shadow: none; }
 .workbench .request-card:has(> .ticket-open:focus-visible) {
   outline: 2px solid var(--focus); outline-offset: 1px; box-shadow: 0 0 0 4px var(--focus-soft);
 }

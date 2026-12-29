@@ -366,6 +366,27 @@ func runBacklog(t *testing.T, store ThreadStore) {
 	if err != nil || got.Thread.Backlog || len(got.Jobs) != 1 {
 		t.Fatalf("agent: %v", err)
 	}
+
+	handed := boardTicket(t, store, "handed")
+	before, err := store.GetThread(handed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.AssignThreadOwnerWithBacklogAs(handed, "alice", false, "bob", &yes); err != nil {
+		t.Fatalf("handoff: %v", err)
+	}
+	got, err = store.GetThread(handed)
+	if err != nil || !got.Thread.Backlog || got.Thread.Owner != "bob" || got.Thread.OwnerChangedBy != "alice" || got.Thread.OwnerRevision() <= before.Thread.OwnerRevision() {
+		t.Fatalf("handed over: %v ticket=%+v", err, got.Thread)
+	}
+	revision := got.Thread.OwnerRevision()
+	if _, err = store.AssignThreadAgentAs(handed, "start-handed", "alice", false, "automatic", true); err != nil {
+		t.Fatal(err)
+	}
+	got, err = store.GetThread(handed)
+	if err != nil || got.Thread.Backlog || len(got.Jobs) != 1 || got.Thread.Owner != "bob" || got.Thread.OwnerChangedBy != "alice" || got.Thread.OwnerRevision() != revision {
+		t.Fatalf("agent after handoff: %v ticket=%+v", err, got.Thread)
+	}
 }
 
 func TestThreadBoardMemory(t *testing.T) {

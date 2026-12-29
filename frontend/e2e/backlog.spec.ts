@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, test } from './fixture.js';
-import { card, lane, mockEvents, mockTickets, signIn, todoRow } from './tickets-mock.js';
+import { card, lane, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 const toggle = (page: Page) => page.getByRole('button', { name: /^Backlog \d+$/ });
 const list = (page: Page) => page.locator('[data-lane="backlog"]');
@@ -105,35 +105,102 @@ test('hover opens Backlog and Working still asks who will start', async ({ page 
   await expect(lane(page, 'work').getByText('Build a shed')).toBeVisible();
 });
 
-test('a second viewer sees older tickets move and disappear when access ends', async ({ page, browser }, info) => {
-  const rows = Array.from({ length: 51 }, (_, n) => todoRow(String(n), 'Plan ' + n, { position: 100 - n, backlog: false }));
-  const other = await browser.newPage({ ignoreHTTPSErrors: true });
-  try {
-    const edits = await mockTickets(other, rows.slice(50), 'bob');
-    await signIn(other, info);
-    await mockTickets(page, rows, 'alice');
-    await page.route('**/threads?limit=50', route => route.fulfill({ json: { threads: rows.slice(0, 50), has_more: true, next_cursor: 'more' } }));
-    await page.route('**/threads?limit=50&cursor=more', route => route.fulfill({ json: { threads: rows.slice(50) } }));
-    await signIn(page, info);
-    const events = await mockEvents(page);
-    await page.reload();
-    await page.getByRole('button', { name: 'Load older tickets' }).click();
-    await expect(title(page, '50')).toBeVisible();
-    await title(other, '50').press('Shift+ArrowLeft');
-    await expect.poll(() => edits.fieldPuts.length).toBe(1);
-    await events.send(['50']);
-    await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
-    await page.route('**/threads/50', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-    const failure = page.waitForResponse('**/threads/50');
-    await events.send(['50']);
-    await failure;
-    await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
-    await page.route('**/threads/50', route => route.fulfill({ status: 404, json: {} }));
-    await events.send(['50']);
-    await expect(toggle(page)).toHaveAccessibleName('Backlog 0');
-  } finally {
-    await other.close();
-  }
+async function history(page: Page, info: TestInfo, project = false, count = 2) {
+  await page.addInitScript(() => {
+    class Stream extends EventTarget {
+      constructor() {
+        super();
+        Object.assign(window, { news: this });
+      }
+      close() {}
+    }
+    Object.assign(window, { EventSource: Stream });
+  });
+  const send = (type: string) => page.evaluate(event => {
+    const { news } = window as unknown as { news: EventTarget };
+    news.dispatchEvent(new MessageEvent(event, { data: JSON.stringify({ ids: ['0', '50'] }) }));
+  }, type);
+  const rows = Array.from({ length: 50 * (count - 1) + 1 }, (_, n) => todoRow(String(n), 'Plan ' + n, { position: 120 - n, backlog: false, mine: !project }));
+  await mockTickets(page, project ? [todoRow('mine', 'Mine', { backlog: false })] : rows);
+  const path = project ? '**/threads?scope=project' : '**/threads?limit=50';
+  const reads: number[] = [];
+  await page.route(path + '*', route => {
+    const start = Number(new URL(route.request().url()).searchParams.get('cursor'));
+    reads.push(start);
+    const more = start + 50 < rows.length;
+    return route.fulfill({ json: { threads: rows.slice(start, start + 50), has_more: more, next_cursor: more ? String(start + 50) : undefined } });
+  });
+  await signIn(page, info);
+  // A live stream leaves the timed read to every 30 seconds, so it does not mix with the reads a test counts.
+  const first = page.waitForResponse('**/threads?limit=50');
+  await send('ready');
+  await first;
+  if (project) await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  for (let i = 1; i < count; i++) await page.getByRole('button', { name: 'Load older tickets' }).click();
+  await expect(title(page, String(rows.length - 1))).toBeVisible();
+  reads.length = 0;
+  return { rows, reads, send, second: path + '&cursor=50' };
+}
+
+test('history catches a move during a lost connection', async ({ page }, info) => {
+  const { rows, send } = await history(page, info);
+  await send('error');
+  rows[50].backlog = true;
+  await send('ready');
+  await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
+});
+
+test('history keeps both pages on 503 and retries without another event', async ({ page }, info) => {
+  const { rows, send, second } = await history(page, info);
+  rows[0].backlog = rows[50].backlog = true;
+  await page.route(second, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = page.waitForResponse(second, { timeout: 4000 });
+  await send('ready');
+  await failed;
+  await expect(title(page, '50')).toBeVisible();
+  await expect(toggle(page)).toHaveAccessibleName('Backlog 0');
+  await expect(toggle(page)).toHaveAccessibleName('Backlog 2', { timeout: 8000 });
+});
+
+test('history drops a hidden ticket without an event', async ({ page }, info) => {
+  const { rows, send } = await history(page, info, true);
+  await send('error');
+  rows.pop();
+  await expect(title(page, '50')).toHaveCount(0, { timeout: 8000 });
+});
+
+test('history serializes two quick moves in Everyone during a slow read', async ({ page }, info) => {
+  const { rows, reads, second, send } = await history(page, info, true);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  rows[50].backlog = true;
+  // Fixed now, so the slow answer holds the first move whenever the request arrives.
+  const body = JSON.stringify({ threads: rows.slice(50) });
+  await page.route(second, async route => {
+    await held;
+    await route.fulfill({ contentType: 'application/json', body });
+  }, { times: 1 });
+  const slow = page.waitForRequest(second, { timeout: 4000 });
+  await send('threads');
+  await slow;
+  rows[50].backlog = false;
+  await send('threads');
+  release();
+  await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
+  await expect(toggle(page)).toHaveAccessibleName('Backlog 0', { timeout: 7000 });
+  expect(reads).toEqual([0, 0, 50]);
+});
+
+test('history bounds requests under steady news with three pages loaded', async ({ page }, info) => {
+  const { reads, send } = await history(page, info, false, 3);
+  const details: string[] = [];
+  page.on('request', request => { if (/threads\/\d+$/.test(request.url())) details.push(request.url()); });
+  await send('ready');
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  for (let i = 0; i < 10; i++) await send('threads');
+  await expect.poll(() => reads.length, { timeout: 7000 }).toBeGreaterThanOrEqual(6);
+  expect(reads).toEqual([0, 50, 100, 0, 50, 100]);
+  expect(details).toEqual([]);
 });
 
 for (const sort of ['Priority, highest first', 'Due date, soonest first']) test('automatic order: ' + sort, async ({ page }, info) => {
@@ -183,7 +250,35 @@ test('a scrolled person filter keeps the lifted row distinct with reduced motion
   await expect(lane(page, 'todo').getByText('Plan 39')).toBeVisible();
 });
 
+async function spoken(page: Page, tone: string, text: string) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    await expect.poll(async () => {
+      const { nodes } = await session.send('Accessibility.getFullAXTree');
+      const live = nodes.find(node => !node.ignored && node.properties?.some(p => p.name === 'live' && p.value.value === tone));
+      return nodes.filter(node => node.parentId === live?.nodeId && !node.ignored).map(node => node.name?.value).join(' ');
+    }).toContain(text);
+  } finally { await session.detach(); }
+}
+
+test('the command menu speaks inside its native dialog', async ({ page }, info) => {
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search Factory' }).fill('x'.repeat(201));
+  await spoken(page, 'polite', 'Use up to 200 characters');
+});
+
 test.describe('touch', () => {
+  test('phone Backlog draws only the outer focus ring', async ({ page }, info) => {
+    await open(page, info, 390);
+    await page.keyboard.press('Escape');
+    await title(page, 'a').press('Shift+ArrowLeft');
+    await expect(list(page).getByText('Plant beans')).toBeVisible();
+    await expect(title(page, 'a')).toBeFocused();
+    await expect(title(page, 'a')).toHaveCSS('box-shadow', 'none');
+    await expect(card(page, 'a')).toHaveCSS('outline-offset', '-2px');
+  });
   test.use({ hasTouch: true, isMobile: true });
   test('phone tools fit with large counts and double text', async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 720 });
@@ -220,14 +315,17 @@ test.describe('touch', () => {
       await move('a', 'Move to Backlog');
       await expect(sheet.getByText('Plant beans')).toBeVisible();
       await expect(sheet.locator('.toast-undo')).toBeVisible();
+      await spoken(page, 'polite', 'Moved to Backlog');
       if (key) await page.keyboard.press('z');
       else await undo.tap();
       await expect(sheet.getByText('Plant beans')).toHaveCount(0);
+      await spoken(page, 'polite', 'Undone: Moved to Backlog');
       await page.keyboard.press('Escape');
     }
     state.refuse = field => field === 'position' ? 'abort' : undefined;
     await move('a', 'Move to Backlog');
     await expect(sheet.getByText(/The card was not moved/)).toBeVisible();
+    await spoken(page, 'assertive', 'The card was not moved');
     await expect(sheet.getByText('Plant beans')).toHaveCount(0);
   });
 

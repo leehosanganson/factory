@@ -1,43 +1,47 @@
-import { useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
-// The dashboard speaks to screen readers through one announcer: two visually hidden live regions, kept
-// outside every layer so a modal never makes them inert. Screens never add their own aria-live,
-// role="status" or role="alert"; they call announce at the moment something happens. The policy is in
-// .agents/skills/ui-design/SKILL.md, section 8.
+// The dashboard speaks to screen readers through one announcer: two visually hidden live regions, kept where a
+// modal never makes them inert: outside every layer, or inside the native dialog on top. Screens never add their
+// own aria-live, role="status" or role="alert"; they call announce at the moment something happens. The policy is
+// in .agents/skills/ui-design/SKILL.md, section 8.
 export type Tone = 'polite' | 'assertive';
+const tones = ['assertive', 'polite'] as const;
 
 // Calls closer together than this are read as one message, in order, with repeats dropped.
 const gather = 250;
 // The regions are emptied this long after speaking, so they never hold stale text.
 const clearAfter = 5000;
 
-const regions: Record<Tone, HTMLElement | null> = { polite: null, assertive: null };
 let waiting: { text: string; tone: Tone }[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 let clearTimer: ReturnType<typeof setTimeout> | undefined;
 
-// regionFor finds the mounted Announcer region, or makes one when announce runs before it is mounted.
+// The regions are made once and only ever moved, because a screen reader may miss text in a region that is new.
+let holder: HTMLElement | undefined;
 function regionFor(tone: Tone) {
-  let region = regions[tone];
-  if (region?.isConnected) return region;
-  region = document.querySelector<HTMLElement>(`[data-announcer="${tone}"]`);
-  if (!region) {
-    const holder = document.createElement('div');
+  if (!holder) {
+    holder = document.createElement('div');
     holder.setAttribute('data-layer-keep', '');
-    holder.innerHTML = regionsHTML;
-    document.body.append(holder);
-    region = holder.querySelector<HTMLElement>(`[data-announcer="${tone}"]`)!;
+    // Out of the flow, so a dialog that holds it gets no extra gap and nothing more to scroll.
+    holder.style.position = 'fixed';
+    holder.innerHTML = '<div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-announcer="polite"></div><div class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true" data-announcer="assertive"></div>';
   }
-  regions[tone] = region;
-  return region;
+  if (!holder.isConnected) document.body.append(holder);
+  return holder.querySelector<HTMLElement>(`[data-announcer="${tone}"]`)!;
+}
+
+// placeAnnouncer moves the regions into the dialog on top, or back to the page: a native modal dialog hides everything
+// outside it from screen readers. What was already read goes, so the move does not read it again.
+export function placeAnnouncer(host: HTMLElement) {
+  for (const tone of tones) regionFor(tone).textContent = '';
+  if (holder!.parentElement !== host) host.append(holder!);
 }
 
 function flush() {
   flushTimer = undefined;
   const batch = waiting;
   waiting = [];
-  for (const tone of ['assertive', 'polite'] as const) {
+  for (const tone of tones) {
     const text = batch.filter((message) => message.tone === tone).map((message) => (/[.!?]$/.test(message.text) ? message.text : `${message.text}.`)).join(' ');
     if (!text) continue;
     const region = regionFor(tone);
@@ -47,7 +51,7 @@ function flush() {
   }
   clearTimeout(clearTimer);
   clearTimer = setTimeout(() => {
-    for (const tone of ['polite', 'assertive'] as const) if (regions[tone]) regions[tone]!.textContent = '';
+    for (const tone of tones) regionFor(tone).textContent = '';
   }, clearAfter);
 }
 
@@ -92,12 +96,8 @@ export function useAnnounceChange(message: string | false | null | undefined, to
   }, [text, tone]);
 }
 
-const regionsHTML = '<div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-announcer="polite"></div><div class="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true" data-announcer="assertive"></div>';
-
-// Announcer renders the two regions once, at the app root, so they exist from the first paint.
+// Announcer makes the two regions at the app root, so they exist from the first paint.
 export function Announcer() {
-  return createPortal(<div data-layer-keep="">
-    <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-announcer="polite"></div>
-    <div className="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true" data-announcer="assertive"></div>
-  </div>, document.body);
+  useLayoutEffect(() => { regionFor('polite'); }, []);
+  return null;
 }
