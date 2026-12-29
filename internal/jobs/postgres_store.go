@@ -546,6 +546,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if err := s.claimComments(ctx, tx, &claim.Job, true, true); err != nil {
 				return AttemptClaim{}, err
 			}
+			if settings.History != nil {
+				if err := s.claimHistory(ctx, tx, &claim, settings.History, true); err != nil {
+					return AttemptClaim{}, err
+				}
+			}
 			if err = tx.Commit(); err != nil {
 				return AttemptClaim{}, postgresClaimContextError(ctx, "commit PostgreSQL remote claim retry")
 			}
@@ -681,18 +686,6 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_attempt_history(job_id,generation,worker_id,boot_id) VALUES($1,$2,$3,$4)`, id, generation, workerID, bootID); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL attempt history")
 		}
-		if claimID != "" {
-			if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash,harness_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash, func() string {
-				v := HarnessSelection{}
-				if selection != nil {
-					v = *selection
-				}
-				data, _ := json.Marshal(claimSettings{HarnessSelection: v, Criteria: criteria})
-				return string(data)
-			}()); err != nil {
-				return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
-			}
-		}
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status='running',updated_at=clock_timestamp() WHERE id=$1 AND status='queued'`, id)
 	if err != nil {
@@ -719,9 +712,33 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, err
 		}
 	}
+	moved := claimID != "" && claim.ThreadPosition > 1 && claim.Harness.SessionRevision != 0 && snap.Request.Reply == nil
+	if moved {
+		// Comment writers lock this row. No note can land between delivery and the history boundary.
+		if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, claim.ThreadID); err != nil {
+			return AttemptClaim{}, err
+		}
+	}
 	if !slices.Contains(folders.Notebooks, snap.Request.Repository) {
 		if err := s.claimComments(ctx, tx, &claim.Job, false, true); err != nil {
 			return AttemptClaim{}, err
+		}
+	}
+	if claimID != "" {
+		settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria}
+		claim.Job.ClaimedAgent = claim.Harness.Agent
+		if moved {
+			settings.History = &historyBoundary{}
+			if err := s.claimHistory(ctx, tx, &claim, settings.History, false); err != nil {
+				return AttemptClaim{}, err
+			}
+		}
+		data, err := json.Marshal(settings)
+		if err != nil {
+			return AttemptClaim{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash,harness_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash, string(data)); err != nil {
+			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
 		}
 	}
 	if err = ctx.Err(); err != nil {

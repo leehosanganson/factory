@@ -39,6 +39,7 @@ name=$(basename "$0")
 printf '%s\n' "$@" > "$PWD/../$name.args"
 env > "$PWD/../$name.env"
 prompt=$(cat)
+case "$prompt" in *"Earlier ticket history"*) echo history > history.txt ;; esac
 key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$GEMINI_API_KEY"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
@@ -754,6 +755,7 @@ func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
 	}
 	spec := agentJob("gemini", "google")
 	spec.Resume = true
+	spec.FreshHistory = "\nEarlier ticket history"
 	second := runAgent(t, spec, baseProject, state)
 	if args := readText(t, filepath.Join(second.scratch, "gemini.args")); !strings.Contains(args, "--resume\n"+id+"\n") {
 		t.Fatalf("second run args = %q, want --resume %s", args, id)
@@ -763,6 +765,9 @@ func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
 	}
 
 	fresh := runAgent(t, spec, baseProject, nil)
+	if hasFile(second.bundle, "patch/files/history.txt") || !hasFile(fresh.bundle, "patch/files/history.txt") {
+		t.Error("only a fresh session should receive history")
+	}
 	if fresh.result.Status.Outcome != sandbox.OutcomeSucceeded || fresh.result.Reply != "gemini replied" {
 		t.Fatalf("result = %+v", fresh.result)
 	}

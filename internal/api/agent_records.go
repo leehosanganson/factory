@@ -48,6 +48,7 @@ type agentRecord struct {
 	Harness   string     `json:"harness,omitempty"`
 	Adapter   string     `json:"adapter,omitempty"`
 	Revision  uint64     `json:"revision,omitempty"`
+	Moved     uint64     `json:"moved,omitempty"`
 	Confirmed bool       `json:"confirmed,omitempty"`
 	Removed   *time.Time `json:"removed,omitempty"`
 	Label     string     `json:"label,omitempty"`
@@ -61,6 +62,7 @@ type harnessSetupView struct {
 	Harness string `json:"harness"`
 	Adapter string `json:"adapter"`
 	Program string `json:"program"`
+	Move    bool   `json:"move,omitempty"`
 	Reason  string `json:"reason,omitempty"`
 }
 
@@ -77,7 +79,7 @@ func (h *Handler) agentRecordsLocked() []agentRecord {
 	for _, name := range slices.Sorted(maps.Keys(h.harness.agents)) {
 		agent := h.harness.agents[name]
 		if agent.ownModel() {
-			records = append(records, agentRecord{ID: name, Worker: agent.created.worker, Harness: agent.created.harness, Adapter: agent.adapter, Revision: agent.settings.Revision, Confirmed: agent.standsConfirmed(), InUse: agent.fileInUse()})
+			records = append(records, agentRecord{ID: name, Worker: agent.created.worker, Harness: agent.created.harness, Moved: agent.moved, Adapter: agent.adapter, Revision: agent.settings.Revision, Confirmed: agent.standsConfirmed(), InUse: agent.fileInUse()})
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(h.harness.removed)) {
@@ -102,10 +104,10 @@ func (h *Handler) loadAgentRecordsLocked(records []agentRecord) error {
 			h.harness.removed[record.ID] = removedAgent{label: record.Label, adapter: record.Adapter, at: *record.Removed}
 			continue
 		}
-		if record.Revision == 0 {
+		if record.Revision == 0 || record.Moved > record.Revision || !created && record.Moved != 0 {
 			return errors.New("invalid harness settings")
 		}
-		agent := &agentHarness{adapter: record.Adapter, created: createdAgent{worker: record.Worker, harness: record.Harness}, settings: HarnessSettings{Revision: record.Revision, Status: "unvalidated"}}
+		agent := &agentHarness{adapter: record.Adapter, moved: record.Moved, created: createdAgent{worker: record.Worker, harness: record.Harness}, settings: HarnessSettings{Revision: record.Revision, Status: "unvalidated"}}
 		h.harness.agents[record.ID] = agent
 		if record.Confirmed || agent.usedOncePassed() {
 			h.startRevalidationLocked(agent)
@@ -163,7 +165,7 @@ func (h *Handler) harnessSetupsLocked() []harnessSetupView {
 		worker := h.harness.isolation[id]
 		for _, name := range slices.Sorted(maps.Keys(worker.setups)) {
 			setup := worker.setups[name]
-			views = append(views, harnessSetupView{Worker: id, Harness: name, Adapter: setup.adapter, Program: agentProgram(setup.adapter), Reason: worker.withoutModel(setup)})
+			views = append(views, harnessSetupView{Worker: id, Harness: name, Adapter: setup.adapter, Program: agentProgram(setup.adapter), Move: worker.moveAgents, Reason: worker.withoutModel(setup)})
 		}
 	}
 	return views
@@ -202,6 +204,57 @@ func (h *Handler) ownModelProblemLocked(agent *agentHarness) string {
 	return ""
 }
 
+func (h *Handler) checkSetupLocked(w http.ResponseWriter, workerID, setupName string, moving bool) (harnessSetup, bool) {
+	worker := h.harness.isolation[workerID]
+	setup, offered := worker.setups[setupName]
+	if !offered || !h.workerThereLocked(workerID) {
+		writeError(w, 409, "not_connected", "That computer is not connected, or does not offer this program.")
+		return setup, false
+	}
+	reason := worker.withoutModel(setup)
+	if moving && !worker.moveAgents && reason == "" {
+		reason = "update_worker"
+	}
+	if reason != "" {
+		writeError(w, 409, reason, withoutModelMessages[reason])
+		return setup, false
+	}
+	return setup, true
+}
+
+func (h *Handler) serveMoveAgent(w http.ResponseWriter, name, worker, harness string, revision uint64) {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	old := h.harness.agents[name]
+	if old == nil || old.created.worker == "" || name == "" {
+		writeError(w, 400, "invalid_request", "Choose an agent made in Factory.")
+		return
+	}
+	if revision != old.settings.Revision {
+		writeError(w, 409, "conflict", "Settings changed. Reload before trying again.")
+		return
+	}
+	target := createdAgent{worker: worker, harness: harness}
+	if target == old.created {
+		writeJSON(w, 200, h.agentViewLocked(name))
+		return
+	}
+	setup, ok := h.checkSetupLocked(w, worker, harness, true)
+	if !ok {
+		return
+	}
+	// Replace only the run settings. No check, fallback model or Worker offer follows the agent.
+	next := &agentHarness{created: target, moved: revision + 1, adapter: setup.adapter, settings: HarnessSettings{Revision: revision + 1}}
+	h.startRevalidationLocked(next)
+	h.harness.agents[name] = next
+	if err := h.saveHarnessLocked(); err != nil {
+		h.harness.agents[name] = old
+		writeError(w, 503, "unavailable", "The agent could not be saved.")
+		return
+	}
+	writeJSON(w, 200, h.agentViewLocked(name))
+}
+
 // serveCreateAgent makes an agent on one computer and has it checked. Making it is the wish to use it, so it takes work
 // as soon as the check passes.
 func (h *Handler) serveCreateAgent(w http.ResponseWriter, workerID, setupName string, typed agentName, texts agentTexts) {
@@ -229,14 +282,8 @@ func (h *Handler) serveCreateAgent(w http.ResponseWriter, workerID, setupName st
 	people := h.peopleNames()
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	worker := h.harness.isolation[workerID]
-	setup, offered := worker.setups[setupName]
-	if !offered || !h.workerThereLocked(workerID) {
-		writeError(w, 409, "not_connected", "That computer is not connected, or does not offer this program.")
-		return
-	}
-	if reason := worker.withoutModel(setup); reason != "" {
-		writeError(w, 409, reason, withoutModelMessages[reason])
+	setup, ok := h.checkSetupLocked(w, workerID, setupName, false)
+	if !ok {
 		return
 	}
 	created := 0

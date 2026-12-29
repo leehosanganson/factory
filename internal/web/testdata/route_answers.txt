@@ -390,6 +390,7 @@
 /v1/threads/events?limit=5
 /v1/operations?limit=5
 /v1/harness?limit=5
+/v1/harness?action=move
 /v1/phone-alerts?limit=5
 /v1/browser-push?limit=5
 /v1/folder/notebooks?q=plan

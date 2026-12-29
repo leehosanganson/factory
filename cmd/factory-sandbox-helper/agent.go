@@ -195,6 +195,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if task.Resume && errors.Is(runErr, harness.ErrSessionUnavailable) {
 		// As on a worker: the files remain, only the conversation is lost.
 		task.Resume = false
+		task.Prompt += r.spec.FreshHistory
 		reply, runErr = harness.RunCounted(ctx, agent.runner, task)
 	}
 	if err := stopStrays(); err != nil {

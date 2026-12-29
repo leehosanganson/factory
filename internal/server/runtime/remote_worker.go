@@ -53,8 +53,8 @@ const remoteWorkerHTTPTimeout = 15 * time.Second
 // counts. The rest leaves time to stop the agent before the lease ends.
 const remoteWorkerHeartbeatGrace = time.Minute - remoteWorkerHTTPTimeout - 5*time.Second
 
-// Leave room for private hand-in instructions and past tickets without shortening the task.
-const remoteWorkerResponseLimit = 800<<10 + restjobs.MaxPastTicketsBytes
+// Leave room for private hand-in instructions, past tickets and the current ticket after a move.
+const remoteWorkerResponseLimit = 800<<10 + restjobs.MaxPastTicketsBytes + restapi.MaxTicketHistoryBytes
 
 type remoteWorkerClient struct {
 	// harnessMu guards harnessRuns, which the control loop and claims share.
@@ -173,6 +173,7 @@ type remoteWorkerAttempt struct {
 type remoteWorkerClaim struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
+	TicketHistory string                            `json:"ticket_history,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -335,6 +336,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		return 0, errors.New("build remote Worker request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.secret)
+	if path == "/v1/worker/harness" || path == "/v1/worker/claims" {
+		req.Header.Set("Factory-Agent-Sessions", "1")
+	}
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
@@ -1439,6 +1443,10 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		}
 		if claim.Harness != nil && claim.Harness.Harness != "" {
 			stateAgent = claim.Harness.Agent
+			// Keep the original folder for existing tickets. Each move, even back to the same harness, starts fresh.
+			if claim.Harness.SessionRevision != 0 {
+				stateAgent = fmt.Sprintf("%s.%d", stateAgent, claim.Harness.SessionRevision)
+			}
 		}
 		claim.liveNotesAdapter = harness.SupportsLiveNotes(profile.Adapter)
 		return runRemoteHarnessAttempt(parent, jobCtx, cancel, heartbeatDone, attemptConfig, client, claim, client.claimRunner(profile, claim), root, resultsBase, publisher, stateAgent)
