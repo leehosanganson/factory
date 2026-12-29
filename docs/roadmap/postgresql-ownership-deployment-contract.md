@@ -2,7 +2,7 @@
 
 ## Status
 
-**Test-only protocol fixture; no production failover/HA guarantee.** The isolated `PostgresOwnership` API has PostgreSQL 18 integration coverage, but is not itself the REST Store, runtime option, or worker coordinator and provides no production ownership/failover/recovery authority. Separately, PostgreSQL REST persistence and separately launched workers are implemented; the server can use PostgreSQL with all-in-one workers or a workers-disabled API control plane sharing storage with `factory worker` processes. All-in-one workers remain the default, and there is no fleet coordinator. See the [implemented REST server features](../features/README.md), [PostgreSQL Store](../features/postgres-store.md), and [REST worker process](../features/rest-worker.md). These protocol-test restrictions are deliberate deployment prohibitions, not verified HA behavior.
+The isolated `PostgresOwnership` fixture tests a protocol on a single PostgreSQL primary. It does not coordinate production Workers or guarantee failover. See the [PostgreSQL store](../features/postgres-store.md) for persistence and [Worker processes](../features/rest-worker.md) for the HTTP protocol and the older direct database connection.
 
 ## Supported topology for the protocol tests
 

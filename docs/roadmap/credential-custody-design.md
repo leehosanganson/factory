@@ -2,9 +2,7 @@
 
 ## Status — future credential design; not the current provider decision
 
-This design explores GitHub App OAuth grant custody. It is not implemented and does not define the current MVP credential strategy. The target Factory MVP requires creating/updating a PR through the configured code-repository provider, with credentials operator-configured and least-privilege. The provider and credential mechanism must be selected and specified before provider writes are implemented; this proposal is one possible GitHub-specific option, not an approved requirement. See the [REST job contract](rest-api-contract.md) for current product direction. If OAuth custody is revisited, the security material below remains a design input, not a settled implementation contract.
-
-> **Scope:** The sections below preserve an earlier per-principal GitHub App OAuth proposal for possible future use; they do not describe the REST MVP.
+This proposal concerns delegated, per-user OAuth grants, not the existing [GitHub connection](../features/rest-web-ui.md) or [GitHub App publisher](../features/github-app-live-test.md). The current publishing paths do not require this design.
 
 ## Security and identity model
 

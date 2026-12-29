@@ -92,6 +92,8 @@ async function comment(page: Page, words: string) {
   }
   await box.pressSequentially(rest ?? words);
   await review(page).getByRole('button', { name: 'Comment', exact: true }).click();
+  // The field keeps the words until the server has them.
+  await expect(box).toHaveValue('');
 }
 
 const complete = (page: Page) => review(page).getByRole('button', { name: 'Complete', exact: true }).click();
