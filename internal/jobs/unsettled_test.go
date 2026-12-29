@@ -88,7 +88,16 @@ func wantAnswer(t *testing.T, store Store, job string, err error, refused bool, 
 }
 
 func runLocalAnswers(t *testing.T, open func(*testing.T) localAttemptStore) {
-	for _, tc := range answerCases {
+	// A run on a Worker cannot end like this: the store refuses its report.
+	cases := append(answerCases[:len(answerCases):len(answerCases)], []struct {
+		name    string
+		earlier []string
+		refused bool
+	}{
+		{"stopped without a reason", []string{"crashed"}, true},
+		{"uncertain, whatever reason it saved", []string{"uncertain refusal"}, true},
+	}...)
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := open(t)
 			// The push of another ticket never counts.
@@ -105,9 +114,11 @@ func runLocalAnswers(t *testing.T, open func(*testing.T) localAttemptStore) {
 					if end == "delivered" {
 						status = StatusSucceeded
 						must(t, store.RecordProviderOutcomeForAttempt(a, out))
+					} else if end == "uncertain refusal" {
+						must(t, store.MarkProviderAttemptUncertainForAttempt(a), store.RecordVerificationEvidenceForAttempt(a, VerificationEvidence{Failure: FailurePushRefused}))
 					} else if failure := failureOf[end]; failure != "" {
 						must(t, store.RecordVerificationEvidenceForAttempt(a, VerificationEvidence{Failure: failure}))
-					} else {
+					} else if end != "crashed" {
 						must(t, store.MarkProviderAttemptUncertainForAttempt(a))
 					}
 				}
