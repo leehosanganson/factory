@@ -436,10 +436,17 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
-	pr := h.publishedResult(snapshot)
-	offerPR := pr != nil && pr.Provider.Provider == restjobs.ProviderGitHub && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
+	pr := h.mergeTarget(snapshot)
+	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
 	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
+	// An earlier GitLab result can still show its head, but is never a merge target.
+	var gitLabID string
+	if pr == nil {
+		if result := h.publishedResult(snapshot); result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
+			gitLabID = result.ID
+		}
+	}
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		selected := offerPR && job.ID == pr.ID
@@ -502,7 +509,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
 			pullRequest.Commit = job.Provider.Commit
 		}
-		if pullRequest != nil && (latest || selected || pr != nil && pr.ID == job.ID && pr.Provider.Provider == restjobs.ProviderGitLab) {
+		if pullRequest != nil && (latest || selected || gitLabID == job.ID) {
 			h.loadReview(ctx, job, pullRequest)
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)

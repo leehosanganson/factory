@@ -341,6 +341,111 @@ test('only connected, supported harnesses can be picked, including from the keyb
   expect(mock.writes).toEqual([{ action: 'create', name: 'Builder', worker: 'desktop', harness: 'pi' }]);
 });
 
+test('move from an unavailable setup when one appears, even if the next list read fails', async ({ page }, info) => {
+  const agent = claude({ name: 'agent-made', custom: 'Writer', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 1 } });
+  const mock = await mockAgents(page, [agent]);
+  mock.moves = true;
+  mock.setups = [];
+  await openAgent(page, '#agents/agent-made', info);
+  const harness = page.locator('#new-harness');
+  await expect(harness).toHaveText('Claude Code · Unavailable');
+  await expect(page.locator('#new-compute')).toHaveText('office · Unavailable');
+  const save = main(page).getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toHaveCount(0);
+  mock.setups = [{ worker: 'home', harness: 'pi', program: 'Pi', move: true }];
+  await page.reload();
+  await chooseOption(harness, { label: 'Pi' });
+  await expect(page.locator('#new-compute')).toHaveText('home');
+  let failRefresh = true;
+  await page.route('**/ui/api/v1/harness', route => failRefresh && route.request().method() === 'GET' && mock.writes.length
+    ? route.fulfill({ status: 503, json: {} }) : route.fallback());
+  await save.click();
+  await expect(main(page)).toContainText('showing the last known status');
+  await expect(save).toHaveCount(0);
+  failRefresh = false;
+  await page.reload();
+  await expect(harness).toHaveText('Pi');
+  expect(mock.writes).toEqual([{ action: 'move', agent: agent.name, revision: 1, worker: 'home', harness: 'pi' }]);
+});
+
+test('a moved agent needs an update after a Worker downgrade', async ({ page }, info) => {
+  const agent = claude({ name: 'agent-made', custom: 'Writer', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 2, status: 'failed', failure_reason: 'update_worker' } });
+  const mock = await mockAgents(page, [agent]);
+  mock.moves = true;
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code' }];
+  await openAgent(page, '#agents/agent-made', info);
+  await expect(main(page).getByText('Update Factory there', { exact: true })).toBeVisible();
+  await expect(main(page).getByRole('button', { name: 'Check again' })).toHaveCount(0);
+});
+
+test('move a managed agent and keep the same page through a failed check and back', async ({ page }, info) => {
+  await page.setViewportSize(sizes[1]);
+  const agent = claude({ name: 'agent-made', custom: 'Writer', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 1, status: 'passed', confirmed: true } });
+  const mock = await mockAgents(page, [agent]);
+  mock.moves = true;
+  const desktop = 'long'.repeat(30);
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code', move: true },
+    { worker: desktop, harness: 'pi', program: 'Pi', move: true }, { worker: 'office', harness: 'pi', program: 'Pi', move: true },
+    { worker: 'old', harness: 'pi', program: 'Pi' }];
+  await openAgent(page, '#agents/agent-made', info);
+  const harness = page.locator('#new-harness'), compute = page.locator('#new-compute');
+  await chooseOption(harness, { label: 'Pi' });
+  await expect(compute).toHaveText('office');
+  await expect(nativeField(compute).locator('option:disabled')).toHaveText('old · Update Factory there');
+  await chooseOption(compute, { label: desktop });
+  await noProblems(page);
+  await main(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Checking');
+  expect(mock.writes).toEqual([{ action: 'move', agent: agent.name, revision: 1, worker: desktop, harness: 'pi' }]);
+  agent.settings.status = 'failed';
+  agent.settings.failure_reason = 'credentials_unavailable';
+  await expect(main(page)).toContainText('Sign in on the compute.');
+  await chooseOption(harness, { label: 'Claude Code' });
+  await main(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(harness).toHaveText('Claude Code');
+  await expect(main(page).locator('.agent-head .agent-state')).toHaveText('Checking');
+  expect(mock.writes[1]).toEqual({ action: 'move', agent: agent.name, revision: 2, worker: 'office', harness: 'claude' });
+});
+
+for (const role of ['operator', 'submitter'] as const) test('move controls stay hidden for ' + (role === 'operator' ? 'an older server' : 'members'), async ({ page }, info) => {
+  const mock = await mockAgents(page, [claude({ name: 'agent-made', profile_revision: '1', custom: 'Writer', worker: 'office', harness: 'claude' })]);
+  mock.moves = role === 'submitter';
+  mock.setups = [];
+  await signInAs(page, info, role);
+  await page.evaluate(() => { location.hash = '#agents/agent-made'; });
+  await expect(fact(page, 'Agent harness')).toHaveText('Claude Code');
+  await expect(fact(page, 'Compute')).toHaveText('office');
+  await expect(page.locator('#new-harness')).toHaveCount(0);
+  if (role === 'submitter') {
+    for (const [program, worker] of [['Pi', 'home'], ['Pi', 'desktop']]) {
+      Object.assign(mock.agents[0], { program, worker, harness: 'pi' });
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await expect(fact(page, 'Agent harness')).toHaveText(program);
+      await expect(fact(page, 'Compute')).toHaveText(worker);
+    }
+  }
+});
+
+test('after a move conflict a new choice uses the latest setup', async ({ page }, info) => {
+  const agent = claude({ name: 'agent-made', custom: 'Writer', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 1 } });
+  const mock = await mockAgents(page, [agent]);
+  mock.moves = true;
+  mock.setups = [{ worker: 'office', harness: 'claude', program: 'Claude Code', move: true },
+    { worker: 'office', harness: 'pi', program: 'Pi', move: true }, { worker: 'home', harness: 'claude', program: 'Claude Code', move: true }];
+  await openAgent(page, '#agents/agent-made', info);
+  const harness = page.locator('#new-harness');
+  await chooseOption(harness, { label: 'Pi' });
+  agent.worker = 'home';
+  agent.settings.revision++;
+  const save = main(page).getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  await expect(page.locator('#new-compute')).toHaveText('home');
+  await chooseOption(harness, { label: 'Pi' });
+  await save.click();
+  await expect(save).toHaveCount(0);
+  expect(mock.writes.map(write => write.revision)).toEqual([1, 2]);
+});
+
 test('removing a checked agent counts its schedules and waiting tickets before any write', async ({ page }, info) => {
   const agent = claude({ custom: 'Writer', worker: 'office', harness: 'claude', settings: { ...nothingChosen(), revision: 1, status: 'pending' } });
   const mock = await mockAgents(page, [agent], { rows: [working('hours', 'Set office hours', 'Writer', { queued: true })] });

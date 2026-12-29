@@ -9,9 +9,9 @@ import { announce, useAnnounce } from './announcer';
 type Settings = { revision: number; validation: number; provider: string; model: string; status: string; confirmed: boolean; in_use?: WorkerModel; checked_at?: string; failure_reason?: string };
 type WorkerModel = { provider: string; model: string };
 type SavedKey = { provider: string; saved_at: string };
-export type Setup = { worker: string; harness: string; adapter: string; program: string; reason?: string };
+export type Setup = { move?: boolean; worker: string; harness: string; adapter: string; program: string; reason?: string };
 export type AgentView = { role?: string; profile_revision?: string; name: string; label: string; initials?: string; program?: string; worker?: string; harness?: string; adapter: string; ready: boolean; settings: Settings; worker_models?: WorkerModel[]; api_key_providers?: string[]; signed_in?: boolean };
-export type Snapshot = { setups?: Setup[]; settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; signed_in?: boolean; agents?: AgentView[] };
+export type Snapshot = { move_agents?: boolean; setups?: Setup[]; settings: Settings; worker_online: boolean; execution_ready: boolean; worker_models: WorkerModel[]; saved_keys?: SavedKey[]; api_key_providers?: string[]; signed_in?: boolean; agents?: AgentView[] };
 
 const loadFailure = 'Factory could not load agents. Check your connection.';
 

@@ -67,12 +67,12 @@
       "post": {
         "operationId": "updateHarnessSettings",
         "summary": "Manage an agent or its model settings",
-        "description": "Operator only. No query parameters. Send at most 53056 bytes. Create starts an agent at revision 1. Name replaces the name and initials: resend both to keep them, even for text-only edits. A created agent needs a non-empty name. Send profile_revision with role or instructions. For model actions send the current revision (zero for unsaved settings) and identify the agent when several are visible. An administrator-created agent uses its program default: omit provider and model. Other agents may save a pair or leave both empty for the program default when supported. Only save can change a key. Validate starts a check; use=true confirms on success. Otherwise confirm with the validation number of a current passing check.",
+        "description": "Operator only. No query parameters. Send at most 53056 bytes. Create starts an agent at revision 1. Move gives an agent made in Factory another setup and keeps its ID: send settings.revision, not profile_revision. The new setup uses its own model and is checked before the next run. Moving to the same setup changes nothing. Name replaces the name and initials: resend both to keep them, even for text-only edits. A created agent needs a non-empty name. Send profile_revision with role or instructions. For model actions send the current revision (zero for unsaved settings) and identify the agent when several are visible. An administrator-created agent uses its program default: omit provider and model. Other agents may save a pair or leave both empty for the program default when supported. Only save can change a key. Validate starts a check; use=true confirms on success. Otherwise confirm with the validation number of a current passing check.",
         "security": [{"bearerAuth": []}, {"dashboardSession": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/HarnessChange"}}}},
         "responses": {
           "200": {
-            "description": "Agent for create, profile for name, removed ID for remove, or model settings for save, validate and confirm.",
+            "description": "Agent for create or move, profile for name, removed ID for remove, or model settings for save, validate and confirm.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4303,7 +4303,7 @@
         "operationId": "mergeThread",
         "summary": "Approve the latest result of a Thread",
         "x-allowed-roles": [ "submitter (Threads they submitted or own)", "operator" ],
-        "description": "For viewers already allowed to see the latest review, review.base names the branch the pull request goes into, and a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. Mark done alone is not a merge. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. Every GitHub merge requires the Job's valid recorded commit (422 not_available if missing) and sends it as a merge condition (409 branch_changed if it moved). This also applies to an earlier result when later Jobs failed, were stopped, or ended without a pull request or changed files and no answer is pending. If-Match and completion still use the latest Job ID. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. This read-only confirmation on GitHub also permits completion for legacy results without a valid recorded commit. Every refusal carries a plain message that is safe to show.",
+        "description": "For viewers already allowed to see the latest review, review.base names the branch the pull request goes into, and a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. Mark done alone is not a merge. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. A later successful answer without file changes leaves an earlier pull request linked but does not merge it on approval. Every GitHub merge requires the Job's valid recorded commit (422 not_available if missing) and sends it as a merge condition (409 branch_changed if it moved). This also applies to an earlier result when later Jobs failed, were stopped, or ended without an answer, a pull request or changed files and no answer is pending. If-Match and completion still use the latest Job ID. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. This read-only confirmation on GitHub also permits completion for legacy results without a valid recorded commit. Every refusal carries a plain message that is safe to show.",
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "in": "header", "name": "If-Match", "description": "Quoted latest Job ID seen by the reviewer, also when the approved pull request or projects-folder change comes from an earlier Job. A mismatch refuses approval; this never selects a Job. Without this header, the caller approves whatever change is newest when the request arrives.", "schema": { "type": "string" } }, { "in": "header", "name": "Factory-Open-Branch", "description": "The percent-encoded name from folder_result.other_branch.open. A name not reported for this approval returns 409 branch_changed. The Worker refuses if a different branch is now open and reports the new name. Factory never switches branches.", "schema": { "type": "string", "minLength": 1 } }, { "in": "header", "name": "Factory-Expected-Base", "description": "The percent-encoded review.base the reviewer was shown. If GitHub reports another base for the open pull request, nothing is merged and the answer is 409 base_changed. Without this header, or when GitHub reports no base, the base is not compared. Ignored when no GitHub pull request is merged.", "schema": { "type": "string", "minLength": 1 } } ],
         "responses": {
           "202": { "description": "Folder change queued. Refresh the Thread for completion.", "content": { "application/json": { "schema": { "type": "object", "required": [ "applying" ], "properties": { "applying": { "type": "boolean", "enum": [ true ] } } } } } },
@@ -5088,6 +5088,7 @@
           "label": { "type": "string", "description": "What people see: the admin's name for the agent, or a default." },
           "initials": { "type": "string", "maxLength": 2 },
           "program": { "type": "string", "description": "The program it runs, such as Claude Code." },
+          "compute": { "type": "string", "description": "Display name of the assigned computer for an agent made in Factory." },
           "role": { "type": "string", "maxLength": 80, "description": "Its responsibility in one line. Omitted when empty." },
           "instructions": { "type": "string", "maxLength": 4000, "description": "How it should work, as plain text with line breaks. Omitted when empty." },
           "profile_revision": { "type": "string", "description": "Send it back with a change of the role or the instructions. It is another one after every change of the name, initials or texts." }
@@ -5201,6 +5202,7 @@
           "harness": {"type": "string"},
           "adapter": {"type": "string"},
           "program": {"type": "string"},
+          "move": {"type": "boolean", "description": "An agent made in Factory can move here when reason is missing."},
           "reason": {"type": "string"}
         }
       },
@@ -5789,7 +5791,8 @@
           "execution_ready": {"type": "boolean"},
           "saved_keys": {"type": "array", "items": {"$ref": "#/components/schemas/SavedModelKey"}},
           "agents": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessAgent"}},
-          "setups": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessSetupView"}}
+          "setups": {"type": "array", "items": {"$ref": "#/components/schemas/HarnessSetupView"}},
+          "move_agents": {"type": "boolean", "description": "This server can move an agent to another setup."}
         }
       },
       "HarnessChange": {
@@ -5827,6 +5830,18 @@
             "type": "object",
             "required": ["action", "agent"],
             "properties": {"action": {"type": "string", "enum": ["remove"]}, "agent": {"type": "string", "minLength": 1}},
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["action", "agent", "worker", "harness", "revision"],
+            "properties": {
+              "action": {"type": "string", "enum": ["move"]},
+              "agent": {"type": "string", "minLength": 1},
+              "worker": {"type": "string", "minLength": 1},
+              "harness": {"type": "string", "minLength": 1},
+              "revision": {"type": "integer", "minimum": 1}
+            },
             "additionalProperties": false
           },
           {
@@ -6196,6 +6211,7 @@
         "required": [ "revision", "provider", "model", "validation", "status", "confirmed" ],
         "properties": {
           "agent": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "Named agent the claim was assigned to. Omitted for the single-agent Worker, whose settings use the legacy agent." },
+          "session_revision": { "type": "integer", "minimum": 1, "description": "Last move of this agent. Keep session state separate for every move, even back to a previous setup." },
           "harness": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "description": "The Worker's harness setup to run, when an admin made the named agent. Omitted for a setup's own agent, which has the setup's name." },
           "brief": { "$ref": "#/components/schemas/AgentBrief" },
           "revision": { "type": "integer", "minimum": 0 },
@@ -6205,7 +6221,7 @@
           "status": { "type": "string" },
           "confirmed": { "type": "boolean" },
           "checked_at": { "type": "string", "format": "date-time" },
-          "failure_reason": { "type": "string", "enum": [ "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "timeout", "unknown" ], "description": "Fixed reason for a failed Worker check; never carries Pi diagnostics." }
+          "failure_reason": { "type": "string", "enum": [ "unknown_provider", "credentials_unavailable", "authentication_rejected", "model_unavailable", "provider_unreachable", "timeout", "unknown", "update_worker" ], "description": "Fixed reason for a failed Worker check or a moved agent whose Worker needs an update; never carries Pi diagnostics." }
         }
       },
       "RemoteWorkerClaimRequest": {
@@ -6250,6 +6266,7 @@
           "project_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": [ "alias", "title" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "The other notebooks of the job's project on this Worker, for the agent to read. A notebook is named only when everyone who can open the job's folder can open it too, as decided at this claim. Missing when there is none, on text-only replies, and for a Worker that did not set project_notes. When the Controller cannot read the projects, the claim answers 503 and the Worker asks again with the same claim_id." },
           "past_tickets": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": [ "id", "title", "finished" ], "properties": { "id": { "type": "string", "pattern": "^A-[1-9][0-9]{0,17}$" }, "title": { "type": "string" }, "finished": { "type": "string", "format": "date-time" }, "request": { "type": "string", "description": "What was asked, up to 4 KiB. Missing when the person the job is for sees only the title and the answer of this ticket." }, "answer": { "type": "string", "description": "The answer of the ticket's last run that succeeded, up to 4 KiB. Missing when there is none." } } }, "description": "The finished tickets of the job's project for the agent to read, the newest first and at most 256 KiB together. They are of the job's folder and of folders that everyone who can open the job's folder can open too, as decided at this claim. Missing when there is none, on text-only replies, for a Worker that did not set past_tickets, and on a server without PostgreSQL. When the Controller cannot read them, the claim answers 503 and the Worker asks again with the same claim_id." },
           "project_reply": { "type": "object", "additionalProperties": false, "properties": { "thread_id": { "type": "string", "description": "The ticket whose earlier work the agent's copy may start from. Missing while a run of the ticket is waiting or going on, and when the ticket has no run or is done." } }, "description": "Set only on a reply whose agent gets its own copy of the project. The claim then names the project but has no publication and no checks_preset, and only text may come back." },
+          "ticket_history": { "type": "string", "description": "Private ticket context for follow-ups by a moved agent. Requires Factory-Agent-Sessions: 1. Frozen at claim, with author and shared-project access rechecked on retry. Append only when starting a fresh session, never on resume or live notes. Fit the title, description and newest entries into the space left after all instructions in the 1 MiB prompt; mark omitted older comments." },
           "agent_prompt": { "type": "string", "description": "Private hand-in instructions, names and roles, guidance after a secret hold or success criteria. Never include in search queries or publication text." },
           "hand_in": { "type": "boolean", "description": "The agent of this run may leave new notes and new tickets, and the finish may carry hand_in. Missing for other runs, for a Worker that does not claim with hand_in, and on a server without PostgreSQL." },
           "job": { "$ref": "#/components/schemas/RemoteWorkerJob" },
@@ -6629,7 +6646,7 @@
           "isolation": { "type": "string", "enum": [ "process", "sandbox" ], "description": "Required with usage." },
           "usage": { "$ref": "#/components/schemas/ModelUsage" },
           "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "secret", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
-          "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. Not included in public Job snapshots." },
+          "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. A nonblank answer without file changes can satisfy a publication policy without a pull request when no provider intent exists. Older Workers may still report no_changes with a reply. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
           "awaiting_answer": { "type": "object", "description": "Question the agent asked the owner in a successful Thread Job. A follow-up sent as the answer clears it. Shown only in the owner projection.", "required": [ "question" ], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 500 } } },
           "changes": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ChangedFile" }, "description": "Repository-relative files the harness changed, recorded after the harness succeeds even when checks fail. Visible only to the Thread owner; not included in public Job snapshots." },

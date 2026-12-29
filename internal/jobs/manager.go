@@ -404,6 +404,11 @@ func ValidAwaitingAnswer(answer *AwaitingAnswer) bool {
 	return utf8.RuneCountInString(answer.Question) >= 1 && utf8.RuneCountInString(answer.Question) <= MaxAwaitingQuestionRunes && validText(answer.Question, 1, 4*MaxAwaitingQuestionRunes, false)
 }
 
+// AnswerOnly reports a public reply without a question or file changes.
+func (e VerificationEvidence) AnswerOnly() bool {
+	return e.AwaitingAnswer == nil && strings.TrimSpace(e.Reply) != "" && len(e.Changes) == 0 && !e.ChangesTruncated
+}
+
 func ValidTaskReply(reply string, truncated bool) bool {
 	return (reply != "" || !truncated) && validText(reply, 0, MaxTaskReplyBytes, true)
 }
@@ -635,22 +640,30 @@ type ProgressSummary struct {
 // HarnessSelection records the server-selected settings for one claim.
 type HarnessSelection struct {
 	// Agent is the named agent a claim runs on; empty means the single legacy agent.
-	Agent      string `json:"agent,omitempty"`
-	Validation uint64 `json:"validation"`
-	Revision   uint64 `json:"revision"`
-	Provider   string `json:"provider"`
-	Model      string `json:"model"`
+	Agent string `json:"agent,omitempty"`
+	// Setup stays with a repeated claim even if the agent has since moved.
+	Setup string `json:"setup,omitempty"`
+	// KeyProvider records eligibility for the claim's Worker, never the key itself.
+	KeyProvider     string `json:"key_provider,omitempty"`
+	SessionRevision uint64 `json:"session_revision,omitempty"`
+	Validation      uint64 `json:"validation"`
+	Revision        uint64 `json:"revision"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model"`
 	// Brief is kept with the claim, so a run keeps the one it started with.
 	Brief AgentBrief `json:"brief,omitzero"`
 }
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.
 type AttemptClaim struct {
-	Harness        HarnessSelection
-	Job            Snapshot
-	Attempt        AttemptHandle
-	ThreadID       string
-	ThreadPosition int
+	// History is separate from the current run's comments and only for a fresh session.
+	HistoryComments []ThreadEntry
+	HistoryReplies  []ThreadReply
+	Harness         HarnessSelection
+	Job             Snapshot
+	Attempt         AttemptHandle
+	ThreadID        string
+	ThreadPosition  int
 }
 
 // ProcessAttempt passes the claim's provider and model to the in-process executor
@@ -1927,6 +1940,9 @@ func (m *LocalManager) FinishAttempt(attempt AttemptHandle, terminalStatus Statu
 	if err != nil {
 		return err
 	}
+	if err := m.refuseAnswerLocked(entry, terminalStatus); err != nil {
+		return err
+	}
 	if !m.appendEventLocked(entry, string(terminalStatus), "Job finished") {
 		entry.truncated = true
 	}
@@ -2088,6 +2104,7 @@ func (m *LocalManager) removeThreadForJobLocked(entry *job) {
 	if thread == nil {
 		return
 	}
+	thread.unsettled = thread.unsettled || entry.unsettled()
 	wasInitial := thread.initialJobID == entry.snapshot.ID
 	for i, id := range thread.jobIDs {
 		if id == entry.snapshot.ID {

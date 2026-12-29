@@ -383,6 +383,9 @@ func TestAgentCriteriaRemote(t *testing.T) {
 	}
 	c := claimJob(s)
 	a := c.Attempt
+	if _, err := s.BindRemotePublicationPolicy(a, RemotePublicationPolicy{Provider: ProviderGitHub, Repository: "acme/widget", BaseBranch: "main"}); err != nil {
+		t.Fatal(err)
+	}
 	edit := func(ch CriterionChange) {
 		if _, err := s.ChangeCriterionAs(id, "alice", false, ch); err != nil {
 			t.Fatal(err)

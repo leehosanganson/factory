@@ -222,10 +222,10 @@ func newLocalJobManager(config restserver.Config, server bool) (restjobs.Store, 
 // Complete runs only after Coordinator persists a provider outcome. Attempt
 // workspaces remain retained until cleanup can prove their processes stopped.
 func (e *FactoryExecutor) Complete(ctx context.Context, job restjobs.Snapshot, attempt restjobs.AttemptHandle, result ExecutionResult) error {
-	if ctx == nil || ctx.Err() != nil || job.ID == "" || result.ProviderOutcomeRequired != (e.provider != nil) {
+	if ctx == nil || ctx.Err() != nil || job.ID == "" || result.ProviderOutcomeRequired != (e.provider != nil && !result.answerOnly) {
 		return errExecutionFailed
 	}
-	if e.provider != nil && (result.ProviderOutcome == nil || job.Provider == nil) {
+	if result.ProviderOutcomeRequired && (result.ProviderOutcome == nil || job.Provider == nil) {
 		return errExecutionFailed
 	}
 	if e.provider == nil && attempt.Generation == 0 {
@@ -532,6 +532,12 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		commit, err := prepareProviderBranch(jobCtx, workspace.WorktreePath, job.ID, change.CommitMessage())
 		if err != nil {
 			if errors.Is(err, ErrNoProviderChanges) {
+				// Commits that the agent made itself also leave nothing to commit here, so its work must not pass as an answer.
+				if e.recordVerificationEvidence != nil && evidence.AnswerOnly() && len(change.Files) == 0 && headIs(jobCtx, workspace.WorktreePath, workspace.SourceRevision.Commit) {
+					result.ProviderOutcomeRequired = false
+					result.answerOnly = true
+					return result
+				}
 				failure = restjobs.FailureNoChanges
 			}
 			result.Err = errExecutionFailed
@@ -566,8 +572,19 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 			return result
 		}
 		result.ProviderOutcome = &restjobs.ProviderOutcome{Provider: published.Provider, Repository: published.Repository, Number: published.Number, URL: published.URL, Branch: published.Branch, Commit: published.Commit, State: published.State}
+	} else if evidence.Reply != "" && e.changedFiles != nil {
+		// The ticket says "No files were changed" beside an answer without a list.
+		if evidence.Changes, evidence.ChangesTruncated = e.changedFiles(jobCtx, workspace.WorktreePath); len(evidence.Changes) > 0 && e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
+			result.Err = errExecutionFailed
+		}
 	}
 	return result
+}
+
+// headIs reports whether the worktree still has commit checked out.
+func headIs(ctx context.Context, worktree, commit string) bool {
+	head, err := providerGitCommand(ctx, worktree, "rev-parse", "--verify", "HEAD").Output()
+	return err == nil && strings.TrimSpace(string(head)) == commit
 }
 
 func (e *FactoryExecutor) progressRecorder() (func(restjobs.AttemptHandle, restjobs.ProgressSummary) error, bool) {

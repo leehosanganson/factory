@@ -1,6 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import { closeTicket, review, Then } from './shared.js';
 
+Then('the ticket says no files were changed', async ({ page }) => {
+  await expect(review(page).getByText('No files were changed.', { exact: true })).toBeVisible();
+  await expect(review(page).getByRole('link', { name: /Merge request|Pull request|Download the changed files/ })).toHaveCount(0);
+});
+
 async function download(page: Page) {
   const ready = page.waitForEvent('download');
   await review(page).getByRole('link', { name: 'Download the changed files (.zip)' }).click();

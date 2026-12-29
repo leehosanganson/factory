@@ -161,7 +161,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .given-notes ul li.muted { display: flex; align-items: center; min-height: var(--row-height); padding-inline: var(--space-2); font-size: var(--text); }
 
 /* Keep the board in place behind a single reading surface. */
-.workbench:has(.peek-layer .request-peek) { margin-right: 0; }
+.workbench:has(.peek-layer .request-peek:where(:not(.is-leaving *))) { margin-right: 0; }
 .workbench .request-peek {
   /* Clears a one-line page bar. A fixed value keeps the ticket still when the bar behind it grows. */
   --ticket-top: calc(61px + var(--space-3) + env(safe-area-inset-top));
@@ -319,12 +319,12 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .thread-review .decision-actions > .ask-check { padding-inline: var(--space-2); font: var(--type-small); }
   .workbench .thread-result .ticket-facts button { min-width: 44px; min-height: 44px; }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .workbench .request-peek { animation: open-ticket var(--open) var(--ease); }
-  @media (max-width: 680px) { .workbench .request-peek { animation: raise-ticket var(--rise) var(--ease); } }
+/* A ticket grows out of its card (thread-card.tsx sets the place); on a phone it is a sheet. */
+.workbench .request-peek {
+  --away: scale(.96); --away-fade: 0;
+  transform-origin: calc(var(--card-x, 50vw) - (100vw - min(1080px, 94vw)) / 2) calc(var(--card-y, 40vh) - var(--ticket-top));
 }
-@keyframes open-ticket { from { opacity: 0; } }
-@keyframes raise-ticket { from { transform: translateY(100%); } }
+@media (max-width: 680px) { .workbench .request-peek { --away: translateY(100%); --away-fade: 1; } }
 
 .assignee-menu[data-search] > input { position: sticky; top: 0; z-index: 1; min-height: var(--button-height); }
 .assignee-groups { display: grid; align-items: start; }

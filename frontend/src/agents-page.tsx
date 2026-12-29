@@ -17,7 +17,7 @@ import type { Thread } from './thread-card';
 import { confirmLayer } from './layer';
 import { CheckAgent, availableSetups } from './model-step';
 import { ModelPicker } from './model-picker';
-import { NewAgent, programName, unavailable } from './new-agent';
+import { MoveAgent, NewAgent, programName, unavailable } from './new-agent';
 import { plural } from './request-review';
 import type { Schedule } from './schedule-card';
 
@@ -37,14 +37,15 @@ function describe(agent: AgentChoice, snapshot: Snapshot | undefined, working: b
   const setups = snapshot && view ? availableSetups(snapshot, view) : [];
   const program = setups.length === 1 && snapshot?.setups ? programName(setups[0], snapshot.setups) : agent.program || view?.program;
   const hosts = view?.worker ? [view.worker] : setups.map(item => item.worker);
-  const blocked = setups.find(item => item.reason)?.reason;
+  const blocked = view?.settings.failure_reason === 'update_worker' ? 'update_worker' : setups.find(item => item.reason)?.reason;
   const away = view && snapshot?.setups && !setups.length;
   const state: State = failed ? { word: 'Status unavailable' }
-    : working ? { word: 'Working', tone: 'working' }
+    : working && (!view?.worker || view.ready) ? { word: 'Working', tone: 'working' }
     : (view?.ready ?? agent.ready) ? { word: 'Ready', tone: 'ready' }
     : !away && view?.settings.status === 'pending' ? { word: 'Checking', tone: 'waiting' }
     : { word: 'Not ready', tone: 'waiting' };
   const reason = state.word !== 'Not ready' ? undefined
+    : view?.settings.failure_reason === 'update_worker' ? unavailable('update_worker')
     : away ? 'Away'
     : view?.settings.status === 'failed' ? 'Check failed'
     : blocked && !view?.settings.model ? unavailable(blocked) : undefined;
@@ -138,6 +139,13 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
   const revision = snapshot?.agents?.find(row => row.name === name)?.profile_revision;
   const known = !!agent;
   useEffect(() => {
+    if (operator || !known || subpage) return;
+    const refresh = () => reload(value => value + 1);
+    const timer = window.setInterval(refresh, 5000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [operator, known, subpage]);
+  useEffect(() => {
     if (!known || subpage) return;
     const controller = new AbortController();
     readProfile(name, controller.signal).then(value => {
@@ -162,6 +170,7 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
     <NewAgent operator={operator} compute={rows} snapshot={snapshot} csrf={csrf} refresh={retry}/>
   </Page>;
   const { view, state, reason, program, hosts, blocked, away } = facts ?? {};
+  const movable = operator && snapshot?.move_agents && snapshot.setups && view?.worker && view.harness;
   const model = !operator && !agent?.ready ? 'Not in use'
     : (view?.settings.in_use ? view.settings.in_use.model : view?.settings.model || agent?.model) || (blocked === 'needs_model' ? 'Not chosen' : 'Harness default');
   const legacy = snapshot && (unnamed || (!view?.worker && (view?.settings.model || blocked === 'needs_model' || blocked === 'update_worker' || (!snapshot.setups && view))));
@@ -189,9 +198,11 @@ export function AgentPage({ id, agents = [], threads, schedules = [], operator, 
         {reason && <p className="muted">{reason}</p>}
         {content}
         {profile?.instructions && <div className="agent-instructions"><h3>How to work</h3><div>{profile.instructions}</div></div>}
+        {movable && <MoveAgent key={name} agent={view} setups={snapshot.setups!} compute={rows} csrf={csrf} refresh={refresh}/>}
         <ul className="agent-rows">
-          {program && <li><div className="agent-row"><strong>Agent harness</strong><span>{program}</span></div></li>}
-          {!!hosts?.length && <li><div className="agent-row"><strong>Compute</strong><span>{hosts.map(host => {
+          {!movable && program && <li><div className="agent-row"><strong>Agent harness</strong><span>{!operator && profile?.program || program}</span></div></li>}
+          {!operator && profile?.compute && <li><div className="agent-row"><strong>Compute</strong><span>{profile.compute}</span></div></li>}
+          {!movable && !!hosts?.length && <li><div className="agent-row"><strong>Compute</strong><span>{hosts.map(host => {
             const compute = rows?.find(row => row.id === host);
             return compute ? <a key={host} href={computeHref(host)}>{compute.name || host}<Icon name="next"/></a> : <span key={host}>{host}</span>;
           })}</span></div></li>}

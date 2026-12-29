@@ -67,7 +67,7 @@ Use `Select` (`frontend/src/select.tsx`, with `listboxLabel`), native dates and 
 - Design at 390px wide first, then widen. No horizontal page scroll; wide content (tables, code) scrolls in its own box with a visible cue.
 - The first screen shows the job and its main action. On long review screens the main and secondary action sit in a sticky bottom bar inside `env(safe-area-inset-bottom)`.
 - Collapse filters, metadata and history behind one control.
-- Loading rows are static and delayed by 300 ms. Under `prefers-reduced-motion: reduce` all motion stops.
+- Loading rows are static and delayed by 300 ms. Under `prefers-reduced-motion: reduce` nothing travels, and a drag still follows the pointer. Move things through `frontend/src/motion.ts`, by the Motion rule in `docs/ux/taste.md`.
 
 ## 7. Process
 

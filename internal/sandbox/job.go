@@ -42,7 +42,7 @@ const (
 const (
 	jobSpecVersion    = 1
 	maxJobSpecBytes   = 2 << 20
-	maxPromptBytes    = 1 << 20
+	MaxPromptBytes    = 1 << 20
 	maxChecks         = 32
 	maxCheckArgs      = 64
 	maxCheckArgBytes  = 4096
@@ -80,18 +80,19 @@ func GatewayProviders(adapter string) []string {
 // JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
 // rather than on a command line or in the environment.
 type JobSpec struct {
-	Version     int         `json:"version"`
-	Mode        JobMode     `json:"mode"`
-	Adapter     string      `json:"adapter"`
-	Provider    string      `json:"provider"`
-	Model       string      `json:"model"`
-	PullRequest bool        `json:"pull_request,omitempty"`
-	HandIn      bool        `json:"hand_in,omitempty"`
-	Prompt      string      `json:"prompt,omitempty"`
-	Resume      bool        `json:"resume,omitempty"`
-	TextOnly    bool        `json:"text_only,omitempty"`
-	ReplyLimit  int         `json:"reply_limit,omitempty"`
-	Checks      []CheckSpec `json:"checks,omitempty"`
+	Version      int         `json:"version"`
+	Mode         JobMode     `json:"mode"`
+	Adapter      string      `json:"adapter"`
+	Provider     string      `json:"provider"`
+	Model        string      `json:"model"`
+	PullRequest  bool        `json:"pull_request,omitempty"`
+	HandIn       bool        `json:"hand_in,omitempty"`
+	Prompt       string      `json:"prompt,omitempty"`
+	FreshHistory string      `json:"fresh_history,omitempty"`
+	Resume       bool        `json:"resume,omitempty"`
+	TextOnly     bool        `json:"text_only,omitempty"`
+	ReplyLimit   int         `json:"reply_limit,omitempty"`
+	Checks       []CheckSpec `json:"checks,omitempty"`
 	// LoginEnv names the operator's login variables the agent uses in place
 	// of the gateway's routes; see ValidateLogin. Only names travel here.
 	LoginEnv []string `json:"login_env,omitempty"`
@@ -128,12 +129,15 @@ func (s JobSpec) Validate() error {
 			return err
 		}
 	}
+	if s.FreshHistory != "" && (!s.Resume || len(s.Prompt)+len(s.FreshHistory) > MaxPromptBytes || !utf8.ValidString(s.FreshHistory)) {
+		return errors.New("invalid fresh session history")
+	}
 	if s.TextOnly && (s.Mode != ModeAgent || !harness.SupportsTextOnly(s.Adapter) || s.Resume || len(s.Checks) != 0) {
 		return errors.New("invalid text-only sandbox job")
 	}
 	switch s.Mode {
 	case ModeAgent:
-		if s.Prompt == "" || len(s.Prompt) > maxPromptBytes || !utf8.ValidString(s.Prompt) {
+		if s.Prompt == "" || len(s.Prompt) > MaxPromptBytes || !utf8.ValidString(s.Prompt) {
 			return errors.New("invalid sandbox job prompt")
 		}
 		if s.ReplyLimit < 1 || s.ReplyLimit > restjobs.MaxTaskReplyBytes {

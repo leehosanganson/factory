@@ -18,6 +18,7 @@ import { useClockWords } from './card-clock';
 import { plainInline } from './markdown';
 import { deliveryWords, type Delivery } from './work-copy';
 import { personTurn, TurnFace } from './turn';
+import { caught, glide, Tracker } from './motion';
 
 // priority, labels and position come from servers with a movable board; position orders a lane, highest first.
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
@@ -121,7 +122,7 @@ function TitleWords({ text }: { text: string }) {
 }
 
 // laneStatus is the status the card's lane already names; the card then leaves out the same chip, so status is said once.
-function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false }: {
+function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking, error, agentLabel, project, projectID, picture, submitter, assign, laneStatus, onMenu, menuTools = false, canMark = false, menuOpen = false, shift, moving = false, landing = false }: {
   thread: Thread; row: boolean; selected: boolean; registerTicket: Ref<HTMLButtonElement>; onSelect: SelectCard;
   onCheck?: (id: string) => void; asking: string | null;
   error?: string; agentLabel?: string; project?: string; projectID?: string; picture?: string; submitter: boolean;
@@ -130,7 +131,8 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   // has its own place. canMark is true when the person may set the priority, labels and place.
   onMenu: (id: string) => void; menuTools?: boolean; canMark?: boolean; menuOpen?: boolean;
   // moving is true for the card being dragged, which marks the place it would land; shift moves a card to make that place.
-  moving?: boolean; shift?: { x: number; y: number };
+  // landing keeps the card unseen until the lifted one has settled on it.
+  moving?: boolean; landing?: boolean; shift?: { x: number; y: number };
 }) {
   const teammate = thread.mine === false;
   const owner = thread.owner && (thread.owner_name || thread.owner);
@@ -166,7 +168,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const tools = useCardTools(thread, { submitter, asking, sending, onSelect: (id, action) => { setRevealed(false); onSelect(id, action); }, onCheck });
   const [revealed, setRevealed] = useState(false);
   const card = useRef<HTMLElement>(null);
-  const start = useRef<{ id: number; x: number; y: number } | null>(null);
+  const start = useRef<{ id: number; x: number; y: number; hand: Tracker; along?: boolean } | null>(null);
   const swiped = useRef(false);
   const undoInToast = useUndoInToast(`thread:${thread.id}`);
   useCardFit(card, thread);
@@ -183,6 +185,15 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
     };
   }, [revealed]);
 
+  // settle lets go of a swiped card: it goes back to its place with the speed of the finger.
+  function settle(at: number) {
+    const from = start.current;
+    start.current = null;
+    if (!from?.along) return;
+    const { x } = caught(card.current!);
+    card.current!.style.transform = '';
+    glide(card.current!, { x, y: 0 }, { speed: from.hand.speed(at) });
+  }
   function select(action?: CardAction) {
     setRevealed(false);
     const bounds = card.current?.getBoundingClientRect();
@@ -195,22 +206,36 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const checks = failedCheck && <span className="ticket-check" role="img" aria-label="A check failed" title="A check failed"><Icon name="failed"/></span>;
   const delivery = !teammate && typeof thread.delivery === 'string' && <span role="img" className="ticket-delivery" aria-label={thread.delivery === 'folder' ? 'Changes saved on your Factory server' : 'Ready to download'}><Icon name={thread.delivery === 'folder' ? 'folder' : 'download'}/></span>;
   return <article ref={card} aria-label={teammate ? "Someone else's ticket" : row ? undefined : status.word}
-    className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}${menuOpen ? ' is-menu' : ''}`} data-revealed={revealed} style={shift && { translate: `${shift.x}px ${shift.y}px` }}
+    className={`ticket request-card${selected ? ' is-selected' : ''}${teammate ? ' is-teammate' : ''}${moving ? ' is-moving' : ''}${landing ? ' is-landing' : ''}${menuOpen ? ' is-menu' : ''}`} data-revealed={revealed} style={shift && { translate: `${shift.x}px ${shift.y}px` }}
     onPointerDown={event => {
       swiped.current = false;
       // A mouse gets the tray on hover, so only touch and pen swipe.
       if (event.currentTarget.closest('.ticket-lanes') && matchMedia(wideLayout).matches) return;
       if (event.pointerType === 'mouse' || event.button !== 0 || (event.target as Element).closest('.card-tools, .undo-chip, .assignee-picker')) return;
-      start.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      start.current = { id: event.pointerId, x: event.clientX, y: event.clientY, hand: new Tracker() };
       const button = event.currentTarget.querySelector('button')!;
       try { button.setPointerCapture(event.pointerId); } catch { /* best-effort: throws when the pointer is no longer active */ }
     }}
-    onPointerCancel={() => { start.current = null; }}
+    onPointerMove={event => {
+      const from = start.current;
+      if (!from || from.id !== event.pointerId) return;
+      if (moving) {
+        // The finger lifted the card (board-move.tsx), so it no longer swipes.
+        start.current = null;
+        return;
+      }
+      const dx = event.clientX - from.x;
+      from.hand.add(event.clientX, 0, event.timeStamp);
+      // A finger that goes up or down first scrolls the page, so the card stays.
+      from.along ??= Math.hypot(dx, event.clientY - from.y) < 10 ? undefined : Math.abs(dx) > Math.abs(event.clientY - from.y);
+      if (from.along) event.currentTarget.style.transform = `translateX(${dx}px)`;
+    }}
+    onPointerCancel={event => settle(event.timeStamp)}
     onPointerUp={event => {
       const from = start.current;
-      start.current = null;
-      if (!from || from.id !== event.pointerId) return;
+      if (!from || moving || from.id !== event.pointerId) return;
       const dx = event.clientX - from.x;
+      settle(event.timeStamp);
       if (Math.abs(dx) < 60 || Math.abs(dx) <= Math.abs(event.clientY - from.y)) return;
       swiped.current = true;
       if (dx > 0) select();

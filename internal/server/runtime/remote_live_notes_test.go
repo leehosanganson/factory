@@ -16,6 +16,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/a2api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
 // liveFake is the Controller's live-notes routes. Each take returns the next queued batch, if any.
@@ -714,11 +715,19 @@ func TestLiveTurnsFallbackCarriesEveryNoteOfTheAttempt(t *testing.T) {
 		started(task)
 		return harness.Reply{Text: "fresh"}, nil
 	}}
-	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task"}, live)
+	reply, err := runLiveTurns(context.Background(), runner, harness.Task{Prompt: "original task", FreshHistory: ticketHistory("original task", strings.Repeat("history\n", 140000))}, live)
 	if err != nil || reply.Text != "fresh" {
 		t.Fatalf("reply=%+v err=%v", reply, err)
 	}
+	for _, turn := range runner.turns()[1:3] {
+		if strings.Contains(turn.Prompt, "history\n") {
+			t.Error("a resumed turn got the ticket history again")
+		}
+	}
 	last := runner.turns()[3]
+	if !strings.Contains(last.Prompt, "history\n") || len(last.Prompt) > sandbox.MaxPromptBytes {
+		t.Errorf("a fresh session needs the ticket history within the prompt limit, got %d bytes", len(last.Prompt))
+	}
 	for _, want := range []string{"original task\n\n", "first note", "second note"} {
 		if !strings.Contains(last.Prompt, want) {
 			t.Fatalf("fallback prompt = %q, want %q", last.Prompt, want)

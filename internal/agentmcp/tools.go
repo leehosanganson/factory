@@ -10,8 +10,10 @@ var toolList = []tool{
 	define("move_folder", "Move a folder", "Puts a folder or notebook in a project, or takes it out of one. A project's main folder is moved by a person.", changes, runMoveFolder),
 
 	define("list_tickets", "List tickets", "The tickets the person can see, newest first. Filter by state, folder, project or person.", reads, runListTickets),
-	define("get_ticket", "Read a ticket", "One ticket with its text, its last run and its comments.", reads, runGetTicket),
+	define("get_ticket", "Read a ticket", "One ticket with its text, success criteria, last run and comments.", reads, runGetTicket),
 	define("create_ticket", "Create a ticket", "Writes a ticket down. It starts an agent only when start_agent is given.", adds, runCreateTicket),
+	define("add_criterion", "Add a success criterion", "Adds one line at the end of a ticket's success criteria.", adds, runAddCriterion),
+	define("set_criterion_checked", "Tick or untick a success criterion", "Changes one line only if its revision still matches. This does not complete the ticket.", changes, runSetCriterionChecked),
 	define("update_ticket", "Change a ticket", "Changes who a ticket is for, its agent, priority, start date, due date, labels or goal. Only what is given changes.", changes, runUpdateTicket),
 	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. It starts an agent only when start_work is true.", adds, runCommentOnTicket),
 	define("complete_ticket", "Complete a ticket", "Marks a ticket as done. A ticket with a result is completed by a person.", ends, runCompleteTicket),
@@ -64,7 +66,7 @@ var readTools = []string{
 // at once, make or move a project or a notebook, or start work again and again. A new tool stays closed here too.
 var projectTools = []string{
 	"list_projects", "list_tickets", "get_ticket", "create_ticket", "update_ticket", "comment_on_ticket", "complete_ticket",
-	"stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
+	"add_criterion", "set_criterion_checked", "stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
 	"list_pages", "read_page", "create_page", "edit_page",
 }
 

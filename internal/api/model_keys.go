@@ -29,7 +29,8 @@ type WorkerHarnessReply struct {
 	// claim with ready_agents.
 	Agent string `json:"agent,omitempty"`
 	// Harness names the setup to run when the claim's agent is one an admin made.
-	Harness string `json:"harness,omitempty"`
+	Harness         string `json:"harness,omitempty"`
+	SessionRevision uint64 `json:"session_revision,omitempty"`
 	// Brief is what the claim's agent is told about itself. It is sent only to Workers that claim with agent_briefs.
 	Brief restjobs.AgentBrief `json:"brief,omitzero"`
 	// Agents carries each reported agent's settings to a Worker that sends named agents.

@@ -21,6 +21,7 @@ type ExecutionResult struct {
 	ProviderOutcome                *restjobs.ProviderOutcome
 	ProviderOutcomeRequired        bool
 	ProviderWriteMayHaveDispatched bool
+	answerOnly                     bool
 	Err                            error
 }
 
@@ -347,5 +348,18 @@ func (c *Coordinator) execute(job restjobs.Snapshot, attempt restjobs.AttemptHan
 	}
 	// Finish is the sole terminal transition. Executor errors and panic values
 	// are intentionally excluded from history to avoid leaking raw output.
-	_ = c.store.FinishAttempt(attempt, status)
+	err = c.store.FinishAttempt(attempt, status)
+	if status == restjobs.StatusSucceeded && errors.Is(err, restjobs.ErrInvalidTransition) {
+		// The store takes no answer without changes while an earlier run's push is uncertain.
+		if recorder, ok := c.store.(interface {
+			RecordVerificationEvidenceForAttempt(restjobs.AttemptHandle, restjobs.VerificationEvidence) error
+		}); ok {
+			if current, err := c.store.Get(job.ID); err == nil && current.Verification != nil && current.Verification.AnswerOnly() {
+				evidence := *current.Verification
+				evidence.Failure = restjobs.FailureNoChanges
+				_ = recorder.RecordVerificationEvidenceForAttempt(attempt, evidence)
+			}
+		}
+		_ = c.store.FinishAttempt(attempt, restjobs.StatusFailed)
+	}
 }

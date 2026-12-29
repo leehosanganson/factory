@@ -75,7 +75,9 @@ type agentHarness struct {
 	adapter string
 	// created is empty for an agent that is a harness setup's own: its name is the setup's, and every Worker that
 	// offers the setup can run it.
-	created      createdAgent
+	created createdAgent
+	// moved is the revision of the last setup change. A key change alone must not start a new session.
+	moved        uint64
 	present      bool
 	settings     HarnessSettings
 	models       []HarnessModel
@@ -229,6 +231,7 @@ type workerIsolation struct {
 	// them, and run without a chosen model.
 	setups        map[string]harnessSetup
 	createdAgents bool
+	moveAgents    bool
 	// briefs says that the Worker tells an agent its responsibility and instructions.
 	briefs       bool
 	deliveryBoot string
@@ -290,6 +293,7 @@ type harnessReport struct {
 	APIKeyProviders []string `json:"api_key_providers,omitempty"`
 	// CreatedAgents says that the Worker takes the agents an admin made, and agents without a chosen model.
 	CreatedAgents bool `json:"created_agents,omitempty"`
+	moveAgents    bool
 }
 
 // agentReports returns the report's agents, mapping the single-agent shape to agent "".
@@ -499,6 +503,9 @@ func (h *Handler) loadHarnessSettings() error {
 // agentReadyLocked reports whether one agent may run work now, with its choice in use.
 func (h *Handler) agentReadyLocked(agent *agentHarness) bool {
 	agent = agent.current()
+	if h.needsWorkerUpdateLocked(agent) {
+		return false
+	}
 	if agent.settings.Revision == 0 {
 		return h.config.HarnessSettingsFile == ""
 	}
@@ -538,6 +545,9 @@ func (h *Handler) harnessReady() bool {
 
 // readyOnLocked checks the choice in use on this Worker, not a check passed elsewhere.
 func (h *Handler) readyOnLocked(workerID string, agent *agentHarness) bool {
+	if h.needsWorkerUpdateLocked(agent) {
+		return false
+	}
 	if agent.settings.Revision == 0 {
 		return h.config.HarnessSettingsFile == ""
 	}
@@ -557,7 +567,8 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerID string, workerReady 
 			if s.Revision != 0 {
 				s.Validation = agent.check(workerID).validation
 			}
-			selections = append(selections, restjobs.HarnessSelection{Agent: name, Revision: s.Revision, Provider: s.Provider, Model: s.Model, Validation: s.Validation})
+			provider := workerKeyProvider(workerID, agent, s)
+			selections = append(selections, restjobs.HarnessSelection{Agent: name, KeyProvider: provider, Setup: agent.created.harness, SessionRevision: agent.moved, Revision: s.Revision, Provider: s.Provider, Model: s.Model, Validation: s.Validation})
 		}
 	}
 	return selections
@@ -652,6 +663,7 @@ func (h *Handler) recordWorkerLocked(report harnessReport, reports []harnessAgen
 			// It is back after a long time, so only its boot still says something: whether it restarted meanwhile.
 			*worker = workerIsolation{boot: worker.boot, readyUntil: worker.readyUntil, cannotRun: worker.cannotRun}
 		}
+		worker.moveAgents = report.moveAgents
 		worker.seen, worker.agents, worker.setups, worker.createdAgents = now, agents, setups, report.CreatedAgents
 	})
 }
@@ -1346,11 +1358,15 @@ func (h *Handler) workerSettingsLocked(workerID, name string) (HarnessSettings, 
 }
 
 func (h *Handler) workerKeyLocked(workerID string, agent *agentHarness, s HarnessSettings) string {
+	return h.harness.keys[workerKeyProvider(workerID, agent, s)].value
+}
+
+func workerKeyProvider(workerID string, agent *agentHarness, s HarnessSettings) string {
 	provider := keyProvider(agent.adapter, s)
 	if c := agent.checks[workerID]; c == nil || !slices.Contains(c.keyProviders, provider) {
 		return ""
 	}
-	return h.harness.keys[provider].value
+	return provider
 }
 
 func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
@@ -1362,6 +1378,7 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid_request", "Invalid Worker report.")
 		return
 	}
+	report.moveAgents = r.Header.Get("Factory-Agent-Sessions") == "1"
 	if !h.applyHarnessReport(report) {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Too many helpers are connected.")
 		return
@@ -1386,7 +1403,7 @@ func (h *Handler) harnessControl(w http.ResponseWriter, r *http.Request) {
 		}
 		if report.CreatedAgents {
 			for name, agent := range h.harness.agents {
-				if agent.created.worker == report.WorkerID {
+				if agent.created.worker == report.WorkerID && (report.moveAgents || agent.moved == 0) {
 					settings, key := h.workerSettingsLocked(report.WorkerID, name)
 					reply.Agents[name] = WorkerAgentReply{HarnessSettings: settings, APIKey: key, Harness: agent.created.harness}
 				}
@@ -1485,13 +1502,22 @@ func (h *Handler) targetAgentLocked(name string, action string) (*agentHarness, 
 	return &agentHarness{}, ""
 }
 
+func (h *Handler) needsWorkerUpdateLocked(agent *agentHarness) bool {
+	worker := h.harness.isolation[agent.created.worker]
+	return agent.moved != 0 && !worker.seen.IsZero() && !worker.silent(h.now()) && !worker.moveAgents
+}
+
 func (h *Handler) agentViewLocked(name string) harnessAgentView {
 	agent := h.harness.agents[name]
 	keyProviders := []string{}
 	if h.harness.keyStore != nil {
 		keyProviders = append(keyProviders, agent.keyProviders...)
 	}
-	return harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Role: h.harness.names[name].Role, ProfileRevision: h.harness.names[name].revision(), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: agent.settingsView(), WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent), Worker: agent.created.worker, Harness: agent.created.harness}
+	settings := agent.settingsView()
+	if h.needsWorkerUpdateLocked(agent) {
+		settings.Status, settings.FailureReason, settings.Confirmed = "failed", "update_worker", false
+	}
+	return harnessAgentView{Name: name, Label: h.agentLabelLocked(name), Initials: h.harness.names[name].Initials, Program: agentProgram(agent.adapter), Role: h.harness.names[name].Role, ProfileRevision: h.harness.names[name].revision(), Adapter: agent.adapter, Ready: h.agentReadyLocked(agent), Settings: settings, WorkerModels: append([]HarnessModel{}, agent.models...), APIKeyProviders: keyProviders, SignedIn: h.signedInLocked(name, agent), Worker: agent.created.worker, Harness: agent.created.harness}
 }
 
 func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
@@ -1530,7 +1556,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		h.harness.mu.Unlock()
 		sort.Slice(saved, func(i, j int) bool { return saved[i].Provider < saved[j].Provider })
-		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "helper_mode": helperMode, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views, "setups": setups})
+		writeJSON(w, 200, map[string]any{"settings": first.Settings, "worker_online": fresh, "helper_checked_at": helperCheckedAt, "helper_mode": helperMode, "execution_ready": h.CanExecute(), "worker_models": first.WorkerModels, "saved_keys": saved, "api_key_providers": first.APIKeyProviders, "agents": views, "setups": setups, "move_agents": true})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -1557,7 +1583,7 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		Initials string `json:"initials,omitempty"`
 		// The responsibility and instructions belong to name and create.
 		agentTexts
-		// Worker and Harness belong to create: the computer, and the setup it offers.
+		// Worker and Harness belong to create and move: the computer, and the setup it offers.
 		Worker  string `json:"worker,omitempty"`
 		Harness string `json:"harness,omitempty"`
 	}
@@ -1570,6 +1596,9 @@ func (h *Handler) serveHarnessSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	case "create":
 		h.serveCreateAgent(w, input.Worker, input.Harness, agentName{Name: input.Name, Initials: input.Initials}, input.agentTexts)
+		return
+	case "move":
+		h.serveMoveAgent(w, input.Agent, input.Worker, input.Harness, input.Revision)
 		return
 	case "remove":
 		h.serveRemoveAgent(w, input.Agent)

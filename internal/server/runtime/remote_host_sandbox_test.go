@@ -123,6 +123,8 @@ type markerWorker struct {
 	notes        []remoteWorkerNotebook
 	agent        string // who does the next run; empty is the agent called agent
 	thread       string // the ticket that the next run continues; empty starts one
+	revision     uint64
+	history      string
 	setup        string // the harness of the agent, when an admin made it
 }
 
@@ -273,9 +275,10 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 	t.Helper()
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: host}
 	claim := remoteWorkerClaim{
-		ProjectNotes: w.notes,
-		Job:          remoteWorkerJob{ID: jobID, ThreadID: jobID, ThreadPosition: 1},
-		Attempt:      remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"},
+		ProjectNotes:  w.notes,
+		TicketHistory: w.history,
+		Job:           remoteWorkerJob{ID: jobID, ThreadID: jobID, ThreadPosition: 1},
+		Attempt:       remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"},
 	}
 	if w.thread != "" {
 		claim.Job.ThreadID, claim.Job.ThreadPosition = w.thread, 2
@@ -283,7 +286,7 @@ func (w markerWorker) attempt(t *testing.T, controller *agentGitController, host
 	if agent := cmp.Or(w.agent, "agent"); w.config.HarnessProfiles[agent].Adapter != "" {
 		claim.Harness = &restapi.WorkerHarnessReply{Agent: agent, HarnessSettings: restapi.HarnessSettings{Provider: "anthropic", Model: "some-model"}, APIKey: "made-up-key"}
 	} else if w.setup != "" {
-		claim.Harness = &restapi.WorkerHarnessReply{Agent: w.agent, Harness: w.setup, HarnessSettings: restapi.HarnessSettings{Revision: 1}, APIKey: "made-up-key"}
+		claim.Harness = &restapi.WorkerHarnessReply{Agent: w.agent, Harness: w.setup, SessionRevision: w.revision, HarnessSettings: restapi.HarnessSettings{Revision: max(w.revision, 1)}, APIKey: "made-up-key"}
 	}
 	if w.projectReply {
 		claim.ProjectReply = &remoteWorkerProjectReply{}

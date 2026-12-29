@@ -123,6 +123,7 @@ type remoteAttemptRequest struct {
 type remoteClaimResponse struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
+	TicketHistory string                            `json:"ticket_history,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
@@ -472,6 +473,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
 	selections := h.claimableHarnessSelectionsLocked(request.WorkerID, workerReady)
+	if r.Header.Get("Factory-Agent-Sessions") != "1" {
+		selections = slices.DeleteFunc(selections, func(s restjobs.HarnessSelection) bool { return s.SessionRevision != 0 })
+	}
 	// With no agent configured at all, the claim keeps the legacy agent "" selection.
 	legacy := len(selections) == 0 && len(h.visibleAgentsLocked()) == 0 && h.config.HarnessSettingsFile == ""
 	if legacy {
@@ -697,13 +701,18 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if claim.Harness.Revision != 0 || claim.Harness.Agent != "" {
 		// A key goes only to an agent that reported it can use the key's provider.
 		h.harness.mu.Lock()
-		apiKey, setup := "", ""
-		if agent := h.harness.agents[claim.Harness.Agent]; agent != nil {
+		apiKey, setup := "", claim.Harness.Setup
+		// The store binds retries to the original Worker and boot. The agent may have moved since then.
+		if claim.Harness.KeyProvider != "" {
+			apiKey = h.harness.keys[claim.Harness.KeyProvider].value
+		} else if agent := h.harness.agents[claim.Harness.Agent]; agent != nil && (agent.created.worker == "" || agent.created.worker == request.WorkerID && agent.settings.Revision == claim.Harness.Revision) {
 			apiKey = h.workerKeyLocked(request.WorkerID, agent, HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model})
-			setup = agent.created.harness
+			if setup == "" {
+				setup = agent.created.harness
+			}
 		}
 		h.harness.mu.Unlock()
-		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent, Harness: setup}
+		harnessSettings = &WorkerHarnessReply{HarnessSettings: HarnessSettings{Revision: claim.Harness.Revision, Provider: claim.Harness.Provider, Model: claim.Harness.Model, Validation: claim.Harness.Validation}, APIKey: apiKey, Agent: claim.Harness.Agent, Harness: setup, SessionRevision: claim.Harness.SessionRevision}
 		if request.AgentBriefs {
 			harnessSettings.Brief = claim.Harness.Brief
 		}
@@ -769,7 +778,16 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if r.Header.Get("Factory-Criteria") == "2" {
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
+	var history string
+	if !reply && job.ThreadPosition > 1 && claim.Harness.SessionRevision != 0 {
+		history, err = h.movedAgentHistory(r.Context(), claim)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
+		TicketHistory:    history,
 		Published:        published,
 		Harness:          harnessSettings,
 		Publication:      publication,

@@ -280,6 +280,50 @@ func (p *projectAdmin) leaveClosedComments(ctx context.Context, tx *sql.Tx, thre
 	return nil
 }
 
+// Comments are ordered by sequence, but a reply to an old comment can finish
+// after the claim. Freeze the completed reply IDs alongside the last sequence.
+type historyBoundary struct {
+	Last    int64
+	Replies map[string]bool `json:"replies,omitempty"`
+}
+
+func (s *PostgresStore) claimHistory(ctx context.Context, tx *sql.Tx, claim *AttemptClaim, boundary *historyBoundary, replay bool) error {
+	if !replay {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq),0) FROM factory_thread_entries WHERE thread_id=$1`, claim.ThreadID).Scan(&boundary.Last); err != nil {
+			return err
+		}
+		boundary.Replies = make(map[string]bool)
+	}
+	_, mayOpen, err := s.threadReader(ctx, tx, claim.ThreadID, true)
+	if err != nil {
+		return err
+	}
+	comments, err := queryComments(ctx, tx, commentSelectSQL(true)+` AND seq <= $2 ORDER BY seq`, claim.ThreadID, boundary.Last)
+	if err != nil {
+		return err
+	}
+	for i := range comments {
+		if !mayOpen(comments[i].Author) {
+			// Keep the link so the timeline cannot restore the text from the job's task.
+			comments[i].Body = ""
+		}
+	}
+	claim.HistoryComments = comments
+	replies, err := readReplies(ctx, tx, claim.ThreadID, s.config.JobTimeout, true)
+	if err != nil {
+		return err
+	}
+	for _, reply := range replies {
+		if !replay && reply.Status.Terminal() {
+			boundary.Replies[reply.JobID] = true
+		}
+		if boundary.Replies[reply.JobID] && mayOpen(reply.RequestedBy) {
+			claim.HistoryReplies = append(claim.HistoryReplies, reply)
+		}
+	}
+	return nil
+}
+
 // LiveNotesPrompt renders the steer notes that arrived while an agent was running. Only the
 // submitter, or the assigned person who started the run, can send them, so unlike the ticket comments
 // in a claim prompt they may change the task. They are still escaped and attributed.
