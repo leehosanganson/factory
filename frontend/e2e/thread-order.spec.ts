@@ -268,8 +268,23 @@ for (const width of [390, 1280]) test(`Back restores the selected view, link and
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByRole('heading', { name: 'Bob Lee' })).toBeVisible();
   entries.push(note('new', 'Another comment'));
+  // Deliver the comments while the desktop sheet is still growing into place.
+  if (width === 1280) await page.route('**/threads/*/entries**', async route => {
+    await review(page).evaluate(el => {
+      const sheet = el.closest('.request-peek')!;
+      const zoom = sheet.animate([{ transform: 'scale(.96)' }, { transform: 'none' }], { duration: 1000 });
+      zoom.pause();
+      zoom.currentTime = 500;
+    });
+    await route.fallback();
+  }, { times: 1 });
   await page.goBack();
   await expect(link).toBeFocused();
+  if (width === 1280) await link.evaluate(el => {
+    for (const animation of el.closest('.request-peek')!.getAnimations()) {
+      if (animation.playState === 'paused') animation.finish();
+    }
+  });
   await expect(button(page, 'Show recent')).toBeVisible();
   await expect(button(page, 'Comments')).toHaveAttribute('aria-pressed', 'true');
   await expect(button(page, newestLabel)).toBeVisible();
