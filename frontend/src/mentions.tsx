@@ -1,11 +1,10 @@
-import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useAssetChoices } from './asset-data';
-import { AssetAnchor, assetPattern, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
+import { assetPattern, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
 import type { DraftLink } from './draft-storage';
 import { Icon } from './icons';
 import { useLayer } from './layer';
 
-import { userHref } from './route';
 import { mentionMatcher, type Mention } from './user-mentions';
 export type { Mention } from './user-mentions';
 
@@ -24,32 +23,6 @@ export function mentionsAgent(body: string, choices: Mention[]) {
     if (people.size === 10) break;
   }
   return false;
-}
-
-export function commentText(body: string, mentions?: Mention[]) {
-  const parts: ReactNode[] = [];
-  let end = 0;
-  for (const match of body.matchAll(assetPattern)) {
-    parts.push(<Fragment key={match.index}>{mentionText(body.slice(end, match.index), mentions)}<AssetAnchor label={match[1]} id={match[2]}/></Fragment>);
-    end = match.index + match[0].length;
-  }
-  return <>{parts}{mentionText(body.slice(end), mentions)}</>;
-}
-
-// Only match the identities saved on this comment, never the current directory.
-export function mentionText(body: string, mentions?: Mention[]) {
-  if (!mentions?.length) return body;
-  const parts: ReactNode[] = [];
-  let end = 0;
-  for (const match of mentionMatcher(mentions)(body)) {
-    const { item, start } = match;
-    parts.push(body.slice(end, start));
-    end = match.end;
-    parts.push(<a className="mention" key={start} href={userHref(item.kind, item.id)}>
-      <span className="visually-hidden">{item.kind === 'person' ? 'Person' : 'Agent'} </span>@{item.name}
-    </a>);
-  }
-  return [...parts, body.slice(end)];
 }
 
 // Anchor the unchanged suffix at the new caret, so repeated titles keep their own IDs.
