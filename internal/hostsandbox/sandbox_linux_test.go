@@ -506,3 +506,76 @@ func TestSandboxTurnsOffBuildVCSStamping(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHistoryMounts(t *testing.T) {
+	work := t.TempDir()
+	git := filepath.Join(work, ".git")
+	for _, name := range []string{"HEAD", "index", "packed-refs", "shallow", "refs/heads/main", "objects/ab/blob", "objects/pack/data", "objects/info/alternates", "config", "hooks/check", "commondir", "gitdir"} {
+		path := filepath.Join(git, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	marker := filepath.Join(git, "factory-history")
+	if err := os.Symlink("HEAD", marker); err != nil {
+		t.Fatal(err)
+	}
+	if got := hideGitEntry(nil, work); strings.Join(got, " ") != "--tmpfs "+git {
+		t.Fatalf("symlink enabled history: %v", got)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(marker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(git, "objects", "cd")); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--tmpfs", git}
+	for _, name := range []string{"HEAD", "index", "packed-refs", "shallow", "refs", "objects/ab", "objects/pack"} {
+		path := filepath.Join(git, name)
+		want = append(want, "--ro-bind", path, path)
+	}
+	want = append(want, "--remount-ro", git)
+	if got := hideGitEntry(nil, work); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("history mounts = %v, want %v", got, want)
+	}
+}
+
+func TestSandboxGitHistory(t *testing.T) {
+	fx := newFixture(t)
+	sb := openSandbox(t, fx.cfg)
+	if err := os.Remove(filepath.Join(fx.wt, ".git")); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init"}, {"add", "f.txt"}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "initial"}, {"update-ref", "refs/remotes/origin/main", "HEAD"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = fx.wt
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + fx.home}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(fx.wt, ".git", "factory-history"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []Job{fx.job(), {WorkDir: fx.wt, StateDir: fx.state}} {
+		out, err := runSh(t, sb, job, fx.sh, `set -e
+			echo changed > f.txt
+			test "$(git log -1 --format=%s)" = initial
+			base=$(git merge-base refs/remotes/origin/main HEAD)
+			test "$(git diff --no-renames --name-only "$base" --)" = f.txt
+			test ! -e .git/config
+			test ! -e .git/hooks
+			for path in .git/config .git/HEAD .git/index .git/refs/new .git/objects/new; do
+				if echo bad > "$path"; then exit 1; fi
+			done`)
+		if err != nil {
+			t.Fatalf("history for %q: %v: %s", job.Executable, err, out)
+		}
+	}
+}

@@ -35,7 +35,7 @@ func (c *Cmd) Start() error {
 	return c.startSandbox()
 }
 
-// withoutBuildVCS adds -buildvcs=false to GOFLAGS, keeping other flags. The sandbox hides .git, so "go build" would stop
+// withoutBuildVCS adds -buildvcs=false to GOFLAGS, keeping other flags. When the sandbox hides .git, "go build" would stop
 // with "error obtaining VCS status".
 func withoutBuildVCS(env []string) []string {
 	out := make([]string, 0, len(env)+1)

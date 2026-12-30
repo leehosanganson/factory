@@ -145,10 +145,15 @@ func cloneRemoteProject(ctx context.Context, project remoteWorkerGitHubProject, 
 		return errors.New("project clone could not start")
 	}
 	defer os.RemoveAll(temp)
-	if err := restprovider.GitCloneBranch(ctx, project.Token, origin, project.BaseBranch, temp, false); err != nil {
-		return errors.New("project clone failed")
+	copyPath := filepath.Join(temp, "project")
+	if err := restprovider.GitCloneBranch(ctx, project.Token, origin, project.BaseBranch, copyPath, false); err != nil {
+		copyPath = filepath.Join(temp, "shallow")
+		if err := restprovider.GitCloneBranch(ctx, project.Token, origin, project.BaseBranch, copyPath, true); err != nil {
+			return errors.New("project clone failed")
+		}
+		log.Print("GitHub project comparison history is unavailable; using the shallow checkout")
 	}
-	if err := os.Rename(temp, path); err != nil {
+	if err := os.Rename(copyPath, path); err != nil {
 		return errors.New("project clone could not be placed")
 	}
 	return nil

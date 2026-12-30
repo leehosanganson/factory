@@ -111,6 +111,9 @@ func run(name string, args ...string) bool {
 
 func changedPaths() []byte {
 	if list, ok := os.LookupEnv("FACTORY_CHANGED_FILES"); ok {
+		if list == "" {
+			log.Fatal("No tests were run: FACTORY_CHANGED_FILES is unavailable. Check origin/main and its history to establish the starting point.")
+		}
 		data, err := os.ReadFile(list)
 		if err != nil || (len(data) > 0 && data[len(data)-1] != 0) {
 			log.Fatal("No tests were run: cannot read a complete list from FACTORY_CHANGED_FILES.")

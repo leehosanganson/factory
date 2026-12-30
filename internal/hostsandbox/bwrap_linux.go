@@ -291,9 +291,7 @@ func appendHidden(argv []string, path, shown string) []string {
 	return append(argv, "--ro-bind", "/dev/null", shown)
 }
 
-// hideGitEntry replaces the worktree's .git with nothing an agent can use. A worktree's .git is a file pointing at the
-// main checkout, so it becomes /dev/null. A plain repository's .git folder becomes an empty tmpfs. Either way the
-// main checkout's objects, hooks and config are not mounted, and whatever the agent writes there is discarded.
+// Keep linked worktrees opaque. Only a marked private repository supplies history.
 func hideGitEntry(argv []string, workDir string) []string {
 	git := filepath.Join(workDir, ".git")
 	info, err := os.Lstat(git)
@@ -301,7 +299,7 @@ func hideGitEntry(argv []string, workDir string) []string {
 		return argv
 	}
 	if info.IsDir() {
-		return append(argv, "--tmpfs", git)
+		return mountGitHistory(append(argv, "--tmpfs", git), git)
 	}
 	return append(argv, "--ro-bind", "/dev/null", git)
 }
@@ -343,4 +341,35 @@ func checkMounts(mounts []mount, program string, writable []string) []mount {
 
 func inAny(path string, folders []string) bool {
 	return slices.ContainsFunc(folders, func(dir string) bool { return within(filepath.Clean(path), filepath.Clean(dir)) })
+}
+
+func mountGitHistory(argv []string, git string) []string {
+	marker, err := os.Lstat(filepath.Join(git, "factory-history"))
+	if err != nil || !marker.Mode().IsRegular() {
+		return argv
+	}
+	for _, name := range []string{"HEAD", "index", "packed-refs", "shallow"} {
+		path := filepath.Join(git, name)
+		if file, err := os.Lstat(path); err == nil && file.Mode().IsRegular() {
+			argv = append(argv, "--ro-bind", path, path)
+		}
+	}
+	refs := filepath.Join(git, "refs")
+	if dir, err := os.Lstat(refs); err == nil && dir.IsDir() {
+		argv = append(argv, "--ro-bind", refs, refs)
+	}
+	// Mount object buckets separately to exclude objects/info/alternates.
+	objects := filepath.Join(git, "objects")
+	if dir, err := os.Lstat(objects); err == nil && dir.IsDir() {
+		entries, _ := os.ReadDir(objects)
+		for _, entry := range entries {
+			name := entry.Name()
+			bucket := len(name) == 2 && strings.Trim(name, "0123456789abcdef") == ""
+			if entry.IsDir() && (name == "pack" || bucket) {
+				path := filepath.Join(objects, name)
+				argv = append(argv, "--ro-bind", path, path)
+			}
+		}
+	}
+	return append(argv, "--remount-ro", git)
 }
