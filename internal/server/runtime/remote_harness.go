@@ -35,7 +35,10 @@ func advanceReview(ctx context.Context, worktree, source, head, name, email stri
 	// newer commit, which look like local work. Keep a copy of them and finish that move first.
 	const moving = "refs/factory/review-advance"
 	if git("show-ref", "--verify", "--quiet", moving) == nil {
-		if !clean() && (restworker.SetReviewFilesAside(ctx, worktree, moving, name, email) != nil || git("checkout", "--force", "--detach", moving) != nil) || git("update-ref", "--no-deref", "-d", moving) != nil {
+		if !clean() && (restworker.SetReviewFilesAside(ctx, worktree, moving, name, email) != nil || git("checkout", "--force", "--detach", moving) != nil) {
+			return false
+		}
+		if restworker.KeepExposedReviewFiles(ctx, worktree) != nil || git("update-ref", "--no-deref", "-d", moving) != nil {
 			return false
 		}
 	}
@@ -48,8 +51,10 @@ func advanceReview(ctx context.Context, worktree, source, head, name, email stri
 	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
 		return false
 	}
-	return clean() && git("update-ref", "--no-deref", moving, head) == nil &&
+	return clean() && restworker.RememberReviewFiles(ctx, worktree) == nil &&
+		git("update-ref", "--no-deref", moving, head) == nil &&
 		git("checkout", "--no-overwrite-ignore", "--detach", head) == nil &&
+		restworker.KeepExposedReviewFiles(ctx, worktree) == nil &&
 		git("update-ref", "--no-deref", "-d", moving) == nil
 }
 
@@ -577,7 +582,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
-		change.ReviewHead = reviewHead
+		change.ReviewHead, change.ReviewBase = reviewHead, reviewBase
 		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber

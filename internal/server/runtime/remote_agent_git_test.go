@@ -452,6 +452,7 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
 				if mode == "update" {
 					staleHead = head
+					mustWrite(t, filepath.Join(root, "large"), strings.Repeat("x", 5<<20), 0600)
 					mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\t@grep -qx landed project.txt && grep -qx human keep.txt && echo merged\n", 0600)
 				}
 				if mode == "failed-check" {

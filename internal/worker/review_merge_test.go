@@ -96,6 +96,65 @@ case " $* " in *" ls-files --others "*) %s;; esac
 	}
 }
 
+func TestReviewExposedOutput(t *testing.T) {
+	for _, mode := range []string{"clean", "resolution", "retry"} {
+		t.Run(mode, func(t *testing.T) {
+			source, dir := t.TempDir(), filepath.Join(t.TempDir(), "checkout")
+			git := func(args ...string) string { return nestedGit(t, source, args...) }
+			git("init", "-b", "main")
+			const keep = "node_modules/\nbuild/cache\n"
+			nestedWrite(t, filepath.Join(source, ".gitignore"), keep+"build/\n")
+			git("add", ".")
+			git("commit", "-m", "start")
+			git("clone", source, dir)
+			if mode == "resolution" {
+				nestedWrite(t, filepath.Join(dir, ".gitignore"), keep+"build/\nticket\n")
+				nestedGit(t, dir, "commit", "-am", "ticket")
+			}
+			nestedWrite(t, filepath.Join(source, ".gitignore"), keep)
+			nestedWrite(t, filepath.Join(source, "build", "checked"), "project")
+			git("add", "build/checked")
+			git("commit", "-am", "project")
+			base := git("rev-parse", "HEAD")
+			report := filepath.Join("build", strings.Repeat("x", 150))
+			for _, file := range []string{report, "build/cache", "node_modules/lib/index.js"} {
+				nestedWrite(t, filepath.Join(dir, file), "private")
+			}
+			for round := 0; ; round++ {
+				active, conflict, err := BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid")
+				if err != nil || !active || (mode == "resolution") != (conflict == ".gitignore") {
+					t.Fatal(active, conflict, err)
+				}
+				if mode != "retry" || round > 0 {
+					break
+				}
+				if err := SettleReviewMerge(t.Context(), dir, "Test", "test@example.invalid"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "resolution" {
+				nestedWrite(t, filepath.Join(dir, ".gitignore"), keep)
+			}
+			nestedWrite(t, filepath.Join(dir, "agent"), "new")
+			if _, err := FinishReviewMerge(t.Context(), dir, base, "Test", "test@example.invalid", "merge"); err != nil {
+				t.Fatal(err)
+			}
+			if got := nestedGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); got != ".gitignore\nagent\nbuild/checked" {
+				t.Errorf("published %q", got)
+			}
+			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*", report))
+			if len(kept) != 1 || readText(t, kept[0]) != "private" {
+				t.Fatal("missing report", kept)
+			}
+			for _, file := range []string{"build/cache", "node_modules/lib/index.js"} {
+				if readText(t, filepath.Join(dir, file)) != "private" {
+					t.Fatal(file)
+				}
+			}
+		})
+	}
+}
+
 func TestReviewMerge(t *testing.T) {
 	for _, conflict := range []bool{false, true} {
 		t.Run(fmt.Sprintf("conflict=%v", conflict), func(t *testing.T) {

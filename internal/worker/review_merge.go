@@ -53,6 +53,9 @@ func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error
 // SetReviewFilesAside keeps a copy of every changed file and stages it. Git can then replace the files of a step that
 // was stopped halfway, including new ones, without losing an edit that somebody made since.
 func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string) error {
+	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+		return err
+	}
 	for _, commit := range []string{"HEAD", incoming} {
 		if err := moveIgnoredFiles(ctx, dir, commit); err != nil {
 			return err
@@ -65,6 +68,46 @@ func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string)
 	return RemoteChangesGit(ctx, dir, nil, "update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run()
 }
 
+// RememberReviewFiles records the old ignore decisions before Git can replace .gitignore.
+// Keep the list across a stopped checkout, and collapse ignored trees such as node_modules.
+func RememberReviewFiles(ctx context.Context, dir string) error {
+	ignored, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z").Output()
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(filepath.Dir(dir), "review-ignored"), ignored, 0600)
+}
+
+// KeepExposedReviewFiles checks individual visible paths: a folder may still contain ignored or tracked files.
+func KeepExposedReviewFiles(ctx context.Context, dir string) error {
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(dir), "review-ignored"))
+	if errors.Is(err, os.ErrNotExist) { // A move started by an older Worker.
+		return nil
+	}
+	if err != nil || len(data) == 0 {
+		return err
+	}
+	ignored := map[string]bool{}
+	for _, file := range pathList(data) {
+		ignored[file] = true
+	}
+	visible, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--exclude-standard", "-z").Output()
+	if err != nil {
+		return err
+	}
+	var exposed []string
+	for _, file := range pathList(visible) {
+		wasIgnored := ignored[file]
+		for folder := path.Dir(file); folder != "." && !wasIgnored; folder = path.Dir(folder) {
+			wasIgnored = ignored[folder+"/"]
+		}
+		if wasIgnored {
+			exposed = append(exposed, file)
+		}
+	}
+	return moveBesideCheckout(ctx, dir, exposed)
+}
+
 // moveIgnoredFiles moves ignored files beside the checkout when the commit has a file in their place. Git would
 // replace them without a word.
 func moveIgnoredFiles(ctx context.Context, dir, commit string) error {
@@ -72,7 +115,7 @@ func moveIgnoredFiles(ctx context.Context, dir, commit string) error {
 	if err != nil {
 		return err
 	}
-	ignored, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").Output()
+	ignored, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z").Output()
 	if err != nil {
 		return err
 	}
@@ -83,8 +126,23 @@ func moveIgnoredFiles(ctx context.Context, dir, commit string) error {
 			folders[folder] = true
 		}
 	}
+	var candidates []string
+	for _, name := range pathList(ignored) {
+		// Only expand ignored directories where the incoming commit tracks a child.
+		folder, collapsed := strings.CutSuffix(name, "/")
+		if !collapsed || !folders[folder] {
+			candidates = append(candidates, name)
+			continue
+		}
+		children, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ":(literal)"+folder).Output()
+		if err != nil {
+			return err
+		}
+		candidates = append(candidates, pathList(children)...)
+	}
 	var blocking []string
-	for _, file := range pathList(ignored) {
+	for _, file := range candidates {
+		file = strings.TrimSuffix(file, "/")
 		blocks := files[file] || folders[file]
 		for folder := path.Dir(file); folder != "." && !blocks; folder = path.Dir(folder) {
 			blocks = files[folder]
@@ -210,6 +268,9 @@ func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
 			return err
 		}
 	}
+	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+		return err
+	}
 	// Keep even partial resolutions out of the history we may push.
 	// Cleanup checks for unsent commits, so a tree alone is not enough.
 	copyID, err := saveReviewFiles(ctx, dir, name, email, pending)
@@ -332,6 +393,9 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err := moveIgnoredFiles(ctx, dir, base); err != nil {
 		return false, "", err
 	}
+	if err := RememberReviewFiles(ctx, dir); err != nil {
+		return false, "", err
+	}
 	// Edits of a run that was not delivered take part in the merge, but their own commit stays out of the ticket's history.
 	draft, err := saveReviewFiles(ctx, dir, name, email, "")
 	if err != nil {
@@ -378,6 +442,9 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
 		}
 	}
+	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+		return false, "", err
+	}
 	if err := os.Remove(guard); err != nil {
 		return false, "", err
 	}
@@ -403,6 +470,9 @@ func FinishReviewMerge(ctx context.Context, dir, base, name, email, message stri
 	pending, err := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
 	if err != nil || pending != base || strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
 		return "", errors.New("invalid review merge")
+	}
+	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+		return "", err
 	}
 	// Staging clears the unmerged index entries. Check those paths first,
 	// leaving the entries intact if a resolution still contains markers.

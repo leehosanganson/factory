@@ -33,10 +33,12 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 	source, dir := t.TempDir(), filepath.Join(t.TempDir(), "checkout")
 	git(source, "init", "-b", "main")
 	write(source, "list", "old\n")
-	write(source, ".gitignore", "local*\n")
+	write(source, ".gitignore", "local*\nreport\n")
 	git(source, "add", ".")
 	git(source, "commit", "-m", "start")
 	git(source, "clone", source, dir)
+	write(dir, "report", "private")
+	write(source, ".gitignore", "local*\n")
 	write(source, "list", "newer\n")
 	write(source, "added", "added\n")
 	write(source, "local", "theirs\n")
@@ -72,6 +74,10 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	reports, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*", "report"))
+	if len(reports) != 1 {
+		t.Fatal("missing report", reports)
+	}
 	kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*", "local"))
 	if len(kept) != 1 {
 		t.Fatal("the ignored file is gone", kept)
