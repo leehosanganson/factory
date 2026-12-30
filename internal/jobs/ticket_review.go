@@ -106,6 +106,10 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	if !s.hasCriteria && s.Thread.CompletedAt == nil && s.StepTurn() == NobodyTurn {
 		d.CommentBack = true
 	}
+	if g := s.githubChecks(); g.blocks() {
+		d.TakeOver = g.State == "waiting" || g.State == "offline" || g.State == "failed"
+		return d
+	}
 	if step.Checker == SkipStep && s.StepTurn() != NobodyTurn {
 		return d
 	}

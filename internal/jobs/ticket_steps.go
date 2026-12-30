@@ -52,15 +52,16 @@ var ErrCheckCriteria = errors.New("Add at least one success criterion before sta
 type TicketStep struct {
 	published  bool
 	finished   bool
-	WaitReason string       `json:"wait_reason,omitempty"`
-	JobID      string       `json:"job_id"`
-	Kind       string       `json:"kind"`
-	Builder    string       `json:"builder"`
-	Checker    string       `json:"checker"`
-	Agent      string       `json:"agent"`
-	State      Status       `json:"state"`
-	Round      int          `json:"round"`
-	Report     *CheckReport `json:"report,omitempty"`
+	WaitReason string        `json:"wait_reason,omitempty"`
+	JobID      string        `json:"job_id"`
+	Kind       string        `json:"kind"`
+	Builder    string        `json:"builder"`
+	Checker    string        `json:"checker"`
+	Agent      string        `json:"agent"`
+	State      Status        `json:"state"`
+	Round      int           `json:"round"`
+	GitHub     *GitHubChecks `json:"github_checks,omitempty"`
+	Report     *CheckReport  `json:"report,omitempty"`
 }
 
 type CheckReport struct {
@@ -138,7 +139,7 @@ func (step TicketStep) save(ctx context.Context, tx *sql.Tx, id string) error {
 // ChangeTicketStep edits only an unclaimed turn. The next check can also
 // change while the builder works. Lock in claim order: job, then ticket.
 func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, operator bool, job, kind, previous, next string, shown ...*ShownAssignment) (AgentAssignment, error) {
-	if kind != "build" && kind != "check" || next == AgentAutomatic || next == "" || next != OwnerStep && next != SkipStep && !ValidAgentName(next) {
+	if kind != "build" && kind != "check" && kind != "github" || next == AgentAutomatic || next == "" || next != OwnerStep && next != SkipStep && !ValidAgentName(next) {
 		return AgentAssignment{}, ErrInvalidInput
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -167,8 +168,10 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 		return AgentAssignment{}, err
 	}
 	expected := expectedAssignment(shown)
-	if err := prepareIssueStart(ctx, tx, id, snap.Thread.GitHub, expected.review(), true); err != nil {
-		return AgentAssignment{}, err
+	if kind != "github" {
+		if err := prepareIssueStart(ctx, tx, id, snap.Thread.GitHub, expected.review(), true); err != nil {
+			return AgentAssignment{}, err
+		}
 	}
 	if next == OwnerStep && !expected.matchesOwnerChange(snap) {
 		return AgentAssignment{}, ErrInvalidTransition
@@ -179,6 +182,16 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 	step := snap.Steps[len(snap.Steps)-1]
 	if step.JobID != job {
 		return AgentAssignment{}, ErrInvalidTransition
+	}
+	if kind == "github" {
+		if err = s.stopGitHubWait(ctx, tx, snap, actor, previous, next); err != nil {
+			return AgentAssignment{}, err
+		}
+		snap, err = s.threadSnapshotTx(ctx, tx, id, "")
+		if err != nil {
+			return AgentAssignment{}, err
+		}
+		return AgentAssignment{Thread: snap}, tx.Commit()
 	}
 	if snap.StepTurn() == PersonTurn {
 		if step.Kind != "build" || step.finished || kind != "check" || snap.Thread.StartedAt == nil {
@@ -356,11 +369,15 @@ func (s *PostgresStore) MarkCheckedHead(ctx context.Context, step TicketStep, he
 	}
 	var stale bool
 	err := s.db.QueryRowContext(ctx, `UPDATE factory_ticket_steps
-		SET report=jsonb_set(report::jsonb, '{stale}', 'true')::text
+		SET report=jsonb_set(report::jsonb, '{stale}', 'true')::text,
+            github_checks=CASE WHEN github_checks->>'state' IN ('waiting','offline','failed') THEN '{"state":"stale"}'::jsonb END
 		WHERE job_id=$1 AND NOT report::jsonb ? 'stale'
 		RETURNING report::jsonb->>'stale'`, step.JobID).Scan(&stale)
 	if err == nil {
 		r.Stale = stale
+		if step.GitHub.blocks() {
+			*step.GitHub = GitHubChecks{State: "stale"}
+		}
 	}
 }
 
@@ -726,6 +743,16 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 			}
 			if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET report=$1,finished=$3 WHERE job_id=$2`, string(raw), job, !r.Stale && r.Answer == "good"); err != nil {
 				return err
+			}
+			if !r.Stale && r.Answer == "good" && r.Commit != "" {
+				if result := current.DeliveredResult(); result != nil && result.Provider != nil && result.Provider.Provider == ProviderGitHub && result.Provider.Number > 0 {
+					if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET github_checks='{"state":"waiting"}' WHERE job_id=$1`, job); err != nil {
+						return err
+					}
+					if _, err = tx.ExecContext(ctx, `INSERT INTO factory_github_check_waits(job_id) VALUES($1)`, job); err != nil {
+						return err
+					}
+				}
 			}
 			if r.Stale {
 				e.AwaitingAnswer = &AwaitingAnswer{Question: "The criteria changed during the check. Should we check again?"}

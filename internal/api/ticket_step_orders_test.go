@@ -579,7 +579,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							out.Branch = policy.TargetBranch(c.Attempt.JobID)
 							must(s.RecordRemotePublicationCommit(c.Attempt, out.Commit))
 							must(s.FinishRemotePublicationAttempt(c.Attempt, restjobs.StatusSucceeded, e, restjobs.RemotePublicationResult{Outcome: &out}))
-							published = &fakeGitHub{head: out.Commit, branch: out.Branch}
+							published = &fakeGitHub{head: out.Commit, branch: out.Branch, base: "main", checks: "success"}
 							github := httptest.NewServer(published)
 							defer github.Close()
 							h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(github.URL, mergeToken, github.Client(), nil)
@@ -598,6 +598,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						}
 						if action != "publish" {
 							must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusSucceeded, e))
+							if action == "pass" && published != nil {
+								h.pollGitHubChecks(t.Context())
+							}
 						}
 						if (action == "publish" || action == "folder" || action == "finish" && step.Round == 1) && roles["check"] != "" && step.Checker != restjobs.SkipStep && step.Checker != restjobs.OwnerStep {
 							oneLive(read(), roles["check"])

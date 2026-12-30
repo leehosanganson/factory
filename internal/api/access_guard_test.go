@@ -29,6 +29,7 @@ var rawReads = []string{
 var rawReadsAllowed = map[string]string{
 	// No person asks: work the server does on its own.
 	"phone_alerts.go":                    "builds the operator's alerts",
+	"github_checks.go pollGitHubChecks":  "checks the current delivery in the background without a viewer",
 	"merged_reviews.go RunMergedReviews": "checks published results without a viewer",
 	"merged_reviews.go savedReview":      "a published request selected by the Controller or already visible to its holder",
 	"phone_reminders.go":                 "builds the operator's reminders",

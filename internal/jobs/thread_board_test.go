@@ -39,6 +39,8 @@ func rewindTicketSteps(postgres bool) []string {
 		`ALTER TABLE factory_threads DROP COLUMN github_reviewed`,
 		`ALTER TABLE factory_threads DROP COLUMN github_checked`,
 		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_issues.sql'`,
+		`DROP TABLE IF EXISTS factory_github_check_waits`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_checks.sql'`,
 		`DROP TABLE factory_ticket_steps`,
 	}
 	if postgres {

@@ -517,6 +517,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		}
 		if checker != "" {
 			if step.feedback != "" {
+				if current.githubChecks().blocks() {
+					request, ok = ticketRequest(ThreadRepository(current), step.feedback, agent), true
+				}
 				request.Task = step.feedback
 			}
 			lines, err := stepCriteria(ctx, tx, current.Thread)

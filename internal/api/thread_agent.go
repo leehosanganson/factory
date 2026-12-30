@@ -230,7 +230,8 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
-	if agent != "" || input.Step != nil {
+	// Ending a GitHub wait does not start work, even if the project is offline.
+	if agent != "" || input.Step != nil && input.Step.Kind != "github" {
 		current, err := h.viewer(r, caller).OwnThread(threadID)
 		if err != nil {
 			h.writeManagerError(w, err)
@@ -283,7 +284,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		}
 	} else if step := input.Step; step != nil {
 		assign := step.Action == "assign"
-		if input.Checker != nil || input.Start != nil || key != "" || step.Job == "" || step.Kind != "build" && step.Kind != "check" || !assign && step.Action != "skip" && step.Action != "take" || assign != (agent != "") || agent == restjobs.AgentAutomatic {
+		if input.Checker != nil || input.Start != nil || key != "" || step.Job == "" || step.Kind != "build" && step.Kind != "check" && step.Kind != "github" || !assign && step.Action != "skip" && step.Action != "take" || assign != (agent != "") || agent == restjobs.AgentAutomatic {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent, skip the step or take it yourself.")
 			return
 		}

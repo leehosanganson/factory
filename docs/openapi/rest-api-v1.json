@@ -7546,6 +7546,7 @@
           "restart": {"type":"boolean", "description":"Use POST jobs to retry the step, including a check whose criteria changed or whose published commit Factory has recorded as changed."}
         }
       },
+      "GitHubCheckState": {"type":"string","enum":["waiting","offline","failed","passed","stale","stopped"]},
       "TicketStep": {
         "type": "object",
         "description": "Step history. Each role names an agent, @owner for a person or @skip for a skipped role. Use step_turn for the current turn. A withdrawn job_id identifies the choice, not an active job.",
@@ -7554,6 +7555,13 @@
           "agent": {"type":"string"}, "builder": {"type":"string"}, "checker": {"type":"string"},
           "kind": {"enum":["build","check"]}, "job_id": {"type":"string"}, "state": {"type":"string"}, "round": {"enum":[1,2],"description":"Automatic round. Answers and comments resume the same step and round. A manual retry after round 2 stays at 2 and cannot trigger another automatic build."},
           "wait_reason": {"enum":["agent_unavailable","needs_step_worker","worker_unavailable"]},
+          "github_checks": {
+            "type":"object", "required":["state"], "description":"GitHub results for report.commit. Only passed permits review. No field on older steps or when no checks apply.",
+            "properties": {
+              "state":{"$ref":"#/components/schemas/GitHubCheckState"},
+              "failed":{"type":"array","items":{"type":"object","required":["name","url","required"],"properties":{"name":{"type":"string"},"url":{"type":"string","format":"uri"},"required":{"type":"boolean"}}}}
+            }
+          },
           "report": {
             "type":"object", "required":["answer","results"],
             "properties": {
@@ -7583,7 +7591,7 @@
             "description": "Only a person. Change a queued step or the next check during a build. Send the latest job_id and previous choice from the ticket, including @skip and @owner. For assign send a different named agent in agent; for skip or take send an empty agent. Take assigns ownership to the caller and requires matching shown alongside step. Only named agents must differ. Edit queued steps in either order. Skipping build gives check the turn. A person on the current step gets a working ticket with manual completion; skipping both gives an unstarted ticket. Neither action counts as a stopped run. Omit checker, start and Idempotency-Key. A changed or started step returns 409 step_changed.",
             "required": ["kind", "job_id", "previous", "action"],
             "properties": {
-              "kind": {"type":"string", "enum":["build","check"]},
+              "kind": {"type":"string", "enum":["build","check","github"], "description":"For github, previous is the current github_checks.state. Use skip to stop waiting or take to stop and take ownership. Neither action approves the change."},
               "job_id": {"type":"string"}, "previous": {"type":"string"},
               "action": {"type":"string", "enum":["assign","skip","take"]}
             }
@@ -7602,7 +7610,7 @@
         "required": [ "thread", "job", "replayed" ],
         "properties": {
           "start_pending": {"type":"boolean"},
-          "thread": { "type": "object", "properties":{"review":{"$ref":"#/components/schemas/TicketReview"},"step_turn":{"$ref":"#/components/schemas/StepTurn"},"active_step":{"type":"string"},"owner_revision":{"type":"integer","format":"int64"},"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
+          "thread": { "type": "object", "properties":{"github_check_state":{"$ref":"#/components/schemas/GitHubCheckState"},"review":{"$ref":"#/components/schemas/TicketReview"},"step_turn":{"$ref":"#/components/schemas/StepTurn"},"active_step":{"type":"string"},"owner_revision":{"type":"integer","format":"int64"},"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
           "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
           "replayed": { "type": "boolean" }
         }
@@ -7815,6 +7823,7 @@
           "github_number": {"type":"integer","description":"Source issue number in the dashboard."},
           "github_issue": {"$ref":"#/components/schemas/GitHubIssue"},
           "review": {"$ref":"#/components/schemas/TicketReview"},
+          "github_check_state": {"$ref":"#/components/schemas/GitHubCheckState"},
           "step_turn": {"$ref":"#/components/schemas/StepTurn"},
           "steps": {"type":"array","description":"Dashboard ticket detail for the submitter or owner, in admission order.","items":{"$ref":"#/components/schemas/TicketStep"}},
           "blocked_count": {"type":"integer","minimum":0},

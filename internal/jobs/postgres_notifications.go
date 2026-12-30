@@ -88,11 +88,15 @@ func (s *PostgresStore) insertThreadNotification(ctx context.Context, tx *sql.Tx
 // follows the attempt the owner started after it.
 const postgresThreadStatusSQL = `SELECT CASE
 		WHEN personal_step OR NOT EXISTS(SELECT 1 FROM factory_thread_jobs WHERE thread_id=$1) THEN 'todo'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=$1) AND j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership o WHERE o.job_id=j.id AND o.lease_until>clock_timestamp())) THEN 'need_attention'
+ WHEN gate.state IN ('waiting','offline') THEN 'in_progress'
+ WHEN gate.state IN ('failed','stale','stopped') THEN 'needs_answer'
+ WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=$1) AND j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership o WHERE o.job_id=j.id AND o.lease_until>clock_timestamp())) THEN 'need_attention'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND (j.status='queued' OR (j.status='running' AND EXISTS(SELECT 1 FROM factory_rest_worker_ownership o WHERE o.job_id=j.id AND o.lease_until>clock_timestamp())))) THEN 'in_progress'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status NOT IN ('queued','running','succeeded','failed','canceled')) THEN 'need_attention'
 		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id JOIN factory_job_verification_evidence e ON e.job_id=j.id WHERE m.thread_id=$1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=$1) AND j.status='succeeded' AND (e.evidence_json::jsonb #>> '{awaiting_answer,question}') IS NOT NULL) THEN 'needs_answer'
-		ELSE 'done' END FROM factory_threads WHERE id=$1`
+		ELSE 'done' END FROM factory_threads LEFT JOIN LATERAL (
+ SELECT s.github_checks->>'state' AS state FROM factory_thread_jobs m LEFT JOIN factory_ticket_steps s ON s.job_id=m.job_id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1
+ ) gate ON completed_at IS NULL WHERE id=$1`
 
 func postgresThreadStatus(ctx context.Context, tx *sql.Tx, threadID string) (ThreadStatus, error) {
 	var status string
