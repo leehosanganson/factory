@@ -898,7 +898,7 @@ test('on a phone every kind stays in view and the selected kind stays active', a
 
 test('asset filters show pictures, linked code and active schedules from their own sources', async ({ page }) => {
   await signIn(page);
-  await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { projects: [{ alias: 'site', url: 'https://example.org/team/site' }] } }));
+  await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { projects: [{ alias: 'site', url: 'https://example.org/team/site', added_at: hours(3) }] } }));
   await page.route('**/ui/api/v1/folder/notebooks/shop/pages', route => route.fulfill({ json: { pages: [], pictures: [{ file: 'shop front.jpg', size: 122 }] } }));
   await page.route('**/ui/api/v1/schedules', route => route.fulfill({ json: { schedules: [{ id: 'one', status: 'active' }, { id: 'two', status: 'removed' }] } }));
   await page.route('**/ui/api/v1/schedules/one', route => route.fulfill({ json: { id: 'one', repository: 'site', task: 'Check front page', cron: '0 8 * * *' } }));
@@ -912,8 +912,12 @@ test('asset filters show pictures, linked code and active schedules from their o
   await page.getByRole('button', { name: 'Show rows' }).click();
   await kindButton(page, 'Files').click();
   await expect(page.locator('.every-link')).toHaveCount(1);
-  await expect(page.locator('.every-link')).toHaveAttribute('href', '/ui/api/v1/folder/notebooks/shop/pictures/shop%20front.jpg');
+  await expect(page.locator('.every-link')).toHaveAttribute('href', '#everything?notebook=shop&picture=shop%20front.jpg');
   await kindButton(page, 'Code').click();
+  const site = rows(page).filter({ hasText: 'site' });
+  await expect(site).toBeVisible();
+  // The time the link was added is not the time of a commit.
+  await expect(site.locator('.every-time')).toHaveCount(0);
   await page.getByRole('button', { name: 'Show cards' }).click();
   await expect(page.locator('.asset-card', { hasText: 'site' })).toContainText('example.org');
   await kindButton(page, 'Apps').click();

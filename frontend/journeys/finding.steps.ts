@@ -21,6 +21,10 @@ When('I show {string} and search for {string}', async ({ page }, kind: string, w
   await show(page, kind);
   await page.getByRole('main').getByRole('searchbox', { name: 'Search', exact: true }).fill(words);
 });
+Then('the list shows when {string} changed', async ({ page }, title: string) => {
+  const result = assets(page).getByRole('listitem').filter({ hasText: title });
+  await expect(result.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
+});
 Then('the list has {string} and {string}', async ({ page }, first: string, second: string) => {
   await expect(assets(page).getByRole('listitem').filter({ hasText: first }).first()).toBeVisible();
   await expect(assets(page).getByRole('listitem').filter({ hasText: second }).first()).toBeVisible();

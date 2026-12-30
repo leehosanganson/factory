@@ -437,6 +437,26 @@ In both, Factory reads at most 100 texts of a ticket that may hold a link, and 5
 
 A read that a limit cut short, or that a Worker could not finish, sets `incomplete`. Some incoming sources or canvas lines can be missing. With an older Worker, Factory still asks for links by file and title to the open note and includes them with the ticket links. An older server shows only the original note links. The list refreshes when a ticket changes. An open project follows its tickets as they appear, change or leave, and so do the lines on its canvas. When changes keep coming, Factory waits at least three seconds after each read before it reads again. It stops a read after 30 seconds so the next change can trigger a refresh. Both also refresh when the live connection comes back, when a slow save of a note ends and after a minute away. A change to a note that somebody else makes shows at the next refresh.
 
+## When an asset last changed
+
+An open ticket, note, decision, research page, schedule and picture shows **Updated 3 min ago** under its title (beside the type on a note, under a project picture opened from Assets, a note, a project or a ticket), with **by** and the name when Factory knows who did it. Pictures hosted on GitHub have no update line. Hover over the line, or move keyboard focus to it, to see the exact date and time. Press it to show that date and time in its place, also on a touch screen. The words move on by themselves, and a change by somebody else shows without a reload. A screen reader reads the line and its exact time when it gets there, and is not interrupted when the words change.
+
+Assets, Backlog, the lists of a project, its canvas and the list of a notebook show the same time in short, such as **3m** or **2d**, with the exact time and any name on hover. After 30 days the day stands there, and for an earlier year the month. A time ahead of the computer's clock reads **now**. Zoomed out, a canvas leaves the times out.
+
+Only a change counts, not opening or reading. What counts depends on the kind:
+
+| Asset | Its time | Who did it |
+| --- | --- | --- |
+| Ticket | The last comment or answer, changed field or criterion, start or end of the work, and a run that was queued, started, asked or ended. A card's place on the Board and the progress of a run do not count | People who hold the ticket see the name. Everyone else on the project sees the time alone |
+| Note, decision, research | An open page has the time of its newest version. A list has the time of the file on the Worker. When the file is newer than the newest version, something outside Factory changed it | The people and agents of that version, on the open page |
+| Schedule | Its settings changed, or it was paused or resumed. Its runs stay a separate fact | The person who did it |
+| Picture | The time of the file on the Worker. An older Worker does not send it, and then nothing shows | Not known |
+| Code | No time. The Worker does not report the time of the last commit on the followed branch. Showing it remains part of [#1101](https://github.com/leehosanganson/factory/issues/1101). | |
+
+When you search **Assets**, even a note beyond the first 200 pages shows its file time if the Worker sends it. When Factory learns that you can no longer open a project, it removes its notes and matching text and repeats the search.
+
+A name that Factory no longer knows is left out. `GET /v1/threads/events` sends a `notes` event with the projects in which a note or picture changed, only for projects the reader may open. It covers changes made through Factory, not files somebody edits in the folder.
+
 ## Weekly digest ("This week")
 
 **This week** opens a digest of what got done in one calendar week. Operators and submitters open it from **This week** in Inbox, the calendar icon at the top of the Board or the command menu, and its back arrow leads to the Board. The page starts on the current week and has **Previous week** (left arrow), **This week**, and **Next week** (right arrow) controls. **Next week** stops at the current week, and **This week** is hidden while the current week is shown, so the page never offers a week that has not started. A week runs Monday to the next Monday at midnight in the browser's own time zone, and the browser sends that zone to the server.

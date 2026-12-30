@@ -7,7 +7,8 @@ import { forgetComment, ticketWrites, type CommentDraft, type CommentWrite } fro
 import type { ThreadAssign } from './assignee-picker';
 import { Face } from './face';
 import { userHref } from './route';
-import { AgentChip, updatedAgo, type Thread } from './thread-card';
+import { updatedAgo } from './dates';
+import { AgentChip, type Thread } from './thread-card';
 import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';

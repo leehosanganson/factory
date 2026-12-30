@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +92,17 @@ func TestAPictureIsAddedInPiecesListedAndRead(t *testing.T) {
 			t.Fatalf("piece at %d: size=%d hash=%s err=%v", len(read), piece.Size, piece.Hash, err)
 		}
 		read = append(read, piece.Data...)
+	}
+	again, err := folder.ListPages(context.Background(), name)
+	if err != nil || len(again.Pictures) != 1 {
+		t.Fatalf("list after read: %+v, %v", again, err)
+	}
+	data, err := json.Marshal(again.Pictures[0])
+	var listed struct {
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	if err != nil || json.Unmarshal(data, &listed) != nil || listed.UpdatedAt.IsZero() || !listed.UpdatedAt.Equal(list.Pictures[0].UpdatedAt) {
+		t.Fatalf("reading a picture must preserve its listed modification time: %s", data)
 	}
 	if !bytes.Equal(read, content) {
 		t.Fatal("the pieces do not make the picture")

@@ -105,13 +105,14 @@ func TestPostgresPastTickets(t *testing.T) {
 }
 
 // Only the newest tickets come, and only the beginning of a long request. The newest-first index finds them.
+// With fewer rows, reading a whole table costs PostgreSQL about as much as the indexes, and its choice says nothing.
 func TestPostgresPastTicketsAreBounded(t *testing.T) {
 	store := postgresTicketStore(t)
 	for _, statement := range []string{
-		`INSERT INTO factory_threads(id,submitter,created_at,repository,task,completed_at,completed_by) SELECT 'made-'||n,'alice',now(),'widget',repeat('é',9000),now()-n*interval '1 minute','alice' FROM generate_series(1,3000) n`,
-		`INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,submitter) SELECT 'job-'||n,'{"repository":"widget","task":"Go on"}','succeeded',now(),now(),n,'alice' FROM generate_series(1,6000) n`,
-		`INSERT INTO factory_thread_jobs(thread_id,job_id,position) SELECT 'made-'||(n+1)/2,'job-'||n,2-n%2 FROM generate_series(1,6000) n`,
-		`INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) SELECT 'job-'||n,'{"checks":[],"limitations":[],"reply":"Answer '||n||'"}',now() FROM generate_series(1,6000) n`,
+		`INSERT INTO factory_threads(id,submitter,created_at,repository,task,completed_at,completed_by) SELECT 'made-'||n,'alice',now(),'widget',repeat('é',9000),now()-n*interval '1 minute','alice' FROM generate_series(1,9000) n`,
+		`INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,submitter) SELECT 'job-'||n,'{"repository":"widget","task":"Go on"}','succeeded',now(),now(),n,'alice' FROM generate_series(1,18000) n`,
+		`INSERT INTO factory_thread_jobs(thread_id,job_id,position) SELECT 'made-'||(n+1)/2,'job-'||n,2-n%2 FROM generate_series(1,18000) n`,
+		`INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) SELECT 'job-'||n,'{"checks":[],"limitations":[],"reply":"Answer '||n||'"}',now() FROM generate_series(1,18000) n`,
 		`ANALYZE factory_threads, factory_jobs, factory_thread_jobs, factory_job_verification_evidence`,
 	} {
 		if _, err := store.db.Exec(statement); err != nil {

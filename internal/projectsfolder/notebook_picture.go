@@ -50,8 +50,8 @@ var pictureEnding = regexp.MustCompile(`(?i)\.(?:png|jpe?g|gif|webp)$`)
 type Picture struct {
 	File string `json:"file"`
 	Size int64  `json:"size"`
-	// UpdatedAt is set in a list of pages, and is not sent to the browser.
-	UpdatedAt time.Time `json:"-"`
+	// Only page lists include the file modification time.
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 // ValidPictureName reports whether file is a name a picture in a notebook may have: the rule for pages, with the ending

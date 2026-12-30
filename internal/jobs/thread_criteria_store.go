@@ -111,6 +111,9 @@ func changeCriterion(actor string, change CriterionChange, result *Criterion) fu
 			if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_criteria WHERE id=$1`, line.ID); err != nil {
 				return errCriteria
 			}
+			return markThreadChanged(ctx, tx, id, change.changer(actor))
+		}
+		if slices.Equal(next, lines) {
 			return nil
 		}
 		for _, c := range next {
@@ -132,7 +135,7 @@ func changeCriterion(actor string, change CriterionChange, result *Criterion) fu
 				return errCriteria
 			}
 		}
-		return nil
+		return markThreadChanged(ctx, tx, id, change.changer(actor))
 	}
 }
 
