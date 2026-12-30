@@ -500,7 +500,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if i < len(plan.checks) {
 				name = pullRequestCheckName(plan.checks[i])
 			}
-			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
+			outcome := check.Outcome
+			if outcome == restjobs.VerificationNotCompleted && check.Detail == restjobs.VerificationSkippedDetail {
+				outcome = "skipped"
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: outcome})
 		}
 		commit, err = prepare(change)
 		if err == nil {
@@ -513,6 +517,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				evidence.Notes, evidence.NotesLeftOut = nil, nil
 				for i, c := range evidence.Checks {
 					evidence.Checks[i] = restjobs.VerificationCheck{Name: c.Name, Outcome: c.Outcome}
+					if c.Detail == restjobs.VerificationSkippedDetail {
+						evidence.Checks[i].Detail = restjobs.VerificationSkippedDetail
+					}
 				}
 			}
 		}

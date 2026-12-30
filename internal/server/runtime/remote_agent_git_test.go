@@ -504,7 +504,10 @@ func TestHeldWorkStaysOffRemote(t *testing.T) {
 			bare := localPush(t, root)
 			token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
 			c := &agentGitController{delivery: true, secretCheck: modern}
-			runScriptAttempt(t, c, 0, scriptAgent{script: "echo safe > keep; printf '%s' '" + token + "' > draft.txt"}, []string{"true"}, root, results, barePublisher{})
+			runScriptAttempt(t, c, 0, scriptAgent{script: "echo safe > keep; printf '%s' '" + token + "' > draft.txt"}, []string{"sh", "-c", `mkdir "$FACTORY_CHECK_SKIPPED"`}, root, results, barePublisher{})
+			if checks := c.finished.Evidence.Checks; len(checks) != 1 || checks[0].Detail != restjobs.VerificationSkippedDetail {
+				t.Fatalf("held change lost its skip: %+v", checks)
+			}
 			p := c.finished.Publication
 			if p == nil || p.Uncertain || c.finished.Status != restjobs.StatusFailed || strings.Contains(c.finishBody, token) || strings.Contains(unzipText(c.zip), token) || folderTestGit(t, bare, "branch", "--list", "factory/*") != "" {
 				t.Fatal("secret escaped or push not blocked")
@@ -641,6 +644,19 @@ func TestDownloadAfterFailedDraft(t *testing.T) {
 		t.Fatal("ordinary download lost the draft")
 	}
 }
+
+func TestSkippedCheckPublishes(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true}
+	p := &remotePublisherFake{}
+	runScriptAttempt(t, c, 0, scriptAgent{script: `printf 'test-changed:\n\t@mkdir "$$FACTORY_CHECK_SKIPPED"\ncheck:\n\t@echo quick\n' > Makefile`}, nil, root, results, p)
+	checks := c.finished.Evidence.Checks
+	if p.calls != 1 || len(checks) != 2 || checks[0].Detail != restjobs.VerificationSkippedDetail || checks[1].Outcome != restjobs.VerificationPassed || checks[1].Output != "quick" || !strings.Contains(p.last.Summary, "`make test-changed` skipped") {
+		t.Fatalf("checks=%+v PR=%s", checks, p.last.Summary)
+	}
+}
+
 func TestAdvisoryTimeoutPublishes(t *testing.T) {
 	previous := remoteCheckTimeout
 	remoteCheckTimeout = 250 * time.Millisecond
