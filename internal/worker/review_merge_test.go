@@ -43,6 +43,9 @@ case " $* " in *" merge --no-ff "*) exit %s;; esac
 			path := os.Getenv("PATH")
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
 			begin := func() (bool, string, error) {
+				if err := SettleReviewMerge(t.Context(), checkout, "Test", "test@example.invalid"); err != nil {
+					return false, "", err
+				}
 				return BeginReviewMerge(t.Context(), checkout, source, base, "Test", "test@example.invalid")
 			}
 			for attempt := 1; attempt <= 2; attempt++ {
@@ -105,18 +108,15 @@ func TestReviewMerge(t *testing.T) {
 				path := filepath.Join(dir, "map.ts")
 				partial := "progress\n<<<<<<< HEAD\nticket\n=======\nproject\n>>>>>>> main\n"
 				nestedWrite(t, path, partial)
-				if active, file, err := begin(); !active || file != "map.ts" || err != nil {
-					t.Fatalf("resume %v %q %v", active, file, err)
-				}
-				if got, err := os.ReadFile(path); err != nil || string(got) != partial {
-					t.Fatalf("lost pending edits: %q %v", got, err)
-				}
 				draft := strings.Repeat("x", 150)
 				nestedWrite(t, filepath.Join(dir, draft), "draft")
 				git("switch", "main")
 				write("later", "newer")
 				base = save()
 				git("switch", "ticket")
+				if err := SettleReviewMerge(t.Context(), dir, "Test", "test@example.invalid"); err != nil {
+					t.Fatal(err)
+				}
 				if active, file, err := begin(); !active || file != "map.ts" || err != nil {
 					t.Fatalf("restart %v %q %v", active, file, err)
 				}

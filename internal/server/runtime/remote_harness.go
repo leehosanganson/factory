@@ -165,18 +165,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	default:
 		ws, err = manager.CreateContext(ctx, id)
 	}
-	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+	if err != nil {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
-	if err == nil && resume {
-		removeHeldDescriptions(ws.WorktreePath)
+	if resume {
 		// A run that failed, or an older Factory, can have left a repository.
 		if err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); err != nil {
 			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
-	}
-	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		if continuing {
+			err = restworker.SettleReviewMerge(ctx, ws.WorktreePath, config.CommitName, config.CommitEmail)
+			if err != nil || !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+			}
+		}
+		removeHeldDescriptions(ws.WorktreePath)
 	}
 	if claim.FolderProject != nil && startErr == nil {
 		start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, before)

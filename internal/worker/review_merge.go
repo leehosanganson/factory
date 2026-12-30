@@ -9,8 +9,62 @@ import (
 	"strings"
 )
 
-// BeginReviewMerge keeps MERGE_HEAD in the Worker's checkout across questions
-// and failed checks. The agent gets files, not the Git directory.
+func abortReviewMerge(ctx context.Context, dir, guard string) error {
+	if RemoteChangesGit(ctx, dir, nil, "merge", "--abort").Run() != nil {
+		if err := RemoteChangesGit(ctx, dir, nil, "reset", "--merge").Run(); err != nil {
+			return err
+		}
+	}
+	return os.Remove(guard)
+}
+
+// SettleReviewMerge runs before advancing a retained ticket checkout. Even
+// when neither branch moved, retry from a clean index, not a partial resolution.
+func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
+	if err != nil {
+		return err
+	}
+	// A guarded merge never reached the agent. Finish any interrupted abort.
+	guard := filepath.Join(gitDir, "factory-merge-starting")
+	if _, err := os.Stat(guard); err == nil {
+		return abortReviewMerge(ctx, dir, guard)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	pending, err := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
+	if err != nil {
+		return err
+	}
+	// Keep even partial resolutions out of the history we may push.
+	// Cleanup checks for unsent commits, so a tree alone is not enough.
+	if err := git("add", "--all").Run(); err != nil {
+		return err
+	}
+	if err := refuseStagedRepositories(ctx, dir); err != nil {
+		return err
+	}
+	tree, err := RemoteChangesOutput(git("write-tree"))
+	if err != nil {
+		return err
+	}
+	copyID, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", "HEAD", "-p", pending, "-m", "Keep unfinished review merge"))
+	if err != nil {
+		return err
+	}
+	if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
+		return err
+	}
+	return git("reset", "--merge").Run()
+}
+
+// BeginReviewMerge keeps MERGE_HEAD while the agent and checks run.
 func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string) (bool, string, error) {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
 	shallow, err := RemoteChangesOutput(git("rev-parse", "--is-shallow-repository"))
@@ -24,89 +78,37 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err := git(append(args, "--", source, "HEAD", base)...).Run(); err != nil {
 		return false, "", err
 	}
-	// MERGE_HEAD alone cannot distinguish a failed command from a merge
-	// handed to the agent. Keep the guard across interrupted cleanup.
 	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
 	if err != nil {
 		return false, "", err
 	}
 	guard := filepath.Join(gitDir, "factory-merge-starting")
-	abort := func() error {
-		if git("merge", "--abort").Run() != nil {
-			if err := git("reset", "--merge").Run(); err != nil {
-				return err
-			}
-		}
-		return os.Remove(guard)
+	if git("merge-base", "--is-ancestor", base, "HEAD").Run() == nil {
+		return false, "", nil
 	}
-	if _, err := os.Stat(guard); err == nil {
-		if err := abort(); err != nil {
-			return false, "", err
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	dirty, err := RemoteChangesOutput(git("status", "--porcelain"))
+	if err != nil || dirty != "" {
+		return false, "", errors.New("local changes")
+	}
+	if err := os.Mkdir(guard, 0700); err != nil {
 		return false, "", err
 	}
-	pending, _ := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
-	if pending != "" && pending != base {
-		// Keep even partial resolutions out of the history we may push.
-		// Cleanup checks for unsent commits, so a tree alone is not enough.
-		if err := git("add", "--all").Run(); err != nil {
-			return false, "", err
-		}
-		if err := refuseStagedRepositories(ctx, dir); err != nil {
-			return false, "", err
-		}
-		tree, err := RemoteChangesOutput(git("write-tree"))
-		if err != nil {
-			return false, "", err
-		}
-		copyID, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", "HEAD", "-p", pending, "-m", "Keep unfinished review merge"))
-		if err != nil {
-			return false, "", err
-		}
-		if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
-			return false, "", err
-		}
-		if err := git("reset", "--merge").Run(); err != nil {
-			return false, "", err
-		}
-		pending = ""
+	mergeErr := git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
+	// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
+	var exit *exec.ExitError
+	if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
+		return false, "", errors.Join(mergeErr, abortReviewMerge(ctx, dir, guard))
 	}
-	var mergeErr error
-	starting := pending == ""
-	if starting {
-		if git("merge-base", "--is-ancestor", base, "HEAD").Run() == nil {
-			return false, "", nil
-		}
-		dirty, err := RemoteChangesOutput(git("status", "--porcelain"))
-		if err != nil || dirty != "" {
-			return false, "", errors.New("local changes")
-		}
-		if err := os.Mkdir(guard, 0700); err != nil {
-			return false, "", err
-		}
-		mergeErr = git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
-		// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
-		var exit *exec.ExitError
-		if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
-			return false, "", errors.Join(mergeErr, abort())
-		}
-		pending, _ = RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
-		if pending != base {
-			return false, "", errors.Join(errors.New("could not start merge"), abort())
-		}
+	pending, err := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
+	if err != nil || pending != base {
+		return false, "", errors.Join(errors.New("could not start merge"), abortReviewMerge(ctx, dir, guard))
 	}
 	files, readErr := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
-	if starting {
-		if readErr != nil || (mergeErr != nil && len(files) == 0) {
-			return false, "", errors.Join(mergeErr, readErr, abort())
-		}
-		if err := os.Remove(guard); err != nil {
-			return false, "", err
-		}
+	if readErr != nil || (mergeErr != nil && len(files) == 0) {
+		return false, "", errors.Join(mergeErr, readErr, abortReviewMerge(ctx, dir, guard))
 	}
-	if readErr != nil {
-		return false, "", readErr
+	if err := os.Remove(guard); err != nil {
+		return false, "", err
 	}
 	if len(files) == 0 {
 		return true, "", nil

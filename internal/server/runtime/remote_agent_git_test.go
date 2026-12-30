@@ -360,9 +360,34 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	return jobID
 }
 
+type reviewCheckoutCase struct {
+	mode, movement, retry string
+}
+
 func TestReviewCheckout(t *testing.T) {
+	var cases []reviewCheckoutCase
 	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
-		t.Run(mode, func(t *testing.T) {
+		cases = append(cases, reviewCheckoutCase{mode: mode})
+	}
+	testReviewCheckouts(t, cases)
+}
+
+func TestReviewRetry(t *testing.T) {
+	var cases []reviewCheckoutCase
+	for _, mode := range []string{"unresolved", "failed-check", "git-failed"} {
+		for _, movement := range []string{"neither", "main", "ticket", "both"} {
+			for _, retry := range []string{"update", "correction", "other-update", "other-correction"} {
+				cases = append(cases, reviewCheckoutCase{mode, movement, retry})
+			}
+		}
+	}
+	testReviewCheckouts(t, cases)
+}
+
+func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
+	for _, tc := range cases {
+		mode, movement, retry := tc.mode, tc.movement, tc.retry
+		t.Run(filepath.Join(mode, movement, retry), func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
 			bare := localPush(t, root)
@@ -414,7 +439,7 @@ func TestReviewCheckout(t *testing.T) {
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			script, check := "grep -qx human keep.txt", "true"
 			head := folderTestGit(t, bare, "rev-parse", branch)
-			clean := mode == "update" || mode == "failed-check"
+			clean := mode == "update" || mode == "failed-check" || mode == "git-failed"
 			c.update = clean || mode == "conflict"
 			if clean || mode == "conflict" || mode == "unresolved" || mode == "advanced" {
 				run("switch", "--detach", previous)
@@ -433,7 +458,7 @@ func TestReviewCheckout(t *testing.T) {
 					script += "; printf 'human\\nproject\\n' > keep.txt"
 				}
 				check = "grep -qx landed project.txt && grep -qx human keep.txt"
-				if mode == "failed-check" {
+				if mode == "failed-check" || mode == "git-failed" {
 					check = "echo failed; exit 1"
 				}
 			}
@@ -448,19 +473,12 @@ func TestReviewCheckout(t *testing.T) {
 				if prompt != "" || c.finished.Evidence.Failure != want || c.finished.Publication != nil || (mode == "moved-again" && reads != 2) {
 					t.Fatalf("ran=%t reads=%d failure=%s", prompt != "", reads, c.finished.Evidence.Failure)
 				}
-			case "failed-check":
+			case "failed-check", "git-failed":
 				if checks := c.finished.Evidence.Checks; len(checks) != 1 || checks[0].Outcome != restjobs.VerificationFailed || checks[0].Output != "failed" {
 					t.Fatalf("lost failed Update check: %+v", checks)
 				}
 				if c.finished.Status != restjobs.StatusFailed || c.finished.Evidence.Failure != restjobs.FailureChecks || folderTestGit(t, bare, "rev-parse", branch) != head {
 					t.Fatal("published after failing check")
-				}
-				mustWrite(t, filepath.Join(root, "project.txt"), "newer\n", 0600)
-				run("commit", "-qam", "advance again")
-				run("push", bare, "HEAD:refs/heads/main")
-				runScriptAttempt(t, c, 2, scriptAgent{prompt: &prompt}, []string{"grep", "-qx", "newer", "project.txt"}, root, results, p)
-				if prompt != "" || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
-					t.Fatalf("retry ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
 				}
 			case "conflict", "advanced", "update":
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
@@ -488,6 +506,55 @@ func TestReviewCheckout(t *testing.T) {
 			default:
 				if c.finished.Status != restjobs.StatusSucceeded || prompt == "" || (mode == "fresh" && !strings.Contains(prompt, "person added commits")) {
 					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+				}
+			}
+			if retry == "" {
+				return
+			}
+			dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
+			if mode == "git-failed" {
+				// Simulate a stop after Git wrote MERGE_HEAD but before its exit was verified.
+				if err := os.Mkdir(filepath.Join(dir, ".git", "factory-merge-starting"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				mustWrite(t, filepath.Join(dir, "draft"), "partial\n", 0600)
+			}
+			if movement == "main" || movement == "both" {
+				mustWrite(t, filepath.Join(root, "project.txt"), "newer\n", 0600)
+				run("commit", "-qam", "advance again")
+				run("push", bare, "HEAD:refs/heads/main")
+			}
+			if movement == "ticket" || movement == "both" {
+				run("switch", "--detach", head)
+				mustWrite(t, filepath.Join(root, "added"), "human\n", 0600)
+				run("add", "added")
+				run("commit", "-qm", "ticket advanced")
+				run("push", bare, "HEAD:refs/heads/"+branch)
+				head = folderTestGit(t, bare, "rev-parse", branch)
+			}
+			other := strings.HasPrefix(retry, "other-")
+			if other {
+				results = resolvedTempDir(t)
+			}
+			c.update = strings.HasSuffix(retry, "update")
+			prompt = ""
+			base := folderTestGit(t, bare, "rev-parse", "main")
+			check = "test ! -e draft && grep -qx human keep.txt && grep -qx " + folderTestGit(t, bare, "show", "main:project.txt") + " project.txt"
+			runScriptAttempt(t, c, 2, scriptAgent{script: "printf 'human\\nproject\\n' > keep.txt", prompt: &prompt}, []string{"sh", "-c", check}, root, results, p)
+			if (prompt != "") != (!c.update || !clean) || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+base {
+				t.Fatalf("retry ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+			}
+			if mode != "git-failed" {
+				if other {
+					if data, err := os.ReadFile(filepath.Join(dir, "draft")); err != nil || string(data) != "partial\n" {
+						t.Fatal("other Worker changed the draft")
+					}
+				} else {
+					ref := folderTestGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/factory/review-copies")
+					if ref == "" || folderTestGit(t, dir, "show", ref+":draft") != "partial" {
+						t.Fatal("missing local draft")
+					}
 				}
 			}
 		})
