@@ -30,7 +30,7 @@ func (h *Handler) handInUsers(folder string) []handInUser {
 	return users
 }
 
-func (h *Handler) handInPrompt(folder, thread string, planning bool) string {
+func (h *Handler) handInPrompt(folder, thread string, planning, reply bool) string {
 	users := h.handInUsers(folder)
 	slices.SortFunc(users, func(a, b handInUser) int { return strings.Compare(a.name, b.name) })
 	var out strings.Builder
@@ -38,7 +38,9 @@ func (h *Handler) handInPrompt(folder, thread string, planning bool) string {
 		out.WriteString("\n\nTickets in hand-in/tickets are suggestions only. Nobody starts work. Suggest a name before the title with:\n---\nassign: <name>\n---\n")
 	} else {
 		out.WriteString("\n\nGive out tickets only when it helps the task. An assigned agent starts work. A ticket in hand-in/tickets can begin with these lines before the title:\n---\nassign: <name>\n---\n")
-		if id := h.ticketAssetID(thread); id != "" {
+		if reply {
+			out.WriteString("To assign another open ticket in this project, include ticket: <ID> in that block and write a comment below it instead of a title.\n")
+		} else if id := h.ticketAssetID(thread); id != "" {
 			out.WriteString("To give an existing open ticket in this project, include its ID in that block. For this ticket use ticket: " + id + ". Write a comment below the block instead of a title.\n")
 		}
 	}
@@ -112,6 +114,9 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 		if asset.Kind != restjobs.AssetTicket || asset.Project != r.folder {
 			return "", unavailable
 		}
+		if r.reply && asset.ID == r.thread {
+			return "", handInRefused("a reply cannot assign this ticket")
+		}
 		if _, err = r.person.OwnThread(asset.ID); err != nil {
 			if errors.Is(err, restjobs.ErrNotFound) {
 				return "", unavailable
@@ -160,8 +165,10 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 		reason = "no user with that name can open this project"
 	case len(matches) > 1:
 		reason = "more than one user has that name"
-	case matches[0].agent != "" && (!r.person.CanOpen(r.folder) || !r.h.assignmentAllowed(r.folder)):
-		reason = "the person cannot start work here"
+	case matches[0].agent != "":
+		if allowed, _ := r.h.assignmentIn(ctx, r.folder); !allowed || !r.person.CanOpen(r.folder) {
+			reason = "the person cannot start work here"
+		}
 	}
 	if reason != "" {
 		if existing {

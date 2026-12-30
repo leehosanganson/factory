@@ -215,9 +215,12 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: invalid schema")
 	}
-	if raw, exists := fields["max_concurrent_jobs"]; exists {
-		var jobs int
-		if json.Unmarshal(raw, &jobs) != nil || jobs < 1 || jobs > maxWorkerConcurrency {
+	for name, raw := range fields {
+		if !strings.EqualFold(name, "max_concurrent_jobs") {
+			continue
+		}
+		var jobs *int
+		if json.Unmarshal(raw, &jobs) != nil || jobs == nil {
 			return RemoteWorkerConfig{}, fmt.Errorf("invalid remote Worker config: %w", errWorkerConcurrency)
 		}
 	}
@@ -235,6 +238,9 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: invalid schema")
+	}
+	if config.MaxConcurrentJobs < 1 || config.MaxConcurrentJobs > maxWorkerConcurrency {
+		return RemoteWorkerConfig{}, fmt.Errorf("invalid remote Worker config: %w", errWorkerConcurrency)
 	}
 	if err := config.Validate(); err != nil {
 		return RemoteWorkerConfig{}, fmt.Errorf("invalid remote Worker config: %w", err)

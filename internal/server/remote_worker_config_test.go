@@ -122,6 +122,8 @@ func TestRemoteWorkerConcurrencyConfig(t *testing.T) {
 		{"Pi explicit two", pi, `,"max_concurrent_jobs":2`, true},
 		{"legacy cannot opt into two", legacy, `,"max_concurrent_jobs":2`, false},
 		{"zero", pi, `,"max_concurrent_jobs":0`, false},
+		{"uppercase zero", pi, `,"MAX_CONCURRENT_JOBS":0`, false},
+		{"mixed case zero", pi, `,"Max_Concurrent_Jobs":0`, false},
 		{"negative", pi, `,"max_concurrent_jobs":-1`, false},
 		{"three", pi, `,"max_concurrent_jobs":3`, true},
 		{"maximum", pi, `,"max_concurrent_jobs":8`, true},
@@ -153,7 +155,7 @@ func TestRemoteWorkerConcurrencyConfig(t *testing.T) {
 				t.Fatalf("default concurrency = %d, want 1", loaded.MaxConcurrentJobs)
 			}
 			switch test.name {
-			case "zero", "negative", "over maximum", "string", "fraction", "null concurrency":
+			case "zero", "uppercase zero", "mixed case zero", "negative", "over maximum", "string", "fraction", "null concurrency":
 				if !strings.Contains(err.Error(), "max_concurrent_jobs must be an integer from 1 to 8") {
 					t.Fatalf("unexpected concurrency error: %v", err)
 				}

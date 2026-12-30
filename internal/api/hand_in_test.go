@@ -253,6 +253,31 @@ func (test *handInTest) mention(person string) (postgresHTTPWorkerClaim, string,
 	return claim, thread.Thread.ID, body
 }
 
+func TestPostgresReplyOnlyRetryAfterHandIn(t *testing.T) {
+	test := newHandInTest(t)
+	run, thread := test.run()
+	if res := finishPostgresHTTPWorkerJob(t, test.h, run); res.Code != http.StatusOK {
+		t.Fatalf("finish run: %d %s", res.Code, res.Body)
+	}
+	ask := func() {
+		t.Helper()
+		res := keyedRequest(test.h, "POST", "/v1/threads/"+thread+"/comments", `{"body":"@pi make tickets","reply_only":true}`, namedPrincipalToken("alice"), "ask")
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "started_job_id") {
+			t.Fatalf("comment: %d %s", res.Code, res.Body)
+		}
+	}
+	ask()
+	claim, _ := test.claimAs("reply", handInWorker)
+	test.finished(claim, handedIn()...)
+	test.restart()
+	ask()
+	replies, err := test.store.ThreadReplies(t.Context(), thread)
+	if err != nil || len(replies) != 1 {
+		t.Fatalf("replies %+v: %v", replies, err)
+	}
+	test.checkMade(replies[0].Text, thread, "alice")
+}
+
 func TestPostgresHandInOfAMention(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread, body := test.mention("admin")
@@ -328,6 +353,51 @@ func TestPostgresHandInAndCancellation(t *testing.T) {
 				t.Fatalf("a %s run made %v and %v", status, made, test.notes.pages)
 			}
 		})
+	}
+}
+
+func TestPostgresHandInCannotCreateDatabasePage(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	if err := test.store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
+		t.Fatal(err)
+	}
+	test.h.keepNotebooksIn(test.store)
+	answer := test.finished(claim, note("decision.md", "# Decision"))
+	if !strings.Contains(answer, "`decision.md`: the notes cannot take it") {
+		t.Errorf("answer: %s", answer)
+	}
+}
+
+func TestPostgresHandInRetryChecksOriginalNotebook(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	file := note("decision.md", "# Decision")
+	test.notes.down = true
+	if code, _ := test.finish(claim, "succeeded", file); code != http.StatusServiceUnavailable {
+		t.Fatalf("first attempt: %d", code)
+	}
+	test.notes.down = false
+	// A new destination is available, but the retry remembers the original one.
+	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		groups, err := tx.StoredProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		return tx.PlaceFolder(ctx, "garden", groups[0].ID, false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	test.h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{
+		{Name: "plan", State: "ready", Kind: "notebook", Versioned: true},
+		{Name: "garden", State: "ready", Kind: "notebook", Versioned: true},
+	}})
+	if _, err := test.store.SetProjectAccess(t.Context(), restjobs.ProjectAccessChange{Alias: "plan", Limited: true, Members: []string{"bob"}, ChangedBy: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	answer := test.finished(claim, file)
+	if len(test.notes.pages) != 0 || !strings.Contains(answer, "`decision.md`: the person who asked may not open this project any more") {
+		t.Errorf("notes %v, answer %q", test.notes.pages, answer)
 	}
 }
 

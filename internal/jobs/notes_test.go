@@ -658,10 +658,11 @@ func TestPostgresNotesReportCanceledAndFailedQueries(t *testing.T) {
 		_, list := store.ListNotes(ctx, "plan")
 		_, _, history := store.NoteHistory(ctx, note.NoteRef)
 		_, _, title := store.NotebookTitle(ctx, "plan")
+		_, homes := store.NotebookHomes(ctx, "plan")
 		_, create := store.CreateNote(ctx, "plan", "pages/b.md", "b", byYou)
 		_, save := store.SaveNote(ctx, note.NoteRef, "late", note.Hash, byYou)
 		_, restore := store.RestoreNote(ctx, note.NoteRef, 1, note.Hash, byYou)
-		return map[string]error{"read": read, "list": list, "history": history, "title": title, "create": create, "save": save, "restore": restore}
+		return map[string]error{"read": read, "list": list, "history": history, "title": title, "homes": homes, "create": create, "save": save, "restore": restore}
 	}
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
@@ -704,6 +705,11 @@ func TestPostgresNotesAnswerOnlyInTheirHome(t *testing.T) {
 		if _, ok, err := store.NotebookTitle(ctx, "plan"); err != nil || ok {
 			t.Fatal(ok, err)
 		}
+		var moving []NotebookHome
+		if state != "ready" {
+			moving = []NotebookHome{{Notebook: "plan", Title: "Plan", Copying: true}}
+		}
+		wantHomes(t, store, moving)
 		for name, call := range map[string]func() error{
 			"list":    func() error { _, err := store.ListNotes(ctx, "plan"); return err },
 			"read":    func() error { _, _, err := store.ReadNote(ctx, "plan", note.Path); return err },
@@ -730,6 +736,20 @@ func TestPostgresNotesAnswerOnlyInTheirHome(t *testing.T) {
 	}
 	if keys, err := store.ExpiredNoteFiles(ctx, later); err != nil || !slices.Equal(keys, []string{"waiting"}) {
 		t.Fatal(keys, err)
+	}
+	wantHomes(t, store, []NotebookHome{{Notebook: "plan", Title: "Plan"}})
+	if err := store.CreateNotebook(ctx, "a-list", "A list"); err != nil {
+		t.Fatal(err)
+	}
+	wantHomes(t, store, []NotebookHome{{Notebook: "plan", Title: "Plan"}}, "plan", "unknown")
+	wantHomes(t, store, nil, "unknown")
+	wantHomes(t, store, []NotebookHome{{Notebook: "a-list", Title: "A list"}, {Notebook: "plan", Title: "Plan"}})
+}
+
+func wantHomes(t *testing.T, store *PostgresStore, want []NotebookHome, only ...string) {
+	t.Helper()
+	if homes, err := store.NotebookHomes(t.Context(), only...); err != nil || !slices.Equal(homes, want) {
+		t.Errorf("homes of %q = %+v %v, want %+v", only, homes, err, want)
 	}
 }
 

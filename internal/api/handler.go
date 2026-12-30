@@ -135,8 +135,10 @@ type Handler struct {
 	digestCalls *digestCalls
 	// pictures reads the pictures of notebooks and keeps the last ones.
 	pictures *pictureReader
-	// backend keeps the notebooks: the Worker does, through notebooks.
+	// backend keeps the notebooks: the Worker does, through notebooks, or routedPages picks the database.
 	backend notebookBackend
+	// notes keeps the notebooks of the database. It is nil on a server without PostgreSQL.
+	notes restjobs.NoteStore
 	// pages reads and writes notebook pages; it is backend unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.
@@ -227,10 +229,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		enabled := func(id string) bool { _, ok := h.enabledPerson(id); return ok }
 		store.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: h.isAdmin, IsEnabled: enabled})
 	}
-	h.backend = workerPages{h: h}
-	h.pages = h.backend
-	h.pictures = newPictureReader(h.backend.callNotebook)
 	h.live = newLivePages(systemLiveClock{})
+	notes, _ := restjobs.Notes(manager) // Only PostgreSQL has them.
+	h.keepNotebooksIn(notes)
 	h.threadEvents = newThreadEvents()
 	h.threadPresence = newThreadPresence()
 	if store, ok := manager.(restjobs.LivePageStore); ok {
@@ -416,6 +417,7 @@ func writeNotFound(w http.ResponseWriter) {
 }
 
 func (h *Handler) serveHTTP(w http.ResponseWriter, r *http.Request, authenticated *restserver.Principal) {
+	r = r.WithContext(h.notebookOperation(r.Context()))
 	path := r.URL.Path
 	encoded := !PathEncodingAllowed(r.URL)
 	route, params, found := findRoute(path)
@@ -902,17 +904,21 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		if !person.CanOpen(project) {
 			project = "" // The answer for a project that does not exist.
 		}
-		if message := h.webResearchError(project); message != "" {
+		if message := h.webResearchError(r.Context(), project); message != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", message)
 			return
 		}
 	}
-	allowed, folder := h.repositoryAdmission(request.Repository)
+	allowed, folder, locationErr := h.repositoryAdmission(r.Context(), request.Repository)
+	if locationErr != nil && person.CanOpen(request.Repository) {
+		writePageAnswer(w, nil, locationErr)
+		return
+	}
 	if !allowed || !person.CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if message := h.notebookSourcesError(request); message != "" {
+	if message := h.notebookSourcesError(r.Context(), request); message != "" {
 		writeError(w, http.StatusBadRequest, "invalid_request", message)
 		return
 	}

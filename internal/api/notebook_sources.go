@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -9,11 +10,15 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-func (h *Handler) webResearchError(name string) string {
+func (h *Handler) webResearchError(ctx context.Context, name string) string {
 	if !h.folders.offersWebResearch(name) {
 		return "Web research is not turned on. Ask an admin."
 	}
-	if !slices.Contains(h.claimableFolderNames(), name) {
+	ready, err := h.claimableFolderNames(ctx)
+	if err != nil {
+		return "This notebook cannot be reached right now. Try again in a moment."
+	}
+	if !slices.Contains(ready, name) {
 		return "Request is invalid."
 	}
 	return ""
@@ -22,11 +27,11 @@ func (h *Handler) webResearchError(name string) string {
 // notebookSourcesError checks the sources a new hand-off names, and returns the plain refusal or "".
 // Sources are only for a ready notebook, at most projectsfolder.MaxHandOffSources distinct flat file names.
 // The Worker checks each file again on disk before the agent starts.
-func (h *Handler) notebookSourcesError(request restjobs.Request) string {
+func (h *Handler) notebookSourcesError(ctx context.Context, request restjobs.Request) string {
 	if len(request.Sources) == 0 {
 		return ""
 	}
-	notebooks := h.readyNotebookNames()
+	notebooks := h.readyNotebookNames(ctx)
 	if notebooks == nil {
 		return "This notebook can't be reached right now, so its sources can't be checked. Try again in a moment."
 	}

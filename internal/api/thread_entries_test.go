@@ -294,6 +294,49 @@ func TestCommentMentionsRespectVisibility(t *testing.T) {
 	}
 }
 
+func TestUnavailableAgentStillRecognized(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "ideas", restjobs.StatusSucceeded)
+	path := "/v1/threads/" + id
+	page := keyedRequest(h, "GET", path+"/entries", "", namedPrincipalToken("alice"), "")
+	var timeline struct {
+		Choices     []restjobs.Mention `json:"mention_choices"`
+		Unavailable []restjobs.Mention `json:"unavailable_agents"`
+	}
+	if json.Unmarshal(page.Body.Bytes(), &timeline) != nil || len(timeline.Unavailable) != 1 || timeline.Unavailable[0].ID != "claude" || slices.Contains(timeline.Choices, timeline.Unavailable[0]) {
+		t.Fatalf("choices: %s", page.Body)
+	}
+	res := keyedRequest(h, "POST", path+"/comments", `{"body":"@claude make tickets","reply_only":true}`, namedPrincipalToken("alice"), "ask")
+	var got struct{ Entry restjobs.ThreadEntry }
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &got) != nil || got.Entry.JobID != "" || !slices.Equal(got.Entry.Mentions, timeline.Unavailable) || len(got.Entry.SkippedReplies) != 1 {
+		t.Fatalf("comment: %s", res.Body)
+	}
+}
+
+func TestReplyOnlyOnIdleTicket(t *testing.T) {
+	h, m := ticketHandler(t)
+	id := finishedTeammateThread(t, m, "alice", "widget", "ideas", restjobs.StatusSucceeded)
+	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Agents: []harnessAgentReport{{Name: "helper", Adapter: "pi", Result: "idle"}}})
+	post := func(key, body string, want int) {
+		t.Helper()
+		res := keyedRequest(h, "POST", "/v1/threads/"+id+"/comments", body, namedPrincipalToken("alice"), key)
+		if res.Code != want || strings.Contains(res.Body.String(), "started_job_id") {
+			t.Fatalf("%s: %d %s", key, res.Code, res.Body)
+		}
+	}
+	post("start", `{"body":"@helper","start":true,"reply_only":true}`, 400)
+	post("steer", `{"body":"@helper","steer_job_id":"job","reply_only":true}`, 400)
+	post("unknown", `{"body":"@gone","reply_only":true}`, 200)
+	post("note", `{"body":"@helper","start":false}`, 200)
+	for range 2 {
+		post("ask", `{"body":"@helper make tickets","reply_only":true}`, 200)
+	}
+	replies, err := m.ThreadReplies(t.Context(), id)
+	if err != nil || len(replies) != 1 || replies[0].State != restjobs.ReplyPending {
+		t.Fatalf("replies: %+v, %v", replies, err)
+	}
+}
+
 func TestAgentReplyTimeline(t *testing.T) {
 	h, m := ticketHandler(t)
 	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Agents: []harnessAgentReport{
