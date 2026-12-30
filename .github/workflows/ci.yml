@@ -20,7 +20,7 @@ jobs:
       web: ${{ steps.changes.outputs.web }}
     steps:
       - name: Check out repository history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -74,7 +74,7 @@ jobs:
     if: "!cancelled() && needs.classify.outputs.build != 'false'"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Test CI change classifier
         run: .github/workflows/test-ci-change-classifier.sh
@@ -116,7 +116,7 @@ jobs:
     if: "!cancelled() && needs.classify.outputs.server != 'false'"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -192,7 +192,7 @@ jobs:
             report: dashboard-4
     steps: &browser-steps
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -255,7 +255,7 @@ jobs:
     if: "!cancelled() && needs.classify.outputs.server != 'false' && needs.classify.outputs.web == 'false'"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -305,7 +305,7 @@ jobs:
     if: "!cancelled() && needs.classify.outputs.web != 'false' && github.event_name == 'pull_request'"
     steps:
       - name: Check out repository history
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -364,7 +364,7 @@ jobs:
     if: "!cancelled() && (needs.classify.outputs.server != 'false' || needs.classify.outputs.web != 'false')"
     steps: &e2e-steps
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Sandbox mode pins the sandbox image by its image ID with either image
       # store. The sandbox-docker job tests the classic store, so this job
@@ -430,7 +430,7 @@ jobs:
       FACTORY_REQUIRE_POSTGRES_TEST: "1"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -448,7 +448,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -488,7 +488,7 @@ jobs:
       - sandbox-docker
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Require attribution and the expected validation result
         env:

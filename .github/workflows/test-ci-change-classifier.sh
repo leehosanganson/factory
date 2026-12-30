@@ -306,7 +306,7 @@ refuses true false true EVENT_NAME=push CHANGED_TESTS_RESULT=skipped
 refuses false false false EVENT_NAME=push
 
 git ls-files --error-unmatch .github/workflows/validate-ci-results.sh >/dev/null || fail 'aggregate validator is not tracked'
-if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v4/{found=1} END{exit !found}' "$workflow"; then
+if ! awk '/^  ci-result:/{in_ci_result=1} in_ci_result && /uses: actions\/checkout@v[0-9]+/{found=1} END{exit !found}' "$workflow"; then
   fail 'aggregate validation job must check out the repository'
 fi
 
