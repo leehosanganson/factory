@@ -52,19 +52,46 @@ type reviewClaimStore struct {
 
 func (s *reviewClaimStore) ClaimRemoteAttemptWithFolders(_ context.Context, _, _, _ string, _ []string, folders restjobs.FolderEligibility, _ bool, _ []string, _ []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
 	s.capable = folders.ContinuePR
-	return restjobs.AttemptClaim{}, restjobs.ErrNoQueuedJobs
+	return s.claim, nil
 }
+
 func TestRemoteClaimReviewCapability(t *testing.T) {
-	store := &reviewClaimStore{}
-	handler := newRemoteWorkerHandler(t, store)
-	req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
-	req.Header.Set("Factory-Continue-PR", "2")
-	res := httptest.NewRecorder()
-	handler.ServeHTTP(res, req)
-	if res.Code != 204 || !store.capable {
-		t.Fatal("lost update capability", res.Code)
+	for _, version := range []string{"1", "2"} {
+		for _, tc := range []struct {
+			name          string
+			moved, update bool
+		}{
+			{"correction", false, false},
+			{"moved correction", true, false},
+			{"update", false, true},
+			{"moved update", true, true},
+		} {
+			t.Run(version+"/"+tc.name, func(t *testing.T) {
+				store := &reviewClaimStore{}
+				store.claim.ThreadID = "ticket"
+				store.claim.Attempt = restjobs.AttemptHandle{JobID: remoteTestJobID, Generation: 1, OwnerToken: remoteTestToken, WorkerID: "worker-1", BootID: "boot-1"}
+				store.claim.Job = restjobs.Snapshot{ID: remoteTestJobID, Request: restjobs.Request{Repository: "widget", Task: tc.name}}
+				if tc.update {
+					store.claim.Job.Request.UpdateOf = "previous"
+				}
+				handler := newRemoteWorkerHandler(t, store).(*Handler)
+				handler.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": {Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Moved: tc.moved}}
+				req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"],"thread_sessions":true,"sandboxed":true}`))
+				req.Header.Set("Content-Type", "application/json")
+				req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+				req.Header.Set("Factory-Continue-PR", version)
+				req.Header.Set("Factory-Move-PR", "1")
+				res := httptest.NewRecorder()
+				handler.ServeHTTP(res, req)
+				want := 200
+				if tc.update && version == "1" {
+					want = 204
+				}
+				if res.Code != want || store.capable != (version == "2") {
+					t.Fatalf("claim: status %d, want %d; update capability %t", res.Code, want, store.capable)
+				}
+			})
+		}
 	}
 }
 

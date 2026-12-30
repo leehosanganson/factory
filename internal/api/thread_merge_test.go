@@ -312,6 +312,57 @@ func TestReviewExplicitUpdate(t *testing.T) {
 	press(alice, 202)
 }
 
+func TestApproveAfterUpdate(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		status    restjobs.Status
+		evidence  restjobs.VerificationEvidence
+		published bool
+	}{
+		{"merged", restjobs.StatusSucceeded, changed("file.txt"), true},
+		{"already current", restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Already current"}, false},
+		{"conflict", restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Could not resolve conflict"}, false},
+		{"failed", restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureChecks}, false},
+		{"stopped", restjobs.StatusCanceled, restjobs.VerificationEvidence{}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			head := strings.Repeat("a", 40)
+			f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
+			s, err := f.manager.GetThread(f.threadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, _, err = f.manager.AdmitThreadJobAs(f.threadID, "update", "alice", restjobs.Request{Repository: "widget", Task: "Update", UpdateOf: s.Jobs[0].ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim, err := f.manager.ClaimNextAttemptForWorker("worker", "boot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.published {
+				head = strings.Repeat("b", 40)
+				if err := f.manager.RecordProviderOutcomeForAttempt(claim.Attempt, githubOutcome(head)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.finish(t, claim.Attempt, tc.status, tc.evidence)
+			f.github.head = strings.Repeat("c", 40)
+			wantMergeError(t, f.merge(t, alice, true), 409, "branch_changed")
+			s, err = f.manager.GetThread(f.threadID)
+			if err != nil || s.Thread.CompletedAt != nil || f.github.puts.Load() != 0 {
+				t.Fatal("unreviewed head accepted", err)
+			}
+			f.github.head = head
+			res := f.merge(t, alice, true)
+			s, err = f.manager.GetThread(f.threadID)
+			if res.Code != 200 || err != nil || s.Thread.CompletedAt == nil || f.github.puts.Load() != 1 || f.github.shas[0] != head {
+				t.Fatalf("expected one pinned merge and closed ticket: %d %s %v", res.Code, res.Body.String(), err)
+			}
+		})
+	}
+}
+
 func TestReviewFailedUpdate(t *testing.T) {
 	for _, failure := range []restjobs.Failure{
 		restjobs.FailureDescriptionPermission, restjobs.FailureDescriptionMissing, restjobs.FailureDescriptionInvalid,

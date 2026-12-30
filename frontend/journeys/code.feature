@@ -53,6 +53,15 @@ Feature: Work on code in a folder
     When the project moves again as I approve
     Then I can update instead of approving
 
+  Scenario: An already current update leaves the pull request for review
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a review that needs the latest project files
+    And I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
+    When the Worker reports the ticket is already current
+    Then approval still targets the earlier pull request
+
   Scenario: The project moves while the Worker publishes an update
     Given a Factory that is ready for work
     And I am signed in

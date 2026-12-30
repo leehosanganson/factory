@@ -86,7 +86,7 @@ func TestPostgresMovedReview(t *testing.T) {
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 				req.Header.Set("Factory-Agent-Sessions", "1")
-				req.Header.Set("Factory-Continue-PR", "2")
+				req.Header.Set("Factory-Continue-PR", "1")
 				if mode != "old" || worker == "one" {
 					req.Header.Set("Factory-Move-PR", "1")
 					req.Header.Set("Factory-Fresh-Copy", "1")

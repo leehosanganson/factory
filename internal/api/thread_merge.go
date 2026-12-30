@@ -80,11 +80,11 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
-// An answer replaces the approval target, not the link to the earlier change.
+// An ordinary answer replaces the approval target. An update reply never does.
 func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	if len(s.Jobs) != 0 {
 		latest := s.Jobs[len(s.Jobs)-1]
-		if latest.Status == restjobs.StatusSucceeded && latest.Provider == nil && latest.Verification != nil && latest.Verification.AnswerOnly() {
+		if latest.Request.UpdateOf == "" && latest.Status == restjobs.StatusSucceeded && latest.Provider == nil && latest.Verification != nil && latest.Verification.AnswerOnly() {
 			return nil
 		}
 	}
@@ -159,7 +159,7 @@ func (h *Handler) beginMerge(threadID string) (func(), bool) {
 
 // Only the server can distinguish an acceptance from a hidden or unavailable destination.
 func (h *Handler) acceptOnly(job restjobs.Snapshot) bool {
-	return job.Provider == nil && !h.notebookResult(job) && !h.needsFolderApply(job)
+	return job.Request.UpdateOf == "" && job.Provider == nil && !h.notebookResult(job) && !h.needsFolderApply(job)
 }
 
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
@@ -231,6 +231,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if job.Provider == nil {
 		if change != nil {
 			h.approveFolder(w, r, snapshot, *change, person, store)
+			return
+		}
+		if !h.acceptOnly(job) {
+			writeError(w, 422, "not_available", "This result cannot be approved here.")
 			return
 		}
 		h.acceptResult(w, r, store, caller, threadID, job.ID)

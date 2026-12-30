@@ -381,7 +381,10 @@ func decodeRemoteWorkerJSON(w http.ResponseWriter, r *http.Request, destination 
 }
 
 func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore) {
-	canMoveReview := r.Header.Get("Factory-Continue-PR") == "2" && r.Header.Get("Factory-Move-PR") == "1"
+	version := r.Header.Get("Factory-Continue-PR")
+	canUpdate := version == "2"
+	canContinue := version == "1" || canUpdate
+	canMoveReview := canContinue && r.Header.Get("Factory-Move-PR") == "1"
 	var request remoteClaimRequest
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
 		return
@@ -414,7 +417,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
-			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "2"
+			worker.continuePR = canContinue
 			worker.movePR = canMoveReview
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
@@ -519,7 +522,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if gitProjectsClaimable {
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
-	folders.ContinuePR = r.Header.Get("Factory-Continue-PR") == "2"
+	folders.ContinuePR = canUpdate
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
 	if request.ThreadSessions && canMoveReview {
 		for _, candidate := range selections {
@@ -728,7 +731,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var harnessSettings *WorkerHarnessReply
 	job.Update = claim.Job.Request.UpdateOf != ""
 	continuing := publication != nil && publication.PullNumber != 0
-	if job.Update && !continuing || continuing && (r.Header.Get("Factory-Continue-PR") != "2" || publication.Moved && !canMoveReview || job.ThreadID == "") {
+	if job.Update && (!canUpdate || !continuing) || continuing && (!canContinue || publication.Moved && !canMoveReview || job.ThreadID == "") {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return

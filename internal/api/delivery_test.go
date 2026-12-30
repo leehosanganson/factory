@@ -183,7 +183,7 @@ func TestPostgresMissingCorrectionHTTP(t *testing.T) {
 	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"available","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"]}`))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Factory-Delivery", "1")
-	req.Header.Set("Factory-Continue-PR", "2")
+	req.Header.Set("Factory-Continue-PR", "1")
 	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 	h.ServeHTTP(httptest.NewRecorder(), req)
 
