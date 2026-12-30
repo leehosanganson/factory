@@ -32,7 +32,7 @@ func TestContinuationThrottle(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]string{"message": tc.message})
 		}))
 		g := NewGitHubPublisherWithTokenPushAt(srv.URL, "fake", srv.Client(), nil)
-		got := g.CheckContinuation(t.Context(), restjobs.ReviewMove{Destination: restjobs.RemotePublicationPolicy{Repository: "acme/widget"}, Result: restjobs.ProviderOutcome{Number: 3}})
+		got := g.CheckMovedReview(t.Context(), restjobs.RemotePublicationPolicy{Repository: "acme/widget", PullNumber: 3})
 		srv.Close()
 		if got != tc.want {
 			t.Errorf("%+v: got %s", tc, got)

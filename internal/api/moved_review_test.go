@@ -16,7 +16,7 @@ import (
 )
 
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "rate limit", "slow", "oldest retry", "different base", "gitlab"} {
+	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "queue", "restart", "retry", "different base", "gitlab"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -33,8 +33,9 @@ func TestPostgresMovedReview(t *testing.T) {
 				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 				req.Header.Set("Factory-Agent-Sessions", "1")
+				req.Header.Set("Factory-Continue-PR", "1")
 				if mode != "old" || worker == "one" {
-					req.Header.Set("Factory-Continue-PR", "1")
+					req.Header.Set("Factory-Move-PR", "1")
 				}
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, req)
@@ -81,56 +82,25 @@ func TestPostgresMovedReview(t *testing.T) {
 				return ticket.Jobs[0].ID
 			}
 			var older string
-			if mode == "slow" || mode == "oldest retry" {
-				original := out
-				var threads []string
-				for i := range 2 {
-					key := fmt.Sprint("more-", i)
-					ticket, _, err := s.AdmitSessionThreadAs(key, "alice", restjobs.Request{Repository: "widget", Task: "publish", Agent: "codex"})
-					if err != nil {
-						t.Fatal(err)
-					}
-					threads = append(threads, ticket.Thread.ID)
-					c := claim("one", key, 200)
-					out.Number = 4 + i
-					out.URL = fmt.Sprintf("https://github.com/acme/widget/pull/%d", out.Number)
-					out.Branch = "factory/job/" + c.Job.ID
-					finish(c, "published")
-				}
-				out = original
-				if mode == "oldest retry" {
-					older = ordinary("older")
-					h.harness.reviewRetry = make(map[string]reviewRetry)
-				}
-				for i, thread := range threads {
-					agent := "codex"
-					if mode == "oldest retry" && i == 0 {
-						agent = "claude"
-						h.harness.agents[agent].created = createdAgent{worker: "three", harness: agent}
-						h.harness.agents[agent].moved = 2
-					}
-					_, job, _, err := s.AdmitThreadJobAs(thread, fmt.Sprint("correct-", i), "alice", restjobs.Request{Repository: "widget", Task: "correct", Agent: agent})
-					if err != nil {
-						t.Fatal(err)
-					}
-					if mode == "oldest retry" {
-						age := []time.Duration{6 * time.Minute, 4 * time.Minute}[i]
-						h.harness.reviewRetry[job.ID] = reviewRetry{f.now.Add(-age), 3 * time.Minute}
-					}
-				}
+			if mode == "queue" {
+				older = ordinary("older")
 			}
 			var reads atomic.Int32
-			var offline atomic.Bool
-			offline.Store(mode == "offline" || mode == "rate limit")
+			checking := make(chan struct{}, 1)
+			release := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if (mode == "slow" || mode == "oldest retry") && (r.URL.Path == "/repos/acme/widget/pulls/4" || r.URL.Path == "/repos/acme/widget/pulls/5") {
-					reads.Add(1)
+				reads.Add(1)
+				if mode == "restart" {
 					select {
+					case checking <- struct{}{}:
 					case <-r.Context().Done():
-					case <-time.After(3 * time.Second):
-						w.WriteHeader(503)
+						return
 					}
-					return
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
 				}
 				if r.Method == "GET" && r.URL.Path == "/repos/acme/widget/pulls/3/reviews" {
 					json.NewEncoder(w).Encode([]any{})
@@ -139,26 +109,9 @@ func TestPostgresMovedReview(t *testing.T) {
 				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
 					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 				}
-				if offline.Load() {
-					reads.Add(1)
-					if mode == "rate limit" {
-						w.Header().Set("X-RateLimit-Remaining", "0")
-						w.WriteHeader(403)
-						return
-					}
-					w.WriteHeader(503)
-					return
-				}
 				pr := restprovider.PullRequest{Number: 3, URL: out.URL, State: "open"}
-				if mode == "closed" {
-					pr.State = "closed"
-				}
 				pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = out.Branch, out.Commit, dest.Repository
 				pr.Base.Ref, pr.Base.Repo.FullName = "main", dest.Repository
-				pr.Merged = mode == "merged"
-				if mode == "changed" {
-					pr.Head.Ref = "another-branch"
-				}
 				json.NewEncoder(w).Encode(pr)
 			}))
 			defer server.Close()
@@ -205,53 +158,61 @@ func TestPostgresMovedReview(t *testing.T) {
 					t.Fatal("changed base offered fresh start or missing reason")
 				}
 				return
-			case "oldest retry":
-				h.harness.reviewRetry[f.next] = reviewRetry{f.now.Add(-5 * time.Minute), 3 * time.Minute}
-				c := claim("two", "oldest", 200)
-				if c.Job.ID != older || reads.Load() != 0 {
-					t.Fatal("a review passed older ordinary work")
-				}
-				finish(c, "unsent")
-				f.now = f.now.Add(4 * time.Minute)
-				if claim("two", "eligible", 200).Job.ID != f.next || reads.Load() != 0 {
-					t.Fatal("did not check the oldest eligible retry first")
+			case "queue":
+				later := ordinary("later")
+				for i, want := range []string{older, f.next, later} {
+					c := claim("two", fmt.Sprint("queue-", i), 200)
+					if c.Job.ID != want || reads.Load() != 0 {
+						t.Fatalf("claim %d: got %s want %s; provider calls %d", i, c.Job.ID, want, reads.Load())
+					}
+					if i != 1 { // Keep the review in flight while the other slot takes work.
+						finish(c, "unsent")
+					}
 				}
 				return
-			case "offline", "rate limit", "slow":
+			case "retry":
+				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission} {
+					c := claim("two", fmt.Sprint("try-", i), 200)
+					if c.Publication == nil || !c.Publication.Moved || c.Publication.PreviousCommit != out.Commit {
+						t.Fatal("retry bypassed the moved review check")
+					}
+					a := c.Attempt
+					body := fmt.Sprintf(`{"generation":%d,"owner_token":%q,"worker_id":%q,"boot_id":%q,"status":"failed","evidence":{"failure":%q,"checks":[],"limitations":[%q]}}`, a.Generation, a.OwnerToken, a.WorkerID, a.BootID, failure, restjobs.LimitationAgentNotVerdict)
+					w := remoteRequest(h, "/v1/worker/attempts/"+c.Job.ID+"/finish", body, remoteTestSecret)
+					if w.Code != 200 || !strings.Contains(detail(), failure.Reason()) {
+						t.Fatalf("missing reason for %s; status %d", failure, w.Code)
+					}
+					next()
+				}
+				return
+			case "restart":
+				c := claim("two", "retry", 200)
+				if reads.Load() != 0 {
+					t.Fatal("claim contacted GitHub")
+				}
+				publisher := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
+				result := make(chan restjobs.Failure, 1)
+				go func() { result <- publisher.CheckMovedReview(t.Context(), *c.Publication) }()
+				select {
+				case <-checking:
+				case <-time.After(2 * time.Second):
+					t.Fatal("review never started")
+				}
 				other := ordinary("other")
-				start := time.Now()
-				c := claim("two", "other", 200)
-				if c.Job.ID != other {
-					t.Fatal("did not skip unreadable review")
+				if claim("two", "other", 200).Job.ID != other {
+					t.Fatal("review blocked other slot")
 				}
-				finish(c, "unsent")
-				if mode == "slow" {
-					if elapsed := time.Since(start); elapsed > 6*time.Second || reads.Load() != 2 {
-						t.Fatalf("ordinary ticket took %v after %d slow reviews", elapsed, reads.Load())
-					}
-					ordinary("still-waiting")
-					f.now = f.now.Add(2 * time.Hour)
-					if claim("two", "next-review", 200).Job.ID != f.next || reads.Load() != 2 {
-						t.Fatal("slow reviews held up the next correction")
-					}
-					return
+				h = newPostgresRemoteWorkerHandler(t, s)
+				h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": dest}
+				again := claim("two", "retry", 200)
+				if c.Job.ID != f.next || again.Attempt != c.Attempt || again.Publication == nil || !again.Publication.Moved || *again.Publication != *c.Publication || reads.Load() != 1 {
+					t.Fatal("restart lost the claimed review or contacted GitHub")
 				}
-				claim("two", "backoff", 204)
-				if reads.Load() != 1 {
-					t.Fatal("repeated GitHub read")
+				close(release)
+				if failure := <-result; failure != "" {
+					t.Fatal(failure)
 				}
-				f.now = f.now.Add(6 * time.Second)
-				claim("two", "second-failure", 204)
-				f.now = f.now.Add(6 * time.Second)
-				claim("two", "longer-backoff", 204)
-				if reads.Load() != 2 {
-					t.Fatal("retry delay did not increase")
-				}
-				offline.Store(false)
-				f.now = f.now.Add(6 * time.Second)
-				if claim("two", "retry", 200).Job.ID != f.next {
-					t.Fatal("lost correction")
-				}
+				finish(again, "published")
 				return
 			case "unsent", "uncertain", "gitlab":
 				claim("two", "wait", 204)
@@ -283,21 +244,13 @@ func TestPostgresMovedReview(t *testing.T) {
 					return
 				}
 				c := claim("two", "fresh", 200)
-				if c.Job.ThreadPosition < 2 || c.Publication == nil || c.Publication.PullNumber != 3 || c.Publication.PreviousCommit != strings.Repeat("a", 40) {
+				if c.Job.ThreadPosition < 2 || c.Publication == nil || !c.Publication.Moved || c.Publication.PullNumber != 3 || c.Publication.PreviousCommit != strings.Repeat("a", 40) {
 					t.Fatal("fresh start lost original review or used unconfirmed commit")
 				}
 				return
-			case "old", "closed", "merged", "changed":
+			case "old":
 				claim("two", "blocked", 204)
-				body := detail()
-				if strings.Contains(body, `"fresh":`) || strings.Contains(body, "Waiting for files") {
-					t.Fatal("review treated as local")
-				}
-				if mode == "closed" && !strings.Contains(body, "The pull request is closed.") {
-					t.Fatal("missing closed reason")
-				} else if mode == "merged" && !strings.Contains(body, "The pull request was merged.") || mode == "changed" && !strings.Contains(body, "The pull request changed.") {
-					t.Fatal("missing review refusal")
-				} else if mode == "old" && !strings.Contains(body, "needs an update") {
+				if body := detail(); strings.Contains(body, "Waiting for files") || !strings.Contains(body, "needs an update") {
 					t.Fatal("missing upgrade reason")
 				}
 				return
@@ -305,7 +258,7 @@ func TestPostgresMovedReview(t *testing.T) {
 			for i := range 2 {
 				key := fmt.Sprint("move-", i)
 				c := claim("two", key, 200)
-				if c.Job.ID != f.next || c.Publication == nil || c.Publication.PullNumber != 3 || c.Publication.Branch != out.Branch || c.Publication.PreviousCommit != out.Commit || c.Job.ThreadPosition < 2 {
+				if c.Job.ID != f.next || c.Publication == nil || c.Publication.Moved != (i == 0) || c.Publication.PullNumber != 3 || c.Publication.Branch != out.Branch || c.Publication.PreviousCommit != out.Commit || c.Job.ThreadPosition < 2 {
 					t.Fatal("did not continue original review")
 				}
 				if claim("two", key, 200).Job.ID != c.Job.ID {

@@ -345,6 +345,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Criteria", "2")
 		req.Header.Set("Factory-Delivery", "1")
 		req.Header.Set("Factory-Continue-PR", "1")
+		req.Header.Set("Factory-Move-PR", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
@@ -1414,8 +1415,13 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if err != nil || (claim.bringsProject() || client.sandbox != nil || client.host != nil) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
-	root, err := prepareClaimedProject(jobCtx, config, claim)
-	if err != nil {
+	var root string
+	if claim.Publication != nil && claim.Publication.Moved {
+		// The checked review supplies the workspace. Do not clone the base branch first.
+		if !isNativeAdapter(profile.Adapter) {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
+		}
+	} else if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	publisher := client.publisher

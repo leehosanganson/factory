@@ -202,21 +202,25 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }
 
-// The last Worker to take a session run can have unsent files, even after a failure.
-// Only the outcome of that very run can release the next run from that Worker.
+// Only the latest run can release the files. For legacy failures on another Worker,
+// keep the original owner until a success, confirmed fresh start or review move.
 // The run is j, its membership m and its Thread t.
 // A notebook run has a workspace of its own and goes on only from an earlier result, so failures leave it free.
 // The first run in another project is free too. Outside a notebook it finds no workspace there, so it fails on any Worker.
 func postgresFilesSource(notebook string) string {
-	return ` LEFT JOIN LATERAL (SELECT owner.worker_id, run.id AS source_id, owner.generation, run.status AS source_status FROM factory_thread_jobs earlier
+	return ` LEFT JOIN LATERAL (SELECT first_value(owner.worker_id) OVER (ORDER BY CASE
+			WHEN run.status='succeeded' OR run.request_json::jsonb->>'_fresh' IS NOT NULL OR saved.policy_json::jsonb->>'moved'='true'
+			THEN -earlier.position ELSE earlier.position END) AS worker_id,
+			run.id AS source_id, run.status AS source_status, saved.policy_json
+		FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
+		LEFT JOIN factory_rest_remote_publication_policy saved ON saved.job_id=run.id AND saved.generation=owner.generation
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
 		AND (run.status='succeeded' OR NOT ` + notebook + `)
 		ORDER BY earlier.position DESC LIMIT 1) files ON true
-		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id
-		LEFT JOIN factory_rest_remote_publication_policy policy ON policy.job_id=files.source_id AND policy.generation=files.generation `
+		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id `
 }
 
 // Only the current GitHub destination can supply the files. An earlier successful
@@ -225,7 +229,7 @@ const postgresPublishedFiles = `files.source_status='succeeded'
  AND outcome.provider_json::jsonb->>'state'='open'
  AND outcome.provider_json::jsonb->>'provider'='github'
  AND outcome.provider_json::jsonb->>'repository'=destination.settings->>'repository'
- AND policy.policy_json::jsonb->>'base_branch'=destination.settings->>'base_branch'
+ AND files.policy_json::jsonb->>'base_branch'=destination.settings->>'base_branch'
  AND destination.settings->>'provider'='github'`
 
 // RunningByWorker counts the runs that go on now, by the Worker that has them.
@@ -277,8 +281,7 @@ func (s *PostgresStore) LocalFilesWorker(id string, notebook bool, destination R
 		return "", errors.New("read PostgreSQL Thread files")
 	}
 	if worker != "" && destination.Provider != "" {
-		move := ReviewMove{Job: id, Destination: destination}
-		if err := move.savedReview(ctx, s.db); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if _, err := savedReview(ctx, s.db, id, destination); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
 	}

@@ -83,10 +83,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		directory = "threads"
 	}
-	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)})
-	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
-	}
+	var err error
 	var ws restworkspace.Workspace
 	resume := thread && job.ThreadPosition > 1 && !followup
 	// This Worker removed the copy after the ticket was finished. Its work was sent, so start from the project of today.
@@ -117,20 +114,33 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		defer os.RemoveAll(reviewSource)
 		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
 		policy := claim.Publication
-		if github.CloneReview(ctx, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource) != nil {
+		fetch := ctx
+		if policy.Moved {
+			var cancelFetch context.CancelFunc
+			fetch, cancelFetch = context.WithTimeout(ctx, 5*time.Second)
+			defer cancelFetch()
+			if failure := github.CheckMovedReview(fetch, *policy); failure != "" {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, failure)
+			}
+		}
+		if github.CloneReview(fetch, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource) != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		if policy.Moved && err == nil && reviewHead != policy.PreviousCommit {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewChanged)
+		}
 		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
 		}
+		root = reviewSource
 		if _, statErr := os.Lstat(filepath.Join(copies, id)); errors.Is(statErr, os.ErrNotExist) {
-			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
-			if err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
-			}
 			resume, removed = false, true
 		}
+	}
+	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
+	if err != nil {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
 	switch {
 	case resume:
@@ -151,10 +161,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			// Cleanup ignores non-ticket names. If interrupted after the rename,
 			// the missing-copy path above rebuilds from the review on restart.
 			resume = false
-			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
-			if err == nil {
-				err = os.Rename(filepath.Join(copies, id), filepath.Join(copies, ".kept-"+id+"-"+job.ID))
-			}
+			err = os.Rename(filepath.Join(copies, id), filepath.Join(copies, ".kept-"+id+"-"+job.ID))
 			if err == nil {
 				ws, err = manager.CreateAgain(ctx, id)
 			}

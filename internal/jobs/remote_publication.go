@@ -21,10 +21,11 @@ type RemotePublicationPolicy struct {
 	Branch         string `json:"branch,omitempty"`
 	PullNumber     int    `json:"pull_number,omitempty"`
 	PreviousCommit string `json:"previous_commit,omitempty"`
+	Moved          bool   `json:"moved,omitempty"`
 }
 
 func (p RemotePublicationPolicy) Destination() RemotePublicationPolicy {
-	p.Branch, p.PullNumber, p.PreviousCommit = "", 0, ""
+	p.Branch, p.PullNumber, p.PreviousCommit, p.Moved = "", 0, "", false
 	return p
 }
 
@@ -39,65 +40,39 @@ func (p RemotePublicationPolicy) ValidContinuation() bool {
 	return p.Provider == ProviderGitHub && p.PullNumber > 0 && strings.HasPrefix(p.Branch, "factory/job/") && validJobID(strings.TrimPrefix(p.Branch, "factory/job/")) && (len(p.PreviousCommit) == 40 || len(p.PreviousCommit) == 64) && validCommitID(p.PreviousCommit)
 }
 
-// ReviewMove requests a read of the previous result before a different Worker takes the run.
-type ReviewMove struct {
-	Job, Project string
-	Destination  RemotePublicationPolicy
-	Result       ProviderOutcome
-}
-
-func (*ReviewMove) Error() string { return "check the pull request before moving the ticket" }
-
-func (m ReviewMove) policy() RemotePublicationPolicy {
-	p := m.Destination
-	p.Branch, p.PullNumber, p.PreviousCommit = m.Result.Branch, m.Result.Number, m.Result.Commit
-	return p
-}
-
 var ErrReviewChanged = errors.New("review destination changed")
 
-// Use the same saved destination for the fresh-start choice and the claim.
-func (m *ReviewMove) savedReview(ctx context.Context, tx interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}) error {
-	var raw, base string
-	err := tx.QueryRowContext(ctx, `SELECT o.provider_json, p.policy_json::jsonb->>'base_branch'
+// Even a confirmed fresh start may leave behind only local files, never the review.
+func savedReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p RemotePublicationPolicy) (RemotePublicationPolicy, error) {
+	var repository, base string
+	err := tx.QueryRowContext(ctx, `SELECT o.provider_json::jsonb->>'repository', p.policy_json::jsonb->>'base_branch',
+ o.provider_json::jsonb->>'branch', o.provider_json::jsonb->>'number', o.provider_json::jsonb->>'commit'
  FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
  JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
  JOIN factory_rest_worker_ownership owner ON owner.job_id=prev.job_id
  JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id AND p.generation=owner.generation
  WHERE j.job_id=$1 AND o.provider_json::jsonb->>'provider'='github'
- ORDER BY prev.position DESC LIMIT 1`, m.Job).Scan(&raw, &base)
-	if err != nil {
-		return err
+ ORDER BY prev.position DESC LIMIT 1`, job).Scan(&repository, &base, &p.Branch, &p.PullNumber, &p.PreviousCommit)
+	if err == nil && (!p.ValidContinuation() || p.Repository != repository || p.BaseBranch != base) {
+		err = ErrReviewChanged
 	}
-	if json.Unmarshal([]byte(raw), &m.Result) != nil || !m.policy().ValidContinuation() || m.Destination.Repository != m.Result.Repository || m.Destination.BaseBranch != base {
-		return ErrReviewChanged
-	}
-	return nil
+	return p, err
 }
 
-// Even a confirmed fresh start may leave behind only local files, never the review.
-func (m *ReviewMove) check(ctx context.Context, tx *sql.Tx, folders FolderEligibility) (Failure, error) {
-	err := m.savedReview(ctx, tx)
+func movedReview(ctx context.Context, tx *sql.Tx, job string, destination RemotePublicationPolicy) (RemotePublicationPolicy, Failure, error) {
+	p, err := savedReview(ctx, tx, job, destination)
 	if errors.Is(err, sql.ErrNoRows) {
 		// An unanswered first send could already have opened a review on either host.
-		err = refuseUnsettledAnswer(ctx, tx, m.Job, postgresSentAgain)
+		err = refuseUnsettledAnswer(ctx, tx, job, postgresSentAgain)
 		if errors.Is(err, ErrInvalidTransition) {
-			return FailurePublish, nil
+			return p, FailurePublish, nil
 		}
-		return "", err
+	} else if errors.Is(err, ErrReviewChanged) {
+		return p, FailureReviewChanged, nil
+	} else if err == nil {
+		p.Moved = true
 	}
-	if errors.Is(err, ErrReviewChanged) {
-		return FailureReviewChanged, nil
-	}
-	if err != nil {
-		return "", err
-	}
-	if folders.CheckedReview == nil || *folders.CheckedReview != *m {
-		return "", m
-	}
-	return folders.ReviewFailure, nil
+	return p, "", err
 }
 
 type RemotePublicationResult struct {

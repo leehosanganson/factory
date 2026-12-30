@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
-	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -379,6 +378,7 @@ func decodeRemoteWorkerJSON(w http.ResponseWriter, r *http.Request, destination 
 }
 
 func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore) {
+	canMoveReview := r.Header.Get("Factory-Continue-PR") == "1" && r.Header.Get("Factory-Move-PR") == "1"
 	var request remoteClaimRequest
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
 		return
@@ -411,7 +411,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
-			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "1"
+			worker.continuePR = canMoveReview
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
 			}
@@ -448,50 +448,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	var checked *restjobs.ReviewMove
-	var blocked restjobs.Failure
-	// Leave most of the Worker's 15 seconds for selection and the response.
-	reviews, stop := context.WithTimeout(r.Context(), 4*time.Second)
-	defer stop()
-	for {
-		// Once the time is up, only a review that was read in time can still be claimed.
-		move := h.claimReadyWorker(w, r, store, request, checked, blocked, checked == nil && reviews.Err() != nil)
-		if move == nil {
-			return
-		}
-		if reviews.Err() != nil {
-			checked = nil // Another Worker may have taken it. Do not look for a further review.
-			continue
-		}
-		prior := restjobs.Snapshot{Request: restjobs.Request{Repository: move.Project}, Provider: &move.Result}
-		blocked = restjobs.FailureReviewLookup
-		if reviewer := h.githubPublisherFor(prior); reviewer != nil {
-			lookup, cancel := context.WithTimeout(reviews, 2500*time.Millisecond)
-			blocked = reviewer.CheckContinuation(lookup, *move)
-			cancel()
-		}
-		checked = move
-		h.harness.mu.Lock()
-		if blocked == restjobs.FailureReviewLookup {
-			if h.harness.reviewRetry == nil {
-				h.harness.reviewRetry = make(map[string]reviewRetry)
-			}
-			delay := max(restprovider.ReviewRetryDelay, 2*h.harness.reviewRetry[move.Job].delay)
-			h.harness.reviewRetry[move.Job] = reviewRetry{h.now(), min(delay, 3*time.Minute)}
-			checked = nil
-		} else {
-			delete(h.harness.reviewRetry, move.Job)
-		}
-		h.harness.mu.Unlock()
-	}
-}
-
-type reviewRetry struct {
-	last  time.Time
-	delay time.Duration
-}
-
-func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, request remoteClaimRequest, checked *restjobs.ReviewMove, blocked restjobs.Failure, ordinaryOnly bool) (review *restjobs.ReviewMove) {
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
 	gitProjectsClaimable := request.GitProjects && h.gitLinkOffered()
@@ -558,44 +514,16 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
-	if request.ThreadSessions && r.Header.Get("Factory-Continue-PR") == "1" {
+	if request.ThreadSessions && canMoveReview {
 		for _, candidate := range selections {
 			if candidate.SessionRevision != 0 {
 				folders.MovedAgents = append(folders.MovedAgents, candidate.Agent)
 			}
 		}
-		if len(folders.MovedAgents) > 0 {
-			now := h.now()
-			reader, _ := store.(restjobs.RecoveryReader)
-			for job, retry := range h.harness.reviewRetry {
-				age := now.Sub(retry.last)
-				if age < retry.delay {
-					folders.WaitingReviews = append(folders.WaitingReviews, job)
-					continue
-				}
-				// A busy Worker can be away for hours. Check at most one old
-				// entry per selection and forget it only if it left the queue.
-				if age > time.Hour && reader != nil {
-					status, _, err := reader.ReadRecoveryNeeded(r.Context(), job)
-					reader = nil
-					if errors.Is(err, restjobs.ErrNotFound) || err == nil && status != restjobs.StatusQueued {
-						delete(h.harness.reviewRetry, job)
-						continue
-					}
-				}
-				folders.RetryReviews = append(folders.RetryReviews, job)
-			}
-			slices.SortFunc(folders.RetryReviews, func(a, b string) int {
-				return cmp.Or(h.harness.reviewRetry[a].last.Compare(h.harness.reviewRetry[b].last), cmp.Compare(a, b))
-			})
-			folders.OrdinaryOnly = ordinaryOnly
-			folders.CheckedReview = checked
-			folders.ReviewFailure = blocked
-			folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)
-			for _, alias := range repositories {
-				if dest := h.reviewDestinationLocked(alias); dest.Provider == restjobs.ProviderGitHub {
-					folders.ReviewDestinations[alias] = dest
-				}
+		folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)
+		for _, alias := range repositories {
+			if dest := h.reviewDestinationLocked(alias); dest.Provider == restjobs.ProviderGitHub {
+				folders.ReviewDestinations[alias] = dest
 			}
 		}
 	}
@@ -659,14 +587,6 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 	}
 	releaseGitHub()
 	h.harness.mu.Unlock()
-	var move *restjobs.ReviewMove
-	if errors.As(err, &move) {
-		if checked != nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		return move
-	}
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
@@ -799,7 +719,7 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
-	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || job.ThreadID == "") {
+	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || publication.Moved && !canMoveReview || job.ThreadID == "") {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
@@ -918,7 +838,6 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
-	return nil
 }
 
 // sharedFolders are folder itself and those in the same project that everyone who may open folder may open too, so a run

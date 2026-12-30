@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -66,18 +67,31 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 	return payload
 }
 
-// CheckContinuation checks the review before a moved ticket leaves the queue.
-// Publication checks it again against the exact commit the Worker fetched.
-func (g *GitHubPublisher) CheckContinuation(ctx context.Context, move restjobs.ReviewMove) restjobs.Failure {
-	r := PublishRequest{Repository: move.Destination.Repository, BaseBranch: move.Destination.BaseBranch, Branch: move.Result.Branch, PullNumber: move.Result.Number}
-	_, err := g.readContinuation(ctx, r)
-	if refusal, ok := err.(ReviewRefusal); ok {
-		return restjobs.Failure(refusal)
+// CheckMovedReview bounds the time spent waiting for GitHub in this Worker slot.
+func (g *GitHubPublisher) CheckMovedReview(ctx context.Context, p restjobs.RemotePublicationPolicy) restjobs.Failure {
+	r := PublishRequest{Repository: p.Repository, BaseBranch: p.BaseBranch, Branch: p.Branch, PullNumber: p.PullNumber}
+	for i := range 3 {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return restjobs.FailureReviewLookup
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+		lookup, cancel := context.WithTimeout(ctx, time.Second)
+		pr, err := g.readContinuation(lookup, r)
+		cancel()
+		if err == nil {
+			if pr.Head.SHA != p.PreviousCommit {
+				return restjobs.FailureReviewChanged
+			}
+			return ""
+		}
+		if refusal, ok := err.(ReviewRefusal); ok && restjobs.Failure(refusal) != restjobs.FailureReviewLookup {
+			return restjobs.Failure(refusal)
+		}
 	}
-	if err != nil {
-		return restjobs.FailureReviewLookup
-	}
-	return ""
+	return restjobs.FailureReviewLookup
 }
 
 func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest) (PullRequest, error) {

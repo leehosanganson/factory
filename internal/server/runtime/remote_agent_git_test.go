@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -442,6 +443,7 @@ func TestMovedReviewCheckout(t *testing.T) {
 		draft := strings.Repeat("d", 200)
 		mustWrite(t, filepath.Join(copies, thread, "worktree", draft), "private draft\n", 0600)
 		c.worker, c.secretCheck = "birch", true
+		c.review.Moved = true
 		id := runScriptAttempt(t, c, 1, scriptAgent{script: "echo fourth >> keep.txt; echo 'ghp_'h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, []string{"true"}, root, birch, publisher)
 		if c.finished.Publication == nil || c.finished.Publication.Held == nil || c.finished.Evidence.Failure != restjobs.FailureSecret {
 			t.Fatalf("correction not held: %s", c.finished.Evidence.Failure)
@@ -470,7 +472,7 @@ func TestMovedReviewCheckout(t *testing.T) {
 		if folderTestGit(t, bare, "ls-tree", first.Branch, draft) != "" {
 			t.Fatal("sent the draft")
 		}
-		c.review.PreviousCommit = held.Commit
+		c.review.PreviousCommit, c.review.Moved = held.Commit, false
 		runScriptAttempt(t, c, 2, scriptAgent{script: "grep -qx fourth keep.txt && echo fifth >> keep.txt"}, []string{"true"}, root, birch, publisher)
 		if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", first.Branch+":keep.txt") != "first\nhuman\nsecond\nthird\nfourth\nfifth" {
 			t.Fatal("next run did not continue the delivered correction")
@@ -487,6 +489,87 @@ func checkKeptDraft(t *testing.T, copies, thread, name, want string) {
 	}
 	if data, err := os.ReadFile(matches[0]); err != nil || string(data) != want {
 		t.Fatal("changed draft")
+	}
+}
+
+func TestMovedReviewBeforeAgent(t *testing.T) {
+	root, run := newDownloadTestRepo(t)
+	bare := localPush(t, root)
+	const branch = "factory/job/00000000-0000-4000-8000-000000000010"
+	head := strings.TrimSpace(run("rev-parse", "HEAD"))
+	run("push", bare, "HEAD:refs/heads/"+branch)
+	for _, tc := range []struct {
+		mode  string
+		want  restjobs.Failure
+		calls int32
+	}{
+		{"closed", restjobs.FailureReviewClosed, 1}, {"merged", restjobs.FailureReviewMerged, 1},
+		{"branch", restjobs.FailureReviewChanged, 1}, {"fork", restjobs.FailureReviewChanged, 1},
+		{"base", restjobs.FailureReviewChanged, 1}, {"project", restjobs.FailureReviewChanged, 1},
+		{"number", restjobs.FailureReviewChanged, 1}, {"commit", restjobs.FailureReviewChanged, 1},
+		{"denied", restjobs.FailureReviewPermission, 1}, {"offline", restjobs.FailureReviewLookup, 3},
+		{"slow", restjobs.FailureReviewLookup, 3}, {"recovers", "", 2}, {"changed during fetch", restjobs.FailureReviewChanged, 1},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: branch, PullNumber: 3, PreviousCommit: head, Moved: true}
+			if tc.mode == "changed during fetch" {
+				mustWrite(t, filepath.Join(root, "keep.txt"), "later\n", 0600)
+				run("commit", "-qam", "later")
+				run("push", bare, "HEAD:refs/heads/"+branch)
+			}
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
+					t.Error("wrong destination")
+				}
+				pr := restprovider.PullRequest{Number: 3, URL: "https://github.com/acme/widget/pull/3", State: "open"}
+				pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = branch, head, policy.Repository
+				pr.Base.Ref, pr.Base.Repo.FullName = "main", policy.Repository
+				switch tc.mode {
+				case "closed":
+					pr.State = "closed"
+				case "merged":
+					pr.Merged = true
+				case "branch":
+					pr.Head.Ref = "other"
+				case "fork":
+					pr.Head.Repo.FullName = "fork/widget"
+				case "base":
+					pr.Base.Ref = "other"
+				case "project":
+					pr.Base.Repo.FullName = "acme/other"
+				case "number":
+					pr.Number++
+				case "commit":
+					pr.Head.SHA = strings.Repeat("a", len(head))
+				case "denied":
+					w.WriteHeader(403)
+					return
+				case "offline":
+					w.WriteHeader(503)
+					return
+				case "slow":
+					<-r.Context().Done()
+					return
+				case "recovers":
+					if n == 1 {
+						w.WriteHeader(429)
+						return
+					}
+				}
+				json.NewEncoder(w).Encode(pr)
+			}))
+			defer server.Close()
+			p := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
+			c := &agentGitController{delivery: true, review: &policy}
+			var prompt string
+			start := time.Now()
+			runScriptAttempt(t, c, 1, scriptAgent{script: "echo ok", prompt: &prompt}, []string{"true"}, "", resolvedTempDir(t), p)
+			if elapsed := time.Since(start); elapsed > 6*time.Second || calls.Load() != tc.calls || c.finished.Evidence.Failure != tc.want || (prompt != "") != (tc.want == "") {
+				t.Fatalf("elapsed=%v reads=%d ran=%t failure=%s", elapsed, calls.Load(), prompt != "", c.finished.Evidence.Failure)
+			}
+		})
 	}
 }
 

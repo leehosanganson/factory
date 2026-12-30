@@ -177,8 +177,7 @@ func (p recheckPlan) due(now time.Time) bool { return !p.next.IsZero() && !now.B
 func (a *agentHarness) standsConfirmed() bool { return a.settings.Confirmed || a.reconfirm }
 
 type harnessState struct {
-	mu          sync.Mutex
-	reviewRetry map[string]reviewRetry
+	mu sync.Mutex
 	// agents is keyed by agent name. The empty name is the agent of a Worker
 	// that predates named agents.
 	agents map[string]*agentHarness

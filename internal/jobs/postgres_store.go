@@ -613,12 +613,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		return AttemptClaim{}, ErrNoWorkerSlots
 	}
 	var requestedAgent string
-	var move ReviewMove
-	var source string
+	var source, project string
+	var retryMove bool
+	var review RemotePublicationPolicy
 	policies, _ := json.Marshal(folders.ReviewDestinations)
-	var retries []string
-	var afterCheck int
-	next := func(after int64) (id string, sequence int64, err error) {
+	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, func(after int64) (id string, sequence int64, err error) {
 		if claimID == "" {
 			// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, '' FROM factory_jobs j WHERE j.status='queued' AND j.queue_sequence>$1
@@ -629,14 +628,14 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		} else {
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
-                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository', retry.checked
+                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository', destination.retry_move
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
                 `+postgresFilesSource("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`
-                CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings) destination
-                CROSS JOIN LATERAL (SELECT COALESCE(array_position($16::text[],j.id),0) AS checked) retry
-				WHERE j.status='queued' AND (retry.checked,j.queue_sequence)>($17::int,$5::bigint) AND (t.id IS NULL OR t.thread_sessions=$2)
+                CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings,
+                    (files.source_status<>'succeeded' AND files.policy_json::jsonb->>'moved'='true') IS TRUE AS retry_move) destination
+				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
@@ -649,23 +648,17 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND (cardinality($16::text[])=0 OR files.worker_id<>ALL($7::text[]))
+				AND (NOT destination.retry_move OR $14)
 				AND (COALESCE(files.worker_id=ANY($7::text[]),true)
-                 OR (NOT $15 AND t.completed_at IS NULL AND NOT (j.id=ANY($14::text[])) AND (j.request_json::jsonb->>'_fresh'=ANY($11::text[])
+                 OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
+                    SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id
+                    WHERE prior.thread_id=m.thread_id AND result.provider_json::jsonb->>'provider'='github')))
                  OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))))
-				ORDER BY retry.checked, j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), postgresTextArray(folders.WaitingReviews),
-				folders.OrdinaryOnly, postgresTextArray(retries), afterCheck).Scan(&id, &sequence, &requestedAgent, &source, &move.Project, &afterCheck)
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0).Scan(&id, &sequence, &requestedAgent, &source, &project, &retryMove)
 		}
 		return id, sequence, err
-	}
-	// First take the next eligible job in plain queue order. Only a moved
-	// review due for retry can give its turn to a less recently checked one.
-	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, next)
-	if err == nil && source != "" && source != workerID && !slices.Contains(folders.FormerWorkerIDs, source) && slices.Contains(folders.RetryReviews, id) {
-		retries = folders.RetryReviews
-		id, err = s.nextRun(ctx, tx, s, folders.Sandboxed, next)
-	}
+	})
 	if errors.Is(err, sql.ErrNoRows) {
 		// Runs that nextRun ended stay ended.
 		if err := tx.Commit(); err != nil {
@@ -676,12 +669,10 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL queue")
 	}
-	// Read GitHub outside the queue and agent locks, then repeat selection. A
-	// different winner, destination or result must not inherit the check.
-	if source != "" && source != workerID && !slices.Contains(folders.FormerWorkerIDs, source) {
-		move.Job = id
-		move.Destination = folders.ReviewDestinations[move.Project]
-		failure, err := move.check(ctx, tx, folders)
+	// A failed check or a lost Worker must not turn a retry into an unchecked local update.
+	if retryMove || source != "" && source != workerID && !slices.Contains(folders.FormerWorkerIDs, source) {
+		var failure Failure
+		review, failure, err = movedReview(ctx, tx, id, folders.ReviewDestinations[project])
 		if err != nil {
 			return AttemptClaim{}, err
 		}
@@ -785,9 +776,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash,harness_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash, string(data)); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
 		}
-		if move.Result.Number > 0 {
-			// Bind the checked branch with ownership, before a claim retry can see a different destination.
-			if err := saveRemotePolicy(ctx, tx, id, generation, move.policy()); err != nil {
+		if review.Moved {
+			// Bind the review with ownership so a repeated claim cannot switch projects.
+			if err := saveRemotePolicy(ctx, tx, id, generation, review); err != nil {
 				return AttemptClaim{}, err
 			}
 		}
@@ -875,11 +866,6 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 type FolderEligibility struct {
 	MovedAgents        []string
 	ReviewDestinations map[string]RemotePublicationPolicy
-	WaitingReviews     []string
-	RetryReviews       []string // Due retries, oldest check first. Unchecked reviews precede these.
-	OrdinaryOnly       bool     // Leaves out reviews from another Worker: their time is up.
-	CheckedReview      *ReviewMove
-	ReviewFailure      Failure
 	Notebooks          []string
 	Names              []string
 	ResearchNotebooks  []string
@@ -1698,7 +1684,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if held != (publication != nil && publication.Held != nil) {
 		return ErrInvalidInput
 	}
-	refused := held || evidence.Failure.PublicationRefused()
+	// A review can fail before the agent runs, with no publication intent.
+	// The providerSideEffects check below still fences any actual send.
+	refused := held || publication != nil && evidence.Failure.PublicationRefused()
 	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
 		return ErrInvalidInput
 	}
