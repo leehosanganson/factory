@@ -155,6 +155,21 @@ func TestPostgresHandInAssignNew(t *testing.T) {
 	}
 }
 
+func TestGitHubIssueHandInLink(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	report := restjobs.GitHubIssue{Repository: "octo/widget", Number: 42, Title: "Unseen", State: "open", Version: "v1"}
+	ticket, _, err := test.store.CreateTicketAs("import", "alice", restjobs.Ticket{Repository: "widget", Task: "Unseen", GitHub: &report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := test.h.ticketAssetID(ticket.Thread.ID)
+	answer := test.finished(claim, give(id, "bob", "Review"))
+	if !strings.Contains(answer, id) || strings.Contains(answer, "Unseen") {
+		t.Fatalf("expected only a ticket reference: %s", answer)
+	}
+}
+
 func TestPostgresHandInReviewer(t *testing.T) {
 	for _, name := range []string{"disabled", "excluded", "source cleared", "destination cleared", "destination owned"} {
 		t.Run(name, func(t *testing.T) {

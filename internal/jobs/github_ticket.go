@@ -101,17 +101,60 @@ func (i *GitHubIssue) checkStart(reviewed, alias, target string) error {
 	return nil
 }
 
+type reviewedIssue struct {
+	ReviewedTask  string `json:"_reviewed_task,omitempty"`
+	ReviewedTitle string `json:"_reviewed_title,omitempty"`
+}
+
+// Keep private prompt context in request_json, not public Job responses.
+type storedTicketRequest struct {
+	Request
+	reviewedIssue
+}
+
+func (r *Request) readStored(raw string) error {
+	var stored storedTicketRequest
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return err
+	}
+	*r = stored.Request
+	r.reviewedIssue = stored.reviewedIssue
+	return nil
+}
+
 // The caller holds the thread lock until the job or waiting assignment commits.
-func checkIssueStartTx(ctx context.Context, tx *sql.Tx, id, target string) error {
-	var data, reviewed, alias string
-	if err := tx.QueryRowContext(ctx, `SELECT github_issue,github_reviewed,repository FROM factory_threads WHERE id=$1`, id).Scan(&data, &reviewed, &alias); err != nil || data == "" {
+func checkIssueStartTx(ctx context.Context, tx *sql.Tx, id string, request *Request) error {
+	var data, reviewed, alias, task string
+	if err := tx.QueryRowContext(ctx, `SELECT github_issue,github_reviewed,repository,CASE WHEN github_issue<>'' THEN task ELSE '' END FROM factory_threads WHERE id=$1`, id).Scan(&data, &reviewed, &alias, &task); err != nil || data == "" {
 		return err
 	}
 	var issue GitHubIssue
 	if err := json.Unmarshal([]byte(data), &issue); err != nil {
 		return err
 	}
-	return issue.checkStart(reviewed, alias, target)
+	return issue.freeze(request, reviewed, alias, task)
+}
+
+func (i *GitHubIssue) freeze(request *Request, reviewed, alias, task string) error {
+	if i == nil {
+		return nil
+	}
+	if err := i.checkStart(reviewed, alias, request.Repository); err != nil {
+		return err
+	}
+	request.ReviewedTitle, request.ReviewedTask = i.Title, task
+	if len(request.WorkerTask()) > maxTaskBytes {
+		return ErrInvalidInput
+	}
+	return nil
+}
+
+// WorkerTask includes the report even on a fresh computer with no earlier conversation.
+func (r Request) WorkerTask() string {
+	if r.ReviewedTask == "" || r.Task == r.ReviewedTask || r.Reply != nil {
+		return r.Task
+	}
+	return r.ReviewedTask + "\n\nFollow-up:\n" + r.Task
 }
 
 func (t *threadRecord) checkIssueStart(target string) error {

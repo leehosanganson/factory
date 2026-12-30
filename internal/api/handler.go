@@ -974,7 +974,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
-	if snapshot.Thread.GitHub != nil && h.refreshIssue(r.Context(), snapshot, false) {
+	if !person.connectedAgent && snapshot.Thread.GitHub != nil && h.refreshIssue(r.Context(), snapshot, false) {
 		snapshot, teammateView, err = person.Thread(id)
 		if err != nil {
 			h.writeManagerError(w, err)

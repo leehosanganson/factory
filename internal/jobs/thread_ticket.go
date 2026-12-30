@@ -355,8 +355,10 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 }
 
 func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request, key ...string) (Snapshot, error) {
-	if err := thread.checkIssueStart(request.Repository); err != nil {
-		return Snapshot{}, err
+	if thread.ticket != nil {
+		if err := thread.ticket.GitHub.freeze(&request, thread.issueReviewed, thread.repository, thread.task); err != nil {
+			return Snapshot{}, err
+		}
 	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return Snapshot{}, ErrQueueFull

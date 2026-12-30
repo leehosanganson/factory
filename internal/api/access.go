@@ -27,8 +27,9 @@ type viewer struct {
 	caller    restserver.Principal
 	// teammate is true for a submitter signed in to the dashboard, who also reads other people's tickets.
 	// A submitter with an API token opens only their own.
-	teammate bool
-	access   accessReader
+	teammate       bool
+	connectedAgent bool
+	access         accessReader
 	// scope holds a connected agent to one project. access then knows only that project, and nil means no such limit.
 	scope *agentScope
 }
@@ -137,7 +138,8 @@ func (h *Handler) viewer(r *http.Request, person restserver.Principal) viewer {
 	v := h.viewerOf(person)
 	v.locations = r.Context()
 	v.teammate = person.Role == "submitter" && isDashboardSubmitter(r)
-	if agent, ok := actingAgent(r); ok && agent.Project != "" {
+	if agent, ok := actingAgent(r); ok {
+		v.connectedAgent = true
 		v = v.within(agent.scope())
 	}
 	if shared, ok := r.Context().Value(accessContextKey{}).(accessReader); ok {
@@ -169,7 +171,9 @@ func (v viewer) within(scope *agentScope) viewer {
 // agentViewer is a person's connected agent outside a request.
 func (h *Handler) agentViewer(person restserver.Principal, agent ActingAgent) viewer {
 	agent.person = person
-	return h.viewerOf(h.callerFor(person, agent)).within(agent.scope())
+	v := h.viewerOf(h.callerFor(person, agent)).within(agent.scope())
+	v.connectedAgent = true
+	return v
 }
 
 // AgentFolders lists the folders that a person's connected agent can be offered.
@@ -388,7 +392,7 @@ func (v viewer) folderThreads(ctx context.Context, folders []string) (threads []
 		readable = slices.DeleteFunc(slices.Clone(folders), func(folder string) bool { return !slices.Contains(projects, folder) })
 	}
 	list := func(before, snapshot uint64) (restjobs.ThreadPage, error) {
-		return store.ListThreadsForRepositories(ctx, readable, open, before, snapshot, restjobs.MaxThreadListLimit)
+		return v.agentPage(store.ListThreadsForRepositories(ctx, readable, open, before, snapshot, restjobs.MaxThreadListLimit))
 	}
 	if len(readable) == 0 {
 		list = func(before, snapshot uint64) (restjobs.ThreadPage, error) {
@@ -541,7 +545,29 @@ func (v viewer) openedThread(thread restjobs.ThreadSnapshot, err error) (restjob
 	for i, job := range thread.Jobs {
 		thread.Jobs[i] = v.withOpenNotes(job)
 	}
+	return v.agentTicket(thread, err)
+}
+
+// An imported ticket's live text is for human review. Connected agents can read
+// earlier job requests, but never the mutable report or its derived criteria.
+func (v viewer) agentTicket(thread restjobs.ThreadSnapshot, err error) (restjobs.ThreadSnapshot, error) {
+	if v.connectedAgent && thread.Thread.GitHub != nil {
+		thread.Thread.Task = ""
+		thread.Thread.GitHub = &restjobs.GitHubIssue{Number: thread.Thread.GitHub.Number, Title: "GitHub issue"}
+	}
 	return thread, err
+}
+
+func (v viewer) agentPage(page restjobs.ThreadPage, err error) (restjobs.ThreadPage, error) {
+	if v.connectedAgent {
+		for i := range page.Threads {
+			row := &page.Threads[i]
+			if row.GitHub != nil {
+				row.Title, row.Task, row.GitHub = "GitHub issue", "", nil
+			}
+		}
+	}
+	return page, err
 }
 
 // withOpenNotes leaves out the notes a run was given from notebooks the person may not open now, also from their number.
@@ -724,7 +750,7 @@ func (v viewer) OwnThread(id string) (restjobs.ThreadSnapshot, error) {
 		return restjobs.ThreadSnapshot{}, err
 	}
 	if v.operator() {
-		return store.GetThread(id)
+		return v.agentTicket(store.GetThread(id))
 	}
 	return v.openedThread(store.GetThreadForPrincipal(id, v.caller.ID))
 }
@@ -876,7 +902,7 @@ func (v viewer) OwnThreads(ctx context.Context, before, snapshot uint64, limit i
 	if !v.operator() {
 		return v.HeldThreads(ctx, before, snapshot, limit)
 	}
-	return store.ListThreads(ctx, before, snapshot, limit)
+	return v.agentPage(store.ListThreads(ctx, before, snapshot, limit))
 }
 
 // HeldThreads lists the tickets the person created or is assigned, also for an operator.
@@ -889,7 +915,7 @@ func (v viewer) HeldThreads(ctx context.Context, before, snapshot uint64, limit 
 	if err != nil {
 		return restjobs.ThreadPage{}, err
 	}
-	return store.ListThreadsForPrincipal(ctx, v.caller.ID, open, before, snapshot, limit)
+	return v.agentPage(store.ListThreadsForPrincipal(ctx, v.caller.ID, open, before, snapshot, limit))
 }
 
 // ProjectThreads lists the tickets of every project a teammate reads.
@@ -902,7 +928,7 @@ func (v viewer) ProjectThreads(ctx context.Context, before, snapshot uint64, lim
 	if err != nil {
 		return restjobs.ThreadPage{}, err
 	}
-	return store.ListThreadsForRepositories(ctx, v.Projects(), open, before, snapshot, limit)
+	return v.agentPage(store.ListThreadsForRepositories(ctx, v.Projects(), open, before, snapshot, limit))
 }
 
 // errNotificationsUnavailable answers a server whose store has no inbox.
@@ -1052,7 +1078,9 @@ func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	if err := t.check(id); err != nil {
 		return restjobs.AgentAssignment{}, err
 	}
-	return t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent, start, issueVersion...)
+	result, err := t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent, start, issueVersion...)
+	result.Thread, err = t.person.agentTicket(result.Thread, err)
+	return result, err
 }
 
 // change makes one change to a ticket the person may open.
@@ -1060,7 +1088,7 @@ func (t threadChanges) change(id string, change func() (restjobs.ThreadSnapshot,
 	if err := t.check(id); err != nil {
 		return restjobs.ThreadSnapshot{}, err
 	}
-	return change()
+	return t.person.agentTicket(change())
 }
 
 // complete is a change that finishes a ticket. Work that waited for it can start now.
@@ -1406,6 +1434,7 @@ func (v viewer) GoalThreads(goalID string) ([]restjobs.ThreadSnapshot, error) {
 			return nil, err
 		}
 		if v.opensThread(snapshot) && visible(restjobs.ThreadReaders{Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, Repository: restjobs.ThreadRepository(snapshot)}) {
+			snapshot, _ = v.agentTicket(snapshot, nil)
 			snapshots = append(snapshots, snapshot)
 		}
 	}
@@ -1504,7 +1533,7 @@ func (v viewer) DatedThreads(ctx context.Context, dates restjobs.ThreadDates, li
 	var found []restjobs.ThreadSummary
 	var before, snapshot uint64
 	for {
-		page, err := store.ListDatedThreads(ctx, dates, holder, projects, open, before, snapshot, min(limit-len(found), restjobs.MaxThreadListLimit))
+		page, err := v.agentPage(store.ListDatedThreads(ctx, dates, holder, projects, open, before, snapshot, min(limit-len(found), restjobs.MaxThreadListLimit)))
 		if err != nil {
 			return nil, false, err
 		}

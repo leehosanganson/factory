@@ -182,7 +182,7 @@ func prepareIssueStart(ctx context.Context, tx *sql.Tx, id string, issue *GitHub
 		return err
 	}
 	if deferred {
-		return checkIssueStartTx(ctx, tx, id, "")
+		return checkIssueStartTx(ctx, tx, id, &Request{})
 	}
 	return nil
 }
@@ -206,7 +206,7 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 }
 
 func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
-	if err := checkIssueStartTx(ctx, tx, threadID, request.Repository); err != nil {
+	if err := checkIssueStartTx(ctx, tx, threadID, &request); err != nil {
 		return "", err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
@@ -220,7 +220,7 @@ func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, thread
 	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return "", errors.New("allocate SQLite queue position")
 	}
-	requestJSON, err := json.Marshal(request)
+	requestJSON, err := json.Marshal(storedTicketRequest{request, request.reviewedIssue})
 	if err != nil {
 		return "", ErrInvalidInput
 	}
@@ -497,7 +497,7 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 }
 
 func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
-	if err := checkIssueStartTx(ctx, tx, threadID, request.Repository); err != nil {
+	if err := checkIssueStartTx(ctx, tx, threadID, &request); err != nil {
 		return "", err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
@@ -507,7 +507,7 @@ func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, thre
 	if err != nil {
 		return "", errors.New("create PostgreSQL job identifier")
 	}
-	requestJSON, err := json.Marshal(request)
+	requestJSON, err := json.Marshal(storedTicketRequest{request, request.reviewedIssue})
 	if err != nil {
 		return "", ErrInvalidInput
 	}

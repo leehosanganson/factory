@@ -6489,7 +6489,7 @@
         "type": "object", "additionalProperties": false, "required": [ "repository", "task" ],
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Configured repository alias, not a path." },
-          "task": { "type": "string", "maxLength": 262144, "x-maxBytes": 262144, "description": "UTF-8 task text bounded to 256 KiB by byte length." },
+          "task": { "type": "string", "maxLength": 262144, "x-maxBytes": 262144, "description": "UTF-8 task text bounded to 256 KiB by byte length. For an imported ticket this includes the report quoted at admission alongside any follow-up. A mention uses the frozen title, and includes the report only when the requester can read it." },
           "issue": { "type": "integer", "minimum": 1 },
           "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
           "reply": { "type": "boolean", "description": "Run only the supplied thread prompt without tools, project access, retained state or publication." },
@@ -7038,7 +7038,7 @@
           "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a Job on this ticket. Without stop=true it must be running. Limits the cleaned body to 8192 UTF-8 bytes." },
           "stop": { "type": "boolean", "default": false, "description": "Requires steer_job_id. Save the instruction and request a stop together." },
           "start": { "type": "boolean", "default": true, "description": "With false the comment never starts work or a reply. The next run still reads it. Not allowed with steer_job_id." },
-          "issue_version": { "type": "string", "description": "On an imported ticket, a submitter or owner can send the displayed version with an answer, follow-up or stop instruction. Factory checks GitHub and records the review with the comment. Agents, reply-only comments and start=false cannot review." },
+          "issue_version": { "type": "string", "description": "On an imported ticket, a submitter or owner can send the displayed version with an answer, follow-up or stop instruction. Factory checks GitHub and records the review with the comment. The Worker receives the reviewed report alongside the follow-up. Agents, reply-only comments and start=false cannot review." },
           "reply_only": { "type": "boolean", "default": false, "description": "Allow replies to agent mentions without starting a follow-up, even on an idle ticket. The reply can assign new tickets and other tickets the person may assign, but not this ticket. Only for a person's comment without start or steer_job_id." },
           "body": {
             "type": "string",
@@ -7479,7 +7479,7 @@
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
-          "issue_version": { "type": "string", "description": "When a person assigns an agent on an imported ticket with start=true, provide the displayed issue version. The server reads GitHub again and records the review with the assignment even if the ticket is working, waiting for an answer or blocked. Agents cannot record a review. All job admissions, including handoffs, comments and released starts, require an open issue at the reviewed version. Without an explicit review they use the stored report. A stale report returns 409 issue_changed; a failed read returns 409 issue_unavailable." },
+          "issue_version": { "type": "string", "description": "When a person assigns an agent on an imported ticket with start=true, provide the displayed issue version. The server reads GitHub again and records the review with the assignment even if the ticket is working, waiting for an answer or blocked. Agents cannot record a review. All job admissions, including handoffs, comments and released starts, require an open issue at the reviewed version. Without an explicit review they use the stored review. Each job freezes the reviewed title and quoted report at admission. Worker claims use that copy, including for mentions and follow-ups, even if GitHub changes before the claim. A stale report returns 409 issue_changed; a failed read returns 409 issue_unavailable." },
           "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
         }

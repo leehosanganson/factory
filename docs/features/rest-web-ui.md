@@ -525,6 +525,8 @@ Open the ticket to see its report and checkboxes. Edit these on GitHub. **Relate
 
 Read the report in the ticket before choosing **Start** to work on it yourself, assigning an agent, answering a question, sending work back or approving a result. The same action records your review. Factory reads GitHub again. If the report changed, read the new text and try again. An assignment during work or a question selects the agent for the next run. A comment on a done ticket does not reopen it. Only a person who can act on the ticket can review a report. Agents, retries and released assignments use the saved review. Work can start only while the issue is open at that version.
 
+When Factory queues a run, it saves the reviewed issue title and report with that run. A later edit cannot change what the Worker receives. Answers and corrections travel with the quoted report, even on another computer. A mentioned agent gets the saved title and, if the person who mentioned it can read the ticket text, the saved report.
+
 A change, closure or missing issue cancels a waiting start. Reopening alone never starts work. **Issue changed** flags an edit after work started without interrupting the run. It clears when you review the latest report. Open GitHub checkboxes prevent automatic completion after a merge. Success criteria include bulleted and numbered tasks (`1.` or `1)`), also in nested lists. Code examples do not count. Linked files stay on GitHub. If a label already starts work directly, pause that intake before opening the picker. This picker does not configure automatic intake.
 
 ## Connecting GitHub repositories (Controller API)

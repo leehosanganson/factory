@@ -117,7 +117,8 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 		if r.reply && asset.ID == r.thread {
 			return "", handInRefused("a reply cannot assign this ticket")
 		}
-		if _, err = r.person.OwnThread(asset.ID); err != nil {
+		ticket, err := r.person.OwnThread(asset.ID)
+		if err != nil {
 			if errors.Is(err, restjobs.ErrNotFound) {
 				return "", unavailable
 			}
@@ -127,6 +128,10 @@ func (r *handInRun) give(ctx context.Context, position int, file restjobs.HandIn
 			return "", handInRefused("the comment is too long")
 		}
 		a.ThreadID, a.Comment = asset.ID, text
+		// The link becomes part of the reply, which later runs may read.
+		if ticket.Thread.GitHub != nil {
+			asset.Title = id
+		}
 		a.Link = r.h.handInLink(asset.Title, restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: asset.ID})
 	} else {
 		_, title, body := readHandIn(text)

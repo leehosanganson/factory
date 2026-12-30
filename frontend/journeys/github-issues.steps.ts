@@ -52,11 +52,12 @@ Then('I see the new month beside the question', async ({ page }) => {
   await expect(ticket.getByLabel('Your answer', { exact: true })).toBeVisible();
   if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: `../bin/pictures/answer${page.viewportSize()?.width}.png`, animations: 'disabled' });
 });
-Then('the agent has the answer and the latest report is reviewed', async ({ page }) => {
+Then('the answer is queued with the reviewed September report', async ({ page, factory }) => {
   const ticket = review(page);
   await expect(ticket.getByLabel('Your answer', { exact: true })).toHaveCount(0);
   await expect(ticket.getByText('Queued', { exact: true }).first()).toBeVisible();
-  await expect(ticket.getByText('Use September.', { exact: true }).first()).toBeVisible();
+  await expect(ticket.getByText('Use the month in the report.', { exact: true }).first()).toBeVisible();
+  expect(factory.queuedIssueReport()).toContain('Use September for the date filter.');
   await expect(ticket.getByText('Issue changed', { exact: true })).toHaveCount(0);
 });
 

@@ -30,8 +30,8 @@ Feature: Choose GitHub issues for Backlog
     Given an agent ready to queue GitHub work
     When the reporter changes issue 42 on GitHub
     Then I see the new month beside the question
-    When I answer "Use September."
-    Then the agent has the answer and the latest report is reviewed
+    When I answer "Use the month in the report."
+    Then the answer is queued with the reviewed September report
 
   Scenario: Issue intake already made a ticket
     Given a Factory that is ready for work

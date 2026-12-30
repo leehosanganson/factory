@@ -265,6 +265,11 @@ export class Factory {
        SELECT id, '{"checks":[],"limitations":["Agent-reported completion is not an independent correctness verdict."],"awaiting_answer":{"question":"Which month?"}}' FROM asked`]);
   }
 
+  queuedIssueReport() {
+    return execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-Atc',
+      `SELECT request_json::jsonb->>'_reviewed_task' FROM factory_jobs WHERE status='queued' AND request_json::jsonb->>'task'='Use the month in the report.'`], { encoding: 'utf8' });
+  }
+
   editIssue() {
     if (!this.report) throw new Error('No GitHub report');
     this.report.body = 'Use September for the date filter.';

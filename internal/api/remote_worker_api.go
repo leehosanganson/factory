@@ -630,7 +630,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	task := claim.Job.Request.Task
+	task := claim.Job.Request.WorkerTask()
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
 	handIn = handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")

@@ -258,7 +258,7 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 		return Snapshot{}, err
 	}
 	snap.ClaimedAgent = claimedAgent.String
-	if err := json.Unmarshal([]byte(raw), &snap.Request); err != nil {
+	if err := snap.Request.readStored(raw); err != nil {
 		return Snapshot{}, err
 	}
 	snap.Status = Status(status)
