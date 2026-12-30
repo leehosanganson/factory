@@ -226,6 +226,10 @@ const (
 // GitHub includes the files only on page one. Page two still reports the
 // ancestry counts even when the ticket has no second commit.
 func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, head string, mergeable *bool) reviewComparison {
+	if mergeable != nil && !*mergeable {
+		// Keep GitHub's normal conflict response and Send back flow.
+		return current
+	}
 	repo, _, ok := strings.Cut(endpoint, "/pulls/")
 	if !ok || !isGitObjectID(base) || !ValidHeadSHA(head) {
 		return unavailable
@@ -242,10 +246,6 @@ func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, hea
 	}
 	if mergeable == nil {
 		return unavailable
-	}
-	if !*mergeable {
-		// Keep GitHub's normal conflict response and Send back flow.
-		return current
 	}
 	// The two directions give the files since the common ancestor. GitHub
 	// caps each list at 300 without a total.

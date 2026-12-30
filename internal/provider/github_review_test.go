@@ -38,6 +38,19 @@ func TestReviewLarge(t *testing.T) {
 	}
 }
 
+func TestReviewKnownConflict(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected comparison for known conflict: %s", r.URL.Path)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
+	mergeable := false
+	if got := p.compareReview(t.Context(), srv.URL+"/repos/example/site/pulls/3", strings.Repeat("a", 40), strings.Repeat("b", 40), &mergeable); got != current {
+		t.Fatalf("known conflict lost its normal recovery: %v", got)
+	}
+}
+
 func TestReviewOverlap(t *testing.T) {
 	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	file := `{"filename":"map.ts","status":"modified"}`

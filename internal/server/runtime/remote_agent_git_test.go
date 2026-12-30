@@ -439,9 +439,8 @@ func TestReviewStart(t *testing.T) {
 					head := folderTestGit(t, bare, "rev-parse", branch)
 					c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}
 					script := "test ! -e project.txt && grep -qx human keep.txt && echo done > resumed"
-					if work == "none" {
-						c.review.Moved = true
-					} else {
+					c.review.Moved = true
+					if work != "none" {
 						setup := "echo local > gone.txt; exit 1"
 						switch work {
 						case "commit":
@@ -449,7 +448,8 @@ func TestReviewStart(t *testing.T) {
 						case "agent-merge":
 							setup = "git -c user.name=Test -c user.email=test@example.invalid merge --no-ff --no-commit $(git -c user.name=Test -c user.email=test@example.invalid commit-tree HEAD^{tree} -p HEAD -m other) && " + setup
 						}
-						runScriptAttempt(t, c, 0, scriptAgent{script: setup}, []string{"true"}, root, results, p)
+						runScriptAttempt(t, c, 1, scriptAgent{script: setup}, []string{"true"}, root, results, p)
+						c.review.Moved = false
 						script = "grep -qx local gone.txt && test ! -e project.txt || exit 1"
 						if work == "agent-merge" {
 							script += "; git rev-parse --verify MERGE_HEAD && git merge --quit || exit 1"
@@ -467,7 +467,7 @@ func TestReviewStart(t *testing.T) {
 					c.update = update
 					var prompt string
 					var progress heartbeatStep
-					runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt, steps: &attemptSteps{}, progress: &progress}, []string{"true"}, root, results, p)
+					runScriptAttempt(t, c, 2, scriptAgent{script: script, prompt: &prompt, steps: &attemptSteps{}, progress: &progress}, []string{"true"}, root, results, p)
 					merging := update && work == "none" && !conflict
 					if !merging && progress.Code != harness.StepEditing {
 						t.Fatalf("merge=%t agent progress=%q", merging, progress.Code)
@@ -480,7 +480,7 @@ func TestReviewStart(t *testing.T) {
 					}
 					if work == "commit" && update && !conflict {
 						c.review.PreviousCommit = folderTestGit(t, bare, "rev-parse", branch)
-						runScriptAttempt(t, c, 2, scriptAgent{script: "exit 1"}, []string{"true"}, root, results, p)
+						runScriptAttempt(t, c, 3, scriptAgent{script: "exit 1"}, []string{"true"}, root, results, p)
 						if c.finished.Status != restjobs.StatusSucceeded || c.reviewBase == "" || folderTestGit(t, bare, "show", branch+":project.txt") != "new" {
 							t.Fatal("update did not resume after publication", c.finished.Evidence.Failure)
 						}
@@ -1551,7 +1551,7 @@ func TestPostgresResumeReview(t *testing.T) {
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "linked temp", "dirty equal", "deleted", "tag", "returning", "dirty", "rewritten", "question", "corrected", "conflict", "binary", "ticket-deleted", "project-deleted", "update", "sandbox", "failed-check", "stop", "timeout", "denied", "lookup", "fetch", "moved", "moved-again", "moved computer"} {
+	for _, mode := range []string{"fresh", "linked temp", "dirty equal", "deleted", "tag", "returning", "dirty", "rewritten", "question", "corrected", "conflict", "binary", "ticket-deleted", "project-deleted", "update", "sandbox", "failed-check", "stop", "timeout", "denied", "lookup", "fetch", "moved", "moved-again", "moved computer", "already current"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -1645,15 +1645,19 @@ func TestReviewCheckout(t *testing.T) {
 				c.worker = "alder"
 			}
 			writeSecret := "echo " + strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "") + " > draft.txt"
+			attempt := 1
 			if mode == "corrected" {
 				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
-				runScriptAttempt(t, c, 0, scriptAgent{script: writeSecret}, []string{"true"}, root, results, p)
+				c.review.Moved = true
+				runScriptAttempt(t, c, attempt, scriptAgent{script: writeSecret}, []string{"true"}, root, results, p)
+				c.review.Moved = false
+				attempt++
 				if c.finished.Evidence.Failure != restjobs.FailureSecret || folderTestGit(t, bare, "rev-parse", branch) != head {
 					t.Fatal("first correction not held", c.finished.Evidence.Failure)
 				}
 			}
 			interrupted := mode == "failed-check" || mode == "stop" || mode == "timeout"
-			clean := mode == "update" || interrupted || mode == "sandbox" || mode == "moved computer" || mode == "moved"
+			clean := mode == "update" || interrupted || mode == "sandbox" || mode == "moved computer" || mode == "moved" || mode == "already current"
 			conflict := mode == "conflict" || mode == "binary" || mode == "ticket-deleted" || mode == "project-deleted"
 			c.update = clean || conflict || mode == "denied" || mode == "lookup" || mode == "fetch" || mode == "moved-again"
 			if clean || conflict {
@@ -1676,6 +1680,13 @@ func TestReviewCheckout(t *testing.T) {
 				run("add", ".")
 				run("commit", "-qm", "project")
 				run("push", bare, "HEAD:refs/heads/main")
+				if mode == "already current" {
+					// Someone merged main after Update was queued but before the Worker fetched it.
+					c.review.PreviousCommit = head
+					run("merge", "--no-edit", head)
+					run("push", bare, "HEAD:refs/heads/"+branch)
+					head = strings.TrimSpace(run("rev-parse", "HEAD"))
+				}
 				check = "grep -qx landed project.txt && grep -qx human keep.txt"
 				if conflict {
 					script = "test ! -e project.txt && git diff --exit-code && git diff --cached --exit-code && echo correction > correction.txt"
@@ -1739,7 +1750,7 @@ func TestReviewCheckout(t *testing.T) {
 				// The new computer has neither a project checkout nor the old ticket folder.
 				root = ""
 			}
-			runScriptAttempt(t, c, 1, runner, commands, root, results, p)
+			runScriptAttempt(t, c, attempt, runner, commands, root, results, p)
 			if clean && prompt != "" {
 				t.Fatal("started agent for clean update")
 			}
@@ -1768,6 +1779,10 @@ func TestReviewCheckout(t *testing.T) {
 				runScriptAttempt(t, c, 2, scriptAgent{script: "exit 1"}, []string{"sh", "-c", "grep -qx newer project.txt && grep -qx human keep.txt"}, root, results, p)
 			}
 			switch mode {
+			case "already current":
+				if c.finished.Status != restjobs.StatusSucceeded || c.finished.Evidence.Reply == "" || c.finished.Publication != nil || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("expected success without publication", c.finished.Status, c.finished.Evidence.Failure)
+				}
 			case "question":
 				if c.finished.Evidence.AwaitingAnswer == nil || folderTestGit(t, bare, "rev-parse", branch) == head {
 					t.Fatal("question or change missing", c.finished.Evidence.Failure)

@@ -6410,7 +6410,7 @@
         "type": "object", "additionalProperties": false, "required": [ "id", "request" ],
         "properties": {
           "id": { "type": "string", "format": "uuid" },
-          "update": { "type": "boolean", "description": "Check a clean merge of both published commits without an agent. On conflict or unsent work, continue as an ordinary correction." },
+          "update": { "type": "boolean", "description": "Check a clean merge of both published commits without an agent. A clean ticket already containing the project commit succeeds with a reply only, without checks or publication. On conflict or unsent work, continue as an ordinary correction." },
           "request": { "$ref": "#/components/schemas/RemoteWorkerJobRequest" },
           "ticket_comments": {
             "type": "object", "additionalProperties": false, "required": [ "notes", "omitted" ],

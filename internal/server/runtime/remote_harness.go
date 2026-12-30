@@ -51,27 +51,37 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
 }
 
+type updateResult int
+
+const (
+	updateConflict updateResult = iota
+	updateCurrent
+	updateMerged
+)
+
 // Use the disposable clone for checks. Even a check that rewrites HEAD and
 // stops halfway cannot leave an unfinished merge in the ticket copy.
-func prepareReviewUpdate(ctx context.Context, dir, head, base, name, email, message string) (string, error) {
+func prepareReviewUpdate(ctx context.Context, dir, head, base, name, email, message string) (updateResult, string, error) {
 	git := func(args ...string) *exec.Cmd { return remoteChangesGit(ctx, dir, nil, args...) }
 	var exit *exec.ExitError
-	if err := git("merge-base", "--is-ancestor", base, head).Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
-		return "", err
+	if err := git("merge-base", "--is-ancestor", base, head).Run(); err == nil {
+		return updateCurrent, "", nil
+	} else if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+		return 0, "", err
 	}
 	tree, err := remoteChangesOutput(git("merge-tree", "--write-tree", head, base))
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		// A conflict follows the ordinary correction path in the ticket copy.
-		return "", nil
+		return updateConflict, "", nil
 	}
 	if err != nil || strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
-		return "", errors.New("cannot merge project")
+		return 0, "", errors.New("cannot merge project")
 	}
 	tip, err := remoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", head, "-p", base, "-m", message))
 	if err != nil {
-		return "", err
+		return 0, "", err
 	}
-	return tip, git("checkout", "--detach", tip).Run()
+	return updateMerged, tip, git("checkout", "--detach", tip).Run()
 }
 
 func ticketHistory(prompt, history string) string {
@@ -303,14 +313,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	checkDir, checkBase := ws.WorktreePath, since
 	var updateCommit string
+	var update updateResult
 	if job.Update && restworker.CleanProjectCommit(ctx, checkDir, reviewHead) != "" && remoteChangesGit(ctx, checkDir, nil, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").Run() != nil {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task}
-		updateCommit, err = prepareReviewUpdate(ctx, reviewSource, reviewHead, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage())
+		update, updateCommit, err = prepareReviewUpdate(ctx, reviewSource, reviewHead, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage())
 		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 		}
 	}
-	merging := updateCommit != ""
+	merging := update == updateMerged
 	if merging {
 		checkDir, checkBase = reviewSource, reviewBase
 		claim.Attempt.steps.review("checking")
@@ -399,6 +410,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 		}
 		restworkspace.ForgetRemoval(copies, id)
+	}
+	if update == updateCurrent {
+		evidence := remoteCheckEvidence(nil)
+		evidence.Reply = "The ticket already includes the latest project changes."
+		return finishRemoteExecution(parent, cancel, heartbeat, config, client, claim, evidence, ctx.Err())
 	}
 	stateDir := ws.StatePath
 	if stateAgent != "" {
