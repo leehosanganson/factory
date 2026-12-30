@@ -532,7 +532,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			ids = append(ids, job.ID)
 		}
 	}
-	proof := h.ticketProof(ctx, snapshot)
+	proof := h.ticketProof(ctx, snapshot, caller.ID)
 	downloads := h.downloads.available(ctx, ids)
 	copies := h.visibleCopies(ctx, ids)
 	jobs := make([]any, 0, len(snapshot.Jobs))

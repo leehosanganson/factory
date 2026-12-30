@@ -279,6 +279,18 @@ state=other
 case "$prompt" in *"as it is now"*) state=current;; *"already done on this ticket"*) state=ticket;; esac
 `
 
+func TestProofComment(t *testing.T) {
+	p := newReplyProject(t)
+	claim := remoteWorkerClaim{HandIn: true, ProjectReply: &remoteWorkerProjectReply{}, Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011"}}
+	claim.Job.Request.Reply, claim.Job.Request.Task = true, "Look"
+	finished := p.run(codexReply+`
+ case "$prompt" in *"evidence/"*) say "offered proof";; *) say "Here ![phone](evidence/file)";; esac
+ `, claim)
+	if finished.Evidence.Reply != "Here phone" {
+		t.Fatal(finished.Evidence.Reply)
+	}
+}
+
 func TestProjectReplyReadsACopyAndKeepsNothing(t *testing.T) {
 	p := newReplyProject(t)
 	script := codexReply + `

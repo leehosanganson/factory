@@ -4,44 +4,40 @@ import (
 	"context"
 	"net/http"
 	"os"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
-// Use a separate call: a Controller without this route must still take the finish and change ZIP.
-func (c *remoteWorkerClient) sendProof(ctx context.Context, claim remoteWorkerClaim, folder *handInFolder, report string, reply *string) string {
-	if folder == nil {
-		return ""
-	}
+// Snapshot files before project checks can change them. Never wait for a transfer here.
+func readProof(ctx context.Context, folder *handInFolder, report, reply *string, redact func(string) string) []restjobs.ProofFile {
 	var files []restjobs.ProofFile
-	if err := folder.open(func(root *os.Root) error {
-		files = sandbox.ProofReport(ctx, root, folder.name, report+"\n"+*reply)
-		return nil
-	}); err != nil {
-		return "Could not read proof files."
-	}
-	if len(files) == 0 {
-		return ""
-	}
-	unsafe := files[0].Reason == sandbox.UnsafeProof
-	for _, file := range files {
-		for _, text := range []string{file.Name, file.Caption, file.Requirement} {
-			if redactAttemptSecrets(text, c, claim) != text {
-				unsafe = true
-			}
+	text := *report + "\n" + *reply
+	if folder != nil {
+		if err := folder.open(func(root *os.Root) error {
+			files = sandbox.ProofReport(ctx, root, folder.name, text)
+			return nil
+		}); err != nil {
+			*reply = "Could not read proof files.\n\n" + *reply
 		}
 	}
-	*reply = sandbox.ProofText(*reply, unsafe)
+	unsafe := len(files) > 0 && (files[0].Reason == sandbox.UnsafeProof || redact(text) != text)
+	*report = sandbox.PublicationProof(*report, unsafe)
 	if unsafe {
-		return "Proof withheld: unsafe name or caption."
+		*reply = sandbox.ProofText(*reply, true)
+		return nil
 	}
+	return files
+}
+
+func (c *remoteWorkerClient) sendProof(ctx context.Context, claim remoteWorkerClaim, files []restjobs.ProofFile) string {
 	a := claim.Attempt
 	payload := struct {
 		remoteWorkerAttemptRequest
 		Files []restjobs.ProofFile `json:"files"`
 	}{remoteWorkerAttemptRequest{a.Generation, a.OwnerToken, a.WorkerID, a.BootID}, files}
-	upload, cancel := context.WithTimeout(ctx, 4*remoteWorkerHTTPTimeout)
+	upload, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var response struct {
 		Status string `json:"status"`

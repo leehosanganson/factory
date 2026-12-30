@@ -29,16 +29,25 @@ func ProofSafe(ctx context.Context, files []ProofFile) bool {
 	if len(files) > MaxHandInFiles {
 		return false
 	}
-	var pieces []secretscan.Piece
+	var values []string
 	for _, f := range files {
 		for _, value := range []string{f.Name, f.Caption, f.Requirement, f.Reason} {
 			if len(value) > 512 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
 				return false
 			}
-			pieces = append(pieces, secretscan.Piece{Path: "proof.md", First: 1, Text: value})
+			values = append(values, value)
 		}
 	}
-	return len(files) == 0 || secretscan.Scan(ctx, pieces).Clean()
+	return ProofTextSafe(ctx, values)
+}
+
+// ProofTextSafe checks unabridged references before the Worker applies upload limits.
+func ProofTextSafe(ctx context.Context, values []string) bool {
+	pieces := make([]secretscan.Piece, len(values))
+	for i, value := range values {
+		pieces[i] = secretscan.Piece{Path: "proof.md", First: 1, Text: value}
+	}
+	return len(values) == 0 || secretscan.Scan(ctx, pieces).Clean()
 }
 
 // ProofLimits applies the same budget at the Worker and Controller. Neither trusts the supplied type.

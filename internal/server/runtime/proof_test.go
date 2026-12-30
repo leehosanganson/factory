@@ -22,9 +22,11 @@ func TestProofUpload(t *testing.T) {
 		}))
 		client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
 		reply := "| Phone | ![Phone](evidence/phone.png) |"
-		warning := client.sendProof(t.Context(), remoteWorkerClaim{Attempt: remoteWorkerAttempt{JobID: "one"}}, folder, "", &reply)
-		if reply != "| Phone | Phone |" {
-			t.Fatal(reply)
+		var report string
+		files := readProof(t.Context(), folder, &report, &reply, func(s string) string { return s })
+		warning := client.sendProof(t.Context(), remoteWorkerClaim{Attempt: remoteWorkerAttempt{JobID: "one"}}, files)
+		if len(files) != 1 || files[0].Name != "phone.png" {
+			t.Fatal("missing picture")
 		}
 		server.Close()
 		if calls != map[int]int{200: 1, 404: 1, 503: 2}[code] || (warning != "") != (code != 200) {

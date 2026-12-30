@@ -1346,6 +1346,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 		return AttemptClaim{}, ErrInvalidTransition
 	}
 	entry.generation++
+	delete(m.proofs, id)
 	entry.ownerToken = token
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
 	if !m.appendEventLocked(entry, "running", "Job started") {

@@ -46,6 +46,8 @@ func testProofStore(t *testing.T, s interface {
 	ProofStore
 	ThreadStore
 	FileRegistry
+	ClaimNextAttempt() (AttemptClaim, error)
+	FinishAttempt(AttemptHandle, Status) error
 }) string {
 	ctx := t.Context()
 	var first string
@@ -55,6 +57,13 @@ func testProofStore(t *testing.T, s interface {
 			t.Fatal(err)
 		}
 		id := ticket.Jobs[0].ID
+		claim, err := s.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.FinishAttempt(claim.Attempt, StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
 		if first == "" {
 			first = id
 		}
@@ -66,10 +75,39 @@ func testProofStore(t *testing.T, s interface {
 			t.Fatal(err)
 		}
 		files := []ProofFile{{Proof: Proof{Name: "one.png", Caption: who, MediaType: "image/png"}, Data: []byte(who)}, {Proof: Proof{Name: "bad", Reason: "wrong type"}}}
-		for range 2 {
-			if err := s.SaveProof(ctx, id, files); err != nil {
-				t.Fatal(err)
-			}
+		if err = s.SaveProof(ctx, claim.Attempt, files[:1]); err != nil {
+			t.Fatal(err)
+		}
+		// Explicitly put the same job back on the queue, not a new ticket round.
+		switch store := s.(type) {
+		case *LocalManager:
+			store.mu.Lock()
+			store.jobs[id].snapshot.Status = StatusQueued
+			store.queue = append(store.queue, id)
+			store.mu.Unlock()
+		case *SQLiteStore:
+			_, err = store.db.Exec("UPDATE factory_jobs SET status='queued' WHERE id=$1", id)
+		case *PostgresStore:
+			_, err = store.db.Exec("UPDATE factory_jobs SET status='queued' WHERE id=$1", id)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := s.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.FinishAttempt(next.Attempt, StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.SaveProof(ctx, claim.Attempt, files[:1]); err == nil {
+			t.Error("accepted stale claim")
+		}
+		if err := s.SaveProof(ctx, next.Attempt, files); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SaveProof(ctx, next.Attempt, files[1:]); err != nil {
+			t.Fatal(err)
 		}
 		list, err := s.Proofs(ctx, id)
 		if err != nil || len(list[id]) != 2 || list[id][0].Key == "" || list[id][1].Reason == "" {

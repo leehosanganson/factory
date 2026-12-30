@@ -45,7 +45,7 @@ This is an agent with **Read and write** for all projects.
 | Area | It can | It cannot |
 | --- | --- | --- |
 | Projects | List and make projects, change a name or picture, move folders | Delete a project, or choose or move its main folder |
-| Tickets | List, read, write, assign, label, comment, start and stop work, close a ticket that has no result | Approve, merge or complete a result |
+| Tickets | List, read, write, assign, label, comment, start and stop work, read proof for runs whose replies you may read, close a ticket that has no result | Approve, merge or complete a result |
 | Goals | List, read, make and change goals | Delete a goal |
 | Calendar | Read the calendar, make events, change or delete the ones you may change | Change only one day of an event that repeats |
 | Schedules | For the admin only: list and read schedules with their last 5 runs, make, change, pause, resume and delete them, and start a run now | Read what a run answered, or stop it, when it is from before runs made tickets |

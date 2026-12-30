@@ -89,6 +89,10 @@ claude)
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
   case "$prompt" in *"key in state"*) printf '{"key":"%s"}\n' "$key" > "$CLAUDE_CONFIG_DIR/settings.json" ;; esac
   case "$prompt" in *"big state"*) head -c 17000000 /dev/zero > "$CLAUDE_CONFIG_DIR/cache.bin" ;; esac
+  case "$prompt" in *"tight budget"*)
+    for n in 1 2 3 4; do head -c 15727616 /dev/zero > "$CLAUDE_CONFIG_DIR/$n"; done
+    head -c 3400 /dev/zero >> "$in/evidence/phone.gif"
+    printf '%03500d' 0 >> "$in/pull-request.md" ;; esac
   text="claude replied"
   case "$prompt" in *"say the key"*) text="the key is $key\\nclaude replied" ;; esac
   case "$*" in *stream-json*) printf '{"type":"result","subtype":"success","result":"%s"}\n' "$text" ;; *) echo "$text" ;; esac ;;
@@ -1364,6 +1368,20 @@ func TestAgentModeReturnsPullRequestText(t *testing.T) {
 		}
 		if (text == "Title\n[gateway token]") != publish {
 			t.Errorf("wrong text for publication %v", publish)
+		}
+	}
+}
+
+func TestProofSandboxBudget(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "return proof tight budget"
+	spec.PullRequest = true
+	got := runAgent(t, spec, baseProject, nil)
+	for _, name := range []string{"pull-request.md", ".links/evidence/phone.gif"} {
+		data, err := os.ReadFile(filepath.Join(got.bundle.Dir, "state/hand-in", name))
+		if err != nil || !strings.Contains(string(data), map[string]string{"pull-request.md": "Title", ".links/evidence/phone.gif": "result"}[name]) {
+			t.Errorf("missing %s: %v", name, err)
 		}
 	}
 }

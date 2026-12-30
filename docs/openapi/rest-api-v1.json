@@ -4024,7 +4024,7 @@
     "/v1/worker/attempts/{id}/proof": {
       "post": {
         "operationId": "recordWorkerProof",
-        "summary": "Save named proof for a live attempt independently of its ZIP. First batch wins on retries.",
+        "summary": "Save proof separately from the ZIP for the current claim, including after finish. The first batch wins within a generation. A new claim clears the batch and fences out older uploads.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerProofRequest" } } } },
@@ -4388,7 +4388,7 @@
     "/v1/threads/{id}/proof/{key}": {
       "get": {
         "operationId": "getTicketProof",
-        "summary": "Read a finished run's picture or download its video. Requires ticket access.",
+        "summary": "Read a picture or download a video with the same access as the run’s reply. No proof for stopped runs or runs waiting for an answer.",
         "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "key", "in": "path", "required": true, "schema": { "type": "string" } } ],
         "responses": {
           "200": { "description": "PNG, JPEG, WebP, GIF, WebM or MP4, identified by content.", "content": { "image/*": { "schema": { "type": "string", "format": "binary" } }, "video/*": { "schema": { "type": "string", "format": "binary" } } } },
@@ -6583,7 +6583,7 @@
       "ProofFile": {
         "type": "object", "required": ["name"], "additionalProperties": false,
         "properties": {
-          "name": { "type": "string" }, "caption": { "type": "string" }, "requirement": { "type": "string" },
+          "name": { "type": "string" }, "caption": { "type": "string", "description": "Up to 512 bytes, without control characters." }, "requirement": { "type": "string", "description": "Up to 512 bytes, without control characters." },
           "reason": { "type": "string", "description": "Why the file was left out." },
           "key": { "type": "string", "readOnly": true }, "media_type": { "type": "string" },
           "data": { "type": "string", "format": "byte", "writeOnly": true, "description": "Base64. Up to 12 files, 4 MiB per file and 16 MiB together before encoding." }
@@ -8526,7 +8526,7 @@
           "id": { "type": "string" },
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
-          "proof": { "type": "array", "description": "Dashboard ticket detail only, by run. Never includes data.", "items": { "$ref": "#/components/schemas/ProofFile" } },
+          "proof": { "type": "array", "description": "Dashboard ticket detail only, by run and subject to reply access. May arrive after finish. Never includes data.", "items": { "$ref": "#/components/schemas/ProofFile" } },
           "run": { "description": "Submitter dashboard only. The configured model and the harness report are independent.", "type": "object", "properties": {
             "isolation": { "type": "string", "enum": [ "process", "sandbox" ] },
             "service_label": { "type": "string" }, "model": { "type": "string" },

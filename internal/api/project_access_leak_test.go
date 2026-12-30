@@ -336,7 +336,7 @@ func (w *leakWorld) run(person, project, text string) (thread, job string) {
 }
 
 // finish ends the oldest queued run with text in every field a run can hold.
-func (w *leakWorld) finish(status restjobs.Status, text string) {
+func (w *leakWorld) finish(status restjobs.Status, text string) restjobs.AttemptHandle {
 	claim, err := w.store.ClaimNextAttempt()
 	w.check(err)
 	w.check(w.store.RecordProviderOutcomeForAttempt(claim.Attempt, restjobs.ProviderOutcome{
@@ -354,6 +354,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 	w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence))
 	w.check(w.store.FinishAttempt(claim.Attempt, status))
 	w.check(w.handler.downloads.save(w.t.Context(), claim.Job.ID, testChangeFilesZip(w.t, map[string][]byte{text + ".txt": []byte(text)})))
+	return claim.Attempt
 }
 
 // created is the ID in the answer to a create, such as {"goal": {"id": ...}}.
@@ -428,8 +429,8 @@ func leakCron(offset int) string {
 func (w *leakWorld) addLimitedWork() {
 	bob, alice, admin := leakCaller{"bob", true}, leakCaller{"alice", true}, leakCaller{"admin", false}
 	created, job := w.run("bob", limitedProject, leakMarker+" created")
-	w.finish(restjobs.StatusSucceeded, leakMarker)
-	w.check(w.store.SaveProof(w.t.Context(), job, []restjobs.ProofFile{{Proof: restjobs.Proof{Name: leakMarker, MediaType: "image/gif"}, Data: []byte("GIF89a" + leakMarker)}}))
+	attempt := w.finish(restjobs.StatusSucceeded, leakMarker)
+	w.check(w.store.SaveProof(w.t.Context(), attempt, []restjobs.ProofFile{{Proof: restjobs.Proof{Name: leakMarker, MediaType: "image/gif"}, Data: []byte("GIF89a" + leakMarker)}}))
 	proofs, err := w.store.Proofs(w.t.Context(), job)
 	w.check(err)
 	w.targets = append(w.targets, leakTarget{proof: proofs[job][0].Key, name: "a ticket bob created", thread: created, job: job, asset: w.assetID(restjobs.AssetTicket, created)})

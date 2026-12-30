@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
+	"errors"
 )
 
 // Proof belongs to one run, never to the ticket's latest change download.
@@ -21,16 +23,24 @@ type ProofFile struct {
 	Data []byte `json:"data,omitempty"`
 }
 type ProofStore interface {
-	SaveProof(context.Context, string, []ProofFile) error
+	SaveProof(context.Context, AttemptHandle, []ProofFile) error
 	Proofs(context.Context, ...string) (map[string][]Proof, error)
 	ProofData(context.Context, string, string) ([]byte, error)
 }
 
-func (m *LocalManager) SaveProof(ctx context.Context, id string, files []ProofFile) error {
+func (m *LocalManager) SaveProof(ctx context.Context, a AttemptHandle, files []ProofFile) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.jobs[id] == nil {
+	id := a.JobID
+	entry := m.jobs[id]
+	if entry == nil {
 		return ErrNotFound
+	}
+	if !validAttemptHandle(a) || entry.generation != a.Generation || entry.ownerToken != a.OwnerToken || entry.snapshot.Status == StatusQueued {
+		return ErrStaleAttempt
+	}
+	if a.WorkerID != "" && (entry.snapshot.Worker == nil || entry.snapshot.Worker.WorkerID != a.WorkerID || entry.snapshot.Worker.BootID != a.BootID) {
+		return ErrStaleAttempt
 	}
 	if m.proofs == nil {
 		m.proofs = make(map[string][]ProofFile)
@@ -66,12 +76,33 @@ func (m *LocalManager) ProofData(ctx context.Context, id, key string) ([]byte, e
 	return nil, ErrNotFound
 }
 
-func (s sqlFiles) SaveProof(ctx context.Context, id string, files []ProofFile) error {
+func (s sqlFiles) SaveProof(ctx context.Context, a AttemptHandle, files []ProofFile) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Finish expires the lease. Lock the same ownership row as a new claim,
+	// which clears the previous batch in the transaction that advances generation.
+	id := a.JobID
+	if !validAttemptHandle(a) {
+		return ErrInvalidInput
+	}
+	query := `SELECT o.worker_id,o.boot_id FROM factory_jobs j JOIN factory_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND j.status<>'queued' AND o.generation=$2 AND o.owner_token=$3`
+	if s.postgres {
+		query = `SELECT o.worker_id,o.boot_id FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND j.status<>'queued' AND o.generation=$2 AND o.owner_token=$3 AND (j.status<>'running' OR o.lease_until>clock_timestamp()) FOR UPDATE OF j,o`
+	}
+	var worker, boot string
+	err = tx.QueryRowContext(ctx, query, id, a.Generation, a.OwnerToken).Scan(&worker, &boot)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrStaleAttempt
+	}
+	if err != nil {
+		return err
+	}
+	if a.WorkerID != "" && (a.WorkerID != worker || a.BootID != boot) {
+		return ErrStaleAttempt
+	}
 	// The first row claims the entire batch. A lost acknowledgement must not duplicate it.
 	for i, file := range files {
 		file.Key = rand.Text()

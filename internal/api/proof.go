@@ -20,10 +20,6 @@ func (h *Handler) remoteProof(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, 400, "invalid_request", "Invalid proof files.")
 		return
 	}
-	if _, err := store.HeartbeatRemoteAttempt(attempt); err != nil {
-		writeRemoteWorkerStoreError(w, err)
-		return
-	}
 	records, ok := store.(restjobs.ProofStore)
 	if !ok {
 		downloadUnavailable(w)
@@ -33,7 +29,7 @@ func (h *Handler) remoteProof(w http.ResponseWriter, r *http.Request, store Remo
 	for i := range request.Files {
 		limits.Check(&request.Files[i])
 	}
-	if err := records.SaveProof(r.Context(), id, request.Files); err != nil {
+	if err := records.SaveProof(r.Context(), attempt, request.Files); err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
 	}

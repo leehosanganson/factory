@@ -157,7 +157,7 @@ var routes = append([]route{
 		}
 	}},
 	{path: threadEventsPath, methods: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.streamThreadEvents(c.w, c.r, c.caller) }},
-	{path: "/v1/threads/{id}/proof/{key}", methods: "GET", callers: signedIn, access: accessTicket, handle: (*Handler).serveProof},
+	{path: "/v1/threads/{id}/proof/{key}", methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: (*Handler).serveProof},
 	{path: "/v1/threads/{id}", methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).getThread)},
 	{path: threadEntriesPath, methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "entries", c.caller, "") }},
 	// Only a browser has a ticket open; a token does not.

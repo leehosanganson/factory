@@ -5,7 +5,42 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
+
+func TestProofReferences(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	secret := "ghp_" + "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"
+	for _, prefix := range []string{"", strings.Repeat("safe ", 120)} {
+		report := "| A | ![first](evidence/file) | ![" + prefix + secret + "](evidence/file) |"
+		got := ProofReport(t.Context(), root, "hand-in", report)
+		if len(got) != 1 || got[0].Reason != UnsafeProof {
+			t.Error("unchecked duplicate caption")
+		}
+	}
+}
+
+func TestProofMetadata(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	long := "a\tb " + strings.Repeat("界", 200)
+	got := ProofReport(t.Context(), root, "hand-in", "| "+long+" | !["+long+"](evidence/a) |\n| Good | ![Good](evidence/b) |")
+	if len(got) != 2 || got[1].Name != "b" {
+		t.Fatal("lost other row")
+	}
+	for _, s := range []string{got[0].Requirement, got[0].Caption} {
+		if !strings.HasPrefix(s, "a b 界") || len(s) > 512 || !utf8.ValidString(s) {
+			t.Fatal("bad metadata")
+		}
+	}
+}
 
 func TestProofReport(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())

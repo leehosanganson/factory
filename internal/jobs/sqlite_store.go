@@ -742,6 +742,11 @@ func (s *SQLiteStore) claimNext(attemptAware bool) (AttemptClaim, error) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_worker_ownership(job_id,owner_token,generation,acquired_at,lease_until,worker_id,boot_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET owner_token=excluded.owner_token,generation=excluded.generation,acquired_at=excluded.acquired_at,lease_until=excluded.lease_until,worker_id=excluded.worker_id,boot_id=excluded.boot_id`, id, token, generation, now.Format(time.RFC3339Nano), now.Add(attemptLeaseDuration).Format(time.RFC3339Nano), "worker-local", "boot-local"); err != nil {
 			return AttemptClaim{}, errors.New("record SQLite worker ownership")
 		}
+		if generation > 1 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM factory_job_proof WHERE job_id=$1`, id); err != nil {
+				return AttemptClaim{}, err
+			}
+		}
 	}
 	if err := insertEvent(ctx, tx, id, "running", "Job started", now, s.config.MaxEventsPerJob); err != nil {
 		return AttemptClaim{}, errors.New("record SQLite job start")

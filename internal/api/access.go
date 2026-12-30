@@ -1412,14 +1412,14 @@ func (v viewer) DownloadJob(id string) (restjobs.Snapshot, error) {
 }
 
 // ticketProof only takes jobs from a ticket already opened by the viewer.
-func (h *Handler) ticketProof(ctx context.Context, snapshot restjobs.ThreadSnapshot) map[string][]restjobs.Proof {
+func (h *Handler) ticketProof(ctx context.Context, snapshot restjobs.ThreadSnapshot, callerID string) map[string][]restjobs.Proof {
 	store, ok := h.manager.(restjobs.ProofStore)
 	if !ok {
 		return nil
 	}
 	var ids []string
 	for _, job := range snapshot.Jobs {
-		if job.Status.Terminal() && !job.AwaitingAnswer() {
+		if canReadReply(snapshot.Thread, job, callerID) && !job.AwaitingAnswer() {
 			ids = append(ids, job.ID)
 		}
 	}
@@ -1432,7 +1432,7 @@ func (v viewer) ticketProofData(ctx context.Context, id, key string) (restjobs.P
 	if err != nil {
 		return restjobs.Proof{}, nil, err
 	}
-	for job, files := range v.h.ticketProof(ctx, snapshot) {
+	for job, files := range v.h.ticketProof(ctx, snapshot, v.caller.ID) {
 		for _, f := range files {
 			if f.Key != key || f.Reason != "" {
 				continue

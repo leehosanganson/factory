@@ -27,8 +27,8 @@ type handInFolder struct {
 	// folder, so a link that the agent put anywhere on the way cannot lead out of it.
 	state, name string
 	// seen is the folder as the agent sees it.
-	seen                     string
-	notesAndTickets, publish bool
+	seen                              string
+	notesAndTickets, publish, comment bool
 	// criteria is how the agent was told to report on the success criteria, if it was.
 	criteria restjobs.ReportFormat
 }
@@ -42,7 +42,7 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 	if !claim.HandIn && !publish {
 		return nil
 	}
-	folder := &handInFolder{notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	folder := &handInFolder{comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
 	_, folder.criteria = restjobs.CriteriaInstructions(claim.AgentPrompt)
 	if sandboxed {
 		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
@@ -284,7 +284,9 @@ func (f *handInFolder) prompt(notebook bool) string {
 	if f.publish {
 		text = "If this project has pull request rules (check CONTRIBUTING and the pull request template), write the title on the first line and the description below it in " + f.seen + "/" + sandbox.PullRequestFile + ". Use {number} for the request's own number. Do not claim tests you did not run.\n\n"
 	}
-	text += "For proof, put sample-data images or clips in " + f.seen + "/evidence/. In report table rows use ![caption](evidence/name.png) or [Video: caption](evidence/name.webm).\n\n"
+	if !f.comment {
+		text += "For proof, put sample-data images or clips in " + f.seen + "/evidence/. In report table rows use ![caption](evidence/name.png) or [Video: caption](evidence/name.webm).\n\n"
+	}
 	if !f.notesAndTickets {
 		return text
 	}

@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -18,7 +20,7 @@ var proofLink = regexp.MustCompile(`!?\[([^]\n]*)\]\(evidence/([^)\n]*)\)`)
 func ProofText(text string, withhold bool) string {
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {
-		if !strings.HasPrefix(strings.TrimSpace(line), "|") || !proofLink.MatchString(line) {
+		if !proofLink.MatchString(line) {
 			continue
 		}
 		if withhold {
@@ -30,35 +32,98 @@ func ProofText(text string, withhold bool) string {
 	return strings.Join(lines, "\n")
 }
 
+var publicMedia = regexp.MustCompile(`(?i)!\[[^]]*\]\(https://|<(img|video)\s|https://github\.com/user-attachments/assets/|https://[^\s]+\.(png|jpe?g|gif|webp|mp4|webm|mov)|\[[^]]*(video|recording|film|clip|demo|walkthrough|screencast|screenshot|picture)[^]]*\]\(https://|No picture:\s*\S`)
+
+// PublicationProof keeps a reason in each affected row. The repository's
+// PR check also requires the reason on a line of its own after the table.
+func PublicationProof(text string, withhold bool) string {
+	const reason = "No picture: the picture is on the Factory ticket"
+	lines := strings.Split(text, "\n")
+	note := false
+	for i, line := range lines {
+		row := strings.HasPrefix(strings.TrimSpace(line), "|")
+		if proofLink.MatchString(line) {
+			line = ProofText(line, withhold)
+			if row && !withhold && !publicMedia.MatchString(line) {
+				// Keep the notice in the evidence cell, not the test column.
+				match := proofLink.FindStringSubmatch(lines[i])
+				before, after, _ := strings.Cut(lines[i], match[0])
+				line = before + match[1] + ". " + reason + ProofText(after, false)
+				note = true
+			}
+		}
+		if note && (i+1 == len(lines) || !strings.HasPrefix(strings.TrimSpace(lines[i+1]), "|")) {
+			line += "\n\n" + reason
+			note = false
+		}
+		lines[i] = line
+	}
+	return strings.Join(lines, "\n")
+}
+
+func proofLabel(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	if len(s) > 512 {
+		n := 512
+		for !utf8.RuneStart(s[n]) {
+			n--
+		}
+		s = s[:n]
+	}
+	return s
+}
+
 const UnsafeProof = "unsafe name or caption"
 
 // ProofReport reads only flat, named files in Markdown table rows. Never walk the agent's directory.
 func ProofReport(ctx context.Context, root *os.Root, dir, report string) []restjobs.ProofFile {
+	var refs []restjobs.Proof
+	var pieces []string
+	for line := range strings.SplitSeq(report, "\n") {
+		matches := proofLink.FindAllStringSubmatch(line, -1)
+		if len(matches) == 0 {
+			continue
+		}
+		row, table := strings.CutPrefix(strings.TrimSpace(line), "|")
+		requirement, _, ok := strings.Cut(row, "|")
+		if table && ok {
+			pieces = append(pieces, requirement)
+		}
+		for _, m := range matches {
+			pieces = append(pieces, m[1], m[2])
+			if table && ok {
+				refs = append(refs, restjobs.Proof{Name: m[2], Caption: m[1], Requirement: requirement})
+			}
+		}
+	}
+	if len(pieces) == 0 {
+		return nil
+	}
+	if !restjobs.ProofTextSafe(ctx, pieces) {
+		return []restjobs.ProofFile{{Proof: restjobs.Proof{Name: "Proof", Reason: UnsafeProof}}}
+	}
 	var files []restjobs.ProofFile
 	seen := map[string]bool{}
-	for line := range strings.SplitSeq(report, "\n") {
-		row := strings.TrimSpace(line)
-		if !strings.HasPrefix(row, "|") {
+	for _, ref := range refs {
+		if seen[ref.Name] {
 			continue
 		}
-		requirement, _, ok := strings.Cut(row[1:], "|")
-		if !ok {
-			continue
-		}
-		for _, match := range proofLink.FindAllStringSubmatch(row, restjobs.MaxHandInFiles) {
-			name := match[2]
-			if seen[name] || len(files) == restjobs.MaxHandInFiles {
-				continue
-			}
-			seen[name] = true
-			files = append(files, restjobs.ProofFile{Proof: restjobs.Proof{Name: name, Caption: match[1], Requirement: strings.TrimSpace(requirement)}})
+		seen[ref.Name] = true
+		ref.Caption = proofLabel(ref.Caption)
+		ref.Requirement = proofLabel(ref.Requirement)
+		files = append(files, restjobs.ProofFile{Proof: ref})
+		if len(files) == restjobs.MaxHandInFiles {
+			break
 		}
 	}
 	if len(files) == 0 {
 		return nil
-	}
-	if !restjobs.ProofSafe(ctx, files) {
-		return []restjobs.ProofFile{{Proof: restjobs.Proof{Name: "Proof", Reason: UnsafeProof}}}
 	}
 	folder := path.Join(dir, "evidence")
 	ordinaryDir := func(name string) bool { info, err := root.Lstat(name); return err == nil && info.IsDir() }
@@ -69,6 +134,11 @@ func ProofReport(ctx context.Context, root *os.Root, dir, report string) []restj
 	var limits restjobs.ProofLimits
 	for i := range files {
 		f := &files[i]
+		if len(f.Name) > 512 || strings.IndexFunc(f.Name, unicode.IsControl) >= 0 {
+			f.Name = proofLabel(f.Name)
+			f.Reason = "invalid file name"
+			continue
+		}
 		if f.Name == "" || f.Name == "." || f.Name == ".." || strings.ContainsAny(f.Name, "/\\") || len(f.Name) > 255 {
 			f.Reason = "invalid file name"
 			continue
@@ -81,9 +151,15 @@ func ProofReport(ctx context.Context, root *os.Root, dir, report string) []restj
 		}
 		if !available {
 			f.Reason = "missing or linked evidence folder"
+			if dir != HandInDir {
+				f.Reason = "missing or too large for the sandbox result"
+			}
 			continue
 		}
 		f.Data, f.Reason = readProof(root, path.Join(folder, f.Name))
+		if dir != HandInDir && f.Reason == "missing, linked or unreadable file" {
+			f.Reason = "missing or too large for the sandbox result"
+		}
 		limits.Check(f)
 	}
 	return files

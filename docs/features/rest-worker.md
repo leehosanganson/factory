@@ -301,9 +301,11 @@ On a ticket with a hand-in folder, put only sample data in pictures and clips. P
 | The card moves | Dragged it | [Video: Drop](evidence/drop.webm) | board.spec.ts |
 ```
 
-Factory takes only named ordinary files, not links or subfolders. It checks the file signature for PNG, JPEG, WebP, GIF, WebM or MP4. It takes up to 12 files, 4 MiB each and 16 MiB together. It reports refusals on the ticket (up to 40 names including accepted files). The secret check covers names and captions, not pixels or sound.
+Factory takes only named ordinary files, not links or subfolders. It checks the file signature for PNG, JPEG, WebP, GIF, WebM or MP4. It takes up to 12 files, 4 MiB each and 16 MiB together. It reports refusals on the ticket (up to 40 names including accepted files). Factory checks every name, caption and requirement for secrets before it removes repeated files, replaces whitespace with spaces or shortens a caption or requirement to 512 bytes at a character boundary. It does not scan pixels or sound. Comment replies do not collect proof. A local picture link in a comment reply becomes its caption.
 
-The Worker sends the files separately from the change ZIP. The Controller stores them by run in the job database. They do not go to the code repository. A failed transfer does not stop delivery of the work. Older Workers or Controllers still deliver work without pictures.
+The Worker reads the files before project checks. It waits until the Controller accepts the result before sending proof separately, with ten seconds for the upload and any retry together. If the transfer fails, the Worker logs a warning. Older Workers or Controllers still deliver work without pictures. The job database keeps the first batch for each claim. If the same job is claimed again, the new claim clears the old files and the Controller refuses late uploads from the earlier claim.
+
+The files do not go to the code repository. GitHub and GitLab descriptions keep public links but replace local proof links with captions. If that leaves a proof row without public media or a reason, the Worker adds `No picture: the picture is on the Factory ticket`. This notice is written before upload, so it does not confirm that the transfer succeeded.
 
 #### Pull request text
 

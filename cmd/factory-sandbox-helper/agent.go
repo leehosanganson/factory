@@ -232,7 +232,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		requestText = readPullRequest(r.state)
 	}
 	var proof []resultFile
-	if runErr == nil && !task.TextOnly {
+	if runErr == nil && !task.TextOnly && !r.spec.NoProof {
 		if root, err := os.OpenRoot(r.state); err == nil {
 			for _, file := range sandbox.ProofReport(ctx, root, sandbox.HandInDir, string(requestText)+"\n"+reply.Text) {
 				if file.Reason == "invalid file name" || out.holdsSecret([]byte(file.Name)) || out.holdsSecret(file.Data) {
@@ -318,13 +318,25 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	out.status.Usage = task.Usage.Report()
 	out.addState(r.state, !r.spec.PullRequest || r.spec.HandIn)
-	if len(proof) > 0 && !out.status.StateDropped && out.budget.take(proof, sandbox.ResultLimits()) {
-		out.files = append(out.files, proof...)
-	}
 	// Optional publication text must never displace the agent's state.
 	if len(requestText) > 0 && !out.status.StateDropped {
 		file := resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + sandbox.PullRequestFile, data: []byte(r.secrets.redact(string(requestText)))}
 		if out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+			out.files = append(out.files, file)
+		}
+	}
+	if !out.status.StateDropped {
+		for _, file := range proof {
+			if !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+				if strings.Contains(file.name, "/"+sandbox.HandInLinks+"/") {
+					continue
+				}
+				file.name = strings.Replace(file.name, "/evidence/", "/"+sandbox.HandInLinks+"/evidence/", 1)
+				file.data = []byte("too large for the sandbox result")
+				if !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+					continue
+				}
+			}
 			out.files = append(out.files, file)
 		}
 	}
