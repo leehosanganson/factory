@@ -23,12 +23,13 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 	return len(files)
 }
 
+// rewindLastUpdated removes what the last-updated migration and the later ones added.
 func rewindLastUpdated(postgres bool) []string {
 	trigger := `DROP TRIGGER factory_job_status_time`
 	if postgres {
 		trigger = `DROP FUNCTION factory_job_status_changed CASCADE`
 	}
-	return []string{trigger, `ALTER TABLE factory_jobs DROP COLUMN status_changed_at`, `ALTER TABLE factory_threads DROP COLUMN changed_at`,
+	return []string{`DROP TABLE factory_review_claims`, `DROP TABLE factory_job_reviews`, trigger, `ALTER TABLE factory_jobs DROP COLUMN status_changed_at`, `ALTER TABLE factory_threads DROP COLUMN changed_at`,
 		`ALTER TABLE factory_threads DROP COLUMN changed_by`, `ALTER TABLE factory_threads DROP COLUMN changed_by_kind`}
 }
 

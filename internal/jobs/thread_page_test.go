@@ -38,7 +38,7 @@ func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgre
 	if postgres {
 		ledger = "factory_rest_schema_migrations"
 	}
-	for _, stmt := range append(rewindLastUpdated(postgres), `DELETE FROM `+ledger+` WHERE name LIKE '%last_updated.sql'`) {
+	for _, stmt := range append(rewindLastUpdated(postgres), `DELETE FROM `+ledger+` WHERE version>=(SELECT version FROM `+ledger+` WHERE name LIKE '%last_updated.sql')`) {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
