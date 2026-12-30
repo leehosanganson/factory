@@ -29,10 +29,10 @@ fails 'fix(ui): two lines #42'$'\n''more' "$body"
 passes 'build(deps): bump golang.org/x/sys from 0.47.0 to 0.48.0' 'Bumps x.' 'dependabot[bot]'
 fails 'Bump golang.org/x/sys from 0.47.0 to 0.48.0' 'Bumps x.' 'dependabot[bot]'
 fails 'build(deps): bump something' 'Bumps x.' 'someone'
-for proof in '![Board](https://example.org/a)' '| Board | opened | <img width="300" src="x"> |' 'https://github.com/user-attachments/assets/1-2' '[video](https://example.org/a.webm)' '- No picture: only documents'; do
+for proof in '![Board](https://example.org/a)' '| Board | opened | <img width="300" src="x"> |' 'https://github.com/user-attachments/assets/1-2' '[clip](https://example.org/a.webm)' '[Recording](https://example.org/share/abc)' $'### Board\n![Board](https://example.org/a)' $'```\n# a comment\n```\n![Board](https://example.org/a)' '- No picture: only documents'; do
   passes 'fix(ui): show proof #42' "${body/No picture: only a server rule./$proof}"
 done
-for proof in 'All tests pass.' 'No picture:' 'No picture: <reason>' '<!-- ![Board](https://example.org/a) -->' ''; do
+for proof in 'All tests pass.' '[Test run](https://example.org/run/1)' $'\n## Design notes\n![Mock-up](https://example.org/a)' 'No picture:' 'No picture: <reason>' '<!-- ![Board](https://example.org/a) -->' ''; do
   fails 'fix(ui): show proof #42' "${body/No picture: only a server rule./$proof}"
 done
 fails 'fix(ui): proof in another section #42' "${body/No picture: only a server rule./}"$'\n<!--\nNo picture: hidden\n-->\n'
