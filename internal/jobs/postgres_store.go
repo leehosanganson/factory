@@ -661,7 +661,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     JOIN factory_jobs prior_job ON prior_job.id=prior.job_id
                     WHERE prior.thread_id=m.thread_id AND prior_job.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
                     AND result.provider_json::jsonb->>'provider'='github')))
-                 OR (($15 OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
+                 OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
 				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
 		}

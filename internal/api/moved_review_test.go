@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,8 +16,56 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+func (f *filesTicket) checkCorrectionOwner(mode string, claim func(string, string, int) remoteClaimResponse, finish func(remoteClaimResponse, string)) {
+	t, h := f.t, f.h
+	if mode == "files missing" || mode == "start confirmed" {
+		f.claims++
+		f.follow("widget", "codex")
+		claim("two", "before-report", 204)
+		finish(claim("one", "report", 200), mode)
+	}
+	f.claims++
+	agent := "codex"
+	if mode == "any agent" {
+		agent = ""
+	}
+	f.follow("widget", agent)
+	switch mode {
+	case "agent moved":
+		a := h.harness.agents[agent]
+		a.created = createdAgent{worker: "two", harness: agent}
+		a.moved = 2
+		h.harness.isolation["two"] = workerIsolation{moveAgents: true, seen: f.now}
+	case "start confirmed":
+		claim("two", "before", 204)
+		delete(h.harness.isolation, "one")
+		ticket, err := f.store.GetThread(f.thread)
+		if err != nil {
+			t.Fatal(err)
+		}
+		choice := h.freshChoice(t.Context(), ticket, "alice", nil)
+		if choice == nil || choice.Destination != "two" || h.freshChoice(t.Context(), ticket, "alice", choice) == nil {
+			t.Fatal("cannot confirm on second Worker")
+		}
+	case "owner offline":
+		delete(h.harness.isolation, "one")
+		claim("two", "other", 204)
+		return
+	case "ordinary", "older owner", "any agent":
+		claim("two", "other", 204)
+		if c := claim("one", "owner", 200); c.Job.ID != f.next || c.TicketStart != 0 || c.FreshCopy {
+			t.Fatal("owner did not resume the correction in place")
+		}
+		return
+	}
+	if c := claim("two", "other", 200); c.Job.ID != f.next || c.TicketStart == 0 || c.FreshCopy != (mode == "start confirmed") {
+		t.Fatal("wrong start on second Worker")
+	}
+}
+
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "onward", "after fetch", "agent failed", "different base", "gitlab"} {
+	ownership := []string{"ordinary", "agent moved", "files missing", "start confirmed", "owner offline", "older owner", "any agent"}
+	for _, mode := range append(ownership, "both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "onward", "after fetch", "agent failed", "different base", "gitlab") {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -27,6 +76,7 @@ func TestPostgresMovedReview(t *testing.T) {
 			}
 			h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": dest}
 			f.follow("widget", "codex")
+			startRecords := slices.Contains(ownership, mode)
 			claim := func(worker, key string, code int) remoteClaimResponse {
 				t.Helper()
 				req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(fmt.Sprintf(`{"claim_id":%q,"worker_id":%q,"boot_id":"boot","repositories":["widget"],"thread_sessions":true,"sandboxed":true,"ready_agents":["codex"]}`, key, worker)))
@@ -37,6 +87,9 @@ func TestPostgresMovedReview(t *testing.T) {
 				if mode != "old" || worker == "one" {
 					req.Header.Set("Factory-Move-PR", "1")
 					req.Header.Set("Factory-Fresh-Copy", "1")
+				}
+				if startRecords && (mode != "older owner" || worker != "one") {
+					req.Header.Set("Factory-Ticket-Start", "1")
 				}
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, req)
@@ -58,9 +111,12 @@ func TestPostgresMovedReview(t *testing.T) {
 					}
 					return
 				}
-				if how == "unsent" || how == "fetch failed" || how == "unknown folder" {
+				if how == "unsent" || how == "fetch failed" || how == "unknown folder" || how == "files missing" || how == "start confirmed" {
 					failure := restjobs.FailureWorkspace
-					if how == "unknown folder" {
+					if how == "files missing" {
+						failure = restjobs.FailureNoFiles
+					}
+					if how == "unknown folder" || how == "start confirmed" {
 						failure = restjobs.FailureTicketIdentity
 					}
 					if how == "fetch failed" {
@@ -90,6 +146,10 @@ func TestPostgresMovedReview(t *testing.T) {
 				finish(initial, "uncertain")
 			} else {
 				finish(initial, "published")
+			}
+			if startRecords {
+				f.checkCorrectionOwner(mode, claim, finish)
+				return
 			}
 			ordinary := func(key string) string {
 				t.Helper()
