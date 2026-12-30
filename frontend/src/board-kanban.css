@@ -53,7 +53,38 @@
 .workbench .request-card.is-landing:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 .workbench .request-card.is-moving { border-color: transparent; outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-tint-strong); box-shadow: none; }
 .request-card.is-moving > * { visibility: hidden; }
-.ticket-lane[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
+
+.backlog-toggle span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.backlog-toggle[aria-expanded="true"], .backlog-toggle[data-drop] { color: var(--accent); background: var(--accent-tint); }
+.backlog-toggle[data-drop="over"] { outline: 2px dashed var(--accent); }
+.workbench .ticket-lanes:has(.backlog-list) { grid-template-columns: clamp(240px, 20vw, 320px); }
+.backlog-list { min-width: 0; align-self: start; min-height: 12rem; max-height: calc(100dvh - 9rem); overflow-y: auto; overscroll-behavior: contain; padding-inline-end: var(--space-3); border-inline-end: 1px solid var(--line); }
+.workbench .backlog-list .lane-heading { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+.workbench .backlog-list .ticket-stack { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.workbench .ticket-lanes :is(.backlog-list, [data-lane="todo"]) .ticket-stack { position: relative; }
+.workbench .backlog-list .ticket-stack .request-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-height: var(--row-height); padding: 0 var(--space-1); }
+.workbench .backlog-list .ticket-stack .request-card:not(.card-ghost) { border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+.workbench .backlog-list .request-card:not(.card-ghost, .is-moving, .is-selected) { background: transparent; border-color: var(--divider); }
+.workbench .backlog-list .request-card:not(.card-ghost, .is-moving):is(:hover, :focus-within) { background: var(--hover); }
+.workbench .backlog-list .request-card:not(.card-ghost, .is-moving):has(> .ticket-open:focus-visible) { outline-offset: -2px; border-color: transparent; border-radius: var(--radius-md); box-shadow: none; }
+.workbench .ticket-lanes .backlog-list .request-card > :is(.ticket-open, .ticket-label) { min-width: 0; margin: 0; }
+.workbench .backlog-list .request-card .ticket-open > span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workbench .backlog-list .ticket-label > :not(.ticket-progress, .ticket-when), .workbench .backlog-list .ticket-progress > :not(.assignee-picker, .assignee-link, .ticket-agent) { display: none; }
+.transfer-gap { position: absolute; inset-inline: 0; pointer-events: none; outline: 2px dashed var(--accent); outline-offset: -2px; border-radius: var(--radius-md); background: var(--accent-tint-strong); }
+.workbench .ticket-stack:has(.transfer-gap) { padding-bottom: var(--row-height); }
+@media (any-pointer: coarse) { .workbench .backlog-list .request-card { min-height: 44px; } }
+.backlog-sheet .action-toast { position: sticky; bottom: 0; width: auto; margin: 0; }
+.backlog-sheet .backlog-list { border: none; padding: 0; min-height: 30dvh; max-height: 66dvh; }
+.workbench .backlog-sheet .backlog-list .lane-heading { background: var(--panel); }
+.workbench .backlog-sheet .backlog-list .request-card { min-height: 44px; }
+.workbench .backlog-sheet .ticket-stack .request-card > :is(.ticket-open, .ticket-label) { margin: 0; min-width: 0; }
+.workbench .backlog-sheet .ticket-open { min-height: 44px; }
+.workbench .backlog-sheet .sheet-handle { display: grid; }
+.workbench .backlog-sheet .lane-add { margin-left: auto; }
+@media (--phone) {
+  .workbench .board-tools .backlog-toggle { padding-inline: var(--space-1); font: var(--type-small); }
+}
+:is(.ticket-lane, .backlog-list)[data-drop="assign"] { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-lg); }
 
 /* The card menu, the priority menu and the label picker share one popover, or a bottom sheet on a phone. */
 .card-popover { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; min-width: 200px; max-width: min(300px, 92vw); max-height: min(400px, 70vh); overflow-y: auto; }

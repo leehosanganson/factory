@@ -8,7 +8,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { checkReason } from './model-step';
 import { ListError, LoadingRows, Page, QuietEmpty } from './page';
 import { agentHref, decodeRequestID } from './route';
-import { updatedAgo } from './thread-card';
+import { updatedAgo } from './dates';
 
 type Harness = { name: string; program?: string; ready: boolean; reason?: string };
 export type Compute = {

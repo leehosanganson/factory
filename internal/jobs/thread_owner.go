@@ -60,6 +60,7 @@ func nextOwnerChange(previous *time.Time) time.Time {
 // ownerChange is a new owner, or the way back to an earlier choice while revision is still the last change.
 type ownerChange struct {
 	OwnerChoice
+	backlog  *bool
 	revision int64
 }
 
@@ -84,7 +85,11 @@ func ownerRestore(earlier OwnerChoice, revision int64) (ownerChange, error) {
 
 // check refuses to take back a change that something else was built on. A person's start renews the
 // revision, so it counts even after they stopped again.
-func (c ownerChange) check(current ThreadSnapshot) error {
+func (c ownerChange) check(current ThreadSnapshot, actor string) error {
+	if c.backlog != nil {
+		t := current.Thread
+		return checkWorking(t.Owner, actor, t.CompletedAt == nil && len(current.Jobs) == 0 && t.StartedAt == nil, true)
+	}
 	if c.revision == 0 {
 		return nil
 	}

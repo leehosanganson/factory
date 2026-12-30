@@ -54,6 +54,9 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := markThreadChanged(ctx, tx, threadID, personOrVia(principalID, ticket.Via)); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -133,6 +136,11 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 			return AgentAssignment{}, err
 		}
 	}
+	if jobID != "" || current.Thread.Agent != agent {
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
 	if key != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
 			return AgentAssignment{}, errors.New("persist SQLite Thread agent idempotency key")
@@ -157,7 +165,7 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,initial_job_id=? WHERE id=? AND initial_job_id IS NULL`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=? WHERE id=? AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist SQLite Thread initial Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
@@ -285,6 +293,9 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := markThreadChanged(ctx, tx, threadID, personOrVia(principalID, ticket.Via)); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -396,6 +407,11 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			return AgentAssignment{}, err
 		}
 	}
+	if jobID != "" || current.Thread.Agent != agent {
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
 	if key != "" {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
 			return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent idempotency key")
@@ -420,7 +436,7 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,initial_job_id=$1 WHERE id=$2 AND initial_job_id IS NULL`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=$1 WHERE id=$2 AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist PostgreSQL Thread initial Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
@@ -460,7 +476,7 @@ func (s *SQLiteStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, pr
 	if ticket.Owner != "" {
 		owner, ownerBy, ownerAt = ticket.Owner, principalID, stamp
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via) VALUES(?,?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt, ticket.Via); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via,backlog) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt, ticket.Via, ticket.Backlog); err != nil {
 		return errors.New("persist SQLite Thread")
 	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
@@ -474,7 +490,7 @@ func (s *PostgresStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, 
 	if ticket.Owner != "" {
 		owner, ownerBy = ticket.Owner, principalID
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,$8)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy, ticket.Via); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via,backlog) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,$8,$9)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy, ticket.Via, ticket.Backlog); err != nil {
 		return errors.New("persist PostgreSQL Thread")
 	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {

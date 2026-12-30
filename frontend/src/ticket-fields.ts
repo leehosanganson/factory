@@ -8,7 +8,7 @@ import { threadLabel, type Thread } from './thread-card';
 // A ticket's priority, labels and place on the board are saved here. Each change shows at once, on the card and in the
 // open sheet, and is taken back with a message when the server refuses it. Writes go out one at a time, so quick
 // changes to the same ticket reach the server in the order they were made.
-export type TicketFields = Pick<Thread, 'priority' | 'labels' | 'position'>;
+export type TicketFields = Pick<Thread, 'priority' | 'labels' | 'position' | 'backlog'>;
 
 export const maxLabels = 5;
 export const maxLabelLength = 24;
@@ -46,7 +46,7 @@ function write(id: string, path: 'priority' | 'labels' | 'position', body: objec
     if (!response.ok) throw new Error(`${what} Try again.`);
     return saved;
   }, {
-    saved: saved => { assign.saved?.(id, { [path]: saved[path] }); },
+    saved: saved => { assign.saved?.(id, { [path]: saved[path], ...('backlog' in fields ? { backlog: saved.backlog } : {}) }); },
     failed: () => { assign.refused?.(); },
   });
 }
@@ -71,7 +71,7 @@ export function saveLabels(thread: Thread, labels: string[], assign: ThreadAssig
   });
 }
 
-export type Place = { above?: Thread; below?: Thread };
+export type Place = { backlog?: boolean; above?: Thread; below?: Thread };
 
 // between is the place shown while a move is being saved; the server's own number replaces it.
 function between({ above, below }: Place) {
@@ -84,11 +84,16 @@ function between({ above, below }: Place) {
 
 // savePlace moves a ticket directly under above and over below. from is where it was, for undo.
 export function savePlace(thread: Thread, to: Place, from: Place, words: string, assign: ThreadAssign) {
-  const save = (place: Place) => write(thread.id, 'position', { above: place.above?.id ?? null, below: place.below?.id ?? null }, { position: between(place) }, 'The card was not moved.', assign);
+  const save = (place: Place) => {
+    const placement = place.backlog === undefined ? {} : { backlog: place.backlog };
+    const body = place.above || place.below ? { above: place.above?.id ?? null, below: place.below?.id ?? null, ...placement } : placement;
+    return write(thread.id, 'position', body,
+      { position: between(place) ?? thread.position, ...placement }, 'The card was not moved.', assign);
+  };
   return runAction({
     label: words,
     run: () => save(to),
     undo: () => save(from),
-    quiet: true,
+    quiet: to.backlog === undefined,
   });
 }

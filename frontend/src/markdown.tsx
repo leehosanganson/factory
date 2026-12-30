@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { IconButton } from './icons';
 import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine, paragraphEnd, quoteLine, ruleLine, tableCells, tableEnd, tableStart, type Align } from './markdown-lines';
-import { Picture } from './picture';
+import { announce } from './announcer';
+import { AssetPicture, Picture } from './picture';
 import { AssetAnchor, assetAddress, assetWords } from './asset-links';
 import { ReplyText } from './reply-text';
 import { PageAnchor } from './page-links';
@@ -20,7 +21,7 @@ type Block =
   | { kind: 'list'; ordered: boolean; items: ListItem[]; start: number; end: number }
   | { kind: 'rule'; start: number; end: number }
   | { kind: 'quote'; blocks: Block[]; start: number; end: number }
-  | { kind: 'code'; text: string; start: number; end: number }
+  | { kind: 'code'; language: string; text: string; start: number; end: number }
   | { kind: 'table'; align: Align[]; header: string[]; rows: string[][]; start: number; end: number };
 
 const maxQuoteDepth = 8;
@@ -42,7 +43,7 @@ function parseBlocks(lines: string[], first: number, depth: number, breaks = fal
     if (fence) {
       const j = fenceClose(lines, i, fence[1]);
       const close = Math.min(j, lines.length - 1);
-      blocks.push({ kind: 'code', text: lines.slice(i + 1, j).join('\n'), start: line, end: first + close });
+      blocks.push({ kind: 'code', language: raw.slice(fence[0].length).trim().split(/\s/)[0].toLowerCase(), text: lines.slice(i + 1, j).join('\n'), start: line, end: first + close });
       i = close + 1;
       continue;
     }
@@ -127,7 +128,7 @@ export function safeHref(url: string): boolean {
 }
 
 export function renderInline(text: string, keyPrefix: string, links = true): ReactNode[] {
-  const words = (value: string, key: string) => links && value.includes('pages/') ? <ReplyText key={key} text={value}/> : value;
+  const words = (value: string, key: string) => links && /pages\/|https?:\/\/|A-|#|@/i.test(value) ? <ReplyText key={key} text={value} prose/> : value;
   const nodes: ReactNode[] = [];
   let last = 0;
   let count = 0;
@@ -136,15 +137,15 @@ export function renderInline(text: string, keyPrefix: string, links = true): Rea
     if (at > last) nodes.push(words(text.slice(last, at), keyPrefix + '-text-' + last));
     const key = `${keyPrefix}-${count++}`;
     if (match[1] !== undefined) {
-      nodes.push(<code key={key}>{words(match[1], key)}</code>);
+      nodes.push(<code key={key}>{links && match[1].includes('pages/') ? <ReplyText text={match[1]}/> : match[1]}</code>);
     } else if (match[2] !== undefined) {
       const label = renderInline(match[2], key, false);
       const address = match[3].replace(/^<(.*)>$/, '$1');
       const page = linkedPage(address);
       const id = assetAddress.exec(address)?.[1];
-      if (id && !match[0].startsWith('!')) nodes.push(<AssetAnchor key={key} id={id} label={match[2]}/>);
-      else if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
+      if (id) nodes.push(<AssetPicture key={key} id={id} label={assetWords(match[2])} fallback={<AssetAnchor id={id} label={match[2]}/>}/>);
       else if (match[0].startsWith('!')) nodes.push(<Picture key={key} address={address} alt={match[2]} />);
+      else if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
       else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{match[2] ? label : null}</PageAnchor>);
       else {
         const fallback = match[2] ? <>{label} ({address})</> : address;
@@ -172,6 +173,40 @@ export function takeTask(text: string): { task?: ReactNode; rest: string } {
   if (!mark) return { rest: text };
   const done = mark[1] !== ' ';
   return { task: <span className="task-box" role="img" aria-label={done ? 'Done' : 'Not done'} data-done={done || undefined} />, rest: text.slice(mark[0].length) };
+}
+
+// Keep very large logs as one text node, not thousands of syntax spans.
+function highlighted(text: string, language: string) {
+  if (text.length > 32000 || !/^(?:js|jsx|typescript|javascript|ts|tsx|json|go|rust|rs|python|py|bash|sh|shell|java|c|cpp|css|sql|yaml|yml)$/.test(language)) return text;
+  const hash = /^(?:py|python|bash|sh|shell|yaml|yml)$/.test(language);
+  const tokens = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`\n]*`|\/\/[^\n]*|#[^\n]*|\b(?:const|let|var|if|else|return|function|func|def|package|import|export|from|type|interface|class|for|in|range|while|do|done|fi|go|async|await|public|new|fn|match|select|where|as|true|false|nil|null|none|\d+(?:\.\d+)?)\b/gi;
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const match of text.matchAll(tokens)) {
+    const token = match[0];
+    if (token.startsWith('#') && !hash || token.startsWith('/') && hash) continue;
+    const kind = /^[#/]/.test(token) ? 'code-comment' : /^["'`]/.test(token) ? 'code-string' : /^\d/.test(token) ? 'code-number' : 'code-keyword';
+    parts.push(text.slice(start, match.index), <span key={match.index} className={kind}>{token}</span>);
+    start = match.index + token.length;
+  }
+  return <>{parts}{text.slice(start)}</>;
+}
+
+function CodeBlock({ text, language, start, end }: Extract<Block, { kind: 'code' }>) {
+  const code = useRef<HTMLElement>(null);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      announce('Copied');
+    } catch {
+      if (code.current) window.getSelection()?.selectAllChildren(code.current);
+      announce('Could not copy. The code is selected.', 'assertive');
+    }
+  }
+  return <div className="markdown-code">
+    <pre tabIndex={0} dir="ltr" data-line-start={start} data-line-end={end}><code ref={code}>{highlighted(text, language)}</code></pre>
+    <IconButton icon="copy" label="Copy code" onClick={() => void copy()} />
+  </div>;
 }
 
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -221,7 +256,7 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
     case 'quote':
       return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift, tables))}</blockquote>;
     case 'code':
-      return <pre key={key} {...lines}><code>{block.text}</code></pre>;
+      return <CodeBlock key={key} {...block} />;
     case 'table': {
       // A wide table scrolls inside its own frame, which a keyboard can focus, so the page never scrolls sideways.
       let download: TableDownloadButton | undefined;
@@ -303,7 +338,10 @@ export function Markdown({ source, shift = 0, skipTitle, breaks = false, tableDo
   const first = blocks[0];
   const shown = skipTitle !== undefined && first?.kind === 'heading' && first.level === 1 && first.text === skipTitle.trim() ? blocks.slice(1) : blocks;
   const tables = tableDownload ? { download: tableDownload, count: countTables(shown), next: 0 } : undefined;
-  return <div className="markdown">{shown.map((block, index) => {
+  return <div className="markdown" onClickCapture={event => {
+    const selection = window.getSelection();
+    if (event.detail && event.target instanceof Element && event.target.closest('a') && selection && !selection.isCollapsed && selection.containsNode(event.target, true)) event.preventDefault();
+  }}>{shown.map((block, index) => {
     const drawn = renderBlock(block, index, shift, tables, around);
     return around && block.kind !== 'list' ? <Fragment key={`block-${index}`}>{around(block.start, drawn)}</Fragment> : drawn;
   })}</div>;

@@ -122,8 +122,13 @@ func TestRemoteWorkerConcurrencyConfig(t *testing.T) {
 		{"Pi explicit two", pi, `,"max_concurrent_jobs":2`, true},
 		{"legacy cannot opt into two", legacy, `,"max_concurrent_jobs":2`, false},
 		{"zero", pi, `,"max_concurrent_jobs":0`, false},
+		{"uppercase zero", pi, `,"MAX_CONCURRENT_JOBS":0`, false},
+		{"mixed case zero", pi, `,"Max_Concurrent_Jobs":0`, false},
 		{"negative", pi, `,"max_concurrent_jobs":-1`, false},
-		{"over maximum", pi, `,"max_concurrent_jobs":3`, false},
+		{"three", pi, `,"max_concurrent_jobs":3`, true},
+		{"maximum", pi, `,"max_concurrent_jobs":8`, true},
+		{"over maximum", pi, `,"max_concurrent_jobs":9`, false},
+		{"string", pi, `,"max_concurrent_jobs":"3"`, false},
 		{"fraction", pi, `,"max_concurrent_jobs":1.5`, false},
 		{"null concurrency", pi, `,"max_concurrent_jobs":null`, false},
 		{"workspace retention", pi, `,"workspace_retention":"36h"`, true},
@@ -142,8 +147,18 @@ func TestRemoteWorkerConcurrencyConfig(t *testing.T) {
 			if err := os.WriteFile(path, fmt.Appendf(nil, config, test.profile, test.concurrency), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := LoadRemoteWorkerConfig(path); (err == nil) != test.valid {
+			loaded, err := LoadRemoteWorkerConfig(path)
+			if (err == nil) != test.valid {
 				t.Fatalf("LoadRemoteWorkerConfig() error=%v, want valid=%v", err, test.valid)
+			}
+			if test.concurrency == "" && test.valid && loaded.MaxConcurrentJobs != 1 {
+				t.Fatalf("default concurrency = %d, want 1", loaded.MaxConcurrentJobs)
+			}
+			switch test.name {
+			case "zero", "uppercase zero", "mixed case zero", "negative", "over maximum", "string", "fraction", "null concurrency":
+				if !strings.Contains(err.Error(), "max_concurrent_jobs must be an integer from 1 to 8") {
+					t.Fatalf("unexpected concurrency error: %v", err)
+				}
 			}
 		})
 	}

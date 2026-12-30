@@ -414,6 +414,65 @@ func TestEveryAdapterRunsItsAgentInTheHostSandbox(t *testing.T) {
 }
 
 // Checks may write their caches, so what one project's checks leave there must not reach another project's checks.
+func TestWorkerSkippedChecks(t *testing.T) {
+	dir := t.TempDir()
+	initE2ERepository(t, dir)
+	for _, file := range []string{"Makefile", "cmd/test-changed/main.go", ".github/workflows/classify-ci-changes.sh"} {
+		data, err := os.ReadFile(filepath.Join("../../..", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeProjectFiles(t, dir, map[string]string{file: string(data)})
+	}
+	mustWrite(t, filepath.Join(dir, "go.mod"), "module example.org/test\n\ngo 1.24\n", 0600)
+	testGit(t, dir, "add", ".")
+	testGit(t, dir, "commit", "-m", "fixture")
+	mustWrite(t, filepath.Join(dir, "README.md"), "updated", 0600)
+	checks := [][]string{{"sh", "-c", "echo Nothing; mkdir \"$FACTORY_CHECK_SKIPPED\""}, {"make", "test-changed"}, {"true"}}
+	evidence, err := runRemoteChecks(t.Context(), dir, checks)
+	got := evidence.Checks
+	if err != nil || !restjobs.ValidVerificationChecks(got) || got[0].Outcome != restjobs.VerificationNotCompleted || got[0].Output != "Nothing" || got[1].Outcome != restjobs.VerificationNotCompleted || !strings.Contains(got[1].Output, "No tests were run: no matching") || got[2].Outcome != restjobs.VerificationPassed {
+		t.Errorf("skipped checks: %+v, %v", got, err)
+	}
+	if state, _ := restjobs.ThreadCheck([]restjobs.Snapshot{{Status: restjobs.StatusSucceeded, Verification: &evidence}}, restjobs.ThreadStatusDone); state != restjobs.ThreadCheckNotChecked {
+		t.Errorf("state = %s", state)
+	}
+	bad, err := runRemoteChecks(t.Context(), dir, [][]string{{"sh", "-c", "echo Nothing; exit 2"}})
+	if err != errCheckNotPassed || bad.Checks[0].Outcome != restjobs.VerificationFailed {
+		t.Errorf("ordinary failure: %+v %v", bad, err)
+	}
+}
+
+func TestWorkerChangeList(t *testing.T) {
+	for _, mode := range []string{"process", "host"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			var host *hostsandbox.Sandbox
+			if mode == "host" {
+				host = requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})
+			}
+			dir := t.TempDir()
+			initE2ERepository(t, dir)
+			name := mode + " " + strings.Repeat("x", 150)
+			mustWrite(t, filepath.Join(dir, name), "new", 0600)
+			testGit(t, dir, "rm", "README.md")
+			script := `case "$FACTORY_CHANGED_FILES" in ""|"$PWD"/*) exit 1;; esac
+ printf 'README.md\0%s\0' "$1" | cmp - "$FACTORY_CHANGED_FILES"`
+			if host != nil {
+				script = "test ! -e .git/HEAD || exit 1\n" + script
+			}
+			for _, advisory := range []bool{false, true} {
+				plan := configuredCheckPlan([][]string{{"sh", "-c", `: > "$FACTORY_CHANGED_FILES"`}, {"sh", "-c", script, "sh", name}})
+				plan.checks[0].Advisory, plan.checks[1].Advisory = advisory, advisory
+				evidence, err := runRemoteCheckPlanIn(t.Context(), host, dir, plan, t.TempDir())
+				if err != nil || evidence.Checks[1].Outcome != restjobs.VerificationPassed {
+					t.Errorf("advisory %v: %+v %v", advisory, evidence.Checks, err)
+				}
+			}
+		})
+	}
+}
+
 func TestHostSandboxedChecksKeepTheirCachesPerProject(t *testing.T) {
 	w := newMarkerWorker(t, "pi")
 	host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})

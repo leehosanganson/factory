@@ -1,5 +1,4 @@
 import { Icon, IconButton, IconLink } from './icons';
-import { date, shortAgo } from './dates';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useAnnounce } from './announcer';
@@ -13,6 +12,8 @@ import { handService, type HandSetup } from './notebook-hand';
 import { NotebookPage, PageBoundary } from './notebook-page';
 import { OldVersion, PageHistory } from './notebook-history';
 import { ResultScreen } from './notebook-review';
+import { Updated } from './updated';
+import { follow, noteNews, orderedReads } from './asset-news';
 
 // notebookPrivacyWords says where a notebook's text goes. It holds on every setup: pages are files in the projects
 // folder, and a hand-off sends the request and the notebook text to the AI service the operator chose, which everyone can see under Users.
@@ -115,17 +116,25 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
   const [type, setType] = useState<PageType | null>(null);
   useEffect(() => {
     let active = true;
-    Promise.all([
-      notebookCall<{ notebooks: NotebookSummary[] }>(''),
-      notebookCall<PageList>(`/${encodeURIComponent(name)}/pages`),
-    ])
-      .then(([notebooks, pages]) => {
-        if (!active) return;
-        setTitle(notebooks.notebooks.find((notebook) => notebook.name === name)?.title || name);
-        setList(pages);
-      })
-      .catch((caught) => { if (active) setFailed(caught instanceof NotebookError && caught.message ? caught.message : loadFailure); });
-    return () => { active = false; };
+    const start = orderedReads();
+    const load = async () => {
+      const current = start(name);
+      try {
+        const pages = await notebookCall<PageList>(`/${encodeURIComponent(name)}/pages`);
+        if (active && current()) { setList(pages); setFailed(''); }
+      } catch (caught) {
+        if (active && current()) {
+          if (caught instanceof NotebookError && caught.code === 'not_found') setList(undefined);
+          setFailed(caught instanceof NotebookError && caught.message ? caught.message : loadFailure);
+        }
+      }
+    };
+    void notebookCall<{ notebooks: NotebookSummary[] }>('').then(({ notebooks }) => {
+      if (active) setTitle(notebooks.find(notebook => notebook.name === name)?.title || name);
+    }).catch(() => { if (active) setTitle(name); });
+    void load();
+    const stop = follow(noteNews, async names => { if (!names || names.includes(name)) await load(); });
+    return () => { active = false; stop(); };
   }, [name, attempt]);
   const downloadNotebook = async () => {
     setDownloading(true);
@@ -165,7 +174,7 @@ function NotebookPages({ csrf, name, serviceLabel }: { csrf: string; name: strin
             <li key={page.file}>
               <PageTypeMark type={page.type} />
               <a className="page-link" href={pageHref(name, page.file)}>{page.title || page.file}</a>
-              <time dateTime={page.updated_at} title={date(page.updated_at)}>{shortAgo(page.updated_at)}</time>
+              <Updated time={page.updated_at}/>
             </li>
           ))}
         </ul>

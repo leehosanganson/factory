@@ -8,7 +8,8 @@ import { readNotebooksOnce, type PageList } from './notebook-api';
 import { notebookHref } from './notebook-links';
 import { leftNoteSaved } from './live/leaving';
 import { requestStatus, StatusChip } from './status';
-import { threadLabel, updatedAgo, type Thread } from './thread-card';
+import { updatedAgo } from './dates';
+import { threadLabel, type Thread } from './thread-card';
 
 type ChangedNotebook = { name: string; title: string; updated: string };
 type Work = { notebooks: ChangedNotebook[]; requests: Thread[] };

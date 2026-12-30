@@ -167,7 +167,13 @@ let
     }
   );
 
+  concurrency = value: (settingsFor {
+    services.factory-worker.instances.local.settings.max_concurrent_jobs = value;
+  }).max_concurrent_jobs;
+
   checks = {
+    "worker accepts one to eight jobs" = lib.all (value: concurrency value == value) [ 1 3 8 ];
+    "worker rejects invalid job limits" = lib.all (value: !(builtins.tryEval (concurrency value)).success) [ 0 9 "3" ];
     "darwin plist runs as the worker user" = lib.hasInfix "<string>factory-worker</string>" plist;
     "darwin plist keeps the daemon alive" = lib.hasInfix "<key>KeepAlive</key>\n\t<true/>" plist;
     "darwin plist logs under the state dir" =

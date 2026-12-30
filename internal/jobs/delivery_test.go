@@ -32,6 +32,24 @@ func initialDelivery(t *testing.T) (*PostgresStore, AttemptClaim, string) {
 	return s, a, ticket.Thread.ID
 }
 
+func TestCanceledBeforeDispatch(t *testing.T) {
+	s, a, _ := initialDelivery(t)
+	if _, err := s.Cancel(a.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.FinishRemotePublicationAttempt(a.Attempt, StatusCanceled, VerificationEvidence{}, RemotePublicationResult{NotSent: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.ProviderAttempt(a.Job.ID); err == nil {
+		t.Fatal("unused intent still pending")
+	}
+	if d, err := s.Deliveries(t.Context(), []string{a.Job.ID}); err != nil || len(d) != 0 {
+		t.Fatalf("canceled job offered recovery: %+v, %v", d, err)
+	}
+}
+
 func TestExpiredInitialDelivery(t *testing.T) {
 	s, a, thread := initialDelivery(t)
 	id, ctx := a.Job.ID, t.Context()
@@ -60,6 +78,9 @@ func TestExpiredInitialDelivery(t *testing.T) {
 	}
 	if err = s.ResolveDelivery(ctx, id, a.Attempt.WorkerID, "boot", d.OwnerToken, d.Version, nil, true); err != nil {
 		t.Fatal(err)
+	}
+	if deliveries, err := s.Deliveries(ctx, []string{id}); err != nil || deliveries[id].Failure != FailureNotFound {
+		t.Fatalf("negative lookup is not proof of a push refusal: %+v, %v", deliveries, err)
 	}
 	if err = s.QueueDelivery(ctx, id, false); err != nil {
 		t.Fatal(err)
@@ -157,7 +178,7 @@ func TestRetryChecksSecrets(t *testing.T) {
 			t.Fatal("unchecked retry")
 		}
 		report := secretscan.Result{Findings: []secretscan.Finding{{Kind: "Secret", Path: "main.go", Line: 5}}, Total: 1, Checked: true}
-		if err := s.ResolveCheckedDelivery(ctx, id, worker, "boot", task.OwnerToken, task.Version, nil, true, &report); err != nil {
+		if err := s.ResolveCheckedDelivery(ctx, id, worker, "boot", task.OwnerToken, task.Version, nil, true, &report, ""); err != nil {
 			t.Fatal(err)
 		}
 		if s.QueueDelivery(ctx, id, false) == nil {

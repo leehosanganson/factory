@@ -22,7 +22,7 @@ const (
 // neverSent says whether a run ended with proof that its commit did not arrive: the provider refused the push,
 // or Factory held it back.
 func neverSent(attempt ProviderAttempt, evidence *VerificationEvidence) bool {
-	return !attempt.Uncertain && evidence != nil && (evidence.Failure == FailurePushRefused || evidence.Failure == FailureSecret)
+	return !attempt.Uncertain && evidence != nil && (evidence.Failure.PublicationRefused() || evidence.Failure == FailureNotFound || evidence.Failure == FailureSecret)
 }
 
 // refuseUnsettledAnswer checks the runs before job in the same ticket. The caller holds the job in tx.

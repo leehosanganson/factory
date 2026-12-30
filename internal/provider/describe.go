@@ -28,8 +28,10 @@ type Check struct {
 
 // Change is what a reviewer needs to judge a job's pull request.
 type Change struct {
-	JobID string
-	Task  string
+	// ReviewHead pins delivery retries to the branch the agent actually saw.
+	ReviewHead string `json:"review_head,omitempty"`
+	JobID      string
+	Task       string
 	// Reply is the harness's own account of the change. It may be empty.
 	Reply string
 	// Files is the bounded list of changed paths, as the result page shows them. FilesTruncated says more changed.
@@ -90,6 +92,9 @@ func openingTitle(title string) string {
 // Describe attaches the opening text and keeps placeholders local to the agent's part.
 func (c Change) Describe(request PublishRequest) PublishRequest {
 	request.Title, request.Summary = c.Title(), c.Summary()
+	if request.PullNumber > 0 && c.ReviewHead != "" {
+		request.PreviousCommit = c.ReviewHead
+	}
 	if c.AgentTitle != "" {
 		request.agentText = &c
 	}
@@ -218,7 +223,9 @@ func checkMark(outcome string) string {
 
 func checkWords(outcome string) string {
 	switch outcome {
-	case "passed", "failed", "canceled":
+	case "not_completed":
+		return "did not finish"
+	case "passed", "failed", "canceled", "skipped":
 		return outcome
 	}
 	return "did not run"

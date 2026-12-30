@@ -136,6 +136,8 @@ func TestReadOnlyAgentChangesNothing(t *testing.T) {
 // Everything outside the project of an agent answers exactly like what does not exist, though its person may open it.
 func TestAgentOfOneProjectFindsNothingElse(t *testing.T) {
 	w, plan := oneProject(t)
+	// Even the holder's last editor is private outside the scope of this key.
+	w.must(bobHere, "POST", "/v1/threads/"+w.targets[0].thread+"/comments", `{"body":"Checking the finish"}`)
 	// A ticket of the project that points outside it.
 	open := w.open["bob"].thread
 	w.must(bobHere, "PUT", "/v1/threads/"+open+"/assets/"+w.targets[0].asset, "")
@@ -146,6 +148,10 @@ func TestAgentOfOneProjectFindsNothingElse(t *testing.T) {
 	callers := []leakCaller{bobHere, aliceHere, adminHere}
 	w.limitedTo(ActingAgent{Project: plan}, func() {
 		for _, caller := range callers {
+			hidden := w.ask(caller, "GET", "/v1/threads/"+w.targets[0].thread, "")
+			if hidden.Code != http.StatusNotFound || strings.Contains(hidden.Body.String(), "updated_by") {
+				t.Fatal("agent learned about an update outside its project")
+			}
 			for path, inside := range map[string]string{
 				groupsPath: `"Plan"`, "/v1/threads": "", "/v1/threads?scope=project": "Open work", "/v1/threads?scope=project&limit=1": "Open work",
 				"/v1/goals": "Open goal", "/v1/goals?project=widget": "Open goal", "/v1/people": `"bob"`, "/v1/folder/notebooks": openNotebook,

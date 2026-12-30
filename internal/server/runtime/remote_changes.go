@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"os"
+
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,14 +29,33 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 	if err != nil {
 		return nil, false, errors.New("compute changed files")
 	}
+	commonDir, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--git-common-dir"))
+	if err != nil {
+		return nil, false, errors.New("compute changed files")
+	}
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(worktree, commonDir)
+	}
+	if strings.Contains(commonDir, string(os.PathListSeparator)) {
+		return nil, false, errors.New("compute changed files")
+	}
+	objectFormat, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--show-object-format"))
+	if err != nil || (objectFormat != "sha1" && objectFormat != "sha256") {
+		return nil, false, errors.New("compute changed files")
+	}
 	scratch, err := os.MkdirTemp("", "factory-changes-")
 	if err != nil {
 		return nil, false, err
 	}
 	defer os.RemoveAll(scratch)
-	env, err := restworker.ProjectIndex(ctx, worktree, scratch, "", nil)
-	if err != nil {
-		return nil, false, errors.New("compute changed files")
+	if err := prepareRemoteChangesGitDir(scratch, commonDir, objectFormat); err != nil {
+		return nil, false, err
+	}
+	env := remoteChangesEnv(scratch, worktree, commonDir)
+	for _, args := range [][]string{{"read-tree", base}, {"add", "-A"}} {
+		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
+			return nil, false, errors.New("compute changed files")
+		}
 	}
 	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
 		return nil, false, err
@@ -131,9 +152,16 @@ func remoteChangePreview(diff string, limit int) (string, bool) {
 	return hunks, cut
 }
 
+// prepareRemoteChangesGitDir creates a git directory whose only config is the object
+// format, which must match the real repository or alternate objects are not found.
+// Its info/attributes overrides the worktree's .gitattributes so no filter or ident
+// conversion runs; text detection stays automatic so binary files are still reported.
+// Excludes come from the real repository so ignored files stay ignored.
 var (
-	remoteChangesGit    = restworker.RemoteChangesGit
-	remoteChangesOutput = restworker.RemoteChangesOutput
+	prepareRemoteChangesGitDir = restworker.PrepareRemoteChangesGitDir
+	remoteChangesGit           = restworker.RemoteChangesGit
+	remoteChangesEnv           = restworker.RemoteChangesEnv
+	remoteChangesOutput        = restworker.RemoteChangesOutput
 )
 
 // parseRemoteNumstat reads `git diff --numstat -z` records. A plain record is

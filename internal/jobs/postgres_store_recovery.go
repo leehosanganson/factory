@@ -35,6 +35,13 @@ func (s *PostgresStore) RecoveryNeeded(id string) bool {
 	return s.recoveryNeededWithQuery(context.Background(), s.db, id)
 }
 
+func (s *PostgresStore) knownRecovery(id string) bool {
+	s.recoveryMu.RLock()
+	defer s.recoveryMu.RUnlock()
+	_, known := s.recoveryNeeded[id]
+	return known
+}
+
 type postgresRecoveryQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
@@ -266,7 +273,7 @@ func (s *PostgresStore) ReadProviderRecovery(id string) (ProviderRecoveryRead, e
 	}
 	var result ProviderRecoveryRead
 	result.Snapshot = snapshot
-	if json.Unmarshal([]byte(attemptJSON), &result.Attempt) != nil || validateProviderAttempt(result.Attempt) != nil || result.Attempt.Branch != "factory/job/"+id || !validCommitID(result.Attempt.Commit) {
+	if json.Unmarshal([]byte(attemptJSON), &result.Attempt) != nil || validateProviderAttempt(result.Attempt) != nil || !matchesStoredBranch(ctx, tx, id, result.Attempt) || !validCommitID(result.Attempt.Commit) {
 		return ProviderRecoveryRead{}, ErrInvalidProviderRecovery
 	}
 	var observationJSON string
@@ -286,6 +293,15 @@ func (s *PostgresStore) ReadProviderRecovery(id string) (ProviderRecoveryRead, e
 }
 
 // ProviderAttempt returns the durable provider attempt identity.
+func matchesStoredBranch(ctx context.Context, db postgresRecoveryQueryer, id string, a ProviderAttempt) bool {
+	if a.Branch == "factory/job/"+id {
+		return true
+	}
+	var raw string
+	var policy RemotePublicationPolicy
+	return db.QueryRowContext(ctx, `SELECT policy_json FROM factory_rest_remote_publication_policy WHERE job_id=$1 AND generation=$2`, id, a.Generation).Scan(&raw) == nil && json.Unmarshal([]byte(raw), &policy) == nil && policy.ValidContinuation() && policy.Repository == a.Repository && policy.Provider == a.Provider && policy.Branch == a.Branch
+}
+
 func (s *PostgresStore) ProviderAttempt(id string) (ProviderAttempt, error) {
 	if err := s.checkOpen(); err != nil {
 		return ProviderAttempt{}, err
@@ -304,7 +320,7 @@ func (s *PostgresStore) ProviderAttempt(id string) (ProviderAttempt, error) {
 		return ProviderAttempt{}, errors.New("read PostgreSQL provider attempt")
 	}
 	var attempt ProviderAttempt
-	if json.Unmarshal([]byte(raw), &attempt) != nil || validateProviderAttempt(attempt) != nil || attempt.Branch != "factory/job/"+id || !validCommitID(attempt.Commit) {
+	if json.Unmarshal([]byte(raw), &attempt) != nil || validateProviderAttempt(attempt) != nil || !matchesStoredBranch(context.Background(), s.db, id, attempt) || !validCommitID(attempt.Commit) {
 		return ProviderAttempt{}, errors.New("PostgreSQL provider attempt is invalid")
 	}
 	return attempt, nil
@@ -370,7 +386,7 @@ func (s *PostgresStore) ObserveProviderOutcome(id string, outcome ProviderOutcom
 		return errors.New("read PostgreSQL provider attempt")
 	}
 	var attempt ProviderAttempt
-	if json.Unmarshal([]byte(attemptJSON), &attempt) != nil || validateProviderAttempt(attempt) != nil || attempt.Branch != "factory/job/"+id || !validCommitID(attempt.Commit) {
+	if json.Unmarshal([]byte(attemptJSON), &attempt) != nil || validateProviderAttempt(attempt) != nil || !matchesStoredBranch(ctx, tx, id, attempt) || !validCommitID(attempt.Commit) {
 		return ErrInvalidInput
 	}
 	if outcome.Provider != attempt.Provider || outcome.Repository != attempt.Repository || outcome.Branch != attempt.Branch || outcome.Commit != attempt.Commit {

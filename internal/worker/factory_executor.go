@@ -340,7 +340,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if result.Err == nil || e.recordVerificationEvidence == nil {
 			return
 		}
-		if jobCtx.Err() == context.DeadlineExceeded && failure != restjobs.FailurePushRefused && failure != restjobs.FailureSecret {
+		if jobCtx.Err() == context.DeadlineExceeded && !failure.PushRefused() && failure != restjobs.FailureSecret {
 			failure = restjobs.FailureTimeout
 		}
 		if failure != "" {
@@ -566,6 +566,9 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if err != nil {
 			if errors.Is(err, restprovider.ErrPushRefused) {
 				failure = restjobs.FailurePushRefused
+				if errors.Is(err, restprovider.ErrWorkflowPermission) {
+					failure = restjobs.FailureWorkflowPermission
+				}
 				result.ProviderWriteMayHaveDispatched = false
 			} else if errors.Is(err, restprovider.ErrUncertain) && e.markProviderAttemptUncertain != nil {
 				_ = e.markProviderAttemptUncertain(attempt)
@@ -622,6 +625,24 @@ func providerGitCommand(ctx context.Context, worktree string, args ...string) *e
 	return cmd
 }
 
+// CleanProjectCommit returns HEAD only when it matches the baseline and Git
+// sees no changes with publication's index and settings. Warnings count as uncertainty.
+func CleanProjectCommit(ctx context.Context, worktree, baseline string) string {
+	if baseline == "" {
+		return ""
+	}
+	out, err := providerGitCommand(ctx, worktree, "rev-parse", "HEAD^{commit}", baseline+"^{commit}").CombinedOutput()
+	head, base, ok := strings.Cut(strings.TrimSuffix(string(out), "\n"), "\n")
+	if err != nil || !ok || head != base {
+		return ""
+	}
+	status, err := providerGitCommand(ctx, worktree, "status", "--porcelain", "--untracked-files=all").CombinedOutput()
+	if err != nil || len(status) != 0 {
+		return ""
+	}
+	return head
+}
+
 func prepareProviderBranch(ctx context.Context, worktree, jobID, message string) (string, error) {
 	return prepareProviderBranchWithIdentity(ctx, worktree, jobID, "Factory", "factory@localhost", message)
 }
@@ -673,7 +694,7 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 	if err := providerGitCommand(ctx, worktree, "switch", "-c", branch).Run(); err != nil {
 		return "", errors.New("create provider job branch")
 	}
-	if err := stageProviderChanges(ctx, worktree); err != nil {
+	if err := providerGitCommand(ctx, worktree, "add", "--all").Run(); err != nil {
 		return "", errors.New("stage verified provider changes")
 	}
 	if err := providerGitCommand(ctx, worktree, "diff", "--cached", "--quiet").Run(); err == nil {

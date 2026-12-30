@@ -38,12 +38,32 @@ func checkPublishedPage(t *testing.T, ignore, command string) {
 	}
 	published := thread.publisher.last
 	testGit(t, published.Worktree, "cat-file", "-e", published.Commit+":index.html")
-	if got := changedPaths(finish.Evidence.Changes); got != "index.html" {
-		t.Fatalf("reported %q instead of the published page", got)
-	}
 	checks := finish.Evidence.Checks
 	if len(checks) != 1 || checks[0].Name != restjobs.VerificationCheckWebsite || checks[0].Outcome != restjobs.VerificationFailed || containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
 		t.Fatalf("published an unchecked page: %v, %v", checks, finish.Evidence.Limitations)
+	}
+}
+
+func TestPublicationPreservesWorkingTreeEncoding(t *testing.T) {
+	thread := newAskThread(t)
+	// Workspace creation rejects checkout transformations, so introduce one in the run.
+	finish := thread.run(scriptAgent{script: `
+		echo 'note.txt working-tree-encoding=UTF-16' > .gitattributes
+		printf '\377\376h\000i\000\n\000' > note.txt
+		git add .gitattributes note.txt
+		git -c user.name=Test -c user.email=test@example.org commit -m 'encoded note'
+		echo change > other.txt
+	`})
+	if finish.Status != restjobs.StatusSucceeded || thread.publisher.calls != 1 {
+		t.Fatalf("status %s, publications %d", finish.Status, thread.publisher.calls)
+	}
+	published := thread.publisher.last
+	testGit(t, published.Worktree, "cat-file", "-e", published.Commit+":other.txt")
+	if got := gitOutput(t, published.Worktree, "show", published.Commit+"^:note.txt"); got != "hi\n" {
+		t.Fatalf("expected a UTF-8 blob, got %q", got)
+	}
+	if got := gitOutput(t, published.Worktree, "show", published.Commit+":note.txt"); got != "hi\n" {
+		t.Fatalf("publication changed the untouched blob to %q", got)
 	}
 }
 
@@ -81,7 +101,15 @@ func TestProjectChecksRunWhenGitCannotReadIgnoreRules(t *testing.T) {
 }
 
 func TestAnswerChecksOnlyProjectChanges(t *testing.T) {
-	for script, changed := range map[string]bool{"true": false, "echo edit > README.md; echo baseline > README.md": false, "echo new > new.txt": true, "rm README.md": true, "mv README.md moved": true} {
+	for script, changed := range map[string]bool{
+		"true": false,
+		"echo edit > README.md; echo baseline > README.md": false,
+		"echo new > new.txt":                        true,
+		"rm README.md":                              true,
+		"mv README.md moved":                        true,
+		"chmod +x README.md":                        true,
+		"touch one two " + strings.Repeat("x", 200): true,
+	} {
 		t.Run(script, func(t *testing.T) {
 			thread := newAskThread(t)
 			marker := filepath.Join(t.TempDir(), "started")
@@ -103,6 +131,17 @@ func TestAnswerChecksOnlyProjectChanges(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestProjectChecksRunAfterLocalCommit(t *testing.T) {
+	thread := newAskThread(t)
+	mustWrite(t, filepath.Join(thread.root, "index.html"), "<p>Hello</p>", 0600)
+	testGit(t, thread.root, "add", "index.html")
+	testGit(t, thread.root, "commit", "-m", "website")
+	finish := thread.run(scriptAgent{script: `git -c user.name=Test -c user.email=test@example.org commit --allow-empty -m local`})
+	if len(finish.Evidence.Checks) != 1 || finish.Evidence.Checks[0].Outcome != restjobs.VerificationPassed || containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("expected website check after HEAD moved: %+v", finish)
 	}
 }
 

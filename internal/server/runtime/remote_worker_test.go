@@ -355,6 +355,46 @@ func TestRemoteWorkerCanceledResultDoesNotRetryWhenCancellationIsNotRequested(t 
 	}
 }
 
+func TestNotSentFinishesOnOlderController(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("intent=%t", saved), func(t *testing.T) {
+			result := remoteWorkerFinish{Status: restjobs.StatusCanceled, Publication: &restjobs.RemotePublicationResult{NotSent: true}, Evidence: remoteWorkerEvidence{Usage: &restjobs.ModelUsage{Model: "actual"}}}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var value struct {
+					remoteWorkerAttemptRequest
+					Status      restjobs.Status
+					Evidence    remoteWorkerEvidence
+					Publication *struct{ Uncertain bool }
+				}
+				decoder := json.NewDecoder(r.Body)
+				decoder.DisallowUnknownFields()
+				if decoder.Decode(&value) != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if saved && value.Evidence.Failure == "" {
+					w.WriteHeader(http.StatusConflict)
+					return
+				}
+				if value.Publication == nil || value.Publication.Uncertain || value.Evidence.Usage == nil {
+					t.Error("expected a known non-write with usage")
+				}
+				if saved && (value.Status != restjobs.StatusFailed || value.Evidence.Failure != restjobs.FailurePushRefused) || !saved && value.Status != restjobs.StatusCanceled {
+					t.Errorf("unexpected finish: %s %s", value.Status, value.Evidence.Failure)
+				}
+				_, _ = w.Write([]byte(`{"status":"finished"}`))
+			}))
+			defer server.Close()
+			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+			for range 2 {
+				if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestRefusedPushFinishesOnOlderController(t *testing.T) {
 	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Publication: &restjobs.RemotePublicationResult{}, Evidence: remoteWorkerEvidence{Failure: "push_refused"}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -519,9 +559,17 @@ func TestRemoteHeartbeatMonitorSeparatesCancellationAndTransportFailure(t *testi
 }
 
 func TestRemoteHeartbeatMonitorOutlastsAControllerRestart(t *testing.T) {
+	// Both checks must be in progress while the Controller is unavailable.
+	dir := t.TempDir()
 	var asked atomic.Int32
 	back := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range []string{"first", "second"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+				return
+			}
+		}
 		switch asked.Add(1) {
 		case 2:
 			// The connection breaks, as when the Controller stops.
@@ -539,9 +587,24 @@ func TestRemoteHeartbeatMonitorOutlastsAControllerRestart(t *testing.T) {
 	client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
+	results := make(chan string, 2)
+	for _, name := range []string{"first", "second"} {
+		go func() {
+			evidence, _ := runRemoteChecks(ctx, dir, [][]string{{"sh", "-c", "touch " + name + "; while ! test -f back; do sleep .05; done; echo " + name}})
+			check := evidence.Checks[0]
+			results <- check.Outcome + ":" + check.Output
+		}()
+	}
 	done := monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, 10*time.Millisecond, time.Minute)
 	select {
 	case <-back:
+		mustWrite(t, filepath.Join(dir, "back"), "", 0600)
+		got := map[string]bool{<-results: true, <-results: true}
+		if !got["passed:first"] || !got["passed:second"] {
+			t.Fatalf("concurrent checks: %v", got)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("checks never resumed")
 	case result := <-done:
 		t.Fatalf("the attempt ended while the Controller restarted: %+v", result)
 	}
@@ -718,7 +781,7 @@ func TestRemoteWorkerHeartbeatCancellationFinishesAfterHarnessStops(t *testing.T
 		if payload["status"] != string(restjobs.StatusCanceled) {
 			t.Fatalf("finish status=%v, want canceled after observed heartbeat cancellation", payload["status"])
 		}
-		if evidence, ok := payload["evidence"].(map[string]any); !ok || !reflect.DeepEqual(evidence["checks"], []any{map[string]any{"name": "check-01", "outcome": string(restjobs.VerificationCanceled)}}) {
+		if evidence, ok := payload["evidence"].(map[string]any); !ok || !reflect.DeepEqual(evidence["checks"], []any{map[string]any{"name": "check-01", "outcome": string(restjobs.VerificationCanceled), "detail": "Run stopped by request."}}) {
 			t.Fatalf("canceled finish evidence=%#v, want configured check marked canceled", payload["evidence"])
 		}
 	case err := <-done:

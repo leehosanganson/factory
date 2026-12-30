@@ -5,8 +5,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -14,7 +14,6 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/secretscan"
-	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 // maxDownloadBytes caps the finished download zip. A larger change gets no download.
@@ -48,7 +47,7 @@ func remoteDownloadZip(ctx context.Context, worktree string, title string) ([]by
 func buildDownload(ctx context.Context, worktree, title string, info *copyInfo) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	base, env, cleanup, err := downloadIndex(ctx, worktree, info.Commit, nil)
+	base, env, cleanup, err := downloadIndex(ctx, worktree, info.Commit)
 	if err != nil {
 		return nil, err
 	}
@@ -184,15 +183,29 @@ func writeDownloadFile(zw *zip.Writer, name string, content []byte) error {
 }
 
 // remoteDownloadIndex builds the scratch index that holds the attempt's full tree
-// the same way remoteChangedFiles does. It returns
+// (read-tree of HEAD, then add -A), the same way remoteChangedFiles does. It returns
 // the base commit, the git environment, and a cleanup for the scratch directory.
 func remoteDownloadIndex(ctx context.Context, worktree string) (string, []string, func(), error) {
-	return downloadIndex(ctx, worktree, "", nil)
+	return downloadIndex(ctx, worktree, "")
 }
-func downloadIndex(ctx context.Context, worktree, commit string, warnings io.Writer) (string, []string, func(), error) {
+func downloadIndex(ctx context.Context, worktree, commit string) (string, []string, func(), error) {
 	noop := func() {}
 	base, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 	if err != nil {
+		return "", nil, noop, errors.New("build download")
+	}
+	commonDir, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--git-common-dir"))
+	if err != nil {
+		return "", nil, noop, errors.New("build download")
+	}
+	if !filepath.IsAbs(commonDir) {
+		commonDir = filepath.Join(worktree, commonDir)
+	}
+	if strings.Contains(commonDir, string(os.PathListSeparator)) {
+		return "", nil, noop, errors.New("build download")
+	}
+	objectFormat, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--show-object-format"))
+	if err != nil || (objectFormat != "sha1" && objectFormat != "sha256") {
 		return "", nil, noop, errors.New("build download")
 	}
 	scratch, err := os.MkdirTemp("", "factory-download-")
@@ -200,10 +213,20 @@ func downloadIndex(ctx context.Context, worktree, commit string, warnings io.Wri
 		return "", nil, noop, errors.New("build download")
 	}
 	cleanup := func() { os.RemoveAll(scratch) }
-	env, err := restworker.ProjectIndex(ctx, worktree, scratch, commit, warnings)
-	if err != nil {
+	if err := prepareRemoteChangesGitDir(scratch, commonDir, objectFormat); err != nil {
 		cleanup()
 		return "", nil, noop, errors.New("build download")
+	}
+	env := remoteChangesEnv(scratch, worktree, commonDir)
+	commands := [][]string{{"read-tree", base}, {"add", "-A"}}
+	if commit != "" {
+		commands = [][]string{{"read-tree", commit}}
+	}
+	for _, args := range commands {
+		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
+			cleanup()
+			return "", nil, noop, errors.New("build download")
+		}
 	}
 	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
 		cleanup()

@@ -5,7 +5,7 @@ import { IconButton } from './icons';
 import { seen, slideFrom } from './motion';
 
 const choices = { sidebar: foldChoice('sidebar'), ticket: foldChoice('ticket') };
-const blocks = '.ticket-body > h2, .ticket-story, .ticket-talk';
+const blocks = '.ticket-body > h2, .ticket-body > .updated-line, .ticket-story, .ticket-talk';
 // The first line of a field or of some words.
 const topOf = (place: Element | Range) => place.getClientRects()[0]?.top;
 

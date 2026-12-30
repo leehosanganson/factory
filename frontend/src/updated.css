@@ -1,0 +1,6 @@
+/* The line under the title of an open asset. It is quieter than the title and looks like text until it is used. */
+.updated-line { min-width: 0; }
+.workbench .updated-line > button, .updated-line > button { min-height: 30px; max-width: calc(100% + 2 * var(--space-1)); margin-inline: calc(-1 * var(--space-1)); padding: 0 var(--space-1); border: 0; border-radius: var(--radius); background: transparent; box-shadow: none; color: var(--muted); font: var(--type-small); text-align: left; white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+.updated-line > button:hover { background: var(--hover); }
+.updated-line time { font-variant-numeric: tabular-nums; }
+@media (width < 941px), (any-pointer: coarse) { .workbench .updated-line > button, .updated-line > button { min-height: 44px; } }

@@ -188,6 +188,7 @@ var webLeakCalls = []webLeakCall{
 	{method: "GET", path: "/ui/assets/" + webLeakProject, outsider: 404, signedOut: 404},
 	{method: "GET", path: "/ui/setup", outsider: 200, signedOut: 200},
 	{method: "GET", path: "/ui/preview", outsider: 404, signedOut: 404},
+	{method: "GET", path: "/ui/api/picture", outsider: 404, signedOut: 404},
 
 	{method: "GET", path: "/ui/session", outsider: 200, signedOut: 200},
 	{method: "POST", path: "/ui/login", outsider: 200, signedOut: 400, ask: func(w *webLeakWorld) *httptest.ResponseRecorder {

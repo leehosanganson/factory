@@ -22,6 +22,17 @@ func testPNG(size int, mark string) []byte {
 
 const pictureUpload = "0123456789abcdef0123456789abcdef"
 
+func checkListedPicture(t *testing.T, listed notebookResult, size int) {
+	t.Helper()
+	var data struct{ Pictures []projectsfolder.Picture }
+	if err := json.Unmarshal(listed.Data, &data); !listed.OK || err != nil || len(data.Pictures) != 1 {
+		t.Fatalf("list = %s, err = %v", listed.Data, err)
+	}
+	if picture := data.Pictures[0]; picture.File != "Kitchen plan.png" || picture.Size != int64(size) || picture.UpdatedAt.IsZero() {
+		t.Fatalf("picture = %+v, want Kitchen plan.png with size %d and update time", picture, size)
+	}
+}
+
 func TestPictureCallsAddListAndReadAPicture(t *testing.T) {
 	root, notebook, _ := notebookTestFolder(t)
 	call := func(kind string, args any) notebookResult {
@@ -37,9 +48,7 @@ func TestPictureCallsAddListAndReadAPicture(t *testing.T) {
 			t.Fatalf("piece at %d = %+v data = %s", offset, piece, piece.Data)
 		}
 	}
-	if listed := call("list_pages", map[string]string{}); !listed.OK || !strings.Contains(string(listed.Data), fmt.Sprintf(`"pictures":[{"file":"Kitchen plan.png","size":%d}]`, size)) {
-		t.Fatalf("list = %s", listed.Data)
-	}
+	checkListedPicture(t, call("list_pages", map[string]string{}), size)
 	var read []byte
 	for len(read) < size {
 		piece := call("read_picture", map[string]any{"file": "Kitchen plan.png", "offset": len(read), "limit": projectsfolder.MaxPictureReadBytes})
@@ -117,9 +126,7 @@ func TestAnAgentsPicturesArePartOfItsResult(t *testing.T) {
 	if kept := deliverNow(t.Context(), root, notebookCallFor(t, "keep", "keep_supported", notebook, args)); !kept.OK {
 		t.Fatalf("keep = %+v", kept)
 	}
-	if listed := deliverNow(t.Context(), root, notebookCallFor(t, "call", "list_pages", notebook, map[string]string{})); !strings.Contains(string(listed.Data), `"pictures":[{"file":"Kitchen plan.png","size":5000}]`) {
-		t.Fatalf("list = %s", listed.Data)
-	}
+	checkListedPicture(t, deliverNow(t.Context(), root, notebookCallFor(t, "call", "list_pages", notebook, map[string]string{})), 5000)
 }
 
 func TestProjectNotesHoldTheirPicturesWithinALimit(t *testing.T) {

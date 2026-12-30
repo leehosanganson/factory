@@ -16,7 +16,7 @@ const written = /^a-[1-9]\d*$/i;
 // assetID reads typed text as an asset's ID, in the way the server writes it, or as ''.
 export const assetID = (text: string) => written.test(text) ? text.toUpperCase() : '';
 
-export const pictureHref = (notebook: string, file: string) => `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/pictures/${encodeURIComponent(file)}`;
+export const pictureHref = (notebook: string, file: string) => `#everything?notebook=${encodeURIComponent(notebook)}&picture=${encodeURIComponent(file)}`;
 
 export function assetHref({ kind, id = '', project = '', file = '' }: Asset) {
   switch (kind) {

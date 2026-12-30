@@ -11,6 +11,35 @@ When('I set up the folder {string} in the settings', async ({ page }, name: stri
 
 // Stand in for the published result, without a live hosting account.
 const checkedCommit = 'c123456' + '0'.repeat(33);
+When('I open a ticket with a GitHub correction to review', ({ page }) => openReview(page, false));
+When('I open a ticket where no tests matched', ({ page }) => openReview(page, true));
+Then('Factory asks me to confirm approval', ({ page }) => expect(page.getByRole('button', { name: 'Approve anyway' })).toBeVisible());
+
+async function openReview(page: Page, skipped: boolean) {
+  const id = 'review-correction';
+  const at = new Date().toISOString();
+  const thread = { id, status: 'done', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
+  const run = (n: number) => ({ id: 'run-' + n, status: 'succeeded', created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title },
+    reply: `Greeting ${n}`, changes: [{ path: skipped ? 'README.md' : 'main.go', added: 1, deleted: 0 }],
+    verification: { checks: [skipped ? { name: 'tests', outcome: 'not_completed', detail: 'Check skipped.' } : { name: 'tests', outcome: 'passed' }] },
+    pull_request: { number: 3, url: 'https://github.com/example/site/pull/3', commit: String(n).repeat(40), can_merge: true, review: { state: 'waiting' } } });
+  const jobs = [run(1)];
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/comments', route => {
+    jobs[jobs.length - 1].pull_request.can_merge = false;
+    const next = run(jobs.length + 1);
+    jobs.push(next);
+    return route.fulfill({ json: { entry: {}, started_job_id: next.id } });
+  });
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+}
+Then('I can review PR number 3 before approving', async ({ page }) => {
+  const link = review(page).locator('.ticket-choice a[href="https://github.com/example/site/pull/3"]');
+  await expect(link).toHaveText('Review PR #3');
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+});
+
 When('I open a ticket where the pull request changed after the checks', async ({ page }) => {
   const id = 'changed-pull';
   const at = new Date().toISOString();

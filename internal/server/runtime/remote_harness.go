@@ -23,6 +23,23 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
+// Only move a retained checkout forward. A local draft on top of the
+// fetched commit can stay; divergent or dirty work must not be reset.
+func advanceReview(ctx context.Context, worktree, source, head string) bool {
+	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
+	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
+		return false
+	}
+	if git("merge-base", "--is-ancestor", head, "HEAD") == nil {
+		return true
+	}
+	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
+		return false
+	}
+	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
+	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+}
+
 func ticketHistory(prompt, history string) string {
 	return restapi.FitTicketHistory(history, sandbox.MaxPromptBytes-len(prompt))
 }
@@ -82,6 +99,35 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
 		}
 	}
+	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
+	var reviewHead, reviewSource string
+	if continuing {
+		github, ok := publisher.(*restprovider.GitHubPublisher)
+		if !ok {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		}
+		reviewSource, err = os.MkdirTemp("", "factory-review-*")
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		}
+		defer os.RemoveAll(reviewSource)
+		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
+		policy := claim.Publication
+		if github.CloneReview(ctx, policy.Repository, policy.Branch, reviewSource) != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
+		}
+		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
+		}
+		if _, statErr := os.Lstat(filepath.Join(copies, id)); errors.Is(statErr, os.ErrNotExist) {
+			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
+			if err != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			}
+			resume, removed = false, true
+		}
+	}
 	switch {
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
@@ -91,6 +137,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	default:
 		ws, err = manager.CreateContext(ctx, id)
+	}
+	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)
@@ -111,7 +160,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	since := ws.SourceRevision.Commit
 	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
 		since = saved
-		if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
+		if continuing {
+			if remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, reviewHead).Run() != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+			}
+		} else if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
 			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
 			}
@@ -172,6 +225,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
+	if continuing && reviewHead != claim.Publication.PreviousCommit {
+		prompt += "\nA person added commits to this pull request. Keep their changes.\n"
+	}
 	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
@@ -209,7 +265,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var reply harness.Reply
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
-	canSkip := !notebook && maySkipChecks(config, claim.ChecksPreset) && (!resume || projectUnchanged(ctx, ws.WorktreePath, since))
+	// Pin the starting commit before the agent runs. A retained draft or an
+	// uncertain comparison must not let the sandbox omit its commands.
+	var checkStart string
+	if !notebook && maySkipChecks(config, claim.ChecksPreset) {
+		checkStart = restworker.CleanProjectCommit(ctx, ws.WorktreePath, since)
+	}
 	live := liveNotesFor(client, claim, thread && !notebook)
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
@@ -225,9 +286,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: canSkip}
+		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
 		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		sandboxChecks = turns.checkResults
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = errors.Join(sandbox.ErrTimeout, err)
+		}
 	} else {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
@@ -302,18 +366,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			evidence.Limitations = append(evidence.Limitations, limitation)
 		}
-	case canSkip && len(sandboxChecks) == 0 && projectUnchanged(ctx, ws.WorktreePath, since):
-		plan = remoteCheckPlan{limitation: restjobs.LimitationNoProjectFilesChanged}
+	case len(sandboxChecks) == 0 && plan.skipIfUnchanged(ctx, ws.WorktreePath, checkStart):
 		evidence = plan.evidence()
 	case sandboxed && commandChecks(plan):
 		plan.redact = redact
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() && len(evidence.Limitations) < 4 {
@@ -431,6 +496,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
+		change.ReviewHead = reviewHead
 		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
@@ -442,7 +508,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if i < len(plan.checks) {
 				name = pullRequestCheckName(plan.checks[i])
 			}
-			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
+			outcome := check.Outcome
+			if outcome == restjobs.VerificationNotCompleted && check.Detail == restjobs.VerificationSkippedDetail {
+				outcome = "skipped"
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: outcome})
 		}
 		commit, err = prepare(change)
 		if err == nil {
@@ -455,6 +525,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				evidence.Notes, evidence.NotesLeftOut = nil, nil
 				for i, c := range evidence.Checks {
 					evidence.Checks[i] = restjobs.VerificationCheck{Name: c.Name, Outcome: c.Outcome}
+					switch c.Detail {
+					case restjobs.VerificationSkippedDetail, checkTimeLimit(), checkBudgetLimit:
+						evidence.Checks[i].Detail = c.Detail
+					}
 				}
 			}
 		}
@@ -480,12 +554,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		} else if blocked && publication != nil && publication.Held != nil {
 			evidence.Failure = restjobs.FailureSecret
 		} else if errors.Is(err, restprovider.ErrPushRefused) {
-			evidence.Failure = restjobs.FailurePushRefused
+			evidence.Failure = refusalReason(err)
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused && !blocked {
+	if err != nil && ctx.Err() == context.DeadlineExceeded && !evidence.Failure.PublicationRefused() && !blocked {
 		evidence.Failure = restjobs.FailureTimeout
 	}
 	if err != nil && client.delivery.Load() && claim.FolderProject == nil && ws.SourceRevision.Commit != "" {
@@ -570,7 +644,7 @@ func sandboxCheckSpecs(plan remoteCheckPlan) []sandbox.CheckSpec {
 }
 
 // sandboxCheckEvidence records the outcomes the sandbox returned, which
-// runAttempt has matched to plan. A configured check that did not pass fails
+// runAttempt has matched to plan. A configured check that neither passed nor skipped fails
 // the job, as on the host.
 func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (restjobs.VerificationEvidence, error) {
 	evidence := plan.evidence()
@@ -581,8 +655,21 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
 		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
 		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated
-		if result.Reason == sandbox.CheckMissingTool {
-			evidence.Checks[i].Detail = sandboxMissingToolDetail
+		switch result.Reason {
+		case sandbox.CheckMissingTool:
+			check.Detail = sandboxMissingToolDetail
+		case sandbox.CheckCannotRun:
+			check.Detail = "Could not start the check."
+		case sandbox.CheckBudget:
+			check.Detail = checkBudgetLimit
+		case sandbox.CheckTimeout:
+			check.Detail = checkTimeLimit()
+		case sandbox.CheckNotRun:
+			if result.DurationMS > 0 {
+				check.Detail = restjobs.VerificationSkippedDetail
+				continue
+			}
+			check.Detail = "An earlier check stopped the run."
 		}
 		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {
 			err = errCheckNotPassed

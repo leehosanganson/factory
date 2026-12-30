@@ -24,6 +24,24 @@ Feature: Work on code in a folder
     Then the change is a separate copy for "shed"
     And the folder "shed" has no note "hello" any more
 
+  Scenario: Keep the GitHub discussion when sending a ticket back twice
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket with a GitHub correction to review
+    Then I can review PR number 3 before approving
+    When I send it back with "Use a shorter greeting."
+    Then I can review PR number 3 before approving
+    When I send it back with "Use a period."
+    Then I can review PR number 3 before approving
+
+  Scenario: No tests match my change
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where no tests matched
+    Then the check says "1 not finished"
+    When I approve the result
+    Then Factory asks me to confirm approval
+
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work
     And I am signed in

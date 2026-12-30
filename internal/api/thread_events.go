@@ -46,7 +46,7 @@ type threadFeed struct {
 	subs map[*threadSubscriber]struct{}
 }
 
-// threadSubscriber collects the changed Threads, canvases and calendar entries one connection has not sent yet.
+// threadSubscriber collects the changed Threads, canvases, calendar entries and files one connection has not sent yet.
 type threadSubscriber struct {
 	signal chan struct{}
 
@@ -56,6 +56,8 @@ type threadSubscriber struct {
 	canvases map[canvasAddress]map[restjobs.CanvasPlace]struct{}
 	// calendar has the projects whose events or schedules changed. An event with no project has an empty name.
 	calendar map[string]struct{}
+	// noteProjects has the projects in which a note or a picture changed.
+	noteProjects map[string]struct{}
 }
 
 func newThreadEvents() *threadEvents {
@@ -70,7 +72,7 @@ func (h *Handler) EndThreadEvents() {
 
 // subscribe adds a connection to the feed, and starts the feed for the first one.
 func (e *threadEvents) subscribe(store restjobs.ThreadChangeStore) (*threadFeed, *threadSubscriber) {
-	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}, calendar: map[string]struct{}{}}
+	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}, calendar: map[string]struct{}{}, noteProjects: map[string]struct{}{}}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.feed == nil {
@@ -221,6 +223,37 @@ func (s *threadSubscriber) takeCalendar(open func(string) bool) bool {
 	return changed
 }
 
+// notesChanged tells every connection of this API process that a note or a picture of this project changed.
+func (e *threadEvents) notesChanged(alias string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.feed == nil {
+		return
+	}
+	for sub := range e.feed.subs {
+		sub.addNotes(alias)
+	}
+}
+
+func (s *threadSubscriber) addNotes(alias string) {
+	s.mu.Lock()
+	s.noteProjects[alias] = struct{}{}
+	s.mu.Unlock()
+	select {
+	case s.signal <- struct{}{}:
+	default:
+	}
+}
+
+// takeNotes empties the changed projects and returns the open ones, sorted.
+func (s *threadSubscriber) takeNotes(open func(string) bool) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	aliases := slices.DeleteFunc(slices.Sorted(maps.Keys(s.noteProjects)), func(alias string) bool { return !open(alias) })
+	clear(s.noteProjects)
+	return aliases
+}
+
 type sessionCheckContextKey struct{}
 
 // WithSessionCheck lets a long stream ask whether the browser session that opened it still may use Factory.
@@ -237,6 +270,7 @@ func sessionStillValid(r *http.Request) bool {
 // threads event with the IDs of changed Threads the caller may read, at most one per gap. A presence event names who
 // else has a Thread open that a person has open in the dashboard. A canvas event names a project page of the dashboard on
 // which cards moved. A calendar event says, with no more detail, that an event or a schedule the caller may see changed.
+// A notes event names the projects the caller may open in which a note or a picture changed, and not which one.
 // It sends nothing else about a Thread, and nothing at all when only what is hidden from the caller changed.
 // While the project access cannot be read it holds the changes back and tries again. There is no replay.
 func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, caller restserver.Principal) {
@@ -338,6 +372,15 @@ func (h *Handler) streamThreadEvents(w http.ResponseWriter, r *http.Request, cal
 			}
 			if sub.takeCalendar(person.CanOpen) {
 				if writeStreamControl(w, controller, streamDeadline, "calendar", "{}") != nil {
+					return
+				}
+				last = time.Now()
+			}
+			if projects := sub.takeNotes(person.CanOpen); len(projects) > 0 {
+				data, err := json.Marshal(struct {
+					Projects []string `json:"projects"`
+				}{projects})
+				if err != nil || writeStreamControl(w, controller, streamDeadline, "notes", string(data)) != nil {
 					return
 				}
 				last = time.Now()

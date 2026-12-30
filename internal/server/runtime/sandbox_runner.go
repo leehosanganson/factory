@@ -304,6 +304,9 @@ func (e *sandboxExecutor) run(ctx context.Context, jobID string, generation int6
 		defer release()
 	}
 	job := sandbox.Job{ID: jobID, Generation: generation, Gateway: sandbox.GatewayAccess{Network: network, URL: e.gatewayURL, Token: grant.Token}, LoginEnv: spec.LoginEnv}
+	if len(spec.Checks) != 0 {
+		job.CheckDeadline, _ = ctx.Deadline()
+	}
 	bundle, err := sandbox.RunStoppable(runCtx, asked, e.stopGrace, e.backend, job, files, staging)
 	if err != nil {
 		if keep != nil && ctx.Err() != nil && !stopRequested(ctx) && !interrupted(ctx) {

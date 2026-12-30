@@ -84,7 +84,7 @@ func TestScheduleAssigneeOmittedFieldKeepsOlderClientsWorking(t *testing.T) {
 	if edited.Schedule.Assignee.Owner != "bob" {
 		t.Fatalf("omitted on edit=%+v, want bob kept", edited.Schedule.Assignee)
 	}
-	automatic := f.schedule(f.send(http.MethodPatch, path, `{"action":"edit",`+scheduleFields+`,"assignee":{"kind":"automatic"}}`, "", `"2"`), http.StatusOK)
+	automatic := f.schedule(f.send(http.MethodPatch, path, `{"action":"edit",`+scheduleFields+`,"assignee":{"kind":"automatic"}}`, "", `"1"`), http.StatusOK)
 	if automatic.Schedule.Assignee != (restjobs.ScheduleAssignee{Kind: "automatic"}) {
 		t.Fatalf("explicit automatic=%+v", automatic.Schedule.Assignee)
 	}

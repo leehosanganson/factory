@@ -104,14 +104,20 @@ func criterionIndex(lines []Criterion, id string) int {
 	return slices.IndexFunc(lines, func(c Criterion) bool { return c.ID == id })
 }
 
+// changer is who makes the change: the agent, or the person.
+func (c CriterionChange) changer(person string) Changer {
+	if c.Agent != "" {
+		return Changer{ChangerAgent, c.Agent}
+	}
+	return Changer{ChangerPerson, person}
+}
+
 // apply works on a private copy while the store holds the ticket lock.
 func (c CriterionChange) apply(lines []Criterion, person string) ([]Criterion, Criterion, error) {
 	var line Criterion
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	by, kind := person, "person"
-	if c.Agent != "" {
-		by, kind = c.Agent, "agent"
-	}
+	changer := c.changer(person)
+	by, kind := changer.ID, changer.Kind
 	moving := c.Above != "" || c.Below != ""
 	if c.Above != "" && c.Below != "" {
 		return nil, line, ErrInvalidInput
@@ -237,6 +243,7 @@ func (m *LocalManager) ChangeCriterionAs(id, actor string, operator bool, change
 	next, line, err := change.apply(slices.Clone(t.criteria), actor)
 	if err == nil && !slices.Equal(next, t.criteria) {
 		t.criteria = next
+		t.mark(change.changer(actor))
 		m.touchThreadLocked(id)
 	}
 	return line, err
