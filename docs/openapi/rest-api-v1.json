@@ -6680,7 +6680,7 @@
         "properties": {
           "branch": { "type": "string", "maxLength": 256 },
           "pull_number": { "type": "integer", "minimum": 1 },
-          "previous_commit": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+          "previous_commit": { "type": "string", "pattern": "^([a-f0-9]{40}|[a-f0-9]{64})$" },
           "base_url": { "type": "string", "format": "uri" },
           "provider": { "type": "string", "enum": [ "github", "gitlab" ] },
           "repository": { "type": "string", "maxLength": 256 },

@@ -36,7 +36,7 @@ func (p RemotePublicationPolicy) TargetBranch(id string) string {
 }
 
 func (p RemotePublicationPolicy) ValidContinuation() bool {
-	return p.Provider == ProviderGitHub && p.PullNumber > 0 && strings.HasPrefix(p.Branch, "factory/job/") && validJobID(strings.TrimPrefix(p.Branch, "factory/job/")) && len(p.PreviousCommit) == 40 && validCommitID(p.PreviousCommit)
+	return p.Provider == ProviderGitHub && p.PullNumber > 0 && strings.HasPrefix(p.Branch, "factory/job/") && validJobID(strings.TrimPrefix(p.Branch, "factory/job/")) && (len(p.PreviousCommit) == 40 || len(p.PreviousCommit) == 64) && validCommitID(p.PreviousCommit)
 }
 
 type RemotePublicationResult struct {
