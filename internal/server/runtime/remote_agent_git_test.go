@@ -177,7 +177,11 @@ func (a scriptAgent) Run(ctx context.Context, task harness.Task) (harness.Reply,
 	if err != nil {
 		return harness.Reply{}, errors.New(err.Error() + ": " + string(output))
 	}
-	return harness.Reply{Text: "done " + string(output)}, nil
+	reply := "done " + string(output)
+	if marker := askNoncePattern.FindString(task.Prompt); marker != "" {
+		reply = strings.Replace(reply, "FACTORY-ASK-NONCE:", marker, 1)
+	}
+	return harness.Reply{Text: reply}, nil
 }
 
 // barePublisher publishes with the Worker's real push code. The git wrapper from localPush sends it to a local folder.
@@ -216,6 +220,7 @@ exec '`+real+`' "$@"
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
 	update                     bool
+	reviewBase                 string
 	review                     *restjobs.RemotePublicationPolicy
 	gitlab                     bool
 	secretCheck                bool
@@ -251,6 +256,11 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
 		return
 	case "provider-intent":
+		var intent struct {
+			Description restprovider.Change
+		}
+		_ = json.Unmarshal(body, &intent)
+		c.reviewBase = intent.Description.ReviewBase
 		if c.rejectIntent {
 			w.WriteHeader(http.StatusConflict)
 			return
@@ -324,7 +334,7 @@ func changedPaths(changes []restjobs.ChangedFile) string {
 func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent scriptAgent, check []string, root, results string, publisher restprovider.Publisher) string {
 	t.Helper()
 	const threadID = "00000000-0000-4000-8000-000000000010"
-	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"}[run]
+	jobID := fmt.Sprintf("00000000-0000-4000-8000-%012d", 10+run)
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	if check == nil {
@@ -366,7 +376,7 @@ type reviewCheckoutCase struct {
 
 func TestReviewCheckout(t *testing.T) {
 	var cases []reviewCheckoutCase
-	for _, mode := range []string{"fresh", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
+	for _, mode := range []string{"fresh", "question", "committed", "reset", "held-merge", "sequence", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
 		cases = append(cases, reviewCheckoutCase{mode: mode})
 	}
 	testReviewCheckouts(t, cases)
@@ -445,18 +455,19 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			script, check := "grep -qx human keep.txt", "true"
 			head := folderTestGit(t, bare, "rev-parse", branch)
+			writeSecret := "echo " + strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "") + " > draft.txt"
 			if mode == "corrected" || mode == "corrected-merge" {
 				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
-				token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
-				runScriptAttempt(t, c, 0, scriptAgent{script: "echo " + token + " > draft.txt"}, []string{"true"}, root, results, p)
+				runScriptAttempt(t, c, 0, scriptAgent{script: writeSecret}, []string{"true"}, root, results, p)
 				if c.finished.Evidence.Failure != restjobs.FailureSecret || folderTestGit(t, bare, "rev-parse", branch) != head {
 					t.Fatal("first correction not held", c.finished.Evidence.Failure)
 				}
 			}
-			clean := mode == "update" || mode == "failed-check" || mode == "git-failed"
-			c.update = clean || mode == "conflict"
-			conflict := mode == "conflict" || mode == "unresolved"
-			if clean || conflict || mode == "advanced" || mode == "corrected-merge" {
+			clean := mode == "update" || mode == "reset" || mode == "failed-check" || mode == "git-failed"
+			committed := mode == "committed" || mode == "sequence"
+			c.update = clean || mode == "conflict" || committed
+			conflict := mode == "conflict" || mode == "unresolved" || committed
+			if clean || conflict || mode == "advanced" || mode == "corrected-merge" || mode == "held-merge" {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
 				if mode == "update" {
@@ -490,6 +501,19 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			if mode == "corrected" || mode == "corrected-merge" {
 				script += "; echo safe > draft.txt"
 			}
+			if mode == "reset" {
+				check = "git reset --merge"
+			}
+			if mode == "question" {
+				script = "echo valid > draft.txt; echo; echo 'FACTORY-ASK-NONCE: What next?'"
+			}
+			if committed {
+				check = "git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m unresolved"
+			}
+			if mode == "held-merge" {
+				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
+				script += "; " + writeSecret
+			}
 			var prompt string
 			commands := []string{"sh", "-c", check}
 			if mode == "update" {
@@ -500,6 +524,49 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				t.Fatal("started agent for clean update")
 			}
 			switch mode {
+			case "reset":
+				if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("published after a check discarded the merge")
+				}
+				runScriptAttempt(t, c, 2, scriptAgent{script: "exit 1"}, []string{"grep", "-qx", "landed", "project.txt"}, root, results, p)
+				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":project.txt") != "landed" {
+					t.Fatal("failed to recover after reset", c.finished.Evidence.Failure)
+				}
+			case "question":
+				if c.finished.Evidence.AwaitingAnswer == nil || folderTestGit(t, bare, "rev-parse", branch) == head {
+					t.Fatal("question or change missing", c.finished.Evidence.Failure)
+				}
+			case "committed", "sequence", "held-merge":
+				if committed {
+					if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
+						t.Fatal("expected refusal", c.finished.Evidence.Failure)
+					}
+					if mode == "committed" {
+						runScriptAttempt(t, c, 2, scriptAgent{script: "true"}, []string{"true"}, root, results, p)
+						if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
+							t.Fatal("retry accepted committed conflict", c.finished.Evidence.Failure)
+						}
+						return
+					}
+					c.update, c.secretCheck, c.published, c.review.PreviousCommit = false, true, head, head
+					runScriptAttempt(t, c, 2, scriptAgent{script: "echo resolved > keep.txt; " + writeSecret}, []string{"true"}, root, results, p)
+				}
+				if c.finished.Evidence.Failure != restjobs.FailureSecret || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("merge not held", c.finished.Evidence.Failure)
+				}
+				runScriptAttempt(t, c, 3, scriptAgent{script: "echo safe > draft.txt"}, []string{"true"}, root, results, p)
+				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") || folderTestGit(t, bare, "show", branch+":draft.txt") != "safe" {
+					t.Fatal("lost merge parents", c.finished.Evidence.Failure)
+				}
+				if c.reviewBase != folderTestGit(t, bare, "rev-parse", "main") {
+					t.Fatal("missing project commit in publication intent")
+				}
+				tip := folderTestGit(t, bare, "rev-parse", branch)
+				c.published, c.review.PreviousCommit = tip, tip
+				runScriptAttempt(t, c, 4, scriptAgent{script: "echo ordinary > draft.txt"}, []string{"true"}, root, results, p)
+				if c.reviewBase != "" || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != tip {
+					t.Fatal("not an ordinary continuation", c.finished.Evidence.Failure)
+				}
 			case "corrected", "corrected-merge":
 				parents := head
 				if mode == "corrected-merge" {
@@ -560,7 +627,6 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
 			if mode == "git-failed" {
 				// Simulate a stop after Git wrote MERGE_HEAD but before its exit was verified.
-				folderTestGit(t, dir, "update-ref", "refs/factory/review-incoming", "MERGE_HEAD")
 				if err := os.Mkdir(filepath.Join(dir, ".git", "factory-merge-starting"), 0700); err != nil {
 					t.Fatal(err)
 				}

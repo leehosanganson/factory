@@ -466,7 +466,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A check often fails on half-done work. When the agent asked a question, the
 	// failed check is recorded and nothing is published; the changes stay in the
 	// Thread's workspace for the run that follows the answer.
-	unpublished := continuing && awaitingAnswer != nil
+	unpublished := merging && awaitingAnswer != nil
 	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
@@ -535,7 +535,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	prepare := func(change restprovider.Change) (string, error) {
 		if merging {
-			return restworker.FinishReviewMerge(ctx, ws.WorktreePath, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage())
+			return restworker.FinishReviewMerge(ctx, ws.WorktreePath, reviewHead, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage())
 		}
 		commit, err := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		// The previous attempt committed the files but could not publish them. Its commit is now on this job's branch.
@@ -632,6 +632,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return client.recordPublicationIntent(intentCtx, claim.Attempt, commit, change)
 			})
 			publication, err = &result, publishErr
+			if merging && publishErr == nil {
+				if cleanupErr := restworker.ReviewPublished(ws.WorktreePath); cleanupErr != nil {
+					log.Printf("job %s: cannot clear published merge: %v", job.ID, cleanupErr)
+				}
+			}
 		} else if errors.Is(err, restworker.ErrNoProviderChanges) {
 			// Only a ticket can receive an answer instead of a published change.
 			if awaitingAnswer != nil || handedInFiles(left) || thread && report.Answered() && len(evidence.Changes) == 0 && !evidence.ChangesTruncated {

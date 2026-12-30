@@ -97,8 +97,8 @@ case " $* " in *" ls-files --others "*) %s;; esac
 }
 
 func TestReviewExposedOutput(t *testing.T) {
-	for _, mode := range []string{"clean", "resolution", "retry", "staged", "new-work"} {
-		resolve := mode == "resolution" || mode == "staged"
+	for _, mode := range []string{"clean", "resolution", "retry", "staged", "new-work", "resolved-new-work", "committed-new-work"} {
+		resolve := mode == "resolution" || mode == "staged" || mode == "resolved-new-work" || mode == "committed-new-work"
 		t.Run(mode, func(t *testing.T) {
 			source, dir := t.TempDir(), filepath.Join(t.TempDir(), "checkout")
 			git := func(args ...string) string { return nestedGit(t, source, args...) }
@@ -117,6 +117,7 @@ func TestReviewExposedOutput(t *testing.T) {
 			git("add", "build/checked")
 			git("commit", "-am", "project")
 			base := git("rev-parse", "HEAD")
+			head := nestedGit(t, dir, "rev-parse", "HEAD")
 			report := filepath.Join("build", strings.Repeat("x", 150))
 			for _, file := range []string{report, "build/cache", "node_modules/lib/index.js"} {
 				nestedWrite(t, filepath.Join(dir, file), "private")
@@ -140,12 +141,16 @@ func TestReviewExposedOutput(t *testing.T) {
 			if mode == "staged" {
 				nestedGit(t, dir, "add", "-A")
 			}
-			if mode == "new-work" {
+			if strings.HasSuffix(mode, "new-work") {
 				nestedWrite(t, filepath.Join(dir, "build/source"), "new")
 				want += "\nbuild/source"
 			}
 			nestedWrite(t, filepath.Join(dir, "agent"), "new")
-			if _, err := FinishReviewMerge(t.Context(), dir, base, "Test", "test@example.invalid", "merge"); err != nil {
+			if mode == "committed-new-work" {
+				nestedGit(t, dir, "add", "-A")
+				nestedGit(t, dir, "commit", "-m", "check")
+			}
+			if _, err := FinishReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid", "merge"); err != nil {
 				t.Fatal(err)
 			}
 			if got := nestedGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); got != want {
@@ -195,7 +200,7 @@ func TestReviewMerge(t *testing.T) {
 				return BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid")
 			}
 			finish := func() (string, error) {
-				return FinishReviewMerge(t.Context(), dir, base, "Test", "test@example.invalid", "Update review")
+				return FinishReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid", "Update review")
 			}
 			active, file, err := begin()
 			if !active || err != nil || conflict != (file == "map.ts") {
@@ -231,7 +236,7 @@ func TestReviewMerge(t *testing.T) {
 				if nestedGit(t, dir, "rev-list", "--all", "--not", head, base) == "" {
 					t.Fatal("ticket cleanup cannot see the unsent copy")
 				}
-				nestedWrite(t, filepath.Join(dir, "map.ts"), "project\nticket\n")
+				nestedWrite(t, filepath.Join(dir, "map.ts"), "project\nticket\n=======\n")
 			}
 			tip, err := finish()
 			if err != nil {
@@ -242,6 +247,9 @@ func TestReviewMerge(t *testing.T) {
 			}
 			if got := nestedGit(t, dir, "diff", "--name-only", base+"...HEAD"); len(strings.Fields(got)) != 8 || strings.Contains(got, "project") {
 				t.Fatal(got)
+			}
+			if err := ReviewPublished(dir); err != nil {
+				t.Fatal(err)
 			}
 			if active, _, err := begin(); active || err != nil || nestedGit(t, dir, "rev-parse", "HEAD") != tip {
 				t.Fatal("repeat", err)

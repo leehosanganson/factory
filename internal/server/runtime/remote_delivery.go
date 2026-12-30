@@ -112,6 +112,9 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	}
 	if out != nil {
 		result["outcome"] = out
+		if d.Policy.PullNumber > 0 {
+			_ = restworker.ReviewPublished(worktree)
+		}
 	}
 	if out != nil && held != "" {
 		// The work is sent. A lost answer is found again by job and commit.

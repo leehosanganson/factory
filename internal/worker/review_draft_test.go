@@ -74,7 +74,7 @@ func TestReviewKeepsUndeliveredEdits(t *testing.T) {
 			if !moved {
 				return
 			}
-			tip, err := FinishReviewMerge(t.Context(), dir, base, "Test", "test@example.invalid", "Update review")
+			tip, err := FinishReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid", "Update review")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -286,8 +286,8 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 		if !found {
 			t.Fatal("the ignored file is gone", kept)
 		}
-		if got := nestedGit(t, dir, "for-each-ref", reviewIncoming); got != "" {
-			t.Fatal(got)
+		if got, err := pendingReview(dir); err != nil || got != base {
+			t.Fatal(got, err)
 		}
 	}
 }
