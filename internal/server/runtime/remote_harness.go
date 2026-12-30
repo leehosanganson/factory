@@ -247,6 +247,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
 	if checkSince == checkMainRef && remoteChangesGit(ctx, ws.WorktreePath, nil, "merge-base", checkMainRef, "HEAD").Run() != nil {
+		if claim.GitProject != nil {
+			checkSince = ws.SourceRevision.Commit
+		}
 		prompt += "\nThe common starting point with origin/main is missing. Comparison history is unavailable, so make test-changed cannot select tests.\n"
 	}
 	if continuing && reviewHead != claim.Publication.PreviousCommit {

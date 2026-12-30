@@ -373,10 +373,12 @@ func TestShallowLinkWarnsAgent(t *testing.T) {
 	testGit(t, source, "clone", "--depth=1", "file://"+source, root)
 	controller := &agentGitController{gitLink: true}
 	var prompt string
-	agent := scriptAgent{script: "test -f README.md && ! git merge-base origin/main HEAD", prompt: &prompt}
-	runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, resolvedTempDir(t), nil)
-	if controller.finished.Status != restjobs.StatusSucceeded || !strings.Contains(prompt, "history is unavailable") {
-		t.Fatalf("shallow run: %s, prompt: %q", controller.finished.Status, prompt)
+	agent := scriptAgent{script: "test -f README.md && ! git merge-base origin/main HEAD && echo edit >> README.md", prompt: &prompt}
+	check := []string{"sh", "-c", `printf 'README.md\0' | cmp - "$FACTORY_CHANGED_FILES"`}
+	runScriptAttempt(t, controller, 0, agent, check, root, resolvedTempDir(t), nil)
+	checks := controller.finished.Evidence.Checks
+	if controller.finished.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationPassed || !strings.Contains(prompt, "history is unavailable") {
+		t.Fatalf("shallow run: %s, checks: %+v, prompt: %q", controller.finished.Status, checks, prompt)
 	}
 }
 
