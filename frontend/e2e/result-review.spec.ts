@@ -27,7 +27,11 @@ async function openRequest(page: Page, testInfo: { config: { metadata: Record<st
     ...overrides,
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
-  const jobs = prior ? [{ ...job, id: 'prior', reply: 'I changed the greeting.', changes, verification: prior.verification }, job] : [job];
+  const jobs = prior ? [
+    { ...job, id: 'prior', reply: 'I changed the greeting.', changes, verification: prior.verification },
+    { ...job, id: 'interrupted', status: 'failed', reply: '', failure_reason: 'The run timed out.', verification: { checks: [] } },
+    job,
+  ] : [job];
   await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs } }));
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
@@ -53,7 +57,7 @@ for (const prior of [
   { check: 'check_failed', verification: { checks: [{ name: 'tests', outcome: 'failed' }] }, verdict: '1 failed' },
   { check: 'not_checked', verification: { checks: [] }, verdict: 'Not checked' },
 ]) {
-  test(`an unchanged reply leaves ${prior.check} on the earlier change`, async ({ page }, testInfo) => {
+  test(`an unchanged reply after a failed explanation leaves ${prior.check} on the earlier change`, async ({ page }, testInfo) => {
     const reason = 'No project files changed. Checks skipped.';
     await openRequest(page, testInfo, { download: false, changes: [], verification: { limitations: [reason] } }, prior);
     const results = page.getByRole('dialog', { name: 'Ticket review' }).locator('[data-kind="result"]');

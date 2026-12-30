@@ -20,6 +20,21 @@ func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.Change
 	return remoteChangedFilesSince(ctx, worktree, "HEAD")
 }
 
+// Start with the paths the agent staged, including force-added ignored files.
+// Like publication, add -A then takes their final contents from the worktree.
+func stageProjectFiles(ctx context.Context, worktree string, env []string) error {
+	entries, err := remoteChangesGit(ctx, worktree, nil, "ls-files", "--stage", "-z").Output()
+	if err != nil {
+		return err
+	}
+	seed := remoteChangesGit(ctx, worktree, env, "update-index", "-z", "--index-info")
+	seed.Stdin = bytes.NewReader(entries)
+	if err := seed.Run(); err != nil {
+		return err
+	}
+	return remoteChangesGit(ctx, worktree, env, "add", "-A").Run()
+}
+
 // remoteChangedFilesSince lists the paths that differ from the since commit. Git runs
 // against a throwaway git directory so that repository-local config, attributes,
 // filters, fsmonitor hooks, and textconv drivers never execute, and the worktree,
@@ -52,10 +67,8 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 		return nil, false, err
 	}
 	env := remoteChangesEnv(scratch, worktree, commonDir)
-	for _, args := range [][]string{{"read-tree", base}, {"add", "-A"}} {
-		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
-			return nil, false, errors.New("compute changed files")
-		}
+	if err := stageProjectFiles(ctx, worktree, env); err != nil {
+		return nil, false, errors.New("compute changed files")
 	}
 	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
 		return nil, false, err

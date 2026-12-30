@@ -18,6 +18,26 @@ import (
 
 const skippedUnchanged = "No project files changed. Checks skipped."
 
+func TestForceAddedIgnoredFileRunsChecksBeforePublication(t *testing.T) {
+	thread := newAskThread(t)
+	mustWrite(t, filepath.Join(thread.root, ".gitignore"), "*.html\n", 0o600)
+	testGit(t, thread.root, "add", ".gitignore")
+	testGit(t, thread.root, "commit", "-m", "ignore generated pages")
+	finish := thread.run(scriptAgent{script: `echo '<a href="missing.html">Missing</a>' > index.html; git add -f index.html`})
+	if finish.Status != restjobs.StatusSucceeded || thread.publisher.calls != 1 {
+		t.Fatalf("status %s, publications %d", finish.Status, thread.publisher.calls)
+	}
+	published := thread.publisher.last
+	testGit(t, published.Worktree, "cat-file", "-e", published.Commit+":index.html")
+	if got := changedPaths(finish.Evidence.Changes); got != "index.html" {
+		t.Fatalf("reported %q instead of the published page", got)
+	}
+	checks := finish.Evidence.Checks
+	if len(checks) != 1 || checks[0].Name != restjobs.VerificationCheckWebsite || checks[0].Outcome != restjobs.VerificationFailed || containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("published an unchecked page: %v, %v", checks, finish.Evidence.Limitations)
+	}
+}
+
 func TestProjectChecksDoNotSkipAnUnknownRevision(t *testing.T) {
 	root := resolvedTempDir(t)
 	initE2ERepository(t, root)

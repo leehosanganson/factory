@@ -7,6 +7,8 @@ func TestThreadCheckPreservesResultsAcrossUnchangedReplies(t *testing.T) {
 	failed := Snapshot{Status: StatusSucceeded, Verification: &VerificationEvidence{Checks: []VerificationCheck{{Name: "tests", Outcome: VerificationFailed}}}}
 	passed := Snapshot{Status: StatusSucceeded, Verification: &VerificationEvidence{Checks: []VerificationCheck{{Name: "tests", Outcome: VerificationPassed}, {Name: "lint", Outcome: VerificationPassed}}}}
 	unchecked := Snapshot{Status: StatusSucceeded, Verification: &VerificationEvidence{Limitations: []string{LimitationNoProjectChecksFound}}}
+	brokenReply := Snapshot{Status: StatusFailed, Verification: &VerificationEvidence{Failure: FailureTimeout}}
+	brokenEdit := Snapshot{Status: StatusFailed, Verification: &VerificationEvidence{Changes: []ChangedFile{{Path: "changed.txt"}}}}
 	for _, test := range []struct {
 		name  string
 		jobs  []Snapshot
@@ -15,6 +17,10 @@ func TestThreadCheckPreservesResultsAcrossUnchangedReplies(t *testing.T) {
 	}{
 		{"only replies", []Snapshot{reply, reply}, "", 0},
 		{"failure", []Snapshot{failed, reply, reply}, ThreadCheckFailed, 0},
+		{"failed explanation", []Snapshot{failed, brokenReply, reply}, ThreadCheckFailed, 0},
+		{"canceled explanation", []Snapshot{unchecked, {Status: StatusCanceled}, reply}, ThreadCheckNotChecked, 0},
+		{"failed edit", []Snapshot{failed, brokenEdit, reply}, "", 0},
+		{"latest attempt failed", []Snapshot{failed, brokenReply}, "", 0},
 		{"missing checks", []Snapshot{failed, unchecked, reply}, ThreadCheckNotChecked, 0},
 		{"new results", []Snapshot{failed, reply, passed}, ThreadCheckPassed, 2},
 		{"pass count", []Snapshot{passed, reply}, ThreadCheckPassed, 2},

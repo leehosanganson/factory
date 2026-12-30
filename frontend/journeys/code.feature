@@ -56,7 +56,7 @@ Feature: Work on code in a folder
     When I open the ticket "Make a page for my bakery"
     And I send it back with "Mend the link."
     Then the agent answers "I added the page with the prices."
-    And the check says "1 passed"
+    And the check "Website pages and links" passed
     When I approve the result
     Then the change is in "bakery"
 

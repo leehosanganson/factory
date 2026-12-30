@@ -183,7 +183,7 @@ func writeDownloadFile(zw *zip.Writer, name string, content []byte) error {
 }
 
 // remoteDownloadIndex builds the scratch index that holds the attempt's full tree
-// (read-tree of HEAD, then add -A), the same way remoteChangedFiles does. It returns
+// the same way remoteChangedFiles does. It returns
 // the base commit, the git environment, and a cleanup for the scratch directory.
 func remoteDownloadIndex(ctx context.Context, worktree string) (string, []string, func(), error) {
 	return downloadIndex(ctx, worktree, "")
@@ -218,15 +218,14 @@ func downloadIndex(ctx context.Context, worktree, commit string) (string, []stri
 		return "", nil, noop, errors.New("build download")
 	}
 	env := remoteChangesEnv(scratch, worktree, commonDir)
-	commands := [][]string{{"read-tree", base}, {"add", "-A"}}
 	if commit != "" {
-		commands = [][]string{{"read-tree", commit}}
+		err = remoteChangesGit(ctx, worktree, env, "read-tree", commit).Run()
+	} else {
+		err = stageProjectFiles(ctx, worktree, env)
 	}
-	for _, args := range commands {
-		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
-			cleanup()
-			return "", nil, noop, errors.New("build download")
-		}
+	if err != nil {
+		cleanup()
+		return "", nil, noop, errors.New("build download")
 	}
 	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
 		cleanup()

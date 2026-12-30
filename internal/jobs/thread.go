@@ -150,11 +150,14 @@ func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
 	if status != ThreadStatusDone {
 		return "", 0
 	}
-	for _, job := range slices.Backward(jobs) {
+	for index, job := range slices.Backward(jobs) {
+		evidence := job.Verification
 		if job.Status != StatusSucceeded {
+			if index < len(jobs)-1 && (job.Status == StatusFailed || job.Status == StatusCanceled) && (evidence == nil || len(evidence.Changes) == 0 && !evidence.ChangesTruncated) {
+				continue
+			}
 			return "", 0
 		}
-		evidence := job.Verification
 		if evidence == nil {
 			return ThreadCheckNotChecked, 0
 		}

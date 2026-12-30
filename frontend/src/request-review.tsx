@@ -1162,7 +1162,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
   const previousCheck = !earlierChange && skippedUnchanged(job) && (thread.check === 'check_failed' || thread.check === 'not_checked')
-    ? threadJobs.filter(run => !skippedUnchanged(run)).at(-1) : undefined;
+    ? threadJobs.filter(run => run.status === 'succeeded' && !skippedUnchanged(run)).at(-1) : undefined;
   const current = <>
     <GivenNotes notes={job.notes} total={job.notes_total} key={job.id}/>
     {!earlierChange && preview && <HtmlPreview key={'preview-' + job.id} jobID={job.id} file={preview} />}
