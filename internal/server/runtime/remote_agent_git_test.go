@@ -161,6 +161,7 @@ func folderSnapshot(t *testing.T, dir string) string {
 
 // scriptAgent runs a shell script as the agent, in the host sandbox when host is set.
 type scriptAgent struct {
+	ask    *askRunner
 	host   *hostsandbox.Sandbox
 	script string
 	prompt *string
@@ -168,6 +169,9 @@ type scriptAgent struct {
 }
 
 func (a scriptAgent) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if a.ask != nil {
+		return a.ask.Run(ctx, task)
+	}
 	if a.prompt != nil {
 		*a.prompt = task.Prompt
 	}
@@ -446,6 +450,44 @@ func correctionClient(t *testing.T, branch string, head *string) *http.Client {
 		}
 		fmt.Fprintf(w, `{"number":3,"state":"open","html_url":"https://github.com/acme/widget/pull/3","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, branch, *head)
 	})}}
+}
+
+func TestCheckAfterQuestionBeforeFirstPullRequest(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	installChangedCheck(t, root)
+	testGit(t, root, "checkout", "-qb", "feature")
+	writeProjectFiles(t, root, map[string]string{"internal/widget/widget_test.go": "package widget\nimport \"testing\"\nfunc TestBeforeQuestion(t *testing.T) {}\n"})
+	testGit(t, root, "add", ".")
+	testGit(t, root, "commit", "-qm", "feature before question")
+	controller := &agentGitController{}
+	publisher := &remotePublisherFake{}
+	agent := scriptAgent{ask: &askRunner{reply: "FACTORY-ASK-NONCE: Update the README?"}}
+	runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, results, publisher)
+	if controller.finished.Evidence.AwaitingAnswer == nil || publisher.calls != 0 {
+		t.Fatal("expected a question before publication")
+	}
+	runScriptAttempt(t, controller, 1, scriptAgent{script: "echo answer >> README.md"}, nil, root, results, publisher)
+	checks := controller.finished.Evidence.Checks
+	if len(checks) == 0 || checks[0].Name != "tests" || checks[0].Outcome != restjobs.VerificationPassed || !strings.Contains(checks[0].Output, "TestBeforeQuestion") {
+		t.Fatalf("feature omitted after answer: %+v", checks)
+	}
+}
+
+func TestLinkCheckUsesDefaultBranch(t *testing.T) {
+	root := resolvedTempDir(t)
+	initE2ERepository(t, root)
+	installChangedCheck(t, root)
+	testGit(t, root, "branch", "-m", "master")
+	controller := &agentGitController{gitLink: true}
+	var prompt string
+	agent := scriptAgent{prompt: &prompt, script: `mkdir -p internal/widget
+printf 'package widget\nimport "testing"\nfunc TestLink(t *testing.T) {}\n' > internal/widget/widget_test.go`}
+	runScriptAttempt(t, controller, 0, agent, nil, root, resolvedTempDir(t), nil)
+	checks := controller.finished.Evidence.Checks
+	if len(checks) == 0 || checks[0].Name != "tests" || checks[0].Outcome != restjobs.VerificationPassed || !strings.Contains(checks[0].Output, "TestLink") || strings.Contains(prompt, "history is unavailable") {
+		t.Fatalf("master comparison: %+v, prompt: %q", checks, prompt)
+	}
 }
 
 func TestCorrectionChecksWholePullRequest(t *testing.T) {
@@ -823,7 +865,7 @@ func TestAnswerAfterPublishedChange(t *testing.T) {
 				t.Fatal("first run did not publish")
 			}
 			agent.script = "cat draft"
-			runScriptAttempt(t, controller, 1, agent, []string{"sh", "-c", `test -f "$FACTORY_CHANGED_FILES" && test ! -s "$FACTORY_CHANGED_FILES"`}, root, results, publisher)
+			runScriptAttempt(t, controller, 1, agent, []string{"sh", "-c", `printf 'draft\0' | cmp - "$FACTORY_CHANGED_FILES"`}, root, results, publisher)
 			finish := controller.finished
 			if finish.Status != restjobs.StatusSucceeded || finish.Publication != nil || publisher.calls != 1 || finish.Evidence.Reply != "done kept" || len(finish.Evidence.Changes) != 0 {
 				t.Fatalf("follow-up answer: %+v", finish)

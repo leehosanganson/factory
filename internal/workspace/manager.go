@@ -318,13 +318,6 @@ func (m *Manager) createRevisionContext(ctx context.Context, jobID string, gener
 }
 
 func (w Workspace) PrepareHistory(ctx context.Context, root, review, branch string) error {
-	if branch == "" {
-		name, err := gitOutputContext(ctx, root, "symbolic-ref", "--short", "HEAD")
-		if err != nil {
-			return err
-		}
-		branch = name
-	}
 	// The detached checkout already has its files. Add commits and trees only,
 	// without persisting a URL or replacing the index or any unsent work.
 	fetch := func(source, ref string) error {

@@ -135,10 +135,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	default:
 		ws, err = manager.CreateContext(ctx, id)
 	}
+	var baseBranch string
 	if err == nil && claim.GitProject != nil {
-		err = ws.PrepareHistory(ctx, root, "", "")
-	} else if err == nil && claim.Publication != nil && claim.Publication.Provider == "github" {
-		err = ws.PrepareHistory(ctx, root, reviewSource, claim.Publication.BaseBranch)
+		baseBranch, err = remoteChangesOutput(remoteChangesGit(ctx, root, nil, "symbolic-ref", "--short", "HEAD"))
+	} else if claim.Publication != nil && claim.Publication.Provider == "github" {
+		baseBranch = claim.Publication.BaseBranch
+	}
+	if err == nil && baseBranch != "" {
+		err = ws.PrepareHistory(ctx, root, reviewSource, baseBranch)
 	}
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
@@ -173,7 +177,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	checkSince := since
-	if claim.GitProject != nil || claim.Publication != nil && claim.Publication.Provider == "github" && claim.Publication.BaseBranch == "main" && (continuing || !resume) {
+	if baseBranch == "main" {
 		checkSince = checkMainRef
 	}
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
