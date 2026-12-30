@@ -63,6 +63,10 @@ case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod 
 case "$prompt" in *"delete the job folder"*) rm -rf "$PWD/../job" ;; esac
 case "$prompt" in *"swap the job folder"*) mv "$PWD/../job" "$PWD/../kept" && ln -s "$PWD" "$PWD/../job" ;; esac
 case "$prompt" in *"request text"*) printf 'Title\n%s' "$key" > "$PWD/../job/state/hand-in/pull-request.md" ;; esac
+case "$prompt" in *"return proof"*)
+  in="$PWD/../job/state/hand-in"
+  printf 'Title\n| Phone | ![Open](evidence/phone.gif) | [Video](evidence/clip.mp4) |' > "$in/pull-request.md"
+  printf 'GIF89a' > "$in/evidence/phone.gif"; echo bad > "$in/evidence/clip.mp4"; echo hidden > "$in/evidence/other" ;; esac
 case "$prompt" in *"hand in"*)
   in="$PWD/../job/state/hand-in"
   echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
@@ -1361,6 +1365,23 @@ func TestAgentModeReturnsPullRequestText(t *testing.T) {
 		if (text == "Title\n[gateway token]") != publish {
 			t.Errorf("wrong text for publication %v", publish)
 		}
+	}
+}
+
+func TestProofSandbox(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("gemini", "google")
+	spec.Prompt = "return proof"
+	spec.PullRequest = true
+	got := runAgent(t, spec, baseProject, nil)
+	files := map[string]string{}
+	for _, file := range got.bundle.Files {
+		if strings.Contains(file.Path, "/evidence/") {
+			files[file.Path] = readText(t, filepath.Join(got.bundle.Dir, filepath.FromSlash(file.Path)))
+		}
+	}
+	if !maps.Equal(files, map[string]string{"state/hand-in/evidence/phone.gif": "GIF89a", "state/hand-in/.links/evidence/clip.mp4": "unsupported file type"}) {
+		t.Errorf("proof = %q", files)
 	}
 }
 

@@ -976,7 +976,8 @@ const legacySharedPrincipalID = "legacy-shared"
 type LocalManager struct {
 	reviewClaims map[string]time.Time
 	projectAdmin
-	files map[string]JobFile
+	files  map[string]JobFile
+	proofs map[string][]ProofFile
 	// assetRefs holds the asset numbered n at n-1; assetNumbers is the way back.
 	assetRefs    []AssetRef
 	assetNumbers map[AssetRef]int64

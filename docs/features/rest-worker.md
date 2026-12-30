@@ -291,6 +291,20 @@ The Worker discards the copy after the check. A Check never creates or moves the
 
 The checker replies with JSON, for example `{"answer":"good","results":[{"id":"criterion-id","passed":true,"proof":"The login form labels the email field."}]}`. A failed criterion needs `needs_changes`. Proof is limited to 2048 bytes per criterion. The Worker tells the checker the total JSON budget (8192 bytes or the smaller configured harness output limit). Missing or truncated results, duplicate fields and contradictory answers ask the person for a decision.
 
+#### Pictures and clips with a result
+
+On a ticket with a hand-in folder, put only sample data in pictures and clips. Put the files directly in `hand-in/evidence/`. Name them in Markdown table rows in the agent's answer or in its pull request hand-in. The first cell names the requirement. For example:
+
+```text
+| Requirement | How it was tried | What was seen | Test that keeps it true |
+| The choice shows on a phone | Opened at 390 pixels | ![Choice](evidence/phone.png) | board.spec.ts |
+| The card moves | Dragged it | [Video: Drop](evidence/drop.webm) | board.spec.ts |
+```
+
+Factory takes only named ordinary files, not links or subfolders. It checks the file signature for PNG, JPEG, WebP, GIF, WebM or MP4. It takes up to 12 files, 4 MiB each and 16 MiB together. It reports refusals on the ticket (up to 40 names including accepted files). The secret check covers names and captions, not pixels or sound.
+
+The Worker sends the files separately from the change ZIP. The Controller stores them by run in the job database. They do not go to the code repository. A failed transfer does not stop delivery of the work. Older Workers or Controllers still deliver work without pictures.
+
 #### Pull request text
 
 When a run publishes a GitHub pull request or GitLab merge request, the agent can follow the project's rules in CONTRIBUTING and its pull request template. It writes one file, `hand-in/pull-request.md`. The first non-empty line is the title, with an optional `# ` at the start. The rest is the description. The agent should only report tests it ran.

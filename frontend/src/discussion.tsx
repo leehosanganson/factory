@@ -8,6 +8,7 @@ import type { ThreadAssign } from './assignee-picker';
 import { Face } from './face';
 import { userHref } from './route';
 import { updatedAgo } from './dates';
+import { PagePicture } from './picture';
 import { AgentChip, type Thread } from './thread-card';
 import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
@@ -94,7 +95,7 @@ function requestWords(body: string, title: string) {
 }
 
 // The discussion can include a reply even when the run only carries its public fields.
-function RunMessage({ job, agent, publicOnly, entries, verdict }: { verdict?: string; job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
+function RunMessage({ ticket, job, agent, publicOnly, entries, verdict }: { ticket: string; verdict?: string; job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
   const result = entries.find(row => row.kind === 'result' && row.job_id === job.id);
   const question = entries.find(row => row.kind === 'question' && row.job_id === job.id);
   const reply = verdict ? verdict === 'good' ? 'Check passed.' : 'Needs changes' : result?.body ?? (publicOnly ? undefined : job.reply);
@@ -107,6 +108,16 @@ function RunMessage({ job, agent, publicOnly, entries, verdict }: { verdict?: st
       <EntryTime created={author?.created_at ?? job.updated_at} />
     </div>
     {reply && <div className="task-reply"><Markdown source={reply} shift={3} breaks />{!publicOnly && job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}
+    {job.proof?.map((file, index) => {
+      const src = `/ui/api/v1/threads/${encodeURIComponent(ticket)}/proof/${encodeURIComponent(file.key)}`;
+      const label = file.caption || file.name;
+      return <div key={file.key} className="task-reply">
+        {file.requirement && file.requirement !== job.proof?.[index - 1]?.requirement && <p><strong>{file.requirement}</strong></p>}
+        {file.reason ? <p>{file.name}: {file.reason}</p> : file.media_type?.startsWith('image/')
+          ? <PagePicture src={src} alt={label} />
+          : <p><a href={src} download>{label}</a></p>}
+      </div>;
+    })}
     {asked && <div className="discussion-text" data-kind="question"><SavedMentions value={question?.mentions}><Markdown source={asked} shift={3} breaks /></SavedMentions></div>}
   </>;
 }
@@ -351,7 +362,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
   } : undefined);
   const question = answering && latest && <div className="discussion-question">
-    <RunMessage job={latest} verdict={thread.steps?.find(step => step.job_id === latest.id)?.report?.answer} entries={rows} agent={agent} publicOnly={false} />
+    <RunMessage ticket={thread.id} job={latest} verdict={thread.steps?.find(step => step.job_id === latest.id)?.report?.answer} entries={rows} agent={agent} publicOnly={false} />
     {run?.(latest)}
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
@@ -377,7 +388,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     if (empty && !content) return null;
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
     return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
-      {!empty && <RunMessage job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
+      {!empty && <RunMessage ticket={thread.id} job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
       {content}
     </li>;
   }

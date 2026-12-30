@@ -4021,6 +4021,24 @@
         }
       }
     },
+    "/v1/worker/attempts/{id}/proof": {
+      "post": {
+        "operationId": "recordWorkerProof",
+        "summary": "Save named proof for a live attempt independently of its ZIP. First batch wins on retries.",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerProofRequest" } } } },
+        "responses": {
+          "200": { "description": "Recorded.", "content": { "application/json": { "schema": { "type": "object", "required": ["status"], "properties": { "status": { "type": "string", "enum": ["recorded"] } } } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "405": { "description": "POST only." },
+          "409": { "description": "Stale attempt." },
+          "413": { "description": "Request too large." },
+          "503": { "$ref": "#/components/responses/NotReady" }
+        }
+      }
+    },
     "/v1/worker/attempts/{id}/download": {
       "post": {
         "operationId": "recordWorkerDownload",
@@ -4364,6 +4382,20 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "405": { "description": "Only GET is supported on this path." },
           "503": { "description": "All stream places of the process or of this person are taken (stream_capacity), or the server cannot watch its store (thread_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/threads/{id}/proof/{key}": {
+      "get": {
+        "operationId": "getTicketProof",
+        "summary": "Read a finished run's picture or download its video. Requires ticket access.",
+        "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "key", "in": "path", "required": true, "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "PNG, JPEG, WebP, GIF, WebM or MP4, identified by content.", "content": { "image/*": { "schema": { "type": "string", "format": "binary" } }, "video/*": { "schema": { "type": "string", "format": "binary" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Ticket or file unavailable." },
+          "405": { "description": "GET only." },
+          "503": { "$ref": "#/components/responses/NotReady" }
         }
       }
     },
@@ -6548,6 +6580,23 @@
           "text": { "type": "object", "description": "Original description or digest of the locally retained description.", "additionalProperties": true }
         }
       },
+      "ProofFile": {
+        "type": "object", "required": ["name"], "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" }, "caption": { "type": "string" }, "requirement": { "type": "string" },
+          "reason": { "type": "string", "description": "Why the file was left out." },
+          "key": { "type": "string", "readOnly": true }, "media_type": { "type": "string" },
+          "data": { "type": "string", "format": "byte", "writeOnly": true, "description": "Base64. Up to 12 files, 4 MiB per file and 16 MiB together before encoding." }
+        }
+      },
+      "WorkerProofRequest": {
+        "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id", "files"],
+        "properties": {
+          "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "worker_id": { "type": "string" }, "boot_id": { "type": "string" },
+          "files": { "type": "array", "minItems": 1, "maxItems": 40, "items": { "$ref": "#/components/schemas/ProofFile" } }
+        }
+      },
       "WorkerDownloadRequest": {
         "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id"],
         "description": "Without Factory-Delivery: 1 on the claim response send zip only, not copy. Omit zip only to report an oversized copy or files left out.",
@@ -8477,6 +8526,7 @@
           "id": { "type": "string" },
           "submitted_by": { "type": "string", "description": "Stable Factory principal ID that admitted the job. Existing jobs migrated from the shared API key are attributed to legacy-shared; the original human submitter is unknown." },
           "request": { "$ref": "#/components/schemas/JobRequest" },
+          "proof": { "type": "array", "description": "Dashboard ticket detail only, by run. Never includes data.", "items": { "$ref": "#/components/schemas/ProofFile" } },
           "run": { "description": "Submitter dashboard only. The configured model and the harness report are independent.", "type": "object", "properties": {
             "isolation": { "type": "string", "enum": [ "process", "sandbox" ] },
             "service_label": { "type": "string" }, "model": { "type": "string" },

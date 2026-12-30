@@ -1,0 +1,34 @@
+package runtime
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestProofUpload(t *testing.T) {
+	folder := testHandIn(t)
+	mustWrite(t, folder.dir()+"/evidence/phone.png", "\x89PNG\r\n\x1a\n", 0600)
+	for _, code := range []int{200, 404, 503} {
+		calls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			if r.URL.Path != "/v1/worker/attempts/one/proof" {
+				t.Error(r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			w.Write([]byte(`{"status":"recorded"}`))
+		}))
+		client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
+		reply := "| Phone | ![Phone](evidence/phone.png) |"
+		warning := client.sendProof(t.Context(), remoteWorkerClaim{Attempt: remoteWorkerAttempt{JobID: "one"}}, folder, "", &reply)
+		if reply != "| Phone | Phone |" {
+			t.Fatal(reply)
+		}
+		server.Close()
+		if calls != map[int]int{200: 1, 404: 1, 503: 2}[code] || (warning != "") != (code != 200) {
+			t.Fatal(code, calls, warning)
+		}
+	}
+}

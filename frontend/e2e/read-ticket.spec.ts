@@ -60,6 +60,22 @@ for (const [kind, alt] of [['request', 'Morning'], ['comment', 'Evening'], ['res
   });
 }
 
+test('ticket proof opens the picture and downloads the film @issue-1216', async ({ page }) => {
+  const image = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+  await page.route('**/proof/photo', route => route.fulfill({ contentType: 'image/png', body: Buffer.from(image, 'base64') }));
+  await openReview(page, { jobs: [result({ reply: 'Checked.', proof: [
+    { key: 'photo', caption: 'Phone', media_type: 'image/png' },
+    { key: 'clip', caption: 'Video: Moving a card', media_type: 'video/webm' },
+  ] })] });
+  await expect(page.getByRole('link', { name: 'Video: Moving a card' })).toHaveAttribute('href', /\/proof\/clip$/);
+  for (const width of [390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByRole('button', { name: 'Phone', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Phone' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('read and copy code; follow links without losing line breaks', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await open(page);

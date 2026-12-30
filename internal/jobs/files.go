@@ -43,6 +43,7 @@ func (m *LocalManager) BeginFile(ctx context.Context, f JobFile) error {
 	return nil
 }
 func (m *LocalManager) retireJobFilesLocked(id string) {
+	delete(m.proofs, id)
 	for key, f := range m.files {
 		if f.JobID == id && f.state != "deleted" {
 			f.state, f.ChangedAt = "deleted", time.Now().UTC()

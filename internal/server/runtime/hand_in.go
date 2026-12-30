@@ -21,7 +21,7 @@ import (
 
 // A hand-in is the folder where an agent leaves pull request text, notes and tickets. It is in the agent's own state folder, which
 // every agent can write to: with no sandbox, in the host sandbox, and in the Docker sandbox, whose helper sends the
-// state back. Only notes and tickets go to the Controller.
+// state back. Proof files travel separately from notes and tickets.
 type handInFolder struct {
 	// state is the folder that the Worker opens, and name is the hand-in in it. Everything is read through the opened
 	// folder, so a link that the agent put anywhere on the way cannot lead out of it.
@@ -50,8 +50,11 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 	err := folder.remove()
 	if err == nil {
 		err = folder.open(func(root *os.Root) error {
+			if err := root.MkdirAll(path.Join(folder.name, "evidence"), 0700); err != nil {
+				return err
+			}
 			if !claim.HandIn {
-				return root.MkdirAll(folder.name, 0700)
+				return nil
 			}
 			for kind := range handInKinds {
 				if err := root.MkdirAll(path.Join(folder.name, kind), 0o700); err != nil {
@@ -164,7 +167,7 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 			name := entry.Name()
 			kind, known := handInKinds[name]
 			switch {
-			case name == sandbox.PullRequestFile:
+			case name == sandbox.PullRequestFile || name == "evidence":
 				continue
 			case name == sandbox.HandInLinks && entry.IsDir():
 				for _, kindDir := range []string{"notes", "tickets"} {
@@ -281,6 +284,7 @@ func (f *handInFolder) prompt(notebook bool) string {
 	if f.publish {
 		text = "If this project has pull request rules (check CONTRIBUTING and the pull request template), write the title on the first line and the description below it in " + f.seen + "/" + sandbox.PullRequestFile + ". Use {number} for the request's own number. Do not claim tests you did not run.\n\n"
 	}
+	text += "For proof, put sample-data images or clips in " + f.seen + "/evidence/. In report table rows use ![caption](evidence/name.png) or [Video: caption](evidence/name.webm).\n\n"
 	if !f.notesAndTickets {
 		return text
 	}

@@ -196,6 +196,12 @@ Feature: Tickets from the first idea to done
     And I comment "@Claude Code which shop is open?"
     Then the agent answers "The shop by the station."
 
+  @issue-1216
+  Scenario: Inspect the agent's proof on the ticket
+    When I ask for "Show the Factory icon on a phone"
+    Then the agent answers "I checked the icon."
+    And I enlarge the picture "Factory icon" and see why "empty.png" was left out
+
   Scenario: Ask for tickets without sending the result back
     When I ask for "Write three ideas"
     Then the agent answers "I wrote a note with three ideas."

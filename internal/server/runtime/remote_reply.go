@@ -202,6 +202,10 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	if claim.Review != nil {
 		return reply, nil, nil
 	}
+	if warning := client.sendProof(ctx, claim, handIn, "", &reply.Text); warning != "" {
+		reply.Text = warning + "\n\n" + reply.Text
+		reply = cleanTaskReply(reply, task.ReplyLimit, client, claim)
+	}
 	left := handIn.read(func(text string) string { return redactAttemptSecrets(text, client, claim) })
 	reply, err = threadReply(reply)
 	return reply, left, err

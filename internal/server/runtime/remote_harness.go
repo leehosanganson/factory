@@ -520,6 +520,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// Before the checks, which run the project's own programs.
 		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 		pullRequest = handIn.pullRequest(redact)
+		if warning := client.sendProof(ctx, claim, handIn, pullRequest, &reply.Text); warning != "" {
+			reply.Text = warning + "\n\n" + reply.Text
+		}
 		left = handIn.read(redact)
 	}
 	if combine != nil {
