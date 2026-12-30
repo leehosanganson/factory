@@ -109,6 +109,19 @@ The agent cannot read the Worker's secret, other jobs or other projects, but it 
 
 The unit then runs without `ProtectKernelTunables` and `ProtectKernelLogs`, and with `ProtectHostname=private`: with the usual values, the kernel refuses the sandbox its own `/proc`. The Worker has no capabilities, so it still cannot change kernel settings or rename the machine, and `SystemCallFilter=~syslog:EPERM` still keeps it from the kernel log. With `configFile`, the module cannot see the setting, so set these four in `systemd.services.factory-worker-<name>.serviceConfig` with `lib.mkForce`, and add `pkgs.bubblewrap` to `extraPackages`.
 
+### Go checks for this repository
+
+On Linux, add this to the NixOS module for a Worker that checks Factory in the host sandbox. The module needs `inputs` and `pkgs` as arguments.
+
+```nix
+services.factory-worker.instances.main.extraPackages =
+  import "${inputs.factory}/nix/worker-go-checks.nix" { inherit pkgs; };
+```
+
+This adds Go (`go_1_26`), `coreutils` for `sleep` and `procps` for `ps`. The Worker already supplies Bash and Git. To use your own `ps`, put its package first: `[ myProcps ] ++ (import "${inputs.factory}/nix/worker-go-checks.nix" { inherit pkgs; })`. Without the import, the Worker defaults stay unchanged. The list is empty on macOS and does not change Docker images.
+
+From the Factory checkout, run `nix build -L .#checks.aarch64-linux.worker-go-checks` (use `x86_64-linux` on Intel or AMD). The check prints the path to `ps` and runs the detached crash and tidy tests without the host `PATH`. It does not run the full CI suite.
+
 ## Mac mini with nix-darwin
 
 ```nix
