@@ -3,7 +3,9 @@ package restworker
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -22,12 +24,35 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err := git(append(args, "--", source, "HEAD", base)...).Run(); err != nil {
 		return false, "", err
 	}
+	// MERGE_HEAD alone cannot distinguish a failed command from a merge
+	// handed to the agent. Keep the guard across interrupted cleanup.
+	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
+	if err != nil {
+		return false, "", err
+	}
+	guard := filepath.Join(gitDir, "factory-merge-starting")
+	abort := func() error {
+		if git("merge", "--abort").Run() != nil {
+			if err := git("reset", "--merge").Run(); err != nil {
+				return err
+			}
+		}
+		return os.Remove(guard)
+	}
+	if _, err := os.Stat(guard); err == nil {
+		if err := abort(); err != nil {
+			return false, "", err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, "", err
+	}
 	pending, _ := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
 	if pending != "" && pending != base {
 		return false, "", errors.New("another merge is pending")
 	}
 	var mergeErr error
-	if pending == "" {
+	starting := pending == ""
+	if starting {
 		if git("merge-base", "--is-ancestor", base, "HEAD").Run() == nil {
 			return false, "", nil
 		}
@@ -35,23 +60,34 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		if err != nil || dirty != "" {
 			return false, "", errors.New("local changes")
 		}
+		if err := os.Mkdir(guard, 0700); err != nil {
+			return false, "", err
+		}
 		mergeErr = git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
 		// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
 		var exit *exec.ExitError
 		if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
-			return false, "", mergeErr
+			return false, "", errors.Join(mergeErr, abort())
 		}
 		pending, _ = RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
 		if pending != base {
-			return false, "", errors.New("could not start merge")
+			return false, "", errors.Join(errors.New("could not start merge"), abort())
 		}
 	}
 	files, readErr := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
+	if starting {
+		if readErr != nil || (mergeErr != nil && len(files) == 0) {
+			return false, "", errors.Join(mergeErr, readErr, abort())
+		}
+		if err := os.Remove(guard); err != nil {
+			return false, "", err
+		}
+	}
 	if readErr != nil {
 		return false, "", readErr
 	}
 	if len(files) == 0 {
-		return true, "", mergeErr
+		return true, "", nil
 	}
 	// Only text conflicts with both edits visible can be handed to the agent.
 	for _, file := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {

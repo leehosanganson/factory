@@ -10,11 +10,12 @@ import (
 )
 
 func TestReviewMergeCommandFailure(t *testing.T) {
-	source, dir := t.TempDir(), t.TempDir()
+	source := t.TempDir()
 	nestedGit(t, source, "init", "-b", "main")
 	nestedGit(t, source, "commit", "--allow-empty", "-m", "start")
-	nestedGit(t, source, "clone", source, dir)
-	nestedGit(t, source, "commit", "--allow-empty", "-m", "advance")
+	nestedWrite(t, filepath.Join(source, "project"), "new\n")
+	nestedGit(t, source, "add", "project")
+	nestedGit(t, source, "commit", "-m", "advance")
 	base := nestedGit(t, source, "rev-parse", "HEAD")
 
 	// Fail after Git writes MERGE_HEAD but without any conflicted files.
@@ -22,14 +23,41 @@ func TestReviewMergeCommandFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bin := t.TempDir()
-	nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
+	for _, tc := range []struct{ name, refuse, exit string }{
+		{"fatal", `""`, "2"},
+		{"no conflicts", `""`, "1"},
+		{"failed read", `*" diff --name-only "*`, "1"},
+		{"abort refused", `*" merge --abort "*`, "2"},
+		{"cleanup refused", `*" merge --abort "*|*" reset --merge "*`, "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			checkout := t.TempDir()
+			nestedGit(t, source, "clone", source, checkout)
+			nestedGit(t, checkout, "switch", "--detach", "HEAD^")
+			bin := t.TempDir()
+			nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
+case " $* " in %s) exit 2;; esac
 "%s" "$@" || exit $?
-case " $* " in *" merge "*) exit 2;; esac
-`, git))
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if _, _, err := BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid"); err == nil {
-		t.Fatal("reported a clean merge after git merge failed")
+case " $* " in *" merge --no-ff "*) exit %s;; esac
+`, tc.refuse, git, tc.exit))
+			path := os.Getenv("PATH")
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+			begin := func() (bool, string, error) {
+				return BeginReviewMerge(t.Context(), checkout, source, base, "Test", "test@example.invalid")
+			}
+			for attempt := 1; attempt <= 2; attempt++ {
+				if _, _, err := begin(); err == nil {
+					t.Fatalf("accepted failed merge on attempt %d", attempt)
+				}
+			}
+			if got := nestedGit(t, checkout, "status", "--porcelain"); tc.name != "cleanup refused" && got != "" {
+				t.Fatalf("failed merge left changes: %s", got)
+			}
+			t.Setenv("PATH", path)
+			if active, file, err := begin(); !active || file != "" || err != nil {
+				t.Fatalf("retry: %v %q %v", active, file, err)
+			}
+		})
 	}
 }
 
@@ -74,8 +102,14 @@ func TestReviewMerge(t *testing.T) {
 				if _, err := finish(); err == nil {
 					t.Fatal("published markers")
 				}
-				if active, _, err := begin(); !active || err != nil {
-					t.Fatalf("resume %v %v", active, err)
+				path := filepath.Join(dir, "map.ts")
+				partial := "progress\n<<<<<<< HEAD\nticket\n=======\nproject\n>>>>>>> main\n"
+				nestedWrite(t, path, partial)
+				if active, file, err := begin(); !active || file != "map.ts" || err != nil {
+					t.Fatalf("resume %v %q %v", active, file, err)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != partial {
+					t.Fatalf("lost pending edits: %q %v", got, err)
 				}
 				nestedWrite(t, filepath.Join(dir, "map.ts"), "project\nticket\n")
 			}
