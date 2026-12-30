@@ -66,6 +66,7 @@ type Thread struct {
 	// Position orders the board, highest first. Everyone shares one order. A Thread nobody moved has its
 	// creation time in microseconds, so new Threads come first.
 	Position int64 `json:"position"`
+	Backlog  bool  `json:"backlog"`
 }
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
@@ -93,6 +94,7 @@ type ThreadSummary struct {
 	Priority  string   `json:"priority,omitempty"`
 	Labels    []string `json:"labels,omitempty"`
 	Position  int64    `json:"position"`
+	Backlog   bool     `json:"backlog"`
 	Submitter string   `json:"-"`
 	// Owner is the assigned owner label; empty while the Thread is unassigned.
 	Owner string `json:"-"`
@@ -293,11 +295,12 @@ type ThreadStore interface {
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
 	SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
+	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
-	MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error)
+	MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error)
 	ThreadCriteria(ctx context.Context, id string) ([]Criterion, error)
 	ChangeCriterionAs(id, actor string, operator bool, change CriterionChange) (Criterion, error)
 	// ThreadAssets are the assets on a Thread, the last added first, without those taken off.
@@ -379,6 +382,7 @@ type threadRecord struct {
 	priority        string
 	labels          []string
 	position        int64
+	backlog         bool
 	assets          map[int64]threadAssetRecord
 	criteria        []Criterion
 	initialCriteria []string
@@ -516,7 +520,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
-		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if len(snapshot.Jobs) > 0 {
@@ -623,6 +627,7 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 		m.startedLocked(thread)
 		now := time.Now().UTC()
 		thread.startedAt = nil
+		thread.backlog = false
 		thread.completedAt = &now
 		m.touchThreadLocked(id)
 		thread.completedBy = principalID
@@ -677,7 +682,12 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 // gets ErrNotFound. Assigning the current owner again changes nothing. The
 // caller validates that newOwner is an enabled submitter or operator.
 func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
+	return m.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, nil)
+}
+
+func (m *LocalManager) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error) {
 	change, err := newOwnerChange(newOwner)
+	change.backlog = backlog
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -710,8 +720,12 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	current := m.threadSnapshotLocked(thread)
-	if err := change.check(current); err != nil {
+	if err := change.check(current, actorID); err != nil {
 		return ThreadSnapshot{}, err
+	}
+	if change.backlog != nil && thread.backlog != *change.backlog {
+		thread.backlog = *change.backlog
+		m.touchThreadLocked(id)
 	}
 	if change.changes(current.Thread) {
 		if thread.owner != change.Owner {
@@ -937,7 +951,7 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate, StartDate: thread.startDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent, Via: thread.via,
-			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position,
+			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position, Backlog: thread.backlog,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
 	}

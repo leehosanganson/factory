@@ -7,9 +7,8 @@ export type Priority = 'urgent' | 'high' | 'medium' | 'low';
 // Ticket holds the fields that decide a card's lane and its place there.
 export type Ticket = RequestFields & { id: string; mine?: boolean; due_date?: string; priority?: Priority; position?: number };
 
-// BoardLane is where a request sits on the board: Todo or one of the three lanes, the Failed group above them, or the
-// Done and Stopped rows below them.
-export type BoardLane = 'failed' | 'todo' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
+// BoardLane also identifies the separate backlog list for ordering and drag targets.
+export type BoardLane = 'backlog' | 'failed' | 'todo' | 'attention' | 'finished' | 'work' | 'done' | 'stopped';
 
 const lanes: Record<StatusKey, BoardLane> = {
   todo: 'todo', needs_you: 'attention', review: 'finished', working: 'work', queued: 'work', failed: 'failed', stopped: 'stopped', done: 'done',
@@ -17,6 +16,7 @@ const lanes: Record<StatusKey, BoardLane> = {
 
 export function threadLane(thread: Ticket): BoardLane {
   const key = requestStatus(thread).key;
+  if (key === 'todo' && thread.backlog) return 'backlog';
   return key === 'failed' && thread.mine === false ? 'done' : lanes[key];
 }
 
