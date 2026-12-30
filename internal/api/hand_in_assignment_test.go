@@ -389,6 +389,25 @@ func TestPostgresHandInAssignMention(t *testing.T) {
 	}
 }
 
+func TestPostgresHandInAssignTicketStep(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.run()
+	target, _, err := test.store.CreateTicketAs("pair", "alice", restjobs.Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := target.Thread.ID
+	pair, err := test.store.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := test.finished(claim, give(test.h.ticketAssetID(id), "Product", "Use the new title"))
+	after, err := test.store.GetThread(id)
+	if err != nil || len(after.Jobs) != 1 || after.Jobs[0].ID != pair.Job.ID || after.Thread.Agent != "builder" || after.Steps[0].Builder != "builder" || after.Jobs[0].Request.Agent != "builder" || !strings.Contains(answer, "only a person") {
+		t.Fatalf("unconfirmed hand-in changed the queued build: %s (%v)", answer, err)
+	}
+}
+
 func TestPostgresHandInAssignRefused(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread := test.run()

@@ -537,6 +537,10 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if json.Unmarshal([]byte(savedHarness), &settings) != nil {
 				return AttemptClaim{}, ErrInvalidInput
 			}
+			if settings.Step != nil && !folders.TicketSteps {
+				return AttemptClaim{}, ErrRemoteClaimConflict
+			}
+			claim.Review, claim.StepPrompt = settings.Review, settings.StepPrompt
 			claim.Harness, claim.Attempt.criteria = settings.HarnessSelection, settings.Criteria
 			claim.TicketStart = settings.TicketStart
 			if threadSessions {
@@ -643,7 +647,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                 CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings) destination
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
-				AND ($16 OR j.request_json::jsonb->>'update_of' IS NULL)
+ AND ($16 OR NOT EXISTS(SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id))
+				AND ($17 OR j.request_json::jsonb->>'update_of' IS NULL)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
 				AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
@@ -657,14 +662,15 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				)
 				AND ($15 OR retry.resume_start=0)
                 AND ((COALESCE(files.worker_id=ANY($7::text[]),true) AND files.missing IS NOT TRUE)
-                 OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
+                 OR (t.completed_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id AND kind='check')
+                 AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id
                     JOIN factory_jobs prior_job ON prior_job.id=prior.job_id
                     WHERE prior.thread_id=m.thread_id AND prior_job.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
                     AND result.provider_json::jsonb->>'provider'='github')))
                  OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.ContinuePR).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
 		}
 		return id, sequence, err
 	})
@@ -756,13 +762,20 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, err
 		}
 	}
-	if folders.TicketStart && claim.ThreadPosition > 1 && !slices.Contains(folders.Notebooks, project) {
+	if folders.TicketStart && claim.PriorWork && !slices.Contains(folders.Notebooks, project) {
 		claim.TicketStart = ticketStart
 		if claim.FreshCopy || review.Moved || missing {
 			claim.TicketStart = claim.ThreadPosition
 		}
 	}
-	moved := claimID != "" && claim.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0) && snap.Request.Reply == nil
+	settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart}
+	if claimID != "" && folders.TicketSteps {
+		if err := s.prepareStep(ctx, tx, &claim, &settings); err != nil {
+			return AttemptClaim{}, err
+		}
+		claim.Review, claim.StepPrompt = settings.Review, settings.StepPrompt
+	}
+	moved := claimID != "" && claim.ThreadPosition > 1 && (folders.TicketFiles || claim.Harness.SessionRevision != 0 || settings.Step != nil || claim.TicketStart != 0) && snap.Request.Reply == nil
 	if moved {
 		// Comment writers lock this row. No note can land between delivery and the history boundary.
 		if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, claim.ThreadID); err != nil {
@@ -775,7 +788,6 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 	}
 	if claimID != "" {
-		settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart}
 		claim.Job.ClaimedAgent = claim.Harness.Agent
 		if moved {
 			settings.History = &historyBoundary{}
@@ -810,16 +822,17 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 }
 
 func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error {
-	// A canceled queue entry has a position, but no Worker ever made its private copy.
+	// Neither a canceled queue entry nor a disposable Check made a kept copy.
 	target := freshDestination(claim.Attempt.WorkerID, claim.Harness.Agent, claim.Harness.SessionRevision)
 	if claim.Job.Request.Agent == "" {
 		target = freshDestination(claim.Attempt.WorkerID, "", 0)
 	}
-	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
+	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, j.position, EXISTS (
         SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
         WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
-    ) THEN j.position ELSE 1 END, COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
-    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, target).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.FreshCopy)
+        AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=earlier.job_id AND kind='check')
+    ), COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
+    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, target).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.PriorWork, &claim.FreshCopy)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return postgresClaimContextError(ctx, "read PostgreSQL remote claim Thread membership")
 	}
@@ -882,6 +895,8 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
+	TicketSteps        bool
+	TicketFiles        bool
 	TicketStart        bool
 	MovedAgents        []string
 	ReviewDestinations map[string]RemotePublicationPolicy
@@ -1736,7 +1751,13 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	// Preserve exact retry identity without saving the private block.
 	retry := evidence
-	if r := settings.Criteria; r != nil {
+	if r := settings.Review; r != nil && status == StatusSucceeded && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
+		return ErrInvalidTransition
+	}
+	if settings.Review != nil && (publication != nil || plan != nil || len(evidence.Changes) > 0 || evidence.ChangesTruncated) {
+		return ErrInvalidInput
+	}
+	if r := settings.Criteria; r != nil && settings.Review == nil {
 		r.done = r.report(&evidence, splitCriteria(evidence.Reply, r.format(), evidence.ReplyTruncated))
 		retry.Reply = fmt.Sprintf("%x", sha256.Sum256([]byte(retry.Reply)))
 	}
@@ -1805,7 +1826,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
-	if plan != nil && len(plan.Assignments) > 0 {
+	if settings.Step != nil || plan != nil && len(plan.Assignments) > 0 {
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 			return err
 		}
@@ -1903,6 +1924,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return ErrInvalidInput
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE factory_job_verification_evidence SET evidence_json=$2 WHERE job_id=$1`, a.JobID, string(encoded)); err != nil {
+			return err
+		}
+	}
+	if settings.Step != nil {
+		if err := s.advanceStep(ctx, tx, threadID, a.JobID, settings, status, &evidence, cancellationRequested); err != nil {
 			return err
 		}
 	}

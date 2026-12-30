@@ -40,9 +40,7 @@ type Options = {
   onStart: () => void;
   onEnd: () => void;
   onReorder: (id: string, lane: BoardLane, index: number) => void;
-  onAssign: (id: string, ask: boolean) => void;
-  // asks says that onAssign opens the list of people and agents rather than starting the work.
-  asks: (id: string) => boolean;
+  onAssign: (id: string) => void;
   onTransfer: (id: string, target: 'backlog' | 'todo', index?: number, control?: boolean) => boolean;
   canTransfer: (id: string) => boolean;
   onTodo: (id: string) => boolean;
@@ -304,7 +302,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const dropped = now;
       const moved = !!ghost;
       const start = (from === 'todo' || from === 'backlog') && dropped?.over === 'work';
-      const list = start && latest.current.asks(id);
+      const { onAssign } = latest.current;
       // Release the frozen rows before using the real card. A refresh must not change the chosen action.
       if (start) flushSync(() => drop(event));
       else drop(event);
@@ -317,7 +315,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
         if (!latest.current.manual) return notify(manualOnly);
         if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
       } else if (start) {
-        latest.current.onAssign(id, list);
+        onAssign(id);
       } else if (from !== 'work' || dropped.over !== 'todo' || !latest.current.onTodo(id)) refuseLane(dropped.over);
     };
     const key = (next: KeyboardEvent) => {
@@ -375,7 +373,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       }
       if (event.key === 'ArrowLeft' && lane === 'todo' && latest.current.onTransfer(id, 'backlog')) return;
       if (event.key === 'ArrowRight' && lane === 'backlog' && latest.current.onTransfer(id, 'todo')) return;
-      if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id, latest.current.asks(id));
+      if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id);
       if (event.key === 'ArrowLeft' && lane === 'work' && latest.current.onTodo(id)) return;
       const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);
       const next = lanes[lanes.indexOf(lane) + (event.key === 'ArrowRight' ? 1 : -1)];

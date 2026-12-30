@@ -13,6 +13,7 @@ import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
 import type { TicketAsset } from './ticket-assets';
+import { startPair } from './ticket-steps';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
@@ -20,7 +21,7 @@ import { type CardAction, type Thread } from './thread-card';
 import { answerPending, personWorking, requestStatus } from './status';
 import { threadAgentLabel } from './agent-field';
 import { AdminInvites } from './assignee-picker';
-import { usePeople, type OwnerFields } from './thread-owner';
+import { shownAssignment, usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels } from './ticket-fields';
 import { clearComments, commentFailure, nextSequence, removeStoredComment, restoreWrites, storeComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
@@ -698,12 +699,21 @@ function App() {
     }
   }
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
-  async function queueDraft({ details, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
+  async function queueDraft({ details, checker, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread; job: Job }>('/v1/threads', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(checker ? { ...request, agent: undefined, start: false } : request),
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
+    if (checker) {
+      try {
+        await startPair(result.thread.id, request.agent!, checker, key + '-steps', session.csrf || '');
+      } catch {
+        void refreshThreads('quiet');
+        throw new Error('Ticket saved. Could not confirm the steps. Retry Send from Drafts.');
+      }
+      if (!mounted.current || loginGeneration.current !== generation) return;
+    }
     // The request exists now, so a failed goal attach is reported rather than retried as a new request.
     let attached = true;
     if (goalID) {
@@ -920,7 +930,7 @@ function App() {
     try {
       // Like /owner, the reply only contains the owner. Read the actual state and start time back.
       const owner = await api<OwnerFields>('/v1/threads/' + encodeURIComponent(id) + '/working', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working }), signal: AbortSignal.timeout(15000),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working, shown: shownAssignment(before) }), signal: AbortSignal.timeout(15000),
       }, session.csrf);
       if (generation !== loginGeneration.current) return;
       // Keep the confirmed move if a list refresh is busy or this ticket is on an older page.
@@ -952,7 +962,7 @@ function App() {
     if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
     void ticketChanged(id);
   }
-  const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
+  const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, refresh: ticketChanged, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));
@@ -1139,7 +1149,9 @@ function App() {
     if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
     const fingerprint = JSON.stringify({ ...input, update_of: updateOf });
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
-    const id = thread.id; const key = updateOf ? 'update-' + threadJobs.at(-1)!.id : appendAttempt.current.key; setThreadPending(true);
+    const latest = threadJobs.at(-1);
+    if (updateOf && !latest) return false;
+    const id = thread.id; const key = updateOf && latest ? 'update-' + latest.id : appendAttempt.current.key; setThreadPending(true);
     try {
       const outcome = await runAction({
         label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
@@ -1181,21 +1193,18 @@ function App() {
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // A folder approval is queued. The normal ticket refresh reads the Worker's outcome.
-  async function approveThread(wanted: () => boolean): Promise<ApproveOutcome> {
+  async function approveThread(wanted: () => boolean, result: Job, latestID: string): Promise<ApproveOutcome> {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
     const id = thread.id; setThreadPending(true);
-    const job = threadJobs.at(-1);
-    const merging = threadJobs.find((row) => row.pull_request?.can_merge);
-    const result = merging ?? job;
-    const documents = result && documentsResult(result);
+    const documents = documentsResult(result);
     try {
       const outcome = await runAction({
         inlineFailure: true, wanted,
-        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
+        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${result.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
         run: async () => {
-          const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
-          const base = merging?.pull_request?.review?.base;
-          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
+          const branch = result.folder_result?.other_branch?.open;
+          const base = result.pull_request?.review?.base;
+          const headers = latestID ? { 'If-Match': '"' + latestID + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
@@ -1203,7 +1212,7 @@ function App() {
         const error = outcome.error as ApiError;
         // Not awaited, so the row has the refusal before it names the new destination.
         if ((error.code === 'base_changed' || error.code === 'behind' || error.code === 'comparison_unavailable') && activeThreadID.current === id && mounted.current) void inspectThread(id);
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : result.folder_result?.can_approve ? 'Check the project before retrying. Factory did not respond.' : result.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;

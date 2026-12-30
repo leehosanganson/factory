@@ -1784,6 +1784,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "reconciliation_not_allowed", "Job is not eligible for provider reconciliation.")
 	case errors.Is(err, restjobs.ErrDeliveryBusy):
 		writeError(w, http.StatusConflict, "delivery_busy", "Wait for delivery to finish.")
+	case errors.Is(err, restjobs.ErrStepActive):
+		writeError(w, http.StatusConflict, "step_active", restjobs.ErrStepActive.Error())
 	case errors.Is(err, restjobs.ErrThreadBlocked):
 		writeError(w, 409, "thread_blocked", "This ticket is waiting for another ticket. Complete or remove its blockers first.")
 	case errors.Is(err, restjobs.ErrBlockerCycle):

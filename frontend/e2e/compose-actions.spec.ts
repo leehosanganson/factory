@@ -163,7 +163,8 @@ for (const when of ['open', 'reopened', 'reopened after another page']) {
   });
 }
 
-test('an offline agent keeps its readiness visible even with a long name', async ({ page }, info) => {
+for (const [width, criteria] of [[1280, false], [320, true], [1280, true]] as const) test(`an offline agent keeps its readiness visible even with a long name at ${width}, criteria: ${criteria}`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 844 });
   await mockTickets(page, []);
   const label = 'Editorial review team '.repeat(5).trim();
   await page.route('**/ui/session', async route => {
@@ -172,6 +173,10 @@ test('an offline agent keeps its readiness visible even with a long name', async
   });
   await signIn(page, info);
   await page.keyboard.press('c');
+  if (criteria) {
+    await page.getByRole('button', { name: 'Add success criteria' }).click();
+    await page.locator('#draft-criteria').fill('The plan has dates');
+  }
   await page.locator('#draft-assignee').click();
   await page.getByRole('menuitemradio', { name: label }).click();
   const status = page.locator('#draft-assignee').getByText('(not ready)', { exact: true });
@@ -937,12 +942,12 @@ test('a project Factory chose stays with the words when another takes its place'
   await page.getByPlaceholder('Ticket title').fill('Ticket for A');
   await addButton(page).click();
   await seen(['garden']);
-  const gone = form.getByText('This project is not available. Choose another project.');
+  const gone = form.locator('.draft-error', { hasText: 'This project is not available. Choose another project.' });
   await expect(gone).toBeVisible();
   await expect(project).toContainText('fixture');
   release();
   // The refusal is about the project it was sent with, which the form still shows.
-  await expect(form.getByText('You cannot add tickets to this project.')).toBeVisible();
+  await expect(form.locator('.draft-error', { hasText: 'You cannot add tickets to this project.' })).toBeVisible();
   await expect(project).toContainText('fixture');
   await expect(addButton(page)).toBeDisabled();
   await page.reload();

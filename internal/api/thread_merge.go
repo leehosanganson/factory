@@ -48,7 +48,12 @@ type mergeRefusal struct {
 	message string
 }
 
+var errStaleCheck = errors.New("ticket needs a current check")
+
+var staleCheckRefusal = mergeRefusal{errStaleCheck, http.StatusConflict, "stale_check", "This ticket needs a passing check for the current criteria and change. Start the build and check again."}
+
 var mergeRefusals = []mergeRefusal{
+	staleCheckRefusal,
 	{restprovider.ErrMergeChecksPending, http.StatusConflict, "checks_pending", "Checks are still running. Try again in a minute."},
 	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
 	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
@@ -79,50 +84,6 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
-// An ordinary answer replaces the approval target. An update reply never does.
-func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
-	if len(s.Jobs) != 0 {
-		latest := s.Jobs[len(s.Jobs)-1]
-		if latest.Request.UpdateOf == "" && latest.Status == restjobs.StatusSucceeded && latest.Provider == nil && latest.Verification != nil && latest.Verification.AnswerOnly() {
-			return nil
-		}
-	}
-	return h.pullRequestJob(s)
-}
-
-// pullRequestJob selects the newest published GitHub change, even for a retry
-// after completion. A later finished change or pending question takes precedence;
-// the unfinished files of a failed or stopped run do not.
-func (h *Handler) pullRequestJob(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
-	result := h.publishedResult(s)
-	if result == nil || result.Provider.Provider != restjobs.ProviderGitHub {
-		return nil
-	}
-	return result
-}
-
-func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
-	result := restjobs.SummarizeThread(s).Result
-	if result == nil || result.Provider == nil {
-		return nil
-	}
-	if slices.ContainsFunc(s.Jobs, h.working) {
-		return nil
-	}
-	latest := s.Jobs[len(s.Jobs)-1]
-	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
-		return nil
-	}
-	// A failed Update still targets the delivered commit, not its unfinished work.
-	if latest.Status == restjobs.StatusFailed && latest.CanUpdate(result.ID) {
-		return result
-	}
-	if latest.ID != result.ID && latest.Provider != nil {
-		return nil
-	}
-	return result
-}
-
 // approvablePullRequest is the only pull request an otherwise redacted Job may expose.
 func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapshot) *ownerPullRequest {
 	pr := &ownerPullRequest{branch: job.Provider.Branch, URL: job.Provider.URL, Number: job.Provider.Number, Commit: job.Provider.Commit}
@@ -141,14 +102,14 @@ func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
 // Both the dashboard and approval use the same live offer. A redacted operator
 // can approve a pull request but cannot start a correction for its holder.
 func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Principal, job restjobs.Snapshot, review *restprovider.PullRequestReview) bool {
-	if review == nil || !review.Behind || review.Head == "" || (review.State != "waiting" && review.State != "approved") ||
+	if len(s.Jobs) == 0 || review == nil || !review.Behind || review.Head == "" || (review.State != "waiting" && review.State != "approved") ||
 		s.Thread.CompletedAt != nil || !restjobs.HoldsThread(caller.ID, s.Thread.Submitter, s.Thread.Owner) ||
 		job.Worker == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub || job.Status != restjobs.StatusSucceeded {
 		return false
 	}
 	last := s.Jobs[len(s.Jobs)-1]
 	// A retry can fetch a new head, but cannot approve it.
-	if !last.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
+	if !s.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
 		return false
 	}
 	project := job.Request.Repository
@@ -157,7 +118,7 @@ func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Princ
 	}
 	agent := h.followupAgent(s)
 	source := job.Worker.WorkerID
-	if last.Worker != nil {
+	if last.Worker != nil && (len(s.Steps) == 0 || last.Request.UpdateOf != "") {
 		source = last.Worker.WorkerID
 	}
 	return h.updateWorker(source, agent, project)
@@ -220,45 +181,20 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		h.writeManagerError(w, err)
 		return
 	}
-	if len(snapshot.Jobs) == 0 {
-		writeError(w, http.StatusUnprocessableEntity, "not_available", "There is no result to approve yet.")
+	decision := h.ticketReview(snapshot, caller)
+	if decision.LatestID == "" {
+		writeError(w, 422, "not_available", "There is no result to approve yet.")
 		return
 	}
-	latest := snapshot.Jobs[len(snapshot.Jobs)-1]
-	if match := r.Header.Get("If-Match"); match != "" && match != `"`+latest.ID+`"` {
+	if match := r.Header.Get("If-Match"); match != "" && match != `"`+decision.LatestID+`"` {
 		writeError(w, 409, "newer_run", "A newer run is available. Review it before approving.")
 		return
 	}
-	job := latest
-	change := h.waitingFolderChange(snapshot)
-	if pr := h.mergeTarget(snapshot); pr != nil {
-		job = *pr
-	}
-	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
-	case restjobs.ThreadStateDone:
-		if job.Provider != nil {
-			break // Preserve retries of a completed GitHub merge.
-		}
-		writeError(w, 409, "thread_closed", "This request is already done.")
-		return
-	case restjobs.ThreadStateWorking, restjobs.ThreadStateQueued:
-		writeError(w, 409, "run_in_progress", "Work is still in progress. Wait for it to finish.")
-		return
-	case restjobs.ThreadStateReview:
-	default:
-		if change != nil || job.ID != latest.ID {
-			break // The latest run ended without a result, but an earlier change still waits.
-		}
-		writeError(w, 422, "not_available", "There is no finished result to approve. Send it back for changes.")
+	if refusal := decision.refusal(); refusal != nil {
+		writeError(w, refusal.status, refusal.code, refusal.message)
 		return
 	}
-	if change == nil && h.needsFolderApply(job) {
-		change = &job // Refused below with the reason, never accepted without its change.
-	}
-	if change == nil && job.Status != restjobs.StatusSucceeded || latest.AwaitingAnswer() || h.notebookResult(job) || job.Provider != nil && job.Provider.Number < 1 {
-		writeError(w, 422, "not_available", "This result cannot be approved here.")
-		return
-	}
+	job := *decision.Result
 	release, ok := h.beginMerge(threadID)
 	if !ok {
 		writeError(w, http.StatusConflict, "merge_in_progress", "This request is already being approved.")
@@ -267,15 +203,11 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	defer release()
 
 	if job.Provider == nil {
-		if change != nil {
-			h.approveFolder(w, r, snapshot, *change, person, store)
+		if decision.folderAction {
+			h.approveFolder(w, r, threadID, decision, person, store)
 			return
 		}
-		if !h.acceptOnly(job) {
-			writeError(w, 422, "not_available", "This result cannot be approved here.")
-			return
-		}
-		h.acceptResult(w, r, store, caller, threadID, job.ID)
+		h.acceptResult(w, r, store, caller, threadID, decision.LatestID)
 		return
 	}
 	publisher := h.githubPublisherFor(job)
@@ -301,6 +233,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	}
 	if review.State == "closed" {
 		writeMergeError(w, restprovider.ErrMergeClosed)
+		return
+	}
+	if len(snapshot.Steps) > 0 && !strings.EqualFold(review.Head, job.Provider.Commit) {
+		writeMergeError(w, errStaleCheck)
 		return
 	}
 	if review.State == "changes_requested" {
@@ -330,10 +266,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if err != nil {
 			return err
 		}
-		if len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != latest.ID || current.Thread.CompletedAt != nil {
+		fresh := h.ticketReview(current, caller)
+		if fresh.LatestID != decision.LatestID || current.Thread.CompletedAt != nil {
 			return restjobs.ErrNotFound
 		}
-		pr := h.mergeTarget(current)
+		if fresh.stale {
+			return errStaleCheck
+		}
+		pr := fresh.pr
 		if pr == nil || pr.ID != job.ID || !pr.Provider.Equal(*job.Provider) {
 			return restjobs.ErrNotFound
 		}
@@ -353,6 +293,9 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			// second call then reports AlreadyMerged.
 			result, err = publisher.MergeIf(ctx, repository, number, head, authorize)
 		}
+	}
+	if len(snapshot.Steps) > 0 && errors.Is(err, restprovider.ErrMergeHeadChanged) {
+		err = errStaleCheck
 	}
 	if errors.Is(err, restjobs.ErrNotFound) {
 		h.writeManagerError(w, err)
@@ -406,7 +349,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, snapshot, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 		return
 	}
-	completed, err := store.CompleteApprovedThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID, approval)
+	completed, err := store.CompleteApprovedThreadAs(threadID, caller.ID, caller.Role == "operator", decision.LatestID, approval)
 	if err != nil {
 		// A concurrent change or failed save cannot undo the merge.
 		log.Printf("approve: merged pull request #%d of Thread %s but could not complete it: %v", number, threadID, err)

@@ -30,7 +30,7 @@ type goalPlan struct {
 }
 
 func canSendBackPlan(s restjobs.ThreadSnapshot, caller string) bool {
-	return restjobs.HoldsThread(caller, s.Thread.Submitter, s.Thread.Owner) && len(s.Jobs) > 0 && s.Thread.Agent != ""
+	return restjobs.HoldsThread(caller, s.Thread.Submitter, s.Thread.Owner) && !s.PersonalWork() && s.StepTurn() != restjobs.NobodyTurn && s.Thread.Agent != ""
 }
 
 // canPlan reports whether an agent can plan here now. As with any ticket, the project may still have to reach the Worker.

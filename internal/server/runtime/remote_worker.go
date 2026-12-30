@@ -76,7 +76,7 @@ type remoteWorkerClient struct {
 	client                  *http.Client
 	requireCredentials      bool
 	publisher               restprovider.Publisher
-	// providerToken is the publisher's token, kept only to hide it in text a run leaves behind.
+	// providerToken authenticates published checks and is redacted from agent output.
 	providerToken     string
 	publicationConfig restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
@@ -174,6 +174,8 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	PriorWork     *bool                             `json:"prior_work,omitempty"`
+	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
@@ -188,8 +190,7 @@ type remoteWorkerClaim struct {
 	// NotebookCombine is set by the Controller only for a combine job it admitted. It names the
 	// result to combine, and the Worker prepares the helper files from it.
 	NotebookCombine *remoteWorkerNotebookCombine `json:"notebook_combine,omitempty"`
-	// NotebookFollowup is set by the Controller only for a follow-up in a notebook thread. It names the
-	// earlier job whose changes the follow-up builds on; the follow-up never resumes the thread workspace.
+	// NotebookFollowup identifies the job whose result a Check inspects or a follow-up reads as a patch.
 	NotebookFollowup *remoteWorkerNotebookFollowup `json:"notebook_followup,omitempty"`
 	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
 	ChecksPreset string `json:"checks_preset,omitempty"`
@@ -349,11 +350,15 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
+		if c.sandbox == nil {
+			req.Header.Set("Factory-Ticket-Steps", "1")
+		}
 		req.Header.Set("Factory-Delivery", "1")
 		req.Header.Set("Factory-Continue-PR", "2")
 		req.Header.Set("Factory-Move-PR", "1")
 		req.Header.Set("Factory-Fresh-Copy", "1")
 		req.Header.Set("Factory-Ticket-Start", "1")
+		req.Header.Set("Factory-Ticket-Files", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
@@ -665,7 +670,11 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if claim.Job.Request.Reply && claim.Publication != nil && claim.Publication.Provider != "" {
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
-	if claim.Job.Request.Reply && claim.GitHubProject != nil {
+	start := claim.ticketStart(false)
+	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || !start.PriorWork && *claim.Review != (restjobs.StepReview{})) {
+		return nil, errors.New("invalid read-only check")
+	}
+	if (claim.Job.Request.Reply || claim.Review != nil) && claim.GitHubProject != nil {
 		// A reply reads the project with the claim's token and publishes nothing.
 		if !c.githubProjects || !validRemoteWorkerGitHubProject(*claim.GitHubProject) || claim.GitHubProject.Alias != claim.Job.Request.Repository {
 			return nil, errors.New("remote Worker project claim is invalid; attempt requires operator inspection")
@@ -1403,12 +1412,35 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 		settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 	}
 	native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: c.sandbox, host: c.host}
+	if claim.Review != nil && c.host != nil {
+		native.host = c.host.ReadOnlyWorktree()
+	}
 	return native.runner(settings, keyForNative(native, settings.Provider, apiKey))
 }
 
 // bringsProject reports whether the claim names a project that this Worker does not have in its config.
 func (claim remoteWorkerClaim) bringsProject() bool {
 	return claim.GitHubProject != nil || claim.GitProject != nil || claim.FolderProject != nil
+}
+
+func (claim remoteWorkerClaim) ticketStart(notebook bool) restjobs.TicketStart {
+	prior := claim.PriorWork
+	if prior == nil {
+		// Older Controllers used thread_position as a checkout hint.
+		prior = new(claim.Job.ThreadPosition > 1)
+	}
+	start := restjobs.TicketStart{PriorWork: *prior, Review: claim.Review, Fresh: claim.FreshCopy}
+	switch {
+	case notebook:
+		start.Project = restjobs.NotesProject
+	case claim.FolderProject != nil:
+		start.Project = restjobs.FolderProject
+	case claim.GitProject != nil:
+		start.Project = restjobs.GitLinkProject
+	case claim.GitHubProject != nil:
+		start.Project = restjobs.GitHubProject
+	}
+	return start
 }
 
 // prepareClaimedProject returns the repository that the job's workspace is copied from, up to date.
@@ -1441,7 +1473,10 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		// Drop the token from this attempt's claim once the attempt returns.
 		defer func() { project.Token = "" }()
 	}
-	if claim.Job.Request.Reply {
+	if claim.Review != nil {
+		claim.ProjectReply = &remoteWorkerProjectReply{ThreadID: claim.Job.ThreadID}
+	}
+	if claim.Job.Request.Reply || claim.Review != nil {
 		return runRemoteReplyAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim)
 	}
 	folder := claim.FolderProject != nil
@@ -1566,9 +1601,9 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && !failedPublication {
 		return errors.New("remote Worker execution did not confirm cooperative cancellation; assigned job remains inspectable")
 	}
-	if claim.Job.Request.Reply {
-		// The finish protocol requires arrays, but a reply has no check plan.
-		evidence = restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
+	if claim.Job.Request.Reply || claim.Review != nil {
+		// Neither comments nor check reports run the project's verification plan.
+		evidence = restjobs.VerificationEvidence{Failure: evidence.Failure, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
 	} else if len(evidence.Limitations) == 0 {
 		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut}
 		if len(evidence.Checks) == 0 {

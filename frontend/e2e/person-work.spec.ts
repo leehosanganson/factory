@@ -1,7 +1,7 @@
 import type { Page, Route, TestInfo } from '@playwright/test';
 import { expect, test } from './fixture.js';
 import { awkwardRows, expectNothingBroken } from './awkward-samples.js';
-import { card, lane, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
+import { card, lane, mockEvents, mockTickets, self, signIn, todoRow, type Row } from './tickets-mock.js';
 
 function delayedReply() {
   let resolve!: () => void;
@@ -26,7 +26,7 @@ async function open(page: Page, info: TestInfo, row = ticket(), rest: Row[] = []
     const request = route.request();
     expect(request.method()).toBe('PUT');
     const { working } = request.postDataJSON();
-    expect(request.postDataJSON()).toEqual({ working: expect.any(Boolean) });
+    expect(request.postDataJSON()).toEqual({ working: expect.any(Boolean), shown: expect.objectContaining({ step: '', agent: '' }) });
     writes.push(working);
     if (intercept) return intercept(route);
     if (working) Object.assign(row, me, started);
@@ -58,6 +58,27 @@ test('start an unowned ticket, move back from its menu and complete from Working
   await expect(detail(page).locator('.ticket-state')).toHaveText('Done');
   expect(writes).toEqual([true, false, true]);
   expect(state.completes).toEqual(['herbs']);
+});
+
+test('ticket More keeps the opening assignment across a takeover', async ({ page }, info) => {
+  const row = { ...ticket({ ...me, ...started }), owner_revision: 7 };
+  await mockTickets(page, [row], self);
+  const events = await mockEvents(page);
+  await page.route('**/ui/api/v1/threads/herbs/working', route => route.fulfill({ status: 409, json: { error: { code: 'step_changed' } } }));
+  await page.route('**/ui/api/v1/threads/herbs/entries**', route => route.fulfill({ json: { entries: [] } }));
+  await signIn(page, info);
+  await title(page).click();
+  const more = page.getByRole('button', { name: 'More actions' });
+  await more.press('ArrowDown');
+  await expect(page.getByText('Move to Todo', { exact: true })).toBeFocused();
+  Object.assign(row, { owner: 'bob', owner_name: 'Bob Lee', owner_mine: false, owner_revision: 8, updated_at: new Date().toISOString() });
+  await events.send([row.id]);
+  await expect(page.locator('#thread-assignee')).toContainText('Bob Lee');
+  const put = page.waitForRequest('**/threads/herbs/working');
+  await page.keyboard.press('Enter');
+  expect((await put).postDataJSON()).toEqual({ working: false, shown: { owner: self, agent: '', step: '', revision: 7 } });
+  await expect(page.locator('.action-toast')).toContainText('This ticket has changed.');
+  await expect(detail(page).locator('.ticket-state')).toHaveText('Working');
 });
 
 test('keyboard moves both ways with focus and announcements; an agent cannot move back', async ({ page }, info) => {

@@ -156,10 +156,15 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 }
 
 func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, string, error) {
-	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
+	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil {
 		return nil, "none", nil
 	}
-	for _, job := range s.Jobs {
+	turn := s.turn()
+	back := s.ReviewDecision().CommentBack
+	if !back && (turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "") {
+		return nil, "none", nil
+	}
+	for _, job := range s.stepHistory() {
 		if !job.Status.Terminal() {
 			return nil, "next_run", nil
 		}
@@ -167,8 +172,22 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 	if c.NoStart {
 		return nil, "none", nil
 	}
+	if !back && turn.who == AgentTurn && s.threadStatus(nil) != ThreadStatusNeedsAnswer {
+		step := s.Steps[len(s.Steps)-1]
+		if !c.Stop || c.SteerJobID != step.JobID {
+			return nil, "none", nil
+		}
+		c.Agent = step.Agent
+	}
 	if !c.CanStart {
 		return nil, "", ErrCannotStart
+	}
+	if back {
+		step := s.Steps[len(s.Steps)-1]
+		c.Agent = step.Builder
+		if c.Agent == SkipStep {
+			c.Agent = step.Checker
+		}
 	}
 	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
 	return &req, "none", err

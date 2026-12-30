@@ -252,6 +252,21 @@ Then('my agent cannot write a ticket in {string}', async ({ request }, project: 
   expect(answer.isError).toBe(true);
   expect(answer.content[0].text).toContain('may only read');
 });
+Then('my agent cannot clear the step on {string}', async ({ page, request }, title: string) => {
+  const card = page.getByRole('article').filter({ hasText: title });
+  await expect(card).toContainText('Claude Code is building');
+  const id = await card.locator('[data-thread-id]').getAttribute('data-thread-id');
+  const answer = await askFactory(request, 'update_ticket', { id, agent: '' });
+  expect(answer.isError).toBe(true);
+  expect(answer.content[0].text).toContain('Only a person can change ticket steps.');
+});
+Then('my agent cannot clear the reviewer on {string}', async ({ page, request }, title: string) => {
+  const card = page.getByRole('article').filter({ hasText: title });
+  const id = await card.locator('[data-thread-id]').getAttribute('data-thread-id');
+  const answer = await askFactory(request, 'update_ticket', { id, assignee: '' });
+  expect(answer.isError).toBe(true);
+  expect(answer.content[0].text).toContain('This ticket changed. Read it again.');
+});
 When('my agent writes the ticket {string} in {string}', async ({ request }, title: string, project: string) => {
   const answer = await writeTicket(request, project.toLowerCase(), title);
   expect(await answer.text()).not.toContain('"isError":true');

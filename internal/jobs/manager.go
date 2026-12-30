@@ -139,6 +139,8 @@ func (s Status) Terminal() bool {
 // Request is the only job payload accepted by the manager. It deliberately
 // contains no command, executable, or execution-mode field.
 type Request struct {
+	// AgentOmitted distinguishes an inherited agent from an explicit choice on answer retries.
+	AgentOmitted bool `json:"-"`
 	// InitialCriteria belongs only to thread creation, never to the job.
 	InitialCriteria []string         `json:"-"`
 	Repository      string           `json:"repository"`
@@ -685,6 +687,8 @@ type HarnessSelection struct {
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.
 type AttemptClaim struct {
+	Review     *StepReview
+	StepPrompt string
 	// History is separate from the current run's comments and only for a fresh session.
 	HistoryComments []ThreadEntry
 	HistoryReplies  []ThreadReply
@@ -693,6 +697,7 @@ type AttemptClaim struct {
 	Attempt         AttemptHandle
 	ThreadID        string
 	ThreadPosition  int
+	PriorWork       bool
 	FreshCopy       bool
 	TicketStart     int
 }
@@ -1552,7 +1557,7 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, open Op
 	}
 	for _, entry := range ordered {
 		summary := summarize(entry.snapshot)
-		if thread := m.threads[entry.threadID]; thread != nil && thread.jobIDs[len(thread.jobIDs)-1] == entry.snapshot.ID {
+		if thread := m.threads[entry.threadID]; thread != nil && len(thread.jobIDs) > 0 && thread.jobIDs[len(thread.jobIDs)-1] == entry.snapshot.ID {
 			request := m.threadSnapshotLocked(thread).Thread
 			summary.RequestStatus, summary.RequestClosed = request.Status, request.CompletedAt != nil
 		}

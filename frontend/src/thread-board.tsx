@@ -8,7 +8,7 @@ import { setupNeeds } from './setup-checklist';
 import { RepositoryField } from './repository-field';
 import { agentLabel, AgentField, threadAgentLabel, type AgentChoice } from './agent-field';
 import { startNextRequestFrom } from './request-templates';
-import { backlogOpen, saveBacklogOpen, loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
+import { saveLastPair, backlogOpen, saveBacklogOpen, loadDrafts, loadFolded, loadTrayOpen, saveDrafts, saveFolded, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
 import { assignmentBlock, RequestComposer, type TicketRequest } from './request-composer';
 import type { ThreadAssign } from './assignee-picker';
 import type { Person } from './thread-owner';
@@ -16,7 +16,7 @@ import { cardMove, gapsFor, laneOrder, ownQuestion, priorities, priorityName, th
 import { matchesDueFilter, type DueFilter } from './due-dates';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
-import { MenuButton, Sheet, useLayer, useShortcut } from './layer';
+import { MenuButton, Sheet, useLayer, useMenuOpening, useShortcut } from './layer';
 import { dockedReview, phoneLayout } from './layout';
 import { personWorking, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
@@ -30,9 +30,10 @@ import { discardQuickTicket, sendQuickTicket, setQuickTickets, ticketRequestKey,
 import { useLatestCallback } from './use-latest-callback';
 import { Page } from './page';
 import { personTurn, TurnFace } from './turn';
+import { CheckPicker } from './ticket-steps';
 import { criteriaError, criterionLines } from './ticket-criteria';
 
-export type ThreadRequest = { criteria?: string[]; repository: string; task: string; agent?: string; details?: TicketDetails };
+export type ThreadRequest = { checker?: string; criteria?: string[]; repository: string; task: string; agent?: string; details?: TicketDetails };
 // goalID is attached after the request is queued; it is never part of the create body.
 type Draft = StoredDraft & { error?: string };
 
@@ -238,7 +239,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   const [priorityFilter, setPriorityFilter] = useState('any');
   // labelFilter is any, none, or is:<label>.
   const [labelFilter, setLabelFilter] = useState('any');
-  const [cardMenu, setCardMenu] = useState<{ id: string; view: CardMenuView } | null>(null);
+  const { opening: cardMenu, begin: setCardMenu, close: closeCardMenu } = useMenuOpening<{ thread: Thread; view: CardMenuView }>();
   const quick = useQuickTickets();
   const quickButton = useRef<HTMLButtonElement>(null);
   const wide = useNarrowScreen(dockedReview);
@@ -251,6 +252,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   const [editCriteria, setEditCriteria] = useState('');
   const editIssue = criteriaError(criterionLines(editCriteria));
   const [editRepository, setEditRepository] = useState('');
+  const [editChecker, setEditChecker] = useState('');
   const [editAgent, setEditAgent] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -312,7 +314,9 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   }
 
   function blocked(draft: Draft) {
-    return assignmentBlock({ repositories, agents, queueBlocked }, draft.request.repository, draft.request.agent);
+    const { agent, checker, criteria, repository } = draft.request;
+    if (checker && (!agent || agent === checker || !criteria?.length)) return 'Choose different agents and add success criteria.';
+    return assignmentBlock({ repositories, agents, queueBlocked }, repository, agent) || (checker && assignmentBlock({ repositories, agents, queueBlocked }, repository, checker));
   }
 
   function endDrag() {
@@ -330,6 +334,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     setDrafts((rows) => rows.map((row) => row.key === key ? { ...row, error: undefined } : row));
     try {
       await onQueue(draft.request, draft.requestKey, draft.goalID);
+      saveLastPair(draft.request.repository, draft.request.agent, draft.request.checker);
       setDrafts((rows) => rows.filter((row) => row.key !== key));
     } catch (error) {
       const message = error instanceof TypeError ? 'Could not reach Factory.' : (error as Error).message;
@@ -409,14 +414,15 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
           if (!editTask.trim() || !editRepository.trim()) return;
           const criteria = criterionLines(editCriteria);
           if (editIssue) return;
-          const changed = criteria.join('\n') !== (draft.request.criteria ?? []).join('\n') || editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
-          const request: ThreadRequest = { ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+          const changed = editChecker !== (draft.request.checker ?? '') || criteria.join('\n') !== (draft.request.criteria ?? []).join('\n') || editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
+          const request: ThreadRequest = { checker: criteria.length && editChecker || undefined, ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
           const requestKey = changed ? ticketRequestKey() : draft.requestKey;
           setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>
           <RepositoryField id={`edit-repo-${draft.key}`} label="Edit project" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
           <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>
+          {!!criterionLines(editCriteria).length && (editChecker || editAgent && (agents?.length ?? 0) > 1) && <CheckPicker agents={agents} builder={editAgent} checker={editChecker} change={setEditChecker}/>}
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
           <label htmlFor={`edit-criteria-${draft.key}`}>Success criteria</label>
@@ -427,13 +433,14 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
         </form> : <p className="draft-task">{draft.request.task}</p>}
         {draft.error && <p className="draft-error" data-message="error">{draft.error}</p>}
         {editing !== draft.key && <div className="ticket-label">
+          {draft.request.checker && <span>Check: {agentLabel(agents, draft.request.checker)}</span>}
           {draft.request.agent && <AgentChip name={agentLabel(agents, draft.request.agent) ?? draft.request.agent} avatarOnly/>}
           <span className="ticket-project"><span className="visually-hidden">Project: </span>{folderLabel(draft.request.repository).text}</span>
           {!!draft.request.criteria?.length && <span className="criteria-open"><Icon name="checklist"/>{draft.request.criteria.length}<span className="visually-hidden"> success criteria</span></span>}
           <button type="button" className="secondary" aria-disabled={pending !== null || !!reason} disabled={!!reason} aria-describedby={reason ? `queue-blocked-${draft.key}` : undefined} onClick={() => void queue(draft)}>{pending === draft.key ? 'Sending…' : 'Send'}</button>
           <span className="draft-more-slot" ref={(element) => { if (element) moreButtons.current.set(draft.key, element); else moreButtons.current.delete(draft.key); }}>
             <MenuButton label="More" className="draft-more" menuClassName="draft-options">
-              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditCriteria((draft.request.criteria ?? []).join('\n')); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); }} />
+              <IconButton icon="edit" label="Edit" disabled={pending !== null} onClick={() => { editReturn.current = draft.key; setEditing(draft.key); setEditTask(draft.request.task); setEditCriteria((draft.request.criteria ?? []).join('\n')); setEditRepository(draft.request.repository); setEditAgent(draft.request.agent ?? ''); setEditChecker(draft.request.checker ?? ''); }} />
               <IconButton icon="trash" label="Discard" disabled={pending === draft.key} onClick={() => discardDraft(draft.key)} />
             </MenuButton>
           </span>
@@ -517,29 +524,24 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     });
     return true;
   }
-  const openingForWork = useRef(false);
-  function asks(id: string) {
-    return !(rowOf(id)?.owner_mine && assign?.work);
-  }
-  function assignCard(id: string, ask = asks(id)) {
-    const thread = rowOf(id);
+  const openingForWork = useRef<Thread | undefined>(undefined);
+  function assignCard(id: string, thread = rowOf(id)) {
     if (!thread || !editable(thread) || requestStatus(thread).key !== 'todo') return;
-    if (!ask) {
-      if (thread.owner_mine) void assign?.work?.(thread, true);
+    if (thread.owner_mine && assign?.work) {
+      void assign.work(thread, true);
       return;
     }
     const trigger = document.getElementById(`assignee-${id}`);
     trigger?.focus();
-    openingForWork.current = true;
+    openingForWork.current = thread;
     trigger?.click();
-    openingForWork.current = false;
+    openingForWork.current = undefined;
   }
-  function moveCard(id: string, move: Move) {
-    const thread = rowOf(id);
-    if (!thread) return;
-    if (move === 'working') return assignCard(id);
+  function moveCard(thread: Thread, opening: Thread, move: Move) {
+    const { id } = thread;
+    if (move === 'working') return assignCard(id, opening);
     if (move === 'backlog' || move === 'todo' && thread.backlog) return transfer(id, move);
-    if (move === 'todo') return void assign?.work?.(thread, false);
+    if (move === 'todo') return void assign?.work?.(opening, false);
     const group = threadLane(thread);
     const [first, last] = spots(id, group);
     const at = laneRows(group).findIndex((row) => row.id === id);
@@ -552,6 +554,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     if (sortOrder !== 'newest') return working;
     const [first, last] = spots(thread.id, group);
     const at = laneRows(group).findIndex((row) => row.id === thread.id);
+    if (at < 0 || folded.includes(group)) return [];
     return [...working, ...(at > first ? ['top', 'up'] as const : []), ...(at < last - 1 ? ['down', 'bottom'] as const : [])];
   }
   const { drag, landing, handlers } = useBoardMove(kanban, {
@@ -565,14 +568,13 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     onStart: () => {
       setHeld(threads);
       // The long press that lifts a card opened its menu first.
-      setCardMenu(null);
+      closeCardMenu();
     },
     onEnd: () => setHeld(null),
     onReorder: place,
     canTransfer: id => canTransfer(rowOf(id)),
     onTransfer: transfer,
     onAssign: assignCard,
-    asks,
     onTodo: (id) => {
       const thread = rowOf(id);
       if (!thread || !personWorking(thread) || !assign?.work) return false;
@@ -583,7 +585,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
       const at = laneRows(group).findIndex((row) => row.id === id);
       if (!place(id, group, step < 0 ? at - 1 : at + 2)) announce(step < 0 ? 'Already at the top' : 'Already at the bottom');
     },
-    onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ id, view: 'menu' }); },
+    onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ thread, view: 'menu' }); },
   });
   const accepts = drag?.from === 'todo' && canTransfer(rowOf(drag.id));
   const hovering = accepts && drag?.control;
@@ -605,20 +607,24 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     const card = document.activeElement?.closest('.request-card') ?? document.querySelector('.request-card:hover');
     const id = card?.querySelector<HTMLElement>('.ticket-open')?.dataset.threadId;
     const thread = id ? rowOf(id) : undefined;
-    if (thread && editable(thread)) setCardMenu({ id: thread.id, view });
+    if (thread && editable(thread)) setCardMenu({ thread, view });
     else if (!card) document.querySelector<HTMLElement>(`.ticket-marks [data-mark="${view}"]`)?.click();
   }
   useShortcut('p', () => openMarks('priority'));
   useShortcut('l', () => openMarks('labels'));
-  const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
+  const menuThread = cardMenu ? rowOf(cardMenu.thread.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
   const selectCard = useLatestCallback((...args: Parameters<SelectCard>) => {
     setSheetOpen(false);
     onSelect(...args);
   });
   const checkCard = useLatestCallback((id: string) => { void askCheck(id); });
-  const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
+  const openMenu = useLatestCallback((id: string) => {
+    const thread = rowOf(id);
+    if (thread) setCardMenu({ thread, view: 'menu' });
+  });
   const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
+  const refresh = useLatestCallback((id: string) => assign?.refresh?.(id));
   const canAssign = !!assign;
   const assignPeople = assign?.people;
   const assignAgents = assign?.agents;
@@ -626,7 +632,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   const self = assign?.self;
   const work = useLatestCallback((thread: Thread, working: boolean) => assign?.work?.(thread, working) ?? Promise.resolve());
   const canWork = !!assign?.work;
-  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned, self, work: canWork ? work : undefined, movingToWork: () => openingForWork.current } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned, self, work, canWork]);
+  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned, refresh, self, work: canWork ? work : undefined, movingToWork: () => openingForWork.current } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned, refresh, self, work, canWork]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane, row = false) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} row={row} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}
@@ -840,8 +846,8 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
         {loading ? <>{draftsTray}{emptyState(false)}</> : threads.length || showBacklog || draftsTray || quick.failed.length || quick.open ? board : morePages ? null : emptyState(noMatches)}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
-        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect: selectCard, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
-        onMove={(move) => moveCard(menuThread.id, move)} assign={assign} returnFocus={() => openButton(cardMenu.id)} onClose={() => setCardMenu(null)}/>}
+        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect: selectCard, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ ...cardMenu, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
+        onMove={(move) => moveCard(menuThread, cardMenu.thread, move)} assign={assign} returnFocus={() => openButton(menuThread.id)} onClose={closeCardMenu}/>}
       {footer}
     </div>
     {children}

@@ -51,8 +51,8 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	if thread.completedAt != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if m.blocked(thread) {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadBlocked
+	if err := m.checkMemberStartLocked(thread); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrQueueFull
@@ -167,7 +167,7 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := checkStart(ctx, tx, threadID); err != nil {
+	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
@@ -232,6 +232,13 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	return snapshot, added, false, nil
 }
 
+// A paired answer belongs to the caller's input, not the agent at the time
+// of a retry. Keep this marker only in the idempotency record, never the job.
+type stepAnswerInput struct {
+	Request
+	Omitted *bool `json:"agent_omitted,omitempty"`
+}
+
 func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
 	db, config := s.db, s.config
 	key, request, err := normalizeThreadJobAdmission(config, threadID, key, principalID, request)
@@ -260,11 +267,19 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	var jobID, raw string
 	err = tx.QueryRowContext(ctx, `SELECT job_id,request_json FROM factory_thread_job_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, principalID, threadID, key).Scan(&jobID, &raw)
 	if err == nil {
-		var existing Request
+		var existing stepAnswerInput
 		if json.Unmarshal([]byte(raw), &existing) != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread member record is invalid")
 		}
-		if !sameRequest(existing, request) {
+		if existing.Omitted != nil {
+			if *existing.Omitted != request.AgentOmitted {
+				return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+			}
+			if request.AgentOmitted {
+				request.Agent = ""
+			}
+		}
+		if !sameRequest(existing.Request, request) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
 		return s.finishThreadJob(ctx, tx, threadID, jobID, true)
@@ -272,8 +287,14 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
-	if err := checkUpdateTarget(ctx, tx, threadID, request.UpdateOf); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if request.UpdateOf != "" {
+		current, err := threadMembers(ctx, tx, threadID, "", true)
+		if err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if !current.CanUpdate(request.UpdateOf) {
+			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+		}
 	}
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
@@ -284,7 +305,7 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := checkStart(ctx, tx, threadID); err != nil {
+	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
@@ -301,6 +322,11 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("create PostgreSQL Thread member Job ID")
 	}
+	original := request
+	step, err := followupStep(ctx, tx, threadID, &request, true)
+	if err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
@@ -315,11 +341,28 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread membership")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=$1 AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if request.UpdateOf == "" {
+		if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULLIF(completed_by,''),started_at=NULL,personal_step=false,backlog=false WHERE id=$1 AND completed_at IS NULL AND (completed_by='' OR started_at IS NOT NULL OR personal_step OR backlog)`, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
 	}
-	if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if step != nil {
+		if err = step.save(ctx, tx, jobID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if original.AgentOmitted {
+			original.Agent = ""
+		}
+		encoded, err = json.Marshal(stepAnswerInput{Request: original, Omitted: &original.AgentOmitted})
+		if err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
+		}
 	}
 	// The first Job of a Thread created without a run becomes its initial Job.
 	if position == 1 {
@@ -351,6 +394,19 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 		return snapshot, member, replay, nil
 	}
 	return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
+}
+
+// A finished Check reviews the delivery but does not replace it.
+func (s ThreadSnapshot) CanUpdate(id string) bool {
+	if len(s.Jobs) == 0 {
+		return false
+	}
+	last := s.Jobs[len(s.Jobs)-1]
+	if len(s.Steps) == 0 {
+		return last.CanUpdate(id)
+	}
+	d := s.ReviewDecision()
+	return d.Result != nil && d.Result.ID == id && (last.Request.UpdateOf == "" || last.CanUpdate(id))
 }
 
 // CanUpdate checks the latest job while admitting an update of a reviewed result.

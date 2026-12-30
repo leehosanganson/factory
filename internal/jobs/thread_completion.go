@@ -19,7 +19,7 @@ func completionPrincipal(principalID string, merged bool) (string, error) {
 
 func readyForMerge(snapshot ThreadSnapshot, jobID string) bool {
 	summary := SummarizeThread(snapshot)
-	return jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
+	return summary.ActiveStep == "" && jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
 }
 
 func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
@@ -194,6 +194,11 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	if !completedAt.Valid {
 		if err := checkStart(ctx, tx, id); err != nil {
 			return ThreadSnapshot{}, err
+		}
+		if !merged {
+			if err := s.cancelQueuedStep(ctx, tx, id); err != nil {
+				return ThreadSnapshot{}, err
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread completion")

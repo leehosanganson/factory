@@ -113,7 +113,7 @@ Then('I can review PR number 3 before approving', async ({ page }) => {
 
 const changePath = '**/ui/api/v1/threads/review-correction';
 const changed = (page: Page) => review(page).getByRole('region', { name: 'Changed' });
-async function showUpdate(page: Page, phase: 'updating' | 'checking' | 'behind' | 'failed' | 'ready' | 'current' | 'stopped', id: string, moved = false) {
+async function showUpdate(page: Page, phase: 'updating' | 'checking' | 'behind' | 'failed' | 'ready' | 'current' | 'stopped' | 'skipped', id: string, moved = false) {
   const at = new Date().toISOString();
   const running = phase === 'updating' || phase === 'checking';
   const delivery = moved ? { state: 'refused', reason: 'review_moved', provider: 'github', job_id: id + '-next', at, tries: 1 } : undefined;
@@ -122,14 +122,30 @@ async function showUpdate(page: Page, phase: 'updating' | 'checking' | 'behind' 
   const assets = [{ kind: 'pull_request', number: 3, url, state: 'open', at }];
   const result = { id, status: 'succeeded', created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title }, reply: 'Kept both labels.',
     changes: [{ path: 'map.ts', added: 2, deleted: 1 }], verification: { checks: [{ name: 'tests', outcome: 'passed' }] },
-    pull_request: { number: 3, url, commit: checkedCommit, can_merge: phase === 'ready' || phase === 'current' || phase === 'stopped', update: phase === 'behind' || phase === 'failed', review: { state: 'waiting', behind: phase === 'stopped' } } };
+    pull_request: { number: 3, url, commit: checkedCommit, can_merge: phase === 'ready' || phase === 'skipped' || phase === 'current' || phase === 'stopped', update: phase === 'behind' || phase === 'failed', review: { state: 'waiting', behind: phase === 'stopped' } } };
   const job = { ...result, delivery, id: id + '-next', agent: 'Pip', status: phase === 'failed' ? 'failed' : 'running', reply: undefined, verification: undefined, changes: undefined, pull_request: undefined,
     steps: [{ code: phase === 'checking' ? 'checking' : 'updating', at }] };
   const jobs = phase === 'current' ? [result, { ...job, status: 'succeeded', reply: 'The ticket already includes the latest project changes.' }]
     : phase === 'stopped' ? [result, { ...job, status: 'canceled', steps: [] }]
     : running || phase === 'failed' ? [result, job] : [result];
+  if (phase === 'skipped') {
+    const step = { kind: 'build', job_id: 'run-1', builder: 'Pip', checker: '@skip', agent: 'Pip', round: 1, state: 'succeeded' };
+    Object.assign(thread, { step_turn: 'nobody', state: 'review', steps: [step, { ...step, kind: 'check', agent: '@skip', job_id: 'check' }], review: { job_id: id, latest_id: id } });
+    jobs.unshift({ ...result, id: 'run-1', pull_request: { ...result.pull_request, can_merge: false, commit: 'a'.repeat(40) } });
+  }
   await page.route(changePath, route => route.fulfill({ json: { thread, assets, jobs } }));
 }
+When('I open a published update after skipping Check', async ({ page }) => {
+  await showUpdate(page, 'skipped', 'run-2');
+  await page.route(changePath + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(() => { location.hash = '#request/review-correction'; });
+});
+Then('Check is still skipped and I can approve the update', async ({ page }) => {
+  const ticket = review(page);
+  await expect(ticket.getByRole('list', { name: 'Ticket steps' })).toContainText('Skipped');
+  await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(ticket.getByRole('button', { name: 'Check again' })).toHaveCount(0);
+});
 When('I open a stopped correction with overlapping changes', async ({ page }) => {
   await showUpdate(page, 'stopped', 'run-1');
   await page.route(changePath + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));

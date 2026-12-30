@@ -34,7 +34,9 @@ test('Backlog shows the short update time on each ticket', async ({ page }, info
 test('a Backlog ticket keeps its update time after its assignee changes', async ({ page }, info) => {
   await open(page, info);
   await card(page, 'c').getByRole('button', { name: /Assignee/ }).click();
+  const write = page.waitForRequest(request => request.url().endsWith('/threads/c/owner'));
   await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
+  expect((await write).postDataJSON().shown).toEqual({ owner: '', agent: '', step: '', revision: 0 });
   await expect(card(page, 'c').getByRole('button', { name: /Alice Ray/ })).toBeVisible();
   // The chip that stays after the toast has no room in this list.
   await expect(card(page, 'c').locator('.undo-chip')).toHaveCount(1, { timeout: 15_000 });

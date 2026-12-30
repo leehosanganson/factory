@@ -221,21 +221,24 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	if agent == "" || snapshot.Thread.CompletedAt != nil {
 		return Request{}, false
 	}
-	status := DeriveThreadStatus(snapshot.Jobs, nil)
-	if status != ThreadStatusTodo && status != ThreadStatusDone {
+	status := snapshot.threadStatus(nil)
+	if status != ThreadStatusTodo && status != ThreadStatusDone && !(len(snapshot.Steps) > 0 && status == ThreadStatusNeedsAnswer) {
 		return Request{}, false
 	}
-	task := snapshot.Thread.Task
-	if len(snapshot.Jobs) > 0 {
-		task = snapshot.Jobs[0].Request.Task
+	return ticketRequest(ThreadRepository(snapshot), snapshot.assignmentTask(), agent), true
+}
+
+func (s ThreadSnapshot) assignmentTask() string {
+	if s.Thread.Task != "" || len(s.Jobs) == 0 {
+		return s.Thread.Task
 	}
-	return ticketRequest(ThreadRepository(snapshot), task, agent), true
+	return s.Jobs[0].Request.Task
 }
 
 // repeatsAssignment reports whether a request without a key names the agent that the ticket already has and that already
 // ran. It can be a retry after a lost answer, so it must not start the work again.
 func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
-	if key != "" || len(snapshot.Jobs) == 0 || snapshot.Thread.Agent != agent {
+	if key != "" || len(snapshot.Jobs) == 0 || snapshot.PersonalWork() || snapshot.StepTurn() == NobodyTurn || snapshot.Thread.Agent != agent {
 		return false
 	}
 	if agent == AgentAutomatic {
@@ -244,7 +247,80 @@ func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
 	return snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
 }
 
-func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+// ShownAssignment is compared only after locking the ticket. The job ID distinguishes
+// successive turns even if the same agent is picked again.
+type ShownAssignment struct {
+	Agent    string `json:"agent"`
+	Owner    string `json:"owner"`
+	Step     string `json:"step"`
+	Revision int64  `json:"revision"`
+}
+
+func expectedAssignment(shown []*ShownAssignment) *ShownAssignment {
+	if len(shown) == 0 {
+		return nil
+	}
+	return shown[0]
+}
+
+func (s ThreadSnapshot) activeStep() string {
+	if n := len(s.Steps); s.StepTurn() == AgentTurn && !s.Steps[n-1].State.Terminal() {
+		return s.Steps[n-1].JobID
+	}
+	return ""
+}
+
+func (v *ShownAssignment) matches(s ThreadSnapshot) bool {
+	return v == nil || v.Agent == s.Thread.Agent && v.Owner == s.Thread.Owner && v.Step == s.activeStep() && v.Revision == s.Thread.OwnerRevision()
+}
+
+// Older callers may omit the assignment only outside an active build or check.
+func (v *ShownAssignment) matchesOwnerChange(s ThreadSnapshot) bool {
+	return (v != nil || s.activeStep() == "") && v.matches(s)
+}
+
+type AssignmentChange struct {
+	Shown   *ShownAssignment
+	Owner   *OwnerChoice
+	Restore bool
+	checker string
+}
+
+func (c AssignmentChange) identity(agent string, start bool) string {
+	key := assignmentIdentity(agent, start)
+	if c.checker != "" {
+		key += "/check/" + c.checker
+	}
+	if c.Shown != nil || c.Owner != nil {
+		data, _ := json.Marshal(c)
+		key += "/" + string(data)
+	}
+	return key
+}
+
+func (c AssignmentChange) check(s ThreadSnapshot) error {
+	if c.checker != "" && len(s.Steps) > 0 && !s.ReviewDecision().SendBack {
+		return ErrInvalidTransition
+	}
+	if s.activeStep() != "" && c.Shown == nil {
+		return ErrStepActive
+	}
+	if c.Owner != nil && c.Shown != nil && c.Shown.Owner != c.Owner.Owner && c.Shown.Revision > 0 && c.Restore {
+		if err := (ownerChange{shown: c.Shown, revision: c.Shown.Revision}).check(s, ""); err != nil {
+			return ErrInvalidTransition
+		}
+	}
+	if !c.Shown.matches(s) {
+		return ErrInvalidTransition
+	}
+	return nil
+}
+
+func (m *LocalManager) AssignThreadAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
+	return m.AssignTicketAs(id, key, actor, operator, agent, start, AssignmentChange{})
+}
+
+func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -261,7 +337,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	identity := threadJobIdentity{principalID: actorID, threadID: id, key: key}
 	if key != "" {
 		if record, ok := m.threadAgentKeys[identity]; ok {
-			if record.agent != assignmentIdentity(agent, start) {
+			if record.agent != change.identity(agent, start) {
 				return AgentAssignment{}, ErrIdempotencyConflict
 			}
 			result := AgentAssignment{Thread: m.threadSnapshotLocked(thread), Replayed: true}
@@ -277,6 +353,12 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	var started *Snapshot
 	current := m.threadSnapshotLocked(thread)
+	if err := change.check(current); err != nil {
+		return AgentAssignment{}, err
+	}
+	if current.activeStep() != "" {
+		return AgentAssignment{}, ErrStepActive
+	}
 	var pending *PendingStart
 	if agent != "" && start && m.blocked(thread) {
 		assignmentID, err := newJobID()
@@ -297,8 +379,11 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	thread.pending, thread.reason = pending, ""
 	thread.agent = agent
+	if change.Owner != nil {
+		m.applyOwnerLocked(thread, actorID, ownerChange{OwnerChoice: *change.Owner}, current.Thread)
+	}
 	if key != "" {
-		record := agentKeyRecord{agent: assignmentIdentity(agent, start)}
+		record := agentKeyRecord{agent: change.identity(agent, start)}
 		if started != nil {
 			record.jobID = started.ID
 		}
@@ -308,8 +393,8 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 }
 
 func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request) (Snapshot, error) {
-	if m.blocked(thread) {
-		return Snapshot{}, ErrThreadBlocked
+	if err := m.checkMemberStartLocked(thread); err != nil {
+		return Snapshot{}, err
 	}
 	jobID, err := newJobID()
 	if err != nil {

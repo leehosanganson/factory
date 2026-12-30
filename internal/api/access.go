@@ -33,6 +33,29 @@ type viewer struct {
 	scope *agentScope
 }
 
+// Only record head changes for checks on a ticket already opened by the caller.
+func (h *Handler) markCheckedHead(ctx context.Context, step restjobs.TicketStep, head string) {
+	if store, ok := h.manager.(*restjobs.PostgresStore); ok {
+		store.MarkCheckedHead(ctx, step, head)
+	}
+}
+
+func (h *Handler) filesStore() *restjobs.PostgresStore {
+	store, _ := h.manager.(*restjobs.PostgresStore)
+	return store
+}
+
+// filesOwner is only for a queued run the caller has already opened.
+func (h *Handler) filesOwner(job, project string) (string, error) {
+	store, ok := h.manager.(interface {
+		FilesWorker(id string, notebook bool) (string, error)
+	})
+	if !ok {
+		return "", nil
+	}
+	return store.FilesWorker(job, h.folders.isNotebook(project))
+}
+
 // accessReader returns who may open which project. It asks the store at the first call only.
 type accessReader func() (restjobs.ProjectAccessState, error)
 
@@ -683,8 +706,7 @@ func (h *Handler) freshCopyStore(ticket restjobs.ThreadSnapshot, job restjobs.Sn
 	if thread.CompletedAt != nil || !restjobs.HoldsThread(person, thread.Submitter, thread.Owner) || !seesWholeJob(thread, job, person) {
 		return nil
 	}
-	store, _ := h.manager.(*restjobs.PostgresStore)
-	return store
+	return h.filesStore()
 }
 
 // visibleCopies takes only terminal runs the caller sees in full.
@@ -884,16 +906,18 @@ func (v viewer) seesThreadsIn(projects []string) func(restjobs.ThreadReaders) bo
 // threadWriter is the ticket store without its reads. Each change names the person, and the store itself refuses
 // one who does not hold the ticket. threadChanges first refuses one who may not open it.
 type threadWriter interface {
+	ChangeTicketStep(context.Context, string, string, bool, string, string, string, string, *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
+	StartTicketSteps(id, key, actor string, operator bool, builder, checker string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
 	ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error)
 	AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error)
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
-	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error)
+	AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change restjobs.AssignmentChange) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
-	SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error)
-	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (restjobs.ThreadSnapshot, error)
-	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
+	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
+	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
@@ -984,11 +1008,37 @@ func (t threadChanges) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	return t.store.AdmitThreadJobAs(threadID, idempotencyKey, principalID, request)
 }
 
-func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error) {
+func (t threadChanges) ChangeTicketStep(ctx context.Context, id, actor string, operator bool, job, kind, previous, next string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error) {
 	if err := t.check(id); err != nil {
 		return restjobs.AgentAssignment{}, err
 	}
-	return t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent, start)
+	store, ok := t.store.(interface {
+		ChangeTicketStep(context.Context, string, string, bool, string, string, string, string, ...*restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
+	})
+	if !ok {
+		return restjobs.AgentAssignment{}, errThreadsUnavailable
+	}
+	return store.ChangeTicketStep(ctx, id, actor, operator, job, kind, previous, next, shown)
+}
+
+func (t threadChanges) StartTicketSteps(id, key, actor string, operator bool, builder, checker string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.AgentAssignment{}, err
+	}
+	store, ok := t.store.(interface {
+		StartTicketSteps(string, string, string, bool, string, string, ...*restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
+	})
+	if !ok {
+		return restjobs.AgentAssignment{}, errThreadsUnavailable
+	}
+	return store.StartTicketSteps(id, key, actor, operator, builder, checker, shown)
+}
+
+func (t threadChanges) AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change restjobs.AssignmentChange) (restjobs.AgentAssignment, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.AgentAssignment{}, err
+	}
+	return t.store.AssignTicketAs(id, key, actor, operator, agent, start, change)
 }
 
 // change makes one change to a ticket the person may open.
@@ -1035,21 +1085,21 @@ func (t threadChanges) AssignThreadDatesAs(id, actorID string, operator bool, du
 	})
 }
 
-func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.SetThreadWorkingAs(id, actorID, operator, working)
+		return t.store.SetThreadWorkingAs(id, actorID, operator, working, shown)
 	})
 }
 
-func (t threadChanges) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, backlog)
+		return t.store.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, backlog, shown)
 	})
 }
 
-func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.RestoreThreadOwnerAs(id, actorID, operator, earlier, revision)
+		return t.store.RestoreThreadOwnerAs(id, actorID, operator, earlier, revision, shown)
 	})
 }
 

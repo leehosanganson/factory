@@ -42,6 +42,9 @@ func (h *Handler) lockResult(w http.ResponseWriter, r *http.Request, result stri
 // again may finish it.
 func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
 	return h.moveKeptTicket(ctx, person, kept, func(ctx context.Context, tickets threadWriter, thread restjobs.ThreadSnapshot, run string) error {
+		if len(thread.Jobs) == 0 {
+			return restjobs.ErrNotFound
+		}
 		if waits, err := h.moreWaits(ctx, person, thread, run); waits || err != nil {
 			return err
 		}
@@ -119,7 +122,8 @@ func (h *Handler) moreWaits(ctx context.Context, person viewer, thread restjobs.
 	default:
 		return true, nil
 	}
-	if h.pullRequestJob(thread) != nil || h.waitingFolderChange(thread) != nil || h.folders != nil && h.folders.approving(thread.Thread.ID) {
+	decision := h.ticketReview(thread, person.caller)
+	if decision.published != nil && decision.published.Provider.Provider == restjobs.ProviderGitHub || decision.apply || h.folders != nil && h.folders.approving(thread.Thread.ID) {
 		return true, nil
 	}
 	at := slices.IndexFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return job.ID == kept })

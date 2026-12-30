@@ -90,7 +90,7 @@ func TestMemoryReviewStore(t *testing.T) {
 
 func checkReviewUpgrade(t *testing.T, store reviewTestStore, db *sql.DB, ledger string, migrate func(context.Context) error) {
 	t.Helper()
-	for _, stmt := range append(rewindReviews(), `DELETE FROM `+ledger+` WHERE name LIKE '%job_reviews.sql'`) {
+	for _, stmt := range append(rewindReviews(ledger == "factory_rest_schema_migrations"), `DELETE FROM `+ledger+` WHERE version>=(SELECT version FROM `+ledger+` WHERE name LIKE '%job_reviews.sql')`) {
 		if _, err := db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}
