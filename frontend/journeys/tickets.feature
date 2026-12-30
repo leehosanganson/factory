@@ -8,6 +8,18 @@ Feature: Tickets from the first idea to done
     And the project "Garden"
 
   @phone
+  Scenario: Come back to the person I chose before sending
+    Given "Sam" is on the team
+    When I leave the new ticket "Buy seeds" for "Sam" unsent
+    And I reload the Board without sending
+    And I start a new ticket
+    Then the unfinished ticket "Buy seeds" is still for "Sam"
+    When I press Control and Enter together
+    Then the Board shows "Buy seeds" under "Todo"
+    When I open the ticket "Buy seeds"
+    Then the ticket is with "Sam"
+
+  @phone
   Scenario: See when a teammate starts a ticket
     Given "Sam" is on the team
     When I write the ticket "Water the herbs" for "Sam"
@@ -121,6 +133,44 @@ Feature: Tickets from the first idea to done
     When I press "Start again"
     Then the agent answers "The menu is printed."
     And the ticket says "Ready to review"
+
+  Scenario: Keep writing while a comment is on its way
+    Given the ticket "Buy paint"
+    When I open the ticket "Buy paint"
+    And the next comment takes a while
+    And I comment "Get blue paint"
+    Then I read the comment "Get blue paint"
+    And the comment says "Sending…"
+    And the comment arrives once
+
+  Scenario: Discard a refused comment after another comment arrives
+    Given the ticket "Buy paint"
+    When I open the ticket "Buy paint"
+    And the next comment is refused
+    And I comment "Get blue paint"
+    Then the comment says "Not sent"
+    When I comment "Get green paint"
+    Then the comment "Get green paint" is saved
+    When I reload the ticket
+    Then I see "Get blue paint" before "Get green paint" in the discussion
+    When I discard the comment "Get blue paint"
+    Then I read the comment "Get green paint"
+
+  Scenario Outline: Retry a comment without losing the words
+    Given the ticket "Buy paint"
+    When I open the ticket "Buy paint"
+    And the next comment is <problem>
+    And I comment "Get blue paint"
+    Then the comment says "Not sent"
+    When I reload the ticket
+    Then the comment says "Not sent"
+    When I try the comment again
+    Then the comment arrives once
+
+    Examples:
+      | problem |
+      | offline |
+      | refused |
 
   Scenario: Ask an agent something in a comment
     Given the ticket "Buy paint"

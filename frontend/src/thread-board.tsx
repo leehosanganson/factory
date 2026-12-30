@@ -122,7 +122,7 @@ function useCalmly(wanted: boolean) {
   return wanted && shown;
 }
 
-export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, morePages = false, assign }: {
+export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, peopleError, morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
   supportsBacklog?: boolean;
   loading?: boolean;
@@ -160,6 +160,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   people?: Person[];
   // peopleLoaded is false until that list is read.
   peopleLoaded?: boolean;
+  peopleError?: { retry: () => void; pending: boolean };
   morePages?: boolean;
   // assign lets a card's Assignee picker save a pick; without it cards show the assignee only.
   assign?: ThreadAssign;
@@ -798,7 +799,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
       </span>
     </div>
     <div className={phone ? 'board-tools is-line' : 'board-tools'}>{!belowSetup && ticketTools}</div>
-    <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} peopleLoaded={peopleLoaded} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
+    <RequestComposer labels={kanban || !threads.length ? labelNames : undefined} repositories={repositories} agents={agents} people={people} peopleLoaded={peopleLoaded} peopleError={peopleError} queueBlocked={queueBlocked} pending={pending !== null} onOpen={() => { if (scope === 'project') onScope?.('mine'); }} onCreate={create} onAddTicket={onAddTicket}/>
   </>;
 
   return <Page id="requests" title="Board" label={label} subtitle={subtitle} tools={tools} messages={<>

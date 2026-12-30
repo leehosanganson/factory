@@ -10,21 +10,25 @@ export type OwnerFields = { owner?: string; owner_name?: string; owner_mine?: bo
 const peopleRefreshMs = 30000;
 
 // usePeople loads the people a request can be assigned to, once the session is signed in, and keeps their names fresh. A failed load leaves the list as it was. loaded is false until the first list is here, so an empty one is not taken for everyone being gone.
-export function usePeople(enabled: boolean, csrf: string, accountName?: string): { people: Person[]; loaded: boolean } {
+export function usePeople(enabled: boolean, csrf: string, accountName?: string) {
   const [people, setPeople] = useState<Person[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const load = () => fetch('/ui/api/v1/people', { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) throw new Error();
         const next = (await response.json() as { people?: Person[] }).people ?? [];
         if (controller.signal.aborted) return;
         setPeople((previous) => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
         setLoaded(true);
       })
-      .catch(() => undefined);
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setPending(false); });
     void load();
     const timer = window.setInterval(() => { if (!document.hidden) void load(); }, peopleRefreshMs);
     window.addEventListener('focus', load);
@@ -33,8 +37,9 @@ export function usePeople(enabled: boolean, csrf: string, accountName?: string):
       window.clearInterval(timer);
       window.removeEventListener('focus', load);
     };
-  }, [enabled, csrf, accountName]);
-  return { people, loaded };
+  }, [enabled, csrf, accountName, attempt]);
+  const retry = () => { setPending(true); setAttempt(n => n + 1); };
+  return { people, loaded, peopleError: !loaded && failed ? { retry, pending } : undefined };
 }
 
 // ownerLabel is the request page's owner text: the name, marked "(you)" for the signed-in owner, or "No owner yet".

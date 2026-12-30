@@ -44,6 +44,33 @@ async function send(page: Page) {
   return (await sent).postDataJSON().repository;
 }
 
+for (const from of ['project', 'goal']) {
+  test(`criteria alone keep the original project when opening from another ${from}`, async ({ page }) => {
+    await page.route('**/ui/api/v1/people', route => route.fulfill({ json: { people: [{ id: 'bob', name: 'Bob Lee' }] } }));
+    await openProjects(page, { projects: [bakery(), garden()], address: '#project/p2' });
+    await start(page, 'New ticket');
+    const form = composer(page);
+    await form.getByRole('button', { name: 'Add success criteria' }).click();
+    await form.locator('#draft-criteria').fill('Seeds arrive by Friday');
+    await form.locator('#draft-assignee').click();
+    await page.getByRole('menuitemradio', { name: 'Bob Lee' }).click();
+    await page.keyboard.press('Escape');
+    if (from === 'project') {
+      await page.evaluate(() => { location.hash = '#project/p1'; });
+      await start(page, 'New ticket');
+    } else {
+      const goal = { id: '1', project: 'bakery', name: 'Open the shop', closed: false };
+      await page.route('**/ui/api/v1/goals/1', route => route.fulfill({ json: { goal, progress: { done: 0, total: 0 }, requests: [], pull_requests: [] } }));
+      await page.evaluate(() => { location.hash = '#goal/1'; });
+      await page.getByRole('button', { name: 'New ticket for this goal' }).click();
+    }
+    await expect(chosen(page)).toHaveText('Garden / Names');
+    await expect(form.locator('#draft-criteria')).toHaveValue('Seeds arrive by Friday');
+    await expect(form.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Bob Lee');
+    await expect(form.getByRole('button', { name: from === 'project' ? 'Move to Bakery / Opening plan' : 'Move to Open the shop' })).toBeVisible();
+  });
+}
+
 for (const width of [1280, 390]) test.describe(`projects in use at ${width}`, () => {
   test.use({ viewport: { width, height: 844 } });
   // Assets also lists schedules. The fixture server's schedule belongs to a different project.

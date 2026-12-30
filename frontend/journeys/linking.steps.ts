@@ -40,7 +40,7 @@ When('I post the comment', async ({ page }) => {
 });
 
 Then('the comment links to the decision {string}', async ({ page }, title: string) => {
-  await review(page).getByRole('link', { name: title }).click();
+  await review(page).locator('a.asset-chip').filter({ hasText: title }).click();
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Type: Decision' })).toBeVisible();
 });

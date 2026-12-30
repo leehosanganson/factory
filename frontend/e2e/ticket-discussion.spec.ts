@@ -142,9 +142,11 @@ test('an unsent comment survives a reload', async ({ page }, info) => {
   await page.route('**/threads/spring/comments', route => route.fulfill({ status: 503, json: { error: { code: 'unavailable' } } }));
   const comment = page.getByRole('button', { name: 'Comment', exact: true });
   await comment.click();
-  await expect(comment).toBeEnabled();
+  await expect(page.locator('.ticket-discussion')).toContainText('Not sent yet');
+  await expect(page.getByText('Not sent', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(field).toHaveValue('Not sent yet');
+  await expect(field).toHaveValue('');
+  await expect(page.locator('.ticket-discussion')).toContainText('Not sent yet');
 });
 
 test('an unsent comment stays on its own ticket and is gone once sent or cleared', async ({ page }, info) => {
