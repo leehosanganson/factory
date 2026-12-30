@@ -508,6 +508,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 		{"base", restjobs.FailureReviewChanged, 1}, {"project", restjobs.FailureReviewChanged, 1},
 		{"number", restjobs.FailureReviewChanged, 1}, {"commit", restjobs.FailureReviewChanged, 1},
 		{"denied", restjobs.FailureReviewPermission, 1}, {"offline", restjobs.FailureReviewLookup, 3},
+		{"slow fetch", "", 1}, {"fetch timeout", "review_fetch_timeout", 1}, {"ahead", "", 1}, {"ignored", "", 1},
 		{"slow", restjobs.FailureReviewLookup, 3}, {"recovers", "", 2}, {"changed during fetch", restjobs.FailureReviewChanged, 1},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -563,10 +564,40 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 			defer server.Close()
 			p := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
 			c := &agentGitController{delivery: true, review: &policy}
+			results := resolvedTempDir(t)
+			copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+			thread := filepath.Base(branch)
+			if tc.mode == "ahead" || tc.mode == "ignored" {
+				runScriptAttempt(t, c, 1, scriptAgent{script: "echo ok"}, []string{"true"}, "", results, p)
+				calls.Store(0)
+				tree := filepath.Join(copies, thread, "worktree")
+				mustWrite(t, filepath.Join(tree, "draft"), "private", 0600)
+				if tc.mode == "ahead" {
+					folderTestGit(t, tree, "add", "draft")
+					folderTestGit(t, tree, "commit", "-m", "unpublished")
+				} else {
+					mustWrite(t, filepath.Join(tree, ".git", "info", "exclude"), "draft\n", 0600)
+				}
+			}
+			limit := 6 * time.Second
+			if tc.mode == "slow fetch" || tc.mode == "fetch timeout" {
+				limit += 6 * time.Second
+				c.shortDeadline = tc.mode == "fetch timeout"
+				git, err := exec.LookPath("git")
+				if err != nil {
+					t.Fatal(err)
+				}
+				bin := t.TempDir()
+				mustWrite(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \" $* \" in *' fetch --no-tags -- https:'*) sleep 6;; esac\nexec '"+git+"' \"$@\"\n", 0700)
+				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			}
 			var prompt string
 			start := time.Now()
-			runScriptAttempt(t, c, 1, scriptAgent{script: "echo ok", prompt: &prompt}, []string{"true"}, "", resolvedTempDir(t), p)
-			if elapsed := time.Since(start); elapsed > 6*time.Second || calls.Load() != tc.calls || c.finished.Evidence.Failure != tc.want || (prompt != "") != (tc.want == "") {
+			runScriptAttempt(t, c, 2, scriptAgent{script: "test ! -e draft; test $(git rev-parse HEAD) = " + head + "; echo ok", prompt: &prompt}, []string{"true"}, "", results, p)
+			if tc.mode == "ahead" || tc.mode == "ignored" {
+				checkKeptDraft(t, copies, thread, "draft", "private")
+			}
+			if elapsed := time.Since(start); elapsed > limit || calls.Load() != tc.calls || c.finished.Evidence.Failure != tc.want || (prompt != "") != (tc.want == "") {
 				t.Fatalf("elapsed=%v reads=%d ran=%t failure=%s", elapsed, calls.Load(), prompt != "", c.finished.Evidence.Failure)
 			}
 		})

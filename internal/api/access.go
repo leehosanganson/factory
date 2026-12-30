@@ -633,9 +633,9 @@ func (v viewer) linkOwnThread(ctx context.Context, id string, asset restjobs.Thr
 }
 
 // freshCopyStore limits the choice to holders who can read the queued run in full.
-func (h *Handler) freshCopyStore(ticket restjobs.ThreadSnapshot, person string) *restjobs.PostgresStore {
+func (h *Handler) freshCopyStore(ticket restjobs.ThreadSnapshot, job restjobs.Snapshot, person string) *restjobs.PostgresStore {
 	thread := ticket.Thread
-	if len(ticket.Jobs) < 2 || thread.CompletedAt != nil || !restjobs.HoldsThread(person, thread.Submitter, thread.Owner) || !seesWholeJob(thread, ticket.Jobs[len(ticket.Jobs)-1], person) {
+	if thread.CompletedAt != nil || !restjobs.HoldsThread(person, thread.Submitter, thread.Owner) || !seesWholeJob(thread, job, person) {
 		return nil
 	}
 	store, _ := h.manager.(*restjobs.PostgresStore)

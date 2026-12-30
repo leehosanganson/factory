@@ -628,13 +628,12 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		} else {
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
-                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository', destination.retry_move
+                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository', COALESCE(files.retry_move,false)
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
                 `+postgresFilesSource("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`
-                CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings,
-                    (files.source_status<>'succeeded' AND files.policy_json::jsonb->>'moved'='true') IS TRUE AS retry_move) destination
+                CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings) destination
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
@@ -648,7 +647,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND (NOT destination.retry_move OR $14)
+				AND (files.retry_move IS NOT TRUE OR $14)
 				AND (COALESCE(files.worker_id=ANY($7::text[]),true)
                  OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id

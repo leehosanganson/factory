@@ -116,14 +116,21 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		policy := claim.Publication
 		fetch := ctx
 		if policy.Moved {
-			var cancelFetch context.CancelFunc
-			fetch, cancelFetch = context.WithTimeout(ctx, 5*time.Second)
-			defer cancelFetch()
-			if failure := github.CheckMovedReview(fetch, *policy); failure != "" {
+			lookup, cancelLookup := context.WithTimeout(ctx, 5*time.Second)
+			failure := github.CheckMovedReview(lookup, *policy)
+			cancelLookup()
+			if failure != "" {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, failure)
 			}
+			// Match the Worker's public Git clone budget, within the whole job limit.
+			var cancelFetch context.CancelFunc
+			fetch, cancelFetch = context.WithTimeout(ctx, 2*time.Minute)
+			defer cancelFetch()
 		}
 		if github.CloneReview(fetch, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource) != nil {
+			if errors.Is(fetch.Err(), context.DeadlineExceeded) {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureFetchTimeout)
+			}
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
@@ -153,11 +160,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		ws, err = manager.CreateContext(ctx, id)
 	}
 	if err == nil && continuing && resume {
-		dirty, statusErr := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "status", "--porcelain", "--untracked-files=all"))
-		if statusErr != nil || dirty == "" && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+		// Even a clean checkout may contain private commits or ignored files.
+		keep := claim.Publication.Moved
+		if !keep {
+			dirty, statusErr := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "status", "--porcelain", "--untracked-files=all"))
+			if statusErr != nil || dirty == "" && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+			}
+			keep = dirty != ""
 		}
-		if dirty != "" {
+		if keep {
 			// Cleanup ignores non-ticket names. If interrupted after the rename,
 			// the missing-copy path above rebuilds from the review on restart.
 			resume = false
@@ -165,6 +177,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if err == nil {
 				ws, err = manager.CreateAgain(ctx, id)
 			}
+		}
+	}
+	if err == nil && continuing && claim.Publication.Moved {
+		head, err := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		if err != nil || head != reviewHead {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 		}
 	}
 	if err == nil && resume {

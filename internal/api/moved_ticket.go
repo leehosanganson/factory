@@ -36,11 +36,15 @@ type freshChoice struct {
 // Only a holder who can see the run may leave its local work behind. Recheck
 // the exact choice under the same lock used for moves and Worker claims.
 func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapshot, person string, confirm *freshChoice) *freshChoice {
-	store := h.freshCopyStore(ticket, person)
+	index := slices.IndexFunc(ticket.Jobs, func(j restjobs.Snapshot) bool { return !j.Status.Terminal() })
+	if index < 1 {
+		return nil
+	}
+	job := ticket.Jobs[index]
+	store := h.freshCopyStore(ticket, job, person)
 	if store == nil {
 		return nil
 	}
-	job := ticket.Jobs[len(ticket.Jobs)-1]
 	agent, project := job.Request.Agent, job.Request.Repository
 	if job.Status != restjobs.StatusQueued || job.CancellationRequested || agent == "" || h.folders.isNotebook(project) {
 		return nil

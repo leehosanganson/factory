@@ -14,6 +14,9 @@ import (
 func TestPostgresMovedTicketFresh(t *testing.T) {
 	f := newFilesTicket(t)
 	f.follow("widget", "codex")
+	first := f.next
+	f.claims++
+	f.follow("widget", "codex")
 	h := f.h
 	h.harness.compute["one"] = computeRecord{name: "Birch", paused: true}
 	h.harness.compute["two"] = computeRecord{name: "Alder"}
@@ -58,7 +61,13 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 	if err := json.Unmarshal([]byte(detail), &ticket); err != nil {
 		t.Fatal(err)
 	}
-	body := string(ticket.Jobs[1].Fresh)
+	body := string(ticket.Jobs[2].Fresh)
+	if !strings.Contains(body, first) || len(ticket.Jobs[1].Fresh) != 0 {
+		t.Fatal("expected a single confirmation for the first correction")
+	}
+	if call("alice", "POST", strings.Replace(body, first, f.next, 1)).Code != 409 {
+		t.Fatal("confirmed a later correction")
+	}
 	if call("bob", "POST", body).Code < 400 {
 		t.Fatal("non-owner started work")
 	}
@@ -91,14 +100,21 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 	if after := call("alice", "GET", "").Body.String(); strings.Contains(after, "Waiting for files") || strings.Contains(after, "\"fresh\":") {
 		t.Fatal("still waiting for files after confirmation")
 	}
+	var started postgresHTTPWorkerClaim
 	for range 2 {
 		got := claim("after", 200)
-		if !strings.Contains(got, `"thread_position":1`) || !strings.Contains(got, "first") || !strings.Contains(got, "next") || !strings.Contains(got, f.next) {
+		if !strings.Contains(got, `"thread_position":1`) || !strings.Contains(got, "first") || !strings.Contains(got, "next") || json.Unmarshal([]byte(got), &started) != nil || started.Job.ID != first {
 			t.Fatal("missing history, fresh copy or correction")
 		}
 	}
 	claim("duplicate", 204)
 	if call("alice", "POST", body).Code != 409 {
 		t.Fatal("confirmed while running")
+	}
+	if got := finishPostgresHTTPWorkerJob(t, h, started); got.Code != 204 && got.Code != 200 {
+		t.Fatal(got.Code)
+	}
+	if got := claim("second", 200); !strings.Contains(got, f.next) || strings.Contains(got, `"thread_position":1`) {
+		t.Fatal("second correction did not follow the first")
 	}
 }

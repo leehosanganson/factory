@@ -26,13 +26,14 @@ Then('I see the agent working on Alder with the original pull request', async ({
   await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
 });
 
-When('I open a returned ticket waiting for Birch', async ({ page }) => {
+When('I open a returned ticket with two corrections waiting for Birch', async ({ page }) => {
   const id = 'moved-ticket';
   const at = new Date().toISOString();
   const thread = { id, mine: true, queued: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
   const fresh = { job: 'correction', source: 'Birch', destination: 'Alder', revision: 2 };
-  const job = { id: fresh.job, created_at: at, updated_at: at, status: 'queued', fresh, waiting: 'Waiting for files on Birch', specification: { repository: 'site', task: 'Keep it above the list.' } };
-  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs: [job] } }));
+  const first = { id: fresh.job, created_at: at, updated_at: at, status: 'queued', waiting: 'Waiting for files on Birch', specification: { repository: 'site', task: 'Keep it above the list.' } };
+  const second = { ...first, id: 'later', fresh, specification: { repository: 'site', task: 'Add a marker.' } };
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs: [first, second] } }));
   await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(id => { location.hash = '#request/' + id; }, id);
 });

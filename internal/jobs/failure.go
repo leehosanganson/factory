@@ -14,6 +14,7 @@ const (
 	FailureReviewHistory    Failure = "review_history"
 	FailureReviewLocal      Failure = "review_local"
 	FailureReviewFetch      Failure = "review_fetch"
+	FailureFetchTimeout     Failure = "review_fetch_timeout"
 	FailureUpdateWorker     Failure = "update_worker"
 	FailureNoChanges        Failure = "no_changes"
 	FailureTimeout          Failure = "timeout"
@@ -40,6 +41,7 @@ var failureReasons = map[Failure]string{
 	FailureReviewHistory:    "The branch no longer contains the reviewed commit. Check its history on GitHub.",
 	FailureReviewLocal:      "This computer has work that could be lost. Check its saved copy.",
 	FailureReviewFetch:      "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
+	FailureFetchTimeout:     "Factory ran out of time fetching the pull request branch. Try again.",
 	FailureUpdateWorker:     "This computer needs an update.",
 	FailureNoChanges:        "The agent finished without changing any files, so there is no pull request.",
 	FailureTimeout:          "The run reached its time limit.",

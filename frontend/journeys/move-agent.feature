@@ -25,10 +25,10 @@ Feature: Change an agent's setup
     When I open a correction after the agent moved from Birch to Alder
     Then I see the agent working on Alder with the original pull request
 
-  Scenario: Wait for local changes after moving the agent
+  Scenario: Wait for local changes with two corrections queued after moving the agent
     Given a Factory that is ready for work
     And I am signed in
-    When I open a returned ticket waiting for Birch
+    When I open a returned ticket with two corrections waiting for Birch
     Then I see which files stay on Birch before restarting on Alder
     When I cancel the fresh start
     Then the ticket is still waiting for Birch

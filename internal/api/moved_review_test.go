@@ -16,7 +16,7 @@ import (
 )
 
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "queue", "restart", "retry", "different base", "gitlab"} {
+	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "queue", "restart", "retry", "return", "onward", "after fetch", "agent failed", "different base", "gitlab"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -51,8 +51,18 @@ func TestPostgresMovedReview(t *testing.T) {
 				t.Helper()
 				a := c.Attempt
 				attempt := restjobs.AttemptHandle{JobID: a.JobID, WorkerID: a.WorkerID, BootID: a.BootID, Generation: a.Generation, OwnerToken: a.OwnerToken}
-				if how == "unsent" {
-					if err := s.FinishRemoteAttempt(attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureWorkspace}); err != nil {
+				if how == "agent failed" {
+					if err := s.FinishRemoteAttempt(attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureChecks, Run: &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}}); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if how == "unsent" || how == "fetch failed" {
+					failure := restjobs.FailureWorkspace
+					if how == "fetch failed" {
+						failure = restjobs.FailureReviewFetch
+					}
+					if err := s.FinishRemoteAttempt(attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: failure}); err != nil {
 						t.Fatal(err)
 					}
 					return
@@ -170,11 +180,28 @@ func TestPostgresMovedReview(t *testing.T) {
 					}
 				}
 				return
-			case "retry":
-				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission} {
-					c := claim("two", fmt.Sprint("try-", i), 200)
+			case "retry", "return", "onward", "after fetch", "agent failed":
+				worker := "two"
+				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory, "review_fetch_timeout"} {
+					c := claim(worker, fmt.Sprint("try-", i), 200)
 					if c.Publication == nil || !c.Publication.Moved || c.Publication.PreviousCommit != out.Commit {
 						t.Fatal("retry bypassed the moved review check")
+					}
+					next()
+					claim(worker, fmt.Sprint("blocked-", i), 204)
+					if owner, err := s.FilesWorker(f.next, false); err != nil || owner != "one" {
+						t.Errorf("before fetch: owner %q, error %v", owner, err)
+					}
+					if mode == "after fetch" || mode == "agent failed" {
+						if mode == "agent failed" {
+							finish(c, mode)
+						} else {
+							finish(c, "uncertain")
+						}
+						if owner, err := s.FilesWorker(f.next, false); err != nil || owner != "two" {
+							t.Fatal("lost local work after fetch", owner, err)
+						}
+						return
 					}
 					a := c.Attempt
 					body := fmt.Sprintf(`{"generation":%d,"owner_token":%q,"worker_id":%q,"boot_id":%q,"status":"failed","evidence":{"failure":%q,"checks":[],"limitations":[%q]}}`, a.Generation, a.OwnerToken, a.WorkerID, a.BootID, failure, restjobs.LimitationAgentNotVerdict)
@@ -182,7 +209,18 @@ func TestPostgresMovedReview(t *testing.T) {
 					if w.Code != 200 || !strings.Contains(detail(), failure.Reason()) {
 						t.Fatalf("missing reason for %s; status %d", failure, w.Code)
 					}
-					next()
+					if owner, err := s.FilesWorker(f.next, false); err != nil || owner != "one" {
+						t.Errorf("after %s: owner %q, error %v", failure, owner, err)
+					}
+					if i == 0 && mode != "retry" {
+						worker = "one"
+						if mode == "onward" {
+							worker = "three"
+						}
+						h.harness.isolation[worker] = workerIsolation{moveAgents: true, seen: f.now}
+						h.harness.agents["codex"].created.worker = worker
+						h.harness.agents["codex"].moved++
+					}
 				}
 				return
 			case "restart":
@@ -246,6 +284,12 @@ func TestPostgresMovedReview(t *testing.T) {
 				c := claim("two", "fresh", 200)
 				if c.Job.ThreadPosition < 2 || c.Publication == nil || !c.Publication.Moved || c.Publication.PullNumber != 3 || c.Publication.PreviousCommit != strings.Repeat("a", 40) {
 					t.Fatal("fresh start lost original review or used unconfirmed commit")
+				}
+				finish(c, "fetch failed")
+				next()
+				claim("two", "without-consent", 204)
+				if !strings.Contains(detail(), `"destination":"Alder"`) {
+					t.Fatal("failed fetch prevented another confirmation")
 				}
 				return
 			case "old":

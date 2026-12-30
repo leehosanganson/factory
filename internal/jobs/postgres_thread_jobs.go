@@ -202,24 +202,33 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }
 
-// Only the latest run can release the files. For legacy failures on another Worker,
-// keep the original owner until a success, confirmed fresh start or review move.
+// A moved claim is not a checkout. Until a run or publication is recorded,
+// keep the previous files but require another review check on the next claim.
+const postgresMoveState = `
+		LEFT JOIN factory_rest_remote_publication_policy saved ON saved.job_id=run.id AND saved.generation=owner.generation
+		LEFT JOIN factory_job_verification_evidence evidence ON evidence.job_id=run.id
+		CROSS JOIN LATERAL (SELECT (saved.policy_json::jsonb->>'moved'='true' AND run.status<>'succeeded'
+			AND evidence.evidence_json::jsonb->'run' IS NULL
+			AND NOT EXISTS (SELECT 1 FROM factory_job_provider_attempts intent WHERE intent.job_id=run.id)) IS TRUE AS pending) move`
+
+// Legacy failures elsewhere also leave the original owner unchanged.
 // The run is j, its membership m and its Thread t.
 // A notebook run has a workspace of its own and goes on only from an earlier result, so failures leave it free.
 // The first run in another project is free too. Outside a notebook it finds no workspace there, so it fails on any Worker.
 func postgresFilesSource(notebook string) string {
-	return ` LEFT JOIN LATERAL (SELECT first_value(owner.worker_id) OVER (ORDER BY CASE
+	return ` LEFT JOIN LATERAL (SELECT first_value(move.pending) OVER (ORDER BY earlier.position DESC) AS retry_move,
+		first_value(owner.worker_id) OVER (ORDER BY move.pending, CASE
 			WHEN run.status='succeeded' OR run.request_json::jsonb->>'_fresh' IS NOT NULL OR saved.policy_json::jsonb->>'moved'='true'
 			THEN -earlier.position ELSE earlier.position END) AS worker_id,
 			run.id AS source_id, run.status AS source_status, saved.policy_json
 		FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
-		LEFT JOIN factory_rest_remote_publication_policy saved ON saved.job_id=run.id AND saved.generation=owner.generation
+` + postgresMoveState + `
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
 		AND (run.status='succeeded' OR NOT ` + notebook + `)
-		ORDER BY earlier.position DESC LIMIT 1) files ON true
+		ORDER BY move.pending, earlier.position DESC LIMIT 1) files ON true
 		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id `
 }
 
