@@ -133,4 +133,4 @@ Found a problem or have an idea? [Open an issue](https://github.com/leehosangans
 
 ## Licence
 
-[MIT](LICENSE)
+[MIT](LICENSE). See [third-party licences](THIRD-PARTY-LICENSES.md) for the dashboard font.
