@@ -356,6 +356,8 @@ The latest check shows proof beside each criterion. A passing result ticks the l
 
 **Approve** asks the usual questions about failed or missing checks on the builder’s work, unsent notes and a different open folder branch. It merges the checked GitHub commit or applies the folder change and closes the ticket. An answer without file changes needs no merge. Changed criteria or a different published commit require a fresh check. When Factory sees a different commit, it saves that the check is out of date before offering **Check again**. The owner can repeat just Check, even if someone else started it or skipped Build. Each Check uses the latest pull request commit when it starts. If that commit is unavailable, Check fails rather than reading older files.
 
+For notes, **Check** and **Check again** read the proposed notes, including pictures and deletions. If the proposal is missing, the check fails. The checker’s edits are discarded. Only the builder’s changes are available to keep.
+
 Remove the last criterion to skip a pending Check. A running Check finishes without asking a question. You can approve an available result or use **Send back** without another Check. An answer to an earlier checker question goes to the same agent as ordinary work, not a Check. If GitHub refuses the merge, the ticket stays open and shows the reason.
 
 ## Saved requests

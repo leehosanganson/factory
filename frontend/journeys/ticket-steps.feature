@@ -21,6 +21,14 @@ Feature: Build and check on one ticket
     Then the ticket is done
     And the note "recipe" in the folder "kitchen" says "Bread"
 
+  Scenario: Check a proposed note without keeping the checker's edits
+    When I make the project "Garden"
+    And I give "Write the recipe" to Claude Code and Tester
+    Then the proof for the recipe says "Bread in the proposed note"
+    When I keep the result
+    Then the ticket is done
+    And the note "Recipe" in "Garden" says "Bread"
+
   Scenario: Change a criterion after a pass and ask only Tester to check again
     When I give "Write the recipe" to Claude Code and Tester
     Then the proof for the recipe says "Bread in recipe.md"

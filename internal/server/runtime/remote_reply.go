@@ -120,7 +120,8 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if r := claim.Review; r != nil && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
 		return harness.Reply{}, nil, errCheckCommit
 	}
-	source := restjobs.TicketStart{Position: claim.Job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy}.Source()
+	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
+	source := claim.ticketStart(notebook).Source()
 	published := source == restjobs.PublishedFiles
 	if published {
 		root, err = publishedCheckRoot(ctx, config, client, claim)
@@ -134,6 +135,10 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 			return harness.Reply{}, nil, err
 		}
 	}
+	return replyInProject(ctx, config, client, claim, runner, root, source)
+}
+
+func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root string, source restjobs.TicketSource) (harness.Reply, *restjobs.HandIn, error) {
 	base, err := serverResultsBase()
 	if err != nil {
 		return harness.Reply{}, nil, err
@@ -153,12 +158,14 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	state := replyTicketState
 	var ws restworkspace.Workspace
 	var ok bool
-	if published {
+	if source == restjobs.PublishedFiles {
 		ws, err = restworker.PublishedCheck(ctx, manager, claim.Job.ID, claim.Review)
 		if err != nil {
 			return harness.Reply{}, nil, errCheckCommit
 		}
 		ok = true
+	} else if source == restjobs.NotebookResultFiles {
+		ws, ok = notebookResultCopy(ctx, claim, root, manager)
 	} else if claim.Review == nil || source == restjobs.BuilderFiles {
 		ws, ok = ticketWorkCopy(ctx, config, claim, root, results, manager)
 	}
@@ -198,6 +205,26 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	left := handIn.read(func(text string) string { return redactAttemptSecrets(text, client, claim) })
 	reply, err = threadReply(reply)
 	return reply, left, err
+}
+
+// A follow-up patch can be truncated and omits binary data. Check the complete
+// result branch instead, without moving the current notebook or sharing its Git state.
+func notebookResultCopy(ctx context.Context, claim remoteWorkerClaim, root string, manager *restworkspace.Manager) (restworkspace.Workspace, bool) {
+	previous := claim.NotebookFollowup
+	if previous == nil || !remoteWorkerJobIDPattern.MatchString(previous.Previous) {
+		return restworkspace.Workspace{}, false
+	}
+	ref := "refs/heads/factory/" + previous.Previous[:8]
+	commit, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--verify", ref+"^{commit}"))
+	if err != nil {
+		return restworkspace.Workspace{}, false
+	}
+	tree, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--verify", commit+"^{tree}"))
+	if err != nil {
+		return restworkspace.Workspace{}, false
+	}
+	ws, err := manager.CreateRevisionContext(ctx, claim.Job.ID, restworkspace.SourceRevision{Commit: commit, Tree: tree})
+	return ws, err == nil
 }
 
 // ticketWorkCopy makes the workspace of a reply from what the ticket's earlier runs on this Worker left. It reports

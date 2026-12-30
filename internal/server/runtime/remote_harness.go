@@ -78,7 +78,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	directory := "tasks"
 	// A notebook follow-up starts from the notebook's current version in a workspace of its own.
 	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
-	followup := thread && notebook && job.ThreadPosition > 1
+	files := claim.ticketStart(notebook).Source()
+	followup := thread && files == restjobs.NotebookFollowupFiles
 	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
 	if thread {
 		if !remoteWorkerJobIDPattern.MatchString(job.ThreadID) || job.ThreadPosition < 1 {
@@ -102,8 +103,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var err error
 	var ws restworkspace.Workspace
 	copies := filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)
-	source := restjobs.TicketStart{Position: job.ThreadPosition, Fresh: claim.FreshCopy}.Source()
-	resume := thread && source == restjobs.KeptFiles && !followup
+	resume := thread && files == restjobs.KeptFiles
 	if resume && (claim.TicketStart > 0 || continuing && claim.Publication.Moved) {
 		resume, err = restworkspace.ResumeTicket(copies, id, claim.TicketStart)
 		if err != nil {

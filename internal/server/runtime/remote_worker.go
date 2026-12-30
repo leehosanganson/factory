@@ -188,8 +188,7 @@ type remoteWorkerClaim struct {
 	// NotebookCombine is set by the Controller only for a combine job it admitted. It names the
 	// result to combine, and the Worker prepares the helper files from it.
 	NotebookCombine *remoteWorkerNotebookCombine `json:"notebook_combine,omitempty"`
-	// NotebookFollowup is set by the Controller only for a follow-up in a notebook thread. It names the
-	// earlier job whose changes the follow-up builds on; the follow-up never resumes the thread workspace.
+	// NotebookFollowup identifies the job whose result a Check inspects or a follow-up reads as a patch.
 	NotebookFollowup *remoteWorkerNotebookFollowup `json:"notebook_followup,omitempty"`
 	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
 	ChecksPreset string `json:"checks_preset,omitempty"`
@@ -668,7 +667,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if claim.Job.Request.Reply && claim.Publication != nil && claim.Publication.Provider != "" {
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
-	start := restjobs.TicketStart{Position: claim.Job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy}
+	start := claim.ticketStart(false)
 	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || claim.Job.ThreadPosition == 1 && *claim.Review != (restjobs.StepReview{})) {
 		return nil, errors.New("invalid read-only check")
 	}
@@ -1419,6 +1418,21 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 // bringsProject reports whether the claim names a project that this Worker does not have in its config.
 func (claim remoteWorkerClaim) bringsProject() bool {
 	return claim.GitHubProject != nil || claim.GitProject != nil || claim.FolderProject != nil
+}
+
+func (claim remoteWorkerClaim) ticketStart(notebook bool) restjobs.TicketStart {
+	start := restjobs.TicketStart{Position: claim.Job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy}
+	switch {
+	case notebook:
+		start.Project = restjobs.NotesProject
+	case claim.FolderProject != nil:
+		start.Project = restjobs.FolderProject
+	case claim.GitProject != nil:
+		start.Project = restjobs.GitLinkProject
+	case claim.GitHubProject != nil:
+		start.Project = restjobs.GitHubProject
+	}
+	return start
 }
 
 // prepareClaimedProject returns the repository that the job's workspace is copied from, up to date.

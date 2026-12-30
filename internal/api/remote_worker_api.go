@@ -187,7 +187,7 @@ type remoteNotebookCombineDTO struct {
 	Request string `json:"request"`
 }
 
-// remoteNotebookFollowupDTO names the earlier job in a notebook thread whose changes a follow-up
+// remoteNotebookFollowupDTO identifies the result a Check reads or an ordinary follow-up
 // builds on. The Controller reads it from the Thread, never from the claim request.
 type remoteNotebookFollowupDTO struct {
 	Previous string `json:"previous"`
@@ -216,7 +216,7 @@ func (h *Handler) notebookFollowupFor(claim restjobs.AttemptClaim) (*remoteNoteb
 		if earlier.Request.Repository != claim.Job.Request.Repository || earlier.Status != restjobs.StatusSucceeded {
 			continue
 		}
-		if earlier.Verification != nil && len(earlier.Verification.Changes) > 0 {
+		if earlier.Verification != nil && (len(earlier.Verification.Changes) > 0 || earlier.Verification.ChangesTruncated) {
 			return &remoteNotebookFollowupDTO{Previous: earlier.ID}, nil
 		}
 	}
@@ -804,8 +804,20 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	start := restjobs.TicketStart{Position: job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
+	switch {
+	case folderProject != nil && slices.Contains(folders.Notebooks, folderProject.Alias):
+		start.Project = restjobs.NotesProject
+	case folderProject != nil:
+		start.Project = restjobs.FolderProject
+	case gitProject != nil:
+		start.Project = restjobs.GitLinkProject
+	case githubProject != nil:
+		start.Project = restjobs.GitHubProject
+	}
+	source := start.Source()
 	var notebookFollowup *remoteNotebookFollowupDTO
-	if folderProject != nil && claim.ThreadID != "" && claim.ThreadPosition > 1 {
+	if source == restjobs.NotebookFollowupFiles || source == restjobs.NotebookResultFiles {
 		followup, followupErr := h.notebookFollowupFor(claim)
 		if followupErr != nil {
 			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
@@ -839,8 +851,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
-	start := restjobs.TicketStart{Position: job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
-	if job.ThreadPosition > 1 && start.Source() == restjobs.ProjectFiles {
+	if job.ThreadPosition > 1 && source == restjobs.ProjectFiles {
 		// Keep the real position for history, but provision a new workspace like a first run.
 		job.ThreadPosition = 1
 	}

@@ -1155,7 +1155,9 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !lastStep && !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review, offered ?? saved, thread.review?.latest_id ?? job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
-  const pairApproval = offered ? approval : { button: null, question: null, error: approval.error };
+  const pairApproval = notesRow && review.notes && review.notes.job.id === thread.review?.job_id
+    ? notebookRow(review.notes.decision, open && <CompleteButton review={review}/>)
+    : offered ? approval : { button: null, question: null, error: approval.error };
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);

@@ -206,7 +206,22 @@ func TestNotebookFollowupAppearsInTheClaimJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.NotebookFollowup == nil || got.NotebookFollowup.Previous != first.Job.ID {
-		t.Fatalf("claim notebook_followup = %+v in %s, want previous %s", got.NotebookFollowup, response.Body.String(), first.Job.ID)
+		t.Fatalf("claim notebook_followup = %+v, want previous %s", got.NotebookFollowup, first.Job.ID)
+	}
+	for _, files := range []bool{true, false} {
+		store.claim.Review = &restjobs.StepReview{Files: files}
+		req = httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Factory-Ticket-Steps", "1")
+		response = httptest.NewRecorder()
+		handler.remoteClaim(response, req, store)
+		got.NotebookFollowup = nil
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &got) != nil {
+			t.Fatalf("check claim: %d", response.Code)
+		}
+		if (got.NotebookFollowup != nil) != files || files && got.NotebookFollowup.Previous != first.Job.ID {
+			t.Fatalf("check files=%t: got %+v", files, got.NotebookFollowup)
+		}
 	}
 }
 
