@@ -612,7 +612,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureNoChanges
 		} else if blocked && publication != nil && publication.Held != nil {
 			evidence.Failure = restjobs.FailureSecret
-		} else if errors.Is(err, restprovider.ErrPushRefused) {
+		} else if errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrDescriptionRefused) {
 			evidence.Failure = refusalReason(err)
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish

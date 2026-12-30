@@ -32,6 +32,188 @@ func initialDelivery(t *testing.T) (*PostgresStore, AttemptClaim, string) {
 	return s, a, ticket.Thread.ID
 }
 
+func TestAutomaticCorrectionCheck(t *testing.T) {
+	s, first, thread := initialDelivery(t)
+	ctx := t.Context()
+	out := testDelivery(first.Job.ID)
+	must(t, s.FinishRemotePublicationAttempt(first.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}))
+	_, _, _, err := s.AdmitThreadJobAs(thread, "correct", "alice", Request{Repository: "widget", Task: "correct"})
+	must(t, err)
+	worker := first.Attempt.WorkerID
+	a, err := s.ClaimRemoteAttempt(ctx, "correction", worker, "boot", []string{"widget"}, false)
+	must(t, err)
+	_, err = s.BindRemotePublicationPolicy(a.Attempt, RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+	must(t, err)
+	out.Commit = strings.Repeat("b", 40)
+	must(t, s.RecordDeliveryIntent(a.Attempt, out.Commit, []byte(`{}`)))
+	must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}))
+	_, err = s.db.Exec(`UPDATE factory_deliveries SET changed_at=now()-interval '6 seconds'`)
+	must(t, err)
+	if d, err := s.TakeWorkerDelivery(ctx, worker, "old", true, false); err != nil || d != nil {
+		t.Fatal("older worker took the correction", err)
+	}
+	d, err := s.TakeDelivery(ctx, worker, "new")
+	if err != nil || d == nil || !d.Check || d.Policy.Branch != out.Branch || d.Policy.PullNumber != out.Number || d.Commit != out.Commit {
+		t.Fatal("did not check the same pull request and new commit", err)
+	}
+	must(t, s.ResolveDelivery(ctx, d.JobID, worker, "new", d.OwnerToken, d.Version, &out, false))
+	updated, err := s.GetThread(thread)
+	if err != nil || updated.Jobs[1].Status != StatusSucceeded || updated.Thread.CompletedAt != nil {
+		t.Fatal("expected a confirmed correction on an open ticket", err)
+	}
+}
+
+func TestMovedCorrectionCheck(t *testing.T) {
+	w := newFilesWorld(t)
+	s, ctx := w.store, t.Context()
+	thread, first := w.ticket("widget")
+	w.want("one", first)
+	original := w.claims[first].Attempt
+	out := testDelivery(first)
+	policy := RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"}
+	_, err := s.BindRemotePublicationPolicy(original, policy)
+	must(t, err, s.RecordRemotePublicationCommit(original, out.Commit))
+	must(t, s.FinishRemotePublicationAttempt(original, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}))
+	correct := Request{Repository: "widget", Agent: "writer", Task: "correct"}
+	_, _, _, err = s.AdmitThreadJobAs(thread, w.key(), "alice", correct)
+	must(t, err)
+	folders := FolderEligibility{MovedAgents: []string{"writer"}, ReviewDestinations: map[string]RemotePublicationPolicy{"widget": policy}}
+	claim, err := s.ClaimRemoteAttemptWithFolders(ctx, w.key(), "two", "boot", []string{"widget"}, folders, true, folders.MovedAgents, []HarnessSelection{{Agent: "writer", SessionRevision: 2}})
+	must(t, err)
+	if err := s.FinishRemoteAttempt(claim.Attempt, StatusFailed, VerificationEvidence{Failure: FailureDescriptionPermission}); err == nil {
+		t.Fatal("accepted a refused description edit before a send")
+	}
+	out.Commit = strings.Repeat("b", 40)
+	must(t, s.RecordDeliveryIntent(claim.Attempt, out.Commit, []byte(`{}`)))
+	must(t, s.FinishRemotePublicationAttempt(claim.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}))
+	_, err = s.db.Exec(`UPDATE factory_deliveries SET changed_at=now()-interval '6 seconds'`)
+	must(t, err)
+	if d, err := s.TakeDelivery(ctx, "one", "boot"); err != nil || d != nil {
+		t.Fatal("original Worker took the moved check", err)
+	}
+	d, err := s.TakeDelivery(ctx, "two", "boot")
+	if err != nil || d == nil || !d.Check || !d.Policy.Moved || d.Commit != out.Commit || d.Policy.Branch != out.Branch || d.Policy.PullNumber != out.Number {
+		t.Fatal("missing automatic check for the moved correction", err)
+	}
+	if _, _, _, err := s.AdmitThreadJobAs(thread, w.key(), "alice", correct); err != ErrDeliveryBusy {
+		t.Fatal("expected active check to block another correction", err)
+	}
+	must(t, s.ResolveDelivery(ctx, d.JobID, "two", "boot", d.OwnerToken, d.Version, &out, false))
+	next := w.next(thread, "widget")
+	w.files(next, false, "two")
+	if local, err := s.LocalFilesWorker(next, false, policy); err != nil || local != "" {
+		t.Fatal("confirmed correction could not move again", local, err)
+	}
+}
+
+func TestAutomaticDeliveryChecks(t *testing.T) {
+	for _, end := range []string{"confirmed", "no answer", "lost acknowledgement", "absent", "manual"} {
+		t.Run(end, func(t *testing.T) {
+			s, a, _ := initialDelivery(t)
+			ctx, id, worker := t.Context(), a.Job.ID, a.Attempt.WorkerID
+			must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}))
+			state := func(want string) {
+				t.Helper()
+				rows, err := s.Deliveries(ctx, []string{id})
+				if err != nil || rows[id].State != want || rows[id].Tries != 1 {
+					t.Fatalf("want %s, got %+v %v", want, rows[id], err)
+				}
+			}
+			age := func(seconds int) {
+				_, err := s.db.Exec(`UPDATE factory_deliveries SET changed_at=now()-$1*interval '1 second' WHERE job_id=$2`, seconds, id)
+				must(t, err)
+			}
+			take := func(want bool) *DeliveryTask {
+				t.Helper()
+				d, err := s.TakeDelivery(ctx, worker, "boot")
+				if err != nil || (d != nil) != want || d != nil && (!d.Check || d.JobID != id || d.Allowed) {
+					t.Fatalf("wanted check=%t, got task=%t %v", want, d != nil, err)
+				}
+				return d
+			}
+			for i, seconds := range []int{5, 15, 45} {
+				state("check")
+				if s.QueueDelivery(ctx, id, false) == nil {
+					t.Fatal("automatic check allowed send")
+				}
+				age(seconds - 2)
+				take(false)
+				if end == "manual" && i == 0 {
+					for range 2 {
+						must(t, s.QueueDelivery(ctx, id, true))
+					}
+				} else {
+					age(seconds + 1)
+				}
+				if i == 1 {
+					var err error
+					s, err = NewPostgresStore(s.db, testConfig())
+					must(t, err)
+				}
+				d := take(true)
+				state("checking")
+				take(false)
+				if end == "lost acknowledgement" && i == 0 {
+					age(130)
+					if s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, true) == nil {
+						t.Fatal("accepted late answer")
+					}
+					must(t, s.RecoverDeliveries(ctx))
+					continue
+				}
+				if end == "confirmed" && i == 1 {
+					out := testDelivery(id)
+					must(t, s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, &out, false))
+					job, err := s.Get(id)
+					if err != nil || job.Status != StatusSucceeded || job.Provider == nil || job.Provider.Number != out.Number {
+						t.Fatal("not confirmed", err)
+					}
+					take(false)
+					return
+				}
+				must(t, s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, end == "absent" || end == "manual"))
+			}
+			age(300)
+			take(false)
+			if end == "absent" || end == "manual" {
+				state("refused")
+				return
+			}
+			state("uncertain")
+			must(t, s.QueueDelivery(ctx, id, true))
+			take(true)
+		})
+	}
+}
+
+func TestDeliveryDescriptionRefused(t *testing.T) {
+	for _, reason := range []Failure{FailureDescriptionPermission, FailureDescriptionMissing, FailureDescriptionInvalid} {
+		t.Run(string(reason), func(t *testing.T) { checkDescriptionRefused(t, reason) })
+	}
+}
+
+func checkDescriptionRefused(t *testing.T, reason Failure) {
+	s, a, _ := initialDelivery(t)
+	ctx, id := t.Context(), a.Job.ID
+	must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: reason}, RemotePublicationResult{}))
+	for range 2 {
+		_, err := s.db.Exec("UPDATE factory_deliveries SET changed_at=now()-interval '5 minutes'")
+		must(t, err)
+		rows, err := s.Deliveries(ctx, []string{id})
+		must(t, err)
+		if rows[id].State != "refused" || rows[id].Failure != reason || s.QueueDelivery(ctx, id, true) == nil {
+			t.Fatal("description refusal became checkable")
+		}
+		if d, err := s.TakeDelivery(ctx, a.Attempt.WorkerID, "boot"); err != nil || d != nil {
+			t.Fatal("unexpected automatic check", err)
+		}
+		must(t, s.QueueDelivery(ctx, id, false))
+		d, err := s.TakeDelivery(ctx, a.Attempt.WorkerID, "boot")
+		must(t, err)
+		must(t, s.ResolveCheckedDelivery(ctx, id, a.Attempt.WorkerID, "boot", d.OwnerToken, d.Version, nil, true, nil, reason))
+	}
+}
+
 func TestCanceledBeforeDispatch(t *testing.T) {
 	s, a, _ := initialDelivery(t)
 	if _, err := s.Cancel(a.Job.ID); err != nil {

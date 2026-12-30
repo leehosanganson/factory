@@ -16,7 +16,26 @@ import (
 type ReviewRefusal restjobs.Failure
 
 func (e ReviewRefusal) Error() string { return restjobs.Failure(e).Reason() }
-func (e ReviewRefusal) Unwrap() error { return ErrPushRefused }
+func (e ReviewRefusal) Unwrap() error {
+	if restjobs.Failure(e).DescriptionRefused() {
+		return ErrDescriptionRefused
+	}
+	return ErrPushRefused
+}
+
+func descriptionError(status int, err error) error {
+	if err == errGitHubThrottle || status < 400 || status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests {
+		return ErrUncertain
+	}
+	switch status {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return ReviewRefusal(restjobs.FailureDescriptionPermission)
+	case http.StatusNotFound, http.StatusGone:
+		return ReviewRefusal(restjobs.FailureDescriptionMissing)
+	default:
+		return ReviewRefusal(restjobs.FailureDescriptionInvalid)
+	}
+}
 
 const (
 	reviewChanged    = ReviewRefusal(restjobs.FailureReviewChanged)
@@ -114,14 +133,14 @@ func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest
 	return pr, nil
 }
 
-func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest, pr PullRequest) (Outcome, error) {
+func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest, pr PullRequest, deadline time.Time) (Outcome, error) {
 	g.forgetReview(r.Repository, r.PullNumber)
 	if r.reviewPatch(pr) == nil {
 		return outcomeFor(pr, r, r.Branch), nil
 	}
 	// GitHub replaces the entire body. Base the edit on a fresh snapshot.
-	pr, err := g.readContinuation(ctx, r)
-	if err != nil || pr.Head.SHA != r.Commit {
+	pr, err := g.confirmedContinuation(ctx, r, deadline)
+	if err != nil {
 		return Outcome{}, ErrUncertain
 	}
 	patch := r.reviewPatch(pr)
@@ -131,8 +150,8 @@ func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishReque
 	if _, err := g.patchContinuation(ctx, r, patch); err != nil {
 		return Outcome{}, err
 	}
-	current, err := g.readContinuation(ctx, r)
-	if err != nil || current.Head.SHA != r.Commit {
+	current, err := g.confirmedContinuation(ctx, r, deadline)
+	if err != nil {
 		return Outcome{}, ErrUncertain
 	}
 	// Repair at most once, without reverting newer text or touching the title.
@@ -173,8 +192,11 @@ func restoreReviewNotes(previous, current string) string {
 
 func (g *GitHubPublisher) patchContinuation(ctx context.Context, r PublishRequest, patch []byte) (Outcome, error) {
 	var updated PullRequest
-	err := g.doJSON(ctx, http.MethodPatch, g.pullEndpoint(r.Repository, r.PullNumber), patch, &updated)
-	if err != nil || updated.Number != r.PullNumber || updated.Head.Repo.FullName != r.Repository || !validPullRequest(updated, r, r.Branch) {
+	status, _, err := g.callJSON(ctx, http.MethodPatch, g.pullEndpoint(r.Repository, r.PullNumber), patch, &updated)
+	if err != nil {
+		return Outcome{}, descriptionError(status, err)
+	}
+	if updated.Number != r.PullNumber || updated.Head.Repo.FullName != r.Repository || !validPullRequest(updated, r, r.Branch) {
 		return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)
 	}
 	return outcomeFor(updated, r, r.Branch), nil

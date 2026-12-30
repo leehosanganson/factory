@@ -33,7 +33,15 @@ func TestContinuationThrottle(t *testing.T) {
 		}))
 		g := NewGitHubPublisherWithTokenPushAt(srv.URL, "fake", srv.Client(), nil)
 		got := g.CheckMovedReview(t.Context(), restjobs.RemotePublicationPolicy{Repository: "acme/widget", PullNumber: 3})
+		_, err := g.patchContinuation(t.Context(), PublishRequest{Repository: "acme/widget", PullNumber: 3}, []byte(`{}`))
 		srv.Close()
+		want := ErrUncertain
+		if tc.want == restjobs.FailureReviewPermission {
+			want = ReviewRefusal(restjobs.FailureDescriptionPermission)
+		}
+		if !errors.Is(err, want) {
+			t.Errorf("%+v: edit got %v, want %v", tc, err, want)
+		}
 		if got != tc.want {
 			t.Errorf("%+v: got %s", tc, got)
 		}

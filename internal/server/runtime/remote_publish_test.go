@@ -226,6 +226,21 @@ func (p *remotePublisherFake) Publish(_ context.Context, request restprovider.Pu
 	return restprovider.Outcome{Provider: "github", Repository: request.Repository, Branch: request.Branch, Commit: request.Commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}, nil
 }
 
+func TestDescriptionRefusal(t *testing.T) {
+	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	p := &remotePublisherFake{err: restprovider.ReviewRefusal("description_permission")}
+	commit := strings.Repeat("b", 40)
+	res, err := publishRemoteChanges(t.Context(), p, claim, "/tmp/work", commit, restprovider.Change{JobID: claim.Job.ID}, func(context.Context, string) error { return nil })
+	if res.Uncertain || res.NotSent || res.Outcome != nil || errors.Is(err, restprovider.ErrPushRefused) || refusalReason(err) != "description_permission" {
+		t.Fatalf("lost edit refusal: %+v %v", res, err)
+	}
+	d := restjobs.DeliveryTask{JobID: claim.Job.ID, Commit: commit, Policy: policy, Text: []byte(fmt.Sprintf(`{"JobID":%q}`, claim.Job.ID))}
+	if out, refused, reason := runDelivery(t.Context(), p, d, "/tmp/work"); out != nil || !refused || reason != "description_permission" {
+		t.Fatalf("lost edit refusal on retry: %+v %v %v", out, refused, reason)
+	}
+}
+
 func TestReviewRefusal(t *testing.T) {
 	for code, want := range map[int]restjobs.Failure{403: restjobs.FailureReviewPermission, 502: restjobs.FailureReviewLookup, 200: restjobs.FailureReviewClosed} {
 		client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

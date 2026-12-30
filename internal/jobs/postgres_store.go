@@ -1680,9 +1680,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if held != (publication != nil && publication.Held != nil) {
 		return ErrInvalidInput
 	}
-	// A review can fail before the agent runs, with no publication intent.
-	// The providerSideEffects check below still fences any actual send.
-	refused := held || evidence.Failure.PushRefused() || publication != nil && evidence.Failure.ReviewRefused()
+	// A moved review lookup can fail before intent. A description edit always follows a send.
+	refused := held || evidence.Failure.PushRefused() || evidence.Failure.DescriptionRefused() || publication != nil && evidence.Failure.ReviewRefused()
 	if publication != nil && publication.NotSent && (refused || publication.Uncertain || publication.Outcome != nil || status != StatusFailed && status != StatusCanceled) {
 		return ErrInvalidInput
 	}
@@ -1770,7 +1769,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				return err
 			}
 		} else if refused || publication.Uncertain {
-			state := "uncertain"
+			state := "check1"
 			if refused {
 				state = "refused"
 			}

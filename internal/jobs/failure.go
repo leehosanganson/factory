@@ -6,6 +6,10 @@ import "slices"
 type Failure string
 
 const (
+	FailureDescriptionPermission Failure = "description_permission"
+	FailureDescriptionMissing    Failure = "description_missing"
+	FailureDescriptionInvalid    Failure = "description_invalid"
+
 	FailureReviewClosed       Failure = "review_closed"
 	FailureReviewMerged       Failure = "review_merged"
 	FailureReviewChanged      Failure = "review_changed"
@@ -36,6 +40,10 @@ const (
 )
 
 var failureReasons = map[Failure]string{
+	FailureDescriptionPermission: "The commit arrived, but the description was not updated. Access was denied. Check permissions.",
+	FailureDescriptionMissing:    "The commit arrived, but the description was not updated. The review could not be found.",
+	FailureDescriptionInvalid:    "The commit arrived, but the description was not updated. The service rejected the text.",
+
 	FailureReviewClosed:       "The pull request is closed.",
 	FailureReviewMerged:       "The pull request was merged.",
 	FailureReviewChanged:      "The pull request changed. Review it on GitHub.",
@@ -69,7 +77,11 @@ func (f Failure) PushRefused() bool {
 	return f == FailurePushRefused || f == FailureWorkflowPermission
 }
 
-// PublicationRefused means the Worker knows it made no provider write.
+func (f Failure) DescriptionRefused() bool {
+	return f == FailureDescriptionPermission || f == FailureDescriptionMissing || f == FailureDescriptionInvalid
+}
+
+// PublicationRefused includes a refused review edit after a successful push.
 func (f Failure) PublicationRefused() bool {
 	return f.PushRefused() || f.ReviewRefused()
 }
@@ -79,7 +91,7 @@ func (f Failure) ReviewRefused() bool {
 	case FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
 		return true
 	}
-	return false
+	return f.DescriptionRefused()
 }
 
 func (f Failure) Reason() string { return failureReasons[f] }
