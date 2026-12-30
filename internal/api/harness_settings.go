@@ -223,6 +223,7 @@ type workerIsolation struct {
 	ready []string
 	// Reply modes advertised in the last claim.
 	replyJobs, projectReplies bool
+	ticketSteps               bool
 	handIn                    bool
 	// offer is what the Worker could run when it last asked. It is nil until it asks.
 	offer *workerOffer
@@ -777,13 +778,7 @@ func (h *Handler) filesWorkerLocked(id string) (found workerIsolation, paused, t
 // It is empty when any computer can take the run, and when the one with the files can. Ask it only about a run that is
 // already open to the person who reads the answer.
 func (h *Handler) filesWait(job, agent, project string) string {
-	store, ok := h.manager.(interface {
-		FilesWorker(id string, notebook bool) (string, error)
-	})
-	if !ok {
-		return ""
-	}
-	id, err := store.FilesWorker(job, h.folders.isNotebook(project))
+	id, err := h.filesOwner(job, project)
 	if err != nil || id == "" {
 		return ""
 	}
@@ -795,7 +790,7 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		source = cmp.Or(h.harness.compute[id].name, id)
 	}
 	h.harness.mu.Unlock()
-	if pg, ok := store.(*restjobs.PostgresStore); ok {
+	if pg := h.filesStore(); pg != nil {
 		files, err := pg.LocalFiles(job, false, h.reviewDestination(project))
 		if files.NeedsStart {
 			if worker, _, there := h.filesWorker(cmp.Or(target, id)); there && !worker.ticketStart {

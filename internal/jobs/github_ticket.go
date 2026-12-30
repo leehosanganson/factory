@@ -102,6 +102,8 @@ func (i *GitHubIssue) checkStart(reviewed, alias, target string) error {
 }
 
 type reviewedIssue struct {
+	ReviewedBody      string `json:"_reviewed_body,omitempty"`
+	ReviewedVersion   string `json:"_reviewed_version,omitempty"`
 	ReviewedTask      string `json:"_reviewed_task,omitempty"`
 	ReviewedTitle     string `json:"_reviewed_title,omitempty"`
 	PriorInstructions string `json:"_prior_instructions,omitempty"`
@@ -156,6 +158,7 @@ func (i *GitHubIssue) freeze(request *Request, reviewed, alias, task string, pre
 		return err
 	}
 	request.ReviewedTitle, request.ReviewedTask = i.Title, task
+	request.ReviewedBody, request.ReviewedVersion = i.Body, i.Version
 	if request.Reply == nil {
 		request.PriorInstructions = previous.issueInstructions()
 	}

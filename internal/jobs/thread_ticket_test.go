@@ -197,6 +197,30 @@ func runThreadTicketStore(t *testing.T, store ThreadStore) {
 	if err != nil || second2.Thread.Owner != "" || second2.Thread.OwnerChangedAt == nil || len(second2.Jobs) != 2 {
 		t.Fatalf("second Job by follow-up=(%d,%v)", len(second2.Jobs), err)
 	}
+	t.Run("guarded assignment", func(t *testing.T) {
+		ticket, _, err := store.CreateTicketAs("guarded", "alice", Ticket{Repository: "widget", Task: "Paint"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := ticket.Thread.ID
+		pin, err := store.AssignThreadAgentAs(id, "pin", "alice", false, "codex", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := AssignmentChange{Shown: &ShownAssignment{Agent: pin.Thread.Thread.Agent}, Owner: &OwnerChoice{Owner: "bob", Chosen: true}}
+		saved, err := store.AssignTicketAs(id, "person", "alice", false, "", true, change)
+		if err != nil || saved.Thread.Thread.Owner != "bob" || saved.Thread.Thread.Agent != "" || saved.Thread.Thread.OwnerRevision() == 0 {
+			t.Fatalf("agent to person: %v", err)
+		}
+		if _, err := store.AssignTicketAs(id, "late", "alice", false, "", true, change); !errors.Is(err, ErrInvalidTransition) {
+			t.Fatalf("late write: %v", err)
+		}
+		restore := AssignmentChange{Shown: &ShownAssignment{Owner: "bob", Revision: saved.Thread.Thread.OwnerRevision()}, Owner: &OwnerChoice{}, Restore: true}
+		back, err := store.AssignTicketAs(id, "undo", "alice", false, "codex", false, restore)
+		if err != nil || back.Thread.Thread.Agent != "codex" || back.Thread.Thread.OwnerRevision() != 0 || back.Thread.Thread.Owner != "" || len(back.Thread.Jobs) != 0 {
+			t.Fatalf("undo: %v", err)
+		}
+	})
 }
 
 func lastJobID(t *testing.T, store ThreadStore, id string) string {

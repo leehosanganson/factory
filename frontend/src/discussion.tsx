@@ -94,10 +94,10 @@ function requestWords(body: string, title: string) {
 }
 
 // The discussion can include a reply even when the run only carries its public fields.
-function RunMessage({ job, agent, publicOnly, entries }: { job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
+function RunMessage({ job, agent, publicOnly, entries, verdict }: { verdict?: string; job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
   const result = entries.find(row => row.kind === 'result' && row.job_id === job.id);
   const question = entries.find(row => row.kind === 'question' && row.job_id === job.id);
-  const reply = result?.body ?? (publicOnly ? undefined : job.reply);
+  const reply = verdict ? verdict === 'good' ? 'Check passed.' : 'Needs changes' : result?.body ?? (publicOnly ? undefined : job.reply);
   const asked = question?.body ?? (publicOnly ? undefined : job.awaiting_answer?.question);
   const author = result ?? question;
   return <>
@@ -186,7 +186,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   const ordinary = !answering && !steerJob;
   const replyOnly = ordinary && mentionsAgent(linked, [...choices, ...unavailable]);
   const canStart = eligible && !replyOnly;
-  const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
+  const hasAgent = thread.step_turn ? thread.step_turn === 'agent' : !!(thread.agent || thread.assigned_agent || latest?.agent);
   // Keep focus in the field when a question is settled.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   useLayoutEffect(() => {
@@ -351,7 +351,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
   } : undefined);
   const question = answering && latest && <div className="discussion-question">
-    <RunMessage job={latest} entries={rows} agent={agent} publicOnly={false} />
+    <RunMessage job={latest} verdict={thread.steps?.find(step => step.job_id === latest.id)?.report?.answer} entries={rows} agent={agent} publicOnly={false} />
     {run?.(latest)}
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
@@ -371,10 +371,13 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     sending.set(entry, write);
   }
   function runRow(job: Job) {
+    const liveStep = (job.status === 'running' || job.status === 'queued') && thread.steps?.some(step => step.job_id === job.id);
+    const empty = liveStep && !job.reply?.trim() && !job.awaiting_answer && !rows.some(row => row.job_id === job.id && (row.kind === 'result' || row.kind === 'question') && row.body.trim());
     const content = run?.(job);
+    if (empty && !content) return null;
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
     return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
-      <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
+      {!empty && <RunMessage job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
       {content}
     </li>;
   }
@@ -386,7 +389,10 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
       announce('All');
     }
   }, [entries, selected, filter]);
-  const earlier = earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary, firstUnsent: sending.keys().next().value });
+  const lastStep = thread.steps?.at(-1);
+  const priorCheck = lastStep?.report && lastStep.round === 2 ? thread.steps?.at(-3) : undefined;
+  const foldRound = priorCheck && !sending.size ? history.findIndex(row => !('kind' in row) && row.id === priorCheck.job_id) + 1 : 0;
+  const earlier = Math.max(foldRound, earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary, firstUnsent: sending.keys().next().value }));
   function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;
     const write = sending.get(entry);
@@ -430,7 +436,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   }
   const start = expanded ? 0 : earlier;
   const firstKey = !expanded && history[start] ? rowKey(history[start]) : undefined;
-  const visible = history.slice(start).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry));
+  const visible = history.slice(start).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry)).filter(row => row !== null);
   if (earlier > 0) visible.unshift(<li key="fold" className="discussion-history">
     <button type="button" className="quiet" aria-expanded={expanded} onClick={() => { setBoundary(undefined); setExpanded(!expanded); }}>
       {expanded ? 'Show recent' : `Show ${earlier} earlier`}
@@ -460,7 +466,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
     <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
-    {answering || (decision && !going.length && !replyOnly)
+    {answering || (decision && !thread.steps?.length && !going.length && !replyOnly)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
     {running && canReadNow && <div className="read-choice">

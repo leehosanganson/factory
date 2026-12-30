@@ -15,8 +15,14 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
-	GitHub       *restjobs.GitHubIssue `json:"github_issue,omitempty"`
-	GitHubNumber int                   `json:"github_number,omitempty"`
+	GitHub        *restjobs.GitHubIssue  `json:"github_issue,omitempty"`
+	GitHubNumber  int                    `json:"github_number,omitempty"`
+	Review        *restjobs.TicketReview `json:"review,omitempty"`
+	StepTurn      restjobs.StepTurn      `json:"step_turn,omitempty"`
+	ActiveStep    string                 `json:"active_step,omitempty"`
+	OwnerRevision int64                  `json:"owner_revision,omitempty"`
+	TicketTurn    string                 `json:"ticket_turn,omitempty"`
+	Steps         []restjobs.TicketStep  `json:"steps,omitempty"`
 	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
@@ -273,6 +279,25 @@ func (h *Handler) githubPublisherFor(job restjobs.Snapshot) *restprovider.GitHub
 	return publisher
 }
 
+func (h *Handler) checkHead(ctx context.Context, job restjobs.Snapshot) string {
+	p := job.Provider
+	if p == nil {
+		return ""
+	}
+	// Do not prime the dashboard cache before the checker has run.
+	const run = "check"
+	var review *restprovider.PullRequestReview
+	if p.Provider == restjobs.ProviderGitLab {
+		review = h.config.GitLabReviewer.ReviewFresh(ctx, p.Repository, p.Number, p.URL, run)
+	} else {
+		review = h.githubPublisherFor(job).ReviewFresh(ctx, p.Repository, p.Number, run)
+	}
+	if !review.MatchesDelivery(p.Repository, p.Number, p.Branch) || !restprovider.ValidHeadSHA(review.Head) {
+		return ""
+	}
+	return review.Head
+}
+
 type ownerSpecification struct {
 	Repository string `json:"repository"`
 	Task       string `json:"task"`
@@ -322,6 +347,8 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Agent = thread.LatestAgent
 	}
 	if holds {
+		row.StepTurn, row.TicketTurn = thread.StepTurn, thread.TicketTurn
+		row.ActiveStep, row.OwnerRevision = thread.ActiveStep, thread.OwnerRevision
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
@@ -443,12 +470,49 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 		row.Task = ""
 	}
 	if holds {
+		row.Steps = snapshot.Steps
+		if len(snapshot.Steps) > 0 {
+			review := snapshot.ReviewDecision()
+			row.Review = &review
+		}
+		if n := len(row.Steps); n > 0 && row.Steps[n-1].State == restjobs.StatusQueued {
+			step := &row.Steps[n-1]
+			step.WaitReason = h.ticketStepWait(*step, summary.LatestRepository)
+		}
 		row.UpdatedBy = h.changerName(thread.UpdatedBy, callerID)
 		row.Mine = true
 		row.CanStop = canStopLatest(summary, callerID)
 		row.Project = summary.Repository
 	}
 	return row
+}
+
+func (h *Handler) ticketStepWait(step restjobs.TicketStep, project string) string {
+	owner, err := h.filesOwner(step.JobID, project)
+	if err != nil {
+		return "worker_unavailable"
+	}
+	limited := h.limitedProject(project)
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	reason := "agent_unavailable"
+	for id, worker := range h.harness.isolation {
+		if worker.offer == nil || !h.workerThereLocked(id) || !slices.Contains(worker.offer.agents, step.Agent) {
+			continue
+		}
+		if h.harness.compute[id].paused || limited && !worker.sandboxed || !slices.Contains(worker.offer.projects, project) ||
+			owner != "" && owner != id && (h.workerThereLocked(owner) || !slices.Contains(worker.former, owner)) {
+			if reason == "agent_unavailable" {
+				reason = "worker_unavailable"
+			}
+			continue
+		}
+		if worker.ticketSteps {
+			return ""
+		}
+		reason = "needs_step_worker"
+	}
+	return reason
 }
 
 func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse {
@@ -471,22 +535,24 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
-	folderJob, folderResult := h.threadFolderResult(snapshot)
-	pr := h.mergeTarget(snapshot)
-	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
-	acceptable := pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
-		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
+	decision := h.ticketReview(snapshot, caller)
+	folderJob, folderResult := h.threadFolderResult(decision)
+	pr := decision.pr
 	// An earlier GitLab result can still show its head, but is never a merge target.
 	var gitLabID string
-	if pr == nil {
-		if result := h.publishedResult(snapshot); result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
+	if pr == nil && len(snapshot.Steps) == 0 {
+		if result := decision.published; result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
 			gitLabID = result.ID
 		}
 	}
+	delivered := snapshot.DeliveredResult()
 	fresh := h.freshChoice(ctx, snapshot, caller.ID, nil)
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
-		selected := offerPR && job.ID == pr.ID
+		selected := decision.merge && job.ID == pr.ID
+		if selected {
+			job = *pr
+		}
 		var pullRequest *ownerPullRequest
 		var projected any
 		var folder *FolderResult
@@ -494,14 +560,14 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			folder = folderResult
 		}
 		var delivery *deliveryView
-		if latest && holds && job.Status == restjobs.StatusFailed {
+		if latest && holds && !snapshot.PersonalWork() && snapshot.StepTurn() != restjobs.NobodyTurn && job.Status == restjobs.StatusFailed {
 			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
 			if delivery != nil && snapshot.Thread.CompletedAt != nil {
 				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
 				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false
 			}
 		}
-		canAccept := latest && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
+		canAccept := decision.accept && job.ID == decision.Result.ID
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
@@ -560,10 +626,17 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
 			pullRequest.Commit = job.Provider.Commit
 		}
-		if pullRequest != nil && (latest || selected || gitLabID == job.ID) {
+		current := delivered != nil && delivered.ID == job.ID
+		if pullRequest != nil && (latest || selected || gitLabID == job.ID || current) {
 			requests := h.resultReviews(ctx, job)
 			*pullRequest = requests[0]
 			pullRequest.additional = requests[1:]
+			if current {
+				step := snapshot.Steps[len(snapshot.Steps)-1]
+				if step.Report != nil && !step.Report.Stale {
+					h.markCheckedHead(ctx, step, pullRequest.Head)
+				}
+			}
 			if pullRequest.MergeBlocked == "pending" && len(requests) == 1 || !latest || snapshot.Thread.CompletedAt != nil {
 				pullRequest.MergeBlocked = ""
 			} else if pullRequest.MergeBlocked == "" && snapshot.OpenCriteria > 0 {
@@ -571,7 +644,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.Update = selected && h.offerUpdate(snapshot, caller, job, pullRequest.Review)
-			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
+			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest) && (len(snapshot.Steps) == 0 || pullRequest.Head != "")
 		}
 		jobs = append(jobs, projected)
 	}

@@ -166,14 +166,16 @@ export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: unkno
 // scope, such as a review that shows its own result in place. inlineFailure leaves a failure to the caller,
 // for a screen that shows it beside the control with more to do; otherwise the toast says why it failed.
 // quiet leaves out the toast for a change the board itself shows at once, such as a moved card; Z still undoes it.
+// canUndo checks whether the saved result can be reversed.
 // undoButton renames Undo for a result, such as Stop for an assignment that started work. fleeting, for a result,
 // ends its toast when the person opens another request or the composer (leaveToast). partly, for a result, says that
 // not everything was saved: the toast reads as an error and still offers Undo for what was. wanted is asked when the
 // answer comes, and again before an undo: once it is false, nothing is said or undone. A sign-out does the same.
-export async function runAction<T>({ label, run, undo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting, partly, wanted }: {
+export async function runAction<T>({ label, run, undo, canUndo, undoButton, target, scope, inlineFailure = false, quiet = false, fleeting, partly, wanted }: {
   label: string | ((value: T) => string);
   run: () => Promise<T>;
   undo?: (value: T) => Promise<unknown>;
+  canUndo?: (value: T) => boolean;
   undoButton?: (value: T) => UndoButton | undefined;
   target?: string;
   scope?: string;
@@ -195,7 +197,7 @@ export async function runAction<T>({ label, run, undo, undoButton, target, scope
       if (toast?.record?.target === target) toast.record.done = true;
     }
     const text = typeof label === 'function' ? label(value) : label;
-    const record = undo ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted: asked } : undefined;
+    const record = undo && (!canUndo || canUndo(value)) ? { label: text, undo: () => undo(value), button: undoButton?.(value), target, scope, at: Date.now(), done: false, wanted: asked } : undefined;
     if (record) latest = record;
     if (record && onCard(record)) placeChip(record);
     if (quiet) changed();

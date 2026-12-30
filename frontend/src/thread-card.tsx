@@ -26,7 +26,7 @@ import { caught, glide, Tracker } from './motion';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { github_number?: number; github_issue?: import('./github-issues').GitHubIssue; backlog?: boolean; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; updated_by?: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { github_number?: number; github_issue?: import('./github-issues').GitHubIssue; review?: { latest_id?: string; job_id?: string; paired?: boolean; send_back?: boolean; comment_back?: boolean; take_over?: boolean; restart?: boolean }; step_turn?: 'agent' | 'person' | 'nobody'; active_step?: string; owner_revision?: number; steps?: import('./ticket-steps').TicketStep[]; ticket_turn?: 'build' | 'check' | 'fix' | 'recheck'; backlog?: boolean; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; updated_by?: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -36,7 +36,7 @@ export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'
 const passedCheck = 'passed';
 // A change saved in the projects folder is not checked again: a run that only tests it saves no new change, so the request
 // would lose the one that Approve applies.
-const canAskCheck = (thread: Thread) => thread.delivery !== 'folder' && requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
+const canAskCheck = (thread: Thread) => !thread.step_turn && thread.delivery !== 'folder' && requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
 
 export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
@@ -48,6 +48,13 @@ export function cardReason(thread: Thread) {
   if (thread.delivery && typeof thread.delivery === 'object') return deliveryWords(thread.delivery);
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
+  if ((thread.ticket_turn || thread.step_turn === 'nobody') && !thread.completed_at && !thread.stopping) {
+    if (requestStatus(thread).key === 'review') return thread.owner && !thread.owner_mine ? 'Waiting for approval' : 'You approve';
+    if (thread.ticket_turn && threadLane(thread) === 'work' && !thread.queued && thread.run_agent) {
+      const action = { build: 'building', check: 'checking', fix: 'fixing a fault', recheck: 'checking again' }[thread.ticket_turn];
+      return `${thread.run_agent} is ${action}`;
+    }
+  }
   switch (threadLane(thread)) {
     case 'attention':
       if (answerPending(thread)) return teammate ? 'Waiting for an answer' : thread.question?.trim() || 'The agent asked you a question';

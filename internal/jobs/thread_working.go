@@ -23,7 +23,7 @@ func checkWorking(owner, actor string, plain, working bool) error {
 	return nil
 }
 
-func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error) {
+func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working bool, shown ...*ShownAssignment) (ThreadSnapshot, error) {
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -34,6 +34,9 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
+	if !expectedAssignment(shown).matches(m.threadSnapshotLocked(t)) {
+		return ThreadSnapshot{}, ErrNotPlain
+	}
 	if err := checkWorking(t.owner, actorID, t.completedAt == nil && len(t.jobIDs) == 0, working); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -41,7 +44,7 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 		return ThreadSnapshot{}, ErrThreadBlocked
 	}
 	if working {
-		if err := t.reviewIssue(issueVersion); err != nil {
+		if err := t.reviewIssue(expectedAssignment(shown).review()); err != nil {
 			return ThreadSnapshot{}, err
 		}
 	}
@@ -74,39 +77,42 @@ func (c startedColumn) Scan(value any) error {
 	return nil
 }
 
-func (s *SQLiteStore) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, actorID, operator, setWorking(actorID, working, false, issueVersion))
+func (s *SQLiteStore) SetThreadWorkingAs(id, actorID string, operator, working bool, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	return s.changeThreadAs(id, actorID, operator, setWorking(s, actorID, working, shown, false))
 }
 
-func (s *PostgresStore) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, actorID, operator, working, setWorking(actorID, working, true, issueVersion))
+func (s *PostgresStore) SetThreadWorkingAs(id, actorID string, operator, working bool, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	return s.changeThreadAs(id, actorID, operator, working, setWorking(s, actorID, working, shown, true))
 }
 
 // changeThreadAs holds the ticket lock through the ownership check and the write. A start is recorded as the owner's
 // own choice, also when they were the owner already, so an earlier owner change can no longer be undone after a stop.
-func setWorking(actor string, working, postgres bool, issueVersion []string) func(context.Context, *sql.Tx, string) error {
+func setWorking(store interface {
+	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
+}, actor string, working bool, expected []*ShownAssignment, postgres bool) func(context.Context, *sql.Tx, string) error {
 	actor = strings.TrimSpace(actor)
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
-		var owner string
-		var plain, started bool
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,''),completed_at IS NULL AND initial_job_id IS NULL,started_at IS NOT NULL FROM factory_threads WHERE id=$1`, id).Scan(&owner, &plain, &started); err != nil {
-			return errors.New("read ticket start")
+		current, err := store.threadMembersTx(ctx, tx, id, "")
+		if err != nil {
+			return err
 		}
-		if err := checkWorking(owner, actor, plain, working); err != nil {
+		if !expectedAssignment(expected).matches(current) {
+			return ErrNotPlain
+		}
+		if err := checkWorking(current.Thread.Owner, actor, current.Thread.CompletedAt == nil && current.PersonalWork(), working); err != nil {
 			return err
 		}
 		if working {
-			if err := reviewIssueTx(ctx, tx, id, issueVersion); err != nil {
+			if err := reviewIssueTx(ctx, tx, id, expectedAssignment(expected).review()); err != nil {
 				return err
 			}
 			if err := checkStart(ctx, tx, id); err != nil {
 				return err
 			}
 		}
-		if working == started {
+		if working == (current.Thread.StartedAt != nil) {
 			return nil
 		}
-		var err error
 		if working {
 			now := time.Now().UTC()
 			var changed any = now

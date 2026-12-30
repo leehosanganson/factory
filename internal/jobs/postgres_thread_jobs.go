@@ -103,7 +103,7 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
 	snapshot, err := s.threadMembersTx(ctx, tx, id, principalID)
 	if err == nil {
-		snapshot.Thread.Status = DeriveThreadStatus(snapshot.Jobs, func(jobID string) bool { return s.recoveryNeededWithQuery(ctx, tx, jobID) })
+		snapshot.Thread.Status = snapshot.threadStatus(func(jobID string) bool { return s.recoveryNeededWithQuery(ctx, tx, jobID) })
 	}
 	return snapshot, err
 }
@@ -152,6 +152,10 @@ func postgresFilesSource(notebook string) string {
 ` + postgresMoveState + `
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
+		-- Checks discard their copies; a return still belongs to the builder's Worker.
+		AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=run.id AND kind='check')
+		-- A Check of a published result fetches its own copy on any Worker.
+		AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id AND published)
 		AND NOT (move.started AND move.pending AND NOT move.blocked) AND (run.status='succeeded' OR NOT ` + notebook + `)
 		WINDOW latest AS (ORDER BY move.work DESC NULLS LAST)
 		ORDER BY earlier.position DESC LIMIT 1) files ON true

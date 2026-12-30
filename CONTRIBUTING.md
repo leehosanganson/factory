@@ -88,9 +88,17 @@ Describe the pull request with these sections:
 
 - **What changed** — summarize the implementation or documentation changes.
 - **Why** — explain the problem or need and the intended outcome.
-- **GitHub Issue** — link the issue this work addresses. If there is no issue, say why or state that it is not applicable.
+- **GitHub Issue** — use one line per issue: write `Closes #123` if the change meets every requirement, or write `Part of #123` and say what is left if it meets only some. If there is no issue, say why.
 - **How to verify** — list the commands or steps a reviewer can use to verify the change, with results where available.
 - **End-to-end test evidence** — record relevant end-to-end tests performed and their results. If none apply or could be run, say so and explain briefly; do not claim tests that were not run.
+
+Prove every requirement of the issue in **End-to-end test evidence**. Use one row for each user story check and each line of "Done when": the requirement, how you tried it in the running app, and what you saw.
+
+- Something you can see: add a screenshot of the finished result. Show phone and desktop when the layout differs.
+- Something that happens in steps or moves: add a short video of the whole step, about 5 to 20 seconds, that ends with the result.
+- Nothing to see, such as an API or a command: add the command and its output.
+
+Take pictures and videos from the running app with the final commit, not from a mock-up. Put each one beside its requirement with a one-line caption. Use test data only, because this repository is public. Do not commit these files to the branch; upload them in the description or link to them. Say openly which requirement is not done, not tried or has no picture yet. If there is nothing to see at all, add the line `No picture: <reason>`; the format check needs a picture, a video or this line.
 
 Keep each pull request scoped and reviewable; split unrelated work into separate pull requests where practical.
 
@@ -109,7 +117,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 
 ## Static analysis
 
-Run `make test-changed` locally. It repeats what failed at the end. Without `frontend/node_modules`, the unit tests of the web app are left to GitHub. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, vet, lint and frontend checks.
+Run `make test-changed` locally. It names the tests that passed, shows the output of each failed one once, and lists the failed ones at the end. Without `frontend/node_modules`, the unit tests of the web app are left to GitHub. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, vet, lint and frontend checks.
 
 `make test-changed` uses the Worker’s NUL-separated file list in `FACTORY_CHANGED_FILES` when supplied, without reading Git. Otherwise it compares the working tree, including new files, with the merge base of `origin/main` and `HEAD`. If the history is missing, fetch it first. The command fails rather than guessing a starting point. An empty list or a change without a matching local test prints `No tests were run` and the reason. The selector exits with code 77. Outside a Worker, Make reports this as a recipe error (exit 2); inside a Worker, the check is marked skipped.
 

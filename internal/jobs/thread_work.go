@@ -60,7 +60,7 @@ var (
 	}
 	nextThreads = workGroup{
 		states: []ThreadState{ThreadStateTodo},
-		where:  `t.completed_at IS NULL AND NOT t.backlog AND t.started_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.thread_id=t.id)`,
+		where:  `t.completed_at IS NULL AND NOT t.backlog AND t.started_at IS NULL`,
 		order:  `COALESCE(t.due_date,'')='',t.due_date,t.position DESC,t.id`,
 		first: func(a, b *threadRecord) int {
 			return cmp.Or(cmp.Compare(cmp.Or(a.dueDate, "~"), cmp.Or(b.dueDate, "~")), higherFirst(a, b))
@@ -211,6 +211,9 @@ func (s workSQL) query(q ThreadWorkQuery, group workGroup, limit, offset int) (s
 	// SQLite numbers parameters by first appearance, so args follow the query text.
 	args := []any{cmp.Or(q.Person, q.Agent)}
 	query := `SELECT t.id FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE ` + group.where
+	if slices.Contains(group.states, ThreadStateTodo) {
+		query += ` AND (t.initial_job_id IS NULL OR ` + personalStepSQL(s.project == postgresProjectSQL) + `)`
+	}
 	switch {
 	case q.Agent != "":
 		if s.ran != "" && slices.Contains(group.states, ThreadStateDone) {

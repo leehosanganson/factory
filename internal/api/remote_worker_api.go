@@ -121,6 +121,8 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
+	PriorWork     *bool                             `json:"prior_work,omitempty"`
+	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
@@ -186,7 +188,7 @@ type remoteNotebookCombineDTO struct {
 	Request string `json:"request"`
 }
 
-// remoteNotebookFollowupDTO names the earlier job in a notebook thread whose changes a follow-up
+// remoteNotebookFollowupDTO identifies the result a Check reads or an ordinary follow-up
 // builds on. The Controller reads it from the Thread, never from the claim request.
 type remoteNotebookFollowupDTO struct {
 	Previous string `json:"previous"`
@@ -215,7 +217,7 @@ func (h *Handler) notebookFollowupFor(claim restjobs.AttemptClaim) (*remoteNoteb
 		if earlier.Request.Repository != claim.Job.Request.Repository || earlier.Status != restjobs.StatusSucceeded {
 			continue
 		}
-		if earlier.Verification != nil && len(earlier.Verification.Changes) > 0 {
+		if earlier.Verification != nil && (len(earlier.Verification.Changes) > 0 || earlier.Verification.ChangesTruncated) {
 			return &remoteNotebookFollowupDTO{Previous: earlier.ID}, nil
 		}
 	}
@@ -415,6 +417,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.replyJobs, worker.projectReplies = request.ReplyJobs, request.ProjectReplies
 			worker.briefs = request.AgentBriefs
 			worker.handIn = request.HandIn && request.ThreadSessions
+			worker.ticketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
 			worker.continuePR = canContinue
@@ -486,6 +489,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
+	folders.TicketFiles = request.ThreadSessions && r.Header.Get("Factory-Ticket-Files") == "1"
+	folders.TicketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 	h.harness.mu.Lock()
 	folders.TicketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 	// A Worker that is connected under one of these IDs now has the files itself.
@@ -547,7 +552,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.TicketFiles || folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -606,6 +611,21 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
+	if claim.Review != nil && claim.Review.PendingBuild != "" {
+		pg, ok := store.(*restjobs.PostgresStore)
+		if !ok || pg.PinCheck(r.Context(), &claim, h.checkHead) != nil {
+			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Cannot save the commit to check.")
+			return
+		}
+	}
+	if review := claim.Review; review != nil && review.Branch != "" && review.Commit == "" {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureCheckCommit}); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	_, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]
 	sources := 0
 	for _, present := range []bool{configured, project != nil, gitProject != nil, folderProject != nil} {
@@ -639,7 +659,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	task := claim.Job.Request.WorkerTask()
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
-	handIn = handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	handIn = claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
 	thread := claim.ThreadID
 	if reply {
 		thread = claim.Job.Request.Reply.ThreadID
@@ -699,7 +719,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	policyStore, bindable := store.(interface {
 		BindRemotePublicationPolicy(restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error)
 	})
-	if project != nil && !reply {
+	if project != nil && !reply && claim.Review == nil {
 		// A project job always publishes to its connected repository.
 		if !bindable {
 			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
@@ -714,7 +734,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	} else if bindable {
 		// A reply never inherits the repository's publication policy.
 		var desired restjobs.RemotePublicationPolicy
-		if !reply {
+		if !reply && claim.Review == nil {
 			desired = h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository]
 		}
 		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, desired)
@@ -722,7 +742,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
-		if !reply {
+		if !reply && claim.Review == nil {
 			publication = &policy
 		}
 	} else if len(h.config.RemoteWorkerAPI.PublicationPolicies) != 0 {
@@ -794,8 +814,20 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	start := restjobs.TicketStart{PriorWork: claim.PriorWork, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
+	switch {
+	case folderProject != nil && slices.Contains(folders.Notebooks, folderProject.Alias):
+		start.Project = restjobs.NotesProject
+	case folderProject != nil:
+		start.Project = restjobs.FolderProject
+	case gitProject != nil:
+		start.Project = restjobs.GitLinkProject
+	case githubProject != nil:
+		start.Project = restjobs.GitHubProject
+	}
+	source := start.Source()
 	var notebookFollowup *remoteNotebookFollowupDTO
-	if folderProject != nil && claim.ThreadID != "" && claim.ThreadPosition > 1 {
+	if source == restjobs.NotebookFollowupFiles || source == restjobs.NotebookResultFiles {
 		followup, followupErr := h.notebookFollowupFor(claim)
 		if followupErr != nil {
 			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
@@ -817,23 +849,29 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		published = base
 		agentPrompt += hint
 	}
-	if r.Header.Get("Factory-Criteria") == "2" {
+	agentPrompt += claim.StepPrompt
+	if claim.Review == nil && r.Header.Get("Factory-Criteria") == "2" {
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
 	var history string
-	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0) {
+	if !reply && job.ThreadPosition > 1 && (folders.TicketFiles || claim.Harness.SessionRevision != 0 || claim.StepPrompt != "" || claim.TicketStart != 0) {
 		history, err = h.movedAgentHistory(r.Context(), claim)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
 	}
-	if claim.FreshCopy && (publication == nil || publication.PullNumber == 0) {
-		// Keep the real position for history, but provision a new workspace like a first run.
+	var prior *bool
+	if folders.TicketFiles && job.ThreadID != "" {
+		prior = &claim.PriorWork
+	} else if job.ThreadPosition > 1 && source == restjobs.ProjectFiles {
+		// Legacy Workers only understand the original checkout hint.
 		job.ThreadPosition = 1
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
+		Review:           claim.Review,
 		TicketHistory:    history,
+		PriorWork:        prior,
 		FreshCopy:        claim.FreshCopy && r.Header.Get("Factory-Fresh-Copy") == "1",
 		TicketStart:      claim.TicketStart,
 		Published:        published,

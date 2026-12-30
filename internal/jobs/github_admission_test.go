@@ -36,7 +36,7 @@ func TestPostgresGitHubWebhookUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stmt := range rewindReviews() {
+	for _, stmt := range rewindReviews(true) {
 		if _, err := s.db.Exec(stmt); err != nil {
 			t.Fatal(err)
 		}

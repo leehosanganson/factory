@@ -75,7 +75,7 @@ func TestNumberedRequest(t *testing.T) {
 		for _, scenario := range []string{"create", "lost update", "retry", "closed meanwhile", "denied"} {
 			t.Run(provider+"/"+scenario, func(t *testing.T) {
 				c := Change{JobID: testJobID, Task: "fix this"}
-				c.SetPullRequest("fix(worker): report result #{number}\n## What changed\nRequest {number}\n## Why\nDetails\n## GitHub Issue\nNone\n## How to verify\nRead it\n## End-to-end test evidence\nNot run")
+				c.SetPullRequest("fix(worker): report result #{number}\n## What changed\nRequest {number}\n## Why\nDetails\n## GitHub Issue\nNone\n## How to verify\nRead it\n## End-to-end test evidence\nNo picture: not run")
 				var writes []string
 				check := func(method, field string, fields map[string]string) int {
 					writes = append(writes, method)

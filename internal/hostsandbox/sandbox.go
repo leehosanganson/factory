@@ -56,16 +56,20 @@ type Job struct {
 // Sandbox is an opened host sandbox. A nil *Sandbox runs commands unconfined; callers choose that only when the
 // operator has not turned the sandbox on.
 type Sandbox struct {
-	bwrap     string
-	home      string
-	readOnly  []string
-	protected []string
-	launcher  string // the Factory program, for the last step inside the sandbox
+	readOnlyWorktree bool
+	bwrap            string
+	home             string
+	readOnly         []string
+	protected        []string
+	launcher         string // the Factory program, for the last step inside the sandbox
 	// socketsClosed is set when the kernel can keep programs from abstract Unix sockets. Otherwise socketList, the
 	// kernel's list of sockets, is read before each command.
 	socketsClosed bool
 	socketList    string
 }
+
+// ReadOnlyWorktree returns a per-run copy. Agent state stays writable.
+func (s Sandbox) ReadOnlyWorktree() *Sandbox { s.readOnlyWorktree = true; return &s }
 
 // AbstractSocketsOpen reports that programs in the sandbox can reach the abstract Unix sockets of this machine, because
 // its kernel is too old to close them.

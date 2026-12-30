@@ -106,6 +106,16 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
+	Shown  *restjobs.ShownAssignment `json:"shown"`
+	Chosen *bool                     `json:"chosen"`
+	Step   *struct {
+		Job      string `json:"job_id"`
+		Kind     string `json:"kind"`
+		Previous string `json:"previous"`
+		Action   string `json:"action"`
+	} `json:"step"`
+	Owner        json.RawMessage `json:"owner"`
+	Checker      json.RawMessage `json:"checker"`
 	Agent        *string         `json:"agent"`
 	Start        json.RawMessage `json:"start"`
 	IssueVersion string          `json:"issue_version,omitempty"`
@@ -150,7 +160,8 @@ func (h *Handler) assignmentIn(ctx context.Context, alias string) (allowed, cert
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to
 // clear it. The submitter, the current owner, or an operator may set it; anyone else gets 404.
 // Unless start is false, on an idle open Thread setting an agent starts work as the caller with the original task.
-// During work or a question this selects the next agent. Clearing it never stops a Job.
+// A person may replace or skip a queued turn only by identifying it. Ordinary
+// choices can set the agent and owner together without starting a run.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
@@ -191,7 +202,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	var input threadAgentInput
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.Agent == nil {
+	if err := decoder.Decode(&input); err != nil || input.Agent == nil || input.Chosen != nil && (input.Owner == nil || input.Shown == nil || string(input.Start) != "false") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -218,7 +229,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
-	if agent != "" {
+	if agent != "" || input.Step != nil {
 		current, err := h.viewer(r, caller).OwnThread(threadID)
 		if err != nil {
 			h.writeManagerError(w, err)
@@ -240,8 +251,83 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			}
 		}
 	}
-	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, review...)
-	if err != nil {
+	input.Shown = input.Shown.WithIssueReview(review...)
+	var result restjobs.AgentAssignment
+	_, byAgent := actingAgent(r)
+	if byAgent && (input.Owner != nil || input.Step != nil || input.Shown != nil && input.Shown.Step != "") {
+		err = restjobs.ErrStepActive
+	} else if input.Owner != nil {
+		current, readErr := h.viewer(r, caller).OwnThread(threadID)
+		if readErr != nil {
+			h.writeManagerError(w, readErr)
+			return
+		}
+		var owner string
+		if input.Checker != nil || input.Step != nil || string(input.Owner) == "null" || json.Unmarshal(input.Owner, &owner) != nil || agent != "" && start || input.Chosen != nil && !*input.Chosen && owner != "" {
+			writeError(w, 400, "invalid_request", "Choose a person for this ticket.")
+			return
+		}
+		if owner != "" {
+			person, enabled := h.enabledPerson(owner)
+			if !enabled || !h.viewer(r, person).opensThread(current) {
+				writeError(w, 400, "invalid_request", "Choose a person who can open this ticket.")
+				return
+			}
+		}
+		if input.Shown == nil {
+			err = restjobs.ErrInvalidTransition
+		} else {
+			choice := restjobs.OwnerChoice{Owner: owner, Chosen: input.Chosen == nil || *input.Chosen}
+			result, err = threadStore.AssignTicketAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, restjobs.AssignmentChange{Shown: input.Shown, Owner: &choice, Restore: input.Chosen != nil})
+		}
+	} else if step := input.Step; step != nil {
+		assign := step.Action == "assign"
+		if input.Checker != nil || input.Start != nil || key != "" || step.Job == "" || step.Kind != "build" && step.Kind != "check" || !assign && step.Action != "skip" && step.Action != "take" || assign != (agent != "") || agent == restjobs.AgentAutomatic {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent, skip the step or take it yourself.")
+			return
+		}
+		if step.Action == "take" {
+			agent = restjobs.OwnerStep
+		} else if step.Action == "skip" {
+			agent = restjobs.SkipStep
+		}
+		result, err = threadStore.ChangeTicketStep(r.Context(), threadID, caller.ID, caller.Role == "operator", step.Job, step.Kind, step.Previous, agent, input.Shown)
+	} else if input.Checker != nil {
+		if byAgent {
+			writeAgentRefusal(w, "Only a person can start ticket steps.")
+			return
+		}
+		if key == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Starting a pair requires an Idempotency-Key header.")
+			return
+		}
+		var checker string
+		if !start || json.Unmarshal(input.Checker, &checker) != nil || checker == "" || !restjobs.ValidAgentName(checker) || checker == agent || agent == "" || checker == restjobs.AgentAutomatic || agent == restjobs.AgentAutomatic || h.agentChoiceError(checker) != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Choose two different agents.")
+			return
+		}
+		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker, input.Shown)
+		if errors.Is(err, restjobs.ErrCheckCriteria) {
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+	} else {
+		result, err = threadStore.AssignTicketAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, restjobs.AssignmentChange{Shown: input.Shown})
+	}
+	switch {
+	case errors.Is(err, restjobs.ErrStepActive) && byAgent:
+		writeAgentRefusal(w, "Only a person can change ticket steps.")
+		return
+	case errors.Is(err, restjobs.ErrStepRunning):
+		writeError(w, http.StatusConflict, "step_running", err.Error())
+		return
+	case errors.Is(err, restjobs.ErrStepPartner):
+		writeError(w, http.StatusConflict, "step_partner", err.Error())
+		return
+	case errors.Is(err, restjobs.ErrStepActive), errors.Is(err, restjobs.ErrInvalidTransition):
+		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
+		return
+	case err != nil:
 		h.writeManagerError(w, err)
 		return
 	}

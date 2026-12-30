@@ -163,7 +163,11 @@ func (s *Sandbox) argv(job Job, check string) ([]string, error) {
 	}
 	argv = append(argv, mountArgs(home)...)
 	argv = append(argv, hidden...)
-	argv = append(argv, "--bind", job.WorkDir, job.WorkDir)
+	mode := "--bind"
+	if s.readOnlyWorktree {
+		mode = "--ro-bind"
+	}
+	argv = append(argv, mode, job.WorkDir, job.WorkDir)
 	argv = append(argv, "--bind", job.StateDir, job.StateDir)
 	for _, p := range job.ReadWrite {
 		if _, err := os.Lstat(p); err == nil {

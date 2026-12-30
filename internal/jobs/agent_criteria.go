@@ -16,6 +16,9 @@ import (
 // Remote claim retries must see the same lines and nonce, even after a restart.
 // Keep them alongside the frozen brief, never in the job or public harness settings.
 type claimSettings struct {
+	Step       *TicketStep `json:"step,omitempty"`
+	Review     *StepReview `json:"review,omitempty"`
+	StepPrompt string      `json:"step_prompt,omitempty"`
 	HarnessSelection
 	Criteria    *criteriaRun     `json:"criteria,omitempty"`
 	History     *historyBoundary `json:"history,omitempty"`

@@ -323,11 +323,15 @@ func (h *Handler) inheritedAgent(threadID string, person viewer) string {
 
 func (h *Handler) followupAgent(thread restjobs.ThreadSnapshot) string {
 	name := thread.Thread.Agent
+	if thread.StepTurn() == restjobs.AgentTurn {
+		name = thread.Steps[len(thread.Steps)-1].Agent
+	}
 	if name == restjobs.AgentAutomatic {
 		return ""
 	}
-	if name == "" && len(thread.Jobs) > 0 {
-		name = thread.Jobs[len(thread.Jobs)-1].Request.Agent
+	if name == "" && thread.StepTurn() == "" && len(thread.Jobs) > 0 {
+		last := thread.Jobs[len(thread.Jobs)-1]
+		name = last.Request.Agent
 	}
 	if h.agentChoiceError(name) != "" {
 		return ""
@@ -425,6 +429,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		}
 	}
 	if _, named := fields["agent"]; !named {
+		request.AgentOmitted = true
 		request.Agent = h.inheritedAgent(threadID, person)
 	}
 	if version := r.Header.Get("Factory-Issue-Version"); version != "" {
@@ -446,6 +451,10 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		}
 	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
+	if errors.Is(err, restjobs.ErrInvalidTransition) {
+		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
+		return
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

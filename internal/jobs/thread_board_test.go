@@ -23,8 +23,12 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 	return len(files)
 }
 
-func rewindReviews() []string {
-	return []string{
+func rewindTicketSteps(postgres bool) []string {
+	ledger := "factory_schema_migrations"
+	if postgres {
+		ledger = "factory_rest_schema_migrations"
+	}
+	stmts := []string{
 		`DROP TABLE IF EXISTS factory_github_connections`,
 		`DROP INDEX factory_github_ticket`,
 		`DROP INDEX factory_github_due`,
@@ -32,8 +36,18 @@ func rewindReviews() []string {
 		`ALTER TABLE factory_threads DROP COLUMN github_issue`,
 		`ALTER TABLE factory_threads DROP COLUMN github_reviewed`,
 		`ALTER TABLE factory_threads DROP COLUMN github_checked`,
-		`DROP TABLE factory_review_claims`, `DROP TABLE factory_job_reviews`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_issues.sql'`,
+		`DROP TABLE factory_ticket_steps`,
 	}
+	if postgres {
+		stmts = append(stmts, `ALTER TABLE factory_threads DROP COLUMN personal_step`,
+			`ALTER TABLE factory_threads ADD CONSTRAINT factory_threads_check CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL))`)
+	}
+	return stmts
+}
+
+func rewindReviews(postgres bool) []string {
+	return append(rewindTicketSteps(postgres), `DROP TABLE factory_review_claims`, `DROP TABLE factory_job_reviews`)
 }
 
 // rewindLastUpdated removes what the last-updated migration and the later ones added.
@@ -42,7 +56,7 @@ func rewindLastUpdated(postgres bool) []string {
 	if postgres {
 		trigger = `DROP FUNCTION factory_job_status_changed CASCADE`
 	}
-	return append(rewindReviews(), trigger, `ALTER TABLE factory_jobs DROP COLUMN status_changed_at`, `ALTER TABLE factory_threads DROP COLUMN changed_at`,
+	return append(rewindReviews(postgres), trigger, `ALTER TABLE factory_jobs DROP COLUMN status_changed_at`, `ALTER TABLE factory_threads DROP COLUMN changed_at`,
 		`ALTER TABLE factory_threads DROP COLUMN changed_by`, `ALTER TABLE factory_threads DROP COLUMN changed_by_kind`)
 }
 

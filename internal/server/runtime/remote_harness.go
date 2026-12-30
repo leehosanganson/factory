@@ -112,7 +112,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	directory := "tasks"
 	// A notebook follow-up starts from the notebook's current version in a workspace of its own.
 	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
-	followup := thread && notebook && job.ThreadPosition > 1
+	files := claim.ticketStart(notebook).Source()
+	followup := thread && files == restjobs.NotebookFollowupFiles
 	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
 	if thread {
 		if !remoteWorkerJobIDPattern.MatchString(job.ThreadID) || job.ThreadPosition < 1 {
@@ -136,7 +137,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var err error
 	var ws restworkspace.Workspace
 	copies := filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)
-	resume := thread && job.ThreadPosition > 1 && !followup && !claim.FreshCopy
+	resume := thread && files == restjobs.KeptFiles
 	if resume && (claim.TicketStart > 0 || continuing && claim.Publication.Moved) {
 		resume, err = restworkspace.ResumeTicket(copies, id, claim.TicketStart)
 		if err != nil {
@@ -265,16 +266,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return workspaceFailure(restjobs.FailureWorkspace, nil)
 	}
-	switch {
-	case resume:
-		ws, err = manager.RetainedWorkspace(id)
-	case removed && prep == nil:
-		if ws, err = manager.CreateAgain(ctx, id); err == nil {
-			restworkspace.ForgetRemoval(copies, id)
-		}
-	default:
-		ws, err = manager.CreateContext(ctx, id)
-	}
+	ws, err = restworker.OpenTicket(ctx, manager, id, resume, removed && prep == nil, copies)
 	var baseBranch string
 	if err == nil && claim.GitProject != nil {
 		baseBranch, _ = remoteChangesOutput(remoteChangesGit(ctx, root, nil, "symbolic-ref", "--short", "HEAD"))
@@ -689,6 +681,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		// The previous attempt committed the files but could not publish them. Its commit is now on this job's branch.
 		if errors.Is(err, restworker.ErrNoProviderChanges) && since == saved && len(evidence.Changes) > 0 {
 			return remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		}
+		if errors.Is(err, restworker.ErrNoProviderChanges) && continuing && change.AgentTitle != "" && !change.FilesTruncated && awaitingAnswer == nil {
+			if reviewHead != claim.Publication.PreviousCommit {
+				return "", restprovider.ReviewRefusal(restjobs.FailureReviewChanged)
+			}
+			return reviewHead, nil
 		}
 		return commit, err
 	}

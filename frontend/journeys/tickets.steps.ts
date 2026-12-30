@@ -197,6 +197,19 @@ When('I give it to {string}', async ({ page }, name: string) => {
   await review(page).getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 });
+When('I give {string} to {string} in another tab', async ({ page, factory }, title: string, name: string) => {
+  const tab = await page.context().newPage();
+  await tab.goto(factory.url);
+  await openTicket(tab, title);
+  await review(tab).getByRole('button', { name: /^Assignee/ }).click();
+  await tab.getByRole('menuitemradio', { name, exact: true }).click();
+  await expect(review(tab).getByRole('button', { name: 'Assignee: ' + name })).toBeVisible();
+  await tab.close();
+});
+When('I try to undo the earlier assignment', async ({ page }) => {
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByText('Not undone. This ticket has changed.', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+});
 When('I undo the assignee', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(review(page).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
@@ -307,12 +320,17 @@ When('{string} asks for {string} in {string}', async ({ users }, name: string, t
   await ask(page, task);
   await expect(review(page).getByText('Working', { exact: true }).first()).toBeVisible({ timeout: 45_000 });
 });
-When('{string} stops the agent and sends {string}', async ({ users }, name: string, words: string) => {
-  const ticket = review(users.get(name)!.page);
+When('{string} stops the agent and sends {string}', ({ users }, name: string, words: string) => stopAndSend(users.get(name)!.page, words));
+When('I stop the builder and send {string}', async ({ page }, words: string) => {
+  await expect(review(page).locator('.ticket-state')).toHaveText('Working', { timeout: 45_000 });
+  await stopAndSend(page, words);
+});
+async function stopAndSend(page: Page, words: string) {
+  const ticket = review(page);
   await ticket.getByRole('button', { name: 'Stop and send new instructions', exact: true }).click();
   await ticket.getByLabel('New instructions', { exact: true }).fill(words);
   await ticket.getByRole('button', { name: 'Stop and send', exact: true }).click();
-});
+}
 Then('the agent answers {string} with {string}', ({ users }, name: string, words: string) => expect(review(users.get(name)!.page).getByText(words).first()).toBeVisible({ timeout: 45_000 }));
 When('Factory loses touch with the computer', ({ factory }) => factory.interruptRun());
 When('I mark the interrupted run for {string} as stopped in Activity', async ({ page }, title: string) => {

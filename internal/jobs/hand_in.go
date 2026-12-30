@@ -76,7 +76,7 @@ func (s *PostgresStore) BeginHandIn(a AttemptHandle, files int) (HandInState, er
 	// finishRemoteAttempt takes the same locks in the same order.
 	var status Status
 	var canceled, leased bool
-	err = tx.QueryRowContext(ctx, `SELECT j.status,j.cancellation_requested,o.lease_until>clock_timestamp() FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&status, &canceled, &leased)
+	err = tx.QueryRowContext(ctx, `SELECT j.status,j.cancellation_requested,o.lease_until>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id AND kind='check') FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&status, &canceled, &leased)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HandInState{}, ErrStaleAttempt
 	}

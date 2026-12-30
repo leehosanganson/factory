@@ -88,6 +88,8 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	switch {
 	case t.CompletedAt != nil:
 		return "the ticket is complete", nil
+	case current.activeStep() != "":
+		return "only a person can change ticket steps", nil
 	case t.Status == ThreadStatusNeedsAnswer:
 		return "the ticket waits for an answer", nil
 	case t.Status != ThreadStatusTodo && t.Status != ThreadStatusDone:
@@ -116,7 +118,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 				starter = ""
 			}
 		}
-		jobID, err = s.admitMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
+		jobID, err = s.admitStepMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
 		if errors.Is(err, ErrIssueChanged) {
 			return "a person must start a GitHub issue", nil
 		}
@@ -157,17 +159,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		}
 	}
 	if !a.New {
-		body := a.Comment
-		if body == "" {
-			body = "Assigned to " + a.Name + "."
-		}
-
-		// A hand-off is a comment, not another request for mention replies. Deliver it to the new run as context.
-		delivery := "none"
-		if jobID != "" {
-			delivery = "next_run"
-		}
-		if err := a.commentTx(ctx, tx, body, delivery); err != nil {
+		if err := a.assignmentCommentTx(ctx, tx, jobID != ""); err != nil {
 			return "", err
 		}
 	}
@@ -175,6 +167,19 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		return "", a.commentTx(ctx, tx, "This ticket waits for a person to start it.", "none")
 	}
 	return "", nil
+}
+
+// A hand-off is a comment, not another request for mention replies.
+func (a HandInAssignment) assignmentCommentTx(ctx context.Context, tx *sql.Tx, queued bool) error {
+	body := a.Comment
+	if body == "" {
+		body = "Assigned to " + a.Name + "."
+	}
+	delivery := "none"
+	if queued {
+		delivery = "next_run"
+	}
+	return a.commentTx(ctx, tx, body, delivery)
 }
 
 func (a HandInAssignment) commentTx(ctx context.Context, tx *sql.Tx, body, delivery string) error {

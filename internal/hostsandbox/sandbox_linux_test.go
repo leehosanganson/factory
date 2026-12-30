@@ -178,6 +178,18 @@ func TestSandboxProbesCanSeeWhatIsExposed(t *testing.T) {
 	}
 }
 
+func TestTicketStepReadOnlyWorktree(t *testing.T) {
+	fx := newFixture(t)
+	sb := openSandbox(t, Config{Home: fx.home})
+	out, err := runSh(t, sb.ReadOnlyWorktree(), fx.job(), fx.sh, fmt.Sprintf("echo state > %s/session && ! touch changed", fx.state))
+	if err != nil {
+		t.Fatalf("check: %v %s", err, out)
+	}
+	if _, err := runSh(t, sb, fx.job(), fx.sh, "touch changed"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSandboxOrdinaryWork(t *testing.T) {
 	fx := newFixture(t)
 	sb := openSandbox(t, Config{Home: fx.home})

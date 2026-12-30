@@ -10,6 +10,7 @@ const (
 	FailureAlreadyMerged Failure = "already_merged"
 	FailureReviewMoved   Failure = "review_moved"
 
+	FailureCheckCommit           Failure = "check_commit"
 	FailureDescriptionPermission Failure = "description_permission"
 	FailureDescriptionMissing    Failure = "description_missing"
 	FailureDescriptionInvalid    Failure = "description_invalid"
@@ -50,6 +51,7 @@ var failureReasons = map[Failure]string{
 	FailureAlreadyMerged: "Merged",
 	FailureReviewMoved:   "Project changed again.",
 
+	FailureCheckCommit:           "The checker could not fetch the published commit. Check the Worker’s repository access and whether the commit is still available.",
 	FailureDescriptionPermission: "The commit arrived, but the description was not updated. Access was denied. Check permissions.",
 	FailureDescriptionMissing:    "The commit arrived, but the description was not updated. The review could not be found.",
 	FailureDescriptionInvalid:    "The commit arrived, but the description was not updated. The service rejected the text.",

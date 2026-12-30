@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -13,7 +14,9 @@ import (
 
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
@@ -75,6 +78,9 @@ func answerRemoteReply(parent, jobCtx context.Context, cancel context.CancelFunc
 		err = ctx.Err()
 	}
 	evidence := restjobs.VerificationEvidence{Reply: reply.Text, ReplyTruncated: reply.Truncated}
+	if errors.Is(err, errCheckCommit) {
+		evidence.Failure = restjobs.FailureCheckCommit
+	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, handIn)
 }
 
@@ -83,13 +89,56 @@ const (
 	replyTicketState  = "Your current folder holds a copy of the project with the work already done on this ticket, which may not be in the project yet. The rest of the copy is from when that work started, so the project can have newer changes.\n\n"
 )
 
+var errCheckCommit = errors.New("cannot fetch the published commit")
+
+func publishedCheckRoot(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim) (string, error) {
+	if !restprovider.IsJobBranch(claim.Review.Branch) {
+		return "", errCheckCommit
+	}
+	if project := claim.GitHubProject; project != nil {
+		return restprovider.GitFetchCheck(ctx, project.Token, githubProjectGitBase+"/"+project.Repository+".git", nil, claim.Review.Commit)
+	}
+	provider := config.Provider
+	repository := provider.Repositories[claim.Job.Request.Repository]
+	if repository == "" {
+		return "", errCheckCommit
+	}
+	base := restprovider.GitHubWebOrigin
+	var gitlab *restprovider.GitLabRemote
+	if provider.Backend == restserver.ProviderBackendGitLab {
+		base = provider.GitLabBaseURL()
+		gitlab = &restprovider.GitLabRemote{BaseURL: base, CAFile: provider.CAFile}
+	}
+	return restprovider.GitFetchCheck(ctx, client.providerToken, base+"/"+repository+".git", gitlab, claim.Review.Commit)
+}
+
 // runProjectReply answers in a copy of the project that a run would get, with the agent's usual tools and setup. The
 // copy is always removed, so nothing the agent does in it is kept but its hand-in, and it is never the workspace of a run.
 func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner) (harness.Reply, *restjobs.HandIn, error) {
-	root, err := prepareClaimedProject(ctx, config, claim)
-	if err != nil {
-		return harness.Reply{}, nil, err
+	var root string
+	var err error
+	if r := claim.Review; r != nil && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
+		return harness.Reply{}, nil, errCheckCommit
 	}
+	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
+	source := claim.ticketStart(notebook).Source()
+	published := source == restjobs.PublishedFiles
+	if published {
+		root, err = publishedCheckRoot(ctx, config, client, claim)
+		if err != nil {
+			return harness.Reply{}, nil, errCheckCommit
+		}
+		defer os.RemoveAll(root)
+	} else {
+		root, err = prepareClaimedProject(ctx, config, claim)
+		if err != nil {
+			return harness.Reply{}, nil, err
+		}
+	}
+	return replyInProject(ctx, config, client, claim, runner, root, source)
+}
+
+func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root string, source restjobs.TicketSource) (harness.Reply, *restjobs.HandIn, error) {
 	base, err := serverResultsBase()
 	if err != nil {
 		return harness.Reply{}, nil, err
@@ -107,7 +156,22 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	}
 	defer remove()
 	state := replyTicketState
-	ws, ok := ticketWorkCopy(ctx, config, claim, root, results, manager)
+	var ws restworkspace.Workspace
+	var ok bool
+	if source == restjobs.PublishedFiles {
+		ws, err = restworker.PublishedCheck(ctx, manager, claim.Job.ID, claim.Review)
+		if err != nil {
+			return harness.Reply{}, nil, errCheckCommit
+		}
+		ok = true
+	} else if source == restjobs.NotebookResultFiles {
+		ws, ok = notebookResultCopy(ctx, claim, root, manager)
+	} else if claim.Review == nil || source == restjobs.BuilderFiles {
+		ws, ok = ticketWorkCopy(ctx, config, claim, root, results, manager)
+	}
+	if !ok && claim.Review != nil && claim.Review.Files {
+		return harness.Reply{}, nil, errors.New("cannot open the change to check")
+	}
 	if !ok {
 		remove()
 		state = replyCurrentState
@@ -119,6 +183,12 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	notesDir, notesPrompt, _ := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
 	handIn := prepareHandIn(claim, ws.StatePath, sandboxed)
 	task := harness.Task{OnStep: claim.Attempt.steps.record, WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task + claim.AgentPrompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
+	if claim.Review != nil {
+		task.Prompt = briefPrompt(claim) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
+		task.ReplyLimit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
+		task.Prompt += fmt.Sprintf("\nThe whole JSON report must fit in %d bytes, including all proof and JSON syntax.\n", task.ReplyLimit)
+		task.Prompt += ticketHistory(task.Prompt, claim.TicketHistory)
+	}
 	var reply harness.Reply
 	if sandboxed {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)
@@ -128,9 +198,33 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if err != nil {
 		return harness.Reply{}, nil, err
 	}
+	reply = cleanTaskReply(reply, task.ReplyLimit, client, claim)
+	if claim.Review != nil {
+		return reply, nil, nil
+	}
 	left := handIn.read(func(text string) string { return redactAttemptSecrets(text, client, claim) })
-	reply, err = threadReply(cleanTaskReply(reply, task.ReplyLimit, client, claim))
+	reply, err = threadReply(reply)
 	return reply, left, err
+}
+
+// A follow-up patch can be truncated and omits binary data. Check the complete
+// result branch instead, without moving the current notebook or sharing its Git state.
+func notebookResultCopy(ctx context.Context, claim remoteWorkerClaim, root string, manager *restworkspace.Manager) (restworkspace.Workspace, bool) {
+	previous := claim.NotebookFollowup
+	if previous == nil || !remoteWorkerJobIDPattern.MatchString(previous.Previous) {
+		return restworkspace.Workspace{}, false
+	}
+	ref := "refs/heads/factory/" + previous.Previous[:8]
+	commit, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--verify", ref+"^{commit}"))
+	if err != nil {
+		return restworkspace.Workspace{}, false
+	}
+	tree, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--verify", commit+"^{tree}"))
+	if err != nil {
+		return restworkspace.Workspace{}, false
+	}
+	ws, err := manager.CreateRevisionContext(ctx, claim.Job.ID, restworkspace.SourceRevision{Commit: commit, Tree: tree})
+	return ws, err == nil
 }
 
 // ticketWorkCopy makes the workspace of a reply from what the ticket's earlier runs on this Worker left. It reports
@@ -146,41 +240,7 @@ func ticketWorkCopy(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	lock := ticketLock(ticket)
 	lock.RLock()
 	defer lock.RUnlock()
-	if _, err := os.Lstat(filepath.Join(threads, ticket)); err != nil {
-		return none, false
-	}
-	tickets, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: threads})
-	if err != nil {
-		return none, false
-	}
-	earlier, err := tickets.RetainedWorkspace(ticket)
-	if err != nil {
-		return none, false
-	}
-	_, env, cleanup, err := remoteDownloadIndex(ctx, earlier.WorktreePath)
-	if err != nil {
-		return none, false
-	}
-	defer cleanup()
-	since := earlier.SourceRevision.Commit
-	if remoteChangesGit(ctx, earlier.WorktreePath, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", since).Run() == nil {
-		return none, false // The runs changed nothing.
-	}
-	ws, err := manager.CreateRevisionContext(ctx, claim.Job.ID, earlier.SourceRevision)
-	if err != nil {
-		return none, false
-	}
-	diff := remoteChangesGit(ctx, earlier.WorktreePath, env, "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", since)
-	apply := remoteChangesGit(ctx, ws.WorktreePath, nil, "apply", "--whitespace=nowarn", "-")
-	if apply.Stdin, err = diff.StdoutPipe(); err != nil || diff.Start() != nil {
-		return none, false
-	}
-	applied := apply.Run()
-	// A diff that ended early can still apply, so both must have ended well.
-	if err := diff.Wait(); err != nil || applied != nil {
-		return none, false
-	}
-	return ws, true
+	return restworker.TicketWorkCopy(ctx, manager, root, threads, ticket, claim.Job.ID)
 }
 
 // removeReplyCopy removes a workspace, also when the agent took away the right to change one of its folders.

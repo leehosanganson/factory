@@ -181,7 +181,13 @@ func TestFirstClaimAfterCancelStartsFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := &promptRunner{}
-	finish := runFolderTestJob(t, root, site, claim.Job.ID, claim.ThreadID, claim.ThreadPosition, restserver.RemoteWorkerConfig{}, "", runner, resolvedTempDir(t))
+	if claim.ThreadPosition != 2 || claim.PriorWork {
+		t.Fatalf("canceled first job: position %d, prior work %t", claim.ThreadPosition, claim.PriorWork)
+	}
+	wire := notesClaim(site, claim.ThreadPosition)
+	wire.Job.ID, wire.Attempt.JobID, wire.Job.ThreadID = claim.Job.ID, claim.Job.ID, claim.ThreadID
+	wire.PriorWork = &claim.PriorWork
+	finish := runNotesClaim(t, root, resolvedTempDir(t), wire, runner)
 	if finish.Status != restjobs.StatusSucceeded || runner.prompt == "" {
 		t.Fatalf("second run: %s", finish.Status)
 	}

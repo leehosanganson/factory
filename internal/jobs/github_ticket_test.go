@@ -63,6 +63,87 @@ func checkGitHubTicket(t *testing.T, store ThreadStore, id string) {
 		t.Fatalf("missing update: %v", err)
 	}
 }
+func TestPostgresGitHubIssueSteps(t *testing.T) {
+	for _, action := range []string{"start", "check again", "send back", "replace checker", "board"} {
+		t.Run(action, func(t *testing.T) {
+			s := postgresTicketStore(t)
+			ctx := t.Context()
+			issue := GitHubIssue{ID: 123, Number: 42, Repository: "octo/widget", Title: "Fix", Body: "- [ ] old", State: "open", Version: "v1"}
+			ticket, _, err := s.CreateTicketAs("import", "alice", Ticket{Repository: "widget", Task: "quoted", GitHub: &issue, Sessions: true})
+			must(t, err)
+			id := ticket.Thread.ID
+			attempt := 0
+			claim := func(agent string) AttemptClaim {
+				attempt++
+				c, err := s.ClaimRemoteAttemptWithFolders(ctx, fmt.Sprintf("claim-%d", attempt), "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				must(t, err)
+				return c
+			}
+			if action != "start" {
+				_, err = s.StartTicketSteps(id, "pair", "alice", false, "builder", "tester", (&ShownAssignment{}).WithIssueReview(issue.Version))
+				must(t, err)
+				if action == "check again" || action == "send back" {
+					build := claim("builder")
+					must(t, s.FinishRemoteAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built", Changes: []ChangedFile{{Path: "note.md", Added: 1}}}))
+					check := claim("tester")
+					must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: `{"answer":"good","results":[{"id":"github-0","passed":true,"proof":"Saw note"}]}`}))
+					snap, err := s.GetThread(id)
+					must(t, err)
+					if snap.ReviewDecision().JobID != build.Job.ID {
+						t.Fatal("passing check did not allow approval")
+					}
+				}
+			}
+			updated := issue
+			updated.Version, updated.Body, updated.Changed = "v2", "- [ ] revised", true
+			must(t, s.RefreshGitHubTicket(ctx, id, issue, updated, "revised quote"))
+			snap, err := s.GetThread(id)
+			must(t, err)
+			if snap.ReviewDecision().JobID != "" {
+				t.Fatal("approval survived a report edit")
+			}
+			act := func(version string) error {
+				shown := (&ShownAssignment{Agent: snap.Thread.Agent, Owner: snap.Thread.Owner, Step: snap.activeStep(), Revision: snap.Thread.OwnerRevision()}).WithIssueReview(version)
+				var err error
+				switch action {
+				case "start", "send back":
+					_, err = s.StartTicketSteps(id, "next", "alice", false, "builder", "tester", shown)
+				case "check again":
+					_, _, _, err = s.AdmitThreadJobAs(id, "next", "alice", Request{Repository: "widget", Task: "revised quote", IssueVersion: version})
+				case "replace checker":
+					_, err = s.ChangeTicketStep(ctx, id, "alice", false, shown.Step, "check", "tester", "other", shown)
+				case "board":
+					_, err = s.AssignTicketAs(id, "next", "alice", false, "other", true, AssignmentChange{Shown: shown})
+				}
+				return err
+			}
+			for _, version := range []string{"", issue.Version} {
+				if err := act(version); !errors.Is(err, ErrIssueChanged) {
+					t.Fatalf("review %q: %v", version, err)
+				}
+			}
+			must(t, act(updated.Version))
+			later := updated
+			later.Version, later.Body = "v3", "- [ ] later"
+			must(t, s.RefreshGitHubTicket(ctx, id, updated, later, "later quote"))
+			agent := "builder"
+			if action == "board" {
+				agent = "other"
+			} else if action == "check again" {
+				agent = "tester"
+			}
+			c := claim(agent)
+			want := "revised quote"
+			if action == "replace checker" {
+				want = "quoted"
+			}
+			if c.Job.Request.Agent != agent || c.Job.Request.WorkerTask() != want {
+				t.Fatalf("got %s: %s", c.Job.Request.Agent, c.Job.Request.WorkerTask())
+			}
+		})
+	}
+}
+
 func TestGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		initial := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}
@@ -222,7 +303,7 @@ func TestGitHubTicketActions(t *testing.T) {
 					act := func(v string) error {
 						switch tc.action {
 						case "work":
-							_, err := s.SetThreadWorkingAs(id, "alice", false, true, v)
+							_, err := s.SetThreadWorkingAs(id, "alice", false, true, (&ShownAssignment{}).WithIssueReview(v))
 							return err
 						case "assign", "start":
 							_, err := s.AssignThreadAgentAs(id, "act", "alice", false, "claude", true, v)

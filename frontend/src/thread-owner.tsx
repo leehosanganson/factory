@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react';
+import type { Thread } from './thread-card';
+
+export function shownAssignment(thread: Thread) {
+  return { agent: thread.assigned_agent ?? '', owner: thread.owner ?? '', step: thread.active_step ?? '', revision: thread.owner_revision ?? 0 };
+}
 
 // Person is one enabled submitter or operator a request can be assigned to.
 export type Person = { id: string; name: string };
@@ -69,15 +74,21 @@ async function putOwner(threadID: string, csrf: string, body: object, revision?:
   return await response.json() as SavedOwner;
 }
 
-const ownerFields = ({ owner, owner_name, owner_mine }: SavedOwner): OwnerFields => ({ owner, owner_name, owner_mine });
+const ownerFields = ({ owner, owner_name, owner_mine, revision }: SavedOwner) => ({ owner, owner_name, owner_mine, owner_revision: revision });
 
 // writeOwner saves a request's owner ('' for none). fields is the saved owner to show. undo takes this one change back,
 // and with it whether anybody had chosen an owner at all; it fails when the ticket changed since. A refusal throws with
-// the reason to show. previous is the owner to put back when an older server does not say what it replaced.
-export async function writeOwner(threadID: string, owner: string, previous: string, csrf: string) {
-  const saved = await putOwner(threadID, csrf, { owner });
+// the reason to show.
+export async function writeOwner(thread: Thread, owner: string, csrf: string, refresh?: (id: string) => void) {
+  const write = async (body: object, revision?: number) => {
+    try { return await putOwner(thread.id, csrf, body, revision); }
+    catch (error) { refresh?.(thread.id); throw error; }
+  };
+  const shown = shownAssignment(thread);
+  const saved = await write({ owner, shown });
+  const earlier = saved.earlier ?? { owner: shown.owner };
   return {
     fields: ownerFields(saved),
-    undo: async () => ownerFields(await putOwner(threadID, csrf, saved.earlier ?? { owner: previous }, saved.revision)),
+    undo: async () => ownerFields(await write({ ...earlier, shown: { ...shown, owner, revision: saved.revision ?? 0 } }, saved.revision)),
   };
 }

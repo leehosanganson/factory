@@ -76,7 +76,7 @@ For a feature, first show the value to the user with alternative mock-ups and ag
 1. Write the screen's one job and what the user must see to do it. Everything else is a candidate to cut, hide or move.
 2. Check the four layouts and both themes (taste.md), including a short Safari window (1133x665) and a turn with the keyboard open. For a visual direction change, show mockups first and let the owner choose.
 3. Build with existing tokens, components and icons.
-4. Run the checklist on screenshots, count the words on the first phone screen, and fix before review.
+4. Run the checklist on screenshots, count the words on the first phone screen, and fix before review. Keep the final pictures and a short video of each step that moves: the pull request needs them as [evidence for each requirement](../../../CONTRIBUTING.md#pull-requests).
 5. Search `docs/`, this skill and nearby comments for words that describe the old look or behaviour, and update them in the same pull request. Keep Playwright expectations in step; prefer role and label selectors so icon swaps do not break tests.
 
 ## 8. Announcements

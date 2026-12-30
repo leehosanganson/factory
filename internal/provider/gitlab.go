@@ -88,11 +88,19 @@ type gitLabReviewUser struct {
 // Review reads only the published project on this server, never a
 // fork or the address in a link. GitLab approval stays on GitLab.
 func (g *GitLabPublisher) Review(ctx context.Context, repository string, number int, link, run string) *PullRequestReview {
+	return g.review(ctx, repository, number, link, run, false)
+}
+
+func (g *GitLabPublisher) ReviewFresh(ctx context.Context, repository string, number int, link, run string) *PullRequestReview {
+	return g.review(ctx, repository, number, link, run, true)
+}
+
+func (g *GitLabPublisher) review(ctx context.Context, repository string, number int, link, run string, fresh bool) *PullRequestReview {
 	if !g.configured() || !restjobs.ValidGitLabProjectPath(repository) || number < 1 || link != g.baseURL+"/"+repository+"/-/merge_requests/"+fmt.Sprint(number) {
 		return nil
 	}
 	endpoint := g.projectEndpoint(repository, "merge_requests", fmt.Sprint(number))
-	return g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
+	return g.reviews.lookup(ctx, endpoint, run, fresh, func(ctx context.Context, endpoint string) *PullRequestReview {
 		var mr struct {
 			gitLabMergeRequest
 			MergeUser gitLabReviewUser `json:"merge_user"`

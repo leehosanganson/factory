@@ -221,7 +221,7 @@ func (h *Handler) assetAdder(asset restjobs.ThreadAsset) *assetAdder {
 func (h *Handler) resultLines(ctx context.Context, snapshot restjobs.ThreadSnapshot, callerID string, jobs []any) ([]any, time.Time) {
 	summary := restjobs.SummarizeThread(snapshot)
 	if summary.PullRequest != nil {
-		job := h.publishedResult(snapshot)
+		job := h.ticketReview(snapshot, restserver.Principal{ID: callerID}).published
 		if job == nil {
 			return nil, time.Time{}
 		}

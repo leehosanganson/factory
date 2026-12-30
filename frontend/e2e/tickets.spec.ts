@@ -184,7 +184,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(sheet).toHaveCSS('animation-name', 'none');
     });
 
-    test('picking a person clears the agent first, then sets the owner', async ({ page }) => {
+    test('picking a person clears the agent and sets the owner together', async ({ page }) => {
       const state = await mockTickets(page, [todoRow('t-pinned', 'Plan the offsite', { status: 'in_progress', agent: 'Codex', assigned_agent: 'codex' })]);
       await signIn(page, test.info());
       const ticket = card(page, 't-pinned');
@@ -192,7 +192,7 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
       await expect(toast(page)).toContainText('Assigned to Alice Ray.');
       expect(state.agentPuts.map(({ agent }) => agent)).toEqual(['']);
-      expect(state.ownerPuts).toEqual([{ id: 't-pinned', owner: 'alice' }]);
+      expect(state.ownerPuts).toEqual([]);
       const picker = ticket.getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true });
       await expect(picker).toContainText('CO');
       await picker.click();
@@ -270,30 +270,34 @@ const pinnedCard = (page: Page) => card(page, 't-pinned');
 test.describe('a person pick is all or nothing', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('when the owner write fails after the agent was cleared, the agent comes back and nothing changed', async ({ page }) => {
-    const state = await mockTickets(page, [pinned()]);
-    state.refuse = (write) => write === 'owner' ? { status: 500, code: 'internal' } : undefined;
-    await signIn(page, test.info());
-    await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
-    await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(toast(page).locator('[data-outcome]')).toHaveText('Alice Ray was not set as assignee. Nothing changed.');
-    await expect(toast(page)).toHaveAttribute('data-toast', 'error');
-    expect(state.agentPuts.map(({ agent }) => agent)).toEqual(['', 'codex']);
-    expect(state.agentPuts.at(-1)?.start).toBe(false);
-    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice']);
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
-  });
-
-  test('when putting the agent back fails too, the message says exactly what was saved', async ({ page }) => {
-    const state = await mockTickets(page, [pinned()]);
-    state.refuse = (write, value) => write === 'owner' || value === 'codex' ? { status: 500, code: 'internal' } : undefined;
-    await signIn(page, test.info());
-    await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
-    await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(toast(page).locator('[data-outcome]')).toHaveText('Codex was removed, but Alice Ray was not set as assignee.');
-    // Clearing the pin does not hide the running agent or change its reviewer.
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
-  });
+  for (const action of ['Alice Ray', 'No one', 'Undo after pair', 'Undo after owner change', 'racing agent']) {
+    test('stale assignment: ' + action, async ({ page }) => {
+      const row = pinned();
+      const state = await mockTickets(page, [row]);
+      const writes: Record<string, unknown>[] = [];
+      page.on('request', request => {
+        if (request.method() === 'PUT' && request.url().includes('/threads/t-pinned/')) writes.push(request.postDataJSON());
+      });
+      await signIn(page, test.info());
+      await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
+      const undo = action.startsWith('Undo');
+      if (undo) {
+        await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
+        await expect(toast(page).getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+      }
+      const ownerOnly = action === 'Undo after owner change';
+      Object.assign(row, { assigned_agent: ownerOnly ? undefined : 'claude', agent: ownerOnly ? undefined : 'Claude Code', owner: 'bob', owner_name: 'Bob Lee', owner_mine: false, updated_at: new Date().toISOString() });
+      state.refuse = () => ({ status: 409, code: 'step_changed' });
+      if (undo) await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
+      else await page.getByRole('menuitemradio', { name: action === 'racing agent' ? 'Any agent' : action }).click();
+      await expect(toast(page).locator('[data-outcome]')).toContainText('The step changed.');
+      expect(writes).toHaveLength(undo ? 2 : 1);
+      expect(writes[0].shown).toMatchObject({ agent: 'codex', owner: 'bob', step: '' });
+      if (undo) expect(writes[1]).toMatchObject({ agent: 'codex', owner: 'bob', start: false, shown: { owner: 'alice', agent: '', step: '' } });
+      expect(state.ownerPuts).toEqual([]);
+      await expect(pinnedCard(page).getByRole('button', { name: ownerOnly ? /Assignee: Bob Lee/ : /Assignee: Claude Code/ })).toBeVisible();
+    });
+  }
 
   test('Undo takes back exactly the saved change, and says when the ticket changed since', async ({ page }) => {
     const row = todoRow('t-open', 'Order the badges');
@@ -321,11 +325,11 @@ test.describe('a person pick is all or nothing', () => {
     conflict = false;
     await ticket.getByRole('button', { name: 'Undo: Assigned to Bob Lee' }).click();
     await expect(ticket.getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();
-    const back = { body: { owner: '', chosen: false }, match: '"1766000000000001"' };
-    expect(sent).toEqual([{ body: { owner: 'bob' }, match: undefined }, back, back]);
+    const back = { body: { owner: '', chosen: false, shown: { owner: 'bob', agent: '', step: '', revision: 1766000000000001 } }, match: '"1766000000000001"' };
+    expect(sent).toEqual([{ body: { owner: 'bob', shown: { agent: '', owner: '', step: '', revision: 0 } }, match: undefined }, back, back]);
   });
 
-  test('Undo of a person pick sets the owner back, then the agent', async ({ page }) => {
+  test('Undo of a person pick restores owner and agent together', async ({ page }) => {
     const state = await mockTickets(page, [pinned()]);
     await signIn(page, test.info());
     await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
@@ -333,26 +337,11 @@ test.describe('a person pick is all or nothing', () => {
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
     await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
     await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
-    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
+    expect(state.ownerPuts).toEqual([]);
     expect(state.agentPuts.map(({ agent }) => agent)).toEqual(['', 'codex']);
     expect(state.agentPuts.at(-1)?.start).toBe(false);
   });
 
-  test('an Undo that fails partway keeps the owner it put back, says so, and ends', async ({ page }) => {
-    const state = await mockTickets(page, [pinned()]);
-    await signIn(page, test.info());
-    await pinnedCard(page).getByRole('button', { name: 'Assignee: Codex' }).click();
-    await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Alice Ray (you)', exact: true })).toBeVisible();
-    state.refuse = (write, value) => write === 'agent' && value === 'codex' ? { status: 500, code: 'internal' } : undefined;
-    await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
-    await expect(toast(page).locator('[data-outcome]')).toHaveText('Bob Lee is the owner again, but Codex was not set again.');
-    // The owner is not written again: someone else may have changed it since.
-    expect(state.ownerPuts.map(({ owner }) => owner)).toEqual(['alice', 'bob']);
-    await expect(pinnedCard(page).getByRole('button', { name: 'Assignee: Codex, reviewer Bob Lee', exact: true })).toBeVisible();
-    // A second try could replace an agent someone picked in between.
-    await expect(pinnedCard(page).getByRole('button', { name: 'Undo: Assigned to Alice Ray' })).toHaveCount(0);
-  });
 });
 
 test.describe('the reviewer of an agent\'s work', () => {

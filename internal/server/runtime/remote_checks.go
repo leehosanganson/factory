@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -254,17 +255,45 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		return evidence, nil
 	}
 	var env []string
+	setupFailure := func(index int, err error) (restjobs.VerificationEvidence, error) {
+		if errors.Is(err, syscall.ENOSPC) {
+			evidence.Checks[index].Detail = checkDiskFull
+		}
+		if !plan.checks[index].Advisory {
+			return evidence, errCheckNotPassed
+		}
+		return evidence, nil
+	}
+	var cache *checkCache
+	if cacheRoot != "" {
+		shared := cacheRoot
+		if host != nil && filepath.Base(filepath.Dir(cacheRoot)) == "check-cache" {
+			shared = filepath.Dir(cacheRoot)
+		}
+		if pathWithin(shared, workdir) {
+			return evidence, nil
+		}
+		var err error
+		cache, err = openCheckCache(shared)
+		if err != nil {
+			return setupFailure(0, err)
+		}
+		defer cache.finish(ctx)
+		if err := cache.before(ctx); err != nil {
+			return setupFailure(0, err)
+		}
+	}
 
 	scratch, err := os.MkdirTemp("", "factory-checks-")
 	if err != nil {
-		return evidence, nil
+		return setupFailure(0, err)
 	}
 	defer os.RemoveAll(scratch)
 	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: scratch}
 	if plan.checks[0].Advisory {
 		caches, err := prepareCheckCaches(cacheRoot, workdir)
 		if err != nil {
-			return evidence, nil
+			return setupFailure(0, err)
 		}
 		before, err := snapshotWorktreePaths(workdir)
 		if err != nil {
@@ -291,12 +320,20 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		if len(check.Argv) == 0 {
 			return evidence, errors.New("invalid configured check")
 		}
+		if i > 0 && cache != nil {
+			if err := cache.before(ctx); err != nil {
+				return setupFailure(i, err)
+			}
+		}
 		printed = checkoutput.Recorder{}
 		checkEnv, marker, cleanup := checkoutput.Environment(env, scratch, paths, readErr)
 		outcome, detail := runRemoteCheck(ctx, runner, workdir, check.Argv, checkEnv, marker, budgetEnd, &printed)
 		cleanup()
 		evidence.Checks[i].Outcome, evidence.Checks[i].Detail = outcome, detail
 		printed.Record(&evidence.Checks[i], plan.redact)
+		if outcome == restjobs.VerificationFailed && diskFullOutput.MatchString(evidence.Checks[i].Output) {
+			evidence.Checks[i].Outcome, evidence.Checks[i].Detail = restjobs.VerificationNotCompleted, checkDiskFull
+		}
 		if outcome == restjobs.VerificationPassed || detail == restjobs.VerificationSkippedDetail {
 			continue
 		}
@@ -376,6 +413,8 @@ func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineChec
 			return restjobs.VerificationNotCompleted, checkBudgetLimit
 		}
 		return restjobs.VerificationNotCompleted, checkTimeLimit()
+	case errors.Is(err, syscall.ENOSPC):
+		return restjobs.VerificationNotCompleted, checkDiskFull
 	case err == nil && checkoutput.Skipped(code, marker):
 		return restjobs.VerificationNotCompleted, restjobs.VerificationSkippedDetail
 	case err == nil:
@@ -417,6 +456,9 @@ func prepareCheckCaches(root, workdir string) (checkCaches, error) {
 	for _, dir := range []string{absRoot, caches.goModules, caches.goBuild, caches.npm, caches.xdg} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return checkCaches{}, err
+		}
+		if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+			return checkCaches{}, errors.New("unsafe check cache directory")
 		}
 		if err := os.Chmod(dir, 0o700); err != nil {
 			return checkCaches{}, err

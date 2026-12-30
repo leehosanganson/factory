@@ -142,9 +142,10 @@ func (h *Handler) listPeople(w http.ResponseWriter, r *http.Request) {
 // the request then takes back the change that If-Match names, and false says that nobody had chosen yet, which is not
 // the same as a cleared owner.
 type threadOwnerInput struct {
-	Backlog *bool   `json:"backlog"`
-	Owner   *string `json:"owner"`
-	Chosen  *bool   `json:"chosen"`
+	Shown   *restjobs.ShownAssignment `json:"shown"`
+	Backlog *bool                     `json:"backlog"`
+	Owner   *string                   `json:"owner"`
+	Chosen  *bool                     `json:"chosen"`
 }
 
 // threadOwnerChange is what taking the change back needs: earlier is the body and revision the If-Match.
@@ -161,10 +162,11 @@ type threadOwnerResponse struct {
 
 func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	var input struct {
-		Working      *bool  `json:"working"`
-		IssueVersion string `json:"issue_version"`
+		Working      *bool                     `json:"working"`
+		IssueVersion string                    `json:"issue_version"`
+		Shown        *restjobs.ShownAssignment `json:"shown"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working", "issue_version"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working", "shown", "issue_version"}, &input) {
 		return
 	}
 	if input.Working == nil {
@@ -184,7 +186,7 @@ func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id st
 	// A teammate can see conflicts but cannot take an unassigned ticket. The store
 	// repeats the checks for writers under the same lock as the change.
 	switch {
-	case thread.Thread.CompletedAt != nil || len(thread.Jobs) != 0:
+	case thread.Thread.CompletedAt != nil || !thread.PersonalWork():
 		err = restjobs.ErrNotPlain
 	case *input.Working && thread.Thread.Owner != "" && thread.Thread.Owner != caller.ID:
 		err = restjobs.ErrOwnedByOther
@@ -200,11 +202,11 @@ func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id st
 				return
 			}
 		}
-		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working, version)
+		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working, input.Shown.WithIssueReview(version))
 	}
 	switch {
 	case errors.Is(err, restjobs.ErrNotPlain):
-		writeError(w, 409, "not_plain", "This ticket is complete or has a run.")
+		writeError(w, 409, "not_plain", "This ticket is not available for personal work.")
 	case errors.Is(err, restjobs.ErrOwnedByOther):
 		writeError(w, 409, "owned_by_other", "Someone else owns this ticket.")
 	case err != nil:
@@ -279,9 +281,9 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	}
 	var snapshot restjobs.ThreadSnapshot
 	if restore {
-		snapshot, err = threadStore.RestoreThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", restjobs.OwnerChoice{Owner: owner, Chosen: *input.Chosen}, revision)
+		snapshot, err = threadStore.RestoreThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", restjobs.OwnerChoice{Owner: owner, Chosen: *input.Chosen}, revision, input.Shown)
 	} else {
-		snapshot, err = threadStore.AssignThreadOwnerWithBacklogAs(threadID, caller.ID, caller.Role == "operator", owner, input.Backlog)
+		snapshot, err = threadStore.AssignThreadOwnerWithBacklogAs(threadID, caller.ID, caller.Role == "operator", owner, input.Backlog, input.Shown)
 		if err == restjobs.ErrNotPlain || err == restjobs.ErrOwnedByOther {
 			writeError(w, 409, "cannot_move", "Only your own or unassigned Todo tickets can move in or out of Backlog.")
 			return

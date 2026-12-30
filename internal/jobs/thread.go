@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// ThreadStatus is the aggregate lifecycle status of a Thread's Jobs.
+// ThreadStatus reflects the current turn, falling back to the aggregate status of the Jobs.
 type ThreadStatus string
 
 const (
@@ -18,7 +18,7 @@ const (
 	ThreadStatusInProgress    ThreadStatus = "in_progress"
 	ThreadStatusNeedsAnswer   ThreadStatus = "needs_answer"
 	ThreadStatusDone          ThreadStatus = "done"
-	// ThreadStatusTodo is a Thread with no Jobs yet: a ticket a person may be working on.
+	// ThreadStatusTodo is a ticket a person can work on, including after an agent handoff.
 	ThreadStatusTodo ThreadStatus = "todo"
 )
 
@@ -74,9 +74,11 @@ type Thread struct {
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
 type ThreadSnapshot struct {
-	OpenCriteria int        `json:"open_criteria,omitempty"`
-	Thread       Thread     `json:"thread"`
-	Jobs         []Snapshot `json:"jobs"`
+	hasCriteria  bool
+	Steps        []TicketStep `json:"-"`
+	OpenCriteria int          `json:"open_criteria,omitempty"`
+	Thread       Thread       `json:"thread"`
+	Jobs         []Snapshot   `json:"jobs"`
 	// EarlierOwner is the choice an owner change replaced. Only that change's own answer carries it.
 	EarlierOwner OwnerChoice `json:"-"`
 }
@@ -117,10 +119,14 @@ type ThreadSummary struct {
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
-	LatestStatus Status `json:"-"`
-	LatestAgent  string `json:"-"`
-	Step         *Step  `json:"-"`
-	LatestJob    string `json:"-"`
+	LatestStatus  Status   `json:"-"`
+	LatestAgent   string   `json:"-"`
+	Step          *Step    `json:"-"`
+	LatestJob     string   `json:"-"`
+	StepTurn      StepTurn `json:"-"`
+	ActiveStep    string   `json:"-"`
+	OwnerRevision int64    `json:"-"`
+	TicketTurn    string   `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
@@ -328,10 +334,10 @@ type ThreadStore interface {
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
-	SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error)
-	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
-	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error)
-	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool, shown ...*ShownAssignment) (ThreadSnapshot, error)
+	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string, shown ...*ShownAssignment) (ThreadSnapshot, error)
+	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64, shown ...*ShownAssignment) (ThreadSnapshot, error)
+	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool, shown ...*ShownAssignment) (ThreadSnapshot, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
@@ -349,6 +355,8 @@ type ThreadStore interface {
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error)
+	// AssignTicketAs checks the displayed assignment under the ticket lock.
+	AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty holder keeps
@@ -403,6 +411,7 @@ type threadRecord struct {
 	// changed is the last change of the fields; see threadChange for what else counts.
 	changed threadChange
 	ticketWait
+	paired          bool
 	pendingStops    int
 	unsettled       bool // a removed run may have sent work that was never confirmed
 	id              string
@@ -573,15 +582,28 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // threadSummary projects a list row from a snapshot that already carries the
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
+	history := snapshot.stepHistory()
 	summary := ThreadSummary{
+		StepTurn: snapshot.StepTurn(), ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
-		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(history), Queued: ThreadQueued(history),
 		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
-	if len(snapshot.Jobs) > 0 {
-		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if !snapshot.PersonalWork() && len(history) > 0 {
+		latest := history[len(history)-1]
 		summary.LatestJob = latest.ID
+		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn {
+			step := snapshot.Steps[n-1]
+			summary.TicketTurn = step.Kind
+			if step.Round == 2 {
+				if step.Kind == "build" {
+					summary.TicketTurn = "fix"
+				} else {
+					summary.TicketTurn = "recheck"
+				}
+			}
+		}
 		if latest.Status == StatusRunning && len(latest.Steps) > 0 {
 			summary.Step = &latest.Steps[len(latest.Steps)-1]
 		}
@@ -593,20 +615,33 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 			summary.LatestAgent = latest.Request.Agent
 		}
 		summary.Failure = latest.Failure()
+		if summary.StepTurn == NobodyTurn {
+			summary.LatestAgent = ""
+			if latest.Status != StatusSucceeded {
+				summary.LatestStatus, summary.Failure = "", ""
+			}
+		}
 	}
 	summary.Question = threadQuestion(snapshot)
-	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
-	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
-		job := snapshot.Jobs[index]
-		published := job.Provider != nil && job.Provider.URL != ""
-		if job.Status != StatusSucceeded || !published && (job.Verification == nil || len(job.Verification.Changes) == 0) {
-			continue
-		}
-		summary.Result = &job
-		if published {
+	summary.Check, summary.CheckCount = ThreadCheck(history, snapshot.Thread.Status)
+	if len(snapshot.Steps) > 0 {
+		summary.Result = snapshot.DeliveredResult()
+		if job := summary.Result; job != nil && job.Provider != nil {
 			summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 		}
-		break
+	} else {
+		for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
+			job := snapshot.Jobs[index]
+			published := job.Provider != nil && job.Provider.URL != ""
+			if job.Status != StatusSucceeded || !published && (job.Verification == nil || len(job.Verification.Changes) == 0) {
+				continue
+			}
+			summary.Result = &job
+			if published {
+				summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+			}
+			break
+		}
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
@@ -621,10 +656,11 @@ const ThreadQuestionMaxRunes = 200
 // threadQuestion is the pending question as one bounded line. It is empty once a follow-up
 // replaces the Job that asked, or the Thread is closed.
 func threadQuestion(snapshot ThreadSnapshot) string {
-	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil {
+	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil || len(snapshot.Jobs) == 0 {
 		return ""
 	}
-	line := strings.Join(strings.Fields(snapshot.Jobs[len(snapshot.Jobs)-1].Verification.AwaitingAnswer.Question), " ")
+	history := snapshot.stepHistory()
+	line := strings.Join(strings.Fields(history[len(history)-1].Verification.AwaitingAnswer.Question), " ")
 	if runes := []rune(line); len(runes) > ThreadQuestionMaxRunes {
 		return strings.TrimRight(string(runes[:ThreadQuestionMaxRunes-1]), " ") + "…"
 	}
@@ -771,12 +807,12 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 // submitter, the current owner, or an operator; anyone else, or a missing Thread,
 // gets ErrNotFound. Assigning the current owner again changes nothing. The
 // caller validates that newOwner is an enabled submitter or operator.
-func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
-	return m.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, nil)
+func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	return m.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, nil, shown...)
 }
 
-func (m *LocalManager) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error) {
-	change, err := newOwnerChange(newOwner)
+func (m *LocalManager) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	change, err := newOwnerChange(newOwner, shown)
 	change.backlog = backlog
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -787,8 +823,8 @@ func (m *LocalManager) AssignThreadOwnerWithBacklogAs(id, actorID string, operat
 // RestoreThreadOwnerAs takes back the owner change that revision names, with the actor rules of AssignThreadOwnerAs.
 // It puts back the earlier choice, or that nobody had chosen yet. It returns ErrOwnerConflict when the owner
 // changed or work started since.
-func (m *LocalManager) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error) {
-	change, err := ownerRestore(earlier, revision)
+func (m *LocalManager) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	change, err := ownerRestore(earlier, revision, shown)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -817,23 +853,27 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 		thread.backlog = *change.backlog
 		m.touchThreadLocked(id)
 	}
-	if change.changes(current.Thread) {
+	m.applyOwnerLocked(thread, actorID, change, current.Thread)
+	result := m.threadSnapshotLocked(thread)
+	result.EarlierOwner = current.Thread.ownerChoice()
+	return result, nil
+}
+
+func (m *LocalManager) applyOwnerLocked(thread *threadRecord, actorID string, change ownerChange, current Thread) {
+	if change.changes(current) {
 		if thread.owner != change.Owner {
 			thread.pending, thread.reason = nil, ""
 		}
 		now := nextOwnerChange(thread.ownerAt)
-		m.notifyAssignedLocked(id, actorID, change.Owner, now)
+		m.notifyAssignedLocked(thread.id, actorID, change.Owner, now)
 		thread.startedAt = nil
 		thread.owner, thread.ownerBy, thread.ownerAt = change.Owner, actorID, &now
 		if !change.Chosen {
 			thread.ownerBy, thread.ownerAt = "", nil
 		}
 		thread.mark(Changer{ChangerPerson, actorID})
-		m.touchThreadLocked(id)
+		m.touchThreadLocked(thread.id)
 	}
-	result := m.threadSnapshotLocked(thread)
-	result.EarlierOwner = current.Thread.ownerChoice()
-	return result, nil
 }
 
 // AssignThreadDatesAs sets or clears a Thread's due date and, when startDate is not nil, its start date. Each is a
@@ -1098,14 +1138,18 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 	switch {
 	case s.CompletedAt != nil:
 		return ThreadStateDone
+	case s.StartedAt != nil:
+		return ThreadStateWorking
+	case s.StepTurn == PersonTurn || s.StepTurn == NobodyTurn && s.Status == ThreadStatusTodo:
+		return ThreadStateTodo
+	case s.StepTurn == NobodyTurn:
+		return ThreadStateReview
 	case s.LatestStatus == StatusFailed:
 		return ThreadStateFailed
 	case s.LatestStatus == StatusCanceled || s.Stopping:
 		return ThreadStateStopped
 	case s.Status == ThreadStatusNeedsAnswer || s.Status == ThreadStatusNeedAttention:
 		return ThreadStateNeedsYou
-	case s.Status == ThreadStatusTodo && s.StartedAt != nil:
-		return ThreadStateWorking
 	case s.Status == ThreadStatusTodo:
 		return ThreadStateTodo
 	case s.Status == ThreadStatusDone:
@@ -1115,6 +1159,16 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 	default:
 		return ThreadStateQueued
 	}
+}
+
+func (s ThreadSnapshot) threadStatus(recovery func(string) bool) ThreadStatus {
+	if s.PersonalWork() {
+		return ThreadStatusTodo
+	}
+	if s.StepTurn() == NobodyTurn {
+		return ThreadStatusDone
+	}
+	return DeriveThreadStatus(s.stepHistory(), recovery)
 }
 
 // DeriveThreadStatus projects the aggregate status from authoritative Job

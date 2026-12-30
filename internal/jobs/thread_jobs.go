@@ -145,10 +145,6 @@ func (s *SQLiteStore) addThreadJob(ctx context.Context, threadID, key, principal
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=?`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite Thread member position")
 	}
-	var sequence int64
-	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite job queue position")
-	}
 	if err := reviewIssueTx(ctx, tx, threadID, []string{request.IssueVersion}); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -183,6 +179,13 @@ func (s *SQLiteStore) addThreadJob(ctx context.Context, threadID, key, principal
 	return snapshot, added, false, nil
 }
 
+// A paired answer belongs to the caller's input, not the agent at the time
+// of a retry. Keep this marker only in the idempotency record, never the job.
+type stepAnswerInput struct {
+	Request
+	Omitted *bool `json:"agent_omitted,omitempty"`
+}
+
 func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
 	db, config := s.db, s.config
 	key, request, err := normalizeThreadJobAdmission(config, threadID, key, principalID, request)
@@ -211,11 +214,19 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	var jobID, raw string
 	err = tx.QueryRowContext(ctx, `SELECT job_id,request_json FROM factory_thread_job_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, principalID, threadID, key).Scan(&jobID, &raw)
 	if err == nil {
-		var existing Request
+		var existing stepAnswerInput
 		if json.Unmarshal([]byte(raw), &existing) != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread member record is invalid")
 		}
-		if !sameRequest(existing, request) {
+		if existing.Omitted != nil {
+			if *existing.Omitted != request.AgentOmitted {
+				return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+			}
+			if request.AgentOmitted {
+				request.Agent = ""
+			}
+		}
+		if !sameRequest(existing.Request, request) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
 		return s.finishThreadJob(ctx, tx, threadID, jobID, true)
@@ -223,8 +234,14 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
-	if err := checkUpdateTarget(ctx, tx, threadID, request.UpdateOf); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if request.UpdateOf != "" {
+		current, err := threadMembers(ctx, tx, threadID, "", true)
+		if err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if !current.CanUpdate(request.UpdateOf) {
+			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+		}
 	}
 	if !initialJob.Valid && request.Repository != repository {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
@@ -242,7 +259,12 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if position <= 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread has no initial membership")
 	}
-	jobID, err = s.admitMemberTx(ctx, tx, threadID, principalID, principalID, request, position)
+	original := request
+	step, err := followupStep(ctx, tx, threadID, &request, true)
+	if err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
+	jobID, err = s.admitStepMemberTx(ctx, tx, threadID, principalID, principalID, request, position)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -252,6 +274,18 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=$1 AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
+	if step != nil {
+		if err = step.save(ctx, tx, jobID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if original.AgentOmitted {
+			original.Agent = ""
+		}
+		encoded, err = json.Marshal(stepAnswerInput{Request: original, Omitted: &original.AgentOmitted})
+		if err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
+		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_job_idempotency(principal_id,thread_id,key,job_id,request_json) VALUES($1,$2,$3,$4,$5)`, principalID, threadID, key, jobID, string(encoded)); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread member idempotency key")
@@ -274,6 +308,19 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 		return snapshot, member, replay, nil
 	}
 	return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
+}
+
+// A finished Check reviews the delivery but does not replace it.
+func (s ThreadSnapshot) CanUpdate(id string) bool {
+	if len(s.Jobs) == 0 {
+		return false
+	}
+	last := s.Jobs[len(s.Jobs)-1]
+	if len(s.Steps) == 0 {
+		return last.CanUpdate(id)
+	}
+	d := s.ReviewDecision()
+	return d.Result != nil && d.Result.ID == id && (last.Request.UpdateOf == "" || last.CanUpdate(id))
 }
 
 // CanUpdate checks the latest job while admitting an update of a reviewed result.

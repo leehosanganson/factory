@@ -56,7 +56,7 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 	rows, err := s.db.QueryContext(ctx, `SELECT a.number,a.kind,a.ref,COALESCE(t.id,''),COALESCE(t.submitter,''),COALESCE(t.owner,''),
  COALESCE(t.task,''),COALESCE(t.repository,''),COALESCE(j.id,''),COALESCE(j.status,''),
  COALESCE(`+request+`->>'repository',''),COALESCE(`+request+`->>'task',''),(`+evidence+`->>'awaiting_answer') IS NOT NULL,
- COALESCE(s.id,''),COALESCE(s.owner,''),COALESCE(s.repository,''),COALESCE(s.task,'')
+ COALESCE(s.id,''),COALESCE(s.owner,''),COALESCE(s.repository,''),COALESCE(s.task,''),COALESCE(`+personalStepSQL(s.postgres)+`,false)
  FROM factory_asset_ids a
  LEFT JOIN factory_threads t ON a.kind='ticket' AND t.id=a.ref
  LEFT JOIN factory_thread_jobs m ON m.thread_id=t.id
@@ -74,13 +74,16 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 		var t Thread
 		var j Snapshot
 		var schedule Schedule
-		var awaiting bool
-		if err := rows.Scan(&number, &ref.Kind, &ref.Ref, &t.ID, &t.Submitter, &t.Owner, &t.Task, &t.Repository, &j.ID, &j.Status, &j.Request.Repository, &j.Request.Task, &awaiting, &schedule.ID, &schedule.Owner, &schedule.Repository, &schedule.Task); err != nil {
+		var awaiting, personal bool
+		if err := rows.Scan(&number, &ref.Kind, &ref.Ref, &t.ID, &t.Submitter, &t.Owner, &t.Task, &t.Repository, &j.ID, &j.Status, &j.Request.Repository, &j.Request.Task, &awaiting, &schedule.ID, &schedule.Owner, &schedule.Repository, &schedule.Task, &personal); err != nil {
 			return err
 		}
 		item := found[number]
 		item.AssetRef = ref
 		if t.ID != "" && item.Ticket == nil {
+			if personal {
+				t.Status = ThreadStatusTodo
+			}
 			item.Ticket = &ThreadSnapshot{Thread: t}
 		}
 		if j.ID != "" {
@@ -95,7 +98,7 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 		found[number] = item
 	}
 	for _, number := range numbers {
-		if ticket := found[number].Ticket; ticket != nil {
+		if ticket := found[number].Ticket; ticket != nil && ticket.Thread.Status == "" {
 			ticket.Thread.Status = DeriveThreadStatus(ticket.Jobs, nil)
 		}
 	}
