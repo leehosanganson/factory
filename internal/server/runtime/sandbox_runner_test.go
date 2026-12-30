@@ -677,6 +677,89 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	grants.allRevoked(t)
 }
 
+func TestSandboxedAnswerNeedsConfirmationToSkipChecks(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		return succeeded("Answered.").write(t, resultDir)
+	}
+	finish, _, _, err, host := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, t.Context(), agent)
+	checks := finish.Evidence.Checks
+	if err != nil || host || finish.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationNotCompleted || containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("sandbox answer: %+v error=%v", finish, err)
+	}
+}
+
+func TestSandboxedAnswerSkipsAutomaticChecks(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		result := succeeded("The links work.")
+		result.status.ProjectUnchanged = true
+		return result.write(t, resultDir)
+	}
+	finished, _, _, err, ranOnHost := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, t.Context(), agent)
+	if err != nil || finished.Status != restjobs.StatusSucceeded || ranOnHost || finished.Evidence.Reply != "The links work." || len(finished.Evidence.Checks) != 0 || !containsLimitation(finished.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("sandbox answer: %+v error=%v", finished, err)
+	}
+}
+
+func TestSandboxedAnswerRequiresCleanGitStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		late         bool
+		want         string
+	}{
+		{"error before agent", "exit 1", false, restjobs.VerificationPassed},
+		{"warning before agent", "echo warning >&2; exit 0", false, restjobs.VerificationPassed},
+		{"warning after agent", "echo warning >&2; exit 0", true, restjobs.VerificationNotCompleted},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			git, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			flag := filepath.Join(bin, "uncertain")
+			mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
+case " $* " in *" status --porcelain --untracked-files=all "*)
+  if test -f "`+flag+`"; then `+tc.status+`; fi ;;
+esac
+exec "`+git+`" "$@"
+`, 0755)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if !tc.late {
+				mustWrite(t, flag, "", 0600)
+			}
+			agent := func(_ context.Context, _ sandbox.Job, workDir, resultDir string) error {
+				data, err := os.ReadFile(filepath.Join(workDir, sandbox.JobFile))
+				if err != nil {
+					return err
+				}
+				spec, err := sandbox.DecodeJobSpec(data)
+				if err != nil {
+					return err
+				}
+				if spec.SkipUnchanged != tc.late || len(spec.Checks) != 1 {
+					return fmt.Errorf("skip = %t, checks = %d", spec.SkipUnchanged, len(spec.Checks))
+				}
+				result := succeeded("Answered.")
+				if tc.late {
+					result.status.ProjectUnchanged = true
+					mustWrite(t, flag, "", 0600)
+				} else {
+					if err := os.Remove(flag); err != nil {
+						return err
+					}
+					result.checks = []sandbox.CheckResult{{Name: spec.Checks[0].Name, Outcome: sandbox.CheckPassed}}
+				}
+				return result.write(t, resultDir)
+			}
+			finish, _, _, err, host := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, t.Context(), agent)
+			checks := finish.Evidence.Checks
+			if err != nil || host || finish.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Outcome != tc.want || containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
+				t.Fatalf("checks: %+v, status: %s, host: %t, err: %v", checks, finish.Status, host, err)
+			}
+		})
+	}
+}
+
 func TestSandboxedAnswerWithoutChanges(t *testing.T) {
 	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
 		result := succeeded("The links work.")
@@ -722,7 +805,7 @@ func TestSandboxedAttemptCancelFinishesCanceled(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	if err != nil || finished.Status != restjobs.StatusCanceled || publisher.calls != 0 || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+	if err != nil || finished.Status != restjobs.StatusCanceled || publisher.calls != 0 || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) || containsLimitation(finished.Evidence.Limitations, skippedUnchanged) {
 		t.Fatalf("status=%s err=%v publications=%d limitations=%v", finished.Status, err, publisher.calls, finished.Evidence.Limitations)
 	}
 	grants.allRevoked(t)

@@ -146,19 +146,35 @@ const (
 	ThreadCheckPassed     = "passed"
 )
 
-// ThreadCheck names the check state of a finished Thread from its latest Job. It is
+// ThreadCheck uses the latest Job, ignoring replies that skipped checks because no project files changed. It is
 // ThreadCheckNotChecked when that Job ran no checks, ThreadCheckFailed when a check
 // failed or was interrupted, and ThreadCheckPassed with the number of checks when every check passed.
 // It is empty for a deliberate choice to check it yourself, a notebook, and a Thread
 // that is not finished. The count is zero unless the state is ThreadCheckPassed.
 func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
-	if status != ThreadStatusDone || len(jobs) == 0 || jobs[len(jobs)-1].Status != StatusSucceeded {
+	if status != ThreadStatusDone {
 		return "", 0
 	}
-	var evidence VerificationEvidence
-	if verification := jobs[len(jobs)-1].Verification; verification != nil {
-		evidence = *verification
+	for index, job := range slices.Backward(jobs) {
+		evidence := job.Verification
+		if job.Status != StatusSucceeded {
+			if index < len(jobs)-1 && (job.Status == StatusFailed || job.Status == StatusCanceled) && (evidence == nil || len(evidence.Changes) == 0 && !evidence.ChangesTruncated) {
+				continue
+			}
+			return "", 0
+		}
+		if evidence == nil {
+			return ThreadCheckNotChecked, 0
+		}
+		if len(evidence.Checks) == 0 && slices.Contains(evidence.Limitations, LimitationNoProjectFilesChanged) {
+			continue
+		}
+		return jobCheck(evidence)
 	}
+	return "", 0
+}
+
+func jobCheck(evidence *VerificationEvidence) (string, int) {
 	if slices.Contains(evidence.Limitations, LimitationNotebookChecksSkipped) {
 		return "", 0
 	}

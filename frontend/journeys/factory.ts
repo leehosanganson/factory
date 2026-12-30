@@ -101,6 +101,10 @@ elif asked '^Blue'; then
 
 The shed is blue.'
   echo 'I painted the shed blue.'
+elif asked '^Review the bakery site'; then
+  echo 'There is no home page yet.'
+elif asked '^Why is the link broken'; then
+  echo 'The prices page is missing.'
 elif asked '^Make a page'; then
   printf '%s\\n' '<h1>Bakery</h1><a href="prices.html">Prices</a>' > index.html
   echo 'I made the page.'

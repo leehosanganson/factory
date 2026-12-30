@@ -148,7 +148,7 @@ func TestNotebookJobSkipsChecksWithReason(t *testing.T) {
 		t.Fatalf("limitations = %v, want the notebook skip reason", finished.Evidence.Limitations)
 	}
 	for _, limitation := range finished.Evidence.Limitations {
-		if limitation == restjobs.LimitationNoProjectChecksFound || limitation == restjobs.LimitationNoChecksConfigured {
+		if limitation == restjobs.LimitationNoProjectChecksFound || limitation == restjobs.LimitationNoChecksConfigured || limitation == skippedUnchanged {
 			t.Fatalf("notebook reported a missing check run: %v", finished.Evidence.Limitations)
 		}
 	}

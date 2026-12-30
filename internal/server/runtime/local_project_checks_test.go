@@ -47,7 +47,7 @@ func runLocalCheckJob(t *testing.T, preset string, makeExit int, mutate func(*re
 		}
 	}
 	harness := filepath.Join(t.TempDir(), "fake-harness.sh")
-	if err := os.WriteFile(harness, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+	if err := os.WriteFile(harness, []byte("#!/bin/sh\necho edited > result.txt\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	config.Harness = restserver.HarnessConfig{Executable: harness, Args: []string{"{task}", "{system_prompt}"}}
@@ -181,6 +181,15 @@ func localLimitations(run localCheckRun) []string {
 	return run.job.Verification.Limitations
 }
 
+func TestAllInOneServerSkipsChecksForAnAnswer(t *testing.T) {
+	run := runLocalCheckJob(t, "", 1, func(config *restserver.Config) {
+		mustWrite(t, config.Harness.Executable, "#!/bin/sh\necho answered\n", 0700)
+	})
+	if run.job.Status != restjobs.StatusSucceeded || run.makeRan != "" || !containsLimitation(localLimitations(run), skippedUnchanged) {
+		t.Fatalf("make ran in %q, limitations %v", run.makeRan, localLimitations(run))
+	}
+}
+
 func TestAllInOneServerRunsDetectedProjectTestsInJobWorktree(t *testing.T) {
 	run := runLocalCheckJob(t, "", 0, nil)
 	if run.job.Status != restjobs.StatusSucceeded || run.job.Verification == nil {
@@ -301,7 +310,7 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			harness := filepath.Join(t.TempDir(), "fake-harness.sh")
-			if err := os.WriteFile(harness, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+			if err := os.WriteFile(harness, []byte("#!/bin/sh\necho edited > result.txt\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			var finished remoteWorkerFinish

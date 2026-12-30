@@ -332,6 +332,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var reply harness.Reply
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
+	// Pin the starting commit before the agent runs. A retained draft or an
+	// uncertain comparison must not let the sandbox omit its commands.
+	var checkStart string
+	if !notebook && maySkipChecks(config, claim.ChecksPreset) {
+		checkStart = restworker.CleanProjectCommit(ctx, ws.WorktreePath, since)
+	}
 	live := liveNotesFor(client, claim, thread && !notebook)
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
@@ -347,9 +353,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
+		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
 		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		sandboxChecks = turns.checkResults
+		if !turns.skipUnchanged {
+			checkStart = ""
+		}
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			err = errors.Join(sandbox.ErrTimeout, err)
 		}
@@ -427,6 +436,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			evidence.Limitations = append(evidence.Limitations, limitation)
 		}
+	case len(sandboxChecks) == 0 && plan.skipIfUnchanged(ctx, ws.WorktreePath, checkStart):
+		evidence = plan.evidence()
 	case sandboxed && commandChecks(plan):
 		plan.redact = redact
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
