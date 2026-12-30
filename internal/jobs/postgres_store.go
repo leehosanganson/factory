@@ -575,9 +575,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if claimID != "" && bound && len(selections) == 0 {
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
+	var destinations []string
 	agentNames := make([]string, 0, len(selections))
 	for _, candidate := range selections {
 		agentNames = append(agentNames, candidate.Agent)
+		if candidate.SessionRevision != 0 && threadSessions {
+			destinations = append(destinations, freshDestination(workerID, candidate.Agent, candidate.SessionRevision))
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+2); err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "lock PostgreSQL worker capacity")
@@ -635,9 +639,10 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`=ANY($7::text[]),true)
+				AND (COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`=ANY($7::text[]),true)
+				 OR j.request_json::jsonb->>'_fresh'=ANY($11::text[]))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff).Scan(&id, &sequence, &requestedAgent)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations)).Scan(&id, &sequence, &requestedAgent)
 		}
 		return id, sequence, err
 	})
@@ -702,6 +707,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read claimed PostgreSQL job")
 	}
 	claim := AttemptClaim{Job: snap}
+	claim.Attempt.WorkerID = workerID
 	if selection != nil {
 		claim.Harness = *selection
 	} else if attemptAware && claimID == "" {
@@ -758,7 +764,8 @@ func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error
 	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
         SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
         WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
-    ) THEN j.position ELSE 1 END FROM factory_thread_jobs j WHERE j.job_id=$1`, claim.Job.ID).Scan(&claim.ThreadID, &claim.ThreadPosition)
+    ) THEN j.position ELSE 1 END, COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
+    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, freshDestination(claim.Attempt.WorkerID, claim.Harness.Agent, claim.Harness.SessionRevision)).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.FreshCopy)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return postgresClaimContextError(ctx, "read PostgreSQL remote claim Thread membership")
 	}

@@ -202,8 +202,8 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 }
 
 // postgresFilesWorker selects the Worker that has the files the next run of a session Thread goes on from, or NULL when
-// any Worker can take it. The run is j, its membership m and its Thread t. Only a Thread's first run makes the workspace,
-// so only its Worker can finish later ones in that project. A later failure on another Worker left nothing.
+// any Worker can take it. The run is j, its membership m and its Thread t. A fresh start creates a workspace like
+// the first run. Even if it fails, later work must stay with that copy until another result replaces it.
 // A notebook run has a workspace of its own and goes on only from an earlier result, so failures leave it free.
 // The first run in another project is free too. Outside a notebook it finds no workspace there, so it fails on any Worker.
 func postgresFilesWorker(notebook string) string {
@@ -213,7 +213,8 @@ func postgresFilesWorker(notebook string) string {
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
 		AND (run.status='succeeded' OR NOT ` + notebook + `)
-		ORDER BY run.status='succeeded' DESC, CASE WHEN run.status='succeeded' THEN -earlier.position ELSE earlier.position END LIMIT 1)`
+		ORDER BY CASE WHEN run.status='succeeded' OR split_part(run.request_json::jsonb->>'_fresh','/',1)=owner.worker_id
+			THEN -earlier.position ELSE earlier.position END LIMIT 1)`
 }
 
 // RunningByWorker counts the runs that go on now, by the Worker that has them.

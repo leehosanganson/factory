@@ -80,6 +80,54 @@ func (w *filesWorld) files(job string, notebook bool, want string) {
 	}
 }
 
+func TestPostgresFreshCorrectionStaysOnItsNewComputer(t *testing.T) {
+	for _, end := range []Status{StatusSucceeded, StatusFailed, StatusCanceled} {
+		t.Run(string(end), func(t *testing.T) {
+			w := newFilesWorld(t)
+			thread, first := w.ticket("widget")
+			w.want("one", first)
+			w.finish(first, StatusSucceeded)
+			_, next, _, err := w.store.AdmitThreadJobAs(thread, w.key(), "alice", Request{Repository: "widget", Task: "correction", Agent: "writer"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			confirm := func() bool {
+				ok, err := w.store.FreshCopy(t.Context(), thread, next.ID, "alice", "two", "writer", 2, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ok
+			}
+			if end == StatusCanceled {
+				if _, err := w.store.Cancel(next.ID); err != nil || confirm() {
+					t.Fatal("confirmed a stopped run", err)
+				}
+				w.files(w.next(thread, "widget"), false, "one")
+				return
+			}
+			if !confirm() || confirm() {
+				t.Fatal("expected exactly one confirmation")
+			}
+			take := func(revision uint64) (AttemptClaim, error) {
+				return w.store.ClaimRemoteAttemptWithHarness(t.Context(), w.key(), "two", "new-boot", []string{"widget"}, true, []string{"writer"}, []HarnessSelection{{Agent: "writer", SessionRevision: revision}})
+			}
+			if _, err := take(3); !errors.Is(err, ErrNoQueuedJobs) {
+				t.Fatal("another move needs confirmation", err)
+			}
+			claim, err := take(2)
+			if err != nil || !claim.FreshCopy || claim.Job.ID != next.ID {
+				t.Fatal("did not get the fresh correction", err)
+			}
+			w.claims[next.ID] = claim
+			w.finish(next.ID, end)
+			third := w.next(thread, "widget")
+			w.files(third, false, "two")
+			w.want("one", "")
+			w.want("two", third)
+		})
+	}
+}
+
 func TestPostgresNextRunGoesToTheWorkerWithTheFiles(t *testing.T) {
 	for _, ended := range []Status{StatusSucceeded, StatusFailed, StatusCanceled} {
 		t.Run("the first run "+string(ended), func(t *testing.T) {
