@@ -39,6 +39,10 @@ func TestPostgresIssueIntakeThreadIsClaimableBySessionWorker(t *testing.T) {
 	if err != nil || len(thread.Jobs) != 1 {
 		t.Fatalf("admit intake thread=(%+v,%v), want one job", thread, err)
 	}
+	projects, err := store.GitHubTicketProjects(ctx)
+	if err != nil || projects["widget"] != "acme/issues" {
+		t.Fatalf("intake did not reserve project: %v %v", projects, err)
+	}
 	report := GitHubIssue{Repository: "acme/issues", Number: number, State: "open", Version: "manual"}
 	if id, err := store.GitHubTicket(ctx, report.Key()); err != nil || id != thread.Thread.ID {
 		t.Errorf("picker missed intake ticket: %q %v", id, err)

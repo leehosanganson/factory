@@ -247,7 +247,9 @@ func validSourceRepository(repository string) bool {
 }
 
 func validIssueURL(value, repository string, number int) bool {
-	return value == fmt.Sprintf("https://github.com/%s/issues/%d", repository, number)
+	path, ok := strings.CutPrefix(value, "https://github.com/")
+	name, issue := strings.CutSuffix(path, "/issues/"+strconv.Itoa(number))
+	return ok && issue && validSourceRepository(name) && strings.EqualFold(name, repository)
 }
 
 func urlPathEscape(value string) string {

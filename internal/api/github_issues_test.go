@@ -16,8 +16,12 @@ import (
 func TestGitHubIssueProjectReuse(t *testing.T) {
 	fake := newFakeGitHub(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/repos/octo/gadgets/issues/1" {
-			_, _ = w.Write([]byte(issueOneJSON))
+		switch r.URL.Path {
+		case "/repos/octo/gadgets", "/repos/Octo/Gadgets":
+			_, _ = w.Write([]byte(`{"full_name":"Octo/Gadgets","default_branch":"main","permissions":{"push":true}}`))
+			return
+		case "/repos/Octo/Gadgets/issues/1", "/repos/octo/gadgets/issues/1":
+			_, _ = w.Write([]byte(strings.ReplaceAll(issueOneJSON, "octo/gadgets", "Octo/Gadgets")))
 			return
 		}
 		fake.Config.Handler.ServeHTTP(w, r)
@@ -28,6 +32,9 @@ func TestGitHubIssueProjectReuse(t *testing.T) {
 	connectGitHub(t, h, githubTestToken)
 	if addGitHubProject(h, "octo/gadgets").Code != 201 {
 		t.Fatal("connect")
+	}
+	if project, _, ok := h.githubProject("gadgets"); !ok || project.Repository != "Octo/Gadgets" {
+		t.Error("did not save GitHub's spelling")
 	}
 	post := func(alias string) string {
 		t.Helper()
@@ -42,8 +49,9 @@ func TestGitHubIssueProjectReuse(t *testing.T) {
 	m := h.manager.(*restjobs.LocalManager)
 	reader := h.viewerOf(restserver.Principal{ID: "reader", Role: "submitter"})
 	reader.teammate = true
+	allowed := "gadgets"
 	reader.access = func() (restjobs.ProjectAccessState, error) {
-		return restjobs.ProjectAccessState{AllOpen: true}, nil
+		return restjobs.ProjectAccessState{Projects: map[string]restjobs.ProjectAccess{allowed: {Limited: true, Members: []string{"reader"}}}}, nil
 	}
 	s, teammate, err := reader.Thread(id)
 	if err != nil || !teammate || s.Thread.GitHub == nil {
@@ -56,23 +64,59 @@ func TestGitHubIssueProjectReuse(t *testing.T) {
 	if err != nil || m.Finish(job.ID, restjobs.StatusSucceeded) != nil {
 		t.Fatal("finish")
 	}
-	if githubCall(h, "DELETE", "/v1/github/projects/gadgets", "").Code != 200 || addGitHubProject(h, "another/gadgets").Code != 201 {
-		t.Fatal("replace")
+	if githubCall(h, "DELETE", "/v1/github/projects/gadgets", "").Code != 200 {
+		t.Fatal("remove")
 	}
-	if reader.opensThread(s) {
-		t.Error("stale snapshot still readable under reused alias")
+	results := make(chan *httptest.ResponseRecorder, 2)
+	for _, repo := range []string{"another/gadgets", "third/gadgets"} {
+		go func() { results <- addGitHubProject(h, repo) }()
 	}
+	aliases := map[string]bool{}
+	for range 2 {
+		r := <-results
+		var p GitHubProjectView
+		if r.Code != 201 || json.Unmarshal(r.Body.Bytes(), &p) != nil {
+			t.Fatal("connect", r.Code)
+		}
+		aliases[p.Alias] = true
+	}
+	if !aliases["gadgets-2"] || !aliases["gadgets-3"] {
+		t.Fatalf("expected two different free names, got %v", aliases)
+	}
+	allowed = "gadgets-2"
 	if _, _, err := reader.Thread(id); err != restjobs.ErrNotFound {
-		t.Error("old report visible under reused alias")
+		t.Error("other project could read old report")
 	}
-	if _, err := m.AssignThreadAgentAs(id, "next", "admin", true, restjobs.AgentAutomatic, true); err == nil {
-		t.Error("old ticket started in new project")
-	}
-	if addGitHubProject(h, "octo/gadgets").Code != 201 || post("gadgets-2") != id {
+	if addGitHubProject(h, "Octo/Gadgets").Code != 201 || post("gadgets") != id {
 		t.Fatal("duplicate ticket")
 	}
-	if snap, _, err := reader.Thread(id); err != nil || restjobs.ThreadRepository(snap) != "gadgets-2" {
-		t.Fatal("missing reconnected ticket")
+	allowed = "gadgets"
+	snap, teammate, err := reader.Thread(id)
+	if err != nil || !teammate || snap.Thread.Repository != allowed || len(snap.Jobs) != 1 || snap.Jobs[0].Request.Repository != allowed {
+		t.Fatal("reader with only the reconnected project lost the ticket or its first run")
+	}
+}
+
+func TestGitHubIssueKeepsSuffixedProject(t *testing.T) {
+	h := newGitHubTestHandler(t, newFakeGitHub(t).URL)
+	connectGitHub(t, h, githubTestToken)
+	if addGitHubProject(h, "first/gadgets").Code != 201 || addGitHubProject(h, "second/gadgets").Code != 201 {
+		t.Fatal("connect")
+	}
+	issue := restjobs.GitHubIssue{Repository: "Second/Gadgets", Number: 42, Title: "Report"}
+	if _, _, err := h.manager.(*restjobs.LocalManager).CreateTicketAs("ticket", "admin", restjobs.Ticket{Repository: "gadgets-2", Task: "report", GitHub: &issue}); err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []string{"gadgets-2", "gadgets"} {
+		if githubCall(h, "DELETE", "/v1/github/projects/"+alias, "").Code != 200 {
+			t.Fatal("remove", alias)
+		}
+	}
+	if addGitHubProject(h, "second/gadgets").Code != 201 {
+		t.Fatal("reconnect")
+	}
+	if project, _, ok := h.githubProject("gadgets-2"); !ok || project.Repository != "second/gadgets" {
+		t.Fatal("reconnect lost suffix when base name became free")
 	}
 }
 

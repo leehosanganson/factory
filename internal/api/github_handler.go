@@ -200,19 +200,13 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "github_not_connected", "Connect GitHub before adding a repository.")
 		return
 	}
-	baseBranch, err := h.github.checkRepository(r.Context(), token, repository)
+	repo, err := h.github.checkRepository(r.Context(), token, repository)
 	if err != nil {
 		writeGitHubFailure(w, err)
 		return
 	}
 	h.projectAddMu.Lock()
-	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC(), h.takenProjectAliases(), h.closeNewProjectName(r.Context()))
-	if err == nil {
-		err = h.bindGitHubTickets(r.Context(), "")
-		if err != nil {
-			_, _ = h.github.removeProject(project.Alias)
-		}
-	}
+	project, err := h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), h.takenProjectAliases(), h.closeNewProjectName(r.Context()))
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
@@ -221,23 +215,22 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, GitHubProjectView{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch})
 }
 
-// Rebuild the project aliases from the saved GitHub.com owner/name keys at
-// startup and while projectAddMu excludes imports and other project changes.
-func (h *Handler) bindGitHubTickets(ctx context.Context, remove string) error {
+// While a project is connected its registry entry already protects its name.
+// Read the ticket reservations at startup and before removing that entry,
+// under projectAddMu so an import cannot slip between the two operations.
+func (h *Handler) reserveGitHubNames(ctx context.Context) error {
 	store := h.issueStore()
 	if store == nil {
 		return nil
 	}
-	aliases := map[string]string{}
-	if h.github != nil {
-		_, _, _, projects := h.github.snapshot()
-		for _, project := range projects {
-			if project.Alias != remove {
-				aliases[strings.ToLower(project.Repository)] = project.Alias
-			}
-		}
+	projects, err := store.GitHubTicketProjects(ctx)
+	if err != nil {
+		return err
 	}
-	return store.BindGitHubTickets(ctx, aliases)
+	h.github.mu.Lock()
+	h.github.reserved = projects
+	h.github.mu.Unlock()
+	return nil
 }
 
 func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, alias string) {
@@ -248,18 +241,17 @@ func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, al
 	h.projectAddMu.Lock()
 	defer h.projectAddMu.Unlock()
 	if _, _, _, projects := h.github.snapshot(); slices.ContainsFunc(projects, func(project GitHubProject) bool { return project.Alias == alias }) {
-		if err := h.closeProjectName(r.Context(), alias); err != nil {
+		if err := h.reserveGitHubNames(r.Context()); err != nil {
 			h.writeManagerError(w, errProjectsUnavailable)
 			return
 		}
-		if err := h.bindGitHubTickets(r.Context(), alias); err != nil {
+		if err := h.closeProjectName(r.Context(), alias); err != nil {
 			h.writeManagerError(w, errProjectsUnavailable)
 			return
 		}
 	}
 	removed, err := h.github.removeProject(alias)
 	if err != nil {
-		_ = h.bindGitHubTickets(context.WithoutCancel(r.Context()), "")
 		writeError(w, http.StatusInternalServerError, "github_save_failed", "Factory could not remove that repository.")
 		return
 	}

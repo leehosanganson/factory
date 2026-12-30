@@ -10,7 +10,7 @@ Feature: Choose GitHub issues for Backlog
     Then both GitHub tickets are unassigned in Backlog
 
   @githubIssues
-  Scenario: Read and start a private GitHub issue
+  Scenario: Read and start a private GitHub issue when GitHub capitalizes Octo/Gadgets
     Given I am signed in
     And I connect the private gadgets repository
     When I filter the Board to overdue tickets

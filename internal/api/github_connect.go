@@ -98,6 +98,7 @@ type githubConnect struct {
 	identity     gitHubIdentity
 	savedAt      time.Time
 	projects     []GitHubProject
+	reserved     map[string]string // short names still used by imported tickets
 	apiBase      string
 	client       *http.Client
 }
@@ -217,11 +218,11 @@ func (g *githubConnect) loadProjects() error {
 		if repository, ok := normalizeGitHubRepository(project.Repository); !ok || repository != project.Repository || !validGitHubBranch(project.BaseBranch) {
 			return errors.New("invalid GitHub projects file: project " + project.Alias + " is not usable")
 		}
-		if _, seen := repositories[project.Repository]; seen {
+		if _, seen := repositories[strings.ToLower(project.Repository)]; seen {
 			return errors.New("invalid GitHub projects file: repository " + project.Repository + " is listed twice")
 		}
 		aliases[project.Alias] = struct{}{}
-		repositories[project.Repository] = struct{}{}
+		repositories[strings.ToLower(project.Repository)] = struct{}{}
 	}
 	g.projects = file.Projects
 	return nil
@@ -313,7 +314,20 @@ func (g *githubConnect) addProject(token, repository, baseBranch string, now tim
 		return GitHubProject{}, githubFailure{status: http.StatusConflict, code: "project_limit", message: fmt.Sprintf("Factory can connect up to %d repositories.", maxGitHubProjects)}
 	}
 	_, name, _ := strings.Cut(repository, "/")
-	project := GitHubProject{Alias: g.uniqueAliasLocked(name, taken), Repository: repository, BaseBranch: baseBranch, AddedAt: now}
+	alias := ""
+	for held, source := range g.reserved {
+		if strings.EqualFold(source, repository) {
+			if g.aliasTaken(held, nil) {
+				return GitHubProject{}, githubFailure{status: http.StatusConflict, code: "project_exists", message: "That project name is already in use."}
+			}
+			alias = held
+			break
+		}
+	}
+	if alias == "" {
+		alias = g.uniqueAliasLocked(name, taken)
+	}
+	project := GitHubProject{Alias: alias, Repository: repository, BaseBranch: baseBranch, AddedAt: now}
 	if err := closeName(project.Alias); err != nil {
 		return GitHubProject{}, err
 	}
@@ -348,7 +362,7 @@ func (g *githubConnect) projectReviewer(alias, repository string) *restprovider.
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	project, token, ok := g.projectLocked(alias)
-	if !ok || project.Repository != repository {
+	if !ok || !strings.EqualFold(project.Repository, repository) {
 		return nil
 	}
 	if g.reviewer == nil {
@@ -544,6 +558,7 @@ func (g *githubConnect) identityLocked() gitHubIdentity {
 }
 
 type githubRepositoryResponse struct {
+	FullName      string `json:"full_name"`
 	DefaultBranch string `json:"default_branch"`
 	Permissions   *struct {
 		Push bool `json:"push"`
@@ -551,29 +566,35 @@ type githubRepositoryResponse struct {
 }
 
 // checkRepository confirms the token can read and push a repository and returns
-// its default branch.
-func (g *githubConnect) checkRepository(ctx context.Context, token, repository string) (string, error) {
+// its canonical name and default branch.
+func (g *githubConnect) checkRepository(ctx context.Context, token, repository string) (githubRepositoryResponse, error) {
 	var repo githubRepositoryResponse
 	status, err := g.githubGET(ctx, token, g.apiBase+"/repos/"+repository, &repo)
 	if err != nil {
-		return "", err
+		return repo, err
 	}
 	switch status {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return "", githubFailure{status: http.StatusUnprocessableEntity, code: "github_token_rejected", message: githubRejectedTokenMessage}
+		return repo, githubFailure{status: http.StatusUnprocessableEntity, code: "github_token_rejected", message: githubRejectedTokenMessage}
 	case http.StatusNotFound, http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
-		return "", githubFailure{status: http.StatusUnprocessableEntity, code: "github_repository_not_found", message: githubNotFoundMessage}
+		return repo, githubFailure{status: http.StatusUnprocessableEntity, code: "github_repository_not_found", message: githubNotFoundMessage}
 	default:
-		return "", githubFailure{status: http.StatusBadGateway, code: "github_unexpected", message: githubUnexpectedMessage}
+		return repo, githubFailure{status: http.StatusBadGateway, code: "github_unexpected", message: githubUnexpectedMessage}
 	}
 	if repo.Permissions == nil || !repo.Permissions.Push {
-		return "", githubFailure{status: http.StatusUnprocessableEntity, code: "github_repository_not_writable", message: githubNoPushMessage}
+		return repo, githubFailure{status: http.StatusUnprocessableEntity, code: "github_repository_not_writable", message: githubNoPushMessage}
 	}
 	if !validGitHubBranch(repo.DefaultBranch) {
-		return "", githubFailure{status: http.StatusUnprocessableEntity, code: "github_default_branch_unusable", message: "That repository's default branch name is not one Factory can use."}
+		return repo, githubFailure{status: http.StatusUnprocessableEntity, code: "github_default_branch_unusable", message: "That repository's default branch name is not one Factory can use."}
 	}
-	return repo.DefaultBranch, nil
+	if repo.FullName == "" {
+		repo.FullName = repository
+	}
+	if !githubRepositoryPattern.MatchString(repo.FullName) || !strings.EqualFold(repo.FullName, repository) {
+		return repo, githubFailure{status: http.StatusBadGateway, code: "github_unexpected", message: githubUnexpectedMessage}
+	}
+	return repo, nil
 }
 
 func validGitHubLogin(login string) bool {

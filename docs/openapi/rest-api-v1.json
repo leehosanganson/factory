@@ -463,7 +463,7 @@
       "post": {
         "operationId": "addGitHubProject",
         "summary": "Add a GitHub repository",
-        "description": "Operator only.",
+        "description": "Operator only. Owner and repository names match without regard to case. Factory saves the spelling returned by GitHub. Imported tickets reserve the project alias after removal. Reconnecting the same repository reuses that alias; other repositories get the next free name.",
         "security": [{"dashboardSession": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddGitHubProjectInput"}}}},
         "responses": {
@@ -615,7 +615,7 @@
       },
       "post": {
         "operationId": "importGitHubIssue",
-        "description": "An import is identified by GitHub.com owner, repository name and issue number, not the project alias. Reconnecting under another alias reuses the ticket. A different repository using the former alias cannot read or start it.",
+        "description": "An import is identified by GitHub.com owner and repository name (case-insensitive) and issue number. Reconnecting the repository reuses the same alias and ticket, including its previous runs. Project access controls visibility.",
         "summary": "Recheck an issue and return its existing ticket (including Issue intake) or a new idle Backlog ticket",
         "security": [{"dashboardSession":[]}],
         "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["repository","number","id"],"properties":{"repository":{"type":"string"},"number":{"type":"integer","minimum":1},"id":{"type":"integer","format":"int64","minimum":1}}}}}},
@@ -5431,7 +5431,7 @@
       },
       "GitHubIssue": {
         "type":"object",
-        "description":"Read-only GitHub report. Title, body and labels are untrusted text. Bulleted and numbered task lists outside code blocks supply read-only success criteria, including nested tasks. If refreshed text exceeds the task limit, the state and link are current but the ticket shows the last saved text and an empty version. Ticket is present for an already imported issue in the picker when visible.",
+        "description":"Read-only GitHub report. Title, body and labels are untrusted text. Bulleted and numbered task lists outside code blocks supply read-only success criteria, including nested tasks. If refreshed text exceeds the task limit, the state and link are current but the ticket shows the last saved text and an empty version. Work cannot start with an empty version. Ticket is present for an already imported issue in the picker when visible.",
         "required":["repository","id","number","title","body","state","url","version"],
         "properties": {
           "repository":{"type":"string"}, "id":{"type":"integer","format":"int64"}, "number":{"type":"integer"},

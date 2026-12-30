@@ -1028,7 +1028,7 @@ export function RequestReview(props: ReviewProps) {
 function TodoTicket({ review }: { review: ReviewProps }) {
   const { thread, threadPending, completeThread, assign } = review;
   const started = personWorking(thread);
-  const start = (!thread.github_issue || thread.github_issue.state === 'open') && !started && assign.work && (!thread.owner || thread.owner_mine);
+  const start = (!thread.github_issue || (thread.github_issue.state === 'open' && thread.github_issue.version)) && !started && assign.work && (!thread.owner || thread.owner_mine);
   const busy = threadPending || assign.pending?.has(thread.id);
   // The sheet's title is often the text's own first line, so the text below it starts after that line.
   const [first, ...rest] = (thread.task ?? '').trim().split('\n');

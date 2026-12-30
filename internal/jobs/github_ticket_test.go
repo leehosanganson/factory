@@ -54,6 +54,10 @@ func raceGitHubTicket(t *testing.T, store ThreadStore) string {
 }
 func checkGitHubTicket(t *testing.T, store ThreadStore, id string) {
 	t.Helper()
+	projects, err := store.(GitHubTicketStore).GitHubTicketProjects(t.Context())
+	if err != nil || projects["widget"] != "octo/widget" {
+		t.Fatalf("lost reserved name: %v %v", projects, err)
+	}
 	s, err := store.GetThread(id)
 	if err != nil || s.Thread.GitHub == nil || s.Thread.GitHub.State != "closed" || SnapshotTitle(s) != "Edited" || s.Thread.Task != "new quoted" {
 		t.Fatalf("missing update: %v", err)
@@ -94,36 +98,25 @@ func TestGitHubTicketReconnected(t *testing.T) {
 			t.Fatal(err)
 		}
 		id := s.Thread.ID
-		if err := github.BindGitHubTickets(ctx, map[string]string{"other/widget": "widget"}); err != nil {
-			t.Fatal(err)
+		projects, err := github.GitHubTicketProjects(ctx)
+		if err != nil || projects["widget"] != "octo/widget" {
+			t.Fatalf("reserved names: %v %v", projects, err)
 		}
-		if _, err := store.GetThreadForRepositories(id, []string{"widget"}); err != ErrNotFound {
-			t.Fatal("wrong project could read issue")
-		}
-		if _, err := store.AssignThreadAgentAs(id, "stale", "alice", false, "codex", true, report.Version); err != ErrIssueChanged {
-			t.Fatalf("detached start: %v", err)
-		}
-		if err := github.BindGitHubTickets(ctx, map[string]string{"other/widget": "widget", "octo/widget": "widget-2"}); err != nil {
-			t.Fatal(err)
-		}
-		ticket.Repository = "widget-2"
+		report.Repository = "octo/Widget"
 		replayed, replay, err := store.CreateTicketAs("again", "bob", ticket)
 		if err != nil || !replay || replayed.Thread.ID != id {
 			t.Fatalf("duplicate import: %v", err)
 		}
 		start, err := store.AssignThreadAgentAs(id, "fresh", "alice", false, "codex", true, report.Version)
-		if err != nil || start.Job == nil || start.Job.Request.Repository != "widget-2" {
+		if err != nil || start.Job == nil || start.Job.Request.Repository != "widget" {
 			t.Fatalf("reconnected start: %v", err)
-		}
-		if err := github.BindGitHubTickets(ctx, nil); err != nil {
-			t.Fatal(err)
 		}
 		if _, err := store.GetThreadForRepositories(id, []string{"widget-2"}); err != ErrNotFound {
 			t.Fatal("historical job exposed report")
 		}
-		page, err := store.ListThreadsForRepositories(ctx, []string{"widget-2"}, OpenProjects{All: true}, 0, 0, 10)
-		if err != nil || len(page.Threads) != 0 {
-			t.Fatalf("historical job exposed title: %v", err)
+		page, err := store.ListThreadsForRepositories(ctx, []string{"widget"}, OpenProjects{Aliases: []string{"widget"}}, 0, 0, 10)
+		if err != nil || len(page.Threads) != 1 {
+			t.Fatalf("missing ticket for project reader: %v", err)
 		}
 	})
 }

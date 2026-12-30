@@ -559,9 +559,9 @@ func (m *LocalManager) threadOrderLocked(thread *threadRecord) (uint64, string, 
 	return initial.sequence, initial.snapshot.Request.Repository, true
 }
 
-// Imported tickets follow their source repository, even after the first run.
+// ThreadRepository is the project alias of a Thread: its first Job's, or the ticket's while it has no Job.
 func ThreadRepository(snapshot ThreadSnapshot) string {
-	if snapshot.Thread.GitHub == nil && len(snapshot.Jobs) > 0 {
+	if len(snapshot.Jobs) > 0 {
 		return snapshot.Jobs[0].Request.Repository
 	}
 	return snapshot.Thread.Repository

@@ -670,7 +670,8 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
         document.getElementById('board-new-request')?.click();
       }}/>}
     </div>
-    {!drag && <div className={backlogRows.length ? 'issue-entry' : 'issue-empty'}>
+    {/* Keep the header in place so the drop targets do not move under the pointer. */}
+    {(!drag || backlogRows.length > 0) && <div className={backlogRows.length ? 'issue-entry' : 'issue-empty'}>
       {!backlogRows.length && <p className="muted">No tickets in Backlog</p>}
       {canAdd && assign && <GitHubIssues empty={!backlogRows.length} projects={repositories!} csrf={assign.csrf} operator={!!operator} added={() => { revealImports(); void onRefresh(); }}/>}
     </div>}

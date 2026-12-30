@@ -6,72 +6,47 @@ import (
 	"strings"
 )
 
-// A removed repository must not inherit a new project's permissions. This is
-// not a valid project alias. Keep the issue key so a reconnect finds the ticket.
-const detachedIssue = "github.com/"
-
-func issueAlias(aliases map[string]string, key string) string {
-	repository, _, _ := strings.Cut(key, "#")
-	if alias := aliases[repository]; alias != "" {
-		return alias
-	}
-	return detachedIssue
-}
-
-func (m *LocalManager) BindGitHubTickets(_ context.Context, aliases map[string]string) error {
+// GitHubTicketProjects maps each short project name to the repository that
+// still uses it, including tickets whose project was removed.
+func (m *LocalManager) GitHubTicketProjects(_ context.Context) (map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	projects := make(map[string]string)
 	for _, t := range m.threads {
-		if t.ticket == nil || t.ticket.GitHub == nil {
-			continue
-		}
-		if alias := issueAlias(aliases, t.ticket.GitHub.Key()); alias != t.repository {
-			t.repository, t.issueReviewed = alias, ""
-			t.pending, t.reason = nil, ""
+		if t.ticket != nil && t.ticket.GitHub != nil {
+			projects[t.repository] = strings.ToLower(t.ticket.GitHub.Repository)
 		}
 	}
-	return nil
+	return projects, nil
 }
 
-func (s *SQLiteStore) BindGitHubTickets(ctx context.Context, aliases map[string]string) error {
-	return bindGitHubTickets(ctx, s.db, aliases)
+func (s *SQLiteStore) GitHubTicketProjects(ctx context.Context) (map[string]string, error) {
+	return githubTicketProjects(ctx, s.db, `SELECT DISTINCT repository,substr(github_key,1,instr(github_key,'#')-1)
+		FROM factory_threads WHERE github_key IS NOT NULL`)
 }
 
-func (s *PostgresStore) BindGitHubTickets(ctx context.Context, aliases map[string]string) error {
-	return bindGitHubTickets(ctx, s.db, aliases)
+func (s *PostgresStore) GitHubTicketProjects(ctx context.Context) (map[string]string, error) {
+	// Tickets created by Issue intake keep the source on the job.
+	return githubTicketProjects(ctx, s.db, `SELECT repository,split_part(github_key,'#',1)
+		FROM factory_threads WHERE github_key IS NOT NULL
+		UNION SELECT j.request_json::jsonb->>'repository',lower(p.source_repository)
+		FROM factory_job_issue_provenance p JOIN factory_jobs j ON j.id=p.job_id
+		JOIN factory_thread_jobs m ON m.job_id=j.id WHERE p.tracker='github' AND j.submitter <> 'github-issue-poller'`)
 }
 
-func bindGitHubTickets(ctx context.Context, db *sql.DB, aliases map[string]string) error {
-	tx, err := db.BeginTx(ctx, nil)
+func githubTicketProjects(ctx context.Context, db *sql.DB, query string) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, `SELECT id,github_key,repository FROM factory_threads WHERE github_key IS NOT NULL`)
-	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
-	changes := map[string]string{}
+	projects := make(map[string]string)
 	for rows.Next() {
-		var id, key, current string
-		if err := rows.Scan(&id, &key, &current); err != nil {
-			return err
+		var alias, repository string
+		if err := rows.Scan(&alias, &repository); err != nil {
+			return nil, err
 		}
-		if alias := issueAlias(aliases, key); alias != current {
-			changes[id] = alias
-		}
+		projects[alias] = repository
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for id, alias := range changes {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET repository=$1,github_reviewed='' WHERE id=$2`, alias, id); err != nil {
-			return err
-		}
-		if err := clearPending(ctx, tx, id); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return projects, rows.Err()
 }

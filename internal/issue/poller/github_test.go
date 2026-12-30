@@ -28,6 +28,25 @@ func TestNewGitHubUsesTheProviderAPIOrigin(t *testing.T) {
 	}
 }
 
+func TestGitHubIssueAddress(t *testing.T) {
+	g := newTestGitHub(t, "test", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(issueListBody))
+	})
+	issues, _, err := g.OpenIssues(t.Context(), "Acme/Repo", 1)
+	if err != nil || len(issues) != 2 || issues[0].Repository != "acme/repo" {
+		t.Errorf("mixed case page: %v, %d issues", err, len(issues))
+	}
+	for _, address := range []string{
+		"https://github.com/other/Repo/issues/3", "https://github.com/acme/repo/issues/4",
+		"https://github.com/acme/repo/issues/3?x", "https://github.com/acme/repo/ISSUES/3",
+		"https://github.com.evil.example/acme/repo/issues/3", "http://github.com/acme/repo/issues/3",
+	} {
+		if validIssueURL(address, "Acme/Repo", 3) {
+			t.Errorf("accepted %q", address)
+		}
+	}
+}
+
 func TestGitHubCandidatesQueryOpenIssuesWithExactLabelAndPage(t *testing.T) {
 	calls := 0
 	client := newTestGitHub(t, "scoped-token", func(w http.ResponseWriter, r *http.Request) {

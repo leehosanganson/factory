@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -65,7 +66,9 @@ func (entry githubIssue) report(repository string) (restjobs.GitHubIssue, string
 	if err != nil {
 		return restjobs.GitHubIssue{}, "", err
 	}
-	report := restjobs.GitHubIssue{Repository: s.Repository, ID: entry.ID, Number: s.Number, Title: s.Title, Body: s.Body, URL: s.URL, State: s.State, Version: s.Version}
+	// The validated URL has GitHub's spelling, even for older connections.
+	name := strings.TrimSuffix(strings.TrimPrefix(s.URL, "https://github.com/"), "/issues/"+strconv.Itoa(s.Number))
+	report := restjobs.GitHubIssue{Repository: name, ID: entry.ID, Number: s.Number, Title: s.Title, Body: s.Body, URL: s.URL, State: s.State, Version: s.Version}
 	for _, label := range entry.Labels {
 		report.Labels = append(report.Labels, label.Name)
 	}

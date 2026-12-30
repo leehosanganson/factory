@@ -259,12 +259,12 @@ export class Factory {
     const key = join(this.root, 'issues.key');
     const cert = join(this.root, 'issues.crt');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=api.github.com', '-addext', 'subjectAltName=DNS:api.github.com'], { stdio: 'ignore' });
-    const issue = { id: 101, number: 42, title: 'Restore the date filter', body: 'Keep the chosen month.', state: 'open', html_url: 'https://github.com/octo/gadgets/issues/42', updated_at: '2026-01-02T03:04:05Z' };
+    const issue = { id: 101, number: 42, title: 'Restore the date filter', body: 'Keep the chosen month.', state: 'open', html_url: 'https://github.com/Octo/Gadgets/issues/42', updated_at: '2026-01-02T03:04:05Z' };
     const replies = new Map<string, object>([
       ['/user', { login: 'octo', id: 1 }],
-      ['/repos/octo/gadgets', { private: true, default_branch: 'main', permissions: { push: true } }],
-      ['/repos/octo/gadgets/issues', [issue]],
-      ['/repos/octo/gadgets/issues/42', issue],
+      ['/repos/octo/gadgets', { full_name: 'Octo/Gadgets', private: true, default_branch: 'main', permissions: { push: true } }],
+      ['/repos/Octo/Gadgets/issues', [issue]],
+      ['/repos/Octo/Gadgets/issues/42', issue],
     ]);
     const github = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
       const reply = req.method === 'GET' && replies.get(req.url?.split('?')[0] ?? '');

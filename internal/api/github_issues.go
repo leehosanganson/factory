@@ -51,7 +51,7 @@ func (h *Handler) githubIssues(c routeCall) {
 	store := h.issueStore()
 	if store != nil {
 		now := h.now()
-		key, until := "issue-picker:"+project.Repository, now.Add(45*time.Second)
+		key, until := "issue-picker:"+strings.ToLower(project.Repository), now.Add(45*time.Second)
 		allowed, err := store.ClaimReview(ctx, "github", key, now, until)
 		// Queue behind the current reader, but never wait through a provider pause.
 		for !allowed && err == nil {
@@ -88,7 +88,7 @@ func (h *Handler) githubIssues(c routeCall) {
 		if !decodeRemoteWorkerJSON(w, r, &input, 1024) {
 			return
 		}
-		if input.Repository != project.Repository || input.Number <= 0 || input.ID <= 0 {
+		if !strings.EqualFold(input.Repository, project.Repository) || input.Number <= 0 || input.ID <= 0 {
 			h.writeManagerError(w, restjobs.ErrInvalidInput)
 			return
 		}

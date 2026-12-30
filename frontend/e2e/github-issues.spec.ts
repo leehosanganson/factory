@@ -2,6 +2,17 @@ import { expect, test } from './fixture.js';
 import { openProjects, project } from './projects-mock.js';
 import { mockTickets, signIn, todoRow } from './tickets-mock.js';
 
+test('An oversized issue keeps the last report without offering Start', async ({ page }, info) => {
+  const issue = { title: 'Saved report', body: 'Last text', number: 42, state: 'open', version: '', url: 'https://github.com/octo/gadgets/issues/42' };
+  const row = { ...todoRow('saved', issue.title), github_issue: issue, github_number: issue.number };
+  await mockTickets(page, [row]);
+  await signIn(page, info);
+  await page.getByText(issue.title, { exact: true }).first().click();
+  await expect(page.getByText('Last saved report. Read the full issue on GitHub.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Complete', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0);
+});
+
 test('The project picker distinguishes setup, refusal and an empty list', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery'])], address: '#project/p1', role: 'operator' });

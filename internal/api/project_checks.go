@@ -61,7 +61,7 @@ func (h *Handler) serveProjectChecks(w http.ResponseWriter, r *http.Request, ali
 // projectAliasKnown reports whether alias names a project this server offers:
 // a configured repository, a connected GitHub project, a link project, or a folder project.
 func (h *Handler) projectAliasKnown(alias string) bool {
-	if _, ok := h.takenProjectAliases()[alias]; ok {
+	if _, ok := h.activeProjectAliases()[alias]; ok {
 		return true
 	}
 	return h.folders != nil && h.folders.hasProject(alias)

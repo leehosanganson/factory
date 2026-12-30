@@ -95,7 +95,7 @@ var ErrIssueChanged = errors.New("GitHub issue changed")
 // checkStart is the admission rule for every job on an imported ticket.
 // An empty version means the current text could not be saved.
 func (i *GitHubIssue) checkStart(reviewed, alias, target string) error {
-	if i != nil && (alias == detachedIssue || target != "" && target != alias || i.State != "open" || i.Version == "" || i.Version != reviewed) {
+	if i != nil && (target != "" && target != alias || i.State != "open" || i.Version == "" || i.Version != reviewed) {
 		return ErrIssueChanged
 	}
 	return nil
@@ -132,7 +132,7 @@ type GitHubTicketStore interface {
 	ReleaseIssueRead(context.Context, string, time.Time)
 	IssueReadsPaused(context.Context, time.Time) (bool, error)
 	GitHubTicket(context.Context, string) (string, error)
-	BindGitHubTickets(context.Context, map[string]string) error
+	GitHubTicketProjects(context.Context) (map[string]string, error)
 	DueGitHubTickets(context.Context, time.Time) ([]string, error)
 	RefreshGitHubTicket(context.Context, string, GitHubIssue, GitHubIssue, string) error
 }

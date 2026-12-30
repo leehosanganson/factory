@@ -293,9 +293,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.github = github
-	}
-	if err := h.bindGitHubTickets(context.Background(), ""); err != nil {
-		return nil, err
+		if err := h.reserveGitHubNames(context.Background()); err != nil {
+			return nil, err
+		}
 	}
 	if config.GitLinkProjectsFile != "" {
 		links, err := newGitLinks(config.GitLinkProjectsFile)
