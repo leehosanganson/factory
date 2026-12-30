@@ -308,9 +308,10 @@ func (h *Handler) drainStarts(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		allowed, known := h.assignmentProject(p.Repository)
+		operation := h.notebookOperation(ctx)
+		allowed, known := h.assignmentIn(operation, p.Repository)
 		if !known {
-			continue // The computer with the project can still report it.
+			continue // The folder report or its location can still become known.
 		}
 		agent, known := agents[p.Agent]
 		if !known && p.Agent != restjobs.AgentAutomatic {
@@ -325,7 +326,9 @@ func (h *Handler) drainStarts(ctx context.Context) {
 		if !enabled {
 			reason = restjobs.CannotStart
 		} else {
-			_, err := h.viewerOf(caller).OwnThread(p.ThreadID)
+			person := h.viewerOf(caller)
+			person.locations = operation
+			_, err := person.OwnThread(p.ThreadID)
 			switch {
 			case errors.Is(err, restjobs.ErrNotFound):
 				reason = restjobs.CannotStart

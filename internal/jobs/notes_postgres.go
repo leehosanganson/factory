@@ -42,6 +42,55 @@ func (s *PostgresStore) NotebookTitle(ctx context.Context, notebook string) (str
 	return title, err == nil, err
 }
 
+func (s *PostgresStore) NotebookHomes(ctx context.Context, only ...string) ([]NotebookHome, error) {
+	if err := s.checkLiveOpen(); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT notebook,title,home='worker' FROM factory_notebook_homes WHERE (home='database' OR state<>'ready') AND ($1::text[] IS NULL OR notebook=ANY($1)) ORDER BY notebook COLLATE "C"`, only)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var homes []NotebookHome
+	for rows.Next() {
+		var home NotebookHome
+		if err := rows.Scan(&home.Notebook, &home.Title, &home.Copying); err != nil {
+			return nil, err
+		}
+		homes = append(homes, home)
+	}
+	return homes, rows.Err()
+}
+
+// GuardWorkerWrite holds the location stable only until enqueue returns. A Worker notebook usually has no row,
+// so a row lock alone would not exclude a concurrent insert. SHARE allows other admissions and note reads and
+// writes, but blocks changes to the location table. A future migration must still drain already admitted writes.
+func (s *PostgresStore) GuardWorkerWrite(ctx context.Context, notebook string, enqueue func()) error {
+	if err := s.checkLiveOpen(); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_notebook_homes IN SHARE MODE`); err != nil {
+		return err
+	}
+	var blocked bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_notebook_homes WHERE notebook=$1 AND (home<>'worker' OR state<>'ready'))`, notebook).Scan(&blocked); err != nil {
+		return err
+	}
+	if blocked {
+		return ErrNotebookNotOnWorker
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	enqueue()
+	return nil
+}
+
 // changeNotebook runs one change of a notebook's notes or files in a transaction. The lock on the notebook's row puts
 // these changes one after another, as the folder's lock does on a Worker, and keeps them apart from a switch of its home.
 // Each statement after the lock must see what the change before it wrote, which read committed gives. A transaction

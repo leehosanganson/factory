@@ -1163,7 +1163,7 @@ func TestPostgresLimitedProjects(t *testing.T) {
 		TestLimitedProjectsAnswerLikeMissingOnes, TestLeakExamplesReachTheProject, TestUnreadProjectAccessRefuses, TestATicketNeedsTheProjectsOfAllItsRuns, TestNotesOfARunFromAHiddenNotebook,
 		TestMembersAndAdminOpenLimitedProjects, TestMembersAndAdminUseWhatLimitedProjectsHold, TestScheduleRunsOfALimitedProject, TestScheduleChangesInALimitedProject, TestPushOfLimitedProjects,
 		TestCardsStayWhereAnyoneMovedThem, TestCanvasOfAFolderInAHiddenProject, TestCanvasOfRequestsSomeoneCannotRead, TestACanvasIsDecidedWithTheAccessOfTheMoment, TestCanvasEventsReachWhoSeesTheCard,
-		TestCalendarEventsReachWhoSeesThem,
+		TestCalendarEventsReachWhoSeesThem, TestLimitedNotebooksOfTheDatabase,
 	) {
 		tests[runtime.FuncForPC(reflect.ValueOf(test).Pointer()).Name()] = test
 	}
