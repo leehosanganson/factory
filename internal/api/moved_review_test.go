@@ -16,7 +16,7 @@ import (
 )
 
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "queue", "restart", "retry", "return", "onward", "after fetch", "agent failed", "different base", "gitlab"} {
+	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "onward", "after fetch", "agent failed", "different base", "gitlab"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -36,6 +36,7 @@ func TestPostgresMovedReview(t *testing.T) {
 				req.Header.Set("Factory-Continue-PR", "1")
 				if mode != "old" || worker == "one" {
 					req.Header.Set("Factory-Move-PR", "1")
+					req.Header.Set("Factory-Fresh-Copy", "1")
 				}
 				w := httptest.NewRecorder()
 				h.ServeHTTP(w, req)
@@ -57,8 +58,11 @@ func TestPostgresMovedReview(t *testing.T) {
 					}
 					return
 				}
-				if how == "unsent" || how == "fetch failed" {
+				if how == "unsent" || how == "fetch failed" || how == "unknown folder" {
 					failure := restjobs.FailureWorkspace
+					if how == "unknown folder" {
+						failure = restjobs.FailureTicketIdentity
+					}
 					if how == "fetch failed" {
 						failure = restjobs.FailureReviewFetch
 					}
@@ -251,7 +255,10 @@ func TestPostgresMovedReview(t *testing.T) {
 				}
 				publisher := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
 				result := make(chan restjobs.Failure, 1)
-				go func() { result <- publisher.CheckMovedReview(t.Context(), *c.Publication) }()
+				go func() {
+					_, failure := publisher.CheckMovedReview(t.Context(), *c.Publication)
+					result <- failure
+				}()
 				select {
 				case <-checking:
 				case <-time.After(2 * time.Second):
@@ -273,10 +280,18 @@ func TestPostgresMovedReview(t *testing.T) {
 				}
 				finish(again, "published")
 				return
-			case "unsent", "uncertain", "gitlab":
+			case "unsent", "uncertain", "gitlab", "unknown folder":
+				if mode == "unknown folder" {
+					move := claim("two", "move", 200)
+					if move.FreshCopy {
+						t.Fatal("automatic move granted consent")
+					}
+					finish(move, mode)
+					next()
+				}
 				claim("two", "wait", 204)
 				body := detail()
-				if !strings.Contains(body, "Waiting for files on Birch") || !strings.Contains(body, `"destination":"Alder"`) {
+				if mode != "unknown folder" && !strings.Contains(body, "Waiting for files on Birch") || !strings.Contains(body, `"destination":"Alder"`) {
 					t.Fatal("missing wait or confirmation")
 				}
 
@@ -303,7 +318,7 @@ func TestPostgresMovedReview(t *testing.T) {
 					return
 				}
 				c := claim("two", "fresh", 200)
-				if c.Job.ThreadPosition < 2 || c.Publication == nil || !c.Publication.Moved || c.Publication.PullNumber != 3 || c.Publication.PreviousCommit != strings.Repeat("a", 40) {
+				if !c.FreshCopy || c.Job.ThreadPosition < 2 || c.Publication == nil || !c.Publication.Moved || c.Publication.PullNumber != 3 || c.Publication.PreviousCommit != strings.Repeat("a", 40) {
 					t.Fatal("fresh start lost original review or used unconfirmed commit")
 				}
 				finish(c, "fetch failed")

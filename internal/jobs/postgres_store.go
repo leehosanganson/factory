@@ -658,7 +658,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                 AND ((COALESCE(files.worker_id=ANY($7::text[]),true) AND files.missing IS NOT TRUE)
                  OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id
-                    WHERE prior.thread_id=m.thread_id AND result.provider_json::jsonb->>'provider'='github')))
+                    JOIN factory_jobs prior_job ON prior_job.id=prior.job_id
+                    WHERE prior.thread_id=m.thread_id AND prior_job.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
+                    AND result.provider_json::jsonb->>'provider'='github')))
                  OR (($15 OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
 				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
@@ -1832,7 +1834,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				if threadID == "" || !evidence.AnswerOnly() {
 					return ErrInvalidTransition
 				}
-				if err := refuseUnsettledAnswer(ctx, tx, a.JobID, postgresSentAgain); err != nil {
+				if err := refuseUnsettledAnswer(ctx, tx, a.JobID, postgresSentAgain, ticketRuns); err != nil {
 					return err
 				}
 			}

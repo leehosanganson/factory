@@ -42,17 +42,22 @@ func (p RemotePublicationPolicy) ValidContinuation() bool {
 
 var ErrReviewChanged = errors.New("review destination changed")
 
-// Even a confirmed fresh start may leave behind only local files, never the review.
-func savedMoveReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p RemotePublicationPolicy) (RemotePublicationPolicy, error) {
+const projectRuns = ticketRuns + `
+ JOIN factory_jobs current_job ON current_job.id=j.job_id JOIN factory_jobs prior_job ON prior_job.id=prev.job_id
+ AND prior_job.request_json::jsonb->>'repository'=current_job.request_json::jsonb->>'repository' `
+
+// A move must keep the project's latest review. Ordinary continuations look
+// for the latest review with the configured repository and base.
+func projectReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p RemotePublicationPolicy, move bool) (RemotePublicationPolicy, error) {
 	var repository, base string
 	err := tx.QueryRowContext(ctx, `SELECT o.provider_json::jsonb->>'repository', p.policy_json::jsonb->>'base_branch',
- o.provider_json::jsonb->>'branch', o.provider_json::jsonb->>'number', o.provider_json::jsonb->>'commit'
- FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
+ o.provider_json::jsonb->>'branch', o.provider_json::jsonb->>'number', o.provider_json::jsonb->>'commit'`+projectRuns+`
  JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
  JOIN factory_rest_worker_ownership owner ON owner.job_id=prev.job_id
  JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id AND p.generation=owner.generation
  WHERE j.job_id=$1 AND o.provider_json::jsonb->>'provider'='github'
- ORDER BY prev.position DESC LIMIT 1`, job).Scan(&repository, &base, &p.Branch, &p.PullNumber, &p.PreviousCommit)
+ AND ($2 OR (o.provider_json::jsonb->>'repository'=$3 AND p.policy_json::jsonb->>'base_branch'=$4))
+ ORDER BY prev.position DESC LIMIT 1`, job, move, p.Repository, p.BaseBranch).Scan(&repository, &base, &p.Branch, &p.PullNumber, &p.PreviousCommit)
 	if err == nil && (!p.ValidContinuation() || p.Repository != repository || p.BaseBranch != base) {
 		err = ErrReviewChanged
 	}
@@ -60,10 +65,10 @@ func savedMoveReview(ctx context.Context, tx postgresRecoveryQueryer, job string
 }
 
 func movedReview(ctx context.Context, tx *sql.Tx, job string, destination RemotePublicationPolicy) (RemotePublicationPolicy, Failure, error) {
-	p, err := savedMoveReview(ctx, tx, job, destination)
+	p, err := projectReview(ctx, tx, job, destination, true)
 	if errors.Is(err, sql.ErrNoRows) {
 		// An unanswered first send could already have opened a review on either host.
-		err = refuseUnsettledAnswer(ctx, tx, job, postgresSentAgain)
+		err = refuseUnsettledAnswer(ctx, tx, job, postgresSentAgain, projectRuns)
 		if errors.Is(err, ErrInvalidTransition) {
 			return p, FailurePublish, nil
 		}
@@ -240,18 +245,9 @@ func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy Remo
 		return RemotePublicationPolicy{}, errors.New("read remote publication policy")
 	}
 	if policy.Provider == ProviderGitHub {
-		// Use the last confirmed result, even across failed and answer-only runs.
-		err = tx.QueryRowContext(ctx, `SELECT o.provider_json::json->>'branch', o.provider_json::json->>'number', o.provider_json::json->>'commit'
-		 FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
-		 JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
-		 JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id
-		 WHERE j.job_id=$1 AND o.provider_json::json->>'provider'='github' AND o.provider_json::json->>'repository'=$2 AND p.policy_json::json->>'base_branch'=$3
-		 ORDER BY prev.position DESC LIMIT 1`, a.JobID, policy.Repository, policy.BaseBranch).Scan(&policy.Branch, &policy.PullNumber, &policy.PreviousCommit)
+		policy, err = projectReview(ctx, tx, a.JobID, policy, false)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return RemotePublicationPolicy{}, err
-		}
-		if !policy.valid() {
-			return RemotePublicationPolicy{}, ErrInvalidInput
 		}
 	}
 	if err := saveRemotePolicy(ctx, tx, a.JobID, a.Generation, policy); err != nil {

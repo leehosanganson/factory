@@ -223,14 +223,19 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace, start int) (Wor
 
 const ticketStartName = ".ticket-start"
 
-// TicketInstalled distinguishes an interrupted install from a stop after the
-// rename. Ordinary continuations never depend on this marker.
-func TicketInstalled(threads, id string, start int) bool {
+// ResumeTicket checks an interrupted installation. Only an absent folder or a
+// proven earlier start can be replaced without asking.
+func ResumeTicket(threads, id string, start int) (bool, error) {
 	dir := filepath.Join(threads, id)
-	path := filepath.Join(dir, ticketStartName)
-	if !validJobID(id) || verifyProtectedDir(dir) != nil || verifyProtectedFile(path) != nil {
-		return false
+	if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		return false, nil
 	}
-	data, err := readProtectedFile(path)
-	return err == nil && string(data) == strconv.Itoa(start)
+	path := filepath.Join(dir, ticketStartName)
+	if validJobID(id) && verifyProtectedDir(dir) == nil && verifyProtectedFile(path) == nil {
+		data, err := readProtectedFile(path)
+		if n, parseErr := strconv.Atoi(string(data)); err == nil && parseErr == nil && n > 0 && n <= start && strconv.Itoa(n) == string(data) {
+			return n == start, nil
+		}
+	}
+	return false, errors.New("unknown ticket start")
 }

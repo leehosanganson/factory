@@ -42,7 +42,7 @@ Feature: Change an agent's setup
   Scenario: Start afresh on the same computer after the ticket folder becomes unusable
     Given a Factory that is ready for work
     And I am signed in
-    When I open a correction after Birch could not use its ticket folder
+    When I open a correction after Birch could not use its ticket folder on a ticket with two projects
     And I confirm a fresh start on Birch
     Then the correction starts on Birch without another confirmation
 

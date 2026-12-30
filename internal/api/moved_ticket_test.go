@@ -18,7 +18,7 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 }
 
 func TestPostgresMissingFilesChoice(t *testing.T) {
-	for _, agent := range []string{"moved", "named", "any"} {
+	for _, agent := range []string{"moved", "named", "any", "two projects"} {
 		t.Run(agent, func(t *testing.T) { missingFilesChoice(t, agent) })
 	}
 }
@@ -26,6 +26,12 @@ func TestPostgresMissingFilesChoice(t *testing.T) {
 func missingFilesChoice(t *testing.T, mode string) {
 	f := newFilesTicket(t)
 	name := "codex"
+	position := 3
+	if mode == "two projects" {
+		f.follow("other", name)
+		f.takes("one", bothProjects, bothAgents, f.next)
+		position++
+	}
 	if mode == "any" {
 		name = ""
 	}
@@ -71,7 +77,7 @@ func missingFilesChoice(t *testing.T, mode string) {
 	if choice == nil || choice.Destination != "one" || h.freshChoice(t.Context(), ticket, "alice", choice) == nil {
 		t.Fatal("cannot confirm on the computer that reported no files")
 	}
-	if c := claim("confirmed", 200); !c.FreshCopy || c.Job.ID != f.next || c.TicketStart != 3 || claim("confirmed", 200).TicketStart != 3 {
+	if c := claim("confirmed", 200); !c.FreshCopy || c.Job.ID != f.next || c.TicketStart != position || claim("confirmed", 200).TicketStart != position {
 		t.Fatal("missing approved checkout")
 	}
 }

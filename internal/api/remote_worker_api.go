@@ -820,14 +820,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
-	fresh := claim.FreshCopy && (publication == nil || publication.PullNumber == 0)
-	if fresh {
+	if claim.FreshCopy && (publication == nil || publication.PullNumber == 0) {
 		// Keep the real position for history, but provision a new workspace like a first run.
 		job.ThreadPosition = 1
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		TicketHistory:    history,
-		FreshCopy:        fresh && r.Header.Get("Factory-Fresh-Copy") == "1",
+		FreshCopy:        claim.FreshCopy && r.Header.Get("Factory-Fresh-Copy") == "1",
 		TicketStart:      claim.TicketStart,
 		Published:        published,
 		Harness:          harnessSettings,

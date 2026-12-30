@@ -329,7 +329,7 @@ func changedPaths(changes []restjobs.ChangedFile) string {
 func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent scriptAgent, check []string, root, results string, publisher restprovider.Publisher) string {
 	t.Helper()
 	const threadID = "00000000-0000-4000-8000-000000000010"
-	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"}[run]
+	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012", "00000000-0000-4000-8000-000000000013"}[run]
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	if check == nil {
@@ -342,7 +342,9 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	claim.TicketStart = controller.start
 	claim.Published = controller.published
 	if controller.freshHistory != "" {
-		claim.Job.ThreadPosition = 1
+		if controller.review == nil {
+			claim.Job.ThreadPosition = 1
+		}
 		claim.TicketHistory = controller.freshHistory
 		claim.FreshCopy = true
 	}
@@ -722,7 +724,7 @@ exec '`+git+`' "$@"
 
 func TestTicketFolderRecovery(t *testing.T) {
 	root, _ := newDownloadTestRepo(t)
-	for _, damage := range []string{"unmarked dirty", "older start", "long start", "missing", "empty", "worktree", "worktree/.git", "state", "output", ".source-revision.json", "bad record", "permission"} {
+	for _, damage := range []string{"unmarked dirty", "older start", "future start", "bad start", "long start", "missing", "empty", "worktree", "worktree/.git", "state", "output", ".source-revision.json", "bad record", "permission"} {
 		for _, run := range []string{"ordinary", "confirmed", "retry"} {
 			t.Run(damage+"/"+run, func(t *testing.T) {
 				results := resolvedTempDir(t)
@@ -734,6 +736,10 @@ func TestTicketFolderRecovery(t *testing.T) {
 				case "unmarked dirty":
 				case "older start":
 					mustWrite(t, filepath.Join(dir, ".ticket-start"), "1", 0600)
+				case "future start":
+					mustWrite(t, filepath.Join(dir, ".ticket-start"), "3", 0600)
+				case "bad start":
+					mustWrite(t, filepath.Join(dir, ".ticket-start"), "broken", 0600)
 				case "long start":
 					mustWrite(t, filepath.Join(dir, ".ticket-start"), strings.Repeat("1", 5000), 0600)
 				case "bad record":
@@ -766,7 +772,15 @@ func TestTicketFolderRecovery(t *testing.T) {
 					}
 				}
 				c := &agentGitController{start: 2}
-				if run != "retry" {
+				if run == "retry" && damage != "missing" && damage != "older start" {
+					var prompt string
+					runScriptAttempt(t, c, 2, scriptAgent{script: "exit 1", prompt: &prompt}, nil, root, results, nil)
+					if prompt != "" || c.finished.Evidence.Failure != restjobs.FailureTicketIdentity {
+						t.Fatal("replaced an unknown checkout without asking", c.finished.Evidence.Failure)
+					}
+					c = &agentGitController{start: 4}
+				}
+				if run != "retry" || c.start == 4 {
 					c.freshHistory = "first task"
 				}
 				job := runScriptAttempt(t, c, 2, scriptAgent{script: "test -f keep.txt && ! grep -qx draft keep.txt"}, []string{"true"}, root, results, nil)
@@ -920,12 +934,28 @@ func TestMovedReviewCheckout(t *testing.T) {
 		t.Fatal("changed Birch or lost work")
 	}
 
+	t.Run("confirmed descendant", func(t *testing.T) {
+		policy := *c.review
+		policy.Moved, policy.PreviousCommit = true, first.Commit
+		retry := &agentGitController{review: &policy, freshHistory: "first task", start: 4}
+		runScriptAttempt(t, retry, 3, scriptAgent{script: "grep -qx third keep.txt"}, []string{"true"}, root, alder, publisher)
+		if retry.finished.Status != restjobs.StatusSucceeded {
+			t.Fatal("cannot start at the latest review commit", retry.finished.Evidence.Failure)
+		}
+		policy.PreviousCommit = strings.Repeat("d", len(first.Commit))
+		var prompt string
+		runScriptAttempt(t, retry, 3, scriptAgent{script: "exit 1", prompt: &prompt}, nil, root, alder, publisher)
+		if prompt != "" || retry.finished.Evidence.Failure != restjobs.FailureReviewHistory {
+			t.Fatal("expected a rewritten branch refusal", retry.finished.Evidence.Failure)
+		}
+	})
+
 	t.Run("held on return", func(t *testing.T) {
 		thread := strings.TrimPrefix(first.Branch, "factory/job/")
 		copies := filepath.Join(birch, aliasDirectory("widget"), "threads")
 		draft := strings.Repeat("d", 200)
 		mustWrite(t, filepath.Join(copies, thread, "worktree", draft), "private draft\n", 0600)
-		c.worker, c.secretCheck = "birch", true
+		c.worker, c.secretCheck, c.freshHistory = "birch", true, "first task"
 		c.review.Moved = true
 		id := runScriptAttempt(t, c, 1, scriptAgent{script: "echo fourth >> keep.txt; echo 'ghp_'h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, []string{"true"}, root, birch, publisher)
 		if c.finished.Publication == nil || c.finished.Publication.Held == nil || c.finished.Evidence.Failure != restjobs.FailureSecret {
@@ -955,7 +985,7 @@ func TestMovedReviewCheckout(t *testing.T) {
 		if folderTestGit(t, bare, "ls-tree", first.Branch, draft) != "" {
 			t.Fatal("sent the draft")
 		}
-		c.review.PreviousCommit, c.review.Moved = held.Commit, false
+		c.review.PreviousCommit, c.review.Moved, c.freshHistory = held.Commit, false, ""
 		runScriptAttempt(t, c, 2, scriptAgent{script: "grep -qx fourth keep.txt && echo fifth >> keep.txt"}, []string{"true"}, root, birch, publisher)
 		if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", first.Branch+":keep.txt") != "first\nhuman\nsecond\nthird\nfourth\nfifth" {
 			t.Fatal("next run did not continue the delivered correction")
@@ -1053,6 +1083,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 			if tc.mode == "ahead" || tc.mode == "ignored" {
 				runScriptAttempt(t, c, 1, scriptAgent{script: "echo ok"}, []string{"true"}, "", results, p)
 				calls.Store(0)
+				c.freshHistory = "first task"
 				tree := filepath.Join(copies, thread, "worktree")
 				mustWrite(t, filepath.Join(tree, "draft"), "private", 0600)
 				if tc.mode == "ahead" {
@@ -1093,7 +1124,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 }
 
 func TestPostgresStoppedMove(t *testing.T) {
-	for _, report := range []string{"before start", "after start", "no report", "missing closed", "missing branch", "missing commit", "missing advanced", "missing open", "partial open", "earlier", "earlier any", "missing any", "current any", "lost identity", "missing elsewhere", "missing elsewhere any"} {
+	for _, report := range []string{"before start", "after start", "no report", "missing closed", "missing branch", "missing commit", "missing advanced", "missing open", "partial open", "earlier", "earlier any", "missing any", "current any", "lost identity", "lost start", "missing elsewhere", "missing elsewhere any"} {
 		t.Run(report, func(t *testing.T) {
 			s, expire := runtimePostgresStoreWithExpiry(t)
 			root, git := newDownloadTestRepo(t)
@@ -1206,13 +1237,23 @@ func TestPostgresStoppedMove(t *testing.T) {
 				runScriptAttempt(t, c, 2, scriptAgent{script: "test ! -e draft && test $(git rev-parse HEAD) = " + out.Commit, prompt: &prompt}, []string{"true"}, root, alder, p)
 				var want restjobs.Failure
 				switch report {
+				case "partial open", "earlier", "earlier any":
+					want = restjobs.FailureTicketIdentity
 				case "missing closed":
 					want = restjobs.FailureReviewClosed
 				case "missing branch", "missing commit", "missing advanced":
 					want = restjobs.FailureReviewChanged
 				}
-				if strings.HasPrefix(report, "earlier") {
-					checkKeptDraft(t, copies, id, "draft", "old\n")
+				if want == restjobs.FailureTicketIdentity {
+					if reads.Load() != 0 || prompt != "" || c.finished.Evidence.Failure != want {
+						t.Fatal("unknown copy did not wait for confirmation", c.finished.Evidence.Failure)
+					}
+					c.freshHistory = "first task"
+					runScriptAttempt(t, c, 3, scriptAgent{script: "test ! -e draft", prompt: &prompt}, []string{"true"}, root, alder, p)
+					want = ""
+					if strings.HasPrefix(report, "earlier") {
+						checkKeptDraft(t, copies, id, "draft", "old\n")
+					}
 				}
 				if reads.Load() != 1 || c.finished.Evidence.Failure != want || (prompt != "") != (want == "") {
 					t.Fatalf("review reads=%d agent ran=%t failure=%s, want %s", reads.Load(), prompt != "", c.finished.Evidence.Failure, want)
@@ -1223,7 +1264,7 @@ func TestPostgresStoppedMove(t *testing.T) {
 					}
 				}
 				if report == "partial open" {
-					kept := filepath.Join(copies, ".kept-"+id+"-00000000-0000-4000-8000-000000000012", "draft")
+					kept := filepath.Join(copies, ".kept-"+id+"-00000000-0000-4000-8000-000000000013", "draft")
 					if data, err := os.ReadFile(kept); err != nil || string(data) != "private" {
 						t.Fatal("lost partial folder", err)
 					}
@@ -1241,7 +1282,7 @@ func TestPostgresStoppedMove(t *testing.T) {
 			} else if c.finished.Evidence.Failure != restjobs.FailureChecks {
 				t.Fatal(c.finished.Evidence.Failure)
 			}
-			if report == "no report" || report == "current any" {
+			if report == "no report" || report == "current any" || report == "lost start" {
 				expire(move.JobID)
 				err = s.ResolveInterrupted(move.JobID, restjobs.InterruptedDispositionFailed)
 			} else {
@@ -1273,9 +1314,13 @@ func TestPostgresStoppedMove(t *testing.T) {
 				}
 			}
 			retry, resume := claim("resume", holder)
-			if report == "lost identity" {
+			if report == "lost identity" || report == "lost start" {
+				file := ".source-revision.json"
+				if report == "lost start" {
+					file = ".ticket-start"
+				}
 				dir := filepath.Join(results, aliasDirectory("widget"), "threads", "00000000-0000-4000-8000-000000000010")
-				if err := os.Remove(filepath.Join(dir, ".source-revision.json")); err != nil {
+				if err := os.Remove(filepath.Join(dir, file)); err != nil {
 					t.Fatal(err)
 				}
 				c = &agentGitController{worker: holder, review: &resume, start: start}

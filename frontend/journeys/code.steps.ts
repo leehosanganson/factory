@@ -30,7 +30,7 @@ Then('I see the agent working on Alder with the original pull request', async ({
   await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
 });
 
-When('I open a correction after Birch could not use its ticket folder', async ({ page }) => {
+When('I open a correction after Birch could not use its ticket folder on a ticket with two projects', async ({ page }) => {
   const id = 'damaged-ticket';
   const at = new Date().toISOString();
   const thread = { id, mine: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
@@ -43,6 +43,7 @@ When('I open a correction after Birch could not use its ticket folder', async ({
     return route.fulfill({ status: 204 });
   });
   await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread: { ...thread, queued: !started }, jobs: [
+    { ...run, id: 'earlier', status: 'succeeded', specification: { repository: 'other', task: 'Check the map.' } },
     { ...run, id: 'failed', status: 'failed', failure: 'ticket_identity', computer: 'Birch' },
     { ...run, id: fresh.job, ...(started ? { status: 'running', computer: 'Birch' } : { status: 'queued', fresh }) },
   ] } }));

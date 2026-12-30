@@ -50,14 +50,11 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 		return nil
 	}
 	dest := h.reviewDestination(project)
-	hasReview := false
-	for _, run := range ticket.Jobs {
-		if run.Provider != nil && run.Provider.Provider == restjobs.ProviderGitHub {
-			hasReview = true
-		}
-		if run.Request.Repository != project || hasReview && (dest.Provider != restjobs.ProviderGitHub || run.Provider != nil && run.Provider.Repository != dest.Repository) {
-			return nil
-		}
+	hasReview := slices.ContainsFunc(ticket.Jobs[:index], func(run restjobs.Snapshot) bool {
+		return run.Request.Repository == project && run.Provider != nil && run.Provider.Provider == restjobs.ProviderGitHub
+	})
+	if hasReview && dest.Provider != restjobs.ProviderGitHub {
+		return nil
 	}
 	source, missing, err := store.LocalFiles(job.ID, false, dest)
 	if err != nil || source == "" {

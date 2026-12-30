@@ -144,7 +144,7 @@ func postgresFilesSource(notebook string) string {
 ` + postgresMoveState + `
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
-		AND NOT (move.started AND move.pending) AND (run.status='succeeded' OR NOT ` + notebook + `)
+		AND NOT (move.started AND move.pending AND move.work IS NULL) AND (run.status='succeeded' OR NOT ` + notebook + `)
 		WINDOW latest AS (ORDER BY move.work DESC NULLS LAST)
 		ORDER BY earlier.position DESC LIMIT 1) files ON true
 		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id `
@@ -220,7 +220,7 @@ func (s *PostgresStore) LocalFiles(id string, notebook bool, destination RemoteP
 		return "", false, errors.New("read PostgreSQL Thread files")
 	}
 	if worker != "" && destination.Provider != "" {
-		if _, err := savedMoveReview(ctx, s.db, id, destination); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if _, err := projectReview(ctx, s.db, id, destination, true); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", false, err
 		}
 	}
