@@ -53,8 +53,10 @@ func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error
 // SetReviewFilesAside keeps a copy of every changed file and stages it. Git can then replace the files of a step that
 // was stopped halfway, including new ones, without losing an edit that somebody made since.
 func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string) error {
-	if err := moveIgnoredFiles(ctx, dir, incoming); err != nil {
-		return err
+	for _, commit := range []string{"HEAD", incoming} {
+		if err := moveIgnoredFiles(ctx, dir, commit); err != nil {
+			return err
+		}
 	}
 	copyID, err := saveReviewFiles(ctx, dir, name, email, "")
 	if err != nil || copyID == "" {
@@ -63,10 +65,10 @@ func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string)
 	return RemoteChangesGit(ctx, dir, nil, "update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run()
 }
 
-// moveIgnoredFiles moves ignored files beside the checkout when the incoming commit has a file in their place. A merge
-// would replace them without a word.
-func moveIgnoredFiles(ctx context.Context, dir, incoming string) error {
-	tracked, err := RemoteChangesGit(ctx, dir, nil, "ls-tree", "-r", "--name-only", "-z", incoming).Output()
+// moveIgnoredFiles moves ignored files beside the checkout when the commit has a file in their place. Git would
+// replace them without a word.
+func moveIgnoredFiles(ctx context.Context, dir, commit string) error {
+	tracked, err := RemoteChangesGit(ctx, dir, nil, "ls-tree", "-r", "--name-only", "-z", commit).Output()
 	if err != nil {
 		return err
 	}
