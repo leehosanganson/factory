@@ -60,7 +60,7 @@ var (
 	}
 	nextThreads = workGroup{
 		states: []ThreadState{ThreadStateTodo},
-		where:  `t.completed_at IS NULL AND t.started_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.thread_id=t.id)`,
+		where:  `t.completed_at IS NULL AND NOT t.backlog AND t.started_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.thread_id=t.id)`,
 		order:  `COALESCE(t.due_date,'')='',t.due_date,t.position DESC,t.id`,
 		first: func(a, b *threadRecord) int {
 			return cmp.Or(cmp.Compare(cmp.Or(a.dueDate, "~"), cmp.Or(b.dueDate, "~")), higherFirst(a, b))
@@ -107,7 +107,7 @@ func (q ThreadWorkQuery) has(group workGroup, thread ThreadSummary) bool {
 		thread.Status = TeammateThreadStatus(thread.Status)
 	}
 	state := DeriveThreadState(thread)
-	if !slices.Contains(group.states, state) {
+	if thread.Backlog || !slices.Contains(group.states, state) {
 		return false
 	}
 	if q.Agent != "" {

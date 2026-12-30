@@ -46,7 +46,17 @@ func (b sqlBoard) lower(low, high int64) error {
 }
 
 // moveThreadTx writes the new position of a Thread whose row or table the caller has locked.
-func moveThreadTx(ctx context.Context, tx *sql.Tx, id, above, below string) error {
+func moveThreadTx(ctx context.Context, tx *sql.Tx, id, actor, above, below string, backlog *bool) error {
+	if backlog != nil {
+		var owner string
+		var todo bool
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,''),completed_at IS NULL AND initial_job_id IS NULL AND started_at IS NULL FROM factory_threads WHERE id=$1`, id).Scan(&owner, &todo); err != nil {
+			return errors.New("read ticket placement")
+		}
+		if err := checkWorking(owner, actor, todo, true); err != nil {
+			return err
+		}
+	}
 	read := func(threadID string) (int64, error) {
 		var position int64
 		if err := tx.QueryRowContext(ctx, `SELECT position FROM factory_threads WHERE id=$1`, threadID).Scan(&position); errors.Is(err, sql.ErrNoRows) {
@@ -75,7 +85,7 @@ func moveThreadTx(ctx context.Context, tx *sql.Tx, id, above, below string) erro
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET position=$1 WHERE id=$2`, position, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET position=$1,backlog=COALESCE($3,backlog) WHERE id=$2`, position, id, backlog); err != nil {
 		return errors.New("persist Thread position")
 	}
 	return nil
@@ -110,12 +120,12 @@ func (s *SQLiteStore) SetThreadLabelsAs(id, actorID string, operator bool, label
 	return s.changeThreadAs(id, actorID, operator, setThreadColumn("labels", encoded))
 }
 
-func (s *SQLiteStore) MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error) {
-	if err := validateThreadMove(id, above, below); err != nil {
+func (s *SQLiteStore) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error) {
+	if err := validateThreadMove(id, above, below, backlog); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	return s.changeThreadAs(id, actorID, operator, func(ctx context.Context, tx *sql.Tx, id string) error {
-		return moveThreadTx(ctx, tx, id, above, below)
+		return moveThreadTx(ctx, tx, id, actorID, above, below, backlog)
 	})
 }
 
@@ -181,12 +191,12 @@ func (s *PostgresStore) SetThreadLabelsAs(id, actorID string, operator bool, lab
 	return s.changeThreadAs(id, actorID, operator, false, setThreadColumn("labels", encoded))
 }
 
-func (s *PostgresStore) MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error) {
-	if err := validateThreadMove(id, above, below); err != nil {
+func (s *PostgresStore) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error) {
+	if err := validateThreadMove(id, above, below, backlog); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	return s.changeThreadAs(id, actorID, operator, true, func(ctx context.Context, tx *sql.Tx, id string) error {
-		return moveThreadTx(ctx, tx, id, above, below)
+		return moveThreadTx(ctx, tx, id, actorID, above, below, backlog)
 	})
 }
 

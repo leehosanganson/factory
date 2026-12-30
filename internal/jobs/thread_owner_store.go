@@ -30,7 +30,12 @@ func recordStarterTx(ctx context.Context, tx *sql.Tx, id, person string, postgre
 }
 
 func (s *SQLiteStore) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
+	return s.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, nil)
+}
+
+func (s *SQLiteStore) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error) {
 	change, err := newOwnerChange(newOwner)
+	change.backlog = backlog
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -78,8 +83,13 @@ func (s *SQLiteStore) changeThreadOwner(id, actorID string, operator bool, chang
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if err := change.check(current); err != nil {
+	if err := change.check(current, actorID); err != nil {
 		return ThreadSnapshot{}, err
+	}
+	if change.backlog != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=$1 WHERE id=$2`, *change.backlog, id); err != nil {
+			return ThreadSnapshot{}, errors.New("persist ticket placement")
+		}
 	}
 	if change.changes(current.Thread) {
 		if owner != change.Owner {
@@ -107,7 +117,12 @@ func (s *SQLiteStore) changeThreadOwner(id, actorID string, operator bool, chang
 }
 
 func (s *PostgresStore) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
+	return s.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, nil)
+}
+
+func (s *PostgresStore) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error) {
 	change, err := newOwnerChange(newOwner)
+	change.backlog = backlog
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -150,8 +165,13 @@ func (s *PostgresStore) changeThreadOwner(id, actorID string, operator bool, cha
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if err := change.check(current); err != nil {
+	if err := change.check(current, actorID); err != nil {
 		return ThreadSnapshot{}, err
+	}
+	if change.backlog != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=$1 WHERE id=$2`, *change.backlog, id); err != nil {
+			return ThreadSnapshot{}, errors.New("persist ticket placement")
+		}
 	}
 	if change.changes(current.Thread) {
 		if owner != change.Owner {
