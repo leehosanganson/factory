@@ -450,33 +450,46 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var checked *restjobs.ReviewMove
 	var blocked restjobs.Failure
-	var skipped []string
+	// Leave most of the Worker's 15 seconds for selection and the response.
+	reviews, stop := context.WithTimeout(r.Context(), 4*time.Second)
+	defer stop()
 	for {
-		move := h.claimReadyWorker(w, r, store, request, checked, blocked, skipped)
+		move := h.claimReadyWorker(w, r, store, request, checked, blocked, reviews.Err() != nil)
 		if move == nil {
 			return
+		}
+		if reviews.Err() != nil {
+			continue
 		}
 		prior := restjobs.Snapshot{Request: restjobs.Request{Repository: move.Project}, Provider: &move.Result}
 		blocked = restjobs.FailureReviewLookup
 		if reviewer := h.githubPublisherFor(prior); reviewer != nil {
-			blocked = reviewer.CheckContinuation(r.Context(), *move)
+			lookup, cancel := context.WithTimeout(reviews, 2500*time.Millisecond)
+			blocked = reviewer.CheckContinuation(lookup, *move)
+			cancel()
 		}
 		checked = move
+		h.harness.mu.Lock()
 		if blocked == restjobs.FailureReviewLookup {
-			// A slow second lookup must not make this claim revisit the first one.
-			skipped = append(skipped, move.Job)
-			h.harness.mu.Lock()
 			if h.harness.reviewRetry == nil {
-				h.harness.reviewRetry = make(map[string]time.Time)
+				h.harness.reviewRetry = make(map[string]reviewRetry)
 			}
-			h.harness.reviewRetry[move.Job] = h.now().Add(restprovider.ReviewRetryDelay)
-			h.harness.mu.Unlock()
+			delay := max(restprovider.ReviewRetryDelay, 2*h.harness.reviewRetry[move.Job].delay)
+			h.harness.reviewRetry[move.Job] = reviewRetry{h.now(), min(delay, 3*time.Minute)}
 			checked = nil
+		} else {
+			delete(h.harness.reviewRetry, move.Job)
 		}
+		h.harness.mu.Unlock()
 	}
 }
 
-func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, request remoteClaimRequest, checked *restjobs.ReviewMove, blocked restjobs.Failure, skipped []string) (review *restjobs.ReviewMove) {
+type reviewRetry struct {
+	last  time.Time
+	delay time.Duration
+}
+
+func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, request remoteClaimRequest, checked *restjobs.ReviewMove, blocked restjobs.Failure, ordinaryOnly bool) (review *restjobs.ReviewMove) {
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
 	gitProjectsClaimable := request.GitProjects && h.gitLinkOffered()
@@ -551,14 +564,20 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 		}
 		if len(folders.MovedAgents) > 0 {
 			now := h.now()
-			for job, until := range h.harness.reviewRetry {
-				if now.Before(until) {
+			for job, retry := range h.harness.reviewRetry {
+				switch age := now.Sub(retry.last); {
+				case age < retry.delay:
 					folders.WaitingReviews = append(folders.WaitingReviews, job)
-				} else {
+				case age > time.Hour: // Forget canceled or otherwise retired jobs.
 					delete(h.harness.reviewRetry, job)
+				default:
+					folders.RetryReviews = append(folders.RetryReviews, job)
 				}
 			}
-			folders.WaitingReviews = append(folders.WaitingReviews, skipped...)
+			slices.SortFunc(folders.RetryReviews, func(a, b string) int {
+				return h.harness.reviewRetry[a].last.Compare(h.harness.reviewRetry[b].last)
+			})
+			folders.OrdinaryOnly = ordinaryOnly && checked == nil
 			folders.CheckedReview = checked
 			folders.ReviewFailure = blocked
 			folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)

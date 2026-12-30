@@ -178,7 +178,7 @@ func (a *agentHarness) standsConfirmed() bool { return a.settings.Confirmed || a
 
 type harnessState struct {
 	mu          sync.Mutex
-	reviewRetry map[string]time.Time
+	reviewRetry map[string]reviewRetry
 	// agents is keyed by agent name. The empty name is the agent of a Worker
 	// that predates named agents.
 	agents map[string]*agentHarness

@@ -16,7 +16,7 @@ import (
 )
 
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "rate limit", "different base", "gitlab"} {
+	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "rate limit", "slow", "different base", "gitlab"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -72,10 +72,42 @@ func TestPostgresMovedReview(t *testing.T) {
 			} else {
 				finish(initial, "published")
 			}
+			if mode == "slow" {
+				original := out
+				var threads []string
+				for i := range 2 {
+					key := fmt.Sprint("more-", i)
+					ticket, _, err := s.AdmitSessionThreadAs(key, "alice", restjobs.Request{Repository: "widget", Task: "publish", Agent: "codex"})
+					if err != nil {
+						t.Fatal(err)
+					}
+					threads = append(threads, ticket.Thread.ID)
+					c := claim("one", key, 200)
+					out.Number = 4 + i
+					out.URL = fmt.Sprintf("https://github.com/acme/widget/pull/%d", out.Number)
+					out.Branch = "factory/job/" + c.Job.ID
+					finish(c, "published")
+				}
+				out = original
+				for i, thread := range threads {
+					if _, _, _, err := s.AdmitThreadJobAs(thread, fmt.Sprint("correct-", i), "alice", restjobs.Request{Repository: "widget", Task: "correct", Agent: "codex"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
 			var reads atomic.Int32
 			var offline atomic.Bool
 			offline.Store(mode == "offline" || mode == "rate limit")
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if mode == "slow" && offline.Load() {
+					reads.Add(1)
+					select {
+					case <-r.Context().Done():
+					case <-time.After(3 * time.Second):
+						w.WriteHeader(503)
+					}
+					return
+				}
 				if r.Method == "GET" && r.URL.Path == "/repos/acme/widget/pulls/3/reviews" {
 					json.NewEncoder(w).Encode([]any{})
 					return
@@ -149,19 +181,39 @@ func TestPostgresMovedReview(t *testing.T) {
 					t.Fatal("changed base offered fresh start or missing reason")
 				}
 				return
-			case "offline", "rate limit":
+			case "offline", "rate limit", "slow":
+				offline.Store(true)
 				other, _, err := s.AdmitSessionThreadAs("other", "alice", restjobs.Request{Repository: "widget", Task: "unrelated", Agent: "codex"})
 				if err != nil {
 					t.Fatal(err)
 				}
+				start := time.Now()
 				c := claim("two", "other", 200)
 				if c.Job.ID != other.Jobs[0].ID {
 					t.Fatal("did not skip unreadable review")
 				}
 				finish(c, "unsent")
+				if mode == "slow" {
+					if elapsed := time.Since(start); elapsed > 6*time.Second || reads.Load() != 2 {
+						t.Fatalf("ordinary ticket took %v after %d slow reviews", elapsed, reads.Load())
+					}
+					offline.Store(false)
+					f.now = f.now.Add(6 * time.Second)
+					if claim("two", "least-recent", 200).Job.ID != f.next {
+						t.Fatal("unchecked correction did not go first")
+					}
+					return
+				}
 				claim("two", "backoff", 204)
 				if reads.Load() != 1 {
 					t.Fatal("repeated GitHub read")
+				}
+				f.now = f.now.Add(6 * time.Second)
+				claim("two", "second-failure", 204)
+				f.now = f.now.Add(6 * time.Second)
+				claim("two", "longer-backoff", 204)
+				if reads.Load() != 2 {
+					t.Fatal("retry delay did not increase")
 				}
 				offline.Store(false)
 				f.now = f.now.Add(6 * time.Second)

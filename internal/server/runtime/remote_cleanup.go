@@ -24,8 +24,8 @@ const ticketCleanupInterval = time.Hour
 
 var commitIDPattern = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// ticketLocks has one lock for each ticket. Runs, replies and deliveries share it; only the removal of the ticket's
-// copy needs it alone. One process is enough: a Worker with a native agent already holds the lock of its state folder.
+// Runs, replies and deliveries share a ticket lock unless the copy can be removed or replaced.
+// A Worker with a native agent already holds the lock of its state folder.
 var ticketLocks sync.Map
 
 func ticketLock(id string) *sync.RWMutex {

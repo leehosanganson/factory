@@ -63,14 +63,21 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A notebook follow-up starts from the notebook's current version in a workspace of its own.
 	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
 	followup := thread && notebook && job.ThreadPosition > 1
+	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
 	if thread {
 		if !remoteWorkerJobIDPattern.MatchString(job.ThreadID) || job.ThreadPosition < 1 {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 		}
 		id = job.ThreadID
 		lock := ticketLock(id)
-		lock.RLock()
-		defer lock.RUnlock()
+		if continuing {
+			// Replacing the ticket copy must exclude deliveries and replies too.
+			lock.Lock()
+			defer lock.Unlock()
+		} else {
+			lock.RLock()
+			defer lock.RUnlock()
+		}
 		if followup {
 			id = job.ID
 		}
@@ -97,7 +104,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
 		}
 	}
-	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
 	var reviewHead, reviewSource string
 	if continuing {
 		github, ok := publisher.(*restprovider.GitHubPublisher)
@@ -142,11 +148,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 		}
 		if dirty != "" {
-			// Keep the original ticket copy at its old path, including its private session.
+			// Cleanup ignores non-ticket names. If interrupted after the rename,
+			// the missing-copy path above rebuilds from the review on restart.
 			resume = false
 			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
 			if err == nil {
-				ws, err = manager.CreateAgain(ctx, job.ID)
+				err = os.Rename(filepath.Join(copies, id), filepath.Join(copies, ".kept-"+id+"-"+job.ID))
+			}
+			if err == nil {
+				ws, err = manager.CreateAgain(ctx, id)
 			}
 		}
 	}

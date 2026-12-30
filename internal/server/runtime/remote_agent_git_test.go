@@ -386,7 +386,12 @@ func TestLocalFreshCopyWithDiscussion(t *testing.T) {
 func TestMovedReviewCheckout(t *testing.T) {
 	root, run := newDownloadTestRepo(t)
 	bare := localPush(t, root)
-	birch, alder := resolvedTempDir(t), resolvedTempDir(t)
+	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
+	birch, err := serverResultsBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	alder := resolvedTempDir(t)
 	c := &agentGitController{worker: "birch", delivery: true}
 	runScriptAttempt(t, c, 0, scriptAgent{script: "echo first > keep.txt"}, []string{"true"}, root, birch, barePublisher{})
 	if c.finished.Status != restjobs.StatusSucceeded || c.finished.Publication == nil || c.finished.Publication.Outcome == nil {
@@ -429,6 +434,59 @@ func TestMovedReviewCheckout(t *testing.T) {
 	}
 	if folderSnapshot(t, birch) != before || folderTestGit(t, bare, "show", first.Branch+":keep.txt") != "first\nhuman\nsecond\nthird" {
 		t.Fatal("changed Birch or lost work")
+	}
+
+	t.Run("held on return", func(t *testing.T) {
+		thread := strings.TrimPrefix(first.Branch, "factory/job/")
+		copies := filepath.Join(birch, aliasDirectory("widget"), "threads")
+		draft := strings.Repeat("d", 200)
+		mustWrite(t, filepath.Join(copies, thread, "worktree", draft), "private draft\n", 0600)
+		c.worker, c.secretCheck = "birch", true
+		id := runScriptAttempt(t, c, 1, scriptAgent{script: "echo fourth >> keep.txt; echo 'ghp_'h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, []string{"true"}, root, birch, publisher)
+		if c.finished.Publication == nil || c.finished.Publication.Held == nil || c.finished.Evidence.Failure != restjobs.FailureSecret {
+			t.Fatalf("correction not held: %s", c.finished.Evidence.Failure)
+		}
+		held := c.finished.Publication.Held
+		d := restjobs.DeliveryTask{OwnerToken: strings.Repeat("a", 64), JobID: id, Commit: held.Commit, Policy: *c.review, Allowed: true}
+		d.Text, _ = json.Marshal(map[string]string{"digest": held.Digest})
+		var ack struct{ Outcome *restjobs.ProviderOutcome }
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&ack); err != nil {
+				t.Fatal(err)
+			}
+			if ack.Outcome == nil {
+				json.NewEncoder(w).Encode(map[string]any{"task": d, "alias": "widget", "thread_id": thread})
+			} else {
+				w.WriteHeader(http.StatusNoContent)
+			}
+		})
+		policy := restserver.ProviderConfig{Backend: "github", Repositories: map[string]string{"widget": first.Repository}, BaseBranch: "main"}
+		restarted := &remoteWorkerClient{workerID: "birch", bootID: "restart", secret: folderTestSecret, baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{h}}, publisher: publisher, publicationConfig: policy}
+		restarted.secretCheck.Store(true)
+		restarted.takeDelivery(t.Context(), restserver.RemoteWorkerConfig{Repositories: map[string]string{"widget": root}})
+		if ack.Outcome == nil || ack.Outcome.Commit != held.Commit || folderTestGit(t, bare, "show", first.Branch+":keep.txt") != "first\nhuman\nsecond\nthird\nfourth" {
+			t.Fatal("restarted Worker did not deliver the held correction")
+		}
+		if folderTestGit(t, bare, "ls-tree", first.Branch, draft) != "" {
+			t.Fatal("sent the draft")
+		}
+		c.review.PreviousCommit = held.Commit
+		runScriptAttempt(t, c, 2, scriptAgent{script: "grep -qx fourth keep.txt && echo fifth >> keep.txt"}, []string{"true"}, root, birch, publisher)
+		if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", first.Branch+":keep.txt") != "first\nhuman\nsecond\nthird\nfourth\nfifth" {
+			t.Fatal("next run did not continue the delivered correction")
+		}
+		checkKeptDraft(t, copies, thread, draft, "private draft\n")
+	})
+}
+
+func checkKeptDraft(t *testing.T, copies, thread, name, want string) {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(copies, ".kept-"+thread+"-*", "worktree", name))
+	if err != nil || len(matches) != 1 {
+		t.Fatal("missing saved draft")
+	}
+	if data, err := os.ReadFile(matches[0]); err != nil || string(data) != want {
+		t.Fatal("changed draft")
 	}
 }
 
@@ -473,10 +531,7 @@ func TestReviewCheckout(t *testing.T) {
 			runScriptAttempt(t, c, 1, scriptAgent{script: "grep -qx human keep.txt", prompt: &prompt}, []string{"true"}, root, results, p)
 			switch mode {
 			case "dirty", "dirty equal":
-				data, _ := os.ReadFile(filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree", "keep.txt"))
-				if string(data) != "draft\n" {
-					t.Fatal("lost draft")
-				}
+				checkKeptDraft(t, filepath.Join(results, aliasDirectory("widget"), "threads"), strings.TrimPrefix(branch, "factory/job/"), "keep.txt", "draft\n")
 				if c.finished.Status != restjobs.StatusSucceeded || prompt == "" {
 					t.Fatalf("did not start clean: %s", c.finished.Evidence.Failure)
 				}
