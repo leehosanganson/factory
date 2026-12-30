@@ -30,6 +30,8 @@ type Check struct {
 type Change struct {
 	// ReviewHead pins delivery retries to the branch the agent actually saw.
 	ReviewHead string `json:"review_head,omitempty"`
+	// ReviewBase pins the project commit verified by CloneUpdate for the initial scan and delivery retries.
+	ReviewBase string `json:"review_base,omitempty"`
 	JobID      string
 	Task       string
 	// Reply is the harness's own account of the change. It may be empty.
@@ -94,6 +96,7 @@ func (c Change) Describe(request PublishRequest) PublishRequest {
 	request.Title, request.Summary = c.Title(), c.Summary()
 	if request.PullNumber > 0 && c.ReviewHead != "" {
 		request.PreviousCommit = c.ReviewHead
+		request.reviewBase = c.ReviewBase
 	}
 	if c.AgentTitle != "" {
 		request.agentText = &c

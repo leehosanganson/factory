@@ -278,7 +278,7 @@ func TestRemoteCorrectionAndRetryUseOriginalBranch(t *testing.T) {
 func TestLostHeldCorrectionAfterHumanCommit(t *testing.T) {
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: "factory/job/00000000-0000-4000-8000-000000000001", PullNumber: 7, PreviousCommit: strings.Repeat("a", 40)}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
-	change := restprovider.Change{JobID: claim.Job.ID, ReviewHead: strings.Repeat("b", 40), Task: "private description"}
+	change := restprovider.Change{JobID: claim.Job.ID, ReviewHead: strings.Repeat("b", 40), ReviewBase: strings.Repeat("d", 40), Task: "private description"}
 	worktree := filepath.Join(t.TempDir(), "worktree")
 	c := &remoteWorkerClient{}
 	c.secretCheck.Store(true)
@@ -293,15 +293,15 @@ func TestLostHeldCorrectionAfterHumanCommit(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if restored, ok := restoreDescription(&d, path); !ok || restored.Task != "" {
+	if restored, ok := restoreDescription(&d, path); !ok || restored.Task != "" || restored.ReviewBase != change.ReviewBase {
 		t.Fatal("expected plain fallback")
 	}
-	head, pushes := change.ReviewHead, 0
+	head, base, pushes := change.ReviewHead, change.ReviewBase, 0
 	client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
 			t.Errorf("unexpected %s", r.Method)
 		}
-		fmt.Fprintf(w, `{"number":7,"state":"open","html_url":"https://github.com/acme/widget/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, policy.Branch, head)
+		fmt.Fprintf(w, `{"number":7,"state":"open","html_url":"https://github.com/acme/widget/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","sha":%q,"repo":{"full_name":"acme/widget"}}}`, policy.Branch, head, base)
 	})}}
 	p := restprovider.NewGitHubPublisher("fake", client, func(context.Context, string, string, string) error {
 		pushes++
@@ -311,7 +311,11 @@ func TestLostHeldCorrectionAfterHumanCommit(t *testing.T) {
 	if out, _, failure := runDelivery(t.Context(), p, d, worktree); out == nil || pushes != 1 {
 		t.Fatalf("unchanged human commit refused: %s", failure)
 	}
-	head = strings.Repeat("d", 40)
+	head, base = change.ReviewHead, strings.Repeat("e", 40)
+	if out, _, failure := runDelivery(t.Context(), p, d, worktree); out != nil || pushes != 1 || failure != restjobs.FailureReviewMoved {
+		t.Fatalf("moved project: pushes=%d failure=%s", pushes, failure)
+	}
+	head, base = strings.Repeat("d", 40), change.ReviewBase
 	if out, _, failure := runDelivery(t.Context(), p, d, worktree); out != nil || pushes != 1 || failure != restjobs.FailureReviewChanged {
 		t.Fatalf("moved branch: pushes=%d failure=%s", pushes, failure)
 	}

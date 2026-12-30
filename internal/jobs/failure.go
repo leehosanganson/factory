@@ -6,6 +6,10 @@ import "slices"
 type Failure string
 
 const (
+	FailureAlreadyClosed Failure = "already_closed"
+	FailureAlreadyMerged Failure = "already_merged"
+	FailureReviewMoved   Failure = "review_moved"
+
 	FailureDescriptionPermission Failure = "description_permission"
 	FailureDescriptionMissing    Failure = "description_missing"
 	FailureDescriptionInvalid    Failure = "description_invalid"
@@ -42,6 +46,10 @@ const (
 )
 
 var failureReasons = map[Failure]string{
+	FailureAlreadyClosed: "Closed",
+	FailureAlreadyMerged: "Merged",
+	FailureReviewMoved:   "Project changed again.",
+
 	FailureDescriptionPermission: "The commit arrived, but the description was not updated. Access was denied. Check permissions.",
 	FailureDescriptionMissing:    "The commit arrived, but the description was not updated. The review could not be found.",
 	FailureDescriptionInvalid:    "The commit arrived, but the description was not updated. The service rejected the text.",
@@ -92,7 +100,7 @@ func (f Failure) PublicationRefused() bool {
 
 func (f Failure) ReviewRefused() bool {
 	switch f {
-	case FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
+	case FailureReviewMoved, FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
 		return true
 	}
 	return f.DescriptionRefused()

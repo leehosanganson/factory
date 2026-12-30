@@ -230,6 +230,7 @@ type remoteGitLinkProjectDTO struct {
 }
 
 type remoteJobDTO struct {
+	Update         bool                     `json:"update,omitempty"`
 	Comments       *restjobs.TicketComments `json:"ticket_comments,omitempty"`
 	ThreadID       string                   `json:"thread_id,omitempty"`
 	ThreadPosition int                      `json:"thread_position,omitempty"`
@@ -380,7 +381,10 @@ func decodeRemoteWorkerJSON(w http.ResponseWriter, r *http.Request, destination 
 }
 
 func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore) {
-	canMoveReview := r.Header.Get("Factory-Continue-PR") == "1" && r.Header.Get("Factory-Move-PR") == "1"
+	version := r.Header.Get("Factory-Continue-PR")
+	canUpdate := version == "2"
+	canContinue := version == "1" || canUpdate
+	canMoveReview := canContinue && r.Header.Get("Factory-Move-PR") == "1"
 	var request remoteClaimRequest
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
 		return
@@ -413,7 +417,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
-			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "1"
+			worker.continuePR = canContinue
+			worker.updatePR = canUpdate && request.ThreadSessions
 			worker.movePR = canMoveReview
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
@@ -518,6 +523,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if gitProjectsClaimable {
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
+	folders.ContinuePR = canUpdate
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
 	if request.ThreadSessions && canMoveReview {
 		for _, candidate := range selections {
@@ -541,7 +547,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -724,7 +730,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
-	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || publication.Moved && !canMoveReview || job.ThreadID == "") {
+	job.Update = claim.Job.Request.UpdateOf != ""
+	continuing := publication != nil && publication.PullNumber != 0
+	if job.Update && (!canUpdate || !continuing) || continuing && (!canContinue || publication.Moved && !canMoveReview || job.ThreadID == "") {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return

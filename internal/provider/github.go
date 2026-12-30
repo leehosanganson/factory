@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 type GitHubPublisher struct {
@@ -38,6 +40,7 @@ type PullRequest struct {
 		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
+		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo struct {
 			FullName string `json:"full_name"`
@@ -124,6 +127,9 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 		if pr.Head.SHA != request.PreviousCommit {
 			return Outcome{}, reviewChanged
+		}
+		if request.reviewBase != "" && request.reviewBase != pr.Base.SHA {
+			return Outcome{}, ReviewRefusal(restjobs.FailureReviewMoved)
 		}
 	}
 	var pushErr error
@@ -258,16 +264,44 @@ func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, c
 	origin := GitHubWebOrigin + "/" + repository + ".git"
 	filtered := filepath.Join(directory, "filtered")
 	history, cancel := historyContext(ctx)
-	err := fetchReview(history, g.token, origin, branch, commit, filtered, true)
+	err := fetchReview(history, g.token, origin, branch, commit, filtered, "", true)
 	cancel()
 	if err == nil {
 		return filtered, nil
 	}
 	fallback := filepath.Join(directory, "fallback")
-	if err := fetchReview(ctx, g.token, origin, branch, commit, fallback, false); err != nil {
+	if err := fetchReview(ctx, g.token, origin, branch, commit, fallback, "", false); err != nil {
 		return "", err
 	}
 	return fallback, nil
+}
+
+// CloneUpdate fetches both histories without exposing credentials to the workspace.
+func (g *GitHubPublisher) CloneUpdate(ctx context.Context, r PublishRequest, pr PullRequest, directory string) (string, error) {
+	if !ValidRepository(r.Repository) || !IsJobBranch(r.Branch) || g == nil || g.token == "" {
+		return "", errors.New("invalid review source")
+	}
+	if pr.Number == 0 {
+		var err error
+		pr, err = g.readContinuation(ctx, r)
+		if err != nil {
+			return "", err
+		}
+	}
+	if !isGitObjectID(pr.Base.SHA) {
+		return "", ReviewRefusal(restjobs.FailureReviewLookup)
+	}
+	if err := fetchReview(ctx, g.token, GitHubWebOrigin+"/"+r.Repository+".git", r.Branch, pr.Head.SHA, directory, r.BaseBranch, false); err != nil {
+		return "", err
+	}
+	tips, err := gitOutput(ctx, directory, "rev-parse", "HEAD", "refs/factory/base")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(tips) != pr.Head.SHA+"\n"+pr.Base.SHA {
+		return "", ReviewRefusal(restjobs.FailureReviewMoved)
+	}
+	return pr.Base.SHA, nil
 }
 
 func (g *GitHubPublisher) Ping(ctx context.Context) error {
@@ -327,7 +361,10 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 		}
 		return status, failure.Message, fmt.Errorf("GitHub API returned HTTP %d", status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if len(data) > 1<<20 {
+		return status, "", errors.New("GitHub API response too large")
+	}
 	if err != nil || len(bytes.TrimSpace(data)) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return status, "", errors.New("GitHub API response was malformed")
 	}

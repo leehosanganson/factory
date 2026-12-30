@@ -241,6 +241,7 @@ type ownerPullRequest struct {
 	Review       *restprovider.PullRequestReview `json:"review,omitempty"`
 	// CanMerge is true when the viewer may approve, which merges the pull request.
 	CanMerge bool `json:"can_merge,omitempty"`
+	Update   bool `json:"update,omitempty"`
 }
 
 // Read only the latest or selected result, never board rows or shared links.
@@ -558,6 +559,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				pullRequest.MergeBlocked = "criteria"
 			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
+			pullRequest.Update = selected && h.offerUpdate(snapshot, caller, job, pullRequest.Review)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
 		}
 		jobs = append(jobs, projected)
@@ -606,6 +608,11 @@ func outcomesOnly(snapshot restjobs.ThreadSnapshot, callerID string) restjobs.Th
 func (h *Handler) interrupted(job restjobs.Snapshot) bool {
 	classifier, ok := h.manager.(restjobs.RecoveryClassifier)
 	return ok && job.Status == restjobs.StatusRunning && classifier.RecoveryNeeded(job.ID)
+}
+
+// working reports a queued or running run. One that a restart interrupted waits for the operator and holds nothing back.
+func (h *Handler) working(job restjobs.Snapshot) bool {
+	return !job.Status.Terminal() && !h.interrupted(job)
 }
 
 func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterThreadJobResponse {

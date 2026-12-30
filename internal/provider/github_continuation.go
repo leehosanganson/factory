@@ -87,13 +87,13 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 }
 
 // CheckMovedReview bounds the time spent waiting for GitHub in this Worker slot.
-func (g *GitHubPublisher) CheckMovedReview(ctx context.Context, p restjobs.RemotePublicationPolicy) (string, restjobs.Failure) {
+func (g *GitHubPublisher) CheckMovedReview(ctx context.Context, p restjobs.RemotePublicationPolicy) (PullRequest, restjobs.Failure) {
 	r := PublishRequest{Repository: p.Repository, BaseBranch: p.BaseBranch, Branch: p.Branch, PullNumber: p.PullNumber}
 	for i := range 3 {
 		if i > 0 {
 			select {
 			case <-ctx.Done():
-				return "", restjobs.FailureReviewLookup
+				return PullRequest{}, restjobs.FailureReviewLookup
 			case <-time.After(250 * time.Millisecond):
 			}
 		}
@@ -101,13 +101,13 @@ func (g *GitHubPublisher) CheckMovedReview(ctx context.Context, p restjobs.Remot
 		pr, err := g.readContinuation(lookup, r)
 		cancel()
 		if err == nil {
-			return pr.Head.SHA, ""
+			return pr, ""
 		}
 		if refusal, ok := err.(ReviewRefusal); ok && restjobs.Failure(refusal) != restjobs.FailureReviewLookup {
-			return "", restjobs.Failure(refusal)
+			return PullRequest{}, restjobs.Failure(refusal)
 		}
 	}
-	return "", restjobs.FailureReviewLookup
+	return PullRequest{}, restjobs.FailureReviewLookup
 }
 
 func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest) (PullRequest, error) {
