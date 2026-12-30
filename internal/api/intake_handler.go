@@ -303,6 +303,8 @@ func (h *Handler) pollIntakeSource(ctx context.Context, store intakeStore, provi
 		code = intakeNoProjectCode
 	case ownerErr != nil || owner.Kind != restjobs.IntakeOwnerPoller:
 		code = intakeOwnerCode
+	case !h.canReceiveIssues(source.Owner, source.SourceRepository):
+		code = intakeAccessCode
 	default:
 		cfg := poller.Config{
 			Sources:       map[string]string{source.SourceRepository: alias},

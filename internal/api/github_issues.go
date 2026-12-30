@@ -31,6 +31,10 @@ func (h *Handler) githubIssues(c routeCall) {
 		writeError(w, 409, "github_not_connected", "Connection needed")
 		return
 	}
+	if !person.canOpenIssueSource(project.Repository) {
+		writeError(w, 404, "not_found", "Resource not found.")
+		return
+	}
 	client, err := poller.NewGitHubAt(h.github.apiBase, token)
 	if err != nil {
 		h.issueError(w, err)

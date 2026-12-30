@@ -7,7 +7,8 @@ import (
 )
 
 // GitHubTicketProjects maps each short project name to the repository that
-// still uses it, including tickets whose project was removed.
+// still uses it, including removed dashboard projects. Configured webhook
+// and CLI destinations are not dashboard connections.
 func (m *LocalManager) GitHubTicketProjects(_ context.Context) (map[string]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -28,7 +29,34 @@ func (s *SQLiteStore) GitHubTicketProjects(ctx context.Context) (map[string]stri
 func (s *PostgresStore) GitHubTicketProjects(ctx context.Context) (map[string]string, error) {
 	// Tickets created by Issue intake keep the source on the job.
 	return githubTicketProjects(ctx, s.db, `SELECT COALESCE(NULLIF(t.repository,''),j.request_json::jsonb->>'repository'),split_part(t.github_key,'#',1)
- FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.github_key IS NOT NULL AND t.submitter <> 'github-issue-poller'`)
+ FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id
+ WHERE t.github_key IS NOT NULL AND t.submitter <> 'github-issue-poller'
+ AND NOT EXISTS (SELECT 1 FROM factory_github_issue_webhook_deliveries d WHERE d.thread_id=t.id)`)
+}
+
+// A CLI poller or a former webhook can have sent issues to another project.
+// Find destinations by repository only, never by a caller-supplied issue number.
+func (s *PostgresStore) GitHubSourceProjects(ctx context.Context, source string) ([]string, error) {
+	return githubSourceProjects(ctx, s.db, source)
+}
+
+func githubSourceProjects(ctx context.Context, db replyReader, source string) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT COALESCE(NULLIF(t.repository,''),j.request_json::jsonb->>'repository')
+ FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id
+ WHERE t.github_key IS NOT NULL AND split_part(t.github_key,'#',1)=lower($1)`, source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var aliases []string
+	for rows.Next() {
+		var alias string
+		if err := rows.Scan(&alias); err != nil {
+			return nil, err
+		}
+		aliases = append(aliases, alias)
+	}
+	return aliases, rows.Err()
 }
 
 func githubTicketProjects(ctx context.Context, db *sql.DB, query string) (map[string]string, error) {

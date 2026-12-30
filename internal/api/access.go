@@ -605,6 +605,49 @@ var errProjectsUnavailable = errors.New("projects are unavailable")
 // errThreadsUnavailable answers a server whose store has no tickets.
 var errThreadsUnavailable = errors.New("thread operations are unavailable")
 
+// An issue can be dispatched to a different project from the one connected
+// to its source. Check all source mappings without looking up an issue number.
+func (v viewer) canOpenIssueSource(source string) bool {
+	if v.operator() {
+		return true
+	}
+	access, err := v.access()
+	if err != nil || access.AllOpen {
+		return err == nil
+	}
+	var aliases []string
+	if g := v.h.github; g != nil {
+		g.mu.RLock()
+		for _, project := range g.projects {
+			if strings.EqualFold(project.Repository, source) {
+				aliases = append(aliases, project.Alias)
+			}
+		}
+		for alias, repo := range g.reserved {
+			if strings.EqualFold(repo, source) {
+				aliases = append(aliases, alias)
+			}
+		}
+		g.mu.RUnlock()
+	}
+	for repo, alias := range v.h.config.GitHubWebhook.Sources {
+		if strings.EqualFold(repo, source) {
+			aliases = append(aliases, alias)
+		}
+	}
+	closed := func(alias string) bool { return !v.CanOpen(alias) }
+	if len(aliases) == 0 || slices.ContainsFunc(aliases, closed) {
+		return false
+	}
+	if store, ok := v.h.manager.(interface {
+		GitHubSourceProjects(context.Context, string) ([]string, error)
+	}); ok {
+		prior, err := store.GitHubSourceProjects(v.notebookContext(), source)
+		return err == nil && !slices.ContainsFunc(prior, closed)
+	}
+	return true
+}
+
 // The caller supplies an already visible ticket, or a ticket selected by the background check.
 func (h *Handler) issueStore() restjobs.GitHubTicketStore {
 	store, _ := h.manager.(restjobs.GitHubTicketStore)

@@ -515,7 +515,7 @@ Only with an older server does this model form also appear above blocked drafts.
 
 ## Bring GitHub issues to Backlog
 
-You can browse issues if you can see the project. You need permission to create tickets to import them.
+To browse issues, you need access to the project and any other project that receives tickets from the same GitHub repository. You need permission to create tickets to import them.
 
 Open **GitHub issues** in a project or Backlog. In an empty Backlog choose **Bring from GitHub**. Choose a project if asked. Select a title to read the report, then tick the issues you want. **Load more** keeps your choices. **Add to Backlog** creates one unassigned ticket per issue without starting work or writing to GitHub. After a successful import, Factory clears owner and due date filters that would hide the new tickets. **Open ticket** goes to an existing import, including a ticket created by Issue intake, the command-line poller or a webhook. The list stays available with intake on. Once a ticket exists, applying a label cannot start work on it or create a second ticket. Intake leaves the label in place. Start a manually imported ticket yourself. If only part of a batch succeeds, retry the remaining issues.
 
@@ -529,7 +529,7 @@ A change, closure or missing issue cancels a waiting start and requires a new st
 
 ## Connecting GitHub repositories (Controller API)
 
-Before connecting a repository, check who can open the Factory project. Everyone with project access can read its GitHub issues, even for a private repository, just as they can read the project's code, pull requests and tickets from Issue intake. Factory uses the shared connection, not each user's GitHub permissions.
+Before connecting a repository, check who can open the Factory project. Everyone with access to the projects that share a source can read its GitHub issues, even for a private repository, just as they can read the project's code, pull requests and tickets from Issue intake. Factory uses the shared connection, not each user's GitHub permissions.
 
 Imported tickets keep the short project name for their GitHub repository, even after you remove the project. If `Octo/Gadgets` has tickets in `gadgets`, another owner’s `gadgets` gets the next free name, such as `gadgets-2`. Reconnect `Octo/Gadgets` to use `gadgets` again. Its tickets and earlier runs keep that name. Give users access to that project to let them read the tickets.
 

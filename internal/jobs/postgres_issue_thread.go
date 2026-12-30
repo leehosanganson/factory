@@ -57,6 +57,9 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 		}
 	}
 
+	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository, request.IssueProvenance.SourceRepository); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	p := request.IssueProvenance
 	var jobID, raw, submitter string
 	err = tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.submitter
@@ -170,9 +173,6 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 		return snapshot, true, nil
 	}
 
-	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository); err != nil {
-		return ThreadSnapshot{}, false, err
-	}
 	if !existingJob {
 		if err := checkAutomaticIssue(ctx, tx, GitHubIssue{Repository: p.SourceRepository, Number: p.IssueNumber}); err != nil {
 			return ThreadSnapshot{}, false, err

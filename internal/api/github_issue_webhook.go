@@ -16,6 +16,7 @@ import (
 
 	"github.com/leehosanganson/factory/internal/issue/poller"
 	"github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/server"
 )
 
 const githubIssueWebhookPath = "/v1/webhooks/github/issues"
@@ -141,6 +142,10 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusServiceUnavailable, "execution_not_ready", "No agent is ready yet. An admin needs to finish AI model setup.")
 		return
 	}
+	if !h.canReceiveIssues(owner, source) {
+		writeError(w, http.StatusConflict, "owner_no_access", "The person these issues are for cannot open this project.")
+		return
+	}
 	digest := sha256.Sum256(body)
 	snapshot, replay, err := store.AdmitGitHubIssueWebhook(r.Context(), deliveryIDs[0], hex.EncodeToString(digest[:]), owner, restjobs.Request{Repository: alias, Task: task, Issue: &event.Issue.Number}, restjobs.IntakeOwner{SourceRepository: event.Repository.FullName, TriggerLabel: policy.TriggerLabel, Kind: restjobs.IntakeOwnerWebhook, Generation: policy.Generations[source]})
 	if err != nil {
@@ -156,6 +161,10 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"thread_id": snapshot.Thread.ID, "job_id": snapshot.Jobs[0].ID, "replayed": replay})
+}
+
+func (h *Handler) canReceiveIssues(owner, source string) bool {
+	return h.isAdmin(owner) || h.viewerOf(restserver.Principal{ID: owner, Role: "submitter"}).canOpenIssueSource(source)
 }
 
 func validGitHubSignatureHeader(header string) bool {

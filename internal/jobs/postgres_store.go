@@ -338,6 +338,11 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return Snapshot{}, false, errors.New("lock PostgreSQL admission")
 	}
+	if triggerLabel != "" && request.IssueProvenance != nil {
+		if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository, request.IssueProvenance.SourceRepository); err != nil {
+			return Snapshot{}, false, err
+		}
+	}
 	var existingID, raw, existingPrincipal string
 	if request.IssueProvenance != nil {
 		p := request.IssueProvenance

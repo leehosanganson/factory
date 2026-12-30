@@ -68,6 +68,9 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	if err := s.checkIntakeOwnerTx(ctx, tx, owner.SourceRepository, owner.TriggerLabel, IntakeOwnerWebhook, owner.Generation); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository, owner.SourceRepository); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	var priorDigest, priorThread string
 	err = tx.QueryRowContext(ctx, `SELECT body_sha256,thread_id FROM factory_github_issue_webhook_deliveries WHERE delivery_id=$1`, deliveryID).Scan(&priorDigest, &priorThread)
 	if err == nil {
@@ -89,9 +92,6 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, false, errors.New("read PostgreSQL GitHub webhook delivery")
-	}
-	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository); err != nil {
-		return ThreadSnapshot{}, false, err
 	}
 	var issueKey any
 	if request.Issue != nil {

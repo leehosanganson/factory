@@ -30,15 +30,24 @@ var ErrIntakeOwnerConflict = errors.New("intake-owner pair is already assigned t
 // ErrIntakeOwnerNoAccess reports that the person whose work the issues of a source become may not open its project.
 var ErrIntakeOwnerNoAccess = errors.New("the person the issues are for cannot open the project")
 
-// checkIntakeAccess refuses new work from an issue for a person who may not open the project. A poller process of its
+// checkIntakeAccess refuses admission and replay for a person who may not open the project. A poller process of its
 // own admits as no person, so it admits nothing into a limited project.
-func (p *projectAdmin) checkIntakeAccess(ctx context.Context, tx *sql.Tx, personID, project string) error {
+func (p *projectAdmin) checkIntakeAccess(ctx context.Context, tx *sql.Tx, personID, project, source string) error {
 	rule, err := p.readProjectRule(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if !rule.mayOpen(personID, project) {
 		return ErrIntakeOwnerNoAccess
+	}
+	if !rule.access.AllOpen {
+		aliases, err := githubSourceProjects(ctx, tx, source)
+		if err != nil {
+			return err
+		}
+		if !rule.mayOpen(personID, aliases...) {
+			return ErrIntakeOwnerNoAccess
+		}
 	}
 	return nil
 }

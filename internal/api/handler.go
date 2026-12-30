@@ -1112,7 +1112,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		}
 	}
 	if rawProvenance, ok := fields["issue_provenance"]; ok {
-		if !validProvenanceShape(rawProvenance) {
+		if !validProvenanceShape(rawProvenance) || request.IssueProvenance == nil || !person.canOpenIssueSource(request.IssueProvenance.SourceRepository) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}

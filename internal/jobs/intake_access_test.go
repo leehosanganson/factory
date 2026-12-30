@@ -93,8 +93,13 @@ func TestPostgresIssueNeedsAccessOfItsOwner(t *testing.T) {
 				access, err := store.ProjectAccess(ctx)
 				noticeCheck(t, err)
 				limit(access.Projects["secret"].Revision, "carol")
-				if _, replayed, err := way.admit(store, "one"); err != nil || !replayed {
-					t.Errorf("the same issue again = %t, %v, want the saved ticket", replayed, err)
+				_, replayed, err := way.admit(store, "one")
+				if test.people.IsAdmin("bob") && !alone {
+					if err != nil || !replayed {
+						t.Errorf("admin replay = %t, %v", replayed, err)
+					}
+				} else if replayed || !errors.Is(err, ErrIntakeOwnerNoAccess) {
+					t.Errorf("replay after losing access = %t, %v", replayed, err)
 				}
 			})
 		}

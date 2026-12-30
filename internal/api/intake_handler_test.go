@@ -218,14 +218,11 @@ func TestPostgresGitHubWebhookPicker(t *testing.T) {
 	fake := newIntakeIssueFake(t)
 	h.github.apiBase = fake.server.URL
 	connectGitHub(t, h, githubTestToken)
-	if response := addGitHubProject(h, "octo/gadgets"); response.Code != 201 {
-		t.Fatal(response.Code)
-	}
 	owner, err := store.RegisterIntakeOwner(t.Context(), "octo/gadgets", "factory", restjobs.IntakeOwnerWebhook)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.config.GitHubWebhook = GitHubWebhookConfig{Secret: []byte(webhookTestSecret), TriggerLabel: "factory", Sources: map[string]string{"octo/gadgets": "gadgets"}, Owners: map[string]string{"octo/gadgets": "admin"}, Generations: map[string]int64{"octo/gadgets": owner.Generation}}
+	h.config.GitHubWebhook = GitHubWebhookConfig{Secret: []byte(webhookTestSecret), TriggerLabel: "factory", Sources: map[string]string{"octo/gadgets": "widget"}, Owners: map[string]string{"octo/gadgets": "admin"}, Generations: map[string]int64{"octo/gadgets": owner.Generation}}
 	body := `{"action":"labeled","label":{"name":"factory"},"repository":{"full_name":"Octo/Gadgets"},"issue":` + issueOneJSON + "}"
 	first := githubWebhookRequest(h, body, "first", "issues", true)
 	if first.Code != 202 || !strings.Contains(first.Body.String(), `"replayed":false`) {
@@ -234,6 +231,14 @@ func TestPostgresGitHubWebhookPicker(t *testing.T) {
 	second := githubWebhookRequest(h, body, "second", "issues", true)
 	if second.Code != 202 || !strings.Contains(second.Body.String(), "ignored") {
 		t.Fatalf("repeat: %d %s", second.Code, second.Body.String())
+	}
+	h, err = New(store, h.key, h.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.github.apiBase = fake.server.URL
+	if response := addGitHubProject(h, "octo/gadgets"); response.Code != 201 {
+		t.Fatal(response.Code)
 	}
 	path := "/v1/projects/gadgets/github-issues"
 	existing := intakeCall(h, "POST", path, `{"repository":"octo/gadgets","number":1,"id":101}`)
