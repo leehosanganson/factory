@@ -37,6 +37,48 @@ func TestAgentPullRequestText(t *testing.T) {
 	}
 }
 
+func TestGitHubCorrectionText(t *testing.T) {
+	const proof = "## Proof\n\n| Result |\n| --- |\n| ![before](proof.png) |\n\n---\n\nReviewer edit"
+	const intro, notes = "Reviewer intro\n", "\nReviewer notes"
+	old := Change{JobID: "first", Task: "original task", AgentTitle: "Original #3", AgentBody: "Original proof"}
+	pr := PullRequest{Number: 3, Title: old.Title(), Body: intro + reviewBody(old.Title(), old.Summary(), old.JobID) + notes}
+	pr.Body = strings.Replace(pr.Body, old.AgentBody, proof, 1)
+	apply := func(job, file, wantTitle, wantBody string) {
+		t.Helper()
+		change := Change{JobID: job, Task: "fix typo", Reply: "fixed", SourceRepository: "acme/widget", IssueNumber: 12, Checks: []Check{{Name: job, Outcome: "passed"}}}
+		change.SetPullRequest(file)
+		request := change.Describe(PublishRequest{JobID: job, PullNumber: 3, PreviousCommit: "previous", Commit: job})
+		var fields map[string]string
+		if json.Unmarshal(request.reviewPatch(pr), &fields) != nil {
+			t.Fatalf("missing patch for %s", job)
+		}
+		if title, ok := fields["title"]; ok {
+			pr.Title = title
+		}
+		pr.Body = fields["body"]
+		change.AgentTitle, change.AgentBody = wantTitle, wantBody
+		want := change.Summary()
+		if strings.Contains(wantBody, "\r\n") {
+			want = strings.Replace(want, "---\n\n", "---\r\n\r\n", 1)
+		}
+		if pr.Title != change.Title() || pr.Body != intro+reviewBody(change.Title(), want, job)+notes {
+			t.Fatalf("%s: got %q, %s", job, pr.Title, pr.Body)
+		}
+		if request.reviewPatch(pr) != nil {
+			t.Fatal("retry would edit the review again")
+		}
+	}
+	apply("second", "", old.Title(), proof)
+	apply("third", "[skip ci] invalid\nDiscard this", old.Title(), proof)
+	managed := strings.TrimSuffix(strings.TrimPrefix(pr.Body, intro), notes)
+	pr.Body = intro + strings.ReplaceAll(managed, "\n", "\r\n") + notes
+	apply("edited", "", old.Title(), strings.ReplaceAll(proof, "\n", "\r\n"))
+	apply("fourth", "Replacement #{number}\nNew proof", "Replacement #3", "New proof")
+	old.AgentTitle, old.AgentBody = "", ""
+	pr.Title, pr.Body = old.Title(), intro+reviewBody(old.Title(), old.Summary(), old.JobID)+notes
+	apply("generated", "", "", "")
+}
+
 func TestAgentTitleCannotSkipChecks(t *testing.T) {
 	base := Change{JobID: testJobID, Task: "fix this", Reply: "done"}
 	for _, directive := range []string{"[skip ci]", "[CI SKIP]", "[no ci]", "[Skip Actions]", "[actions skip]", "[skip-ci]", "[Ci-Skip]", "[skip {number}ci]"} {

@@ -295,7 +295,9 @@ The checker replies with JSON, for example `{"answer":"good","results":[{"id":"c
 
 When a run publishes a GitHub pull request or GitLab merge request, the agent can follow the project's rules in CONTRIBUTING and its pull request template. It writes one file, `hand-in/pull-request.md`. The first non-empty line is the title, with an optional `# ` at the start. The rest is the description. The agent should only report tests it ran.
 
-When you send a ticket back just to correct its GitHub pull request, the agent can hand in a new title or description without changing project files. The Worker updates the same open pull request, keeps the earlier check result and skips automatic checks. It leaves a person's title and notes outside Factory's section alone. An answer without a usable hand-in or with identical text makes no edit.
+When a correction changes project files but brings no usable `pull-request.md`, the Worker keeps the GitHub pull request's title and the agent's earlier description, including pictures and edits people made. It updates the checks and job above the description. If Factory wrote the original summary itself, it writes a fresh one instead. A usable hand-in replaces the earlier text. The Worker leaves a person's title and notes outside Factory's section alone. If someone removed Factory's section markers, it makes no edit to the pull request text.
+
+When you send a ticket back just to correct its GitHub pull request, the agent can hand in a new title or description without changing project files. The Worker updates the same open pull request, keeps the earlier check result and skips automatic checks. An answer without a usable hand-in or with identical text makes no edit.
 
 If the pull request was merged or closed, changed branches or gained another commit, the Worker does not edit it. The ticket explains why. The usual secret check and GitHub refusal messages apply. Older Workers and GitLab merge requests still need a project file change to send corrected text.
 

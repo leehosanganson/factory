@@ -100,6 +100,8 @@ func (c Change) Describe(request PublishRequest) PublishRequest {
 	}
 	if c.AgentTitle != "" {
 		request.agentText = &c
+	} else if request.PullNumber > 0 {
+		request.reviewHeader = c.agentHeader()
 	}
 	return request
 }
@@ -145,22 +147,41 @@ func (c Change) CommitMessage() string {
 
 // Summary is the pull request body, before the provider's job marker.
 func (c Change) Summary() string {
+	if c.AgentTitle != "" {
+		text := strings.ReplaceAll(c.AgentBody, "<!-- factory-job:", "&lt;!-- factory-job:")
+		return clip(strings.TrimSpace(c.agentHeader()+"\n\n"+text), maxSummaryBytes)
+	}
 	var body strings.Builder
-	if c.AgentTitle == "" {
-		if reply := strings.TrimSpace(c.Reply); reply != "" {
-			body.WriteString("## Summary\n\n" + clip(neutralize(reply), maxReplyBytes) + "\n\n")
-		}
-		body.WriteString("## Task\n\n")
-		for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
-			body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
-		}
+	if reply := strings.TrimSpace(c.Reply); reply != "" {
+		body.WriteString("## Summary\n\n" + clip(neutralize(reply), maxReplyBytes) + "\n\n")
+	}
+	body.WriteString("## Task\n\n")
+	for _, line := range strings.Split(clip(neutralize(strings.TrimSpace(c.Task)), maxTaskBytes), "\n") {
+		body.WriteString(strings.TrimRight("> "+line, " ") + "\n")
 	}
 	if issue := c.issueReference(); issue != "" {
 		body.WriteString("\nFrom issue " + issue + ".\n")
 	}
-	if c.AgentTitle == "" && len(c.Files) > 0 {
+	if len(c.Files) > 0 {
 		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
 	}
+	return clip(body.String()+c.checks()+"\n---\n\n"+c.notice(), maxSummaryBytes)
+}
+
+func (c Change) agentHeader() string {
+	var source string
+	if issue := c.issueReference(); issue != "" {
+		source = "From issue " + issue + ".\n"
+	}
+	return strings.TrimSpace(source+c.checks()) + "\n\n" + c.notice() + "\n\n---"
+}
+
+func (c Change) notice() string {
+	return "Opened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge."
+}
+
+func (c Change) checks() string {
+	var body strings.Builder
 	body.WriteString("\n## Checks\n\n")
 	if len(c.Checks) == 0 {
 		reason := c.NoChecksReason
@@ -172,14 +193,7 @@ func (c Change) Summary() string {
 	for _, check := range c.Checks {
 		fmt.Fprintf(&body, "- %s `%s` %s\n", checkMark(check.Outcome), oneLine(neutralize(strings.ReplaceAll(check.Name, "`", "'")), 120), checkWords(check.Outcome))
 	}
-	notice := "Opened by Factory job `" + c.JobID + "`. An AI agent wrote this change. Review it before you merge."
-	if c.AgentTitle == "" {
-		return clip(body.String()+"\n---\n\n"+notice, maxSummaryBytes)
-	}
-	// Even a cut code block can hide everything after it.
-	body.WriteString("\n" + notice + "\n\n---\n\n")
-	body.WriteString(strings.ReplaceAll(c.AgentBody, "<!-- factory-job:", "&lt;!-- factory-job:"))
-	return clip(strings.TrimSpace(body.String()), maxSummaryBytes)
+	return body.String()
 }
 
 // changedSentence says what changed in the words the result page uses, so the pull request matches it.
