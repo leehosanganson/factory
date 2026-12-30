@@ -413,10 +413,8 @@ func TestEveryAdapterRunsItsAgentInTheHostSandbox(t *testing.T) {
 	}
 }
 
-// Checks may write their caches, so what one project's checks leave there must not reach another project's checks.
-func TestWorkerSkippedChecks(t *testing.T) {
-	dir := t.TempDir()
-	initE2ERepository(t, dir)
+func installChangedCheck(t *testing.T, dir string) {
+	t.Helper()
 	for _, file := range []string{"Makefile", "cmd/test-changed/main.go", ".github/workflows/classify-ci-changes.sh"} {
 		data, err := os.ReadFile(filepath.Join("../../..", file))
 		if err != nil {
@@ -427,6 +425,12 @@ func TestWorkerSkippedChecks(t *testing.T) {
 	mustWrite(t, filepath.Join(dir, "go.mod"), "module example.org/test\n\ngo 1.24\n", 0600)
 	testGit(t, dir, "add", ".")
 	testGit(t, dir, "commit", "-m", "fixture")
+}
+
+func TestWorkerSkippedChecks(t *testing.T) {
+	dir := t.TempDir()
+	initE2ERepository(t, dir)
+	installChangedCheck(t, dir)
 	mustWrite(t, filepath.Join(dir, "README.md"), "updated", 0600)
 	checks := [][]string{{"sh", "-c", "echo Nothing; mkdir \"$FACTORY_CHECK_SKIPPED\""}, {"make", "test-changed"}, {"true"}}
 	evidence, err := runRemoteChecks(t.Context(), dir, checks)
@@ -473,6 +477,7 @@ func TestWorkerChangeList(t *testing.T) {
 	}
 }
 
+// Checks may write their caches, so what one project's checks leave there must not reach another project's checks.
 func TestHostSandboxedChecksKeepTheirCachesPerProject(t *testing.T) {
 	w := newMarkerWorker(t, "pi")
 	host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})

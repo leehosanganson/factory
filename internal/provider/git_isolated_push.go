@@ -15,8 +15,8 @@ import (
 
 const maxShallowBoundary = 64 << 10
 
-// maxShallowHistory limits the walk that checks the boundary. Real job
-// workspaces have one commit of the base branch and the work on top of it.
+// maxShallowHistory bounds the walk from the published commit to the push
+// boundary, independently of how much history the workspace has for checks.
 const maxShallowHistory = 100_000
 
 // pushIsolatedCommit shares only objects with the job. Even if the worktree's
@@ -86,10 +86,9 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 	return "", errors.New("Git operation failed")
 }
 
-// copyShallowBoundary tells the private repository where the job's history ends.
-// Job workspaces hold only the newest commit of the base branch. When that branch
-// moves on during a run, Git walks back to look for a commit the remote has, and
-// without the boundary it fails on the first parent that was never downloaded.
+// copyShallowBoundary stops the isolated push at the original checkout commit.
+// When main has moved, Git may otherwise walk filtered history looking for a
+// common commit and try to pack old file contents the workspace never fetched.
 // A push names the boundary to the remote, so only commits in the history of the
 // pushed commit may stay in it: the agent can write any other ID into the file.
 func copyShallowBoundary(ctx context.Context, worktree, dir, commit string) error {
@@ -99,8 +98,14 @@ func copyShallowBoundary(ctx context.Context, worktree, dir, commit string) erro
 	if err != nil || !filepath.IsAbs(common) || strings.ContainsAny(common, "\r\n") {
 		return unavailable
 	}
-	// The agent can write here, so accept only a small regular file of commit IDs.
-	file, err := os.OpenFile(filepath.Join(common, "shallow"), os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	const flags = os.O_RDONLY | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
+	var file *os.File
+	if filepath.Base(worktree) == "worktree" {
+		file, err = os.OpenFile(filepath.Join(filepath.Dir(worktree), ".factory-push-base"), flags, 0)
+	}
+	if file == nil && (err == nil || errors.Is(err, os.ErrNotExist)) {
+		file, err = os.OpenFile(filepath.Join(common, "shallow"), flags, 0)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

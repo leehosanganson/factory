@@ -40,7 +40,7 @@ type Config struct {
 
 // Job describes what one program may use inside the sandbox.
 type Job struct {
-	// WorkDir is the job's worktree. It is writable at the same path, and its .git entry is hidden.
+	// WorkDir is the job's worktree. It is writable at the same path, with Git metadata hidden or read-only.
 	WorkDir string
 	// StateDir is the Thread's own state folder. It is writable; no other state is mounted.
 	StateDir string
