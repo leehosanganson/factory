@@ -146,7 +146,7 @@ jobs:
         id: build
         continue-on-error: true
         timeout-minutes: 10
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.image.target }}
@@ -163,7 +163,7 @@ jobs:
       - name: Try the build and push once more
         id: retry
         if: steps.build.outcome == 'failure'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           target: ${{ matrix.image.target }}
