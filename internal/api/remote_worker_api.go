@@ -459,7 +459,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// Folder names are read before any lock: they consult the GitHub and link registries.
 	var folders restjobs.FolderEligibility
 	if request.FolderProjects && h.folders != nil {
-		taken := h.folderTaken()
+		inDatabase, err := h.blockedFolders(r.Context())
+		if err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
+		inUse := h.folderTaken()
+		taken := func(name string) bool { return inUse(name) || inDatabase(name) }
 		folders = h.folders.workerFolders(request.WorkerID, request.BootID)
 		folders.Names = slices.DeleteFunc(folders.Names, taken)
 		folders.Notebooks = slices.DeleteFunc(folders.Notebooks, taken)
@@ -645,7 +651,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var agentPrompt string
 	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
-		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning)
+		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning, reply)
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {

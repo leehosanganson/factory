@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"time"
@@ -64,7 +65,11 @@ func (h *Handler) ProjectNames(person restserver.Principal) (all, folder, limite
 		names = append(names, h.gitLinks.aliases()...)
 	}
 	if h.folders != nil {
-		folder = append(folder, h.claimableFolderNames()...)
+		ready, err := h.claimableFolderNames(context.Background())
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		folder = append(folder, ready...)
 	}
 	names = append(names, folder...)
 	sort.Strings(names)

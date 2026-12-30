@@ -83,6 +83,9 @@ type livePages struct {
 
 	mu       sync.Mutex
 	sessions map[string]*liveSession
+
+	// refuse, when set, says why a notebook cannot be edited live.
+	refuse func(ctx context.Context, notebook string) error
 }
 
 func newLivePages(clock livepage.Clock) *livePages {
@@ -168,6 +171,11 @@ func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pag
 // imports a change made on disk since as a disk step. A new session lists the page's active
 // delegations.
 func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
+	if l.refuse != nil {
+		if err := l.refuse(ctx, notebook); err != nil {
+			return nil, err
+		}
+	}
 	if live := l.lookup(notebook, pagePath); live != nil {
 		return live, nil
 	}
@@ -689,6 +697,7 @@ func (h *Handler) stepAccepted(live *liveSession) {
 // save is tried once more. Everyone gets a saved event; an explicit save sends one even when nothing
 // changed.
 func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explicit bool) (livepage.SaveResponse, error) {
+	ctx = h.notebookOperation(ctx)
 	live.saveMu.Lock()
 	defer live.saveMu.Unlock()
 	for attempt := 0; ; attempt++ {
@@ -714,9 +723,14 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 			}
 			people = append(people, c)
 		}
-		_, err := h.pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash, projectsfolder.EncodeContributors(people))
+		// A delayed save can outlive the notebook's stay on this Worker.
+		pages, err := h.workerOnly(ctx, live.notebook)
+		if err != nil {
+			return livepage.SaveResponse{}, err
+		}
+		_, err = pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash, projectsfolder.EncodeContributors(people))
 		if errors.Is(err, projectsfolder.ErrPageChanged) && attempt == 0 {
-			text, hash, readErr := readLivePage(ctx, h.pages, live.notebook, live.page)
+			text, hash, readErr := readLivePage(ctx, pages, live.notebook, live.page)
 			if readErr != nil {
 				return livepage.SaveResponse{}, readErr
 			}
@@ -747,7 +761,12 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 		writeError(w, http.StatusConflict, "page_live", pageLiveMessage)
 		return
 	}
-	data, err := h.pages.Save(r.Context(), live.notebook, live.page, content, baseHash, h.pageCredits(principal, ""))
+	pages, err := h.workerOnly(r.Context(), live.notebook)
+	if err != nil {
+		writePageAnswer(w, nil, err)
+		return
+	}
+	data, err := pages.Save(r.Context(), live.notebook, live.page, content, baseHash, h.pageCredits(principal, ""))
 	if err == nil {
 		live.importSaved(content)
 	}
@@ -758,6 +777,11 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 // into the session, so everyone on the page sees it at once. Steps not yet saved are saved first:
 // they are then in the page's History, and the restore is refused because the page changed.
 func (h *Handler) restoreLivePage(w http.ResponseWriter, r *http.Request, live *liveSession, version, baseHash, principal string) {
+	pages, err := h.workerOnly(r.Context(), live.notebook)
+	if err != nil {
+		writePageAnswer(w, nil, err)
+		return
+	}
 	if _, err := h.checkpointLive(r.Context(), live, false); err != nil {
 		writePageAnswer(w, nil, err)
 		return
@@ -768,10 +792,10 @@ func (h *Handler) restoreLivePage(w http.ResponseWriter, r *http.Request, live *
 		writePageAnswer(w, nil, projectsfolder.ErrPageChanged)
 		return
 	}
-	data, err := h.pages.Restore(r.Context(), live.notebook, live.page, version, baseHash, h.pageCredits(principal, ""))
+	data, err := pages.Restore(r.Context(), live.notebook, live.page, version, baseHash, h.pageCredits(principal, ""))
 	if err == nil {
 		// Best effort: text that cannot be brought in now is brought in at the next save.
-		if text, _, readErr := readLivePage(r.Context(), h.pages, live.notebook, live.page); readErr == nil {
+		if text, _, readErr := readLivePage(r.Context(), pages, live.notebook, live.page); readErr == nil {
 			live.importSaved(text)
 		}
 	}

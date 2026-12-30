@@ -14,6 +14,7 @@ import { mockTickets, todoRow } from './tickets-mock.js';
 const allowed = [
   { icon: '.sign-in-provider > svg:first-child', reason: 'identity: the service logo beside its sign-in label' },
   { icon: '.account-trigger > svg:last-child', reason: 'chevron: says the button opens a menu' },
+  { icon: '.assignee-agent > .icon-action:has(.assignee-missing) > svg:first-child', reason: 'status: the missing count and info icon inspect, never assign' },
   { icon: '.assignee-chevron > svg', reason: 'chevron: says the assignee opens a list' },
   { icon: '.select-trigger > svg:last-child', reason: 'chevron: says the control is a list of choices' },
   { icon: '.request-templates-panel > summary > svg:last-child', reason: 'chevron: says the section opens' },
@@ -156,7 +157,9 @@ for (const [name, viewport] of [['desktop', { width: 1440, height: 900 }], ['pho
       await expect(sheet.locator('.request-context .status-chip svg')).toHaveCount(0);
       await expect(sheet).toHaveCSS('translate', 'none');
       await expectIconOrWords(page, 'ticket sheet', 'Assignee: No one');
+      await page.route('**/ui/api/v1/agents/codex', route => route.fulfill({ json: { capabilities: { items: [{ id: 'git', label: 'Git', kind: 'tool', state: 'missing' }], stale: false } } }));
       await assignee.click();
+      await expect(page.getByText('1 missing')).toBeVisible();
       await expect(page.getByRole('menuitemradio', { name: 'No one' })).toBeVisible();
       await expectIconOrWords(page, 'assignee list', 'No one');
     });
