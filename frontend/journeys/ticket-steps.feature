@@ -72,6 +72,34 @@ Feature: Build and check on one ticket
     When I complete my own work
     Then the ticket is done
 
+  Scenario: Take the queued build first and leave the check to an agent
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I choose "Take it myself" for the queued build
+    Then I am working on the ticket myself
+    When I complete my own work
+    Then the ticket is done
+
+  Scenario: Skip the queued build first and take the check
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I choose "Skip step" for the queued build
+    Then Tester has the next turn
+    When I change the next check from "Tester" to "Take it myself"
+    Then I am working on the ticket myself
+    When I complete my own work
+    Then the ticket is done
+
+  Scenario: Stop and restart only the checker after skipping the build
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I choose "Skip step" for the queued build
+    Then Tester has the next turn
+    When I stop the queued agent
+    Then I can start the ticket again
+    When I start the stopped agent again
+    Then Tester has the next turn
+
   Scenario: Skip the check on a short ticket
     When I ask "Claude Code" to "Write three ideas"
     Then the agent answers "I wrote a note with three ideas."

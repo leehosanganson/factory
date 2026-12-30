@@ -25,6 +25,16 @@ func TestTicketStepWithoutSandbox(t *testing.T) {
 	if _, err := client.validateClaim(&claim); err != nil {
 		t.Error(err)
 	}
+	claim.Job.ThreadPosition = 1
+	if _, err := client.validateClaim(&claim); err != nil {
+		t.Error("check without a build", err)
+	}
+	claim.Review.Files = true
+	if _, err := client.validateClaim(&claim); err == nil {
+		t.Error("accepted a missing build's files")
+	}
+	claim.Review.Files = false
+	claim.Job.ThreadPosition = 2
 	claim.HandIn = true
 	if _, err := client.validateClaim(&claim); err == nil {
 		t.Error("accepted hand-in")

@@ -308,7 +308,7 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				}
 				put("alice", guard(body), "board", 200)
 				after := read()
-				if after.Thread.Agent != "" || after.Thread.Owner != owner || after.Steps[i].Checker != role || after.Jobs[i].Status != restjobs.StatusCanceled {
+				if after.Thread.Agent != "" || after.Thread.Owner != owner || len(after.Jobs) != i || after.Steps[i-1].Checker != role || (after.Thread.StartedAt != nil) != (role == restjobs.OwnerStep) {
 					t.Fatal("queued check not handed off")
 				}
 			default:
@@ -331,7 +331,7 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				}
 				put("alice", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":"check","previous":%q,"action":%q},%s}`, next, after.Jobs[i].ID, other, action, shownAssignment(after)), "", 200)
 				end := read()
-				if end.Thread.Agent != next || (action == "assign" && end.Jobs[i].Request.Agent != next) || (action != "assign" && end.Jobs[i].Status != restjobs.StatusCanceled) || (action == "take" && end.Thread.Owner != "alice") {
+				if end.Thread.Agent != next || (action == "assign" && end.Jobs[i].Request.Agent != next) || (action != "assign" && len(end.Jobs) != i) || (action == "take" && end.Thread.Owner != "alice") {
 					t.Fatal("step edit not saved")
 				}
 			}

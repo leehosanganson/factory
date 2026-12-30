@@ -261,7 +261,7 @@ func expectedAssignment(shown []*ShownAssignment) *ShownAssignment {
 }
 
 func (s ThreadSnapshot) activeStep() string {
-	if n := len(s.Steps); n > 0 && !s.Steps[n-1].State.Terminal() {
+	if n := len(s.Steps); n > 0 && s.Steps[n-1].Agent != OwnerStep && !s.Steps[n-1].State.Terminal() {
 		return s.Steps[n-1].JobID
 	}
 	return ""

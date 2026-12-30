@@ -1092,14 +1092,14 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 	switch {
 	case s.CompletedAt != nil:
 		return ThreadStateDone
+	case s.StartedAt != nil:
+		return ThreadStateWorking
 	case s.LatestStatus == StatusFailed:
 		return ThreadStateFailed
 	case s.LatestStatus == StatusCanceled || s.Stopping:
 		return ThreadStateStopped
 	case s.Status == ThreadStatusNeedsAnswer || s.Status == ThreadStatusNeedAttention:
 		return ThreadStateNeedsYou
-	case s.Status == ThreadStatusTodo && s.StartedAt != nil:
-		return ThreadStateWorking
 	case s.Status == ThreadStatusTodo:
 		return ThreadStateTodo
 	case s.Status == ThreadStatusDone:

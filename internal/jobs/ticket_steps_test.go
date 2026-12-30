@@ -111,84 +111,154 @@ func TestTicketStepUpgrade(t *testing.T) {
 }
 
 func TestTicketStepQueuedPairs(t *testing.T) {
-	builder := strings.Repeat("a", 64)
-	for _, build := range []string{builder, OwnerStep, SkipStep} {
+	for _, build := range []string{strings.Repeat("a", 64), OwnerStep, SkipStep} {
 		for _, check := range []string{"tester", OwnerStep, SkipStep} {
-			pair := build + "/" + check
-			// SQLite stores steps but does not run them. Exercise the constraint on a queued job.
-			t.Run("sqlite/"+pair, func(t *testing.T) {
-				s := openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "pairs.db"))
-				snap, _, err := s.AdmitThreadAs("ticket", "alice", ticketRequest("widget", "Build", "builder"))
-				must(t, err)
-				job := snap.Jobs[0]
-				if job.Status != StatusQueued {
-					t.Fatal(job.Status)
-				}
-				_, err = s.db.Exec(`INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round) VALUES(?,'build',?,?,1)`, job.ID, build, check)
-				must(t, err)
-				if _, err = s.db.Exec(`UPDATE factory_ticket_steps SET builder='same',checker='same'`); err == nil {
-					t.Fatal("accepted one agent for both steps")
-				}
-			})
-			t.Run("postgres/"+pair, func(t *testing.T) {
-				s := postgresTicketStore(t)
-				ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
-				must(t, err)
-				id := ticket.Thread.ID
-				start, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "checker")
-				must(t, err)
-				job := start.Job.ID
-				if _, err = s.db.Exec(`UPDATE factory_ticket_steps SET checker=builder WHERE job_id=$1`, job); err == nil {
-					t.Fatal("accepted one agent for both steps")
-				}
-				change := func(kind, old, next string) error {
-					snap, err := s.GetThread(id)
-					must(t, err)
-					shown := &ShownAssignment{Agent: snap.Thread.Agent, Owner: snap.Thread.Owner, Step: job, Revision: snap.Thread.OwnerRevision()}
-					_, err = s.ChangeTicketStep(t.Context(), id, "alice", false, job, kind, old, next, shown)
-					return err
-				}
-				if !errors.Is(change("check", "checker", "builder"), ErrStepPartner) {
-					t.Fatal("expected a different agent")
-				}
-				must(t, change("check", "checker", check))
-				must(t, change("build", "builder", build))
-				snap, err := s.GetThread(id)
-				must(t, err)
-				if snap.Thread.CompletedAt != nil {
-					t.Fatal("auto-approved")
-				}
-				if build == check {
-					working := build == OwnerStep
-					if len(snap.Jobs) != 0 || len(snap.Steps) != 0 || snap.Thread.Agent != "" || snap.Thread.Status != ThreadStatusTodo {
-						t.Fatal("expected an ordinary ticket without agent work")
-					}
-					if (snap.Thread.StartedAt != nil) != working || snap.Thread.Owner != "alice" {
-						t.Fatalf("owner=%q, started=%v", snap.Thread.Owner, snap.Thread.StartedAt)
-					}
-					canceled, err := s.Get(job)
-					must(t, err)
-					if canceled.Status != StatusCanceled {
-						t.Fatal("build not canceled")
-					}
-					replay, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "checker")
-					must(t, err)
-					if replay.Job != nil || len(replay.Thread.Jobs) != 0 {
-						t.Fatal("replay started the pair again")
-					}
-					if working {
-						done, err := s.CompleteThreadAs(id, "alice", false)
-						must(t, err)
-						if done.Thread.CompletedAt == nil {
-							t.Fatal("not complete")
-						}
-					}
-					return
-				}
-				if len(snap.Steps) != 1 || snap.Steps[0].Builder != build || snap.Steps[0].Checker != check || (snap.Steps[0].State == StatusQueued) != (build == builder) {
-					t.Fatal("wrong pair or queued state")
-				}
-			})
+			for _, order := range [][2]string{{"build", "check"}, {"check", "build"}} {
+				pair := build + "/" + check + "/" + order[0] + "-first"
+				t.Run("sqlite/"+pair, func(t *testing.T) { checkSQLitePair(t, build, check, order) })
+				t.Run("postgres/"+pair, func(t *testing.T) { checkQueuedPair(t, build, check, order) })
+			}
+		}
+	}
+}
+
+func checkSQLitePair(t *testing.T, build, check string, order [2]string) {
+	// SQLite persists choices but has no remote execution or step-edit API.
+	s := openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "pairs.db"))
+	snap, _, err := s.AdmitThreadAs("ticket", "alice", ticketRequest("widget", "Build", "builder"))
+	must(t, err)
+	_, err = s.db.Exec(`INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round) VALUES(?,'build','builder','checker',1)`, snap.Jobs[0].ID)
+	must(t, err)
+	for _, kind := range order {
+		if kind == "build" {
+			_, err = s.db.Exec(`UPDATE factory_ticket_steps SET builder=?`, build)
+		} else {
+			_, err = s.db.Exec(`UPDATE factory_ticket_steps SET checker=?`, check)
+		}
+		must(t, err)
+	}
+	if _, err = s.db.Exec(`UPDATE factory_ticket_steps SET builder='same',checker='same'`); err == nil {
+		t.Fatal("accepted one agent for both steps")
+	}
+}
+
+func checkQueuedPair(t *testing.T, build, check string, order [2]string) {
+	s := postgresTicketStore(t)
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
+	must(t, err)
+	id := ticket.Thread.ID
+	start, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "checker")
+	must(t, err)
+	job := start.Job.ID
+	if _, err = s.db.Exec(`UPDATE factory_ticket_steps SET checker=builder WHERE job_id=$1`, job); err == nil {
+		t.Fatal("accepted one agent for both steps")
+	}
+	change := func(kind, old, next string) error {
+		snap, err := s.GetThread(id)
+		must(t, err)
+		shown := &ShownAssignment{Agent: snap.Thread.Agent, Owner: snap.Thread.Owner, Step: snap.activeStep(), Revision: snap.Thread.OwnerRevision()}
+		_, err = s.ChangeTicketStep(t.Context(), id, "alice", false, job, kind, old, next, shown)
+		return err
+	}
+	if !errors.Is(change("check", "checker", "builder"), ErrStepPartner) {
+		t.Fatal("expected a different agent")
+	}
+	for _, kind := range order {
+		if kind == "build" {
+			must(t, change("build", "builder", build))
+		} else {
+			must(t, change("check", "checker", check))
+		}
+	}
+	snap, err := s.GetThread(id)
+	must(t, err)
+	page, err := s.ListThreads(t.Context(), 0, 0, 1)
+	must(t, err)
+	row := page.Threads[0]
+	if snap.Thread.CompletedAt != nil || DeriveThreadState(row) != DeriveThreadState(SummarizeThread(snap)) || row.Owner != "alice" {
+		t.Fatal("Board and ticket disagree or auto-approved")
+	}
+	agent, turn := build, "build"
+	if build == SkipStep {
+		agent, turn = check, "check"
+	}
+	if agent == OwnerStep || agent == SkipStep {
+		want := ThreadStateWorking
+		if agent == SkipStep {
+			want = ThreadStateTodo
+		}
+		if len(snap.Jobs) != 0 || row.Agent != "" || row.ActiveStep != "" || DeriveThreadState(row) != want {
+			t.Fatalf("got %s, jobs=%d; want %s with Complete, no run to restart", DeriveThreadState(row), len(snap.Jobs), want)
+		}
+		if build == OwnerStep && check == "tester" {
+			if len(snap.Steps) != 1 || snap.Steps[0].State != StatusRunning || snap.Steps[0].Checker != check {
+				t.Fatal("lost next checker while working")
+			}
+		} else if len(snap.Steps) != 0 {
+			t.Fatal("no agent left on ticket")
+		}
+		canceled, err := s.Get(job)
+		must(t, err)
+		if canceled.Status != StatusCanceled {
+			t.Fatal("still queued")
+		}
+		replay, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "checker")
+		must(t, err)
+		if replay.Job != nil || len(replay.Thread.Jobs) != 0 {
+			t.Fatal("replayed pair")
+		}
+		if agent == SkipStep && order[0] == "build" {
+			started, err := s.SetThreadWorkingAs(id, "alice", false, true)
+			must(t, err)
+			if started.Thread.StartedAt == nil {
+				t.Fatal("not started")
+			}
+		}
+		done, err := s.CompleteLatestThreadAs(id, "alice", false, NoRun)
+		must(t, err)
+		if done.Thread.CompletedAt == nil {
+			t.Fatal("not complete")
+		}
+		return
+	}
+	if DeriveThreadState(row) != ThreadStateQueued || row.Agent != agent || row.TicketTurn != turn || row.ActiveStep != job || snap.Steps[0].Builder != build || snap.Steps[0].Checker != check {
+		t.Fatalf("want queued %s, got %s %s", turn, DeriveThreadState(row), row.TicketTurn)
+	}
+	take := func(key string) AttemptClaim {
+		claim, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+		must(t, err)
+		return claim
+	}
+	want := ThreadStateStopped
+	if order[0] == "build" {
+		_, err = s.Cancel(job)
+	} else {
+		want = ThreadStateFailed
+		err = s.FinishRemoteAttempt(take("first").Attempt, StatusFailed, VerificationEvidence{})
+	}
+	must(t, err)
+	stopped, err := s.GetThread(id)
+	must(t, err)
+	if DeriveThreadState(SummarizeThread(stopped)) != want {
+		t.Fatal("real failure or stop lost")
+	}
+	retry, run, _, err := s.AdmitThreadJobAs(id, "retry", "alice", ticketRequest("widget", "Build", ""))
+	must(t, err)
+	if run.Request.Agent != agent || retry.Steps[1].Kind != turn {
+		t.Fatal("wrong restart")
+	}
+	claim := take("retry-claim")
+	if claim.Job.ID != run.ID || (claim.Review != nil) != (turn == "check") {
+		t.Fatal("wrong Worker turn")
+	}
+	if turn == "check" {
+		lines, err := s.ThreadCriteria(t.Context(), id)
+		must(t, err)
+		must(t, s.FinishRemoteAttempt(claim.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
+		after, err := s.GetThread(id)
+		must(t, err)
+		if len(after.Jobs) != 2 || after.Thread.Agent != "" {
+			t.Fatal("started skipped builder")
 		}
 	}
 }
@@ -265,7 +335,7 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			changed, err := s.ChangeTicketStep(ctx, id, "alice", false, snap.Jobs[1].ID, "check", next, SkipStep)
 			must(t, err)
 			assertUpdated()
-			if changed.Thread.Jobs[1].Status != StatusCanceled {
+			if len(changed.Thread.Jobs) != 1 || changed.Thread.Steps[0].Checker != SkipStep || DeriveThreadState(SummarizeThread(changed.Thread)) != ThreadStateReview {
 				t.Fatal("skipped check still queued")
 			}
 		})

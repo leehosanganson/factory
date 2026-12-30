@@ -89,8 +89,7 @@ func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, er
 		if len(s.Jobs) == 0 || step.JobID != s.Jobs[len(s.Jobs)-1].ID {
 			return nil, errStaleCheck
 		}
-		// A person can replace a check before it starts. A queued check
-		// stays in the history as canceled, not as a passing report.
+		// A skipped or taken check leaves the decision with the build.
 		manual := step.Checker == restjobs.SkipStep || step.Checker == restjobs.OwnerStep
 		index := len(s.Jobs) - 1
 		if step.Kind == "check" {
@@ -98,7 +97,7 @@ func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, er
 			for i := n - 1; i >= 0 && s.Steps[i].Kind == "check"; i-- {
 				index--
 			}
-			if manual && step.State != restjobs.StatusCanceled {
+			if manual {
 				return nil, errStaleCheck
 			}
 		} else if !manual {

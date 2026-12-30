@@ -855,7 +855,7 @@ export function RequestReview(props: ReviewProps) {
   // Once the next run exists, the question has its answer, even if the ticket's own status arrives later.
   const answering = !threadReadOnly && thread.mine !== false && answerPending(thread) && latest?.status !== 'queued' && latest?.status !== 'running';
   const started = personWorking(thread);
-  const todo = !threadJobs.length && (started || status.key === 'todo' || status.key === 'done');
+  const todo = started || (!threadJobs.length && (status.key === 'todo' || status.key === 'done'));
   const [extra, setExtra] = useState(false);
   // The latest run when this person approved. A newer run is not approved by a late answer.
   const [approved, setApproved] = useState<string>();
@@ -969,7 +969,7 @@ export function RequestReview(props: ReviewProps) {
         <div className="ticket-facts">
           <div className="request-context">
             <span ref={outcome} tabIndex={-1} className="ticket-state" data-approved={finished || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
-            {!thread.steps?.length && assignment}
+            {(started || !thread.steps?.length) && assignment}
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
           <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged}/>
@@ -1097,7 +1097,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const lastStep = thread.steps?.at(-1);
   const pair = lastStep && !manualStep(lastStep.checker) && !manualStep(lastStep.builder) ? lastStep : undefined;
   const pairedDecision = pair && open && job?.id === pair.job_id && !threadStopping && !['queued', 'running'].includes(pair.state) && (pair.report || stoppedHere);
-  const canStartAgain = !pair && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const retryableRun = !lastStep || (lastStep.job_id === job?.id && !manualStep(lastStep.agent) && ['failed', 'canceled'].includes(lastStep.state));
+  const canStartAgain = retryableRun && !pair && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
   const notesResult = review.notes?.shown ? review.notes : undefined;
