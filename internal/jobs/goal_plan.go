@@ -179,6 +179,49 @@ type GoalProposal struct {
 	Accepted      string    `json:"-"`
 }
 
+// TicketContent moves only a complete checklist. Older plans can put Result after it.
+func (p GoalProposal) TicketContent() (string, []string) {
+	original := strings.TrimSpace(p.Title + "\n\n" + p.Body)
+	lines := strings.Split(p.Body, "\n")
+	start, fence := -1, ""
+	for i, line := range lines {
+		// A list inside a code block is an example, not the ticket's own checks.
+		if mark := strings.TrimLeft(line, " "); fence != "" {
+			if strings.HasPrefix(mark, fence) && strings.Trim(mark, fence[:1]+" \t\r") == "" {
+				fence = ""
+			}
+			continue
+		} else if strings.HasPrefix(mark, "```") || strings.HasPrefix(mark, "~~~") {
+			fence = mark[:len(mark)-len(strings.TrimLeft(mark, mark[:1]))]
+			continue
+		}
+		if line == "Done when:" {
+			if start >= 0 {
+				return original, nil
+			}
+			start = i
+		}
+	}
+	if start < 0 {
+		return original, nil
+	}
+	var checks []string
+	end := start + 1
+	for ; end < len(lines) && !strings.HasPrefix(lines[end], "Result:"); end++ {
+		check, ok := strings.CutPrefix(lines[end], "- ")
+		if !ok || len(checks) == 5 {
+			return original, nil
+		}
+		checks = append(checks, check)
+	}
+	criteria, err := normalizeCriteria(checks)
+	if err != nil || len(criteria) < 2 {
+		return original, nil
+	}
+	body := strings.Join(append(lines[:start], lines[end:]...), "\n")
+	return strings.TrimSpace(p.Title + "\n\n" + body), criteria
+}
+
 func (s *PostgresStore) Propose(ctx context.Context, goal, actor string, p GoalProposal) error {
 	if !validText(strings.TrimSpace(p.Title+"\n\n"+p.Body), 1, s.config.MaxTaskBytes, true) {
 		return ErrInvalidInput
