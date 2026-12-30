@@ -177,6 +177,9 @@ type remoteWorkerClaim struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
+	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
+	TicketStart   int                               `json:"ticket_start,omitempty"`
+	MayRecreate   bool                              `json:"may_recreate,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -351,6 +354,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		}
 		req.Header.Set("Factory-Delivery", "1")
 		req.Header.Set("Factory-Continue-PR", "1")
+		req.Header.Set("Factory-Move-PR", "1")
+		req.Header.Set("Factory-Fresh-Copy", "1")
+		req.Header.Set("Factory-Ticket-Start", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
@@ -829,6 +835,10 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.Evidence.Usage != nil {
 		// Older Controllers reject unknown fields. Keep the rest of the result intact.
 		outcome.Evidence.Usage = nil
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
+	if err != nil && status == http.StatusBadRequest && (outcome.Evidence.Failure == restjobs.FailureNoFiles || outcome.Evidence.Failure == restjobs.FailureTicketIdentity) {
+		outcome.Evidence.Failure = restjobs.FailureWorkspace
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
 	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailureWorkflowPermission {
@@ -1451,9 +1461,15 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if err != nil || (claim.bringsProject() || client.sandbox != nil || client.host != nil) && !isNativeAdapter(profile.Adapter) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
-	root, err := prepareClaimedProject(jobCtx, config, claim)
-	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
+	var root string
+	if claim.Publication != nil && claim.Publication.Moved && !isNativeAdapter(profile.Adapter) {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
+	}
+	// Native continuations get their source from the review, not the base branch.
+	if claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter) {
+		if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
+		}
 	}
 	publisher := client.publisher
 	if project != nil {

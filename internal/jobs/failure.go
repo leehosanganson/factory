@@ -19,6 +19,8 @@ const (
 	FailureReviewHistory      Failure = "review_history"
 	FailureReviewLocal        Failure = "review_local"
 	FailureReviewFetch        Failure = "review_fetch"
+	FailureFetchTimeout       Failure = "review_fetch_timeout"
+	FailureFreshSpace         Failure = "fresh_space"
 	FailureUpdateWorker       Failure = "update_worker"
 	FailureWorkflowPermission Failure = "workflow_permission"
 	FailureNotFound           Failure = "publication_missing"
@@ -31,6 +33,8 @@ const (
 	FailurePublish            Failure = "publish"
 	FailureSecret             Failure = "secret"
 	FailurePushRefused        Failure = "push_refused"
+	FailureNoFiles            Failure = "no_files"
+	FailureTicketIdentity     Failure = "ticket_identity"
 	FailureWorkspace          Failure = "workspace"
 	FailureWorker             Failure = "worker_lost"
 	FailureSandbox            Failure = "sandbox"
@@ -52,6 +56,8 @@ var failureReasons = map[Failure]string{
 	FailureReviewHistory:      "The branch no longer contains the reviewed commit. Check its history on GitHub.",
 	FailureReviewLocal:        "This computer has work that could be lost. Check its saved copy.",
 	FailureReviewFetch:        "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
+	FailureFetchTimeout:       "Factory ran out of time fetching the pull request branch. Try again.",
+	FailureFreshSpace:         "This computer needs at least 1 GiB free for a fresh start. Free some space and try again.",
 	FailureUpdateWorker:       "This computer needs an update.",
 	FailureNotFound:           "Factory could not find this change on the provider.",
 	FailureWorkflowPermission: "GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.",
@@ -64,6 +70,8 @@ var failureReasons = map[Failure]string{
 	FailurePublish:            "Factory could not confirm that the changes were published.",
 	FailureSecret:             "Factory found a possible secret and did not send the work.",
 	FailurePushRefused:        "The provider refused the push.",
+	FailureNoFiles:            "This computer cannot resume the ticket files. Confirm a fresh start to continue.",
+	FailureTicketIdentity:     "This computer cannot resume the ticket files. Confirm a fresh start to continue.",
 	FailureWorkspace:          "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:             "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:            "The sandbox or AI service was unavailable.",

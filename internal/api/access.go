@@ -40,6 +40,11 @@ func (h *Handler) markCheckedHead(ctx context.Context, step restjobs.TicketStep,
 	}
 }
 
+func (h *Handler) filesStore() *restjobs.PostgresStore {
+	store, _ := h.manager.(*restjobs.PostgresStore)
+	return store
+}
+
 // filesOwner is only for a queued run the caller has already opened.
 func (h *Handler) filesOwner(job, project string) (string, error) {
 	store, ok := h.manager.(interface {
@@ -693,6 +698,15 @@ func (v viewer) linkOwnThread(ctx context.Context, id string, asset restjobs.Thr
 		return err
 	}
 	return store.LinkThreadAsset(ctx, id, asset)
+}
+
+// freshCopyStore limits the choice to holders who can read the queued run in full.
+func (h *Handler) freshCopyStore(ticket restjobs.ThreadSnapshot, job restjobs.Snapshot, person string) *restjobs.PostgresStore {
+	thread := ticket.Thread
+	if thread.CompletedAt != nil || !restjobs.HoldsThread(person, thread.Submitter, thread.Owner) || !seesWholeJob(thread, job, person) {
+		return nil
+	}
+	return h.filesStore()
 }
 
 // visibleCopies takes only terminal runs the caller sees in full.

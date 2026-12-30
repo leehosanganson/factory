@@ -14,7 +14,8 @@ import (
 // unsettledRuns reads the earlier runs of a ticket that saved a provider attempt without an outcome.
 // Only PostgreSQL sends again, so only it can have a later send whose answer is missing.
 const (
-	unsettledRuns      = `SELECT p.attempt_json,COALESCE(e.evidence_json,''),%s FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position JOIN factory_job_provider_attempts p ON p.job_id=prev.job_id LEFT JOIN factory_job_verification_evidence e ON e.job_id=prev.job_id WHERE j.job_id=$1 AND NOT EXISTS(SELECT 1 FROM factory_job_provider_outcomes o WHERE o.job_id=prev.job_id)`
+	ticketRuns         = ` FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position`
+	unsettledRuns      = `SELECT p.attempt_json,COALESCE(e.evidence_json,''),%s%s JOIN factory_job_provider_attempts p ON p.job_id=prev.job_id LEFT JOIN factory_job_verification_evidence e ON e.job_id=prev.job_id WHERE j.job_id=$1 AND NOT EXISTS(SELECT 1 FROM factory_job_provider_outcomes o WHERE o.job_id=prev.job_id)`
 	postgresSentAgain  = `EXISTS(SELECT 1 FROM factory_deliveries d WHERE d.job_id=prev.job_id AND ` + deliveryState + ` IN ('send','check','sending','checking','uncertain'))`
 	sqliteNeverResends = `FALSE`
 )
@@ -26,8 +27,8 @@ func neverSent(attempt ProviderAttempt, evidence *VerificationEvidence) bool {
 }
 
 // refuseUnsettledAnswer checks the runs before job in the same ticket. The caller holds the job in tx.
-func refuseUnsettledAnswer(ctx context.Context, tx *sql.Tx, job, sentAgain string) error {
-	rows, err := tx.QueryContext(ctx, fmt.Sprintf(unsettledRuns, sentAgain), job)
+func refuseUnsettledAnswer(ctx context.Context, tx *sql.Tx, job, sentAgain, runs string) error {
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(unsettledRuns, sentAgain, runs), job)
 	if err != nil {
 		return errors.New("check earlier provider attempts")
 	}
@@ -70,7 +71,7 @@ func refuseLocalAnswer(ctx context.Context, tx *sql.Tx, job string, status Statu
 	if !evidence.AnswerOnly() {
 		return nil
 	}
-	return refuseUnsettledAnswer(ctx, tx, job, sentAgain)
+	return refuseUnsettledAnswer(ctx, tx, job, sentAgain, ticketRuns)
 }
 
 func (j *job) unsettled() bool {

@@ -20,8 +20,9 @@ type claimSettings struct {
 	Review     *StepReview `json:"review,omitempty"`
 	StepPrompt string      `json:"step_prompt,omitempty"`
 	HarnessSelection
-	Criteria *criteriaRun     `json:"criteria,omitempty"`
-	History  *historyBoundary `json:"history,omitempty"`
+	Criteria    *criteriaRun     `json:"criteria,omitempty"`
+	History     *historyBoundary `json:"history,omitempty"`
+	TicketStart int              `json:"ticket_start,omitempty"`
 }
 
 type criteriaRun struct {

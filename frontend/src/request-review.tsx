@@ -1,3 +1,4 @@
+import { api } from './api';
 import { TicketHeader, useOpenColumn } from './request-peek';
 import { UpdatedLine } from './updated';
 import { updatedAgo } from './dates';
@@ -105,6 +106,8 @@ export type Job = RunDetails & {
   agent_name?: string;
   // waiting says that a queued run's agent is not available.
   waiting?: string;
+  computer?: string;
+  fresh?: { job: string; source: string; destination: string; revision: number };
   requested_agent?: string;
   steps?: AgentStep[];
   recorded_progress?: { stage: string; state: string };
@@ -713,6 +716,33 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
   );
 }
 
+function FreshStart({ choice, waiting, review, onStarted }: { onStarted: () => void; choice: NonNullable<Job['fresh']>; waiting?: string; review: Pick<OwnerProps, 'session' | 'ticketChanged' | 'thread' | 'threadPending'> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useAnnounce(error, 'assertive');
+  async function start() {
+    const accepted = await confirmLayer({ title: 'Start afresh?', action: 'Start afresh',
+      body: `On ${choice.destination}, the agent will use a clean project copy and the ticket discussion. Changes only on ${choice.source} will stay there and won't be included.` });
+    if (!accepted) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/v1/threads/${encodeURIComponent(review.thread.id)}/fresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choice) }, review.session.csrf);
+      if (focusLost()) onStarted();
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      await review.ticketChanged(review.thread.id);
+      setBusy(false);
+    }
+  }
+  return <div className="fresh-start">
+    <span>{waiting}</span>
+    <button type="button" aria-busy={busy} disabled={busy || review.threadPending} onClick={() => void start()}>Start afresh</button>
+    {error && <span data-message="error">{error}</span>}
+  </div>;
+}
+
 // The server supplies a fixed failure reason. Never derive one from a reply or diagnostics.
 function mergeReason(pull: NonNullable<Job['pull_request']>, noun: string, agent?: string) {
   switch (pull.merge_blocked) {
@@ -736,7 +766,7 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
     const reason = thread.failure_reason?.trim();
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this ticket.';
   }
-  if (key === 'queued') return job?.waiting;
+  if (key === 'queued') return job?.fresh ? undefined : job?.waiting;
   if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={documentsResult(job)} />;
   return null;
 }
@@ -849,6 +879,8 @@ export function RequestReview(props: ReviewProps) {
   const status = requestStatus(thread);
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
+  const blocked = threadJobs.find(job => job.fresh);
+  const continued = latest?.computer && !threadReadOnly && latest.status === 'running' ? [...threadJobs].reverse().find(job => job.pull_request) : undefined;
   const agent = thread.step_turn && thread.step_turn !== 'agent' ? undefined : threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
   const assignee = assignedAgentLabel(assign.agents, thread) || agent;
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
@@ -997,6 +1029,8 @@ export function RequestReview(props: ReviewProps) {
             {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
           </div>
         </div>
+        {continued && <div className="fresh-start"><span>On {latest?.computer}</span><ChangesLink job={continued}/></div>}
+        {blocked?.fresh && <FreshStart key={blocked.id} choice={blocked.fresh} waiting={blocked.waiting} review={props} onStarted={() => outcome.current?.focus()}/>}
         {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>
