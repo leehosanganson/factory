@@ -187,10 +187,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 		}
 	}
-	checkSince := since
-	if baseBranch == "main" {
-		checkSince = checkMainRef
-	}
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
 	// A combine job runs only when the Controller's claim names it, and never from the request text.
 	combine := claim.NotebookCombine
@@ -246,11 +242,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
-	if checkSince == checkMainRef && remoteChangesGit(ctx, ws.WorktreePath, nil, "merge-base", checkMainRef, "HEAD").Run() != nil {
-		if claim.GitProject != nil {
-			checkSince = ws.SourceRevision.Commit
+	checkSince := ws.SourceRevision.Commit
+	if baseBranch != "" || resume {
+		base, baseErr := checkMergeBase(ctx, root, ws.WorktreePath, baseBranch)
+		if baseErr == nil {
+			checkSince = base
+		} else {
+			if continuing {
+				checkSince = ""
+			}
+			if baseBranch != "" {
+				prompt += "\nThe common starting point with origin/" + baseBranch + " is missing. Comparison history is unavailable, so make test-changed cannot select tests.\n"
+			}
 		}
-		prompt += "\nThe common starting point with origin/main is missing. Comparison history is unavailable, so make test-changed cannot select tests.\n"
 	}
 	if continuing && reviewHead != claim.Publication.PreviousCommit {
 		prompt += "\nA person added commits to this pull request. Keep their changes.\n"
@@ -403,12 +407,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
-		plan.since = checkSince
+		plan.since = &checkSince
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
-		plan.since = checkSince
+		plan.since = &checkSince
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() && len(evidence.Limitations) < 4 {

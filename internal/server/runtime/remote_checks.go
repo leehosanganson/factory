@@ -28,8 +28,6 @@ var remoteCheckTimeout = 15 * time.Minute
 // time remaining when the checks start.
 const remoteCheckBudgetPercent = 40
 
-const checkMainRef = "refs/remotes/origin/main"
-
 // remoteCheck is one command the Worker runs after the harness succeeds.
 // Advisory checks never fail the job; configured checks do.
 type remoteCheck struct {
@@ -47,7 +45,7 @@ type remoteCheck struct {
 // explains why, so the evidence never reports a missing check as a pass.
 type remoteCheckPlan struct {
 	checks     []remoteCheck
-	since      string // baseline for the unabridged list passed to checks
+	since      *string // nil uses HEAD; an empty commit means the comparison is unavailable
 	limitation string
 	// redact hides the run's secrets in what the checks print.
 	redact func(string) string
@@ -313,20 +311,30 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 	return evidence, nil
 }
 
+func checkMergeBase(ctx context.Context, root, workdir, branch string) (string, error) {
+	if branch != "" {
+		return remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "merge-base", "refs/remotes/origin/"+branch, "HEAD"))
+	}
+	// Without a tracking branch, the project itself holds the applied ticket commits.
+	tip, err := remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+	if err != nil {
+		return "", err
+	}
+	return remoteChangesOutput(remoteChangesGit(ctx, root, nil, "merge-base", tip, "HEAD"))
+}
+
 // Use the same isolated index as downloads, not the capped evidence or the agent's index.
-func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, error) {
+func checkChangedPaths(ctx context.Context, workdir string, since *string) ([]byte, error) {
 	base, env, cleanup, err := remoteDownloadIndex(ctx, workdir)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
-	if since == checkMainRef {
-		base, err = remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "merge-base", since, base))
-	} else if since != "" {
-		base, err = remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", since+"^{commit}"))
-	}
-	if err != nil {
-		return nil, err
+	if since != nil {
+		if *since == "" {
+			return nil, errors.New("missing comparison commit")
+		}
+		base = *since
 	}
 	return remoteChangesGit(ctx, workdir, env, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--").Output()
 }

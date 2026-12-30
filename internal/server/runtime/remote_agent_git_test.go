@@ -221,6 +221,7 @@ exec '`+real+`' "$@"
 type agentGitController struct {
 	review                     *restjobs.RemotePublicationPolicy
 	gitlab, gitLink            bool
+	connected, folder          bool
 	secretCheck                bool
 	published                  string
 	delivery, shortDeadline    bool
@@ -328,6 +329,10 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	t.Helper()
 	const threadID = "00000000-0000-4000-8000-000000000010"
 	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"}[run]
+	if controller.folder && run > 0 {
+		// Folder result branches use the first eight characters of the job ID.
+		jobID = fmt.Sprintf("%08d", run) + jobID[8:]
+	}
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	if check == nil {
@@ -337,6 +342,16 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	claim.Published = controller.published
 	if controller.gitLink {
 		claim.GitProject = &remoteWorkerGitLinkProject{Alias: "widget"}
+	}
+	if controller.connected {
+		project := testProject("widget")
+		project.Repository = "acme/widget"
+		claim.GitHubProject = &project
+	}
+	// A folder can supply the checkout for a GitHub review, but cannot publish a PR itself.
+	if controller.folder && controller.review == nil {
+		config.ProjectsFolder = filepath.Dir(root)
+		claim.FolderProject = &remoteWorkerFolderProject{Alias: "widget"}
 	}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
@@ -363,6 +378,110 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestWorkerCheckBaseline(t *testing.T) {
+	const missing = "unavailable"
+	for _, row := range []struct {
+		project, stage, withHistory, withoutHistory string
+	}{
+		{"connected", "new", "README.md", "README.md"},
+		{"connected", "answer", "README.md draft.txt", "README.md draft.txt"},
+		{"connected", "review", "README.md first.txt", missing},
+		{"link", "new", "README.md", "README.md"},
+		{"link", "answer", "README.md draft.txt", "README.md draft.txt"},
+		{"link", "review", "README.md first.txt", missing},
+		{"full", "new", "README.md feature.txt", "README.md"},
+		{"full", "answer", "README.md draft.txt feature.txt", "README.md draft.txt"},
+		{"full", "review", "README.md first.txt", missing},
+		{"shallow", "new", "README.md", "README.md"},
+		{"shallow", "answer", "README.md draft.txt", "README.md draft.txt"},
+		{"shallow", "review", "README.md first.txt", missing},
+		{"folder", "new", "README.md", "README.md"},
+		{"folder", "answer", "README.md draft.txt", "README.md draft.txt"},
+		{"folder", "review", "README.md first.txt", missing},
+	} {
+		for _, history := range []string{"present", "missing"} {
+			want := row.withHistory
+			if history == "missing" {
+				want = row.withoutHistory
+			}
+			t.Run(row.project+"/"+row.stage+"/"+history, func(t *testing.T) {
+				source, results := resolvedTempDir(t), resolvedTempDir(t)
+				initE2ERepository(t, source)
+				testGit(t, source, "commit", "--allow-empty", "-qm", "second")
+				controller := &agentGitController{gitLink: row.project == "link", connected: row.project == "connected", folder: row.project == "folder"}
+				var publisher restprovider.Publisher
+				if !controller.gitLink && !controller.folder {
+					publisher = &remotePublisherFake{}
+				}
+				run := 0
+				if row.stage == "review" {
+					run = 1
+					bare := localPush(t, source)
+					const branch = "factory/job/00000000-0000-4000-8000-000000000010"
+					testGit(t, source, "checkout", "-qb", "first")
+					mustWrite(t, filepath.Join(source, "first.txt"), "first", 0o600)
+					testGit(t, source, "add", "first.txt")
+					testGit(t, source, "commit", "-qm", "first round")
+					head := projectGit(t, source, "rev-parse", "HEAD")
+					testGit(t, source, "push", bare, "HEAD:refs/heads/"+branch)
+					testGit(t, source, "checkout", "-q", "main")
+					controller.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}
+					publisher = restprovider.NewGitHubPublisherWithTokenPush("fake", correctionClient(t, branch, &head), func(_ context.Context, _, _, _, _, commit string) error {
+						head = commit
+						return nil
+					})
+				}
+				root := filepath.Join(resolvedTempDir(t), "widget")
+				if row.project == "full" {
+					testGit(t, source, "clone", source, root)
+					if run == 0 {
+						mustWrite(t, filepath.Join(root, "feature.txt"), "feature", 0o600)
+						projectGit(t, root, "add", "feature.txt")
+						projectGit(t, root, "commit", "-qm", "local feature")
+					}
+					if history == "missing" {
+						testGit(t, root, "branch", "-m", "feature")
+						testGit(t, root, "remote", "remove", "origin")
+					}
+				} else {
+					testGit(t, source, "clone", "--depth=1", "file://"+source, root)
+					if history == "present" {
+						testGit(t, root, "fetch", "--unshallow")
+					}
+					if controller.folder {
+						testGit(t, root, "remote", "remove", "origin")
+					}
+				}
+				if row.stage == "answer" {
+					ask := &askRunner{reply: "FACTORY-ASK-NONCE: Update the README?", writes: "draft.txt"}
+					runScriptAttempt(t, controller, 0, scriptAgent{ask: ask}, []string{"true"}, root, results, publisher)
+					if controller.finished.Evidence.AwaitingAnswer == nil {
+						t.Fatal("ticket did not pause for an answer")
+					}
+					run = 1
+				}
+				var prompt string
+				agent := scriptAgent{script: "echo edit >> README.md", prompt: &prompt}
+				check := []string{"sh", "-c", `test -n "$FACTORY_CHANGED_FILES" || { echo unavailable; exit 1; }
+tr '\0' ' ' < "$FACTORY_CHANGED_FILES"
+if test "$1" = review; then grep -q first.txt "$FACTORY_CHANGED_FILES"; fi`, "check", row.stage}
+				runScriptAttempt(t, controller, run, agent, check, root, results, publisher)
+				checks := controller.finished.Evidence.Checks
+				outcome, status := restjobs.VerificationPassed, restjobs.StatusSucceeded
+				if want == missing {
+					outcome, status = restjobs.VerificationFailed, restjobs.StatusFailed
+				}
+				if len(checks) != 1 || strings.TrimSpace(checks[0].Output) != want || checks[0].Outcome != outcome || controller.finished.Status != status {
+					t.Fatalf("want %q, got %+v (status %s)", want, checks, controller.finished.Status)
+				}
+				if want == missing && !strings.Contains(prompt, "history is unavailable") {
+					t.Fatal("missing comparison warning")
+				}
+			})
+		}
+	}
 }
 
 func TestShallowLinkWarnsAgent(t *testing.T) {
