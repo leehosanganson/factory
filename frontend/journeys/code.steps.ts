@@ -74,7 +74,7 @@ Given('an approved change in {string}', async ({ page }, project: string) => {
 });
 Then('the note {string} in the folder {string} says {string}', ({ factory }, note: string, folder: string, words: string) => expect(factory.fileOnComputer(folder, `${note}.md`)).toContain(words));
 Then(/^the folder "([^"]*)" has no note "([^"]*)" (?:yet|any more)$/, ({ factory }, folder: string, note: string) => expect.poll(() => factory.fileOnComputer(folder, `${note}.md`)).toBe(''));
-Then('the check says {string}', ({ page }, words: string) => expect(review(page).locator('button.check-mark').getByText(words, { exact: true })).toBeVisible());
+Then('the check says {string}', ({ page }, words: string) => expect(review(page).locator('button.check-mark').and(page.getByRole('button', { name: new RegExp(words) }))).toBeVisible());
 Then('the check {string} passed', async ({ page }, label: string) => {
   const check = review(page).locator('button.check-mark').filter({ has: page.getByText(label, { exact: true }) });
   await expect(check).toBeVisible();
