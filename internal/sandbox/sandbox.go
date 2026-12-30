@@ -39,8 +39,11 @@ const StopGrace = 5*time.Second + killGrace
 // snapshot, in JobDir, because a backend may expose a job's fields on a
 // command line or in an environment.
 type Job struct {
-	ID         string
-	Generation int64
+	// CheckDeadline is the earlier of the job and container deadlines. The helper
+	// reserves time to return the agent's work before either stops the container.
+	CheckDeadline time.Time
+	ID            string
+	Generation    int64
 	// Gateway is how the run reaches the model gateway. It is empty for a run
 	// without model access.
 	Gateway GatewayAccess

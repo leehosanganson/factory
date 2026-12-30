@@ -513,6 +513,10 @@ When('I put {string} in Backlog with the keyboard', async ({ page }, title: stri
   await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
   await expect(page.getByRole('complementary', { name: 'Backlog' }).getByText(title)).toBeVisible();
 });
+Then('I see when {string} last changed in Backlog', async ({ page }, title: string) => {
+  const ticket = page.getByRole('complementary', { name: 'Backlog' }).getByRole('article').filter({ hasText: title });
+  await expect(ticket.locator('time')).toHaveText('now');
+});
 Then('only {string} is in Todo', ({ page }, title: string) => expect(todoTitles(page)).toHaveText([title]));
 When('I drag {string} from Backlog above {string}', async ({ page }, title: string, above: string) => {
   const source = page.getByRole('complementary', { name: 'Backlog' }).getByRole('button', { name: title });

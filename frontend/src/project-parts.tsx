@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef } from 'react';
-import { Updated } from './everything';
 import { Face } from './face';
 
 import { Markdown } from './markdown';
@@ -8,18 +7,19 @@ import { pageBody } from './page-types';
 import { personWorking, requestStatus, StateMark } from './status';
 import { type Thread, threadLabel } from './thread-card';
 import { personTurn, TurnFace } from './turn';
+import { Updated } from './updated';
 
 // RequestRow ends with one face: the person who must act next, else the agent or the owner.
 export function RequestRow({ thread, finished }: { thread: Thread; finished?: boolean }) {
   const status = requestStatus(thread);
   const agent = thread.assigned_agent || thread.run_agent || thread.agent;
-  const time = finished ? thread.completed_at || thread.updated_at : thread.updated_at;
+  const ended = finished && thread.completed_at;
   const title = threadLabel(thread);
   const turn = thread.owner || thread.mine ? personTurn(thread) : undefined;
   return <div className="project-row">
     <span role="img" aria-label={status.word} title={status.word} className="project-mark" data-tone={status.tone}><StateMark state={status.key} still={personWorking(thread)}/></span>
     <a href={`#request/${encodeURIComponent(thread.id)}`} title={title}><span className="two-lines">{title}</span></a>
-    <Updated time={time}/>
+    <Updated time={ended || thread.updated_at} by={ended ? undefined : thread.updated_by}/>
     {turn ? <TurnFace turn={turn}/> : agent ? <Face name={agent} agent/> : thread.owner && <Face name={thread.owner_name || thread.owner}/>}
   </div>;
 }

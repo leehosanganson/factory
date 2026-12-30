@@ -245,7 +245,7 @@ func pgSnapshotQuery() string {
 	(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),
 	(SELECT json_build_object('worker_id', worker_id, 'boot_id', boot_id)::text FROM factory_rest_worker_ownership WHERE job_id=j.id),
 	(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id),
-	(SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=j.id ORDER BY c.generation DESC LIMIT 1)
+	(SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=j.id ORDER BY c.generation DESC LIMIT 1),j.status_changed_at
 	FROM factory_jobs j `
 }
 
@@ -254,7 +254,7 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 	var raw, status string
 	var truncated, canceled bool
 	var providerJSON, evidenceJSON, workerJSON, progressMessage, claimedAgent sql.NullString
-	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, (*stepList)(&snap.Steps), &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent); err != nil {
+	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, (*stepList)(&snap.Steps), &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent, microsColumn{&snap.statusChangedAt}); err != nil {
 		return Snapshot{}, err
 	}
 	snap.ClaimedAgent = claimedAgent.String
@@ -1643,6 +1643,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	refused := held || evidence.Failure.PublicationRefused()
+	if publication != nil && publication.NotSent && (refused || publication.Uncertain || publication.Outcome != nil || status != StatusFailed && status != StatusCanceled) {
+		return ErrInvalidInput
+	}
 	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
 		return ErrInvalidInput
 	}

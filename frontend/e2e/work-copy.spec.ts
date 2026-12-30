@@ -25,6 +25,9 @@ for (const [name, delivery, words, action] of [
   ['waiting', { ...sending, queued: true, computer: away.computer }, 'Waiting for mac-mini', ''],
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
+  ['missing', { ...refused, reason: 'missing' }, 'No pull request found on GitHub', 'Try again'],
+  ['missing correction', { ...refused, reason: 'change_missing' }, 'Factory could not confirm this change.', 'Try again'],
+  ['workflows', { ...refused, reason: 'workflows' }, 'GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.', 'Try again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
   ['older computer', { ...sending, queued: true, message: 'This computer needs an update.' }, 'This computer needs an update.', ''],
   ['changed', { ...refused, message: 'The pull request changed. Review it on GitHub.' }, 'The pull request changed. Review it on GitHub.', 'Try again'],
@@ -57,7 +60,7 @@ for (const [name, delivery, words, action] of [
   }
   await page.evaluate(() => { location.hash = '#board'; });
   const card = page.locator('.request-card').filter({ hasText: 'Add opening hours' });
-  await expect(card.getByText(words, { exact: true })).toBeVisible();
+  await expect(card.getByText(name === 'workflows' ? 'GitHub refused it' : words, { exact: true })).toBeVisible();
   await expect(card.getByRole('link', { name: /Download/ })).toHaveCount(0);
   await expect(card.getByRole('button', { name: /^(Try again|Check GitHub|Start again)$/ })).toHaveCount(0);
   await shot(page, `${name}-board`);
@@ -75,6 +78,23 @@ test('a pending check waits for an answer', async ({ page }) => {
   await expect(page.getByText('No answer from GitHub.')).toHaveCount(0);
   mock.thread.delivery = mock.jobs[0].delivery = { ...uncertain, at: '2026-12-21T14:06:00Z' };
   await expect(page.getByText('No answer from GitHub.', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
+});
+
+test('checking an unconfirmed correction enables another try', async ({ page }) => {
+  const mock = await open(page, uncertain);
+  const ticket = review(page);
+  await page.route('**/jobs/run-1/publication-check', route => {
+    expect(route.request().method()).toBe('POST');
+    const delivery = { ...sending, checking: true };
+    mock.thread.delivery = mock.jobs[0].delivery = delivery;
+    return route.fulfill({ status: 202, json: { delivery } });
+  });
+  await expect(ticket.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await ticket.getByRole('button', { name: 'Check GitHub' }).click();
+  await expect(ticket.getByText('Checking GitHub')).toBeVisible();
+  mock.thread.delivery = mock.jobs[0].delivery = { ...refused, reason: 'change_missing', at: '2026-12-21T14:06:00Z' };
+  await expect(ticket.getByText('Factory could not confirm this change.', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(ticket.getByRole('button', { name: 'Try again' })).toBeEnabled();
 });
 
 test('a check with no answer does not enable a send', async ({ page }) => {

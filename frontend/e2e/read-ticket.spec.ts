@@ -137,6 +137,30 @@ test('unclosed log and missing assets stay inside the ticket', async ({ page }) 
   expect(files).toEqual([]);
 });
 
+test('only the project picture asks for its update time', async ({ page }) => {
+  const time = '2026-12-18T13:30:00Z';
+  const reads: string[] = [];
+  await page.route('**/folder/notebooks/**/pages', route => {
+    reads.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ json: { pages: [], pictures: [
+      { file: 'morning.png', updated_at: '2026-12-19T09:00:00Z' },
+      { file: 'evening.png', updated_at: time },
+    ] } });
+  });
+  await page.route('**/ui/api/picture?*', route => route.fulfill({ path: 'public/favicon.png', contentType: 'image/png' }));
+  await open(page, 'Maps\n![Local](evening.png)\n![Remote](https://github.com/user-attachments/assets/example)');
+  const story = page.locator('.ticket-story');
+  await story.getByRole('button', { name: 'Local' }).click();
+  await expect(page.getByRole('dialog', { name: 'Local' }).locator('time')).toHaveAttribute('datetime', time);
+  await page.keyboard.press('Escape');
+  await story.getByRole('button', { name: 'Remote' }).click();
+  const remote = page.getByRole('dialog', { name: 'Remote' });
+  await expect(remote).toBeVisible();
+  await expect(remote.locator('time')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  expect(reads).toEqual(['/ui/api/v1/folder/notebooks/rail/pages']);
+});
+
 test('GitHub picture uses only the dashboard', async ({ page }) => {
   const outside: string[] = [];
   await page.route('https://github.com/**', route => { outside.push(route.request().url()); return route.abort(); });

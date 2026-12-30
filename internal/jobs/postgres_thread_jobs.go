@@ -82,47 +82,9 @@ func (s *PostgresStore) listThreads(ctx context.Context, filter threadFilter, be
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	rows, err := tx.QueryContext(ctx, query, args...)
+	page, err := readThreadPage(ctx, tx, query, args, snapshotSequence, limit, s, s.knownRecovery)
 	if err != nil {
-		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")
-	}
-	type item struct {
-		id       string
-		position uint64
-	}
-	items := make([]item, 0, limit+1)
-	for rows.Next() {
-		var value item
-		if err := rows.Scan(&value.id, &value.position); err != nil {
-			rows.Close()
-			return ThreadPage{}, errors.New("decode PostgreSQL Thread listing")
-		}
-		items = append(items, value)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return ThreadPage{}, errors.New("read PostgreSQL Thread listing")
-	}
-	if err := rows.Close(); err != nil {
-		return ThreadPage{}, errors.New("close PostgreSQL Thread listing")
-	}
-	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence, HasMore: len(items) > limit}
-	if page.HasMore {
-		items = items[:limit]
-	}
-	for _, item := range items {
-		snapshot, err := s.threadSnapshotTx(ctx, tx, item.id, "")
-		if err != nil {
-			return ThreadPage{}, err
-		}
-		page.Threads = append(page.Threads, threadSummary(snapshot))
-		page.NextSequence = item.position
-	}
-	if err := listCriteriaSummaries(ctx, tx, page.Threads); err != nil {
 		return ThreadPage{}, err
-	}
-	if !page.HasMore {
-		page.NextSequence = 0
 	}
 	if err := tx.Commit(); err != nil {
 		return ThreadPage{}, errors.New("finish PostgreSQL Thread listing")
@@ -146,59 +108,7 @@ func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, pr
 }
 
 func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,started_at,COALESCE(due_date,''),start_date,task,repository,agent,priority,labels,position,backlog,kept_job_id,via FROM factory_threads WHERE id=$1`
-	args := []any{id}
-	if principalID != "" {
-		query += ` AND ` + holdsThreadSQL("factory_threads", "$2")
-		args = append(args, principalID)
-	}
-	var thread Thread
-	var completedAt, ownerAt sql.NullTime
-	var completedBy, ownerBy sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, startedColumn{&thread.StartedAt}, &thread.DueDate, &thread.StartDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.Backlog, &thread.KeptJobID, &thread.Via); errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, ErrNotFound
-	} else if err != nil {
-		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread record")
-	}
-	if completedAt.Valid {
-		thread.CompletedAt = &completedAt.Time
-	}
-	if completedBy.Valid {
-		thread.CompletedBy = completedBy.String
-	}
-	thread.OwnerChangedBy = ownerBy.String
-	if ownerAt.Valid {
-		thread.OwnerChangedAt = &ownerAt.Time
-	}
-	rows, err := tx.QueryContext(ctx, pgSnapshotQuery()+`JOIN factory_thread_jobs m ON m.job_id=j.id WHERE m.thread_id=$1 ORDER BY m.position`, id)
-	if err != nil {
-		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread members")
-	}
-	var jobs []Snapshot
-	for rows.Next() {
-		job, err := scanPostgresSnapshot(rows)
-		if err != nil {
-			rows.Close()
-			return ThreadSnapshot{}, errors.New("scan PostgreSQL Thread member Job")
-		}
-		jobs = append(jobs, job)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return ThreadSnapshot{}, errors.New("read PostgreSQL Thread members")
-	}
-	if err := rows.Close(); err != nil {
-		return ThreadSnapshot{}, errors.New("close PostgreSQL Thread members")
-	}
-	thread.JobIDs = make([]string, len(jobs))
-	thread.UpdatedAt = thread.CreatedAt
-	for i, job := range jobs {
-		thread.JobIDs[i] = job.ID
-		if job.UpdatedAt.After(thread.UpdatedAt) {
-			thread.UpdatedAt = job.UpdatedAt
-		}
-	}
-	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
+	return threadMembers(ctx, tx, id, principalID, true)
 }
 
 // postgresFilesWorker selects the Worker that has the files the next run of a session Thread goes on from, or NULL when

@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"time"
 )
 
 func (s *SQLiteStore) ListThreads(ctx context.Context, before, snapshotSequence uint64, limit int) (ThreadPage, error) {
@@ -83,47 +81,9 @@ func (s *SQLiteStore) listThreads(ctx context.Context, filter threadFilter, befo
 	if err != nil {
 		return ThreadPage{}, err
 	}
-	rows, err := tx.QueryContext(ctx, query, args...)
+	page, err := readThreadPage(ctx, tx, query, args, snapshotSequence, limit, nil, s.RecoveryNeeded)
 	if err != nil {
-		return ThreadPage{}, errors.New("read SQLite Thread listing")
-	}
-	type item struct {
-		id       string
-		position uint64
-	}
-	items := make([]item, 0, limit+1)
-	for rows.Next() {
-		var value item
-		if err := rows.Scan(&value.id, &value.position); err != nil {
-			rows.Close()
-			return ThreadPage{}, errors.New("decode SQLite Thread listing")
-		}
-		items = append(items, value)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return ThreadPage{}, errors.New("read SQLite Thread listing")
-	}
-	if err := rows.Close(); err != nil {
-		return ThreadPage{}, errors.New("close SQLite Thread listing")
-	}
-	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence, HasMore: len(items) > limit}
-	if page.HasMore {
-		items = items[:limit]
-	}
-	for _, item := range items {
-		snapshot, err := s.threadSnapshotTx(ctx, tx, item.id, "")
-		if err != nil {
-			return ThreadPage{}, err
-		}
-		page.Threads = append(page.Threads, threadSummary(snapshot))
-		page.NextSequence = item.position
-	}
-	if err := listCriteriaSummaries(ctx, tx, page.Threads); err != nil {
 		return ThreadPage{}, err
-	}
-	if !page.HasMore {
-		page.NextSequence = 0
 	}
 	if err := tx.Commit(); err != nil {
 		return ThreadPage{}, errors.New("finish SQLite Thread listing")
@@ -147,90 +107,5 @@ func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, prin
 }
 
 func (s *SQLiteStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
-	query := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,started_at,COALESCE(due_date,''),start_date,task,repository,agent,priority,labels,position,backlog,kept_job_id,via FROM factory_threads WHERE id=?`
-	args := []any{id}
-	if principalID != "" {
-		query += ` AND ` + holdsThreadSQL("factory_threads", "?")
-		args = append(args, principalID)
-	}
-	var thread Thread
-	var createdAt string
-	var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-	if err := tx.QueryRowContext(ctx, query, args...).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, startedColumn{&thread.StartedAt}, &thread.DueDate, &thread.StartDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.Backlog, &thread.KeptJobID, &thread.Via); errors.Is(err, sql.ErrNoRows) {
-		return ThreadSnapshot{}, ErrNotFound
-	} else if err != nil {
-		return ThreadSnapshot{}, errors.New("read SQLite Thread record")
-	}
-	var err error
-	thread.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-	if err != nil {
-		return ThreadSnapshot{}, errors.New("decode SQLite Thread timestamp")
-	}
-	if completedBy.Valid {
-		thread.CompletedBy = completedBy.String
-	}
-	if completedAt.Valid {
-		completed, parseErr := time.Parse(time.RFC3339Nano, completedAt.String)
-		if parseErr != nil {
-			return ThreadSnapshot{}, errors.New("decode SQLite Thread completion timestamp")
-		}
-		thread.CompletedAt = &completed
-	}
-	thread.OwnerChangedBy = ownerBy.String
-	if ownerAt.Valid {
-		changed, parseErr := time.Parse(time.RFC3339Nano, ownerAt.String)
-		if parseErr != nil {
-			return ThreadSnapshot{}, errors.New("decode SQLite Thread owner timestamp")
-		}
-		thread.OwnerChangedAt = &changed
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT job_id FROM factory_thread_jobs WHERE thread_id=? ORDER BY position`, id)
-	if err != nil {
-		return ThreadSnapshot{}, errors.New("read SQLite Thread membership")
-	}
-	var jobIDs []string
-	for rows.Next() {
-		var jobID string
-		if err := rows.Scan(&jobID); err != nil {
-			rows.Close()
-			return ThreadSnapshot{}, errors.New("scan SQLite Thread membership")
-		}
-		jobIDs = append(jobIDs, jobID)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return ThreadSnapshot{}, errors.New("read SQLite Thread membership")
-	}
-	if err := rows.Close(); err != nil {
-		return ThreadSnapshot{}, errors.New("close SQLite Thread membership")
-	}
-	jobs := make([]Snapshot, 0, len(jobIDs))
-	for _, jobID := range jobIDs {
-		job, err := scanSnapshot(tx.QueryRowContext(ctx, sqliteSnapshotQuery+`WHERE j.id=?`, jobID))
-		if err != nil {
-			return ThreadSnapshot{}, fmt.Errorf("read SQLite Thread Job %s: %w", jobID, err)
-		}
-		var workerID, bootID sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT worker_id,boot_id FROM factory_worker_ownership WHERE job_id=?`, jobID).Scan(&workerID, &bootID); err == nil && workerID.Valid && bootID.Valid {
-			job.Worker = &WorkerSummary{WorkerID: workerID.String, BootID: bootID.String}
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return ThreadSnapshot{}, errors.New("read SQLite Thread worker identity")
-		}
-		var stage, state sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT stage,state FROM factory_job_progress WHERE job_id=?`, jobID).Scan(&stage, &state); err == nil && stage.Valid && state.Valid {
-			job.Progress = &ProgressSummary{Stage: stage.String, State: state.String}
-		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return ThreadSnapshot{}, errors.New("read SQLite Thread progress")
-		}
-		jobs = append(jobs, job)
-	}
-	thread.JobIDs = make([]string, len(jobs))
-	thread.UpdatedAt = thread.CreatedAt
-	for i, job := range jobs {
-		thread.JobIDs[i] = job.ID
-		if job.UpdatedAt.After(thread.UpdatedAt) {
-			thread.UpdatedAt = job.UpdatedAt
-		}
-	}
-	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
+	return threadMembers(ctx, tx, id, principalID, false)
 }

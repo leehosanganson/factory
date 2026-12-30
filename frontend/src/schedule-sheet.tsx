@@ -13,11 +13,12 @@ import { useFolderLabel } from './folder-names';
 import { RepositoryField } from './repository-field';
 import { describeSchedule, onReaderClock } from './schedule-rules';
 import { SchedulePicker } from './schedule-words';
+import { UpdatedLine } from './updated';
 
 // ScheduleStart is a request to repeat, carried from a finished request or a saved one.
 export type ScheduleStart = { repository: string; task: string };
 export type ScheduleAssignee = { kind: 'automatic' } | { kind: 'agent'; agent: string } | { kind: 'person'; owner: string };
-export type ScheduleDefinition = ScheduleStart & { assignee?: ScheduleAssignee; id: string; asset_id?: string; status: string; cron: string; time_zone?: string; owner?: string };
+export type ScheduleDefinition = ScheduleStart & { assignee?: ScheduleAssignee; id: string; asset_id?: string; status: string; cron: string; time_zone?: string; owner?: string; revision?: number; updated_at?: string; updated_by?: string };
 
 const assigneeValue = (saved?: ScheduleAssignee) => saved?.kind === 'person' ? personValue(saved.owner) : agentValue(saved?.kind === 'agent' ? saved.agent : anyAgent);
 
@@ -129,8 +130,10 @@ export function NewScheduleSheet({ open, start, repositories, people, agents, cs
 
 // EditScheduleSheet changes one schedule. onSave rejects with the reason to show here.
 // newer is the version somebody saved while this sheet was open; the typed text stays, and saving replaces that version.
-export function EditScheduleSheet({ definition, assign, newer, repositories, people, agents, onClose, onSave, returnFocus }: {
+export function EditScheduleSheet({ definition, updated, assign, newer, repositories, people, agents, onClose, onSave, returnFocus }: {
   definition: ScheduleDefinition;
+  // The list is read again while the sheet is open, so its time can be newer than the definition.
+  updated: { updated_at?: string; updated_by?: string };
   assign?: boolean;
   newer?: ScheduleDefinition;
   repositories?: string[];
@@ -173,6 +176,7 @@ export function EditScheduleSheet({ definition, assign, newer, repositories, peo
   return <Sheet open onClose={onClose} className="request-composer schedule-sheet" labelledBy="edit-schedule-title" returnFocus={returnFocus}
     initialFocus={assign ? () => document.getElementById(`edit-${definition.id}-assignee`) : undefined}>
     <div className="schedule-title"><h2 id="edit-schedule-title">Edit schedule</h2><AssetTag type="Schedule" id={definition.asset_id}/></div>
+    <UpdatedLine time={updated.updated_at} by={updated.updated_by}/>
     <form className="schedule-form" aria-label={`Edit schedule ${definition.id}`} autoComplete="off" onSubmit={(event) => void save(event)}>
       <ScheduleFields people={people} agents={agents} picker={`edit-${definition.id}`} repositoryID={`edit-repository-${definition.id}`} taskID={`edit-task-${definition.id}`} repositories={repositories} initial={definition} run={(newer ?? definition).status === 'paused' ? 'Paused' : 'Next'} error={error} note={conflict && <p className="schedule-conflict" data-message="error">{conflict}</p>}>
         <button ref={cancel} type="button" className="secondary" onClick={onClose}>{removed ? 'Close' : newer ? 'Discard my changes' : 'Cancel'}</button>

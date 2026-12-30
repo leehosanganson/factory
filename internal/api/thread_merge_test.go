@@ -298,7 +298,7 @@ func TestReviewFailedUpdate(t *testing.T) {
 		restjobs.FailureReviewLocal, restjobs.FailureReviewFetch, restjobs.FailureUpdateWorker,
 		restjobs.FailureNoChanges, restjobs.FailureTimeout, restjobs.FailureChecks,
 		restjobs.FailureStart, restjobs.FailureService, restjobs.FailureSave, restjobs.FailurePublish,
-		restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkspace,
+		restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkflowPermission, restjobs.FailureWorkspace,
 		restjobs.FailureWorker, restjobs.FailureSandbox, restjobs.FailureAccess, restjobs.FailureUnknown,
 	} {
 		t.Run(string(failure), func(t *testing.T) {

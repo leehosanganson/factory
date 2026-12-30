@@ -704,6 +704,8 @@ type Snapshot struct {
 	// Comments exist only on the claim, never on the stored Job or its public JSON.
 	Comments    *TicketComments `json:"-"`
 	AgentPrompt string          `json:"-"`
+	// statusChangedAt is when Status got its value. UpdatedAt also moves with every progress line.
+	statusChangedAt time.Time
 }
 
 func (s Snapshot) MarshalJSON() ([]byte, error) {
@@ -1280,6 +1282,7 @@ func (m *LocalManager) claimLegacyLocked() (Snapshot, error) {
 	entry.snapshot.Status = StatusRunning
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
+	entry.snapshot.statusChangedAt = entry.snapshot.UpdatedAt
 	m.running++
 	return m.claimSnapshotLocked(entry), nil
 }
@@ -1314,6 +1317,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	entry.snapshot.Status = StatusRunning
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
+	entry.snapshot.statusChangedAt = entry.snapshot.UpdatedAt
 	m.running++
 	a := AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken}
 	if t := m.threads[entry.threadID]; t != nil {

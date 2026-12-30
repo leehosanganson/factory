@@ -6,7 +6,6 @@ import { addDays, localDay } from './calendar-days';
 import { useClockWords } from './card-clock';
 import { AgentNames, Face } from './face';
 import { hueStyle } from './project-look';
-import { Updated } from './everything';
 import type { GoalListItem } from './goals';
 import { Icon, IconButton, IconLink, Tooltip } from './icons';
 import { NewPage } from './notebooks';
@@ -33,6 +32,7 @@ import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './due-dates';
+import { Updated } from './updated';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -185,7 +185,7 @@ function moveInGrid(event: KeyboardEvent<HTMLDivElement>) {
   items[at + step]?.focus();
 }
 
-function Pictures({ pictures }: { pictures: { folder: string; file: string }[] }) {
+function Pictures({ pictures }: { pictures: { folder: string; file: string; updated_at?: string }[] }) {
   const [all, setAll] = useState(false);
   if (!pictures.length) return null;
   return <section aria-label="Pictures">
@@ -193,7 +193,7 @@ function Pictures({ pictures }: { pictures: { folder: string; file: string }[] }
       {!all && pictures.length > picturesAtFirst && <button type="button" className="quiet" onClick={() => setAll(true)}>Show all</button>}
     </div>
     <div className="project-pictures" onKeyDown={moveInGrid}>
-      {(all ? pictures : pictures.slice(0, picturesAtFirst)).map(({ folder, file }) => <Picture key={folder + '/' + file} address={file} alt={file} notebook={folder}/>)}
+      {(all ? pictures : pictures.slice(0, picturesAtFirst)).map(({ folder, file, updated_at }) => <div key={folder + '/' + file}><Picture address={file} alt={file} notebook={folder} updated={updated_at}/><Updated time={updated_at}/></div>)}
     </div>
   </section>;
 }
@@ -316,7 +316,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
   const [renaming, setRenaming] = useState(false);
   const [problem, setProblem] = useState('');
   useAnnounce(problem, 'assertive');
-  const requests = useRequests(role, directory.version);
+  const requests = useRequests(role, directory.version, true);
   const phone = useNarrowScreen(phoneLayout);
   const [expanded, setExpanded] = useState(false);
   const list = useRef<HTMLElement>(null);

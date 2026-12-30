@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternal
 import { flushSync } from 'react-dom';
 import { Icon } from '../icons';
 import { announce, useAnnounce } from '../announcer';
-import { date, shortAgo } from '../dates';
+import { date, shortAge } from '../dates';
 import type { User } from './contract';
 import type { Decision, FinishedDelegation, LivePeople, LiveSession } from './session';
 import { CardPopover, moveFocus } from '../card-popover';
@@ -292,7 +292,7 @@ export function SuggestionBar({ session, people, replies, reply, reviewOne }: { 
 
 // When is how long ago a suggestion was made, with the full time in its tooltip. A new one shows no time.
 export function When({ at }: { at: string }) {
-  const ago = shortAgo(at);
+  const ago = shortAge(Date.parse(at));
   return ago === 'now' ? null : <time className="live-suggest-when" dateTime={at} title={date(at)}>{ago}</time>;
 }
 

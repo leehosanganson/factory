@@ -2,7 +2,7 @@ import { Select } from './select';
 import { Hint } from './hint';
 import { Icon } from './icons';
 import { ListError } from './page';
-import { updatedAgo } from './thread-card';
+import { longAge } from './dates';
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { announce, useAnnounce } from './announcer';
 
@@ -363,7 +363,7 @@ export function AgentHarnessSettings({ csrf, snapshot: full, agentName, setSnaps
       </>}
       {!canCheck && !pending && <p className="muted">{checkReason}</p>}
       <div className="actions harness-test"><button type="submit" className={retest ? 'secondary' : undefined} disabled={!canCheck} aria-describedby="model-test">{retest ? 'Test again' : 'Use this model'}{agentLabel ? ` for ${agentLabel}` : ''}</button>
-        <span className="label-hint muted"><span>{settings?.checked_at && <><time dateTime={settings.checked_at} title={new Date(settings.checked_at).toLocaleString()}>Tested {updatedAgo(new Date(settings.checked_at)).toLowerCase()}</time> · </>}May cost a little</span>
+        <span className="label-hint muted"><span>{settings?.checked_at && <><time dateTime={settings.checked_at} title={new Date(settings.checked_at).toLocaleString()}>Tested {longAge(Date.parse(settings.checked_at))}</time> · </>}May cost a little</span>
           <Hint id="model-test" label="About model tests">The test sends your AI service one message, which it may charge for. Tests use no tools and change no files. A passing test does not guarantee that later tasks will succeed. Running tasks keep their original model.</Hint></span>
       </div>
     </form>

@@ -238,7 +238,8 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	if err = s.lockPostgresJob(ctx, tx, id); err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT generation FROM factory_deliveries d WHERE ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil).Scan(&a.Generation); err != nil {
+	var checking bool
+	if err = tx.QueryRowContext(ctx, `SELECT generation,state='checking' FROM factory_deliveries d WHERE (NOT $7 OR state='sending') AND ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil, reason != "").Scan(&a.Generation, &checking); err != nil {
 		return ErrStaleAttempt
 	}
 	state := "uncertain"
@@ -275,7 +276,9 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	failure := FailurePublish
 	if absent {
 		failure = FailurePushRefused
-		if reason != "" {
+		if checking {
+			failure = FailureNotFound
+		} else if reason != "" {
 			failure = reason
 		}
 		if report != nil {

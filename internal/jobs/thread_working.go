@@ -49,6 +49,7 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 			t.startedAt = &now
 			t.owner, t.ownerBy, t.ownerAt = actorID, actorID, &now
 		}
+		t.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(t), nil
@@ -111,6 +112,6 @@ func setWorking(actor string, working, postgres bool) func(context.Context, *sql
 		if err != nil {
 			return errors.New("persist ticket start")
 		}
-		return nil
+		return markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actor})
 	}
 }

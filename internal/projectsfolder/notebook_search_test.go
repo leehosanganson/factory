@@ -2,6 +2,7 @@ package projectsfolder
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -60,6 +61,13 @@ func TestSearchPages(t *testing.T) {
 	got, err := f.SearchPages(t.Context(), "  BUDGET  café  ", nil)
 	if err != nil || got.Truncated || len(got.Results) != 3 {
 		t.Fatalf("%+v %v", got, err)
+	}
+	data, err := json.Marshal(got.Results[1])
+	var hit struct {
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	if err != nil || json.Unmarshal(data, &hit) != nil || !hit.UpdatedAt.Equal(time.Unix(3, 0)) {
+		t.Fatalf("search result lacks the page modification time: %s (%v)", data, err)
 	}
 	for i, file := range []string{"best.md", "recent.md", "older.md"} {
 		if got.Results[i].File != file {
