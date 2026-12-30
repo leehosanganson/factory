@@ -197,6 +197,40 @@ test('a queued request says Queued once', async ({ page }) => {
   await shot(page, 'job-waiting-desktop');
 });
 
+test('a moved agent waits for files until the owner confirms a fresh start', async ({ page }) => {
+  const fresh = { job: 'correction', source: 'Birch', destination: 'Alder', revision: 2 };
+  const queued: ThreadJob = { ...finishedJob({}), id: fresh.job, status: 'queued', agent_name: 'codex', agent: 'Codex', fresh, waiting: 'Waiting for files on Birch' };
+  const sent: unknown[] = [];
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/entries**`, route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/fresh`, route => {
+    sent.push(route.request().postDataJSON());
+    delete queued.fresh;
+    delete queued.waiting;
+    return route.fulfill({ status: 204 });
+  });
+  await openAgentThread(page, [finishedJob({}), queued], { body: null });
+  const start = page.getByRole('button', { name: 'Start afresh' });
+  for (const [name, width, height] of [['desktop', 1440, 960], ['tablet', 820, 1180], ['wide', 1180, 820], ['phone', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByText('Waiting for files on Birch', { exact: true })).toBeVisible();
+    await expect(start).toBeVisible();
+    await shot(page, `wait-${name}`);
+    await start.click();
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Start afresh?' }).last();
+    await expect(dialog).toContainText('Alder');
+    await expect(dialog).toContainText('Changes only on Birch');
+    await shot(page, `confirm-${name}`);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(start).toBeVisible();
+  }
+  expect(sent).toEqual([]);
+  await start.click();
+  await page.getByRole('dialog').filter({ hasText: 'Start afresh?' }).last().getByRole('button', { name: 'Start afresh' }).click();
+  await expect(start).toHaveCount(0);
+  await expect(page.locator('.request-context .status')).toHaveText('Queued');
+  expect(sent).toEqual([fresh]);
+});
+
 test('the composer leaves agent inheritance to the server', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);

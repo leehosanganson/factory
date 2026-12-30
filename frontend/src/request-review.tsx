@@ -1,3 +1,4 @@
+import { api } from './api';
 import { TicketHeader, useOpenColumn } from './request-peek';
 import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
@@ -102,6 +103,7 @@ export type Job = RunDetails & {
   agent_name?: string;
   // waiting says that a queued run's agent is not available.
   waiting?: string;
+  fresh?: { job: string; source: string; destination: string; revision: number };
   requested_agent?: string;
   steps?: AgentStep[];
   recorded_progress?: { stage: string; state: string };
@@ -702,6 +704,31 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
   );
 }
 
+function FreshStart({ choice, waiting, review }: { choice: NonNullable<Job['fresh']>; waiting?: string; review: Pick<OwnerProps, 'session' | 'ticketChanged' | 'thread' | 'threadPending'> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function start() {
+    const accepted = await confirmLayer({ title: 'Start afresh?', action: 'Start afresh',
+      body: `On ${choice.destination}, the agent will use a clean project copy and the ticket discussion. Changes only on ${choice.source} will stay there and won't be included.` });
+    if (!accepted) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/v1/threads/${encodeURIComponent(review.thread.id)}/fresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choice) }, review.session.csrf);
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      await review.ticketChanged(review.thread.id);
+      setBusy(false);
+    }
+  }
+  return <div className="fresh-start">
+    <span>{waiting}</span>
+    <button type="button" aria-busy={busy} disabled={busy || review.threadPending} onClick={() => void start()}>Start afresh</button>
+    {error && <span role="alert">{error}</span>}
+  </div>;
+}
+
 // The server supplies a fixed failure reason. Never derive one from a reply or diagnostics.
 function outcomeSentence(thread: Thread, job: Job | undefined) {
   const { key } = requestStatus(thread);
@@ -715,7 +742,7 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
     const reason = thread.failure_reason?.trim();
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this ticket.';
   }
-  if (key === 'queued') return job?.waiting;
+  if (key === 'queued') return job?.fresh ? undefined : job?.waiting;
   if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={documentsResult(job)} />;
   return null;
 }
@@ -976,6 +1003,7 @@ export function RequestReview(props: ReviewProps) {
             {(missing || extra) && <IconButton icon={extra ? 'close' : 'plus'} label={extra ? 'Hide empty fields' : 'Add ticket fields'} aria-expanded={extra} onClick={() => { setExtra(!extra); setEditing(undefined); }}/>}
           </div>
         </div>
+        {latest?.fresh && latest.status === 'queued' && !threadReadOnly && <FreshStart key={latest.id} choice={latest.fresh} waiting={latest.waiting} review={props}/>}
         {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>

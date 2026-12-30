@@ -19,6 +19,14 @@ Feature: Change an agent's setup
     And I send it back with "Count the ideas"
     Then the agent answers "I found three ideas in the same file."
 
+  Scenario: Wait for local changes after moving the agent
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a returned ticket waiting for Birch
+    Then I see which files stay on Birch before restarting on Alder
+    When I cancel the fresh start
+    Then the ticket is still waiting for Birch
+
   Scenario: Check an agent before assigning a ticket
     Given a computer with the folder "garden" that Factory does not follow yet
     And a computer with two agent setups

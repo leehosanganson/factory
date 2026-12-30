@@ -9,6 +9,23 @@ When('I set up the folder {string} in the settings', async ({ page }, name: stri
   await expect(page.getByRole('heading', { name: `Check ${name} before its first ticket` })).toBeVisible();
 });
 
+When('I open a returned ticket waiting for Birch', async ({ page }) => {
+  const id = 'moved-ticket';
+  const at = new Date().toISOString();
+  const thread = { id, mine: true, queued: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
+  const fresh = { job: 'correction', source: 'Birch', destination: 'Alder', revision: 2 };
+  const job = { id: fresh.job, created_at: at, updated_at: at, status: 'queued', fresh, waiting: 'Waiting for files on Birch', specification: { repository: 'site', task: 'Keep it above the list.' } };
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs: [job] } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+});
+Then('I see which files stay on Birch before restarting on Alder', async ({ page }) => {
+  await page.getByRole('button', { name: 'Start afresh' }).click();
+  await expect(page.getByText(/On Alder,.*Changes only on Birch/)).toBeVisible();
+});
+When('I cancel the fresh start', ({ page }) => page.getByRole('button', { name: 'Cancel', exact: true }).click());
+Then('the ticket is still waiting for Birch', ({ page }) => expect(page.getByText('Waiting for files on Birch')).toBeVisible());
+
 // Stand in for the published result, without a live hosting account.
 const checkedCommit = 'c123456' + '0'.repeat(33);
 When('I open a ticket where the pull request changed after the checks', async ({ page }) => {
