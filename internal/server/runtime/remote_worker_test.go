@@ -719,7 +719,7 @@ func TestRemoteWorkerHeartbeatCancellationFinishesAfterHarnessStops(t *testing.T
 		if payload["status"] != string(restjobs.StatusCanceled) {
 			t.Fatalf("finish status=%v, want canceled after observed heartbeat cancellation", payload["status"])
 		}
-		if evidence, ok := payload["evidence"].(map[string]any); !ok || !reflect.DeepEqual(evidence["checks"], []any{map[string]any{"name": "check-01", "outcome": string(restjobs.VerificationCanceled)}}) {
+		if evidence, ok := payload["evidence"].(map[string]any); !ok || !reflect.DeepEqual(evidence["checks"], []any{map[string]any{"name": "check-01", "outcome": string(restjobs.VerificationCanceled), "detail": "Run stopped by request."}}) {
 			t.Fatalf("canceled finish evidence=%#v, want configured check marked canceled", payload["evidence"])
 		}
 	case err := <-done:
