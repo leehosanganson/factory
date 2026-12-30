@@ -1,9 +1,11 @@
 package restprovider
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io/fs"
+	"log"
 	"net"
 	"net/netip"
 	"net/url"
@@ -19,7 +21,7 @@ import (
 )
 
 // Git link projects are public repositories a person pastes as an https link.
-// The Worker clones them shallowly with the hardened settings below and never
+// The Worker clones only their default branch with the hardened settings below and never
 // pushes or sends a credential, so the result is always a download.
 const (
 	gitLinkMaxURLBytes  = 512
@@ -117,6 +119,10 @@ func checkGitLinkHost(ctx context.Context, normalized string) error {
 // are not fetched, and no tags are read. The URL follows "--" so it cannot be
 // read as an option.
 func GitLinkCloneArgs(normalized, dest string) ([]string, []string) {
+	return gitLinkArgs("clone", "--quiet", "--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--", normalized, dest)
+}
+
+func gitLinkArgs(command ...string) ([]string, []string) {
 	args := []string{
 		"-c", "protocol.allow=never",
 		"-c", "protocol.https.allow=always",
@@ -127,8 +133,6 @@ func GitLinkCloneArgs(normalized, dest string) ([]string, []string) {
 		"-c", "core.fsmonitor=false",
 		"-c", "credential.helper=",
 		"-c", "submodule.recurse=false",
-		"clone", "--quiet", "--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules",
-		"--", normalized, dest,
 	}
 	env := []string{
 		"GIT_ALLOW_PROTOCOL=https",
@@ -137,7 +141,25 @@ func GitLinkCloneArgs(normalized, dest string) ([]string, []string) {
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
 	}
-	return args, env
+	return append(args, command...), env
+}
+
+// With --no-object-names, only a missing object has a '?' in the listing.
+type missingGitLinkObjects bool
+
+func (missing *missingGitLinkObjects) Write(data []byte) (int, error) {
+	if bytes.IndexByte(data, '?') >= 0 {
+		*missing = true
+	}
+	return len(data), nil
+}
+
+func gitLinkCommand(ctx context.Context, dir string, args, env []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(gitProviderEnvironment(os.Environ()), env...)
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
 }
 
 // CloneGitLink copies a public https repository into dest, which must not
@@ -156,39 +178,70 @@ func CloneGitLink(ctx context.Context, link, dest string) error {
 	}
 	cloneCtx, cancel := context.WithTimeout(ctx, gitLinkCloneTimeout)
 	defer cancel()
-	args, env := GitLinkCloneArgs(normalized, dest)
-	cmd := exec.CommandContext(cloneCtx, "git", args...)
-	cmd.Dir = filepath.Dir(dest)
-	cmd.Env = append(gitProviderEnvironment(os.Environ()), env...)
-	cmd.WaitDelay = 5 * time.Second
-	if err := cmd.Start(); err != nil {
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".git-link-*")
+	if err != nil {
 		return ErrGitLinkRefused
 	}
-	tooLarge := make(chan struct{})
+	defer os.RemoveAll(stage)
 	stop := make(chan struct{})
-	go watchGitLinkSize(dest, cancel, tooLarge, stop)
-	waitErr := cmd.Wait()
-	close(stop)
-	select {
-	case <-tooLarge:
-		_ = os.RemoveAll(dest)
-		return ErrGitLinkRefused
-	default:
-	}
-	if waitErr != nil {
-		_ = os.RemoveAll(dest)
+	go watchGitLinkSize(stage, cancel, stop)
+	defer close(stop)
+	shallow := filepath.Join(stage, "shallow")
+	args, env := GitLinkCloneArgs(normalized, shallow)
+	if gitLinkCommand(cloneCtx, stage, args, env).Run() != nil || !gitLinkFits(shallow) || cloneCtx.Err() != nil {
 		return ErrGitLinkRefused
 	}
-	if size, err := directorySize(dest); err != nil || size > gitLinkMaxBytes {
-		_ = os.RemoveAll(dest)
+	// Keep the usable checkout untouched until the optional copy is complete.
+	history := filepath.Join(stage, "history")
+	chosen := shallow
+	historyCtx, stopHistory := historyContext(cloneCtx)
+	defer stopHistory()
+	if gitLinkHistory(historyCtx, normalized, shallow, history) && gitLinkFits(stage) && historyCtx.Err() == nil {
+		chosen = history
+	} else {
+		log.Print("Git link comparison history is unavailable; using the shallow checkout")
+	}
+	if ctx.Err() != nil || os.Rename(chosen, dest) != nil {
 		return ErrGitLinkRefused
 	}
 	return nil
 }
 
-// watchGitLinkSize cancels the clone and signals tooLarge when the destination
+func gitLinkFits(dir string) bool {
+	size, err := directorySize(dir)
+	return err == nil && size <= gitLinkMaxBytes
+}
+
+func gitLinkHistory(ctx context.Context, link, shallow, history string) bool {
+	args, env := gitLinkArgs("clone", "--quiet", "--no-checkout", "--depth=1", "--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules", "--", link, history)
+	if gitLinkCommand(ctx, filepath.Dir(history), args, env).Run() != nil {
+		return false
+	}
+	// Probe at depth one: a host that ignores filtering must not send old blobs.
+	var missing missingGitLinkObjects
+	args, env = gitLinkArgs("rev-list", "--objects", "--no-object-names", "--missing=print", "HEAD")
+	inspect := gitLinkCommand(ctx, history, args, env)
+	inspect.Stdout = &missing
+	if inspect.Run() != nil || !missing {
+		return false
+	}
+	args, env = gitLinkArgs("rev-parse", "HEAD")
+	tip, err := gitLinkCommand(ctx, shallow, args, env).Output()
+	other, otherErr := gitLinkCommand(ctx, history, args, env).Output()
+	if err != nil || otherErr != nil || !bytes.Equal(tip, other) {
+		return false
+	}
+	args, env = gitLinkArgs("fetch", "--quiet", "--unshallow", "--filter=blob:none", "--no-tags", "--no-recurse-submodules", "--", "origin")
+	if gitLinkCommand(ctx, history, args, env).Run() != nil || !gitLinkFits(filepath.Dir(history)) {
+		return false
+	}
+	args, env = gitLinkArgs("checkout", "--quiet", "--force", "--no-recurse-submodules")
+	return gitLinkCommand(ctx, history, args, env).Run() == nil
+}
+
+// watchGitLinkSize cancels the active step when the staging directory
 // grows past the byte cap.
-func watchGitLinkSize(dest string, cancel context.CancelFunc, tooLarge chan<- struct{}, stop <-chan struct{}) {
+func watchGitLinkSize(dest string, cancel context.CancelFunc, stop <-chan struct{}) {
 	ticker := time.NewTicker(gitLinkPollInterval)
 	defer ticker.Stop()
 	for {
@@ -197,7 +250,6 @@ func watchGitLinkSize(dest string, cancel context.CancelFunc, tooLarge chan<- st
 			return
 		case <-ticker.C:
 			if size, err := directorySize(dest); err == nil && size > gitLinkMaxBytes {
-				close(tooLarge)
 				cancel()
 				return
 			}
