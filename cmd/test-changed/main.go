@@ -32,11 +32,11 @@ func output(name string, args ...string) []byte {
 // testEvent is a line of `go test -json`.
 type testEvent struct{ Action, Package, ImportPath, Test, Output string }
 
-// report streams the text in `go test -json` and repeats everything that failed at the end, so that a check
-// that keeps only the end of long output still shows it. The names of the failed tests come last.
+// report prints each package that passed with the names of its tests, and each failure as soon as it is known, so that
+// a check stopped by its time limit still shows it. The output of passing tests is left out, because agents read this.
+// The names of the failed tests come last, for a check that keeps only the end.
 func report(in io.Reader, out io.Writer) (tested bool, err error) {
-	held := map[string][]byte{}
-	var failed []byte
+	held, passed := map[string][]byte{}, map[string][]string{}
 	var names []string
 	lines := bufio.NewReader(in)
 	for {
@@ -45,7 +45,15 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		if json.Unmarshal(line, &event) != nil || event.Action == "" {
 			_, _ = out.Write(line)
 		}
-		fmt.Fprint(out, event.Output)
+		if event.Test == "" && (strings.HasPrefix(event.Output, "?") || strings.HasPrefix(event.Output, "testing: warning: ")) {
+			fmt.Fprint(out, event.Output)
+		}
+		if event.Test == "" && strings.HasPrefix(event.Output, "ok ") {
+			fmt.Fprint(out, event.Output)
+			if tests := passed[event.Package]; len(tests) > 0 {
+				fmt.Fprintf(out, "Passed %d: %s\n", len(tests), shortList(tests, 20))
+			}
+		}
 		source := event.Package + event.ImportPath + " " + event.Test
 		switch event.Action {
 		case "output", "build-output":
@@ -54,22 +62,22 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 			tested = true
 		case "pass", "skip":
 			delete(held, source)
+			if event.Action == "pass" && event.Test != "" && !strings.Contains(event.Test, "/") {
+				passed[event.Package] = append(passed[event.Package], event.Test)
+			}
 		case "fail", "build-fail":
 			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
 			for _, stopped := range slices.Sorted(maps.Keys(held)) {
 				if stopped == source || event.Test == "" && strings.HasPrefix(stopped, source) {
 					names = append(names, strings.TrimSpace(stopped))
-					failed = append(failed, held[stopped]...)
+					fmt.Fprintf(out, "\nFailed: %s\n%s", names[len(names)-1], held[stopped])
 					delete(held, stopped)
 				}
 			}
 		}
 		if readErr != nil {
 			if len(names) > 0 {
-				if more := len(names) - 10; more > 0 {
-					names = append(names[:10], fmt.Sprintf("and %d more", more))
-				}
-				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, strings.Join(names, ", "))
+				fmt.Fprintf(out, "\nAll failed: %s\n", shortList(names, 10))
 			}
 			if readErr == io.EOF {
 				readErr = nil
@@ -77,6 +85,13 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 			return tested, readErr
 		}
 	}
+}
+
+func shortList(names []string, limit int) string {
+	if more := len(names) - limit; more > 0 {
+		return strings.Join(names[:limit], ", ") + fmt.Sprintf(", and %d more", more)
+	}
+	return strings.Join(names, ", ")
 }
 
 // run counts actual test starts, not files or compile checks.
