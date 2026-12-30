@@ -56,8 +56,8 @@ type threadSubscriber struct {
 	canvases map[canvasAddress]map[restjobs.CanvasPlace]struct{}
 	// calendar has the projects whose events or schedules changed. An event with no project has an empty name.
 	calendar map[string]struct{}
-	// notes has the projects in which a note or a picture changed.
-	notes map[string]struct{}
+	// noteProjects has the projects in which a note or a picture changed.
+	noteProjects map[string]struct{}
 }
 
 func newThreadEvents() *threadEvents {
@@ -72,7 +72,7 @@ func (h *Handler) EndThreadEvents() {
 
 // subscribe adds a connection to the feed, and starts the feed for the first one.
 func (e *threadEvents) subscribe(store restjobs.ThreadChangeStore) (*threadFeed, *threadSubscriber) {
-	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}, calendar: map[string]struct{}{}, notes: map[string]struct{}{}}
+	sub := &threadSubscriber{signal: make(chan struct{}, 1), pending: map[string]restjobs.ThreadReaders{}, canvases: map[canvasAddress]map[restjobs.CanvasPlace]struct{}{}, calendar: map[string]struct{}{}, noteProjects: map[string]struct{}{}}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.feed == nil {
@@ -237,7 +237,7 @@ func (e *threadEvents) notesChanged(alias string) {
 
 func (s *threadSubscriber) addNotes(alias string) {
 	s.mu.Lock()
-	s.notes[alias] = struct{}{}
+	s.noteProjects[alias] = struct{}{}
 	s.mu.Unlock()
 	select {
 	case s.signal <- struct{}{}:
@@ -249,8 +249,8 @@ func (s *threadSubscriber) addNotes(alias string) {
 func (s *threadSubscriber) takeNotes(open func(string) bool) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	aliases := slices.DeleteFunc(slices.Sorted(maps.Keys(s.notes)), func(alias string) bool { return !open(alias) })
-	clear(s.notes)
+	aliases := slices.DeleteFunc(slices.Sorted(maps.Keys(s.noteProjects)), func(alias string) bool { return !open(alias) })
+	clear(s.noteProjects)
 	return aliases
 }
 
