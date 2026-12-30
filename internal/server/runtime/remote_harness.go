@@ -23,7 +23,7 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
-// Only move a clean retained checkout forward. Never reset divergent work.
+// A local draft on top of the fetched commit can stay. Never reset divergent or dirty work.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
 	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
@@ -35,7 +35,8 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
 		return false
 	}
-	return git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
+	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
 }
 
 func ticketHistory(prompt, history string) string {
@@ -161,15 +162,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if err == nil && continuing && resume {
 		// Even a clean checkout may contain private commits or ignored files.
-		keep := claim.Publication.Moved
-		if !keep {
-			dirty, statusErr := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "status", "--porcelain", "--untracked-files=all"))
-			if statusErr != nil || dirty == "" && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
-			}
-			keep = dirty != ""
-		}
-		if keep {
+		if claim.Publication.Moved {
 			// Cleanup ignores non-ticket names. If interrupted after the rename,
 			// the missing-copy path above rebuilds from the review on restart.
 			resume = false
@@ -177,6 +170,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if err == nil {
 				ws, err = manager.CreateAgain(ctx, id)
 			}
+		} else if !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 		}
 	}
 	if err == nil && continuing && claim.Publication.Moved {

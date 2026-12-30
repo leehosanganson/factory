@@ -12,6 +12,12 @@ import (
 )
 
 func TestPostgresMovedTicketFresh(t *testing.T) {
+	for _, mode := range []string{"queued", "canceled", "preparation failed"} {
+		t.Run(mode, func(t *testing.T) { movedTicketFresh(t, mode) })
+	}
+}
+
+func movedTicketFresh(t *testing.T, mode string) {
 	f := newFilesTicket(t)
 	f.follow("widget", "codex")
 	first := f.next
@@ -49,6 +55,11 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 		h.ServeAsDashboardSubmitter(w, req, restserver.Principal{ID: person, Role: "submitter"})
 		return w
 	}
+	if mode == "canceled" {
+		if _, err := f.store.Cancel(f.next); err != nil {
+			t.Fatal(err)
+		}
+	}
 	detail := call("alice", "GET", "").Body.String()
 	if !strings.Contains(detail, "Waiting for files on Birch") || !strings.Contains(detail, `"destination":"Alder"`) {
 		t.Fatalf("missing choice: %s", detail)
@@ -61,8 +72,29 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 	if err := json.Unmarshal([]byte(detail), &ticket); err != nil {
 		t.Fatal(err)
 	}
-	body := string(ticket.Jobs[2].Fresh)
-	if !strings.Contains(body, first) || len(ticket.Jobs[1].Fresh) != 0 {
+	if mode == "preparation failed" {
+		if ok, err := f.store.FreshCopy(t.Context(), f.thread, first, "alice", "two", "codex", a.moved, true); err != nil || !ok {
+			t.Fatal("cannot confirm", err)
+		}
+		var c remoteClaimResponse
+		if err := json.Unmarshal([]byte(claim("prepare", 200)), &c); err != nil {
+			t.Fatal(err)
+		}
+		attempt := c.Attempt
+		if err := f.store.FinishRemoteAttempt(restjobs.AttemptHandle{JobID: first, WorkerID: attempt.WorkerID, BootID: attempt.BootID, Generation: attempt.Generation, OwnerToken: attempt.OwnerToken}, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureWorkspace}); err != nil {
+			t.Fatal(err)
+		}
+		if owner, err := f.store.FilesWorker(f.next, false); err != nil || owner != "one" {
+			t.Fatal("lost original owner", owner, err)
+		}
+		claim("retry", 204)
+		if !strings.Contains(call("alice", "GET", "").Body.String(), `"destination":"Alder"`) {
+			t.Fatal("cannot ask again after failed preparation")
+		}
+		return
+	}
+	body := string(ticket.Jobs[1].Fresh)
+	if !strings.Contains(body, first) || len(ticket.Jobs[2].Fresh) != 0 {
 		t.Fatal("expected a single confirmation for the first correction")
 	}
 	if call("alice", "POST", strings.Replace(body, first, f.next, 1)).Code != 409 {
@@ -113,6 +145,10 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 	}
 	if got := finishPostgresHTTPWorkerJob(t, h, started); got.Code != 204 && got.Code != 200 {
 		t.Fatal(got.Code)
+	}
+	if mode == "canceled" {
+		claim("second", 204)
+		return
 	}
 	if got := claim("second", 200); !strings.Contains(got, f.next) || strings.Contains(got, `"thread_position":1`) {
 		t.Fatal("second correction did not follow the first")

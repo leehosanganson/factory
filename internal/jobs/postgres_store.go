@@ -614,7 +614,6 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	}
 	var requestedAgent string
 	var source, project string
-	var retryMove bool
 	var review RemotePublicationPolicy
 	policies, _ := json.Marshal(folders.ReviewDestinations)
 	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, func(after int64) (id string, sequence int64, err error) {
@@ -628,7 +627,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		} else {
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
-                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository', COALESCE(files.retry_move,false)
+                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository'
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
@@ -647,14 +646,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND (files.retry_move IS NOT TRUE OR $14)
 				AND (COALESCE(files.worker_id=ANY($7::text[]),true)
                  OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id
                     WHERE prior.thread_id=m.thread_id AND result.provider_json::jsonb->>'provider'='github')))
                  OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0).Scan(&id, &sequence, &requestedAgent, &source, &project, &retryMove)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0).Scan(&id, &sequence, &requestedAgent, &source, &project)
 		}
 		return id, sequence, err
 	})
@@ -668,8 +666,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL queue")
 	}
-	// A failed check or a lost Worker must not turn a retry into an unchecked local update.
-	if retryMove || source != "" && source != workerID && !slices.Contains(folders.FormerWorkerIDs, source) {
+	if source != "" && source != workerID && !slices.Contains(folders.FormerWorkerIDs, source) {
 		var failure Failure
 		review, failure, err = movedReview(ctx, tx, id, folders.ReviewDestinations[project])
 		if err != nil {

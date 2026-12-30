@@ -453,6 +453,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			gitLabID = result.ID
 		}
 	}
+	fresh := h.freshChoice(ctx, snapshot, caller.ID, nil)
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		selected := offerPR && job.ID == pr.ID
@@ -485,11 +486,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				h.harness.mu.Unlock()
 			}
 			full.Waiting = h.waitingRun(job, full.Waiting)
-			if latest && job.Status == restjobs.StatusQueued {
-				full.Fresh = h.freshChoice(ctx, snapshot, caller.ID, nil)
-				if full.Fresh != nil {
-					full.Waiting = "Waiting for files on " + full.Fresh.Source
-				}
+			if fresh != nil && fresh.Job == job.ID {
+				full.Fresh = fresh
+				full.Waiting = "Waiting for files on " + fresh.Source
 			}
 			full.CanAccept = canAccept
 			full.FolderResult = folder

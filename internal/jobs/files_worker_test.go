@@ -195,8 +195,10 @@ func TestPostgresFreshCorrectionStaysOnItsNewComputer(t *testing.T) {
 			if err != nil || !claim.FreshCopy || claim.Job.ID != next.ID {
 				t.Fatal("did not get the fresh correction", err)
 			}
-			w.claims[next.ID] = claim
-			w.finish(next.ID, end)
+			// A failed run transfers the files only if the agent actually started.
+			if err := w.store.FinishRemoteAttempt(claim.Attempt, end, VerificationEvidence{Run: &RunSummary{Isolation: IsolationProcess}}); err != nil {
+				t.Fatal(err)
+			}
 			third := w.next(thread, "widget")
 			w.files(third, false, "two")
 			w.want("one", "")

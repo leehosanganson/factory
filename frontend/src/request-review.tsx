@@ -858,6 +858,7 @@ export function RequestReview(props: ReviewProps) {
   const status = requestStatus(thread);
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
+  const blocked = threadJobs.find(job => job.fresh);
   const continued = latest?.computer && !threadReadOnly && latest.status === 'running' ? [...threadJobs].reverse().find(job => job.pull_request) : undefined;
   const agent = threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
   const assignee = assignedAgentLabel(assign.agents, thread) || agent;
@@ -1008,7 +1009,7 @@ export function RequestReview(props: ReviewProps) {
           </div>
         </div>
         {continued && <div className="fresh-start"><span>On {latest?.computer}</span><ChangesLink job={continued}/></div>}
-        {latest?.fresh && latest.status === 'queued' && !threadReadOnly && <FreshStart key={latest.id} choice={latest.fresh} waiting={latest.waiting} review={props} onStarted={() => outcome.current?.focus()}/>}
+        {blocked?.fresh && <FreshStart key={blocked.id} choice={blocked.fresh} waiting={blocked.waiting} review={props} onStarted={() => outcome.current?.focus()}/>}
         {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>

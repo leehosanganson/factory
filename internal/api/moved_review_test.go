@@ -184,6 +184,12 @@ func TestPostgresMovedReview(t *testing.T) {
 				worker := "two"
 				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory, "review_fetch_timeout"} {
 					c := claim(worker, fmt.Sprint("try-", i), 200)
+					if worker == "one" {
+						if c.Publication == nil || c.Publication.Moved || c.Publication.PreviousCommit != out.Commit {
+							t.Fatal("return to the file owner must use ordinary continuation")
+						}
+						return
+					}
 					if c.Publication == nil || !c.Publication.Moved || c.Publication.PreviousCommit != out.Commit {
 						t.Fatal("retry bypassed the moved review check")
 					}

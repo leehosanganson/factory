@@ -212,7 +212,7 @@ test('a moved agent continues on the original GitHub review', async ({ page }) =
   }
 });
 
-test('a moved agent waits for files until the owner confirms a fresh start', async ({ page }) => {
+for (const later of [false, true]) test('a moved agent waits for files until the owner confirms a fresh start' + (later ? ' after the second correction was canceled' : ''), async ({ page }) => {
   const fresh = { job: 'correction', source: 'Birch'.repeat(12), destination: 'Alder'.repeat(12), revision: 2 };
   const queued: ThreadJob = { ...finishedJob({}), id: fresh.job, status: 'queued', agent_name: 'codex', agent: 'Codex', fresh, waiting: `Waiting for files on ${fresh.source}` };
   const sent: unknown[] = [];
@@ -223,7 +223,8 @@ test('a moved agent waits for files until the owner confirms a fresh start', asy
     delete queued.waiting;
     return route.fulfill({ status: 204 });
   });
-  await openAgentThread(page, [finishedJob({}), queued], { body: null });
+  const canceled = finishedJob({ id: 'later', status: 'canceled', agent_name: 'codex' });
+  await openAgentThread(page, [finishedJob({}), queued, ...(later ? [canceled] : [])], { body: null });
   const start = page.getByRole('button', { name: 'Start afresh' });
   for (const [name, width, height] of [['desktop', 1440, 960], ['tablet', 820, 1180], ['wide', 1180, 820], ['phone', 390, 844]] as const) {
     await page.setViewportSize({ width, height });
@@ -251,7 +252,7 @@ test('a moved agent waits for files until the owner confirms a fresh start', asy
   await expect(confirm.getByRole('button', { name: 'Start afresh' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(start).toHaveCount(0);
-  await expect(page.locator('.request-context .status')).toHaveText('Queued');
+  if (!later) await expect(page.locator('.request-context .status')).toHaveText('Queued');
   await expect(page.locator('.request-context .ticket-state')).toBeFocused();
   expect(sent).toEqual([fresh]);
 });

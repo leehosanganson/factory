@@ -31,8 +31,8 @@ When('I open a returned ticket with two corrections waiting for Birch', async ({
   const at = new Date().toISOString();
   const thread = { id, mine: true, queued: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
   const fresh = { job: 'correction', source: 'Birch', destination: 'Alder', revision: 2 };
-  const first = { id: fresh.job, created_at: at, updated_at: at, status: 'queued', waiting: 'Waiting for files on Birch', specification: { repository: 'site', task: 'Keep it above the list.' } };
-  const second = { ...first, id: 'later', fresh, specification: { repository: 'site', task: 'Add a marker.' } };
+  const first = { fresh, id: fresh.job, created_at: at, updated_at: at, status: 'queued', waiting: 'Waiting for files on Birch', specification: { repository: 'site', task: 'Keep it above the list.' } };
+  const second = { id: 'later', created_at: at, updated_at: at, status: 'queued', specification: { repository: 'site', task: 'Add a marker.' } };
   await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs: [first, second] } }));
   await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(id => { location.hash = '#request/' + id; }, id);
