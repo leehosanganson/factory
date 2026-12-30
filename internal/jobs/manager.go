@@ -320,9 +320,10 @@ const (
 	// VerificationCheckWebsite is the built-in check of a website's pages and local links.
 	VerificationCheckWebsite = "website"
 
-	LimitationNoChecksConfigured   = "No operator-configured verification checks were run."
-	LimitationNoProjectChecksFound = "Factory found no tests or checks to run in this project."
-	LimitationAgentNotVerdict      = "Agent-reported completion is not an independent correctness verdict."
+	LimitationNoChecksConfigured    = "No operator-configured verification checks were run."
+	LimitationNoProjectChecksFound  = "Factory found no tests or checks to run in this project."
+	LimitationNoProjectFilesChanged = "No project files changed. Checks skipped."
+	LimitationAgentNotVerdict       = "Agent-reported completion is not an independent correctness verdict."
 	// LimitationChecksChosenNone means the project's owner chose to check it themselves.
 	LimitationChecksChosenNone = "You chose to check this project yourself."
 	// LimitationNoWebPagesFound means the website check found no .html or .htm files.
@@ -619,7 +620,7 @@ func namedVerificationCheck(name string) bool {
 
 func knownVerificationLimitation(limitation string) bool {
 	switch limitation {
-	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept, LimitationWorkNotKept, LimitationDownload, LimitationNotePausedWorkNotKept:
+	case LimitationNoChecksConfigured, LimitationNoProjectChecksFound, LimitationNoProjectFilesChanged, LimitationAgentNotVerdict, LimitationChecksChosenNone, LimitationNoWebPagesFound, LimitationNotebookChecksSkipped, LimitationWebResearchEmpty, LimitationSandboxUnavailable, LimitationStoppedWorkNotKept, LimitationWorkNotKept, LimitationDownload, LimitationNotePausedWorkNotKept:
 		return true
 	}
 	return false

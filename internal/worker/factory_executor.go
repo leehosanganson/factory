@@ -57,7 +57,7 @@ type FactoryExecutorConfig struct {
 	// ProjectChecks runs the project's own checks in the job worktree after the
 	// workflow succeeds. It is used only when no operator verification checks
 	// are configured. Nil keeps the no-checks-configured evidence.
-	ProjectChecks func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error)
+	ProjectChecks ProjectChecker
 
 	// RedactCheckOutput hides the server's secrets in what PipelineChecks print.
 	RedactCheckOutput func(string) string
@@ -65,6 +65,8 @@ type FactoryExecutorConfig struct {
 	// It must honor ctx; this seam is intended for tests and controlled callers.
 	ValidateRepositoryRoot func(context.Context, string) error
 }
+
+type ProjectChecker func(ctx context.Context, job restjobs.Snapshot, worktree, sourceCommit string) (ProjectCheckResult, error)
 
 // ProjectCheckResult is what ProjectChecks ran. Names gives each check's name
 // in the pull request, in Evidence.Checks order; NoChecksReason is the plain
@@ -92,7 +94,7 @@ type FactoryExecutor struct {
 	changedFiles                 func(context.Context, string) ([]restjobs.ChangedFile, bool)
 	recordProviderAttempt        func(restjobs.AttemptHandle, restjobs.ProviderAttempt) error
 	markProviderAttemptUncertain func(restjobs.AttemptHandle) error
-	projectChecks                func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error)
+	projectChecks                ProjectChecker
 	redactCheckOutput            func(string) string
 }
 
@@ -488,7 +490,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	var checkNames []string
 	noChecksReason := ""
 	if e.projectChecks != nil && len(e.workflow.PipelineChecks) == 0 {
-		checked, checkErr := e.projectChecks(jobCtx, job, workspace.WorktreePath)
+		checked, checkErr := e.projectChecks(jobCtx, job, workspace.WorktreePath, workspace.SourceRevision.Commit)
 		evidence.Checks, evidence.Limitations = checked.Evidence.Checks, checked.Evidence.Limitations
 		checkNames, noChecksReason = checked.Names, checked.NoChecksReason
 		if e.recordVerificationEvidence != nil && e.recordVerificationEvidence(attempt, evidence) != nil {
@@ -624,6 +626,24 @@ func providerGitCommand(ctx context.Context, worktree string, args ...string) *e
 	cmd.Env = allowlistedEnvironment(os.Environ())
 	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
 	return cmd
+}
+
+// CleanProjectCommit returns HEAD only when it matches the baseline and Git
+// sees no changes with publication's index and settings. Warnings count as uncertainty.
+func CleanProjectCommit(ctx context.Context, worktree, baseline string) string {
+	if baseline == "" {
+		return ""
+	}
+	out, err := providerGitCommand(ctx, worktree, "rev-parse", "HEAD^{commit}", baseline+"^{commit}").CombinedOutput()
+	head, base, ok := strings.Cut(strings.TrimSuffix(string(out), "\n"), "\n")
+	if err != nil || !ok || head != base {
+		return ""
+	}
+	status, err := providerGitCommand(ctx, worktree, "status", "--porcelain", "--untracked-files=all").CombinedOutput()
+	if err != nil || len(status) != 0 {
+		return ""
+	}
+	return head
 }
 
 func prepareProviderBranch(ctx context.Context, worktree, jobID, message string) (string, error) {

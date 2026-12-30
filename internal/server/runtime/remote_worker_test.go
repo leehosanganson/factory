@@ -418,6 +418,28 @@ func TestRefusedPushFinishesOnOlderController(t *testing.T) {
 	}
 }
 
+func TestSkippedChecksFinishOnOlderController(t *testing.T) {
+	var sent []remoteWorkerFinish
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got remoteWorkerFinish
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		sent = append(sent, got)
+		if containsLimitation(got.Evidence.Limitations, skippedUnchanged) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"finished"}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "fixture"}
+	outcome := remoteWorkerFinish{Status: restjobs.StatusSucceeded, Evidence: remoteWorkerEvidence{Reply: "done", Isolation: "process", Limitations: []string{restjobs.LimitationAgentNotVerdict, skippedUnchanged}}, HandIn: &restjobs.HandIn{Files: []restjobs.HandInFile{{Kind: restjobs.HandInNote, Name: "a.md", Text: "A"}}}}
+	if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &outcome); err != nil || len(sent) != 2 || sent[1].HandIn == nil || sent[1].Evidence.Reply != "done" || sent[1].Evidence.Isolation != "process" {
+		t.Fatalf("fallback: %+v %v", sent, err)
+	}
+}
+
 func TestUsageFinishesOnOlderController(t *testing.T) {
 	for _, status := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

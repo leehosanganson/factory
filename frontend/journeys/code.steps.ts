@@ -107,4 +107,20 @@ Given('an approved change in {string}', async ({ page }, project: string) => {
 });
 Then('the note {string} in the folder {string} says {string}', ({ factory }, note: string, folder: string, words: string) => expect(factory.fileOnComputer(folder, `${note}.md`)).toContain(words));
 Then(/^the folder "([^"]*)" has no note "([^"]*)" (?:yet|any more)$/, ({ factory }, folder: string, note: string) => expect.poll(() => factory.fileOnComputer(folder, `${note}.md`)).toBe(''));
-Then('the check says {string}', ({ page }, words: string) => expect(review(page).getByRole('button', { name: new RegExp(words) })).toBeVisible());
+Then('the check says {string}', ({ page }, words: string) => expect(review(page).locator('button.check-mark').and(page.getByRole('button', { name: new RegExp('^' + words + '(:|$)') }))).toBeVisible());
+Then('the check {string} passed', async ({ page }, label: string) => {
+  const check = review(page).locator('button.check-mark').filter({ has: page.getByText(label, { exact: true }) });
+  await expect(check).toBeVisible();
+  await expect(check).toHaveAttribute('data-check', 'passed');
+});
+Then('the reply {string} explains why checks were skipped without a verdict', async ({ page }, answer: string) => {
+  const reply = review(page).locator('[data-kind="result"]').filter({ hasText: answer });
+  await expect(reply.getByText(answer, { exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(reply.getByText('No project files changed. Checks skipped.', { exact: true })).toBeVisible();
+  await expect(reply.locator('.check-mark')).toHaveCount(0);
+  await expect(reply.getByText('No files were changed.', { exact: true })).toHaveCount(0);
+});
+Then('the Board shows a failed check on {string}', async ({ page }, title: string) => {
+  const card = page.locator('article.ticket').filter({ has: page.getByRole('button', { name: title, exact: true }) });
+  await expect(card.getByRole('img', { name: 'A check failed' })).toBeVisible();
+});
