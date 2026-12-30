@@ -10,7 +10,8 @@ export type Delivery = {
   state: 'held' | 'refused' | 'sending' | 'uncertain'; provider: 'github' | 'gitlab';
   can_allow?: boolean; commit?: string; checked?: boolean; findings_total?: number;
   findings?: { kind: string; path: string; line: number }[];
-  reason: 'secret' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
+  message?: string;
+  reason: 'update_worker' | `review_${string}` | 'secret' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
   tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean; queued?: boolean;
   computer?: { name?: string; online: boolean; last_seen?: string };
 };
@@ -19,6 +20,7 @@ export const providerName = (delivery: Delivery) => delivery.provider === 'gitla
 export const offline = (delivery: Pick<DeliveryFields, 'computer'>) => delivery.computer?.online === false;
 
 export function deliveryWords(delivery: Delivery) {
+  if (delivery.message) return delivery.message;
   const host = providerName(delivery);
   if (delivery.state === 'sending') {
     if (delivery.queued) return `Waiting for ${delivery.computer?.name || 'computer'}`;
@@ -46,7 +48,8 @@ export function DeliveryLine({ delivery }: { delivery: Delivery }) {
       </ul>}
       {more > 0 && <span className="muted">{more} more</span>}
       {delivery.checked === false && findings.length > 0 && <span>Factory could not check all of it.</span>}
-      {offline(delivery) && <div className="copy-line"><Icon name="monitor" className="state-needs_you"/>{delivery.computer?.name || 'Computer'} is offline</div>}
+      {delivery.message && <div className="copy-line">{delivery.message}</div>}
+      {!delivery.message && offline(delivery) && <div className="copy-line"><Icon name="monitor" className="state-needs_you"/>{delivery.computer?.name || 'Computer'} is offline</div>}
     </>;
   }
   const sending = delivery.state === 'sending';

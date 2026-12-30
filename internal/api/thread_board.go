@@ -12,6 +12,7 @@ import (
 // threadBoardFields are the board fields every Thread projection carries. Priority and labels are omitted
 // while unset. Position is always there; higher sorts first.
 type threadBoardFields struct {
+	Backlog         bool                      `json:"backlog"`
 	CriteriaSummary *restjobs.CriteriaSummary `json:"criteria_summary,omitempty"`
 	Priority        string                    `json:"priority,omitempty"`
 	Labels          []string                  `json:"labels,omitempty"`
@@ -19,11 +20,11 @@ type threadBoardFields struct {
 }
 
 func boardFields(thread restjobs.Thread) threadBoardFields {
-	return threadBoardFields{Priority: thread.Priority, Labels: thread.Labels, Position: thread.Position}
+	return threadBoardFields{Priority: thread.Priority, Labels: thread.Labels, Backlog: thread.Backlog, Position: thread.Position}
 }
 
 func summaryBoardFields(thread restjobs.ThreadSummary) threadBoardFields {
-	return threadBoardFields{CriteriaSummary: thread.CriteriaSummary, Priority: thread.Priority, Labels: thread.Labels, Position: thread.Position}
+	return threadBoardFields{CriteriaSummary: thread.CriteriaSummary, Priority: thread.Priority, Labels: thread.Labels, Backlog: thread.Backlog, Position: thread.Position}
 }
 
 type threadBoardResponse struct {
@@ -36,7 +37,7 @@ type threadBoardSetting func(h *Handler, w http.ResponseWriter, r *http.Request,
 
 // setThreadBoardField serves the priority, labels and position routes. The submitter, the current owner,
 // or an operator may change them, as for the owner label; anyone else gets 404. The answer holds the
-// Thread's three board fields.
+// Thread's board fields.
 func (h *Handler) setThreadBoardField(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal, set threadBoardSetting) {
 	store, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
@@ -105,19 +106,20 @@ func (h *Handler) setThreadLabels(w http.ResponseWriter, r *http.Request, store 
 }
 
 // moveThread reads {"above": id|null, "below": id|null} and places the Thread directly under above and
-// directly over below. At least one is set, and the caller must see both, or the answer is the same 404
+// directly over below. Without a backlog change at least one is set, and the caller must see both, or the answer is the same 404
 // as for a neighbour that does not exist.
 func (h *Handler) moveThread(w http.ResponseWriter, r *http.Request, store threadWriter, threadID string, caller restserver.Principal) (restjobs.ThreadSnapshot, bool) {
 	var input struct {
-		Above json.RawMessage `json:"above"`
-		Below json.RawMessage `json:"below"`
+		Backlog json.RawMessage `json:"backlog"`
+		Above   json.RawMessage `json:"above"`
+		Below   json.RawMessage `json:"below"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"above", "below"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"above", "below", "backlog"}, &input) {
 		return restjobs.ThreadSnapshot{}, false
 	}
 	above, aboveOK := optionalThreadID(input.Above)
 	below, belowOK := optionalThreadID(input.Below)
-	if !aboveOK || !belowOK || above == "" && below == "" || above == below || above == threadID || below == threadID {
+	if !aboveOK || !belowOK || above == "" && below == "" && input.Backlog == nil || above != "" && above == below || above == threadID || below == threadID {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Name the request above, the request below, or both. They must be two other requests.")
 		return restjobs.ThreadSnapshot{}, false
 	}
@@ -130,7 +132,25 @@ func (h *Handler) moveThread(w http.ResponseWriter, r *http.Request, store threa
 			return restjobs.ThreadSnapshot{}, false
 		}
 	}
-	snapshot, err := store.MoveThreadAs(threadID, caller.ID, caller.Role == "operator", above, below)
+	var backlog *bool
+	if input.Backlog != nil {
+		if json.Unmarshal(input.Backlog, &backlog) != nil || backlog == nil {
+			writeError(w, 400, "invalid_request", "Backlog must be true or false.")
+			return restjobs.ThreadSnapshot{}, false
+		}
+		thread, teammate, err := h.viewer(r, caller).Thread(threadID)
+		if err != nil {
+			return h.boardSettingResult(w, restjobs.ThreadSnapshot{}, err)
+		}
+		if teammate || !h.assignableOwner(r, caller.ID, restjobs.ThreadRepository(thread)) {
+			return h.boardSettingResult(w, restjobs.ThreadSnapshot{}, restjobs.ErrNotFound)
+		}
+	}
+	snapshot, err := store.MoveThreadAs(threadID, caller.ID, caller.Role == "operator", above, below, backlog)
+	if err == restjobs.ErrNotPlain || err == restjobs.ErrOwnedByOther {
+		writeError(w, 409, "cannot_move", "Only your own or unassigned Todo tickets can move in or out of Backlog.")
+		return restjobs.ThreadSnapshot{}, false
+	}
 	return h.boardSettingResult(w, snapshot, err)
 }
 

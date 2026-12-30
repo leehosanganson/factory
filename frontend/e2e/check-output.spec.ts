@@ -153,7 +153,7 @@ test('Approve names the branch the pull request goes into', async ({ page }) => 
   const pull = (base?: string) => ({ url: 'https://github.com/example/site/pull/16', number: 16, can_merge: true, review: { state: 'approved', base } });
   const mock = await openReview(page, { jobs: [result({ pull_request: pull('main'), verification: { checks: [] } })] });
   const link = review(page).locator('.decision-actions .pr-link');
-  await expect(link).toHaveText('Review changes');
+  await expect(link).toHaveText('Review PR #16');
   await expect(link.locator('svg')).toHaveCount(0);
   await expect(link).toHaveAccessibleName('Review changes, pull request #16 into main');
   await expect(review(page).locator('.ticket-choice').getByText('Into main', { exact: true })).toBeInViewport();

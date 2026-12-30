@@ -61,7 +61,7 @@ type dashboardThreadResponse struct {
 	threadOwnerFields
 	// threadDueDateFields are the calendar start and due dates, each omitted while it is not set.
 	threadDueDateFields
-	// threadBoardFields are the priority, the labels and the place on the board.
+	// threadBoardFields are the priority, labels, backlog and place on the board.
 	threadBoardFields
 	// Task is the ticket text of a Thread created without a run. Holders only.
 	Task string `json:"task,omitempty"`
@@ -102,6 +102,7 @@ func summaryCheck(thread restjobs.ThreadSummary) threadCheckFields {
 }
 
 type dashboardThreadPage struct {
+	SupportsBacklog  bool                      `json:"supports_backlog"`
 	Threads          []dashboardThreadResponse `json:"threads"`
 	SnapshotSequence uint64                    `json:"snapshot_sequence"`
 	NextSequence     uint64                    `json:"next_sequence,omitempty"`
@@ -109,9 +110,10 @@ type dashboardThreadPage struct {
 }
 
 type submitterThreadPage struct {
-	Threads    []dashboardThreadResponse `json:"threads"`
-	HasMore    bool                      `json:"has_more"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
+	SupportsBacklog bool                      `json:"supports_backlog"`
+	Threads         []dashboardThreadResponse `json:"threads"`
+	HasMore         bool                      `json:"has_more"`
+	NextCursor      string                    `json:"next_cursor,omitempty"`
 }
 
 type dashboardThreadJobResponse struct {

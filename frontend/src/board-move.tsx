@@ -16,6 +16,7 @@ const inCard = '.card-tools, .undo-chip, .assignee-picker, .card-popover, a, inp
 // The reason a card cannot be dropped on a lane. Only an agent, a person's review or an existing button moves work
 // between lanes. A drag never approves, merges, stops a run or completes anything.
 const refusals: Record<BoardLane, string> = {
+  backlog: 'Move an unstarted ticket to Backlog.',
   todo: 'Started work cannot go back to Todo.',
   attention: 'A card moves to Needs you when the work needs you.',
   finished: 'A card moves to Ready to review when its work is finished.',
@@ -29,7 +30,7 @@ const refuseLane = (lane: BoardLane) => notify(refusals[lane]);
 // shifts says how far each card in the lane moves to open a gap where the dragged card would land; the dragged card's own
 // shift is that gap.
 type Point = { x: number; y: number };
-export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; shifts?: Record<string, Point> };
+export type Drag = { id: string; from: BoardLane; over?: BoardLane; index?: number; control?: boolean; gap?: { top: number; height: number }; shifts?: Record<string, Point> };
 type Options = {
   manual: boolean;
   // A card may still change lanes when the lane order is automatic.
@@ -42,6 +43,8 @@ type Options = {
   onAssign: (id: string, ask: boolean) => void;
   // asks says that onAssign opens the list of people and agents rather than starting the work.
   asks: (id: string) => boolean;
+  onTransfer: (id: string, target: 'backlog' | 'todo', index?: number, control?: boolean) => boolean;
+  canTransfer: (id: string) => boolean;
   onTodo: (id: string) => boolean;
   onStep: (id: string, lane: BoardLane, step: -1 | 1) => void;
   onMenu: (id: string) => void;
@@ -156,9 +159,10 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (settle.current !== done) return;
       copy.classList.add('is-landing');
       // The card is in the page again, so the keyboard goes on from it.
-      if (card.isConnected && document.activeElement === document.body) {
-        card.querySelector<HTMLElement>('.ticket-open')?.focus({ preventScroll: true });
-        card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const target = card.isConnected ? card : cardOf(id);
+      if (target && document.activeElement === document.body) {
+        target.querySelector<HTMLElement>('.ticket-open')?.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
       go();
     });
@@ -180,17 +184,31 @@ export function useBoardMove(enabled: boolean, options: Options) {
     let point = start;
     let frame = 0;
     const show = (next: Drag | null) => {
-      if (next?.over === now?.over && next?.index === now?.index && !!next === !!now) return;
+      if (next?.control === now?.control && next?.over === now?.over && next?.index === now?.index && !!next === !!now) return;
       now = next;
       setDrag(next);
     };
-    const locate = () => {
-      const over = laneOf(document.elementFromPoint(point.x, point.y));
+    const locate = (): Drag => {
+      const hit = document.elementFromPoint(point.x, point.y);
+      const control = !!hit?.closest('.backlog-toggle');
+      const over = control ? 'backlog' : laneOf(hit);
       let index: number | undefined;
       let shifts: Drag['shifts'];
+      if (control) return { id, from, over, control };
+      if ((from === 'backlog' && over === 'todo' || from === 'todo' && over === 'backlog') && latest.current.canTransfer(id)) {
+        if (!latest.current.manual) return { id, from, over };
+        const cards = cardsIn(over);
+        index = slotAt(cards, point.x, point.y);
+        const height = cards[index]?.offsetHeight ?? cards.at(-1)?.offsetHeight ?? card.offsetHeight;
+        const space = parseFloat(getComputedStyle(hit!.closest('[data-lane]')!.querySelector('.ticket-stack')!).rowGap) || 0;
+        const top = cards[index]?.offsetTop ?? (cards.length ? cards.at(-1)!.offsetTop + cards.at(-1)!.offsetHeight + space : 0);
+        shifts = Object.fromEntries(cards.slice(index).map(row => [idOf(row), { x: 0, y: height + space }]));
+        return { id, from, over, index, shifts, gap: { top, height } };
+      }
       if (over === from && latest.current.manual) {
         const cards = cardsIn(from);
         const at = cards.indexOf(card);
+        if (at < 0) return { id, from, over };
         const [first, last] = latest.current.spots(id, from);
         const slot = Math.max(first, Math.min(last, slotAt(cards, point.x, point.y)));
         // The gaps right above and below the card are where it already is.
@@ -210,7 +228,11 @@ export function useBoardMove(enabled: boolean, options: Options) {
     };
     const follow = () => {
       if (!ghost) return;
-      const up = point.y < edge ? -1 : point.y > window.innerHeight - edge ? 1 : 0;
+      const list = now?.over === 'backlog' && !now.control && document.querySelector('.backlog-list');
+      const bounds = list && list.getBoundingClientRect();
+      const scroll = bounds && (point.y < bounds.top + edge ? -1 : point.y > bounds.bottom - edge ? 1 : 0);
+      if (list && scroll) list.scrollBy(0, scroll * 8);
+      const up = list ? 0 : point.y < edge ? -1 : point.y > window.innerHeight - edge ? 1 : 0;
       if (up) window.scrollBy(0, up * 10);
       let sideways = 0;
       if (track && track.scrollWidth > track.clientWidth) {
@@ -218,7 +240,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
         sideways = point.x < bounds.left + edge ? -1 : point.x > bounds.right - edge ? 1 : 0;
         if (sideways) track.scrollBy(sideways * 10, 0);
       }
-      if (up || sideways) show(locate());
+      if (up || sideways || scroll) show(locate());
       frame = requestAnimationFrame(follow);
     };
     const begin = () => {
@@ -281,7 +303,7 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (event.pointerId !== pointer) return;
       const dropped = now;
       const moved = !!ghost;
-      const start = from === 'todo' && dropped?.over === 'work';
+      const start = (from === 'todo' || from === 'backlog') && dropped?.over === 'work';
       const list = start && latest.current.asks(id);
       // Release the frozen rows before using the real card. A refresh must not change the chosen action.
       if (start) flushSync(() => drop(event));
@@ -289,7 +311,9 @@ export function useBoardMove(enabled: boolean, options: Options) {
       if (!moved) return;
       swallowClick(pointer, false);
       if (!dropped?.over) return;
-      if (dropped.over === from) {
+      if ((from === 'todo' && dropped.over === 'backlog') || (from === 'backlog' && dropped.over === 'todo')) {
+        if (!latest.current.onTransfer(id, dropped.over, dropped.index, dropped.control)) refuseLane(dropped.over);
+      } else if (dropped.over === from) {
         if (!latest.current.manual) return notify(manualOnly);
         if (dropped.index !== undefined) latest.current.onReorder(id, from, dropped.index);
       } else if (start) {
@@ -319,21 +343,28 @@ export function useBoardMove(enabled: boolean, options: Options) {
       const id = card && idOf(card);
       touched.current = event.pointerType !== 'mouse';
       if (!id || event.button !== 0 || !event.isPrimary || target.closest(inCard)) return;
-      if (event.pointerType === 'mouse') hold(event, card, id);
-      else {
+      if (event.pointerType === 'mouse') {
+        if (!card.closest('.backlog-sheet')) hold(event, card, id);
+      } else {
         stop.current?.();
         stop.current = longPress(event, () => {
           latest.current.onMenu(id);
-          hold(event, card, id);
+          if (!card.closest('.backlog-sheet')) hold(event, card, id);
         });
       }
     },
     // A long press opens the card's own menu, not the browser's.
-    onContextMenu: (event: ReactMouseEvent) => { if (touched.current && (event.target as Element).closest('.request-card')) event.preventDefault(); },
+    onContextMenu: (event: ReactMouseEvent) => {
+      const card = (event.target as Element).closest('.request-card');
+      if (!card) return;
+      const id = idOf(card);
+      if (touched.current || id && laneOf(card) === 'backlog') event.preventDefault();
+      if (!touched.current && id && laneOf(card) === 'backlog') latest.current.onMenu(id);
+    },
     onKeyDown: (event: ReactKeyboardEvent) => {
       const button = event.target as HTMLElement;
       const id = button.dataset.threadId;
-      if (!id || !button.matches('.ticket-open') || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !event.key.startsWith('Arrow') || modalOpen()) return;
+      if (!id || !button.matches('.ticket-open') || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || !event.key.startsWith('Arrow') || (modalOpen() && !button.closest('.backlog-sheet'))) return;
       const lane = laneOf(button)!;
       event.preventDefault();
       const reason = latest.current.blocked(id);
@@ -342,6 +373,8 @@ export function useBoardMove(enabled: boolean, options: Options) {
         if (!latest.current.manual) return notify(manualOnly);
         return latest.current.onStep(id, lane, event.key === 'ArrowUp' ? -1 : 1);
       }
+      if (event.key === 'ArrowLeft' && lane === 'todo' && latest.current.onTransfer(id, 'backlog')) return;
+      if (event.key === 'ArrowRight' && lane === 'backlog' && latest.current.onTransfer(id, 'todo')) return;
       if (event.key === 'ArrowRight' && lane === 'todo') return latest.current.onAssign(id, latest.current.asks(id));
       if (event.key === 'ArrowLeft' && lane === 'work' && latest.current.onTodo(id)) return;
       const lanes = Array.from(document.querySelectorAll<HTMLElement>('.ticket-board [data-lane]'), laneOf);

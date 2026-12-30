@@ -1388,8 +1388,9 @@ func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p Prov
 		}
 		if p.Provider == "" && p.Repository == "" {
 			p.Provider, p.Repository = policy.Provider, policy.Repository
+			p.Branch = policy.TargetBranch(id)
 		}
-		if policy.Provider != p.Provider || policy.Repository != p.Repository {
+		if policy.Provider != p.Provider || policy.Repository != p.Repository || policy.TargetBranch(id) != p.Branch {
 			return ErrInvalidInput
 		}
 		encoded, _ = json.Marshal(p)
@@ -1465,7 +1466,7 @@ func (s *PostgresStore) markProviderUncertain(id string, a *AttemptHandle) error
 		return errors.New("read PostgreSQL provider attempt")
 	}
 	var p ProviderAttempt
-	if json.Unmarshal([]byte(raw), &p) != nil || validateProviderAttempt(p) != nil || p.Branch != "factory/job/"+id || !validCommitID(p.Commit) {
+	if json.Unmarshal([]byte(raw), &p) != nil || validateProviderAttempt(p) != nil || !matchesStoredBranch(ctx, tx, id, p) || !validCommitID(p.Commit) {
 		return errors.New("PostgreSQL provider attempt is invalid")
 	}
 	p.Uncertain = true
@@ -1645,7 +1646,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if held != (publication != nil && publication.Held != nil) {
 		return ErrInvalidInput
 	}
-	refused := held || evidence.Failure == FailurePushRefused
+	refused := held || evidence.Failure.PublicationRefused()
 	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
 		return ErrInvalidInput
 	}

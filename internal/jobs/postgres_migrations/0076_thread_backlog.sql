@@ -1,0 +1,4 @@
+ALTER TABLE factory_threads ADD COLUMN backlog BOOLEAN NOT NULL DEFAULT FALSE CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL));
+
+DROP TRIGGER factory_board_thread_update ON factory_threads;
+CREATE TRIGGER factory_board_thread_update AFTER UPDATE ON factory_threads FOR EACH ROW WHEN (OLD.backlog IS DISTINCT FROM NEW.backlog OR OLD.started_at IS DISTINCT FROM NEW.started_at OR OLD.owner IS DISTINCT FROM NEW.owner OR OLD.due_date IS DISTINCT FROM NEW.due_date OR OLD.start_date IS DISTINCT FROM NEW.start_date OR OLD.completed_at IS DISTINCT FROM NEW.completed_at OR OLD.agent IS DISTINCT FROM NEW.agent OR OLD.priority IS DISTINCT FROM NEW.priority OR OLD.labels IS DISTINCT FROM NEW.labels OR OLD.position IS DISTINCT FROM NEW.position OR OLD.initial_job_id IS DISTINCT FROM NEW.initial_job_id) EXECUTE FUNCTION factory_board_thread_changed();

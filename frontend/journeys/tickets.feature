@@ -264,6 +264,20 @@ Feature: Tickets from the first idea to done
     Given the ticket "Water plants"
     Then the Board columns read "Todo, Working, Needs you, Ready to review, Done" from left to right
 
+  Scenario: Undo a move without closing Backlog on a phone
+    Given the ticket "Water plants"
+    When I put "Water plants" in the phone Backlog sheet
+    And I undo the move from the sheet
+    Then only "Water plants" is in Todo
+
+  Scenario: Keep an idea in Backlog until it is time to plan it
+    Given the tickets "Water plants" and "Buy seeds" in "Garden"
+    When I put "Water plants" in Backlog with the keyboard
+    Then only "Buy seeds" is in Todo
+    When I drag "Water plants" from Backlog above "Buy seeds"
+    Then "Water plants" is above "Buy seeds" in Todo
+    And that order survives a reload: "Water plants", then "Buy seeds"
+
   Scenario: Put the first job first without a mouse
     Given the ticket "Water plants"
     And I reach the Board with the keyboard

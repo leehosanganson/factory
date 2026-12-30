@@ -31,7 +31,7 @@ const firstItem = (root: HTMLElement | null) => root?.querySelector<HTMLElement>
 export function CardPopover(props: Props) {
   const phone = useNarrowScreen(phoneLayout);
   const body = useRef<HTMLDivElement>(null);
-  if (!phone) return <Floating {...props}/>;
+  if (!phone && !props.anchor()?.closest('.backlog-sheet')) return <Floating {...props}/>;
   return <Sheet open onClose={props.onClose} className="assignee-sheet card-sheet" label={props.label} returnFocus={props.returnFocus}
     initialFocus={() => firstItem(body.current)}>
     <h2>{props.label}</h2>

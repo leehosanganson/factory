@@ -60,6 +60,7 @@ func (h *Handler) goalView(goal restjobs.Goal, caller restserver.Principal) goal
 type goalProgress struct {
 	Total          int `json:"total"`
 	Todo           int `json:"todo"`
+	Backlog        int `json:"backlog,omitempty"`
 	Done           int `json:"done"`
 	InProgress     int `json:"in_progress"`
 	NeedsAttention int `json:"needs_attention"`
@@ -76,7 +77,11 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot, caller restserver.Pr
 		}
 		switch restjobs.DeriveThreadState(summary) {
 		case restjobs.ThreadStateTodo:
-			progress.Todo++
+			if summary.Backlog {
+				progress.Backlog++
+			} else {
+				progress.Todo++
+			}
 		case restjobs.ThreadStateDone:
 			progress.Done++
 		case restjobs.ThreadStateReview:
@@ -95,6 +100,7 @@ func countGoalProgress(snapshots []restjobs.ThreadSnapshot, caller restserver.Pr
 // goalRequestRow is one request in a Goal. A viewer who does not hold it, see
 // restjobs.HoldsThread, sees the teammate status and never the submitter.
 type goalRequestRow struct {
+	Backlog      bool                  `json:"backlog,omitempty"`
 	BlockedCount int                   `json:"blocked_count"`
 	State        restjobs.ThreadState  `json:"state"`
 	ID           string                `json:"id"`
@@ -120,7 +126,8 @@ type goalRequestRow struct {
 func goalRequestView(snapshot restjobs.ThreadSnapshot, caller restserver.Principal, dashboard bool) goalRequestRow {
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	row := goalRequestRow{
-		ID: snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), Mine: holds,
+		Backlog: snapshot.Thread.Backlog,
+		ID:      snapshot.Thread.ID, Title: goalRequestTitle(snapshot, caller, dashboard), Status: restjobs.TeammateThreadStatus(snapshot.Thread.Status), Mine: holds,
 		StartedAt: snapshot.Thread.StartedAt, CompletedAt: snapshot.Thread.CompletedAt, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 	}
 	summary := restjobs.SummarizeThread(snapshot)

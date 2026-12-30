@@ -373,7 +373,7 @@ function ChangesLink({ job, lands }: { job: Job; lands?: boolean }) {
   const pull = pullLink(job);
   if (!pull) return null;
   const name = cr.review(pull.number, lands ? pull.review?.base : undefined);
-  return <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>Review changes</a>;
+  return <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>Review {cr.gitlab ? 'MR !' : 'PR #'}{pull.number}</a>;
 }
 
 // ResultLinks says where one run's result is. While Approve is offered (lands), DecisionRow has the link and this names the branch.

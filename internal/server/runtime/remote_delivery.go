@@ -53,7 +53,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		}
 		root = filepath.Join(projects, reply.Alias)
 		publisher = projectPublisher(remoteWorkerGitHubProject{Alias: reply.Alias, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch, Token: reply.Token})
-	} else if publisher == nil || c.publicationConfig.RemotePublicationPolicy(reply.Alias) != d.Policy {
+	} else if publisher == nil || c.publicationConfig.RemotePublicationPolicy(reply.Alias) != d.Policy.Destination() {
 		return
 	}
 	base, err := serverResultsBase()
@@ -65,6 +65,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	defer cancel()
 	var report *secretscan.Result
 	var out *restjobs.ProviderOutcome
+	var failure restjobs.Failure
 	absent := true
 	held, ready := heldDescription(d, worktree), d.Check
 	if !d.Check {
@@ -97,9 +98,12 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		}}
 	}
 	if ready && report == nil {
-		out, absent = runDelivery(ctx, publisher, d, worktree)
+		out, absent, failure = runDelivery(ctx, publisher, d, worktree)
 	}
 	result := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "owner_token": d.OwnerToken, "job_id": d.JobID, "version": d.Version, "absent": absent}
+	if failure != "" {
+		result["failure"] = failure
+	}
 	if report != nil && c.secretCheck.Load() {
 		result["secret_check"] = report
 	}
@@ -138,37 +142,46 @@ func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovi
 	if held != "" {
 		text, err := os.ReadFile(held)
 		if err != nil || "held-"+fmt.Sprintf("%x", sha256.Sum256(text)) != filepath.Base(held) {
-			d.Text, _ = json.Marshal(restprovider.Change{JobID: d.JobID})
-			return restprovider.Change{JobID: d.JobID}, true
+			var metadata restjobs.HeldPublication
+			if json.Unmarshal(d.Text, &metadata) != nil {
+				return change, false
+			}
+			change = restprovider.Change{JobID: d.JobID, ReviewHead: metadata.ReviewHead}
+			d.Text, _ = json.Marshal(change)
+			return change, true
 		}
 		d.Text = text
 	}
 	return change, json.Unmarshal(d.Text, &change) == nil && change.JobID == d.JobID
 }
 
-func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.DeliveryTask, worktree string) (*restjobs.ProviderOutcome, bool) {
+func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.DeliveryTask, worktree string) (*restjobs.ProviderOutcome, bool, restjobs.Failure) {
 	// A check only reads, and finds the work by its job and commit.
 	change := restprovider.Change{JobID: d.JobID}
 	if !d.Check && (json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID) {
-		return nil, false
+		return nil, false, ""
 	}
-	request := change.Describe(restprovider.PublishRequest{JobID: d.JobID, Worktree: worktree, Branch: restprovider.JobBranch(d.JobID), Commit: d.Commit, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch})
+	request := change.Describe(restprovider.PublishRequest{JobID: d.JobID, Worktree: worktree, Branch: d.Policy.TargetBranch(d.JobID), PullNumber: d.Policy.PullNumber, PreviousCommit: d.Policy.PreviousCommit, Commit: d.Commit, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch})
 	var out restprovider.Outcome
 	var err error
 	if d.Check {
 		reader, ok := p.(restprovider.Reconciler)
 		if !ok {
-			return nil, false
+			return nil, false, ""
 		}
 		out, err = reader.Reconcile(ctx, request)
 		if err != nil {
-			return nil, errors.Is(err, restprovider.ErrPublicationAbsent)
+			return nil, errors.Is(err, restprovider.ErrPublicationAbsent), ""
 		}
 	} else {
 		out, err = p.Publish(ctx, request)
 		if err != nil {
-			return nil, errors.Is(err, restprovider.ErrPushRefused)
+			var reason restprovider.ReviewRefusal
+			if errors.As(err, &reason) {
+				return nil, true, restjobs.Failure(reason)
+			}
+			return nil, errors.Is(err, restprovider.ErrPushRefused), ""
 		}
 	}
-	return &restjobs.ProviderOutcome{Provider: out.Provider, Repository: out.Repository, Branch: out.Branch, Commit: out.Commit, Number: out.Number, URL: out.URL, State: out.State}, false
+	return &restjobs.ProviderOutcome{Provider: out.Provider, Repository: out.Repository, Branch: out.Branch, Commit: out.Commit, Number: out.Number, URL: out.URL, State: out.State}, false, ""
 }
