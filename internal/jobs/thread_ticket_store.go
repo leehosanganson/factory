@@ -509,7 +509,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 }
 
 func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
-	step, err := followupStep(ctx, tx, threadID, &request)
+	step, err := followupStep(ctx, tx, threadID, &request, false)
 	if err != nil {
 		return "", err
 	}

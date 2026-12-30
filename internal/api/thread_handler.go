@@ -411,6 +411,10 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		request.Agent = h.inheritedAgent(threadID, person)
 	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
+	if errors.Is(err, restjobs.ErrInvalidTransition) {
+		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
+		return
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

@@ -306,6 +306,27 @@ test('take over a disagreement without queuing another agent', async ({ page }) 
   expect(mock.merges).toBe(0);
 });
 
+for (const mode of ['paired', 'standalone', 'empty']) test('recheck stale proof: ' + mode, async ({ page }) => {
+  const stale = { ...check, report: { ...report(true), stale: true } };
+  const steps = mode === 'standalone' ? [{ ...stale, builder: '@skip' }] : [build, stale];
+  const jobs = steps.map(step => result({ id: step.job_id, agent: step.agent, pull_request: undefined, changes: undefined }));
+  const paired = mode === 'paired';
+  const mock = await openReview(page, { jobs, criteria: mode === 'empty' ? [] : criteria, thread: { steps, title, status: 'done', mine: true, step_turn: 'nobody', review: { restart: true, paired, send_back: paired, comment_back: mode === 'empty' } } });
+  const ticket = review(page);
+  await expect(ticket.getByRole('button', { name: 'Check again' })).toBeVisible();
+  await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await expect(choice(page).getByRole('button', { name: 'Send back' })).toHaveCount(paired ? 1 : 0);
+  if (mode === 'empty') {
+    await ticket.getByRole('textbox', { name: 'Add a comment' }).fill('Fix the title');
+    await ticket.getByRole('button', { name: 'Send back' }).click();
+    await expect.poll(() => mock.bodies).toEqual(['Fix the title']);
+  } else {
+    const request = page.waitForRequest('**/threads/' + requestID + '/jobs');
+    await ticket.getByRole('button', { name: 'Check again' }).click();
+    expect((await request).method()).toBe('POST');
+  }
+});
+
 test('stale or long proof does not grant approval', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const old = report(true);

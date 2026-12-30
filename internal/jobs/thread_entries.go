@@ -160,7 +160,8 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 		return nil, "none", nil
 	}
 	turn := s.turn()
-	if turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "" {
+	back := s.ReviewDecision().CommentBack
+	if !back && (turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "") {
 		return nil, "none", nil
 	}
 	for _, job := range s.Jobs {
@@ -168,11 +169,14 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 			return nil, "next_run", nil
 		}
 	}
-	if c.NoStart || turn.who == AgentTurn && s.threadStatus(nil) != ThreadStatusNeedsAnswer {
+	if c.NoStart || !back && turn.who == AgentTurn && s.threadStatus(nil) != ThreadStatusNeedsAnswer {
 		return nil, "none", nil
 	}
 	if !c.CanStart {
 		return nil, "", ErrCannotStart
+	}
+	if back {
+		c.Agent = s.Steps[len(s.Steps)-1].Builder
 	}
 	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
 	return &req, "none", err

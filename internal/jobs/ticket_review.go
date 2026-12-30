@@ -5,13 +5,14 @@ import "strings"
 // TicketReview identifies the result separately from the last admitted job.
 // A withdrawn Check can leave its earlier attempts in the history.
 type TicketReview struct {
-	LatestID string    `json:"latest_id,omitempty"`
-	JobID    string    `json:"job_id,omitempty"`
-	Paired   bool      `json:"paired,omitempty"`
-	SendBack bool      `json:"send_back,omitempty"`
-	TakeOver bool      `json:"take_over,omitempty"`
-	Restart  bool      `json:"restart,omitempty"`
-	Result   *Snapshot `json:"-"`
+	LatestID    string    `json:"latest_id,omitempty"`
+	JobID       string    `json:"job_id,omitempty"`
+	Paired      bool      `json:"paired,omitempty"`
+	SendBack    bool      `json:"send_back,omitempty"`
+	CommentBack bool      `json:"comment_back,omitempty"`
+	TakeOver    bool      `json:"take_over,omitempty"`
+	Restart     bool      `json:"restart,omitempty"`
+	Result      *Snapshot `json:"-"`
 }
 
 // ReviewDecision is also called under the assignment lock, after replaying
@@ -34,10 +35,12 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	paired := step.Builder != SkipStep && step.Checker != SkipStep && step.Checker != OwnerStep
 	if s.Thread.CompletedAt == nil && step.JobID == latest.ID {
 		stopped := latest.Status == StatusFailed || latest.Status == StatusCanceled
-		d.Paired = paired && (stopped || step.Report != nil)
+		pairDecision := paired && (stopped || step.Report != nil)
+		d.Paired = pairDecision && s.hasCriteria
 		d.SendBack = d.Paired
+		d.CommentBack = pairDecision && !s.hasCriteria
 		d.TakeOver = d.Paired && step.Round == 2 && step.Report != nil && step.Report.Answer == "needs_changes" && latest.AwaitingAnswer()
-		d.Restart = !paired && stopped
+		d.Restart = !paired && stopped || step.Report != nil && step.Report.Stale
 	}
 	if step.Checker == SkipStep && s.StepTurn() != NobodyTurn {
 		return d

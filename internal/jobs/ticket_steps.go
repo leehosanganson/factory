@@ -428,18 +428,29 @@ func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 
 // A follow-up is another job, not another turn. Keep the step and restore
 // the assignment cleared when the agent paused for an answer.
-func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Request) (*TicketStep, error) {
+func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Request, direct bool) (*TicketStep, error) {
 	snapshot, err := threadMembers(ctx, tx, thread, "", true)
-	if err != nil || snapshot.StepTurn() != AgentTurn {
+	if err != nil || len(snapshot.Steps) == 0 {
 		return nil, err
 	}
 	step := snapshot.Steps[len(snapshot.Steps)-1]
+	decision := snapshot.ReviewDecision()
+	// A comment without criteria goes to the builder as ordinary work.
+	if !direct && decision.CommentBack && request.Agent == step.Builder {
+		return nil, nil
+	}
+	if snapshot.StepTurn() != AgentTurn && !decision.Restart {
+		if direct && step.Report != nil {
+			return nil, ErrInvalidTransition
+		}
+		return nil, nil
+	}
 	role := &step.Builder
 	if step.Kind == "check" {
 		role = &step.Checker
 	}
 	last := snapshot.Jobs[len(snapshot.Jobs)-1]
-	if last.AwaitingAnswer() || request.Agent == "" {
+	if last.AwaitingAnswer() || request.Agent == "" || decision.Restart && step.Report != nil {
 		request.Agent = *role
 	}
 	*role = request.Agent

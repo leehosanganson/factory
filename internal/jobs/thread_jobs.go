@@ -308,7 +308,7 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("create PostgreSQL Thread member Job ID")
 	}
 	original := request
-	step, err := followupStep(ctx, tx, threadID, &request)
+	step, err := followupStep(ctx, tx, threadID, &request, true)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}

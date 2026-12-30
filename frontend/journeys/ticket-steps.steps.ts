@@ -35,6 +35,19 @@ Then('the Board keeps Claude Code and says the step is running', async ({ page }
 Then('the proof for the recipe says {string}', async ({ page }, words: string) => {
   await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText(words, { timeout: 45_000 });
 });
+When('I edit the recipe criterion and ask for another check', async ({ page }) => {
+  const ticket = review(page);
+  await ticket.getByRole('button', { name: 'Edit The note names bread' }).click();
+  const field = ticket.getByRole('textbox', { name: 'Criterion', exact: true });
+  await field.fill('The recipe names bread');
+  await field.press('Enter');
+  await expect(ticket.getByText('Check out of date')).toBeVisible();
+  await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+  await ticket.getByRole('button', { name: 'Check again' }).click();
+  // Leaving the pointer over the confirmation keeps it above Approve.
+  await ticket.getByRole('button', { name: 'Edit The recipe names bread' }).hover();
+  await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
+});
 Then('I can send the recipe back or take over', async ({ page }) => {
   const decision = review(page).getByRole('region', { name: 'Decision' });
   await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();

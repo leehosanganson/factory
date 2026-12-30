@@ -131,7 +131,8 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   </div>;
 }
 
-export function PairActions({ thread, assign, refresh, approval, pending }: {
+export function PairActions({ thread, assign, refresh, approval, restart, pending }: {
+  restart: ReactNode;
   thread: Thread; assign: ThreadAssign; refresh: (id: string) => Promise<boolean>; pending: boolean;
   approval: { button: ReactNode; question: ReactNode; error: ReactNode };
 }) {
@@ -183,8 +184,8 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
     {error && <p className="approve-error" data-message="error">{error}</p>}
     {good && approval.error}
     {failed && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
-    {good && approval.question ? approval.question : <div className="decision-actions"><span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>
-      <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute)}{good ? approval.button : dispute && assign.self && button('Take over')}</div>
+    {good && approval.question ? approval.question : <div className="decision-actions">{(!restart || dispute) && <span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>}
+      <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute || !!restart)}{restart}{good ? approval.button : dispute && assign.self && button('Take over', !!restart)}</div>
     </div>}
   </section>;
 }

@@ -73,6 +73,7 @@ type Thread struct {
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
 type ThreadSnapshot struct {
+	hasCriteria  bool
 	Steps        []TicketStep `json:"-"`
 	OpenCriteria int          `json:"open_criteria,omitempty"`
 	Thread       Thread       `json:"thread"`

@@ -22,6 +22,8 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 	type state struct {
 		turn, check, result                        string
 		stopped, question, second, paired, dispute bool
+		criteria, proofLines                       int
+		report, stale                              bool
 	}
 	type order struct {
 		state
@@ -34,13 +36,40 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		if len(path) == 5 {
 			return
 		}
-		move := func(action string, next state) { walk(next, append(slices.Clone(path), action)) }
+		move := func(action string, next state) {
+			next.criteria = v.criteria
+			walk(next, append(slices.Clone(path), action))
+		}
+		change := func(action string, delta int) {
+			next := v
+			next.criteria += delta
+			// Deleting an appended line can restore the exact original list.
+			if action != "add" && v.criteria <= v.proofLines {
+				next.proofLines = -1
+			}
+			next.stale = v.report && next.criteria != next.proofLines
+			walk(next, append(slices.Clone(path), action))
+		}
+		change("add", 1)
+		if v.criteria > 0 {
+			change("edit", 0)
+			change("mark", 0)
+			change("delete", -1)
+		}
+		if v.stale {
+			check := "todo"
+			if v.paired {
+				check = "review"
+			}
+			move("recheck", state{turn: "tester", check: check, paired: v.paired, second: v.second, result: v.result})
+		}
 		if v.stopped || v.question {
 			action := "restart"
 			if v.question {
 				action = "answer"
 			}
 			v.stopped, v.question, v.dispute = false, false, false
+			v.report, v.stale = false, false
 			move(action, v)
 			return
 		}
@@ -74,8 +103,15 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			} else {
 				move("skip-check", state{turn: v.check, result: v.result})
 				move("take-check", state{turn: "person"})
-				move("pass", state{turn: "review", result: v.result, paired: v.paired})
+				if v.criteria == 0 {
+					// A report with no proof is a question, not a pass.
+					move("pass", question)
+					move("changes", question)
+					return
+				}
+				move("pass", state{turn: "review", result: v.result, paired: v.paired, second: v.second, report: true, proofLines: v.criteria})
 				if !v.paired || v.second {
+					question.report, question.proofLines = true, v.criteria
 					question.dispute = v.paired
 					move("changes", question)
 				} else {
@@ -94,16 +130,21 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			}
 		}
 	}
-	walk(state{turn: "builder", check: "tester", paired: true}, nil)
+	walk(state{turn: "builder", check: "tester", paired: true, criteria: 1}, nil)
 	t.Logf("%d orders", len(orders))
 	if len(orders) > 2000 {
 		rand.New(rand.NewPCG(1140, 5)).Shuffle(len(orders), func(i, j int) { orders[i], orders[j] = orders[j], orders[i] })
-		orders = orders[:2000]
+		// Always include the short paths, including both stale-check regressions.
+		short := slices.DeleteFunc(slices.Clone(orders), func(o order) bool { return len(o.path) > 3 })
+		long := slices.DeleteFunc(orders, func(o order) bool { return len(o.path) <= 3 })
+		orders = append(short, long[:2000-len(short)]...)
 	}
 	for _, v := range orders {
-		wantBack := v.paired && (v.turn == "review" || v.stopped || v.dispute)
+		pairedDecision := v.paired && (v.report || v.stopped)
+		wantBack := pairedDecision && v.criteria > 0
+		wantComment := pairedDecision && v.criteria == 0
 		for _, back := range []bool{false, true} {
-			if back && !(wantBack && v.turn == "review") {
+			if back && !(pairedDecision && (v.turn == "review" || v.stale)) {
 				continue
 			}
 			path := v.path
@@ -155,6 +196,23 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					step := row.Steps[len(row.Steps)-1]
 					key := fmt.Sprintf("%s-%d", name, i)
 					switch action {
+					case "edit", "add", "delete", "mark":
+						lines, err := s.ThreadCriteria(t.Context(), id)
+						must(err)
+						text := key
+						change := restjobs.CriterionChange{Text: &text}
+						if action != "add" {
+							line := lines[len(lines)-1]
+							change.ID, change.Revision = line.ID, line.Revision
+							if action == "delete" {
+								change.Text, change.Delete = nil, true
+							} else if action == "mark" {
+								checked := !line.Checked
+								change.Text, change.Checked = nil, &checked
+							}
+						}
+						_, err = s.ChangeCriterionAs(id, "alice", false, change)
+						must(err)
 					case "stop":
 						if !row.CanStop {
 							t.Fatal("missing stop")
@@ -163,7 +221,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						if res.Code != http.StatusOK {
 							t.Fatalf("stop: %d %s", res.Code, res.Body.String())
 						}
-					case "restart", "answer":
+					case "restart", "answer", "recheck":
 						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Build"}`, key)
 					case "finish", "ask", "folder", "publish", "pass", "changes":
 						c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{step.Agent}, []restjobs.HarnessSelection{{Agent: step.Agent, Revision: 1, Provider: "local", Model: "test"}})
@@ -192,7 +250,11 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							if action == "changes" {
 								answer = "needs_changes"
 							}
-							e.Reply = fmt.Sprintf(`{"answer":%q,"results":[{"id":%q,"passed":%t,"proof":"Read title"}]}`, answer, lines[0].ID, action == "pass")
+							var results []string
+							for _, line := range lines {
+								results = append(results, fmt.Sprintf(`{"id":%q,"passed":%t,"proof":"Read title"}`, line.ID, action == "pass"))
+							}
+							e.Reply = fmt.Sprintf(`{"answer":%q,"results":[%s]}`, answer, strings.Join(results, ","))
 						}
 						must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusSucceeded, e))
 					default:
@@ -220,7 +282,11 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				comment := func(key string) {
 					t.Helper()
 					before := read()
-					call(http.MethodPost, "comments", `{"body":"A note"}`, name+key)
+					body := `{"body":"A note"}`
+					if wantComment {
+						body = `{"body":"A note","start":false}`
+					}
+					call(http.MethodPost, "comments", body, name+key)
 					after := read()
 					if len(after.Jobs) != len(before.Jobs) || after.StepTurn() != before.StepTurn() || after.Thread.Backlog != before.Thread.Backlog || (after.Thread.StartedAt == nil) != (before.Thread.StartedAt == nil) {
 						t.Fatal("comment started work or changed the turn")
@@ -248,7 +314,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					}
 				}
 				wantOffer := ""
-				if v.turn == "review" {
+				if v.turn == "review" && !v.stale {
 					wantOffer = v.result
 					if wantOffer == "" {
 						wantOffer = "finish"
@@ -257,8 +323,14 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				if offer != wantOffer {
 					t.Errorf("offered %q, want %q", offer, wantOffer)
 				}
-				if row.Review == nil || row.Review.Paired != wantBack || row.Review.SendBack != wantBack || row.Review.TakeOver != v.dispute || row.Review.Restart != (v.stopped && !wantBack) {
+				if row.Review == nil || row.Review.Paired != wantBack || row.Review.SendBack != wantBack || row.Review.CommentBack != wantComment || row.Review.TakeOver != (v.dispute && wantBack) || row.Review.Restart != (v.stale || v.stopped && !v.paired) {
 					t.Fatalf("unexpected review: %+v", row.Review)
+				}
+				if v.report && !v.stale && !v.question {
+					res := keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/jobs", `{"repository":"widget","task":"Build"}`, namedPrincipalToken("alice"), name+"-again")
+					if res.Code != http.StatusConflict {
+						t.Fatalf("restart of a current check: %d", res.Code)
+					}
 				}
 				if !back {
 					merge := keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/merge", "", namedPrincipalToken("alice"), "")
@@ -278,13 +350,28 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						h.folders.sync(folder)
 					}
 				}
+				if v.stale && !back {
+					call(http.MethodPost, "jobs", `{"repository":"widget","task":"Build"}`, name+"-again")
+					after := read()
+					last := after.Steps[len(after.Steps)-1]
+					if len(after.Jobs) != len(snap.Jobs)+1 || last.JobID != after.Jobs[len(snap.Jobs)].ID || last.Agent != "tester" || last.Kind != "check" || last.State != restjobs.StatusQueued {
+						t.Fatalf("did not queue a fresh check: %+v", last)
+					}
+					return
+				}
 				if back || offer == "" {
 					res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", `{"agent":"builder","checker":"tester"}`, namedPrincipalToken("alice"), name+"-send")
 					if (res.Code/100 == 2) != wantBack {
 						t.Fatalf("send back: %d %s", res.Code, res.Body)
 					}
-					if wantBack {
+					if wantComment {
+						call(http.MethodPost, "comments", `{"body":"Fix the title"}`, name+"-note")
+					}
+					if wantBack || wantComment {
 						after := read()
+						if wantComment && len(after.Steps) != 0 {
+							t.Fatal("comment started another pair")
+						}
 						if len(after.Jobs) != len(snap.Jobs)+1 || after.Jobs[len(snap.Jobs)].Request.Agent != "builder" {
 							t.Fatal("send back did not start Build")
 						}

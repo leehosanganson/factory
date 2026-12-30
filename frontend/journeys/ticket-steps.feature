@@ -21,6 +21,14 @@ Feature: Build and check on one ticket
     Then the ticket is done
     And the note "recipe" in the folder "kitchen" says "Bread"
 
+  Scenario: Change a criterion after a pass and ask only Tester to check again
+    When I give "Write the recipe" to Claude Code and Tester
+    Then the proof for the recipe says "Bread in recipe.md"
+    When I edit the recipe criterion and ask for another check
+    Then the proof for the recipe says "Bread in recipe.md"
+    When I approve the result
+    Then the ticket is done
+
   Scenario: Two failed checks leave the next move to me
     When I give "Write the recipe without bread" to Claude Code and Tester
     Then the proof for the recipe says "Round 2"

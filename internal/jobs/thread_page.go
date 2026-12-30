@@ -70,6 +70,7 @@ func (row *threadRow) scan(rows *sql.Rows) error {
 		}
 		t.OwnerChangedAt = &at
 	}
+	row.hasCriteria = !line.createdAt.IsZero()
 	row.change.noteCriterion(line)
 	row.change.note(field.at, field.by)
 	if written.Valid {

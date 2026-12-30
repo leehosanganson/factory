@@ -188,8 +188,8 @@ function stoppedNextStep(canContinue: boolean, canStartAgain: boolean, canClose:
   if (failure === 'workspace') return 'The admin should check this project in Settings before you try again.';
   return canStartAgain ? undefined : 'Send back with new instructions.';
 }
-// StartAgain sends a failed, stopped or interrupted request's own task again as a follow-up, so the owner does not retype it.
-function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boolean; start: () => Promise<boolean> }) {
+// Reuse the original task for a stopped run or an out-of-date check.
+function StartAgain({ busy, secondary, start, check }: { busy: boolean; secondary?: boolean; start: () => Promise<boolean>; check?: boolean }) {
   const [error, setError] = useState('');
   async function click() {
     setError('');
@@ -199,7 +199,7 @@ function StartAgain({ busy, secondary, start }: { busy: boolean; secondary?: boo
   return (
     <div className="start-again">
       <button type="button" className={secondary ? 'secondary' : undefined} disabled={busy} onClick={() => void click()}>
-        Start again
+        {check ? 'Check again' : 'Start again'}
       </button>
       {error && (
         <p className="error" data-message="error">
@@ -1099,7 +1099,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const lastStep = thread.steps?.at(-1);
   const pair = thread.review?.paired ? lastStep : undefined;
   const retryableRun = lastStep ? !!thread.review?.restart : !!stoppedHere;
-  const canStartAgain = !pair && !!job && (delivery && !thread.step_turn ? delivery.state === 'refused' || !!delivery.queued : retryableRun) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const recheck = !!lastStep?.report && retryableRun;
+  const canStartAgain = !!job && (delivery && !thread.step_turn ? delivery.state === 'refused' || !!delivery.queued : retryableRun) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && (!pendingAnswer || recheck) && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
   const notesResult = review.notes?.shown ? review.notes : undefined;
@@ -1107,7 +1108,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const notesRefused = !notesWait && !!notesResult?.decision.refusal;
   // The row belongs to the notes, also to say that they were refused, unless Approve needs it.
   const notesRow = notesWait || (notesRefused && !approvable);
-  const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable || notesWait}
+  const restart = !delivery && canStartAgain && <StartAgain key={job.id} check={recheck} busy={threadPending} secondary={approvable || notesWait}
     start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
   const running = key === 'working' && job?.status === 'running' && !job.interrupted && !job.stopping;
   const step = running && (job.recorded_progress ?? job.progress);
@@ -1176,7 +1177,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       {deliveryAction}
       {restart}
     </div>}
-    {!copy && restart}
+    {!copy && !pair && restart}
     {!delivery && job?.status === 'succeeded' && !isNotebookJob(job) && <ResultLinks job={job} secondary={pendingAnswer || approvable || !open} lands={!!target && !earlierChange} />}
     {!copy && !reasonFirst && said}
   </>;
@@ -1259,7 +1260,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       if (lastStep && (running || job.status === 'queued') && !canStop && !step && !job.steps?.length && !job.notes?.length && !threadStopping) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={pair ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={pairApproval} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
+    decision={pair ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={pairApproval} restart={restart} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
       const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}

@@ -26,8 +26,8 @@ if asked '^Count the stars'; then
   echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}'
   exec sleep 40
 fi
-if asked 'Check the work read-only' && asked 'The note names bread'; then
-  line=$(printf '%s' "$prompt" | awk -F: '/: "The note names bread"$/ {print $1;exit}')
+if asked 'Check the work read-only' && asked 'names bread'; then
+  line=$(printf '%s' "$prompt" | awk -F: '/: "The (note|recipe) names bread"$/ {print $1;exit}')
   answer=needs_changes; passed=false; proof='Bread missing'
   if grep -q 'Bread' recipe.md && asked 'I wrote the recipe'; then
     answer=good; passed=true; proof='Bread in recipe.md'
