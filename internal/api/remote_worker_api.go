@@ -643,7 +643,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var agentPrompt string
 	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
-		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning)
+		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning, reply)
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {

@@ -2534,6 +2534,7 @@
       "post": {
         "operationId": "planGoal",
         "summary": "Create and assign a planning ticket",
+        "description": "The ticket includes the goal, any description and date, and public titles of open work. As space permits, it asks for one plan note (edits in the reply on revision) and ordered ticket suggestions ending with 2–5 observable checks under 'Done when:'. These instructions do not enforce a hand-in format or start the suggested work.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -2576,6 +2577,7 @@
       "post": {
         "operationId": "acceptGoalProposals",
         "summary": "Make Todo tickets owned by the person accepting the proposals",
+        "description": "A single 'Done when:' line followed by 2–5 consecutive '- ' items at the end of a proposal or immediately before 'Result:' becomes the ticket's initial unchecked success criteria. Each item must contain 1–500 characters of valid criterion text. The list leaves the ticket text. Missing or invalid lists leave the text intact. Retries return the same ticket without adding checks again.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -4464,7 +4466,7 @@
       "post": {
         "operationId": "addThreadComment",
         "summary": "Comment on a ticket",
-        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. A comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other members never start project work. Anyone with ticket access can request a read-only reply by mentioning a supported agent in a comment that does not start work. Dashboard sessions also require CSRF and same origin.",
+        "description": "Requires Idempotency-Key per person and Thread. A retained identical replay returns the original entry. By default a comment by the submitter or the current owner on an open idle Thread with Jobs starts a follow-up. A person can use reply_only=true to request replies to mentions instead. During active work it is stored for the next run. Only the submitter, or the current owner for a Job they started, may specify steer_job_id for a running Job. By default this saves a steer_note for the next eligible claim without starting work or requesting an agent reply. With stop=true the caller must also be able to stop the Job and start work. The stop and instruction are saved together. At Job completion the first pending instruction starts a follow-up in the same transaction; additional instructions or a refused start remain next_run notes. A queued Job stops immediately. An already finished target starts a follow-up immediately if idle, otherwise the message becomes a next_run note. Changing stop on replay conflicts. Other members never start project work. Anyone with ticket access can request a reply by mentioning a supported agent in a comment that does not start work. With PostgreSQL and a compatible Worker a reply can include new tickets and notes, except on a planning ticket. There a mention can only get a reply; a planning run can make notes and propose tickets. Dashboard sessions also require CSRF and same origin.",
         "x-allowed-roles": [
           "operator",
           "submitter (own, assigned or visible project)"
@@ -6612,7 +6614,7 @@
       },
       "RemoteWorkerHandIn": {
         "type": "object", "additionalProperties": false, "required": [ "files" ],
-        "description": "What the agent left in its hand-in folder. Only with the status succeeded, and only when the claim carried hand_in. Replies to mentions on planning tickets never carry hand_in. The Controller accepts at most 5 note and 10 ticket files in the project of the run. A ticket file may begin with a block between lines of three dashes. Use assign: NAME for a new ticket, or add ticket: A-61 to assign an existing ticket and leave the text as a comment. An assignment to an agent queues work, up to five consecutive starts by agents. Unless an owner was chosen or cleared, the receiving ticket inherits the sending ticket’s owner only if that user is enabled and can open every project used by the receiving ticket and its Jobs. The Controller acts with the rights that the person who asked has now, and adds a list of what it made and refused to the reply. A refused file does not fail the run. An exact retry makes nothing twice. When the project cannot be reached now, the answer is 503 and nothing is recorded, so the Worker sends the same request again.",
+        "description": "What the agent left in its hand-in folder. Only with the status succeeded, and only when the claim carried hand_in. Replies to mentions on planning tickets never carry hand_in. The Controller accepts at most 5 note and 10 ticket files in the project of the run. A ticket file may begin with a block between lines of three dashes. Use assign: NAME for a new ticket, or add ticket: A-61 to assign an existing ticket and leave the text as a comment. A reply to a mention cannot assign the ticket it replies to. An assignment to an agent queues work, up to five consecutive starts by agents. Unless an owner was chosen or cleared, the receiving ticket inherits the sending ticket’s owner only if that user is enabled and can open every project used by the receiving ticket and its Jobs. The Controller acts with the rights that the person who asked has now, and adds a list of what it made and refused to the reply. A refused file does not fail the run. An exact retry makes nothing twice. When the project cannot be reached now, the answer is 503 and nothing is recorded, so the Worker sends the same request again.",
         "properties": {
           "files": {
             "type": "array", "minItems": 1, "maxItems": 40,
@@ -6919,6 +6921,11 @@
         "properties": {
           "steerable_job_id": { "type": "string", "format": "uuid", "description": "Running Job the caller can steer. Omitted otherwise." },
           "steerable_now": { "type": "boolean", "description": "True only with steerable_job_id when a note to that Job can reach its agent before the next run: the current attempt announced live notes, its lease is valid, no stop is requested, and fewer than 3 interruption batches have been taken. Omitted otherwise." },
+          "unavailable_agents": {
+            "type": "array",
+            "description": "Known but unavailable agents on the first page. Match these for reply_only but do not suggest them. Omitted when empty.",
+            "items": { "$ref": "#/components/schemas/Mention" }
+          },
           "mention_choices": {
             "type": "array",
             "description": "Available mentions on the first page, omitted when empty.",
@@ -6948,6 +6955,7 @@
           "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a Job on this ticket. Without stop=true it must be running. Limits the cleaned body to 8192 UTF-8 bytes." },
           "stop": { "type": "boolean", "default": false, "description": "Requires steer_job_id. Save the instruction and request a stop together." },
           "start": { "type": "boolean", "default": true, "description": "With false the comment never starts work or a reply. The next run still reads it. Not allowed with steer_job_id." },
+          "reply_only": { "type": "boolean", "default": false, "description": "Allow replies to agent mentions without starting a follow-up, even on an idle ticket. The reply can assign new tickets and other tickets the person may assign, but not this ticket. Only for a person's comment without start or steer_job_id." },
           "body": {
             "type": "string",
             "minLength": 1,
