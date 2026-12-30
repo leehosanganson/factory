@@ -29,10 +29,8 @@ func (s *PostgresStore) FreshCopy(ctx context.Context, thread, job, person, work
  AND (t.submitter=$3 OR t.owner=$3) AND j.status='queued' AND NOT j.cancellation_requested
  AND j.request_json::jsonb->>'agent'=$4 AND COALESCE(j.request_json::jsonb->>'_fresh','')<>$5
  AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs other JOIN factory_jobs run ON run.id=other.job_id
- LEFT JOIN factory_rest_worker_ownership owner ON owner.job_id=other.job_id
- ` + postgresMoveState + `
- WHERE other.thread_id=t.id AND other.position<m.position AND (run.status IN ('queued','running') OR (owner.worker_id=$6 AND NOT move.pending)))`
-	args := []any{thread, job, person, agent, target, worker}
+ WHERE other.thread_id=t.id AND other.position<m.position AND run.status IN ('queued','running'))`
+	args := []any{thread, job, person, agent, target}
 	if !confirm {
 		var ok bool
 		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_jobs j,`+eligible+`)`, args...).Scan(&ok)

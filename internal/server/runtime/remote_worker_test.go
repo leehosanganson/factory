@@ -395,6 +395,29 @@ func TestNotSentFinishesOnOlderController(t *testing.T) {
 	}
 }
 
+func TestMissingFilesFinishesOnOlderController(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var value remoteWorkerFinish
+		if err := json.NewDecoder(r.Body).Decode(&value); err != nil {
+			t.Error(err)
+		}
+		if value.Evidence.Failure == "no_files" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if value.Status != restjobs.StatusFailed || value.Evidence.Failure != restjobs.FailureWorkspace {
+			t.Error("expected legacy workspace failure")
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: "no_files"}}
+	if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRefusedPushFinishesOnOlderController(t *testing.T) {
 	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Publication: &restjobs.RemotePublicationResult{}, Evidence: remoteWorkerEvidence{Failure: "push_refused"}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

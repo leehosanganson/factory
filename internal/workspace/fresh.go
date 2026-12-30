@@ -209,6 +209,19 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace) (Workspace, err
 	return ws, nil
 }
 
+// TicketCheckoutMissing distinguishes an absent or unfinished private copy
+// from an unreadable checkout. Legacy linked worktrees also have no identity.
+func TicketCheckoutMissing(threads, id string) bool {
+	dir := filepath.Join(threads, id)
+	if _, err := os.Lstat(dir); err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	return checkOldTicket(dir, id) == nil
+}
+
 func checkOldTicket(dir, id string) error {
 	if err := verifyProtectedDir(dir); err != nil {
 		return err

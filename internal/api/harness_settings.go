@@ -789,15 +789,15 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		source = cmp.Or(h.harness.compute[id].name, id)
 	}
 	h.harness.mu.Unlock()
-	if target != "" && target != id {
+	if target != "" {
 		if pg, ok := store.(*restjobs.PostgresStore); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			local, err := pg.LocalFilesWorker(job, false, h.reviewDestination(project))
+			local, missing, err := pg.LocalFiles(job, false, h.reviewDestination(project))
 			if err == restjobs.ErrReviewChanged {
 				return restjobs.FailureReviewChanged.Reason()
 			}
-			if err == nil && local == "" {
+			if err == nil && local == "" && target != id {
 				if worker, _, there := h.filesWorker(target); there && !worker.movePR {
 					return restjobs.FailureUpdateWorker.Reason()
 				}
@@ -806,8 +806,11 @@ func (h *Handler) filesWait(job, agent, project string) string {
 			if fresh, err := pg.ConfirmedFreshCopy(ctx, job, target, agent, revision); err == nil && fresh {
 				return ""
 			}
+			if missing {
+				return restjobs.FailureNoFiles.Reason()
+			}
 		}
-		if targetWorker, _, connected := h.filesWorker(target); !connected || !slices.Contains(targetWorker.former, id) {
+		if targetWorker, _, connected := h.filesWorker(target); target != id && (!connected || !slices.Contains(targetWorker.former, id)) {
 			return "Waiting for files on " + source
 		}
 	}

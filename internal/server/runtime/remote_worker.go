@@ -826,6 +826,10 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Usage = nil
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
+	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailureNoFiles {
+		outcome.Evidence.Failure = restjobs.FailureWorkspace
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailureWorkflowPermission {
 		outcome.Evidence.Failure = restjobs.FailurePushRefused
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
@@ -1441,13 +1445,14 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	var root string
-	if claim.Publication != nil && claim.Publication.Moved {
-		// The checked review supplies the workspace. Do not clone the base branch first.
-		if !isNativeAdapter(profile.Adapter) {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
+	if claim.Publication != nil && claim.Publication.Moved && !isNativeAdapter(profile.Adapter) {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
+	}
+	// Native continuations get their source from the review, not the base branch.
+	if claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter) {
+		if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
-	} else if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	publisher := client.publisher
 	if project != nil {

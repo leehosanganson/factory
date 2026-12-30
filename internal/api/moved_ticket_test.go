@@ -17,6 +17,52 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 	}
 }
 
+func TestPostgresMissingFilesChoice(t *testing.T) {
+	f := newFilesTicket(t)
+	f.follow("widget", "codex")
+	h := f.h
+	a := h.harness.agents["codex"]
+	a.created = createdAgent{worker: "one", harness: "codex"}
+	a.moved = 2
+	h.harness.isolation["one"] = workerIsolation{moveAgents: true, seen: f.now}
+	claim := func(key string, status int) remoteClaimResponse {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(fmt.Sprintf(`{"claim_id":%q,"worker_id":"one","boot_id":"boot","repositories":["widget"],"thread_sessions":true,"sandboxed":true,"ready_agents":["codex"]}`, key)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+		req.Header.Set("Factory-Agent-Sessions", "1")
+		req.Header.Set("Factory-Fresh-Copy", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		var got remoteClaimResponse
+		if w.Code != status || status == 200 && json.Unmarshal(w.Body.Bytes(), &got) != nil {
+			t.Fatalf("claim %s = %d", key, w.Code)
+		}
+		return got
+	}
+	attempt := claim("retry", 200).Attempt
+	if err := f.store.FinishRemoteAttempt(restjobs.AttemptHandle{JobID: f.next, WorkerID: attempt.WorkerID, BootID: attempt.BootID, Generation: attempt.Generation, OwnerToken: attempt.OwnerToken}, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: "no_files"}); err != nil {
+		t.Fatal(err)
+	}
+	f.claims++
+	f.follow("widget", "codex")
+	claim("before", 204)
+	if got := h.filesWait(f.next, "codex", "widget"); got != restjobs.FailureNoFiles.Reason() {
+		t.Fatalf("wrong reason for waiting: %q", got)
+	}
+	ticket, err := f.store.GetThread(f.thread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	choice := h.freshChoice(t.Context(), ticket, "alice", nil)
+	if choice == nil || choice.Destination != "one" || h.freshChoice(t.Context(), ticket, "alice", choice) == nil {
+		t.Fatal("cannot confirm on the computer that reported no files")
+	}
+	if c := claim("confirmed", 200); !c.FreshCopy || c.Job.ID != f.next {
+		t.Fatal("missing approved checkout")
+	}
+}
+
 func movedTicketFresh(t *testing.T, mode string) {
 	f := newFilesTicket(t)
 	f.follow("widget", "codex")

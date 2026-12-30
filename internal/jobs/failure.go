@@ -32,6 +32,7 @@ const (
 	FailurePublish            Failure = "publish"
 	FailureSecret             Failure = "secret"
 	FailurePushRefused        Failure = "push_refused"
+	FailureNoFiles            Failure = "no_files"
 	FailureWorkspace          Failure = "workspace"
 	FailureWorker             Failure = "worker_lost"
 	FailureSandbox            Failure = "sandbox"
@@ -66,6 +67,7 @@ var failureReasons = map[Failure]string{
 	FailurePublish:            "Factory could not confirm that the changes were published.",
 	FailureSecret:             "Factory found a possible secret and did not send the work.",
 	FailurePushRefused:        "The provider refused the push.",
+	FailureNoFiles:            "This computer has no files for this ticket. Confirm a fresh start to continue.",
 	FailureWorkspace:          "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:             "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:            "The sandbox or AI service was unavailable.",

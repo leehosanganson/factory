@@ -446,6 +446,83 @@ func TestPostgresFreshAfterCancel(t *testing.T) {
 	localFreshCopyWithDiscussion(t, got.Attempt.WorkerID)
 }
 
+func TestPostgresMissingFreshCheckout(t *testing.T) {
+	for _, target := range []string{"alder", "birch", "cedar"} {
+		t.Run(target, func(t *testing.T) {
+			s, expire := runtimePostgresStoreWithExpiry(t)
+			root, _ := newDownloadTestRepo(t)
+			results := map[string]string{"birch": resolvedTempDir(t), "alder": resolvedTempDir(t), "cedar": resolvedTempDir(t)}
+			c := &agentGitController{worker: "birch"}
+			id := runScriptAttempt(t, c, 0, scriptAgent{script: "echo private > draft"}, []string{"true"}, root, results["birch"], nil)
+			req := restjobs.Request{Repository: "widget", Task: "first", Agent: "writer"}
+			ticket, _, err := s.AdmitSessionThreadAs("first", "alice", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			take := func(key, worker string) (restjobs.AttemptClaim, error) {
+				return s.ClaimRemoteAttemptWithHarness(t.Context(), key, worker, "boot", []string{"widget"}, true, []string{"writer"}, []restjobs.HarnessSelection{{Agent: "writer", SessionRevision: 2}})
+			}
+			queue := func(key string) string {
+				t.Helper()
+				_, job, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, key, "alice", req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return job.ID
+			}
+			confirm := func(job, worker string) {
+				t.Helper()
+				if ok, err := s.FreshCopy(t.Context(), ticket.Thread.ID, job, "alice", worker, "writer", 2, true); err != nil || !ok {
+					t.Fatal("confirmation refused", err)
+				}
+			}
+			first, err := take("first", "birch")
+			if err != nil || s.FinishRemoteAttempt(first.Attempt, restjobs.StatusSucceeded, restjobs.VerificationEvidence{}) != nil {
+				t.Fatal("first run", err)
+			}
+			confirm(queue("move"), "alder")
+			move, err := take("move", "alder")
+			if err != nil || !move.FreshCopy {
+				t.Fatal("move", err)
+			}
+			expire(move.Job.ID)
+			if err := s.ResolveInterrupted(move.Job.ID, restjobs.InterruptedDispositionFailed); err != nil {
+				t.Fatal(err)
+			}
+			queue("retry")
+			retry, err := take("retry", "alder")
+			if err != nil || retry.FreshCopy {
+				t.Fatal("retry", err)
+			}
+			c.worker = "alder"
+			runScriptAttempt(t, c, 1, scriptAgent{script: "exit 1"}, nil, root, results["alder"], nil)
+			if c.finished.Evidence.Failure != "no_files" {
+				t.Fatalf("missing checkout: %s", c.finished.Evidence.Failure)
+			}
+			if err := s.FinishRemoteAttempt(retry.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: c.finished.Evidence.Failure}); err != nil {
+				t.Fatal(err)
+			}
+			job := queue("recover")
+			if _, err := take("unconfirmed", target); !errors.Is(err, restjobs.ErrNoQueuedJobs) {
+				t.Fatal("took job without confirmation", err)
+			}
+			confirm(job, target)
+			got, err := take("recover", target)
+			if err != nil || !got.FreshCopy {
+				t.Fatal("recovery", err)
+			}
+			c.worker, c.freshHistory = target, "first task"
+			runScriptAttempt(t, c, 2, scriptAgent{script: "test ! -e draft && test -f keep.txt"}, []string{"true"}, root, results[target], nil)
+			if c.finished.Status != restjobs.StatusSucceeded {
+				t.Fatal(c.finished.Evidence.Failure)
+			}
+			if target == "birch" {
+				checkKeptDraft(t, filepath.Join(results[target], aliasDirectory("widget"), "threads"), id, "draft", "private\n")
+			}
+		})
+	}
+}
+
 func TestLocalFreshCopyWithDiscussion(t *testing.T) {
 	localFreshCopyWithDiscussion(t, "alder")
 }
@@ -537,7 +614,7 @@ func TestFreshPreparationRetry(t *testing.T) {
 	const ticket = "00000000-0000-4000-8000-000000000010"
 	const retry = "00000000-0000-4000-8000-000000000012"
 	root, _ := newDownloadTestRepo(t)
-	for _, stop := range []string{"folder", "complete", "link", "linked worktree", "collision", "identity", "permissions"} {
+	for _, stop := range []string{"folder", "unfinished checkout", "complete", "link", "linked worktree", "collision", "identity", "permissions"} {
 		t.Run(stop, func(t *testing.T) {
 			results := resolvedTempDir(t)
 			copies := filepath.Join(results, aliasDirectory("widget"), "threads")
@@ -554,12 +631,17 @@ func TestFreshPreparationRetry(t *testing.T) {
 				t.Fatal(err)
 			}
 			switch stop {
-			case "complete":
+			case "complete", "unfinished checkout":
 				ws, err := m.CreateContext(t.Context(), ticket)
 				if err != nil {
 					t.Fatal(err)
 				}
 				mustWrite(t, filepath.Join(ws.WorktreePath, "draft"), "unsent", 0600)
+				if stop == "unfinished checkout" {
+					if err := os.Remove(filepath.Join(dir, ".source-revision.json")); err != nil {
+						t.Fatal(err)
+					}
+				}
 			case "link":
 				err = os.Symlink(other, dir)
 			default:
@@ -589,9 +671,13 @@ func TestFreshPreparationRetry(t *testing.T) {
 				runScriptAttempt(t, c, run, scriptAgent{script: "test -f keep.txt && test ! -e draft"}, []string{"true"}, root, results, nil)
 				return c.finished.Status
 			}
-			recoverable := stop == "folder" || stop == "complete"
-			if stop == "folder" && (attempt(1, "") != restjobs.StatusFailed || attempt(0, "") != restjobs.StatusFailed) {
-				t.Fatal("recovered without confirmation")
+			recoverable := stop == "folder" || stop == "complete" || stop == "unfinished checkout"
+			if stop == "folder" || stop == "unfinished checkout" {
+				c := &agentGitController{}
+				runScriptAttempt(t, c, 1, scriptAgent{script: "exit 1"}, nil, root, results, nil)
+				if c.finished.Evidence.Failure != "no_files" || attempt(0, "") != restjobs.StatusFailed {
+					t.Fatal("expected a missing checkout that needs confirmation")
+				}
 			}
 			status := attempt(2, "first task")
 			want, path := restjobs.StatusFailed, dir
@@ -621,12 +707,6 @@ func TestMovedReviewCheckout(t *testing.T) {
 	}
 	first := c.finished.Publication.Outcome
 	before := folderSnapshot(t, birch)
-	run("fetch", bare, first.Branch)
-	run("checkout", "--detach", "FETCH_HEAD")
-	mustWrite(t, filepath.Join(root, "keep.txt"), "first\nhuman\n", 0600)
-	run("commit", "-qam", "reviewer")
-	run("push", bare, "HEAD:refs/heads/"+first.Branch)
-	run("checkout", "--detach", "HEAD~2")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/7" {
 			t.Errorf("unexpected review write %s %s", r.Method, r.URL.Path)
@@ -642,8 +722,17 @@ func TestMovedReviewCheckout(t *testing.T) {
 	defer server.Close()
 	publisher := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), restprovider.GitPushBranchWithToken)
 	c.worker = "alder"
-	c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: first.Repository, BaseBranch: "main", PullNumber: 7, Branch: first.Branch, PreviousCommit: first.Commit}
-	for i, change := range []string{"grep -qx human keep.txt && echo second >> keep.txt", "grep -qx second keep.txt && echo third >> keep.txt"} {
+	c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: first.Repository, BaseBranch: "main", PullNumber: 7, Branch: first.Branch, PreviousCommit: first.Commit, Moved: true}
+	for i, change := range []string{"grep -qx first keep.txt && echo second >> keep.txt", "grep -qx human keep.txt && echo third >> keep.txt"} {
+		if i == 1 {
+			c.review.Moved = false
+			run("fetch", bare, first.Branch)
+			run("checkout", "--detach", "FETCH_HEAD")
+			mustWrite(t, filepath.Join(root, "keep.txt"), "first\nhuman\nsecond\n", 0600)
+			run("commit", "-qam", "reviewer")
+			run("push", bare, "HEAD:refs/heads/"+first.Branch)
+			run("checkout", "--detach", "HEAD~3")
+		}
 		runScriptAttempt(t, c, i+1, scriptAgent{script: change}, []string{"true"}, root, alder, publisher)
 		if c.finished.Status != restjobs.StatusSucceeded || c.finished.Publication == nil || c.finished.Publication.Outcome == nil {
 			t.Fatalf("correction %d failed: %s", i+1, c.finished.Evidence.Failure)
@@ -831,7 +920,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 }
 
 func TestPostgresStoppedMove(t *testing.T) {
-	for _, report := range []string{"before start", "after start", "no report"} {
+	for _, report := range []string{"before start", "after start", "no report", "missing closed", "missing branch", "missing commit", "missing advanced", "missing open", "partial open"} {
 		t.Run(report, func(t *testing.T) {
 			s, expire := runtimePostgresStoreWithExpiry(t)
 			root, git := newDownloadTestRepo(t)
@@ -873,17 +962,72 @@ func TestPostgresStoppedMove(t *testing.T) {
 			birch, alder := resolvedTempDir(t), resolvedTempDir(t)
 			runScriptAttempt(t, &agentGitController{worker: "birch"}, 0, scriptAgent{script: "echo birch > keep.txt; exit 1"}, nil, root, birch, nil)
 			move, policy := claim("move", "alder")
+			var reads atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reads.Add(1)
 				pr := restprovider.PullRequest{Number: 3, URL: out.URL, State: "open"}
 				pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = out.Branch, out.Commit, dest.Repository
 				pr.Base.Ref, pr.Base.Repo.FullName = "main", dest.Repository
-				if report == "before start" {
+				switch report {
+				case "before start", "missing closed":
 					pr.State = "closed"
+				case "missing branch":
+					pr.Head.Ref = "changed"
+				case "missing commit":
+					pr.Head.SHA = strings.Repeat("f", len(out.Commit))
 				}
 				_ = json.NewEncoder(w).Encode(pr)
 			}))
 			defer server.Close()
 			p := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
+			if strings.HasPrefix(report, "missing") || report == "partial open" {
+				expire(move.JobID)
+				if err := s.ResolveInterrupted(move.JobID, restjobs.InterruptedDispositionFailed); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "resume", "alice", req); err != nil {
+					t.Fatal(err)
+				}
+				a, resume := claim("resume", "alder")
+				if report == "missing advanced" {
+					mustWrite(t, filepath.Join(root, "keep.txt"), "later\n", 0600)
+					git("commit", "-qam", "later")
+					git("push", bare, "HEAD:refs/heads/"+out.Branch)
+				}
+				copies := filepath.Join(alder, aliasDirectory("widget"), "threads")
+				const id = "00000000-0000-4000-8000-000000000010"
+				if report == "partial open" {
+					if err := os.MkdirAll(filepath.Join(copies, id), 0700); err != nil {
+						t.Fatal(err)
+					}
+					mustWrite(t, filepath.Join(copies, id, "draft"), "private", 0600)
+				}
+				c := &agentGitController{worker: "alder", review: &resume}
+				var prompt string
+				runScriptAttempt(t, c, 2, scriptAgent{script: "test $(git rev-parse HEAD) = " + out.Commit, prompt: &prompt}, []string{"true"}, root, alder, p)
+				var want restjobs.Failure
+				switch report {
+				case "missing closed":
+					want = restjobs.FailureReviewClosed
+				case "missing branch", "missing commit", "missing advanced":
+					want = restjobs.FailureReviewChanged
+				}
+				if reads.Load() != 1 || c.finished.Evidence.Failure != want || (prompt != "") != (want == "") {
+					t.Fatalf("review reads=%d agent ran=%t failure=%s, want %s", reads.Load(), prompt != "", c.finished.Evidence.Failure, want)
+				}
+				if want != "" {
+					if err := s.FinishRemoteAttempt(a, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: want}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if report == "partial open" {
+					kept := filepath.Join(copies, ".kept-"+id+"-00000000-0000-4000-8000-000000000012", "draft")
+					if data, err := os.ReadFile(kept); err != nil || string(data) != "private" {
+						t.Fatal("lost partial folder", err)
+					}
+				}
+				return
+			}
 			c := &agentGitController{delivery: true, worker: "alder", review: &policy}
 			runScriptAttempt(t, c, 1, scriptAgent{script: "echo alder > keep.txt"}, []string{"false"}, root, alder, p)
 			holder, results := "alder", alder
@@ -979,6 +1123,7 @@ func TestPostgresResumeReview(t *testing.T) {
 					t.Fatal(err)
 				}
 				a = claim("unfinished")
+				runScriptAttempt(t, &agentGitController{}, 0, scriptAgent{script: "echo ok"}, []string{"true"}, root, results, nil)
 				p := restprovider.NewGitHubPublisher("fake", nil, nil)
 				runScriptAttempt(t, c, 1, scriptAgent{script: "echo draft > keep.txt"}, []string{"false"}, root, results, p)
 				if c.finished.Evidence.Failure != restjobs.FailureChecks {
@@ -1025,7 +1170,7 @@ func TestReviewCheckout(t *testing.T) {
 			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c := &agentGitController{delivery: true}
 			p := restprovider.NewGitHubPublisher("fake", nil, nil)
-			if mode == "returning" || mode == "dirty" {
+			if mode != "dirty equal" {
 				script := "echo ok"
 				if mode == "dirty" {
 					script = "echo draft > keep.txt; exit 1"

@@ -130,7 +130,8 @@ func postgresFilesSource(notebook string) string {
 	return ` LEFT JOIN LATERAL (SELECT first_value(owner.worker_id) OVER (ORDER BY CASE
 			WHEN run.status='succeeded' OR run.request_json::jsonb->>'_fresh' IS NOT NULL OR saved.policy_json::jsonb->>'moved'='true'
 			THEN -earlier.position ELSE earlier.position END) AS worker_id,
-			run.id AS source_id, run.status AS source_status, saved.policy_json
+			run.id AS source_id, run.status AS source_status, saved.policy_json,
+			(report.status='failed' AND report.evidence_json::jsonb->>'failure'='no_files' AND report.evidence_json::jsonb->'run' IS NULL) IS TRUE AS missing
 		FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
@@ -186,23 +187,30 @@ func (s *PostgresStore) FilesWorker(id string, notebook bool) (string, error) {
 
 // LocalFilesWorker excludes work the next Worker can fetch from the same review.
 func (s *PostgresStore) LocalFilesWorker(id string, notebook bool, destination RemotePublicationPolicy) (string, error) {
+	worker, _, err := s.LocalFiles(id, notebook, destination)
+	return worker, err
+}
+
+// LocalFiles also reports whether the last Worker found no checkout to resume.
+func (s *PostgresStore) LocalFiles(id string, notebook bool, destination RemotePublicationPolicy) (string, bool, error) {
 	if err := s.checkOpen(); err != nil {
-		return "", err
+		return "", false, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var worker string
+	var missing bool
 	settings, _ := json.Marshal(destination)
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(files.worker_id,'') FROM factory_jobs j
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(files.worker_id,''), COALESCE(files.missing,false) FROM factory_jobs j
 		JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id `+postgresFilesSource("$2::boolean")+`
-        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresPublishedFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&worker)
+        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresPublishedFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&worker, &missing)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", errors.New("read PostgreSQL Thread files")
+		return "", false, errors.New("read PostgreSQL Thread files")
 	}
 	if worker != "" && destination.Provider != "" {
 		if _, err := savedMoveReview(ctx, s.db, id, destination); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", err
+			return "", false, err
 		}
 	}
-	return worker, nil
+	return worker, missing, nil
 }
