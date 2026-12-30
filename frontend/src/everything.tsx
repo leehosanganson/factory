@@ -102,7 +102,9 @@ function useNotebooks(folders: string): NotebookLoad {
     setPages({});
     const start = orderedReads();
     let stop = () => {};
+    const removed = new Set<string>();
     async function load(name: string, refresh: boolean) {
+      if (removed.has(name)) return;
       const current = start(name);
       let state: NotebookPages;
       let keep = false;
@@ -111,7 +113,18 @@ function useNotebooks(folders: string): NotebookLoad {
         state = { pages: value.pages ?? [], pictures: value.pictures, truncated: value.truncated, failed: false };
       } catch (error) {
         // Keep what a read showed after a transient failure, but not if access was taken away.
-        keep = refresh && !(error instanceof NotebookError && error.code === 'not_found');
+        if (error instanceof NotebookError && error.code === 'not_found') {
+          if (signal.aborted || !current()) return;
+          removed.add(name);
+          setList(previous => previous?.filter(book => book.name !== name));
+          setPages(previous => {
+            const next = { ...previous };
+            delete next[name];
+            return next;
+          });
+          return;
+        }
+        keep = refresh;
         state = { pages: [], truncated: false, failed: true };
       }
       if (!signal.aborted && current()) setPages(previous => keep && previous[name] ? previous : { ...previous, [name]: state });
@@ -148,31 +161,32 @@ type Directory = ReturnType<typeof useProjects>;
 type SearchLoad = { results: PageResult[]; truncated: boolean; searching: boolean; failed: boolean; retry: () => void };
 
 // usePageSearch asks for the pages whose text matches, the same search Ctrl+K makes. An answer for an older search is
-// never shown for the current one.
-function usePageSearch(term: string): SearchLoad {
+// never shown for the current one, even if only the list of accessible notebooks changed.
+function usePageSearch(term: string, list: NotebookSummary[] | undefined): SearchLoad {
   const tooLong = [...term].length > searchLimit;
-  const [answer, setAnswer] = useState<{ q: string; results: PageResult[]; truncated: boolean }>();
+  const [answer, setAnswer] = useState<PageSearch & { q: string; list: NotebookSummary[] }>();
   const [failedFor, setFailedFor] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!term || tooLong) return;
+    if (!term || tooLong || !list) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       findPages<PageSearch>('/search?' + new URLSearchParams({ q: term }), controller.signal)
         .then((data) => {
           if (controller.signal.aborted) return;
-          setAnswer({ q: term, results: data.results ?? [], truncated: data.truncated });
+          const visible = new Set(list.map(book => book.name));
+          setAnswer({ q: term, list, results: (data.results ?? []).filter(hit => visible.has(hit.notebook)), truncated: data.truncated });
           setFailedFor('');
         })
         .catch(() => { if (!controller.signal.aborted) setFailedFor(term); });
     }, searchPauseMs);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [term, tooLong, attempt]);
-  const done = !!term && answer?.q === term;
+  }, [term, tooLong, attempt, list]);
+  const done = !!term && answer?.q === term && answer.list === list;
   return {
     results: done ? answer.results : [],
     truncated: done && answer.truncated,
-    searching: !!term && !tooLong && !done && failedFor !== term,
+    searching: !!term && !!list && !tooLong && !done && failedFor !== term,
     failed: !!term && !tooLong && failedFor === term,
     retry: () => { setFailedFor(''); setAttempt((value) => value + 1); },
   };
@@ -188,7 +202,6 @@ type Row = {
 // its alias otherwise, after the project it is in. Only what the person may see reaches here: the Worker and the request listings already apply that.
 function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages: Record<string, NotebookPages>, results: PageResult[], nameOf: Directory['nameOf']): Row[] {
   const titles = new Map((list ?? []).map((notebook) => [notebook.name, notebook.title || notebook.name]));
-  for (const result of results) if (!titles.has(result.notebook)) titles.set(result.notebook, result.notebook_title || result.notebook);
   const seen = new Set<string>();
   const repeated = new Set<string>();
   for (const [alias, title] of titles) {
@@ -214,7 +227,6 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       agent: thread.assigned_agent || undefined, owner: thread.owner ? thread.owner_name || thread.owner : undefined, textMatch: false,
     });
   }
-  const newest = new Map<string, number>();
   for (const notebook of list ?? []) {
     const book = pages[notebook.name];
     const loaded = book?.pages ?? [];
@@ -236,7 +248,6 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
       const key = `page:${name}/${page.file}`;
       const updated = Date.parse(page.updated_at) || 0;
       keys.add(key);
-      newest.set(key, updated);
       rows.push({
         key, assetID: page.asset_id, kind: 'page', title: page.title || page.file, project: name, label: labelOf(name), updated,
         page, preview: textHits.get(key), href: pageHref(name, page.file), rank: 2, textMatch: textHits.has(key), type: page.type,
@@ -249,7 +260,7 @@ function buildRows(threads: Thread[], list: NotebookSummary[] | undefined, pages
     keys.add(key);
     rows.push({
       key, assetID: result.asset_id, kind: 'page', title: result.title || result.file, project: result.notebook, label: labelOf(result.notebook),
-      updated: newest.get(key) ?? 0, preview: result.snippet, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true, type: result.type,
+      updated: Date.parse(result.updated_at ?? '') || 0, preview: result.snippet, href: pageHref(result.notebook, result.file), rank: 2, textMatch: true, type: result.type,
     });
   }
   return rows;
@@ -437,7 +448,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const params = new URLSearchParams(hash.split('?')[1]);
   const notebook = params.get('notebook') ?? '';
   const picture = notebooks.pages[notebook]?.pictures?.find(item => item.file === params.get('picture'));
-  const search = usePageSearch(term);
+  const search = usePageSearch(term, notebooks.list);
   const tooLong = [...term].length > searchLimit;
   const { nameOf, stored, projects, code } = directory;
   const wantedID = assetID(term);
@@ -514,7 +525,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         const id = codeIDs.get(alias);
         if (!host && ((address.kind !== 'code' && (!id || id !== wantedID)) || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
         items.push({ key: 'code:' + alias, assetID: id, kind: 'code', project: alias, label: nameOf(alias), title: alias,
-          // Factory does not know when the code itself last changed, so this row shows no time.
+          // The Worker does not report the last commit time on the followed branch.
           preview: host, href: project.href, updated: 0, rank: 2, textMatch: false });
       }
     }

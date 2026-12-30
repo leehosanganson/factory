@@ -5027,6 +5027,7 @@
               "properties": {
                 "notebook": {"type": "string"},
                 "notebook_title": {"type": "string"},
+                "updated_at": {"type": "string", "format": "date-time", "description": "When the page file last changed. Older Workers omit it."},
                 "file": {
                   "type": "string",
                   "description": "The page's file name, such as Opening hours.md: up to 120 characters in any script, at most 200 bytes before .md, without / \\ : * ? \" < > | or invisible characters. In a request path it is percent-encoded, as in pages/Opening%20hours.md; no other part of the path may be. A Worker too old for such a name answers 409 worker_outdated."

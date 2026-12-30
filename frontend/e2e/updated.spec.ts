@@ -197,6 +197,39 @@ for (const [size, width, hasTouch] of [['a computer', 1440, false], ['a tablet',
   });
 });
 
+test('Assets search forgets a project when access is withdrawn and asks again', async ({ page }, info) => {
+  const { tell } = await openShop(page, info);
+  let searches = 0;
+  await page.route('**/folder/notebooks/search?*', route => {
+    searches++;
+    return route.fulfill({ json: { results: [{ notebook: 'shop', notebook_title: 'Shop', file: 'plan.md', title: 'The plan', snippet: 'Buy tiles.' }] } });
+  });
+  await go(page, '#everything?q=tiles');
+  await expect(row(page, 'The plan')).toBeVisible();
+  await page.getByRole('button', { name: 'Show cards' }).click();
+  await expect(page.locator('.asset-sample')).toHaveText('Buy tiles.');
+  const before = searches;
+  await page.route('**/folder/notebooks/shop/pages', route => route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
+  await tell('notes', '{"projects":["shop"]}');
+  await expect(page.getByText('The plan', { exact: true })).toHaveCount(0);
+  await expect.poll(() => searches).toBeGreaterThan(before);
+  await expect(page.getByText('Nothing found.', { exact: true })).toBeVisible();
+  await expect(page.locator('.asset-sample')).toHaveCount(0);
+});
+
+test('Assets search dates notes outside the first page of results', async ({ page }, info) => {
+  const { state } = await openShop(page, info);
+  await page.route('**/folder/notebooks/shop/pages', route => route.fulfill({ json: { pages: [], truncated: true } }));
+  await page.route('**/folder/notebooks/search?*', route => route.fulfill({ json: { results: [
+    { notebook: 'shop', file: 'plan.md', title: 'The plan', snippet: 'Buy tiles.', updated_at: state.note },
+    { notebook: 'shop', file: 'old.md', title: 'Older Worker', snippet: 'Sell tiles.' },
+  ] } }));
+  await go(page, '#everything?q=tiles');
+  await expect(row(page, 'The plan').locator('.every-time')).toHaveAttribute('datetime', state.note);
+  await expect(row(page, 'Older Worker')).toBeVisible();
+  await expect(row(page, 'Older Worker').locator('.every-time')).toHaveCount(0);
+});
+
 test('Assets reads only the project that changed, and keeps its rows meanwhile', async ({ page }, info) => {
   const { state, tell } = await openShop(page, info);
   await go(page, '#everything');

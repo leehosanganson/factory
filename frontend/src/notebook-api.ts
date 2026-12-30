@@ -22,7 +22,7 @@ export const notebookChecksSkippedLimitation = 'Factory did not run checks becau
 const base = '/ui/api/v1/folder/notebooks';
 
 export type PageMatch = { file: string; asset_id?: string; title: string; type?: string; snippet: string };
-export type PageResult = PageMatch & { notebook: string; notebook_title: string };
+export type PageResult = PageMatch & { notebook: string; notebook_title: string; updated_at?: string };
 export type PageSearch = { results: PageResult[]; truncated: boolean };
 
 // findPages reads a page search or the pages that link to a page. Both go stale fast, so unlike notebookCall it can be
