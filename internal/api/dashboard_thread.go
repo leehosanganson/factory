@@ -220,6 +220,7 @@ type ownerPullRequest struct {
 	Review *restprovider.PullRequestReview `json:"review,omitempty"`
 	// CanMerge is true when the viewer may approve, which merges the pull request.
 	CanMerge bool `json:"can_merge,omitempty"`
+	Update   bool `json:"update,omitempty"`
 }
 
 // Read only the latest or selected result, never board rows or shared links.
@@ -279,7 +280,11 @@ type dashboardThreadAppendResponse struct {
 // the agent ID. Failure reasons are fixed public sentences.
 func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
 	if row.Title != "" {
-		row.Step = thread.Step
+		if thread.Step != nil {
+			step := *thread.Step
+			step.Conflict = ""
+			row.Step = &step
+		}
 	}
 	thread.Status = row.Status
 	thread.Queued = holds && thread.Queued
@@ -517,6 +522,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			h.loadReview(ctx, job, pullRequest)
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
+			pullRequest.Update = latest && selected && job.Worker != nil && pullRequest.Review != nil && pullRequest.Review.Behind && pullRequest.Head == pullRequest.Commit && pullRequest.Review.State != "changes_requested"
 		}
 		jobs = append(jobs, projected)
 	}

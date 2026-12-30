@@ -52,7 +52,7 @@ var mergeRefusals = []mergeRefusal{
 	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
 	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
 	{restprovider.ErrMergeConflict, http.StatusConflict, "conflicts", "This change conflicts with newer work. Send it back to fix the conflicts."},
-	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "This change is behind the main branch. Update it on GitHub, then try again."},
+	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "Project changed again. Review the updated result before approving."},
 	{restprovider.ErrMergeHeadChanged, http.StatusConflict, "branch_changed", "The pull request changed after this run. Review it on GitHub."},
 	{restprovider.ErrMergeNotPermitted, http.StatusUnprocessableEntity, "not_permitted", "Factory's GitHub access may not merge this pull request."},
 	{restprovider.ErrMergeClosed, http.StatusConflict, "pr_closed", "This pull request was closed on GitHub."},
@@ -106,7 +106,7 @@ func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot 
 		return nil
 	}
 	latest := s.Jobs[len(s.Jobs)-1]
-	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
+	if latest.Failure() == restjobs.FailureReviewConflict || latest.Failure() == restjobs.FailureReviewMoved || !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
 		return nil
 	}
 	if latest.ID != result.ID && latest.Provider != nil {
@@ -127,7 +127,7 @@ func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapsh
 }
 
 func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
-	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
+	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && !pr.Review.Behind && !pr.Review.Unchecked && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
 }
 
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
@@ -259,6 +259,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if review.State != "merged" {
 		if review.Head != "" && !strings.EqualFold(review.Head, job.Provider.Commit) {
 			writeMergeError(w, restprovider.ErrMergeHeadChanged)
+			return
+		}
+		if review.Unchecked {
+			writeError(w, 502, "review_lookup", "Could not check pull request.")
+			return
+		}
+		if review.Behind {
+			writeMergeError(w, restprovider.ErrMergeBehind)
 			return
 		}
 		if err := checkBase(shownBase, review.Base); err != nil {

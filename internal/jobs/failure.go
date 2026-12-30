@@ -6,8 +6,12 @@ import "slices"
 type Failure string
 
 const (
+	FailureAlreadyClosed    Failure = "already_closed"
+	FailureAlreadyMerged    Failure = "already_merged"
 	FailureReviewClosed     Failure = "review_closed"
 	FailureReviewMerged     Failure = "review_merged"
+	FailureReviewMoved      Failure = "review_moved"
+	FailureReviewConflict   Failure = "review_conflict"
 	FailureReviewChanged    Failure = "review_changed"
 	FailureReviewLookup     Failure = "review_lookup"
 	FailureReviewPermission Failure = "review_permission"
@@ -32,14 +36,18 @@ const (
 )
 
 var failureReasons = map[Failure]string{
+	FailureAlreadyClosed:    "Closed",
+	FailureAlreadyMerged:    "Merged",
 	FailureReviewClosed:     "The pull request is closed.",
 	FailureReviewMerged:     "The pull request was merged.",
+	FailureReviewMoved:      "Project changed again.",
+	FailureReviewConflict:   "Unresolved conflict. Check the file before trying again.",
 	FailureReviewChanged:    "The pull request changed. Review it on GitHub.",
-	FailureReviewLookup:     "Factory could not read the pull request. Check GitHub access.",
+	FailureReviewLookup:     "Could not check pull request. Check GitHub access.",
 	FailureReviewPermission: "GitHub denied access. Check permissions.",
 	FailureReviewHistory:    "The branch no longer contains the reviewed commit. Check its history on GitHub.",
 	FailureReviewLocal:      "This computer has work that could be lost. Check its saved copy.",
-	FailureReviewFetch:      "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
+	FailureReviewFetch:      "Could not check pull request. Check GitHub access.",
 	FailureUpdateWorker:     "This computer needs an update.",
 	FailureNoChanges:        "The agent finished without changing any files, so there is no pull request.",
 	FailureTimeout:          "The run reached its time limit.",
@@ -60,7 +68,7 @@ var failureReasons = map[Failure]string{
 // PublicationRefused means the Worker knows it made no provider write.
 func (f Failure) PublicationRefused() bool {
 	switch f {
-	case FailurePushRefused, FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
+	case FailureReviewMoved, FailurePushRefused, FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
 		return true
 	}
 	return false

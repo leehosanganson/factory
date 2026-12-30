@@ -21,20 +21,22 @@ const mergeToken = "ghp-merge-secret-token"
 
 // fakeGitHub answers the pull request, review and merge calls for example/widget#21.
 type fakeGitHub struct {
-	onRead    func()
-	head      string
-	base      string
-	mu        sync.Mutex
-	closed    bool
-	merged    bool
-	review    string // APPROVED, CHANGES_REQUESTED or empty for no review
-	refuse    int    // status for the merge PUT; zero merges
-	message   string // message sent with a refusal
-	dropFirst bool   // merge, then answer the first PUT with 502
-	shas      []string
-	puts      atomic.Int32
-	reached   chan struct{} // closed when a PUT arrives, if set
-	hold      chan struct{} // a PUT waits for this, if set
+	onRead     func()
+	head       string
+	base       string
+	baseSHA    string
+	comparison string
+	mu         sync.Mutex
+	closed     bool
+	merged     bool
+	review     string // APPROVED, CHANGES_REQUESTED or empty for no review
+	refuse     int    // status for the merge PUT; zero merges
+	message    string // message sent with a refusal
+	dropFirst  bool   // merge, then answer the first PUT with 502
+	shas       []string
+	puts       atomic.Int32
+	reached    chan struct{} // closed when a PUT arrives, if set
+	hold       chan struct{} // a PUT waits for this, if set
 }
 
 func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +51,9 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"state":"closed","merged":false}`)
 			return
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q},"head":{"sha":%q}}`, f.merged, f.base, f.head)
+		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q,"sha":%q},"head":{"sha":%q}}`, f.merged, f.base, f.baseSHA, f.head)
+	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/compare/"+f.baseSHA+"..."+f.head:
+		fmt.Fprint(w, f.comparison)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -224,6 +228,21 @@ func (f *mergeFixture) wantOffer(t *testing.T, want bool) {
 		}
 		if name != "submitter" && strings.Contains(body, "ship it") || name == "teammate" && strings.Contains(body, `"review":`) || name == "operator" && !want && strings.Contains(body, `"pull_request":`) {
 			t.Fatalf("%s sees private details: %s", name, body)
+		}
+	}
+}
+
+func TestMergeReviewMoved(t *testing.T) {
+	for _, tc := range []struct {
+		comparison, code string
+		status           int
+	}{{`{"behind_by":1}`, "behind", 409}, {`{}`, "review_lookup", 502}} {
+		head := strings.Repeat("a", 40)
+		f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
+		f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, tc.comparison
+		wantMergeError(t, f.merge(t, alice, true), tc.status, tc.code)
+		if f.github.puts.Load() != 0 {
+			t.Fatal("merged unverified work")
 		}
 	}
 }

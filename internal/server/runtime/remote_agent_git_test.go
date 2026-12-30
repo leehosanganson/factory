@@ -204,7 +204,7 @@ func localPush(t *testing.T, root string) string {
 	bin := t.TempDir()
 	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
 export GIT_ALLOW_PROTOCOL=file
-case " $* " in *' push --porcelain '*|*' clone --template='*)
+case " $* " in *' push --porcelain '*|*' clone --template='*|*' fetch --no-tags --no-recurse-submodules -- '*)
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+restprovider.GitHubWebOrigin+`/acme/widget.git' ;;
 esac
 exec '`+real+`' "$@"
@@ -356,7 +356,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten"} {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -364,7 +364,16 @@ func TestReviewCheckout(t *testing.T) {
 			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
 			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c := &agentGitController{delivery: true}
-			p := restprovider.NewGitHubPublisher("fake", nil, nil)
+			github := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
+					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+				}
+				pr := restprovider.PullRequest{Number: 3, State: "open", URL: "https://github.com/acme/widget/pull/3"}
+				pr.Head.Ref, pr.Head.Repo.FullName, pr.Head.SHA = branch, "acme/widget", folderTestGit(t, bare, "rev-parse", branch)
+				pr.Base.Ref, pr.Base.Repo.FullName, pr.Base.SHA = "main", "acme/widget", folderTestGit(t, bare, "rev-parse", "main")
+				json.NewEncoder(w).Encode(pr)
+			})
+			p := restprovider.NewGitHubPublisherWithTokenPush("fake", &http.Client{Transport: handlerTransport{github}}, restprovider.GitPushBranchWithToken)
 			if mode == "returning" || mode == "dirty" {
 				script := "echo ok"
 				if mode == "dirty" {
@@ -382,9 +391,40 @@ func TestReviewCheckout(t *testing.T) {
 				previous = strings.TrimSpace(run("rev-parse", "HEAD"))
 			}
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
+			script, check := "grep -qx human keep.txt", "true"
+			head := folderTestGit(t, bare, "rev-parse", branch)
+			if mode == "conflict" || mode == "unresolved" || mode == "advanced" {
+				run("switch", "--detach", previous)
+				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
+				if mode != "advanced" {
+					mustWrite(t, filepath.Join(root, "keep.txt"), "project\n", 0600)
+				}
+				run("add", ".")
+				run("commit", "-qm", "project")
+				run("push", bare, "HEAD:refs/heads/main")
+				script = "grep -qx landed project.txt || exit 1"
+				if mode != "advanced" {
+					script += "; grep -q '^<<<<<<< ' keep.txt || exit 1"
+				}
+				if mode == "conflict" {
+					script += "; printf 'human\\nproject\\n' > keep.txt"
+				}
+				check = "grep -qx landed project.txt"
+			}
 			var prompt string
-			runScriptAttempt(t, c, 1, scriptAgent{script: "grep -qx human keep.txt", prompt: &prompt}, []string{"true"}, root, results, p)
+			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, []string{"sh", "-c", check}, root, results, p)
 			switch mode {
+			case "conflict", "advanced":
+				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
+					t.Fatalf("merge failed: %s", c.finished.Evidence.Failure)
+				}
+				if mode == "conflict" && folderTestGit(t, bare, "show", branch+":keep.txt") != "human\nproject" {
+					t.Fatal("lost edits")
+				}
+			case "unresolved":
+				if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("unresolved", c.finished.Evidence.Failure)
+				}
 			case "dirty", "rewritten":
 				want := "review_history"
 				if mode == "dirty" {

@@ -73,6 +73,7 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 			MergeCommitSHA *string `json:"merge_commit_sha"`
 			MergeableState string  `json:"mergeable_state"`
 			Base           struct {
+				SHA string `json:"sha"`
 				Ref string `json:"ref"`
 			} `json:"base"`
 		}
@@ -92,6 +93,16 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 		}
 		if pr.State != "open" {
 			return MergeResult{}, ErrMergeClosed
+		}
+		if pr.Base.SHA != "" && expectedHeadSHA != "" {
+			behind, unchecked := g.behind(ctx, endpoint, pr.Base.SHA, expectedHeadSHA)
+			if unchecked {
+				return MergeResult{}, ErrMergeUnavailable
+			}
+			if behind {
+				g.forgetReview(repository, number)
+				return MergeResult{}, ErrMergeBehind
+			}
 		}
 		if authorize != nil {
 			if err := authorize(pr.Base.Ref); err != nil {

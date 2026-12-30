@@ -100,7 +100,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
-	var reviewHead, reviewSource string
+	var reviewHead, reviewSource, reviewBase, conflict string
+	var merging bool
 	if continuing {
 		github, ok := publisher.(*restprovider.GitHubPublisher)
 		if !ok {
@@ -113,8 +114,22 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		defer os.RemoveAll(reviewSource)
 		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
 		policy := claim.Publication
-		if github.CloneReview(ctx, policy.Repository, policy.Branch, reviewSource) != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
+		claim.Attempt.steps.review("updating", "")
+		reviewBase, err = github.CloneReview(ctx, restprovider.PublishRequest{Repository: policy.Repository, Branch: policy.Branch, BaseBranch: policy.BaseBranch, PullNumber: policy.PullNumber}, reviewSource)
+		if err != nil {
+			failure := restjobs.FailureReviewFetch
+			var refusal restprovider.ReviewRefusal
+			if errors.As(err, &refusal) {
+				switch restjobs.Failure(refusal) {
+				case restjobs.FailureReviewMerged:
+					failure = restjobs.FailureAlreadyMerged
+				case restjobs.FailureReviewClosed:
+					failure = restjobs.FailureAlreadyClosed
+				case restjobs.FailureReviewChanged:
+					failure = restjobs.FailureReviewHistory
+				}
+			}
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, failure)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
@@ -168,6 +183,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
 			}
+		}
+	}
+	if continuing {
+		merging, conflict, err = restworker.BeginReviewMerge(ctx, ws.WorktreePath, reviewSource, reviewBase, config.CommitName, config.CommitEmail)
+		if conflict != "" {
+			conflict = redactAttemptSecrets(workflow.TerminalSafeText(filepath.Base(conflict)), client, claim)
+			claim.Attempt.steps.review("updating", conflict)
+		}
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 		}
 	}
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
@@ -228,6 +253,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if continuing && reviewHead != claim.Publication.PreviousCommit {
 		prompt += "\nA person added commits to this pull request. Keep their changes.\n"
 	}
+	if merging {
+		prompt += "\nThe Worker has merged the project into this ticket. Resolve all conflict markers, preserving both edits where possible. For generated files, fix the source then run the project's generator. If that fails or a decision needs a person, ask on the ticket and name the file. Do not copy project files or use Git.\n"
+	}
 	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
@@ -285,6 +313,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		sandboxChecks = turns.checkResults
 	} else {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
+	}
+	if continuing && err == nil {
+		claim.Attempt.steps.review("checking", "")
 	}
 	// The checks and the result never see the notes, which are outside the worktree.
 	dropNotes()
@@ -374,7 +405,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A check often fails on half-done work. When the agent asked a question, the
 	// failed check is recorded and nothing is published; the changes stay in the
 	// Thread's workspace for the run that follows the answer.
-	unpublished := false
+	unpublished := continuing && awaitingAnswer != nil
 	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
@@ -401,7 +432,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		listChanges := !(unpublished && claim.FolderProject != nil)
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
 		if gitErr == nil && listChanges {
-			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFilesSince(ctx, ws.WorktreePath, since)
+			diffBase := since
+			if merging {
+				diffBase = reviewBase
+			}
+			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFilesSince(ctx, ws.WorktreePath, diffBase)
 			if gitErr != nil && err == nil {
 				evidence.Failure = restjobs.FailureSave
 			}
@@ -438,6 +473,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	prepare := func(change restprovider.Change) (string, error) {
+		if merging {
+			return restworker.FinishReviewMerge(ctx, ws.WorktreePath, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage())
+		}
 		commit, err := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		// The previous attempt committed the files but could not publish them. Its commit is now on this job's branch.
 		if errors.Is(err, restworker.ErrNoProviderChanges) && since == saved && len(evidence.Changes) > 0 {
@@ -500,7 +538,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		commit, err = prepare(change)
 		if err == nil {
 			var report secretscan.Result
-			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, true)
+			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, !continuing)
 			if !report.Clean() {
 				blocked = true
 				publication, err = client.holdChanges(ctx, claim, ws.WorktreePath, commit, change, report)
@@ -534,6 +572,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureSecret
 		} else if errors.Is(err, restprovider.ErrPushRefused) {
 			evidence.Failure = refusalReason(err)
+		} else if err != nil && merging && commit == "" {
+			evidence.Failure = restjobs.FailureReviewConflict
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}

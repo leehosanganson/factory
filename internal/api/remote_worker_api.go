@@ -410,7 +410,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
-			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "1"
+			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "2"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
 			}
@@ -705,7 +705,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
-	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || job.ThreadID == "") {
+	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "2" || job.ThreadID == "") {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
@@ -927,8 +927,9 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 	var request struct {
 		remoteAttemptRequest
 		Step *struct {
-			Code  string `json:"code"`
-			AgeMS *int64 `json:"age_ms"`
+			Code     string `json:"code"`
+			Conflict string `json:"conflict,omitempty"`
+			AgeMS    *int64 `json:"age_ms"`
 		} `json:"step,omitempty"`
 		ExecutionReady *bool `json:"execution_ready,omitempty"`
 	}
@@ -942,7 +943,7 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 	}
 	var step restjobs.Step
 	if report := request.Step; report != nil {
-		step = restjobs.Step{Code: report.Code, At: h.now().UTC()}
+		step = restjobs.Step{Conflict: report.Conflict, Code: report.Code, At: h.now().UTC()}
 		if !step.Valid() || report.AgeMS == nil || *report.AgeMS < 0 || *report.AgeMS > int64((1<<63-1)/time.Millisecond) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return

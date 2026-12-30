@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 type GitHubPublisher struct {
@@ -36,6 +38,7 @@ type PullRequest struct {
 		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
+		SHA  string `json:"sha"`
 		Ref  string `json:"ref"`
 		Repo struct {
 			FullName string `json:"full_name"`
@@ -119,6 +122,12 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 		if pr.Head.SHA != request.PreviousCommit {
 			return Outcome{}, reviewChanged
+		}
+		if !isGitObjectID(pr.Base.SHA) {
+			return Outcome{}, ReviewRefusal(restjobs.FailureReviewLookup)
+		}
+		if _, err := gitOutput(ctx, request.Worktree, "--no-replace-objects", "merge-base", "--is-ancestor", pr.Base.SHA, request.Commit); err != nil {
+			return Outcome{}, ReviewRefusal(restjobs.FailureReviewMoved)
 		}
 	}
 	var pushErr error
@@ -236,12 +245,34 @@ func outcomeFor(pr PullRequest, request PublishRequest, branch string) Outcome {
 	return Outcome{Provider: "github", Repository: request.Repository, Number: pr.Number, URL: pr.URL, Branch: branch, Commit: request.Commit, State: pr.State}
 }
 
-// CloneReview starts an absent ticket copy without exposing credentials to the workspace.
-func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, directory string) error {
-	if !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
-		return errors.New("invalid review source")
+// CloneReview fetches both histories without exposing credentials to the workspace.
+func (g *GitHubPublisher) CloneReview(ctx context.Context, r PublishRequest, directory string) (string, error) {
+	if !ValidRepository(r.Repository) || !IsJobBranch(r.Branch) || g == nil || g.token == "" {
+		return "", errors.New("invalid review source")
 	}
-	return GitCloneBranch(ctx, g.token, GitHubWebOrigin+"/"+repository+".git", branch, directory, false)
+	pr, err := g.readContinuation(ctx, r)
+	if err != nil {
+		return "", err
+	}
+	if !isGitObjectID(pr.Base.SHA) {
+		return "", ReviewRefusal(restjobs.FailureReviewLookup)
+	}
+	if _, err := gitOutput(ctx, directory, "init", "--template="); err != nil {
+		return "", err
+	}
+	options, env := githubGitOptions(g.token)
+	args := append(options, "fetch", "--no-tags", "--no-recurse-submodules", "--", GitHubWebOrigin+"/"+r.Repository+".git", "refs/heads/"+r.Branch+":refs/factory/ticket", "refs/heads/"+r.BaseBranch+":refs/factory/base")
+	if err := runPrivateGit(ctx, directory, env, args...); err != nil {
+		return "", err
+	}
+	tips, err := gitOutput(ctx, directory, "rev-parse", "refs/factory/ticket", "refs/factory/base")
+	if err != nil || strings.TrimSpace(tips) != pr.Head.SHA+"\n"+pr.Base.SHA {
+		return "", reviewChanged
+	}
+	if _, err := gitOutput(ctx, directory, "checkout", "--detach", pr.Head.SHA); err != nil {
+		return "", err
+	}
+	return pr.Base.SHA, nil
 }
 
 func (g *GitHubPublisher) Ping(ctx context.Context) error {

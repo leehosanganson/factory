@@ -18,6 +18,8 @@ type PullRequestReview struct {
 	At        *time.Time `json:"at,omitempty"`
 	Base      string     `json:"base,omitempty"`
 	Head      string     `json:"-"`
+	Behind    bool       `json:"behind,omitempty"`
+	Unchecked bool       `json:"unchecked,omitempty"`
 }
 
 type reviewCache struct {
@@ -125,6 +127,7 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 			SHA string `json:"sha"`
 		} `json:"head"`
 		Base struct {
+			SHA string `json:"sha"`
 			Ref string `json:"ref"`
 		} `json:"base"`
 	}
@@ -169,10 +172,32 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 			if ValidHeadSHA(pr.Head.SHA) {
 				review.Head = pr.Head.SHA
 			}
+			if pr.Base.SHA != "" {
+				review.Behind, review.Unchecked = g.behind(ctx, endpoint, pr.Base.SHA, pr.Head.SHA)
+			}
 			return review
 		}
 	}
 	return nil // Never report approval from a partial review history.
+}
+
+// Compare immutable commits. GitHub's mergeable_state alone does not
+// report a stale target when branch protection permits stale checks.
+func (g *GitHubPublisher) behind(ctx context.Context, endpoint, base, head string) (behind, unchecked bool) {
+	if !isGitObjectID(base) || !isGitObjectID(head) {
+		return false, true
+	}
+	repo, _, ok := strings.Cut(endpoint, "/pulls/")
+	if !ok {
+		return false, true
+	}
+	var comparison struct {
+		Behind *int `json:"behind_by"`
+	}
+	if g.doJSON(ctx, http.MethodGet, repo+"/compare/"+base+"..."+head+"?per_page=1", nil, &comparison) != nil || comparison.Behind == nil || *comparison.Behind < 0 {
+		return false, true
+	}
+	return *comparison.Behind > 0, false
 }
 
 // One outstanding request for changes takes precedence over other approvals.

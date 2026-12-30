@@ -344,7 +344,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
 		req.Header.Set("Factory-Delivery", "1")
-		req.Header.Set("Factory-Continue-PR", "1")
+		req.Header.Set("Factory-Continue-PR", "2")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
