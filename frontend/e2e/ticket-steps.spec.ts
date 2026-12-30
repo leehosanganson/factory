@@ -22,7 +22,16 @@ async function open(page: Page, steps: (typeof build & { report?: ReturnType<typ
 async function picture(page: Page, name: string) {
   if (process.env.STEP_PICTURES && !test.info().repeatEachIndex) {
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: `../bin/pictures/${name}-${page.viewportSize()!.width}.png`, animations: 'disabled' });
+    if (name === '08-disagreement' && page.viewportSize()!.width !== 1440) return;
+    const size = page.viewportSize()!;
+    for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: `../bin/pictures/${name}-${width}-${colorScheme}.png`, animations: 'disabled' });
+      }
+    }
+    await page.setViewportSize(size);
   }
 }
 
@@ -61,20 +70,29 @@ for (const [i, steps, phase] of [
   await picture(page, `0${i}-turn`);
 });
 
-test('proof survives reload; approve the checked run without merging', async ({ page }) => {
+test('proof survives reload; merge the checked run once', async ({ page }) => {
   const mock = await open(page, [build, rejected, fix, passed], 'done');
+  mock.jobs[2].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, can_merge: true, review: { state: 'waiting', base: 'main' } };
   await page.reload();
   await expect(review(page).getByText(/Empty after sending/)).toBeVisible();
+  await expect(review(page).getByRole('region', { name: 'Success criteria' }).getByText('2 of 2')).toBeVisible();
+  for (const row of criteria) await expect(review(page).getByRole('checkbox', { name: row.text })).toBeChecked();
+  await expect(review(page).getByText(/Sent text returned/)).toBeHidden();
+  await expect(review(page).getByText('Good', { exact: true })).toHaveCount(0);
+  await expect(review(page).getByText('No files were changed.')).toHaveCount(0);
+  await expect(review(page).getByText('Drafts survive a reload.')).toBeHidden();
   await picture(page, '06-approval');
-  await page.route(`**/threads/${requestID}/approve-steps`, route => {
+  await page.route(`**/threads/${requestID}/merge`, route => {
+    expect(route.request().headers()['factory-expected-base']).toBe('main');
+    mock.merges++;
     expect(route.request().headers()['if-match']).toBe('"four"');
     mock.thread.completed_at = '2026-12-21T11:00:00Z';
-    return route.fulfill({ json: { merged: false } });
+    return route.fulfill({ json: { merged: true } });
   });
   await choice(page).getByRole('button', { name: 'Approve' }).click();
   await expect(choice(page)).toHaveCount(0);
   await expect(review(page).getByText(/Empty after sending/)).toBeVisible();
-  expect(mock.merges).toBe(0);
+  expect(mock.merges).toBe(1);
   await picture(page, '07-approved');
 });
 
@@ -90,6 +108,8 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
   await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeVisible();
   await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await picture(page, '08-disagreement');
+  await line.getByText('Round 1', { exact: true }).click();
+  await expect(line.getByText(/Sent text returned/)).toBeVisible();
   await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { message: 'A newer run started.' } }));
   await choice(page).getByRole('button', { name: 'Send back' }).click();
   await expect(choice(page)).toContainText('A newer run started.');
@@ -156,6 +176,28 @@ for (const state of ['failed', 'canceled']) test(`a ${state} check is not a pass
   await open(page, [build, { ...check, state }], 'done');
   await expect(choice(page).getByRole('button', { name: 'Send back' })).toBeVisible();
   await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
+});
+
+test('refused merge keeps the decision and shows the reason', async ({ page }) => {
+  await open(page, [build, { ...check, report: report(true) }], 'done');
+  await page.route('**/threads/*/merge', route => route.fulfill({ status: 409, json: { error: { code: 'checks_failed', message: 'Checks failed on GitHub.' } } }));
+  await choice(page).getByRole('button', { name: 'Approve' }).click();
+  await expect(choice(page)).toContainText('Checks failed on GitHub.');
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toBeEnabled();
+});
+
+test('the checker starts before the change arrives', async ({ page }) => {
+  await open(page, [{ ...build, state: 'running' }]);
+  await page.route('**/threads/*/agent', route => {
+    expect(route.request().postDataJSON()).toEqual({ agent: '', step: { job_id: 'one', previous: 'Tester', kind: 'check', action: 'skip' } });
+    return route.fulfill({ status: 409, json: { error: { code: 'step_changed', message: 'The step changed. Refresh the ticket.' } } });
+  });
+  const next = review(page).getByRole('button', { name: 'Check: Tester' });
+  await next.press('ArrowDown');
+  await expect(page.getByRole('menuitemradio', { name: 'Take it myself' })).toBeVisible();
+  await page.getByRole('menuitemradio', { name: 'Skip step' }).click();
+  await expect(review(page).getByText('The step changed. Refresh the ticket.')).toBeVisible();
+  await expect(next).toBeEnabled();
 });
 
 test('queued checker needs a compatible Worker', async ({ page }) => {

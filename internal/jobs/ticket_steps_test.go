@@ -40,6 +40,57 @@ func TestTicketStepDuplicateFields(t *testing.T) {
 	}
 }
 
+func TestPostgresTicketStepChange(t *testing.T) {
+	for _, next := range []string{"other", SkipStep, OwnerStep} {
+		t.Run(next, func(t *testing.T) {
+			s := postgresTicketStore(t)
+			ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
+			must(t, err)
+			id := ticket.Thread.ID
+			start, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
+			must(t, err)
+			ctx := t.Context()
+			change := func(actor, kind, old, agent string) error {
+				_, err := s.ChangeTicketStep(ctx, id, actor, false, start.Job.ID, kind, old, agent)
+				return err
+			}
+			if !errors.Is(change("bob", "check", "tester", next), ErrNotFound) {
+				t.Fatal("non-owner changed a step")
+			}
+			must(t, change("alice", "build", "builder", "carol"))
+			build, err := s.ClaimRemoteAttemptWithFolders(ctx, "claim", "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"carol"}, []HarnessSelection{{Agent: "carol", Revision: 1, Provider: "local", Model: "test"}})
+			must(t, err)
+			if !errors.Is(change("alice", "build", "carol", next), ErrInvalidTransition) {
+				t.Fatal("changed a running build")
+			}
+			must(t, change("alice", "check", "tester", next))
+			if !errors.Is(change("alice", "check", "tester", "late"), ErrInvalidTransition) {
+				t.Fatal("lost the newer choice")
+			}
+			must(t, s.FinishRemoteAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built"}))
+			snap, err := s.GetThread(id)
+			must(t, err)
+			if snap.Steps[0].Checker != next || snap.Thread.CompletedAt != nil {
+				t.Fatal("choice lost or work auto-approved")
+			}
+			if next != "other" {
+				if len(snap.Jobs) != 1 || snap.Thread.Agent != "" {
+					t.Fatal("check queued")
+				}
+				return
+			}
+			if len(snap.Jobs) != 2 || snap.Jobs[1].Request.Agent != next {
+				t.Fatal("old checker queued")
+			}
+			changed, err := s.ChangeTicketStep(ctx, id, "alice", false, snap.Jobs[1].ID, "check", next, SkipStep)
+			must(t, err)
+			if changed.Thread.Jobs[1].Status != StatusCanceled {
+				t.Fatal("skipped check still queued")
+			}
+		})
+	}
+}
+
 func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	s := postgresTicketStore(t)
 	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})

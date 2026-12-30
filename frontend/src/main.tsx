@@ -1147,8 +1147,7 @@ function App() {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
-    const paired = !!thread.steps?.length;
-    const merging = paired ? undefined : threadJobs.find((row) => row.pull_request?.can_merge);
+    const merging = threadJobs.find((row) => row.pull_request?.can_merge);
     const result = merging ?? job;
     const documents = result && documentsResult(result);
     try {
@@ -1159,7 +1158,7 @@ function App() {
           const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
           const base = merging?.pull_request?.review?.base;
           const headers = job ? { 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
-          return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/${paired ? 'approve-steps' : 'merge'}`, { method: 'POST', headers }, session.csrf);
+          return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
       if (!outcome.ok) {

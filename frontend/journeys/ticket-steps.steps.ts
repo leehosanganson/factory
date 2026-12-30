@@ -30,4 +30,13 @@ Then('I can send the recipe back or take over', async ({ page }) => {
   await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();
   await expect(decision.getByRole('button', { name: 'Take over' })).toBeVisible();
 });
+When('I change the next check from {string} to {string}', async ({ page }, from: string, to: string) => {
+  await review(page).getByRole('button', { name: 'Check: ' + from, exact: true }).click();
+  await page.getByRole('menuitemradio', { name: to, exact: true }).click();
+  await expect(review(page).getByRole('button', { name: 'Check: ' + to, exact: true })).toBeVisible();
+});
+Then('I can review the recipe myself', async ({ page }) => {
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(review(page).getByRole('list', { name: 'Ticket steps' }).getByRole('listitem').nth(1)).toContainText('You');
+});
 Then('there is no line of ticket steps', ({ page }) => expect(review(page).getByRole('list', { name: 'Ticket steps' })).toHaveCount(0));

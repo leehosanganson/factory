@@ -85,7 +85,7 @@ function requestWords(body: string, title: string) {
 function RunMessage({ job, agent, publicOnly, entries, verdict }: { verdict?: string; job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
   const result = entries.find(row => row.kind === 'result' && row.job_id === job.id);
   const question = entries.find(row => row.kind === 'question' && row.job_id === job.id);
-  const reply = verdict ? verdict === 'good' ? 'Good' : 'Needs changes' : result?.body ?? (publicOnly ? undefined : job.reply);
+  const reply = verdict ? verdict === 'good' ? 'Check passed.' : 'Needs changes' : result?.body ?? (publicOnly ? undefined : job.reply);
   const asked = question?.body ?? (publicOnly ? undefined : job.awaiting_answer?.question);
   const author = result ?? question;
   return <>
@@ -372,7 +372,10 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
       announce('All');
     }
   }, [entries, selected, filter]);
-  const earlier = earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary, firstUnsent: sending.keys().next().value });
+  const lastStep = thread.steps?.at(-1);
+  const priorCheck = lastStep?.report && lastStep.round === 2 ? thread.steps?.at(-3) : undefined;
+  const foldRound = priorCheck && !sending.size ? history.findIndex(row => !('kind' in row) && row.id === priorCheck.job_id) + 1 : 0;
+  const earlier = Math.max(foldRound, earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary, firstUnsent: sending.keys().next().value }));
   function messageRow(entry: Entry, content?: React.ReactNode) {
     const person = entry.author_name || entry.author;
     const write = sending.get(entry);

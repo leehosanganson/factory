@@ -10,6 +10,12 @@ import (
 	"strings"
 )
 
+// These choices cannot collide with agent names. A human turn never goes to a Worker.
+const (
+	OwnerStep = "@owner"
+	SkipStep  = "@skip"
+)
+
 // TicketStep is one member of a ticket, in the same order as its jobs.
 type TicketStep struct {
 	WaitReason string       `json:"wait_reason,omitempty"`
@@ -40,6 +46,82 @@ type CriterionProof struct {
 func (step TicketStep) save(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round) VALUES($1,$2,$3,$4,$5)`, id, step.Kind, step.Builder, step.Checker, step.Round)
 	return err
+}
+
+// ChangeTicketStep edits only an unclaimed turn. The next check can also
+// change while the builder works. Lock in claim order: job, then ticket.
+func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, operator bool, job, kind, previous, next string) (AgentAssignment, error) {
+	if kind != "build" && kind != "check" || next == AgentAutomatic || next == "" || next != OwnerStep && next != SkipStep && !ValidAgentName(next) {
+		return AgentAssignment{}, ErrInvalidInput
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	defer tx.Rollback()
+	var status Status
+	err = tx.QueryRowContext(ctx, `SELECT j.status FROM factory_jobs j JOIN factory_thread_jobs m ON m.job_id=j.id WHERE m.thread_id=$1 AND j.id=$2 FOR UPDATE OF j`, id, job).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AgentAssignment{}, ErrNotFound
+	}
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	var owner, submitter string
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(owner,''),submitter FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&owner, &submitter); err != nil {
+		return AgentAssignment{}, err
+	}
+	if !threadOwnerMayChange(actor, operator, submitter, owner) {
+		return AgentAssignment{}, ErrNotFound
+	}
+	snap, err := s.threadMembersTx(ctx, tx, id, "")
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	if snap.Thread.CompletedAt != nil || len(snap.Steps) == 0 || snap.Jobs[len(snap.Jobs)-1].ID != job {
+		return AgentAssignment{}, ErrInvalidTransition
+	}
+	step := snap.Steps[len(snap.Steps)-1]
+	if step.JobID != job || step.Agent != snap.Thread.Agent || snap.Jobs[len(snap.Jobs)-1].CancellationRequested || status != StatusQueued && !(status == StatusRunning && step.Kind == "build" && kind == "check") {
+		return AgentAssignment{}, ErrInvalidTransition
+	}
+	if kind == "build" {
+		if step.Kind != kind || previous != step.Builder || next == step.Checker && ValidAgentName(next) {
+			return AgentAssignment{}, ErrInvalidTransition
+		}
+		step.Builder = next
+	} else {
+		if previous != step.Checker || next == step.Builder {
+			return AgentAssignment{}, ErrInvalidTransition
+		}
+		step.Checker = next
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET builder=$1,checker=$2 WHERE job_id=$3`, step.Builder, step.Checker, job); err != nil {
+		return AgentAssignment{}, err
+	}
+	if next == OwnerStep && owner != actor {
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET owner=$1,owner_changed_by=$1,owner_changed_at=clock_timestamp() WHERE id=$2`, actor, id); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if step.Kind == kind {
+		if next == OwnerStep || next == SkipStep {
+			if err = s.cancelTx(ctx, tx, job); err != nil {
+				return AgentAssignment{}, err
+			}
+			next = ""
+		} else if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET request_json=jsonb_set(request_json::jsonb,'{agent}',to_jsonb($1::text))::text,updated_at=clock_timestamp() WHERE id=$2`, next, job); err != nil {
+			return AgentAssignment{}, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, next, id); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	snap, err = s.threadSnapshotTx(ctx, tx, id, "")
+	if err != nil {
+		return AgentAssignment{}, err
+	}
+	return AgentAssignment{Thread: snap}, tx.Commit()
 }
 
 // Closing a ticket must not leave a check waiting for an offline Worker.
@@ -250,6 +332,11 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 	if !stopped && status == StatusSucceeded && e.AwaitingAnswer == nil {
 		switch step.Kind {
 		case "build":
+			// The claim predates any edits made while this build ran.
+			step.Checker = current.Steps[len(current.Steps)-1].Checker
+			if step.Checker == SkipStep || step.Checker == OwnerStep {
+				break
+			}
 			if step.Round == 2 && last.Provider == nil && len(e.Changes) == 0 && !e.ChangesTruncated {
 				e.AwaitingAnswer = &AwaitingAnswer{Question: "The builder returned no changes. How should we proceed?"}
 			} else {

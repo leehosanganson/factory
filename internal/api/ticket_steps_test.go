@@ -45,7 +45,7 @@ func TestTicketStepWait(t *testing.T) {
 }
 
 func TestPostgresTicketStepApproval(t *testing.T) {
-	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "approve only", "valid"} {
+	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, h := newPostgresRemoteWorkerHTTPFixture(t)
 			must := func(err error) {
@@ -86,6 +86,8 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				}
 				_, err := s.ChangeCriterionAs(id, "alice", false, change)
 				must(err)
+			case "refused":
+				github.refuse = 405
 			case "new commit", "merged with new commit":
 				github.head = strings.Repeat("b", 40)
 				github.merged = scenario == "merged with new commit"
@@ -96,24 +98,12 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			defer server.Close()
 			h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
 			f := mergeFixture{handler: h, threadID: id}
-			res := httptest.NewRecorder()
-			if scenario == "valid" {
-				res = f.merge(t, alice, false)
-			} else {
-				snap, err := s.GetThread(id)
-				must(err)
-				if restjobs.SummarizeThread(snap).TicketTurn != "check" {
-					t.Fatal("missing check on card")
-				}
-				req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+id+"/approve-steps", nil)
-				req.Header.Set("If-Match", `"`+snap.Jobs[1].ID+`"`)
-				h.ServeAsDashboardSubmitter(res, req, alice)
-			}
+			res := f.merge(t, alice, false)
 			snap, err := s.GetThread(id)
 			must(err)
-			if scenario == "approve only" {
-				if res.Code != 200 || snap.Thread.CompletedAt == nil || github.puts.Load() != 0 {
-					t.Fatalf("approval: status %d, merges %d", res.Code, github.puts.Load())
+			if scenario == "refused" {
+				if res.Code < 400 || snap.Thread.CompletedAt != nil || github.puts.Load() != 1 || res.Body.Len() == 0 {
+					t.Fatalf("refusal: %d %s", res.Code, res.Body.String())
 				}
 				return
 			}
@@ -133,6 +123,22 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			_, err = s.StartTicketSteps(id, "retry", "alice", false, "builder", "tester")
 			must(err)
 		})
+	}
+}
+
+func TestTicketStepAnswerOnly(t *testing.T) {
+	h := &Handler{}
+	answer := &restjobs.VerificationEvidence{Reply: "No files needed"}
+	snap := restjobs.ThreadSnapshot{
+		Jobs:  []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Verification: answer}, {ID: "check", Status: restjobs.StatusSucceeded}},
+		Steps: []restjobs.TicketStep{{JobID: "check", Kind: "check", Report: &restjobs.CheckReport{Answer: "good"}}},
+	}
+	if pr, err := h.mergeTarget(snap); pr != nil || err != nil {
+		t.Fatalf("answer only: %v", err)
+	}
+	answer.ChangesTruncated = true
+	if _, err := h.mergeTarget(snap); err == nil {
+		t.Fatal("accepted a missing change as a plain answer")
 	}
 }
 

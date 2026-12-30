@@ -10,7 +10,7 @@ import { carrying, useLayer } from './layer';
 import { caught, glide, Tracker } from './motion';
 import { SlidingList } from './sliding';
 import { criteriaError, criteriaLimit, criterionLines, position, type Criterion, type CriterionChange, type Place } from './ticket-criteria';
-import { CriterionProof, type TicketStep } from './ticket-steps';
+import { checkedCriteria, CriterionProof, type TicketStep } from './ticket-steps';
 import './success-criteria.css';
 
 type Write = { remove: Criterion } | { text: string; place: Place } | { row: Criterion; place: Place } | { row: Criterion; patch: { checked: boolean } | { text: string } };
@@ -54,7 +54,8 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   const current = original && rows.find(row => row.id === original.id);
   const removed = original && !current;
   const full = rows.length >= criteriaLimit;
-  const count = rows.filter(row => row.checked).length;
+  const displayed = checkedCriteria(rows, steps);
+  const count = displayed.filter(row => row.checked).length;
   const message = removed ? 'Removed elsewhere. Save as new.' : error;
   useAnnounce(message, 'assertive');
   const refocus = useRef(false);
@@ -292,14 +293,15 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   </li>;
   const items = lines.map((row, index) => {
     if (row.id === original?.id) return input;
-    const checked = checks[row.id] ?? row.checked;
+    const passed = displayed.find(line => line.id === row.id) !== row;
+    const checked = passed || (checks[row.id] ?? row.checked);
     return <li key={row.id} data-line={row.id} data-checked={checked} data-held={held?.id === row.id || undefined} style={held && held.id !== row.id && held.shifts[index] ? { translate: `0 ${held.shifts[index]}px` } : undefined}
       onKeyDown={event => {
         if (!editable || !event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
         event.preventDefault();
         move(index, index + (event.key === 'ArrowUp' ? -1 : 1));
       }}>
-      <label><input type="checkbox" checked={checked} disabled={!editable} aria-label={row.text}
+      <label><input type="checkbox" checked={checked} disabled={!editable || passed} aria-label={row.text}
         onChange={() => void check(row, !checked)}/></label>
       <div className="criterion-content">
       {editable ? <button type="button" className="criterion-text quiet" aria-label={`Edit ${row.text}`} aria-disabled={!!draft || busy} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => begin(row)}
@@ -342,6 +344,6 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
   const jump = hasRows && <button type="button" className="criteria-jump quiet" hidden={!away} onClick={() => {
     list.current?.focus({ preventScroll: true });
     list.current?.scrollIntoView({ block: 'start' });
-  }}>{away && <CriteriaCount rows={rows}/>}</button>;
+  }}>{away && <CriteriaCount rows={displayed}/>}</button>;
   return { section, jump, trigger: !hasRows && add };
 }

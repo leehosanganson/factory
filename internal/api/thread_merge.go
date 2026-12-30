@@ -86,19 +86,46 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, error) {
 	if n := len(s.Steps); n > 0 {
 		step := s.Steps[n-1]
-		r := step.Report
-		if len(s.Jobs) < 2 || step.JobID != s.Jobs[len(s.Jobs)-1].ID || step.Kind != "check" {
+		if len(s.Jobs) == 0 || step.JobID != s.Jobs[len(s.Jobs)-1].ID {
 			return nil, errStaleCheck
 		}
-		if r == nil || r.Stale || r.Answer != "good" {
+		// A person can replace a check before it starts. A queued check
+		// stays in the history as canceled, not as a passing report.
+		manual := step.Checker == restjobs.SkipStep || step.Checker == restjobs.OwnerStep
+		index := len(s.Jobs) - 1
+		if step.Kind == "check" {
+			index--
+			if manual && step.State != restjobs.StatusCanceled {
+				return nil, errStaleCheck
+			}
+		} else if !manual {
 			return nil, errStaleCheck
 		}
-		build := s.Jobs[len(s.Jobs)-2]
+		if index < 0 || s.Jobs[index].Status != restjobs.StatusSucceeded {
+			return nil, errStaleCheck
+		}
+		build := s.Jobs[index]
+		if !manual {
+			r := step.Report
+			if r == nil || r.Stale || r.Answer != "good" {
+				return nil, errStaleCheck
+			}
+			if build.Provider == nil && r.Commit != "" || build.Provider != nil && (r.Commit == "" || !strings.EqualFold(r.Commit, build.Provider.Commit)) {
+				return nil, errStaleCheck
+			}
+		}
 		pr := h.pullRequestJob(s)
-		if pr == nil && build.Provider == nil && r.Commit == "" {
+		if pr == nil && build.Provider == nil {
+			if change := h.waitingFolderChange(s); change != nil {
+				if change.ID != build.ID {
+					return nil, errStaleCheck
+				}
+			} else if build.Verification == nil || !build.Verification.AnswerOnly() {
+				return nil, errStaleCheck
+			}
 			return nil, nil
 		}
-		if pr == nil || pr.ID != build.ID || r.Commit == "" || !strings.EqualFold(r.Commit, pr.Provider.Commit) {
+		if pr == nil || pr.ID != build.ID {
 			return nil, errStaleCheck
 		}
 		return pr, nil
@@ -177,15 +204,6 @@ func (h *Handler) acceptOnly(job restjobs.Snapshot) bool {
 }
 
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	h.decideThread(w, r, threadID, caller, false)
-}
-
-// A separate route fails closed on older Controllers: a header on /merge could be ignored.
-func (h *Handler) approveSteps(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
-	h.decideThread(w, r, threadID, caller, true)
-}
-
-func (h *Handler) decideThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal, stepsOnly bool) {
 	if !bodyless(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -212,10 +230,6 @@ func (h *Handler) decideThread(w http.ResponseWriter, r *http.Request, threadID 
 	latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 	if match := r.Header.Get("If-Match"); match != "" && match != `"`+latest.ID+`"` {
 		writeError(w, 409, "newer_run", "A newer run is available. Review it before approving.")
-		return
-	}
-	if stepsOnly && (r.Header.Get("If-Match") == "" || len(snapshot.Steps) == 0 || snapshot.Thread.CompletedAt != nil) {
-		writeMergeError(w, errStaleCheck)
 		return
 	}
 	job := latest
@@ -261,10 +275,6 @@ func (h *Handler) decideThread(w http.ResponseWriter, r *http.Request, threadID 
 	defer release()
 
 	if job.Provider == nil {
-		if stepsOnly {
-			h.acceptResult(w, r, store, caller, threadID, latest.ID)
-			return
-		}
 		if change != nil {
 			h.approveFolder(w, r, snapshot, *change, person, store)
 			return
@@ -314,10 +324,6 @@ func (h *Handler) decideThread(w http.ResponseWriter, r *http.Request, threadID 
 			writeMergeError(w, err)
 			return
 		}
-	}
-	if stepsOnly {
-		h.acceptResult(w, r, store, caller, threadID, latest.ID)
-		return
 	}
 	// Pin every PUT, including retries after a lost response. The branch can
 	// move between the fresh review and GitHub applying the merge.

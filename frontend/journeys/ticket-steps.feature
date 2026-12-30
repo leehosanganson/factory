@@ -19,12 +19,23 @@ Feature: Build and check on one ticket
     And the proof for the recipe says "Bread in recipe.md"
     When I approve the result
     Then the ticket is done
-    And the folder "kitchen" has no note "recipe" yet
+    And the note "recipe" in the folder "kitchen" says "Bread"
 
   Scenario: Two failed checks leave the next move to me
     When I give "Write the recipe without bread" to Claude Code and Tester
     Then the proof for the recipe says "Round 2"
     And I can send the recipe back or take over
+
+  Scenario: Change the check before the builder finishes
+    When I open Users
+    And I add the agent "Auditor"
+    Then the agent "Auditor" is ready
+    When I open the project "kitchen"
+    And I give "Write the recipe slowly" to Claude Code and Tester
+    And I change the next check from "Tester" to "Auditor"
+    And I change the next check from "Auditor" to "Skip step"
+    And I change the next check from "Skip step" to "Take it myself"
+    Then I can review the recipe myself
 
   Scenario: Skip the check on a short ticket
     When I ask "Claude Code" to "Write three ideas"

@@ -37,6 +37,7 @@ if asked 'Check the work read-only' && asked 'The note names bread'; then
 fi
 answer=$(
 if asked 'Write the recipe'; then
+  if asked 'slowly'; then sleep 8; fi
   if asked 'Bread missing'; then
     if asked 'without bread'; then write recipe 'More toast'; else write recipe 'Bread'; fi
   else

@@ -100,6 +100,12 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
+	Step *struct {
+		Job      string `json:"job_id"`
+		Kind     string `json:"kind"`
+		Previous string `json:"previous"`
+		Action   string `json:"action"`
+	} `json:"step"`
 	Checker json.RawMessage `json:"checker"`
 	Agent   *string         `json:"agent"`
 	Start   json.RawMessage `json:"start"`
@@ -225,7 +231,27 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		}
 	}
 	var result restjobs.AgentAssignment
-	if input.Checker != nil {
+	if step := input.Step; step != nil {
+		if _, byAgent := actingAgent(r); byAgent {
+			writeAgentRefusal(w, "Only a person can change ticket steps.")
+			return
+		}
+		assign := step.Action == "assign"
+		if input.Checker != nil || input.Start != nil || key != "" || step.Job == "" || step.Kind != "build" && step.Kind != "check" || !assign && step.Action != "skip" && step.Action != "take" || assign != (agent != "") || agent == restjobs.AgentAutomatic {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent, skip the step or take it yourself.")
+			return
+		}
+		if step.Action == "take" {
+			agent = restjobs.OwnerStep
+		} else if step.Action == "skip" {
+			agent = restjobs.SkipStep
+		}
+		result, err = threadStore.ChangeTicketStep(r.Context(), threadID, caller.ID, caller.Role == "operator", step.Job, step.Kind, step.Previous, agent)
+		if errors.Is(err, restjobs.ErrInvalidTransition) {
+			writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
+			return
+		}
+	} else if input.Checker != nil {
 		if _, byAgent := actingAgent(r); byAgent {
 			writeAgentRefusal(w, "Only a person can start ticket steps.")
 			return

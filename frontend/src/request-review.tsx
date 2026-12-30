@@ -4,7 +4,7 @@ import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { ticketWrites } from './ticket-writes';
 import { TicketMarks } from './ticket-marks';
-import { PairActions, StepLine as TicketStepLine } from './ticket-steps';
+import { checkedCriteria, manualStep, PairActions, StepLine as TicketStepLine } from './ticket-steps';
 import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
 import { useTicketAssets } from './ticket-asset-lists';
@@ -496,7 +496,8 @@ function canApprove(job?: Job) {
 // The server marks the change still waiting after a later run only answered, failed or was stopped.
 function approvalJob(thread: Thread, jobs: Job[]) {
   const { key } = requestStatus(thread);
-  if (thread.steps?.length) return undefined;
+  const step = thread.steps?.at(-1);
+  if (step && !manualStep(step.checker)) return undefined;
   const waiting = jobs.find((job) => job.folder_result?.can_approve || job.pull_request?.can_merge);
   const job = waiting ?? jobs.at(-1);
   // Undelivered work names the ticket Needs you, so ask for it by itself.
@@ -614,11 +615,11 @@ function FoldedCriteria({ thread }: { thread: Thread }) {
     const list = layout.querySelector<HTMLElement>('.success-criteria');
     list?.focus({ preventScroll: true });
     list?.scrollIntoView({ block: 'nearest' });
-  }}><CriteriaCount rows={rows}/></button> : null;
+  }}><CriteriaCount rows={checkedCriteria(rows, thread.steps)}/></button> : null;
 }
 
 function OpenCriteria({ thread }: { thread: Thread }) {
-  const rows = thread.criteria ?? [];
+  const rows = checkedCriteria(thread.criteria ?? [], thread.steps);
   return rows.some(row => !row.checked) ? <small className="criteria-open"><CriteriaCount rows={rows}/></small> : null;
 }
 
@@ -956,7 +957,7 @@ export function RequestReview(props: ReviewProps) {
             {!thread.steps?.length && assignment}
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
-          <TicketStepLine thread={thread} agents={assign.agents}/>
+          <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged}/>
           <div className="ticket-properties">
             {dated && <Icon name="calendar"/>}
             {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}
@@ -1078,7 +1079,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const held = delivery?.state === 'held';
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const pair = thread.steps?.at(-1);
+  const lastStep = thread.steps?.at(-1);
+  const pair = lastStep && !manualStep(lastStep.checker) && !manualStep(lastStep.builder) ? lastStep : undefined;
   const pairedDecision = pair && open && job?.id === pair.job_id && !threadStopping && !['queued', 'running'].includes(pair.state) && (pair.report || stoppedHere);
   const canStartAgain = !pair && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
@@ -1227,6 +1229,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       if (item === earlierChange) return decision;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
+      if (pair?.kind === 'check' && item === review.threadJobs.at(-2) && item.pull_request) return <ResultLinks job={item} secondary />;
       if (item !== job) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
@@ -1330,7 +1333,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
       )}
-      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
+      {!earlier && !thread.steps?.some(step => step.kind === 'check' && step.job_id === job.id) && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
         <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
