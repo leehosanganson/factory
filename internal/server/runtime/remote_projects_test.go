@@ -170,7 +170,14 @@ func rejectHistoryFilter(t *testing.T) {
 	}
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, "git"), `#!/bin/sh
-case " $* " in *' --filter=blob:none '*) exit 128;; esac
+case " $* " in
+  *' clone '*' --filter=blob:none '*)
+    for destination; do :; done
+    mkdir -p "$destination/.git" || exit 1
+    echo incomplete > "$destination/.git/partial"
+    kill -KILL $$ ;;
+  *' --filter=blob:none '*) exit 128 ;;
+esac
 exec '`+git+`' "$@"
 `, 0700)
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))

@@ -228,6 +228,9 @@ func testFilteredWorkspacePush(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(results, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: source, ResultsRoot: results})
 	if err != nil {
 		t.Fatal(err)

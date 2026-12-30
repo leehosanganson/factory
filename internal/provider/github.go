@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -249,17 +250,22 @@ func outcomeFor(pr PullRequest, request PublishRequest, branch string) Outcome {
 	return Outcome{Provider: "github", Repository: request.Repository, Number: pr.Number, URL: pr.URL, Branch: branch, Commit: request.Commit, State: pr.State}
 }
 
-// CloneReview starts an absent ticket copy without exposing credentials to the workspace.
-func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, directory string) error {
+// CloneReview returns the successful checkout under a fresh Worker-owned directory.
+func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, directory string) (string, error) {
 	if !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
-		return errors.New("invalid review source")
+		return "", errors.New("invalid review source")
 	}
 	origin := GitHubWebOrigin + "/" + repository + ".git"
-	if err := GitCloneBranch(ctx, g.token, origin, branch, directory, false); err == nil {
-		return nil
+	filtered := filepath.Join(directory, "filtered")
+	if err := GitCloneBranch(ctx, g.token, origin, branch, filtered, false); err == nil {
+		return filtered, nil
 	}
 	// A review still needs ancestry to reject a rewritten pull request.
-	return cloneGitBranch(ctx, g.token, origin, branch, directory)
+	fallback := filepath.Join(directory, "fallback")
+	if err := cloneGitBranch(ctx, g.token, origin, branch, fallback); err != nil {
+		return "", err
+	}
+	return fallback, nil
 }
 
 func (g *GitHubPublisher) Ping(ctx context.Context) error {

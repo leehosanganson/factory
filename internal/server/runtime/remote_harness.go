@@ -108,14 +108,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if !ok {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
-		reviewSource, err = os.MkdirTemp("", "factory-review-*")
+		reviewDir, err := os.MkdirTemp("", "factory-review-*")
 		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
-		defer os.RemoveAll(reviewSource)
+		defer os.RemoveAll(reviewDir)
 		// Check ancestry in a credential-isolated clone, not the ticket copy.
 		policy := claim.Publication
-		if github.CloneReview(ctx, policy.Repository, policy.Branch, reviewSource) != nil {
+		if reviewSource, err = github.CloneReview(ctx, policy.Repository, policy.Branch, reviewDir); err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
