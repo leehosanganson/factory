@@ -269,9 +269,10 @@ test('proof survives reload; merge the checked run once', async ({ page }) => {
 for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) test(`disagreement at ${width}: both rounds, take over or explicitly restart`, async ({ page }) => {
   await page.setViewportSize({ width, height });
   await page.emulateMedia({ colorScheme: width === 390 || width === 1180 ? 'dark' : 'light' });
+  await mockTickets(page, [], 'alice', agents);
   const second = report(false);
   second.results[1].proof = 'Still fails in a fresh tab.';
-  await open(page, [build, rejected, fix, { ...recheck, report: second }], 'needs_answer');
+  await open(page, [build, rejected, fix, { ...recheck, builder: 'builder', checker: 'tester', report: second }], 'needs_answer');
   const line = review(page).locator('[data-line=line1]');
   await expect(line).toContainText('Sent text returned after reload.');
   await expect(line).toContainText('Still fails in a fresh tab.');
@@ -301,6 +302,22 @@ test('a manually requested third check returns to the person with its own proof'
     }
   }
   await picture(page, '13-extra');
+});
+
+test('take over a disagreement after the checker was removed', async ({ page }) => {
+  await mockTickets(page, [], 'alice', [agents[0], { name: 'auditor', label: 'Auditor', ready: true }]);
+  const mock = await open(page, [build, rejected, fix, { ...recheck, builder: 'builder', checker: 'tester', report: report(false) }], 'needs_answer');
+  await expect(choice(page).getByRole('button', { name: 'Build: Builder' })).toBeVisible();
+  await expect(choice(page).getByRole('button', { name: 'Check: Choose agent' })).toBeVisible();
+  await expect(choice(page).getByRole('button', { name: 'Send back' })).toBeDisabled();
+  await page.route('**/threads/*/owner', route => {
+    mock.thread.owner = route.request().postDataJSON().owner;
+    mock.thread.owner_mine = true;
+    return route.fulfill({ json: { owner: mock.thread.owner, owner_mine: true } });
+  });
+  await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeEnabled();
+  await choice(page).getByRole('button', { name: 'Take over' }).click();
+  await expect.poll(() => mock.thread.owner).toBe('alice');
 });
 
 test('take over a disagreement without queuing another agent', async ({ page }) => {

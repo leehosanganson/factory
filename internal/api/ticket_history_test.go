@@ -44,9 +44,9 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 			previous = c.Job.ID
 		}
 	}
-	pair := func(key string, skip bool) {
+	pair := func(key, feedback string, skip bool) {
 		t.Helper()
-		start, err := s.StartTicketSteps(id, key, "alice", false, "builder", "tester")
+		start, err := s.StartTicketStepsWithFeedback(id, key, "alice", false, "builder", "tester", feedback, nil)
 		must(err)
 		if skip {
 			_, err = s.ChangeTicketStep(t.Context(), id, "alice", false, start.Job.ID, "build", "builder", restjobs.SkipStep)
@@ -64,7 +64,7 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 	must(err)
 	pass := restjobs.VerificationEvidence{Reply: fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"yes"}]}`, lines[0].ID)}
 	if before == "skipped" || kind == "standalone" && before == "question" {
-		pair("skip", true)
+		pair("skip", "", true)
 		finish("tester", ask)
 		follow("answer", answer)
 		if kind != "answer" && kind != "standalone" {
@@ -84,10 +84,10 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 		}
 	}
 	if before == "send-back" {
-		pair("first-pair", false)
+		pair("first-pair", "", false)
 		finish("builder", changed("title"))
 		finish("tester", pass)
-		pair("back", kind == "standalone")
+		pair("back", "Fix the title", kind == "standalone")
 		if kind != "build" && kind != "standalone" {
 			finish("builder", changed("title"))
 			if kind != "check" {
@@ -101,7 +101,7 @@ func ticketHistoryClaim(t *testing.T, repo, before, kind string) {
 			follow("again", answer)
 		}
 	} else if kind == "build" || kind == "check" || kind == "standalone" && before == "moved" {
-		pair("start", kind == "standalone")
+		pair("start", "", kind == "standalone")
 		if kind == "check" {
 			finish("builder", changed("title"))
 		}

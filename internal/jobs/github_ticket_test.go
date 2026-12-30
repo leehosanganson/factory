@@ -106,7 +106,9 @@ func TestPostgresGitHubIssueSteps(t *testing.T) {
 				shown := (&ShownAssignment{Agent: snap.Thread.Agent, Owner: snap.Thread.Owner, Step: snap.activeStep(), Revision: snap.Thread.OwnerRevision()}).WithIssueReview(version)
 				var err error
 				switch action {
-				case "start", "send back":
+				case "send back":
+					_, err = s.StartTicketStepsWithFeedback(id, "next", "alice", false, "builder", "tester", "Fix the note", shown)
+				case "start":
 					_, err = s.StartTicketSteps(id, "next", "alice", false, "builder", "tester", shown)
 				case "check again":
 					_, _, _, err = s.AdmitThreadJobAs(id, "next", "alice", Request{Repository: "widget", Task: "revised quote", IssueVersion: version})
@@ -136,6 +138,8 @@ func TestPostgresGitHubIssueSteps(t *testing.T) {
 			want := "revised quote"
 			if action == "replace checker" {
 				want = "quoted"
+			} else if action == "send back" {
+				want += "\n\nFollow-up:\nFix the note"
 			}
 			if c.Job.Request.Agent != agent || c.Job.Request.WorkerTask() != want {
 				t.Fatalf("got %s: %s", c.Job.Request.Agent, c.Job.Request.WorkerTask())

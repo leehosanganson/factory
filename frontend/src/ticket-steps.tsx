@@ -192,7 +192,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : 'Could not reach Factory. Try again.');
     } finally { setBusy(''); }
   }
-  const button = (action: string, secondary = false) => <button type="button" className={secondary ? 'secondary' : undefined} disabled={pending || !!busy || missing} aria-busy={busy === action} onClick={() => void decide(action)}>{action}</button>;
+  const button = (action: string, secondary = false) => <button type="button" className={secondary ? 'secondary' : undefined} disabled={pending || !!busy || (action === 'Send back' && missing)} aria-busy={busy === action} onClick={() => void decide(action)}>{action}</button>;
   return <section className="ticket-choice" aria-label="Decision">
     {error && <p className="approve-error" data-message="error">{error}</p>}
     {good && approval.error}
