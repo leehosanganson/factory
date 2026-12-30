@@ -72,7 +72,7 @@ func (h *Handler) serveProjectGroups(w http.ResponseWriter, r *http.Request, cal
 	person := h.viewer(r, caller)
 	seen, code, err := person.ProjectGroups(r.Context())
 	if errors.Is(err, restjobs.ErrProjectGroupsUnsupported) {
-		writeJSON(w, http.StatusOK, projectGroupsResponse{Projects: []projectGroupView{}, Code: person.CodeFolders()})
+		writeJSON(w, http.StatusOK, projectGroupsResponse{Projects: []projectGroupView{}, Code: person.CodeFolders(r.Context())})
 		return
 	}
 	if err != nil {

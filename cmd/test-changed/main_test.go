@@ -87,6 +87,7 @@ func TestChanged(t *testing.T) {
 		{"migration", "internal/jobs/migrations/0034_tickets.sql", false, []string{"TestNearby", "TestNamed", "TestSomeMigration"}},
 		{"empty test file", "internal/empty/empty_test.go", false, []string{"No tests were run"}},
 		{"tagged", "internal/web/dashboard_required.go", true, []string{"missingTaggedName", "No tests were run"}},
+		{"frontend without packages", "frontend/src/a.ts", false, []string{"packages missing", "No tests were run"}},
 		{"unsupported", "internal/web/other.go", false, []string{"other.go", "only on GitHub", "No tests were run"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -140,4 +141,44 @@ func TestChanged(t *testing.T) {
 	check(true, "FAIL: TestSelected")
 	write("internal/new/fail_test.go", "package p\nvar _ = missingName\n")
 	check(true, "undefined: missingName")
+}
+
+func TestReport(t *testing.T) {
+	const head = "package p\nimport \"testing\"\n"
+	for _, tc := range []struct {
+		name, code  string
+		want, after string
+		tested      bool
+	}{
+		{"passes", "func TestGood(t *testing.T) { t.Log(`noise`) }\nfunc TestLater(t *testing.T) { t.Skip(`noise`) }\n", "--- PASS: TestGood", "", true},
+		{"fails before others pass", "func TestBad(t *testing.T) { t.Run(`part`, func(t *testing.T) { t.Fatal(`wrong colour`) }) }\nfunc TestGood(t *testing.T) { t.Log(`noise`) }\n", "wrong colour", "--- FAIL: TestBad", true},
+		{"panics", "func TestBad(t *testing.T) { panic(`wrong colour`) }\n", "panic: wrong colour", "--- FAIL: TestBad", true},
+		{"stops without a result", "import \"os\"\nfunc TestBad(t *testing.T) { println(`wrong colour`); os.Exit(3) }\n", "wrong colour", "wrong colour", true},
+		{"many fail", "import \"fmt\"\nfunc TestBad(t *testing.T) { for i := range 30 { t.Run(fmt.Sprint(i), func(t *testing.T) { t.Fatal(`wrong colour`) }) } }\nfunc TestLast(t *testing.T) { t.Fatal() }\n", "wrong colour", "and 23 more\n", true},
+		{"does not compile", "var _ = missingName\n", "undefined: missingName", "undefined: missingName", false},
+		{"has no tests", "", "no tests to run", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, data := range map[string]string{"go.mod": "module example.org/m\n\ngo 1.24\n", "a_test.go": head + tc.code + "var _ testing.TB\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command("go", "test", "-buildvcs=false", "-json")
+			cmd.Dir, cmd.Env = dir, append(os.Environ(), "GOWORK=off", "GOPROXY=off")
+			data, _ := cmd.Output()
+			var out strings.Builder
+			tested, err := report(strings.NewReader("plain line\n"+string(data)), &out)
+			if err != nil || tested != tc.tested {
+				t.Fatalf("tested %v, %v\n%s", tested, err, out.String())
+			}
+			got := out.String()
+			_, repeated, found := strings.Cut(got, "\nFailed:\n")
+			if !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || found != (tc.after != "") || !strings.Contains(repeated, tc.after) || strings.Contains(repeated, "noise") ||
+				strings.Contains(tc.code, "TestBad") && !strings.Contains(got[strings.LastIndex(got, "\nFailed: "):], "example.org/m TestBad") {
+				t.Fatalf("got %s", got)
+			}
+		})
+	}
 }

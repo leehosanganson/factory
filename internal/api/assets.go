@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -28,8 +29,10 @@ type assetResponse struct {
 
 // codeFolder is the code of one project.
 type codeFolder struct {
-	Folder  string `json:"folder"`
-	AssetID string `json:"asset_id,omitempty"`
+	UpdatedBy string    `json:"updated_by,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
+	Folder    string    `json:"folder"`
+	AssetID   string    `json:"asset_id,omitempty"`
 }
 
 // assetID writes a number as people see it.

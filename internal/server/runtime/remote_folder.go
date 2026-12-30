@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -42,12 +43,13 @@ type remoteWorkerNotebookCombine struct {
 // folderReport is one first-level folder as the Worker sees it. It matches the
 // Controller's FolderProject shape.
 type folderReport struct {
-	Name      string `json:"name"`
-	Versioned bool   `json:"versioned"`
-	State     string `json:"state"`
-	Reason    string `json:"reason"`
-	Kind      string `json:"kind,omitempty"`
-	Title     string `json:"title,omitempty"`
+	Name      string    `json:"name"`
+	Versioned bool      `json:"versioned"`
+	State     string    `json:"state"`
+	Reason    string    `json:"reason"`
+	Kind      string    `json:"kind,omitempty"`
+	Title     string    `json:"title,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 type folderResult struct {
@@ -163,7 +165,7 @@ func scanProjectsFolder(ctx context.Context, root string) ([]folderReport, bool)
 	}
 	reports := make([]folderReport, 0, len(projects))
 	for _, project := range projects {
-		reports = append(reports, folderReport{Name: project.Name, Versioned: project.Versioned, State: string(project.State), Reason: project.Reason, Kind: project.Kind, Title: project.Title})
+		reports = append(reports, folderReport{Name: project.Name, Versioned: project.Versioned, State: string(project.State), Reason: project.Reason, Kind: project.Kind, Title: project.Title, UpdatedAt: project.UpdatedAt})
 	}
 	return reports, truncated
 }
@@ -258,7 +260,24 @@ func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncR
 	request.BranchChecks = true
 	request.NotebookSources = !c.notebookSourcesRejected.Load()
 	request.WebResearch = c.offersWebResearch()
+	omitTimes := func() {
+		request.Projects = slices.Clone(request.Projects)
+		for i := range request.Projects {
+			request.Projects[i].UpdatedAt = time.Time{}
+		}
+	}
+	if time.Since(time.Unix(c.codeTimesRejected.Load(), 0)) < createdAgentsPause {
+		omitTimes()
+	}
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
+	if err != nil && status == http.StatusBadRequest && slices.ContainsFunc(request.Projects, func(project folderReport) bool { return !project.UpdatedAt.IsZero() }) {
+		omitTimes()
+		response = folderSyncResponse{}
+		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
+		if err == nil {
+			c.codeTimesRejected.Store(time.Now().Unix())
+		}
+	}
 	if err != nil && status == http.StatusBadRequest {
 		// Older Controllers accept only the plain refusal. Never retry the apply itself.
 		request.BranchChecks = false

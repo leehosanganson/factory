@@ -2,7 +2,7 @@ import { api, type ApiError } from './api';
 
 // A project a person made. folders are only those this person may open, the main one first; there may be others.
 export type StoredProject = { id: string; name: string; picture: string; main: string | null; folders: string[]; can_manage: boolean; revision: number };
-export type StoredProjects = { editable: boolean; projects: StoredProject[]; code?: { folder: string; asset_id?: string }[] };
+export type StoredProjects = { editable: boolean; projects: StoredProject[]; code?: { folder: string; asset_id?: string; updated_at?: string; updated_by?: string }[] };
 
 export const projectHref = (id: string) => '#project/' + encodeURIComponent(id);
 

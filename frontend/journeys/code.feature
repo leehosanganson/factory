@@ -156,3 +156,13 @@ Feature: Work on code in a folder
     Then the agent answers "I kept one idea."
     When I approve the result
     Then the change is in "ideas"
+
+  @phone
+  Scenario: See when code last changed
+    Given a computer with the code folder "shed"
+    And a Factory that is ready for work
+    And I am signed in
+    When I open the code list in Assets
+    Then the time on "shed" matches the time when I open it
+    When I commit a change in "shed" while the page stays open
+    Then I see the new commit time without reloading
