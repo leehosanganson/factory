@@ -222,7 +222,7 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 		return Request{}, false
 	}
 	status := snapshot.threadStatus(nil)
-	if status != ThreadStatusTodo && status != ThreadStatusDone {
+	if status != ThreadStatusTodo && status != ThreadStatusDone && !(len(snapshot.Steps) > 0 && status == ThreadStatusNeedsAnswer) {
 		return Request{}, false
 	}
 	return ticketRequest(ThreadRepository(snapshot), snapshot.assignmentTask(), agent), true
@@ -238,7 +238,7 @@ func (s ThreadSnapshot) assignmentTask() string {
 // repeatsAssignment reports whether a request without a key names the agent that the ticket already has and that already
 // ran. It can be a retry after a lost answer, so it must not start the work again.
 func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
-	if key != "" || snapshot.PersonalWork() || snapshot.StepTurn() == NobodyTurn || snapshot.Thread.Agent != agent {
+	if key != "" || len(snapshot.Jobs) == 0 || snapshot.PersonalWork() || snapshot.StepTurn() == NobodyTurn || snapshot.Thread.Agent != agent {
 		return false
 	}
 	if agent == AgentAutomatic {

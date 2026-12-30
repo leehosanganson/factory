@@ -426,6 +426,18 @@ test('queued checker needs a compatible Worker', async ({ page }) => {
   await expect(review(page).getByText('Waiting for a Worker that supports steps.')).toBeVisible();
 });
 
+test('Board names the agent that the server started', async ({ page }, info) => {
+  const row = todoRow('pair', title, { status: 'done' });
+  await mockTickets(page, [row], 'alice', agents);
+  await page.route('**/ui/api/v1/threads/pair/agent', route => route.fulfill({ json: {
+    thread: { ...row, status: 'in_progress', assigned_agent: 'builder', run_agent: 'Tester' }, job: { id: 'two' },
+  } }));
+  await signIn(page, info);
+  await card(page, 'pair').getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Builder', exact: true }).click();
+  await expect(page.locator('.action-toast')).toContainText('Tester started on');
+});
+
 test('Board menu keeps the checker and explains a refused assignment', async ({ page }, info) => {
   const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
   const state = await mockTickets(page, [{ ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', agents);

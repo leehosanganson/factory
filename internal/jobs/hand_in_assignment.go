@@ -118,7 +118,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 				starter = ""
 			}
 		}
-		jobID, err = s.admitMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
+		jobID, err = s.admitStepMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
 		if errors.Is(err, ErrQueueFull) {
 			return "the queue is full", nil
 		}

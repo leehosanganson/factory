@@ -94,7 +94,7 @@ func (d ticketReview) refusal() *mergeRefusal {
 // Ordinary tickets retain their published result for links even if the newest answer supersedes it.
 func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	result := restjobs.SummarizeThread(s).Result
-	if result == nil || result.Provider == nil {
+	if len(s.Jobs) == 0 || result == nil || result.Provider == nil {
 		return nil
 	}
 	latest := s.Jobs[len(s.Jobs)-1]

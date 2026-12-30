@@ -20,7 +20,7 @@ func (h *Handler) movedAgentHistory(ctx context.Context, claim restjobs.AttemptC
 	if err != nil {
 		return "", err
 	}
-	if claim.ThreadPosition > len(thread.Jobs) || thread.Jobs[claim.ThreadPosition-1].ID != claim.Job.ID {
+	if claim.ThreadPosition < 1 || claim.ThreadPosition > len(thread.Jobs) || thread.Jobs[claim.ThreadPosition-1].ID != claim.Job.ID {
 		return "", errors.New("ticket position changed")
 	}
 	shared, err := h.sharedFolders(ctx, claim.Job.Request.Repository)

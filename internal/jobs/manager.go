@@ -1552,7 +1552,7 @@ func (m *LocalManager) listJobs(ctx context.Context, principalID string, open Op
 	}
 	for _, entry := range ordered {
 		summary := summarize(entry.snapshot)
-		if thread := m.threads[entry.threadID]; thread != nil && thread.jobIDs[len(thread.jobIDs)-1] == entry.snapshot.ID {
+		if thread := m.threads[entry.threadID]; thread != nil && len(thread.jobIDs) > 0 && thread.jobIDs[len(thread.jobIDs)-1] == entry.snapshot.ID {
 			request := m.threadSnapshotLocked(thread).Thread
 			summary.RequestStatus, summary.RequestClosed = request.Status, request.CompletedAt != nil
 		}

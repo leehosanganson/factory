@@ -421,7 +421,8 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		return AgentAssignment{}, err
 	}
 	var jobID string
-	if current.activeStep() != "" {
+	replacing := current.activeStep() != ""
+	if replacing {
 		if !start {
 			return AgentAssignment{}, ErrInvalidTransition
 		}
@@ -432,7 +433,8 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		if err := s.assignStepTx(ctx, tx, current, actorID, agent, person); err != nil {
 			return AgentAssignment{}, err
 		}
-	} else {
+	}
+	if !replacing || agent != "" {
 		if step.Owner != nil {
 			if err := s.applyOwnerTx(ctx, tx, current.Thread, actorID, ownerChange{OwnerChoice: *step.Owner}); err != nil {
 				return AgentAssignment{}, err
@@ -447,7 +449,12 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			return AgentAssignment{}, err
 		}
 		request, ok := assignmentRequest(current, agent)
-		admit := s.admitMemberTx
+		position := len(current.Jobs) + 1
+		if replacing {
+			// handoffStep removed the queued member under the claim lock.
+			position--
+			request, ok = ticketRequest(ThreadRepository(current), current.assignmentTask(), agent), true
+		}
 		if checker != "" {
 			lines, err := readCriteria(ctx, tx, id)
 			if err != nil {
@@ -456,14 +463,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			if len(lines) == 0 {
 				return AgentAssignment{}, ErrCheckCriteria
 			}
-			admit = s.admitStepMemberTx
 		}
-		if checker != "" && len(current.Steps) > 0 && current.threadStatus(nil) == ThreadStatusNeedsAnswer {
-			request = ticketRequest(ThreadRepository(current), current.assignmentTask(), agent)
-			ok = true
-		}
-		if ok && start && !deferred && !repeatsAssignment(current, key, agent) {
-			if jobID, err = admit(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
+		if ok && start && !deferred && (replacing || !repeatsAssignment(current, key, agent)) {
+			if jobID, err = s.admitStepMemberTx(ctx, tx, id, actorID, actorID, request, position); err != nil {
 				return AgentAssignment{}, err
 			}
 		}

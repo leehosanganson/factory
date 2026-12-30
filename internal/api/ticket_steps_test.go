@@ -47,7 +47,7 @@ func TestTicketStepWait(t *testing.T) {
 
 func shownAssignment(s restjobs.ThreadSnapshot) string {
 	step := ""
-	if n := len(s.Steps); n > 0 && !s.Steps[n-1].State.Terminal() {
+	if n := len(s.Steps); s.StepTurn() == restjobs.AgentTurn && !s.Steps[n-1].State.Terminal() {
 		step = s.Steps[n-1].JobID
 	}
 	return fmt.Sprintf(`"shown":{"agent":%q,"owner":%q,"step":%q,"revision":%d}`, s.Thread.Agent, s.Thread.Owner, step, s.Thread.OwnerRevision())
@@ -234,14 +234,16 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				must(err)
 				return v
 			}
+			claims := 0
 			claim := func(agent string) restjobs.AttemptHandle {
-				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), agent, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				claims++
+				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("claim-%d", claims), "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 				must(err)
 				return c.Attempt
 			}
 			put("alice", `{"agent":"builder","checker":"tester"}`, "start", 200)
 			if action == "undo" {
-				put("alice", `{"agent":"another-checker-offline",`+shownAssignment(read())+"}", "replace", 200)
+				put("alice", fmt.Sprintf(`{"agent":"another-checker-offline","step":{"job_id":%q,"kind":"build","previous":"builder","action":"assign"}}`, read().Jobs[0].ID), "", 200)
 				must(s.FinishRemoteAttempt(claim(other), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
 			} else if action != "build" {
 				must(s.FinishRemoteAttempt(claim("builder"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
@@ -284,11 +286,8 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				if after.Thread.Agent != "tester" || after.Thread.Owner != before.Thread.Owner || after.Steps[i] != before.Steps[i] || len(after.Jobs) != i+1 || after.Jobs[i].Status != restjobs.StatusQueued || after.Jobs[i].Request.Agent != "tester" {
 					t.Fatal("refusal changed the queued check")
 				}
-			case "partner", "running", "automatic":
+			case "running", "automatic":
 				code := "step_running"
-				if action == "partner" {
-					body, code = `{"agent":"builder"}`, "step_partner"
-				}
 				if action == "automatic" {
 					body, code = `{"agent":"automatic"}`, "step_named"
 				}
@@ -324,25 +323,30 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 					_, err := s.CompleteLatestThreadAs(id, owner, false, "")
 					must(err)
 				}
-			default:
-				body = guard(body)
+			case "build", "partner":
+				chosen := other
+				if action == "partner" {
+					chosen = "builder"
+				}
+				body = guard(fmt.Sprintf(`{"agent":%q}`, chosen))
 				put("alice", body, "board", 200)
 				if !strings.Contains(put("alice", body, "board", 200), `"replayed":true`) {
 					t.Fatal("assignment not replayed")
 				}
 				after := read()
-				if len(after.Jobs) != i+1 || after.Jobs[i].ID != before.Jobs[i].ID || after.Thread.Agent != other || after.Steps[i].Agent != other || after.Jobs[i].Request.Agent != other {
-					t.Fatal("assignment split the ticket, step and job")
+				if len(after.Jobs) != i+1 || len(after.Steps) != 0 || after.Thread.Agent != chosen || after.Jobs[i].Request.Agent != chosen {
+					t.Fatal("assignment did not replace the queued pair with ordinary work")
 				}
-				if action == "build" {
-					claim(other)
-					return
+				must(s.FinishRemoteAttempt(claim(chosen), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Done"}))
+				if len(read().Jobs) != i+1 {
+					t.Fatal("unexpected automatic handoff")
 				}
+			default:
 				next := ""
 				if action == "assign" {
-					next = "tester"
+					next = other
 				}
-				put("alice", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":"check","previous":%q,"action":%q},%s}`, next, after.Jobs[i].ID, other, action, shownAssignment(after)), "", 200)
+				put("alice", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":"check","previous":"tester","action":%q},%s}`, next, before.Jobs[i].ID, action, shownAssignment(before)), "", 200)
 				end := read()
 				if end.Thread.Agent != next || (action == "assign" && end.Jobs[i].Request.Agent != next) || (action != "assign" && len(end.Jobs) != i) || (action == "take" && end.Thread.Owner != "alice") {
 					t.Fatal("step edit not saved")

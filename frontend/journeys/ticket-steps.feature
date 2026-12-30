@@ -101,6 +101,13 @@ Feature: Build and check on one ticket
     Then my agent cannot clear the step on "Write the recipe slowly"
     And my agent cannot clear the reviewer on "Write the recipe slowly"
 
+  Scenario: Give a queued pair to one agent as ordinary work
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I give it to "Tester"
+    Then the ticket is with "Tester"
+    And there is no line of ticket steps
+
   Scenario: Skip both queued steps and leave the ticket in Todo
     When I pause the compute
     And I give "Write the recipe" to Claude Code and Tester

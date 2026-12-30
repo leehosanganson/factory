@@ -42,6 +42,9 @@ func (h *Handler) lockResult(w http.ResponseWriter, r *http.Request, result stri
 // again may finish it.
 func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.Snapshot) error {
 	return h.moveKeptTicket(ctx, person, kept, func(ctx context.Context, tickets threadWriter, thread restjobs.ThreadSnapshot, run string) error {
+		if len(thread.Jobs) == 0 {
+			return restjobs.ErrNotFound
+		}
 		if waits, err := h.moreWaits(ctx, person, thread, run); waits || err != nil {
 			return err
 		}

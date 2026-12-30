@@ -971,7 +971,7 @@ export function RequestReview(props: ReviewProps) {
         <div className="ticket-facts">
           <div className="request-context">
             <span ref={outcome} tabIndex={-1} className="ticket-state" data-approved={finished || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
-            {(todo || !thread.steps?.length) && assignment}
+            {(canAssign || !thread.steps?.length) && assignment}
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
           <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged}/>

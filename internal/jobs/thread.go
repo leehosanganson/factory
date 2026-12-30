@@ -636,7 +636,7 @@ const ThreadQuestionMaxRunes = 200
 // threadQuestion is the pending question as one bounded line. It is empty once a follow-up
 // replaces the Job that asked, or the Thread is closed.
 func threadQuestion(snapshot ThreadSnapshot) string {
-	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil {
+	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil || len(snapshot.Jobs) == 0 {
 		return ""
 	}
 	line := strings.Join(strings.Fields(snapshot.Jobs[len(snapshot.Jobs)-1].Verification.AwaitingAnswer.Question), " ")

@@ -325,7 +325,7 @@ async function writeAssignment(thread: Thread, fields: object, assign: ThreadAss
     const saved = answer.thread;
     if (!saved) throw new Error('The assignee was not saved. Try again.');
     // Empty fields are omitted from a full server response, not from a patch.
-    assign.changed(thread.id, { assigned_agent: undefined, owner: undefined, owner_name: undefined, owner_mine: false, active_step: undefined, owner_revision: undefined, ...saved });
+    assign.changed(thread.id, { assigned_agent: undefined, owner: undefined, owner_name: undefined, owner_mine: false, active_step: undefined, owner_revision: undefined, steps: undefined, step_turn: undefined, ticket_turn: undefined, review: undefined, ...saved });
     return answer;
   } catch (error) {
     assign.refresh?.(thread.id);
@@ -347,9 +347,9 @@ function assignThread(thread: Thread, value: string, options: AssigneeOption[], 
   const changeOwner = !agent && (step || owner !== (thread.owner ?? ''));
   const previous = shownAssignment(thread);
   return runAction({
-    label: (answer: AgentAnswer) => answer.job ? `${name} started on “${threadLabel(thread)}”` : label,
+    label: ({ job, thread: saved }: AgentAnswer) => job ? `${saved.run_agent || agentLabel(assign.agents, saved.agent || saved.assigned_agent)} started on “${threadLabel(thread)}”` : label,
     run: () => writeAssignment(thread, { agent, owner: changeOwner ? owner : undefined }, assign),
-    canUndo: () => !step,
+    canUndo: answer => !!answer.job || !step,
     undo: async (answer) => {
       if (answer.job) return stopJob(answer.job.id, assign.csrf);
       const restore = changeOwner ? { owner: previous.owner, chosen: !!previous.owner || !!previous.revision } : {};

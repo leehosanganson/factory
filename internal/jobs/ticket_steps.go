@@ -181,7 +181,7 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 			return AgentAssignment{}, ErrInvalidTransition
 		}
 	} else {
-		if snap.StepTurn() != AgentTurn {
+		if snap.StepTurn() != AgentTurn || len(snap.Jobs) == 0 {
 			return AgentAssignment{}, ErrInvalidTransition
 		}
 		last := snap.Jobs[len(snap.Jobs)-1]
@@ -208,6 +208,9 @@ var (
 // Assignments hold the ticket lock. A Worker locks the job first, so never
 // wait for the job here. A concurrent claim wins over an assignment.
 func (s *PostgresStore) assignStepTx(ctx context.Context, tx *sql.Tx, snap ThreadSnapshot, actor, agent, person string) error {
+	if len(snap.Jobs) == 0 {
+		return ErrInvalidTransition
+	}
 	step := snap.Steps[len(snap.Steps)-1]
 	last := snap.Jobs[len(snap.Jobs)-1]
 	if step.JobID != last.ID || last.CancellationRequested || step.Agent != snap.Thread.Agent {
@@ -231,6 +234,9 @@ func (s *PostgresStore) assignStepTx(ctx context.Context, tx *sql.Tx, snap Threa
 		agent = SkipStep
 	case agent == AgentAutomatic:
 		return ErrStepNamed
+	default:
+		// A new assignee starts ordinary work, not a replacement step.
+		return s.handoffStep(ctx, tx, snap.Thread.ID, last.ID)
 	}
 	return s.editStepTx(ctx, tx, snap, actor, person, step.Kind, step.Agent, agent)
 }
@@ -451,7 +457,7 @@ func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 // the assignment cleared when the agent paused for an answer.
 func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Request, direct bool) (*TicketStep, error) {
 	snapshot, err := threadMembers(ctx, tx, thread, "", true)
-	if err != nil || len(snapshot.Steps) == 0 {
+	if err != nil || len(snapshot.Steps) == 0 || len(snapshot.Jobs) == 0 {
 		return nil, err
 	}
 	step := snapshot.Steps[len(snapshot.Steps)-1]
@@ -633,6 +639,9 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		return err
 	}
 	n := len(current.Jobs)
+	if n == 0 {
+		return ErrInvalidTransition
+	}
 	last := current.Jobs[n-1]
 	if current.Thread.CompletedAt != nil || last.ID != job || current.Thread.Agent != last.Request.Agent {
 		return nil
