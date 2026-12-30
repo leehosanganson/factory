@@ -64,9 +64,11 @@ npm install --prefix /tmp/pencil --ignore-scripts @open-pencil/cli@0.19.0
 OPENPENCIL_DIR=/tmp/pencil npm run library -- /tmp/factory-ui.fig
 ```
 
-Open a copy of `factory-ui.fig` in OpenPencil. Add a frame beside the light and dark sheets. Place instances of the parts from the matching sheet in it. Change the button labels and export just your frame. Name new, changed and removed parts under **What changes from today** in the issue.
+Open a copy of `factory-ui.fig` in OpenPencil. On **Screens**, duplicate the frame you want to change and put the copy beside the original. Choose **Ticket page**, **Ticket pop-up**, **Board**, **Inbox**, **Project** or **New ticket**. Each has a desktop (1440 × 900) and phone (390 × 844) version in light and dark. On longer pages, show the hidden **Window ends** layer to find the bottom of the first view. To build just two screens in all four versions, append `--screens "Board,Inbox"` to the command.
 
-Only the sample buttons have editable labels. Other parts are pictures, not live controls. Widening a picture can crop its corners. The command does not publish the file or refresh other drawings. To check the list of part keys without OpenPencil, run `node --test library.test.mjs` with Chromium installed. Review changes to that list when you add, rename or remove a sample.
+Edit words in the screen copy. Text can be split into lines or shorter runs. Use **Parts** for new controls in the matching theme. The sample buttons have editable labels; other gallery samples are pictures. Screens use instances with separate editable content and list unmatched controls as named groups in the command output. Export just your changed frame. Name new, changed and removed parts under **What changes from today** in the issue.
+
+Run from a clean checkout of the main commit you want to draw. The command builds the app in memory, uses sample answers instead of a Factory server, and prints the checked-out commit. It replaces the file only after a successful export. It does not publish the file or refresh other drawings. Run `node --test library.test.mjs` with Chromium installed to check part keys. Set `OPENPENCIL_DIR` as above to test the saved screens too.
 
 ## Making a feature
 

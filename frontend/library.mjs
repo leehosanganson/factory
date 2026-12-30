@@ -1,11 +1,13 @@
 // npm install --prefix /tmp/pencil --ignore-scripts @open-pencil/cli@0.19.0
 // OPENPENCIL_DIR=/tmp/pencil npm run library -- /tmp/factory-ui.fig
 /* global document, MouseEvent, HTMLButtonElement, getComputedStyle */
+import { execFileSync } from 'node:child_process';
+import { captureScreens } from './library-screens.mjs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { readFile, rename, writeFile } from 'node:fs/promises';
-import { createServer, loadConfigFromFile } from 'vite';
+import { build, createServer, loadConfigFromFile } from 'vite';
 import { chromium } from '@playwright/test';
 
 // OpenPencil matches instance overrides by layer ID, not just by component key.
@@ -93,7 +95,7 @@ async function capture(page, theme, parts, graph, computeImageHash) {
   graph.updateNode(frame.id, { fills: image(graph, computeImageHash, await page.screenshot({ clip: { x: 0, y: 0, width: 1100, height } })) });
 }
 
-export async function visitGallery(visit) {
+export async function visitGallery(visit, screens) {
   // Use the app's desktop media queries without starting its development proxy.
   const { config } = await loadConfigFromFile({ command: 'build', mode: 'production' });
   const server = await createServer({ configFile: false, css: config.css, esbuild: { jsx: 'automatic' }, server: { host: '127.0.0.1', port: 0 } });
@@ -102,6 +104,7 @@ export async function visitGallery(visit) {
     await server.listen();
     browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
     for (const theme of ['Light', 'Dark']) await openGallery(browser, server, theme, visit);
+    await screens?.(browser, server);
   } finally {
     await browser?.close();
     await server.close();
@@ -115,17 +118,27 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const pencil = specifier => import(fromTool.resolve(specifier));
   const pkg = resolve(process.env.OPENPENCIL_DIR, 'node_modules/@open-pencil/core/package.json');
   if (JSON.parse(await readFile(pkg, 'utf8')).version !== '0.19.0') throw Error('Use OpenPencil 0.19.0');
-  const { SceneGraph } = await pencil('@open-pencil/scene-graph');
+  const { SceneGraph, setIdSession } = await pencil('@open-pencil/scene-graph');
+  const { recordInstanceOverride } = await pencil('@open-pencil/scene-graph/instances');
   const { computeImageHash } = await pencil('@open-pencil/scene-graph/images');
   const { publishLibraryInDocument } = await pencil('@open-pencil/core/library');
   const { IORegistry, BUILTIN_IO_FORMATS } = await pencil('@open-pencil/core/io');
+  // Keep generated page and layer IDs deterministic, separate from the keyed parts (1:...).
+  setIdSession(2);
   const graph = new SceneGraph();
-  await visitGallery((page, theme, parts) => capture(page, theme, parts, graph, computeImageHash));
-  const revision = await publishLibraryInDocument(graph, { libraryId: 'factory-ui', name: 'Factory UI' });
+  const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  graph.updateNode(graph.getPages()[0].id, { name: 'Parts' });
+  if (process.argv.length > 3 && (process.argv[3] !== '--screens' || !process.argv[4] || process.argv.length > 5)) throw Error('Expected --screens "Board,Inbox"');
+  // Build in memory, without the plugin that clears the embedded dashboard directory.
+  const { config } = await loadConfigFromFile({ command: 'build', mode: 'production' });
+  const assets = await build({ configFile: false, base: config.base, css: config.css, logLevel: 'error', build: { ...config.build, write: false } });
+  await visitGallery((page, theme, parts) => capture(page, theme, parts, graph, computeImageHash),
+    (browser, server) => captureScreens(browser, server, graph, assets.output, { layerId, recordInstanceOverride, image: bytes => image(graph, computeImageHash, bytes) }, process.argv[4]));
+  const revision = await publishLibraryInDocument(graph, { libraryId: 'factory-ui', name: 'Factory UI', publishedAt: '2026-06-12T12:00:00Z' });
   const io = new IORegistry(BUILTIN_IO_FORMATS);
   const { data } = await io.writeDocument('fig', graph, {});
   const temp = `${output}.${process.pid}.tmp`;
   await writeFile(temp, data);
   await rename(temp, output);
-  console.log(output, revision.manifest.assets.length, 'parts', revision.manifest.revisionId);
+  console.log(`${output}  ${revision.manifest.assets.length} parts  ${graph.getChildren(graph.getPages()[1].id).length} screens  from main ${commit}`);
 }
