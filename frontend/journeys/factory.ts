@@ -351,6 +351,14 @@ export class Factory {
   // A folder of code that its owner keeps in the projects folder of the computer.
   addCodeFolder(name: string) { this.repository(join('projects', name)); }
 
+  commitCode(name: string) {
+    const path = join(this.root, 'projects', name);
+    writeFileSync(join(path, 'change.txt'), 'A change outside Factory');
+    execFileSync('git', ['-C', path, 'add', 'change.txt']);
+    execFileSync('git', ['-C', path, '-c', 'user.name=Journeys', '-c', 'user.email=journeys@example.invalid', 'commit', '-q', '-m', 'Change the code']);
+    return execFileSync('git', ['-C', path, 'show', '-s', '--format=%cI', 'HEAD'], { encoding: 'utf8' }).trim();
+  }
+
   // A folder like any other on that computer: Factory does not keep track of its changes yet.
   addPlainFolder(name: string) {
     this.folder(join('projects', name));

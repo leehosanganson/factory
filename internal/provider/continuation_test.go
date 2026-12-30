@@ -8,7 +8,45 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
+
+func TestContinuationThrottle(t *testing.T) {
+	for _, tc := range []struct {
+		status                 int
+		header, value, message string
+		want                   restjobs.Failure
+	}{
+		{403, "X-RateLimit-Remaining", "0", "", restjobs.FailureReviewLookup},
+		{403, "Retry-After", "30", "", restjobs.FailureReviewLookup},
+		{403, "", "", "You have exceeded a secondary rate limit.", restjobs.FailureReviewLookup},
+		{429, "Retry-After", "30", "", restjobs.FailureReviewLookup},
+		{403, "", "", "Forbidden", restjobs.FailureReviewPermission},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if tc.header != "" {
+				w.Header().Set(tc.header, tc.value)
+			}
+			w.WriteHeader(tc.status)
+			json.NewEncoder(w).Encode(map[string]string{"message": tc.message})
+		}))
+		g := NewGitHubPublisherWithTokenPushAt(srv.URL, "fake", srv.Client(), nil)
+		_, got := g.CheckMovedReview(t.Context(), restjobs.RemotePublicationPolicy{Repository: "acme/widget", PullNumber: 3})
+		_, err := g.patchContinuation(t.Context(), PublishRequest{Repository: "acme/widget", PullNumber: 3}, []byte(`{}`))
+		srv.Close()
+		want := ErrUncertain
+		if tc.want == restjobs.FailureReviewPermission {
+			want = ReviewRefusal(restjobs.FailureDescriptionPermission)
+		}
+		if !errors.Is(err, want) {
+			t.Errorf("%+v: edit got %v, want %v", tc, err, want)
+		}
+		if got != tc.want {
+			t.Errorf("%+v: got %s", tc, got)
+		}
+	}
+}
 
 func TestContinuationKeepsConcurrentNotes(t *testing.T) {
 	r := PublishRequest{JobID: testJobID, Repository: "acme/widget", Branch: JobBranch(testJobID), PreviousCommit: strings.Repeat("a", 40), Commit: strings.Repeat("b", 40), Worktree: "/worktree", BaseBranch: "main", Title: "Fix", Summary: "Verified", PullNumber: 3}

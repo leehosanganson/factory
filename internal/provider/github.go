@@ -250,11 +250,11 @@ func outcomeFor(pr PullRequest, request PublishRequest, branch string) Outcome {
 }
 
 // CloneReview starts an absent ticket copy without exposing credentials to the workspace.
-func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, directory string) error {
+func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, commit, directory string) error {
 	if !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
 		return errors.New("invalid review source")
 	}
-	return GitCloneBranch(ctx, g.token, GitHubWebOrigin+"/"+repository+".git", branch, directory, false)
+	return fetchReview(ctx, g.token, GitHubWebOrigin+"/"+repository+".git", branch, commit, directory)
 }
 
 func (g *GitHubPublisher) Ping(ctx context.Context) error {
@@ -282,6 +282,8 @@ func (g *GitHubPublisher) doJSON(ctx context.Context, method, endpoint string, b
 	return err
 }
 
+var errGitHubThrottle = errors.New("GitHub rate limit")
+
 // callJSON is doJSON that also reports the HTTP status (0 when no response
 // arrived) and, for a non-2xx response, GitHub's short "message" field.
 func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string, body []byte, target any) (int, string, error) {
@@ -302,14 +304,14 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 	defer resp.Body.Close()
 	observeReviewLimit(ctx, resp)
 	status := resp.StatusCode
-	if method == http.MethodPatch && status == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
-		return status, "", ErrUncertain
-	}
 	if status < 200 || status >= 300 {
 		var failure struct {
 			Message string `json:"message"`
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure)
+		if status == http.StatusTooManyRequests || status == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" || strings.Contains(strings.ToLower(failure.Message), "rate limit")) {
+			return status, failure.Message, errGitHubThrottle
+		}
 		return status, failure.Message, fmt.Errorf("GitHub API returned HTTP %d", status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

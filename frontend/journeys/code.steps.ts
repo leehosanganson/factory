@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { Given, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
+import { Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
 Given('a computer with the folder {string} that Factory does not follow yet', ({ factory }, name: string) => factory.addPlainFolder(name));
 When('I set up the folder {string} in the settings', async ({ page }, name: string) => {
@@ -8,6 +8,77 @@ When('I set up the folder {string} in the settings', async ({ page }, name: stri
   await page.getByRole('button', { name: `Set up ${name} to track changes`, exact: true }).click();
   await expect(page.getByRole('heading', { name: `Check ${name} before its first ticket` })).toBeVisible();
 });
+
+When('I open a correction after the agent moved from Birch to Alder', ({ page }) => openMovedReview(page));
+When('I open an unassigned correction after Birch reported no files', ({ page }) => openMovedReview(page, 'no_files'));
+When('I open a correction after Birch regained project access', ({ page }) => openMovedReview(page, 'workspace'));
+
+async function openMovedReview(page: Page, failure?: 'no_files' | 'workspace') {
+  const id = 'moved-review';
+  const at = new Date().toISOString();
+  const thread = { id, mine: true, status: 'in_progress', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
+  const run = { created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title } };
+  const jobs = [{ ...run, id: 'first', status: 'succeeded', computer: 'Birch', pull_request: { number: 3, url: 'https://github.com/example/site/pull/3', commit: 'a'.repeat(40) } },
+    ...(failure ? [{ ...run, id: 'failed', status: 'failed', computer: 'Birch', failure }] : []),
+    { ...run, id: 'next', status: 'running', computer: failure === 'workspace' ? 'Birch' : 'Alder' }];
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+}
+Then('I see the agent working on {word} with the original pull request', async ({ page }, computer: string) => {
+  await expect(page.getByText(`On ${computer}`, { exact: true })).toBeVisible();
+  await expect(page.locator('.fresh-start a')).toHaveAttribute('href', 'https://github.com/example/site/pull/3');
+  await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
+});
+
+When('I open a correction after Birch could not use its ticket folder on a ticket with two projects', async ({ page }) => {
+  const id = 'damaged-ticket';
+  const at = new Date().toISOString();
+  const thread = { id, mine: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
+  const run = { created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title } };
+  const fresh = { job: 'retry', source: 'Birch', destination: 'Birch', revision: 0 };
+  let started = false;
+  await page.route('**/ui/api/v1/threads/' + id + '/fresh', route => {
+    expect(route.request().postDataJSON()).toEqual(fresh);
+    started = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread: { ...thread, queued: !started }, jobs: [
+    { ...run, id: 'earlier', status: 'succeeded', specification: { repository: 'other', task: 'Check the map.' } },
+    { ...run, id: 'failed', status: 'failed', failure: 'ticket_identity', computer: 'Birch' },
+    { ...run, id: fresh.job, ...(started ? { status: 'running', computer: 'Birch' } : { status: 'queued', fresh }) },
+  ] } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+});
+When('I confirm a fresh start on Birch', async ({ page }) => {
+  await page.getByRole('button', { name: 'Start afresh' }).click();
+  await expect(page.getByText(/On Birch,.*Changes only on Birch/)).toBeVisible();
+  const started = page.waitForResponse(response => response.url().endsWith('/damaged-ticket/fresh') && response.status() === 204);
+  await page.getByRole('dialog', { name: 'Start afresh?' }).getByRole('button', { name: 'Start afresh' }).click();
+  await started;
+});
+Then('the correction starts on Birch without another confirmation', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
+});
+
+When('I open a returned ticket with two corrections waiting for Birch', async ({ page }) => {
+  const id = 'moved-ticket';
+  const at = new Date().toISOString();
+  const thread = { id, mine: true, queued: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
+  const fresh = { job: 'correction', source: 'Birch', destination: 'Alder', revision: 2 };
+  const first = { fresh, id: fresh.job, created_at: at, updated_at: at, status: 'queued', waiting: 'Waiting for files on Birch', specification: { repository: 'site', task: 'Keep it above the list.' } };
+  const second = { id: 'later', created_at: at, updated_at: at, status: 'queued', specification: { repository: 'site', task: 'Add a marker.' } };
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs: [first, second] } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+});
+Then('I see which files stay on Birch before restarting on Alder', async ({ page }) => {
+  await page.getByRole('button', { name: 'Start afresh' }).click();
+  await expect(page.getByText(/On Alder,.*Changes only on Birch/)).toBeVisible();
+});
+When('I cancel the fresh start', ({ page }) => page.getByRole('button', { name: 'Cancel', exact: true }).click());
+Then('the ticket is still waiting for Birch', ({ page }) => expect(page.getByText('Waiting for files on Birch')).toBeVisible());
 
 // Stand in for the published result, without a live hosting account.
 const checkedCommit = 'c123456' + '0'.repeat(33);
@@ -123,4 +194,33 @@ Then('the reply {string} explains why checks were skipped without a verdict', as
 Then('the Board shows a failed check on {string}', async ({ page }, title: string) => {
   const card = page.locator('article.ticket').filter({ has: page.getByRole('button', { name: title, exact: true }) });
   await expect(card.getByRole('img', { name: 'A check failed' })).toBeVisible();
+});
+
+When('I open the code list in Assets', async ({ page }) => {
+  await openPage(page, 'Assets');
+  await page.getByRole('group', { name: 'Kind', exact: true }).getByRole('button', { name: 'Code', exact: true }).click();
+});
+Then('the time on {string} matches the time when I open it', async ({ page }, name: string) => {
+  const link = page.getByRole('link', { name, exact: true });
+  const row = page.getByRole('list', { name: 'Assets' }).getByRole('listitem').filter({ has: link });
+  const time = row.locator('time');
+  await expect(time).toBeVisible();
+  const stamp = await time.getAttribute('datetime');
+  await row.getByRole('link').click();
+  const opened = page.locator('.project-page .updated-line time');
+  await expect(opened).toHaveText(/^Updated /);
+  expect(Date.parse((await opened.getAttribute('datetime'))!)).toBe(Date.parse(stamp!));
+});
+When('I commit a change in {string} while the page stays open', async ({ page, factory }, name: string) => {
+  const opened = page.locator('.project-page .updated-line time');
+  const before = Date.parse((await opened.getAttribute('datetime'))!);
+  await expect.poll(() => Date.now() - before).toBeGreaterThan(1000);
+  const stamp = factory.commitCode(name);
+  expect(Date.parse(stamp)).toBeGreaterThan(before);
+  await opened.evaluate((element, stamp) => element.setAttribute('data-expected', stamp), stamp);
+});
+Then('I see the new commit time without reloading', async ({ page }) => {
+  const opened = page.locator('.project-page .updated-line time[data-expected]');
+  const stamp = await opened.getAttribute('data-expected');
+  await expect.poll(async () => Date.parse((await opened.getAttribute('datetime'))!), { timeout: 70_000 }).toBe(Date.parse(stamp!));
 });

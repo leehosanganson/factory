@@ -44,12 +44,13 @@ var (
 
 // FolderProject is one first-level folder of the projects folder, as the Worker reported it.
 type FolderProject struct {
-	Name      string `json:"name"`
-	Versioned bool   `json:"versioned"`
-	State     string `json:"state"`
-	Reason    string `json:"reason"`
-	Kind      string `json:"kind,omitempty"`
-	Title     string `json:"title,omitempty"`
+	Name      string    `json:"name"`
+	Versioned bool      `json:"versioned"`
+	State     string    `json:"state"`
+	Reason    string    `json:"reason"`
+	Kind      string    `json:"kind,omitempty"`
+	Title     string    `json:"title,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 // folderAction is a file operation the Worker runs against the projects folder.

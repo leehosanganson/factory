@@ -21,10 +21,11 @@ type RemotePublicationPolicy struct {
 	Branch         string `json:"branch,omitempty"`
 	PullNumber     int    `json:"pull_number,omitempty"`
 	PreviousCommit string `json:"previous_commit,omitempty"`
+	Moved          bool   `json:"moved,omitempty"`
 }
 
 func (p RemotePublicationPolicy) Destination() RemotePublicationPolicy {
-	p.Branch, p.PullNumber, p.PreviousCommit = "", 0, ""
+	p.Branch, p.PullNumber, p.PreviousCommit, p.Moved = "", 0, "", false
 	return p
 }
 
@@ -37,6 +38,46 @@ func (p RemotePublicationPolicy) TargetBranch(id string) string {
 
 func (p RemotePublicationPolicy) ValidContinuation() bool {
 	return p.Provider == ProviderGitHub && p.PullNumber > 0 && strings.HasPrefix(p.Branch, "factory/job/") && validJobID(strings.TrimPrefix(p.Branch, "factory/job/")) && (len(p.PreviousCommit) == 40 || len(p.PreviousCommit) == 64) && validCommitID(p.PreviousCommit)
+}
+
+var ErrReviewChanged = errors.New("review destination changed")
+
+const projectRuns = ticketRuns + `
+ JOIN factory_jobs current_job ON current_job.id=j.job_id JOIN factory_jobs prior_job ON prior_job.id=prev.job_id
+ AND prior_job.request_json::jsonb->>'repository'=current_job.request_json::jsonb->>'repository' `
+
+// A move must keep the project's latest review. Ordinary continuations look
+// for the latest review with the configured repository and base.
+func projectReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p RemotePublicationPolicy, move bool) (RemotePublicationPolicy, error) {
+	var repository, base string
+	err := tx.QueryRowContext(ctx, `SELECT o.provider_json::jsonb->>'repository', p.policy_json::jsonb->>'base_branch',
+ o.provider_json::jsonb->>'branch', o.provider_json::jsonb->>'number', o.provider_json::jsonb->>'commit'`+projectRuns+`
+ JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
+ JOIN factory_rest_worker_ownership owner ON owner.job_id=prev.job_id
+ JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id AND p.generation=owner.generation
+ WHERE j.job_id=$1 AND o.provider_json::jsonb->>'provider'='github'
+ AND ($2 OR (o.provider_json::jsonb->>'repository'=$3 AND p.policy_json::jsonb->>'base_branch'=$4))
+ ORDER BY prev.position DESC LIMIT 1`, job, move, p.Repository, p.BaseBranch).Scan(&repository, &base, &p.Branch, &p.PullNumber, &p.PreviousCommit)
+	if err == nil && (!p.ValidContinuation() || p.Repository != repository || p.BaseBranch != base) {
+		err = ErrReviewChanged
+	}
+	return p, err
+}
+
+func movedReview(ctx context.Context, tx *sql.Tx, job string, destination RemotePublicationPolicy) (RemotePublicationPolicy, Failure, error) {
+	p, err := projectReview(ctx, tx, job, destination, true)
+	if errors.Is(err, sql.ErrNoRows) {
+		// An unanswered first send could already have opened a review on either host.
+		err = refuseUnsettledAnswer(ctx, tx, job, postgresSentAgain, projectRuns)
+		if errors.Is(err, ErrInvalidTransition) {
+			return p, FailurePublish, nil
+		}
+	} else if errors.Is(err, ErrReviewChanged) {
+		return p, FailureReviewChanged, nil
+	} else if err == nil {
+		p.Moved = true
+	}
+	return p, "", err
 }
 
 type RemotePublicationResult struct {
@@ -157,6 +198,14 @@ func (s *PostgresStore) RecordRemotePublicationCommit(a AttemptHandle, commit st
 	return s.recordProviderIntent(a.JobID, &a, ProviderAttempt{Generation: a.Generation, Branch: "factory/job/" + a.JobID, Commit: commit}, true, nil)
 }
 
+func saveRemotePolicy(ctx context.Context, tx *sql.Tx, id string, generation int64, policy RemotePublicationPolicy) error {
+	encoded, _ := json.Marshal(policy)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_publication_policy(job_id,generation,policy_json) VALUES($1,$2,$3)`, id, generation, string(encoded)); err != nil {
+		return errors.New("record remote publication policy")
+	}
+	return nil
+}
+
 // BindRemotePublicationPolicy returns the original policy on claim retries,
 // even if the operator has since changed Controller configuration.
 func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy RemotePublicationPolicy) (RemotePublicationPolicy, error) {
@@ -196,23 +245,13 @@ func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy Remo
 		return RemotePublicationPolicy{}, errors.New("read remote publication policy")
 	}
 	if policy.Provider == ProviderGitHub {
-		// Use the last confirmed result, even across failed and answer-only runs.
-		err = tx.QueryRowContext(ctx, `SELECT o.provider_json::json->>'branch', o.provider_json::json->>'number', o.provider_json::json->>'commit'
-		 FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
-		 JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
-		 JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id
-		 WHERE j.job_id=$1 AND o.provider_json::json->>'provider'='github' AND o.provider_json::json->>'repository'=$2 AND p.policy_json::json->>'base_branch'=$3
-		 ORDER BY prev.position DESC LIMIT 1`, a.JobID, policy.Repository, policy.BaseBranch).Scan(&policy.Branch, &policy.PullNumber, &policy.PreviousCommit)
+		policy, err = projectReview(ctx, tx, a.JobID, policy, false)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return RemotePublicationPolicy{}, err
 		}
-		if !policy.valid() {
-			return RemotePublicationPolicy{}, ErrInvalidInput
-		}
 	}
-	encoded, _ := json.Marshal(policy)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_publication_policy(job_id,generation,policy_json) VALUES($1,$2,$3)`, a.JobID, a.Generation, string(encoded)); err != nil {
-		return RemotePublicationPolicy{}, errors.New("record remote publication policy")
+	if err := saveRemotePolicy(ctx, tx, a.JobID, a.Generation, policy); err != nil {
+		return RemotePublicationPolicy{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return RemotePublicationPolicy{}, err

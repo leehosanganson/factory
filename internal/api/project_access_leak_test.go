@@ -848,6 +848,7 @@ var leakExamples = map[string][]leakCall{
 		{"/v1/threads/{open}/jobs", `{"repository":"{project}","task":"Again"}`},
 	},
 	"POST /v1/threads/{id}/complete": {{path: "/v1/threads/{thread}/complete"}},
+	"POST /v1/threads/{id}/fresh":    {{"/v1/threads/{thread}/fresh", `{"job":"{job}","source":"Birch","destination":"Alder","revision":2}`}},
 	"POST /v1/threads/{id}/merge":    {{path: "/v1/threads/{thread}/merge"}},
 	"PUT /v1/threads/{id}/goal": {
 		{"/v1/threads/{thread}/goal", `{"goal_id":null}`},

@@ -33,7 +33,7 @@ import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './due-dates';
-import { Updated } from './updated';
+import { Updated, UpdatedLine } from './updated';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -250,6 +250,7 @@ function FolderCaption({ folder, project, directory, csrf, hidden }: { hidden: b
     <Icon name={notebook ? 'book' : 'code'}/>
     {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
+    {!notebook && <UpdatedLine time={folder.updated} by={folder.updatedBy}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
   </div>;
 }
@@ -310,6 +311,7 @@ const phoneRequests = 4;
 
 function ProjectContents({ showBacklog, directory, role, csrf, changed, project, unread, onNewRequest }: Props & { project: NonNullable<Directory['current']>; unread: ReactNode }) {
   const { main, name, folders, mark, stored } = project;
+  const code = !stored && directory.folderOf(main);
   const editable = !!stored && directory.editable;
   const { recent } = useRecentFolders();
   const start = startFolder(project, directory.folderOf, recent);
@@ -385,7 +387,7 @@ function ProjectContents({ showBacklog, directory, role, csrf, changed, project,
       {!phone && add}
     </>}
     count={phone || !main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
-    messages={unread}>
+    messages={<>{code && <UpdatedLine time={code.updated} by={code.updatedBy}/>}{unread}</>}>
     {writing && <NewPage name={writing} csrf={csrf} cancel={cancel}/>}
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}
