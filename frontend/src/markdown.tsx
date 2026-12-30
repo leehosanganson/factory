@@ -4,7 +4,7 @@ import { cellClass, continuesItem, fenceClose, fenceLine, headingLine, itemLine,
 import { announce } from './announcer';
 import { AssetPicture, Picture } from './picture';
 import { AssetAnchor, assetAddress, assetWords } from './asset-links';
-import { LinkedWords, ReplyText } from './reply-text';
+import { ReplyText } from './reply-text';
 import { PageAnchor } from './page-links';
 import { linkedPage } from './page-names';
 import type { ReactNode } from 'react';
@@ -128,7 +128,7 @@ export function safeHref(url: string): boolean {
 }
 
 export function renderInline(text: string, keyPrefix: string, links = true): ReactNode[] {
-  const words = (value: string, key: string) => links && value.includes('pages/') ? <ReplyText key={key} text={value}/> : links && /https?:\/\/|A-|#|@/i.test(value) ? <LinkedWords key={key} text={value}/> : value;
+  const words = (value: string, key: string) => links && /pages\/|https?:\/\/|A-|#|@/i.test(value) ? <ReplyText key={key} text={value} prose/> : value;
   const nodes: ReactNode[] = [];
   let last = 0;
   let count = 0;

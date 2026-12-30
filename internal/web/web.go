@@ -523,6 +523,7 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if picture {
+		// No project check: this route sends no GitHub credentials and only fetches public pictures.
 		serveRemotePicture(w, r, query.Get("url"))
 		return
 	}

@@ -79,6 +79,30 @@ test('read and copy code; follow links without losing line breaks', async ({ pag
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(description.split('```')[1].slice(3, -1));
 });
 
+for (const connected of [true, false]) {
+  test(`issue without a pull request on a ${connected ? 'connected' : 'public-link'} project`, async ({ page }) => {
+    const github = { alias: 'site', repository: 'garden/web' };
+    const link = { alias: 'site', url: 'https://github.com/garden/web.git' };
+    await page.route('**/ui/api/v1/github', route => route.fulfill({ json: { available: true, connected, projects: connected ? [github] : [] } }));
+    await page.route('**/ui/api/v1/git/projects', route => route.fulfill({ json: { projects: connected ? [] : [link] } }));
+    await openReview(page, { operator: true, jobs: [result({ pull_request: undefined, reply: 'See #35' })] });
+    await expect(page.getByRole('link', { name: '#35', exact: true })).toHaveAttribute('href', 'https://github.com/garden/web/issues/35');
+  });
+}
+
+test('note path keeps mentions and issue links in the same comment', async ({ page }) => {
+  const assets = [{ kind: 'page', project: 'rail', file: 'plan.md', title: 'Train plan' }];
+  await page.route('**/ui/api/v1/assets?*', route => route.fulfill({ json: { assets, incomplete: false } }));
+  await openReview(page, { entries: [{ id: 'comment', kind: 'comment', author_kind: 'person', author: 'Mira', created_at: '2026-12-21T10:00:00Z',
+    body: '@Sam see pages/plan.md and #35, pages/missing.md and A-72', mentions: [{ kind: 'person', id: 'sam', name: 'Sam' }] }] });
+  const comment = page.locator('[data-kind=comment] .discussion-text');
+  await expect(comment.getByRole('link', { name: 'Train plan' })).toBeVisible();
+  await expect(comment.getByRole('link', { name: /@Sam/ })).toHaveAttribute('href', '#users/sam');
+  await expect(comment.getByRole('link', { name: '#35' })).toHaveAttribute('href', 'https://github.com/example/site/issues/35');
+  await expect(comment.getByRole('link', { name: 'A-72' })).toHaveAttribute('href', '#asset/A-72');
+  await expect(comment).toContainText('pages/missing.md');
+});
+
 test('full ticket has room for a longer line', async ({ page }) => {
   await open(page);
   for (const width of [1440, 820, 390, 1920]) {

@@ -1,7 +1,8 @@
 import { DiscussionList } from './discussion-list';
 import { narrowDiscussion, shortHeight } from './layout';
 import { requestStatus } from './status';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ProjectSourceContext } from './project-source';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { forgetComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
 import type { ThreadAssign } from './assignee-picker';
 import { Face } from './face';
@@ -476,7 +477,11 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   </div>;
   const assets = useLinkedAssets([thread.task, request?.body, ...rows.map(row => row.body), ...threadJobs.map(job => job.reply)].join('\n'));
   const pull = thread.pull_request ?? firstJob?.pull_request;
-  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?=\/pull\/\d+)/.exec(pull?.url ?? '')?.[0];
+  const source = useContext(ProjectSourceContext);
+  const repository = source?.githubRepositories.get(project);
+  const url = repository ? 'https://github.com/' + repository : source?.linkURLs[project];
+  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?=\/pull\/\d+)/.exec(pull?.url ?? '')?.[0]
+    ?? /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? '')?.[1];
   const orderLabel = oldest ? 'Oldest first. Switch to newest first' : 'Newest first. Switch to oldest first';
   const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
   return <AssetLinks value={assets}><IssueBase value={repo}><ReplyNotes project={project} replies={noteReplies}><div className="ticket-body">

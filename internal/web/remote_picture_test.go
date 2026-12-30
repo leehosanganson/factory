@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -34,6 +35,53 @@ func TestPictureAccess(t *testing.T) {
 			t.Errorf("signed in %v: got %d, want %d", signed, w.Code, want)
 		}
 	}
+}
+
+func TestPictureBurst(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		original, slots := pictureTransport, pictureReads
+		defer func() { pictureTransport, pictureReads = original, slots }()
+		pictureReads = make(chan struct{}, cap(slots))
+		pictureTransport = &http.Transport{}
+		pictureTransport.RegisterProtocol("https", pictureRoundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" {
+				t.Error("sent credentials to GitHub")
+			}
+			time.Sleep(time.Second)
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"image/png"}}, Body: io.NopCloser(strings.NewReader("\x89PNG\r\n\x1a\n"))}, nil
+		}))
+		if _, _, err := fetchPicture(t.Context(), "https://raw.githubusercontent.com/example/site/main/private.png?token=example", pictureTransport); err == nil {
+			t.Error("accepted a caller-supplied signed URL")
+		}
+		start := time.Now()
+		responses := make(chan *httptest.ResponseRecorder, 20)
+		for range 20 {
+			go func() {
+				r := httptest.NewRequest(http.MethodGet, "/ui/api/picture", nil)
+				r.Header.Set("Cookie", "session=test")
+				w := httptest.NewRecorder()
+				serveRemotePicture(w, r, attachment)
+				responses <- w
+			}()
+		}
+		synctest.Wait()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Millisecond)
+		defer cancel()
+		w := httptest.NewRecorder()
+		serveRemotePicture(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/ui/api/picture", nil), attachment)
+		if w.Code != 404 || ctx.Err() != context.DeadlineExceeded {
+			t.Errorf("queued read returned %d with context error %v", w.Code, ctx.Err())
+		}
+		for range 20 {
+			w := <-responses
+			if w.Code != 200 || w.Header().Get("Cache-Control") != "private, max-age=300" {
+				t.Errorf("picture returned %d with cache policy %q", w.Code, w.Header().Get("Cache-Control"))
+			}
+		}
+		if elapsed := time.Since(start); elapsed != 5*time.Second {
+			t.Errorf("expected five batches of four pictures, took %s", elapsed)
+		}
+	})
 }
 
 func TestPictureAddresses(t *testing.T) {

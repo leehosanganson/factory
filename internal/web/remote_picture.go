@@ -79,10 +79,11 @@ func fetchPicture(ctx context.Context, address string, transport http.RoundTripp
 		return nil, "", errPicture
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil || !allowedPicture(req.URL) {
+	// Only GitHub redirects may supply signed query parameters, never the caller.
+	if err != nil || !allowedPicture(req.URL) || req.URL.RawQuery != "" {
 		return nil, "", errPicture
 	}
-	client := http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+	client := http.Client{Transport: transport, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		if len(via) > 3 || !allowedPicture(next.URL) {
 			return errPicture
 		}
@@ -111,14 +112,16 @@ func fetchPicture(ctx context.Context, address string, transport http.RoundTripp
 }
 
 func serveRemotePicture(w http.ResponseWriter, r *http.Request, address string) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
 	select {
 	case pictureReads <- struct{}{}:
 		defer func() { <-pictureReads }()
-	default:
+	case <-ctx.Done():
 		http.NotFound(w, r)
 		return
 	}
-	data, kind, err := fetchPicture(r.Context(), address, pictureTransport)
+	data, kind, err := fetchPicture(ctx, address, pictureTransport)
 	if err != nil {
 		http.NotFound(w, r)
 		return
