@@ -114,6 +114,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .decision-block > p, .decision-actions > p, .decision-block .thread-form, .decision-block .stop-request, .decision-block .actions, .decision-block .start-again { margin: 0; }
 .outcome-sentence { font-weight: 500; }
 .outcome-sentence .merged { color: var(--ok); }
+.decision-actions > .merge-reason { flex-basis: 100%; font: var(--type-small); }
 .decision-block .check-next { font-size: var(--text); }
 .decision-actions:empty { display: none; }
 .thread-review .earlier-attempts, .thread-review .submitted-specification { border-top: 1px solid var(--line); }
@@ -144,7 +145,7 @@ html:has(.request-peek:where(:not(.is-leaving *))) { overflow-anchor: none; }
 }
 .request-back { margin-bottom: 12px; }
 .request-back, .workbench .thread-review a.download-link.icon-action { width: var(--icon-size); padding: 0; justify-content: center; }
-.workbench .ticket-page > .thread-review :is(h2, h3, h4, p, .task-reply) { max-width: 720px; }
+.workbench .ticket-page > .thread-review .markdown > :is(p, ol, ul, blockquote) { max-width: 100ch; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
   .workbench:has(.request-peek:where(:not(.is-leaving *))) { margin-right: var(--peek-width); }

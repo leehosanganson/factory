@@ -11,8 +11,17 @@ import (
 	"strings"
 )
 
+// ErrNotSent means publication stopped before starting Git's push process.
+var ErrNotSent = errors.New("publication stopped before dispatch")
+
+// ErrDescriptionRefused means the commit arrived but the service rejected the review edit.
+var ErrDescriptionRefused = errors.New("provider refused the description update")
+
 // ErrPushRefused means Git confirmed that it did not update the job branch.
 var ErrPushRefused = errors.New("provider refused the push")
+
+// ErrWorkflowPermission is a confirmed refusal, without the remote's diagnostic or file name.
+var ErrWorkflowPermission = fmt.Errorf("%w: GitHub Workflows permission required", ErrPushRefused)
 
 var ErrUncertain = errors.New("provider write outcome is uncertain")
 
@@ -21,15 +30,17 @@ var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 var branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 
 type PublishRequest struct {
-	JobID      string
-	Repository string
-	Worktree   string
-	Branch     string
-	Commit     string
-	Title      string
-	Summary    string
-	agentText  *Change
-	BaseBranch string
+	JobID          string
+	Repository     string
+	Worktree       string
+	Branch         string
+	Commit         string
+	Title          string
+	Summary        string
+	PullNumber     int
+	PreviousCommit string
+	agentText      *Change
+	BaseBranch     string
 }
 
 func (r PublishRequest) needsNumber() bool {
@@ -80,6 +91,12 @@ func JobBranch(jobID string) string { return "factory/job/" + jobID }
 func JobIDValid(jobID string) bool  { return jobIDPattern.MatchString(jobID) }
 
 func validateRequest(request PublishRequest) error {
+	if request.PullNumber != 0 || request.PreviousCommit != "" {
+		if request.PullNumber < 1 || !IsJobBranch(request.Branch) || !isGitObjectID(request.PreviousCommit) || !isGitObjectID(request.Commit) {
+			return errors.New("invalid pull request continuation")
+		}
+		request.Branch = ""
+	}
 	return validateRequestFor(request, ValidRepository(request.Repository))
 }
 

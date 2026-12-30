@@ -245,7 +245,7 @@ func pgSnapshotQuery() string {
 	(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),
 	(SELECT json_build_object('worker_id', worker_id, 'boot_id', boot_id)::text FROM factory_rest_worker_ownership WHERE job_id=j.id),
 	(SELECT json_build_object('stage',stage,'state',state)::text FROM factory_job_progress WHERE job_id=j.id),
-	(SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=j.id ORDER BY c.generation DESC LIMIT 1)
+	(SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=j.id ORDER BY c.generation DESC LIMIT 1),j.status_changed_at
 	FROM factory_jobs j `
 }
 
@@ -254,7 +254,7 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 	var raw, status string
 	var truncated, canceled bool
 	var providerJSON, evidenceJSON, workerJSON, progressMessage, claimedAgent sql.NullString
-	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, (*stepList)(&snap.Steps), &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent); err != nil {
+	if err := row.Scan(&snap.ID, &raw, &status, &snap.CreatedAt, &snap.UpdatedAt, &truncated, &canceled, &snap.Submitter, (*stepList)(&snap.Steps), &providerJSON, &evidenceJSON, &workerJSON, &progressMessage, &claimedAgent, microsColumn{&snap.statusChangedAt}); err != nil {
 		return Snapshot{}, err
 	}
 	snap.ClaimedAgent = claimedAgent.String
@@ -1393,8 +1393,9 @@ func (s *PostgresStore) recordProviderIntent(id string, a *AttemptHandle, p Prov
 		}
 		if p.Provider == "" && p.Repository == "" {
 			p.Provider, p.Repository = policy.Provider, policy.Repository
+			p.Branch = policy.TargetBranch(id)
 		}
-		if policy.Provider != p.Provider || policy.Repository != p.Repository {
+		if policy.Provider != p.Provider || policy.Repository != p.Repository || policy.TargetBranch(id) != p.Branch {
 			return ErrInvalidInput
 		}
 		encoded, _ = json.Marshal(p)
@@ -1470,7 +1471,7 @@ func (s *PostgresStore) markProviderUncertain(id string, a *AttemptHandle) error
 		return errors.New("read PostgreSQL provider attempt")
 	}
 	var p ProviderAttempt
-	if json.Unmarshal([]byte(raw), &p) != nil || validateProviderAttempt(p) != nil || p.Branch != "factory/job/"+id || !validCommitID(p.Commit) {
+	if json.Unmarshal([]byte(raw), &p) != nil || validateProviderAttempt(p) != nil || !matchesStoredBranch(ctx, tx, id, p) || !validCommitID(p.Commit) {
 		return errors.New("PostgreSQL provider attempt is invalid")
 	}
 	p.Uncertain = true
@@ -1650,7 +1651,10 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if held != (publication != nil && publication.Held != nil) {
 		return ErrInvalidInput
 	}
-	refused := held || evidence.Failure == FailurePushRefused
+	refused := held || evidence.Failure.PublicationRefused()
+	if publication != nil && publication.NotSent && (refused || publication.Uncertain || publication.Outcome != nil || status != StatusFailed && status != StatusCanceled) {
+		return ErrInvalidInput
+	}
 	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
 		return ErrInvalidInput
 	}
@@ -1738,7 +1742,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				return err
 			}
 		} else if refused || publication.Uncertain {
-			state := "uncertain"
+			state := "check1"
 			if refused {
 				state = "refused"
 			}

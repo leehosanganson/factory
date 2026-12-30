@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -71,7 +73,7 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 		return w.Body.String()
 	}
 	worker(prefix+"provider-intent", fmt.Sprintf(`{%s,"commit":%q,"description":{"JobID":%q}}`, attempt, commit, id), 200)
-	worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":"push_refused","checks":[],"limitations":[]},"publication":{}}`, attempt), 200)
+	worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":"workflow_permission","checks":[{"name":"check-01","outcome":"passed"}],"limitations":[]},"publication":{}}`, attempt), 200)
 	who := "alice"
 	person := func(method, path string, code int, want string) {
 		t.Helper()
@@ -90,6 +92,8 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
 	person("GET", "/v1/threads", 200, `"can_retry":true`)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"reason":"workflows"`)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"outcome":"passed"`)
 	if _, err := s.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +134,119 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d,"outcome":{"provider":"github","repository":"acme/widget","branch":"factory/job/%s","commit":%q,"state":"open","url":"https://github.com/acme/widget/pull/7","number":7}}`, result.Task.OwnerToken, id, result.Task.Version, id, commit), 204)
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"number":7`)
 	person("POST", path, 409, "delivery_done")
+	if _, _, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "next", "alice", restjobs.Request{Repository: "widget", Task: "correct"}); err != nil {
+		t.Fatal(err)
+	}
+	worker("/v1/worker/claims", `{"claim_id":"older-worker","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`, 204)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, "This computer needs an update.")
+	for _, state := range []string{"refused", "uncertain", "send", "check", "held"} {
+		view := h.deliveryView(id, restjobs.Delivery{Worker: "http-worker", Continuation: true, State: state}, false)
+		if view.Message != "This computer needs an update." || view.CanRetry || view.CanCheck || view.CanAllow {
+			t.Errorf("%s: missing update notice or action enabled", state)
+		}
+	}
+}
+
+func TestPostgresMissingCorrectionHTTP(t *testing.T) {
+	s, h := newPostgresRemoteWorkerHTTPFixture(t)
+	ticket, _, err := s.AdmitThreadAs("original", "alice", restjobs.Request{Repository: "widget", Task: "change"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := func(name, commit string) restjobs.AttemptClaim {
+		t.Helper()
+		a, err := s.ClaimRemoteAttempt(t.Context(), name, "http-worker", "http-boot", []string{"widget"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.BindRemotePublicationPolicy(a.Attempt, restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RecordDeliveryIntent(a.Attempt, commit, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	commit, next := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	first := claim("original-claim", commit)
+	pr := restjobs.ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: "factory/job/" + first.Job.ID, Commit: commit, State: "open"}
+	if err := s.FinishRemotePublicationAttempt(first.Attempt, restjobs.StatusSucceeded, restjobs.VerificationEvidence{}, restjobs.RemotePublicationResult{Outcome: &pr}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "correction", "alice", restjobs.Request{Repository: "widget", Task: "correct"}); err != nil {
+		t.Fatal(err)
+	}
+	correction := claim("correction-claim", next)
+	if err := s.FinishRemotePublicationAttempt(correction.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailurePublish}, restjobs.RemotePublicationResult{Uncertain: true}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(`{"claim_id":"available","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Factory-Delivery", "1")
+	req.Header.Set("Factory-Continue-PR", "1")
+	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	h.ServeHTTP(httptest.NewRecorder(), req)
+
+	job := correction.Job.ID
+	person := func(method, path string, code int, want string) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(w, httptest.NewRequest(method, path, nil), restserver.Principal{ID: "alice", Role: "submitter"})
+		if w.Code != code || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%s %d missing %s", path, w.Code, want)
+		}
+	}
+	detail := "/v1/threads/" + ticket.Thread.ID
+	path := "/v1/jobs/" + job
+	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/7" {
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprintf(w, `{"number":7,"state":"open","html_url":"https://github.com/acme/widget/pull/7","head":{"ref":"factory/job/%s","sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, first.Job.ID, commit)
+	}))
+	defer github.Close()
+	reader := restprovider.NewGitHubPublisherWithTokenPushAt(github.URL, "test", github.Client(), nil)
+	const poll = "/v1/worker/delivery"
+	for range 3 {
+		person("GET", detail, 200, `"checking":true`)
+		person("POST", path+"/publish", 409, "delivery_uncertain")
+		person("POST", path+"/publication-check", 202, `"checking":true`)
+		w := remoteRequest(h, poll, `{"worker_id":"http-worker","boot_id":"http-boot"}`, remoteTestSecret)
+		var check struct{ Task restjobs.DeliveryTask }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &check) != nil {
+			t.Fatal("claim check", w.Code)
+		}
+		task := check.Task
+		if !task.Check || task.JobID != job || task.Commit != next || task.Policy.PreviousCommit != commit {
+			t.Fatal("missing correction check")
+		}
+		p := task.Policy
+		_, err = reader.Reconcile(t.Context(), restprovider.PublishRequest{JobID: job, Worktree: t.TempDir(), Title: "Correction", Commit: task.Commit, Repository: p.Repository, BaseBranch: p.BaseBranch, Branch: p.Branch, PullNumber: p.PullNumber, PreviousCommit: p.PreviousCommit})
+		if err != restprovider.ErrPublicationAbsent {
+			t.Fatalf("expected missing correction, got %v", err)
+		}
+		body := fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"http-boot","owner_token":%q,"job_id":%q,"version":%d,"absent":true}`, task.OwnerToken, job, task.Version)
+		if w := remoteRequest(h, poll, body, remoteTestSecret); w.Code != 204 {
+			t.Fatal("report missing correction", w.Code)
+		}
+	}
+	person("GET", detail, 200, `"state":"refused"`)
+	person("GET", detail, 200, `"reason":"change_missing"`)
+	person("GET", detail, 200, `"can_retry":true`)
+	person("POST", path+"/publish", 202, `"state":"sending"`)
+	w := remoteRequest(h, poll, `{"worker_id":"http-worker","boot_id":"http-boot"}`, remoteTestSecret)
+	var check struct{ Task restjobs.DeliveryTask }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &check) != nil || check.Task.Check {
+		t.Fatal("missing retry", w.Code)
+	}
+	body := fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"http-boot","owner_token":%q,"job_id":%q,"version":%d,"absent":true,"failure":"description_permission"}`, check.Task.OwnerToken, job, check.Task.Version)
+	if w := remoteRequest(h, poll, body, remoteTestSecret); w.Code != 204 {
+		t.Fatal("report refused description", w.Code)
+	}
+	person("GET", detail, 200, "The commit arrived, but the description was not updated. Access was denied. Check permissions.")
+	person("POST", path+"/publication-check", 409, "delivery_uncertain")
 }
 
 func TestPostgresHeldDelivery(t *testing.T) {
@@ -254,9 +371,9 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 				return w
 			}
 			detail := "/v1/threads/" + ticket.Thread.ID
-			allowed := map[string]string{"refused": "can_retry", "uncertain": "can_check", "held": "can_allow"}[state]
+			allowed := map[string]string{"refused": "can_retry", "held": "can_allow"}[state]
 			// read checks who gets the delivery, and which of its actions are on.
-			read := func(action string) {
+			read := func(want, action string) {
 				t.Helper()
 				for _, who := range []string{"alice", "bob"} {
 					w := call(who, "GET", detail, "")
@@ -265,7 +382,7 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 							Delivery map[string]any `json:"delivery"`
 						} `json:"jobs"`
 					}
-					if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Jobs) != 1 || got.Jobs[0].Delivery["state"] != state {
+					if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Jobs) != 1 || got.Jobs[0].Delivery["state"] != want {
 						t.Fatalf("%s: %d %s", who, w.Code, w.Body.String())
 					}
 					for _, flag := range []string{"can_retry", "can_check", "can_allow"} {
@@ -286,11 +403,15 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 					t.Fatalf("another person: %d %s", w.Code, w.Body.String())
 				}
 			}
-			read(allowed)
+			if state == "uncertain" {
+				read("sending", "")
+			} else {
+				read(state, allowed)
+			}
 			if w := call("alice", "POST", detail+"/complete", ""); w.Code != 200 {
 				t.Fatalf("complete: %d %s", w.Code, w.Body.String())
 			}
-			read("")
+			read(state, "")
 			if w := call("alice", "GET", "/v1/threads", ""); w.Code != 200 || strings.Contains(w.Body.String(), `"delivery"`) || !strings.Contains(w.Body.String(), `"state":"done"`) {
 				t.Fatalf("list: %d %s", w.Code, w.Body.String())
 			}
@@ -300,6 +421,19 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMissingDeliveryAfterCheck(t *testing.T) {
+	h := &Handler{now: time.Now}
+	h.harness.isolation = map[string]workerIsolation{"worker": {seen: time.Now(), deliveryBoot: "boot", continuePR: true}}
+	d := restjobs.Delivery{Worker: "worker", Provider: restjobs.ProviderGitHub, State: "refused", Failure: restjobs.FailureNotFound}
+	for _, reason := range []string{"missing", "change_missing"} {
+		view := h.deliveryView("job", d, false)
+		if view.Reason != reason || !view.CanRetry || view.CanCheck {
+			t.Errorf("want %s with retry, got %+v", reason, view)
+		}
+		d.Continuation = true
 	}
 }
 

@@ -4,6 +4,20 @@ import { assetLines, changeAsset, type TicketAsset } from '../src/ticket-assets.
 
 const page = (n: number): TicketAsset => ({ asset_id: `A-${n}`, kind: 'page', title: `🌱 Plan ${n}`, project: 'site', file: `${n}.md`, at: new Date(n * 1000).toISOString(), removable: true });
 
+test('each delivered request keeps its host, reference and own review state', () => {
+  const pull = { kind: 'pull_request', at: page(1).at, removable: false, number: 3 };
+  const { lines } = assetLines([
+    { ...pull, url: 'https://github.com/team/site/pull/3', state: 'merged' },
+    { ...pull, url: 'https://git.example/team/site/-/merge_requests/3', state: 'waiting' },
+    { ...pull, url: 'https://github.com/team/map/pull/3', state: 'changes_requested' },
+    { ...pull, url: 'https://github.com/team/app/pull/3', state: 'closed' },
+  ]);
+  assert.deepEqual(lines.map(({ host, title, state }) => [host, title, state]), [
+    ['GitHub', 'Pull request #3', 'merged'], ['GitLab', 'Merge request !3', 'open'],
+    ['GitHub', 'Pull request #3', 'changes requested'], ['GitHub', 'Pull request #3', 'closed'],
+  ]);
+});
+
 test('empty and older tickets have no section; future kinds do not break known links', () => {
   for (const rows of [undefined, [], [{ ...page(1), kind: 'future' }]]) assert.deepEqual(assetLines(rows).lines, []);
   const title = 'x'.repeat(200);

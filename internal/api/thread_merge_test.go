@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/provider"
@@ -21,12 +22,15 @@ const mergeToken = "ghp-merge-secret-token"
 
 // fakeGitHub answers the pull request, review and merge calls for example/widget#21.
 type fakeGitHub struct {
+	number    int
+	branch    string
 	onRead    func()
 	head      string
 	base      string
 	mu        sync.Mutex
 	closed    bool
 	merged    bool
+	mergedAt  *time.Time
 	review    string // APPROVED, CHANGES_REQUESTED or empty for no review
 	refuse    int    // status for the merge PUT; zero merges
 	message   string // message sent with a refusal
@@ -45,11 +49,20 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.onRead != nil {
 			f.onRead()
 		}
-		if f.closed {
-			fmt.Fprint(w, `{"state":"closed","merged":false}`)
-			return
+		number := f.number
+		if number == 0 {
+			number = 21
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q},"head":{"sha":%q}}`, f.merged, f.base, f.head)
+		branch := f.branch
+		if branch == "" {
+			branch = "factory/branch"
+		}
+		state := "open"
+		if f.closed {
+			state = "closed"
+		}
+		at, _ := json.Marshal(f.mergedAt)
+		fmt.Fprintf(w, `{"number":%d,"state":%q,"merged":%t,"merged_at":%s,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"repo":{"full_name":"example/widget"},"ref":%q},"head":{"repo":{"full_name":"example/widget"},"ref":%q,"sha":%q}}`, number, state, f.merged, at, f.base, branch, f.head)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -118,7 +131,7 @@ func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status rest
 	if _, err := manager.AssignThreadOwnerAs(created.Thread.ID, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeGitHub{}
+	fake := &fakeGitHub{head: outcome.Commit}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	handler := newTestHandler(t, manager, nil)
@@ -335,6 +348,7 @@ func TestMergeEarlierPullRequestSafety(t *testing.T) {
 			evidence := changed("title.txt")
 			evidence.AwaitingAnswer = &restjobs.AwaitingAnswer{Question: "Which title?"}
 			f.finish(t, attempt, restjobs.StatusSucceeded, evidence)
+			f.github.head = "abc1234"
 			f.github.closed, f.github.merged = state == "closed", state == "merged"
 			if state == "changes_requested" {
 				f.github.review = "CHANGES_REQUESTED"
@@ -414,6 +428,45 @@ func TestMergeEarlierPullRequestRequiresHead(t *testing.T) {
 	}
 }
 
+func TestMergeRecoversMissingTime(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.handler.config.People = []Person{{ID: "alice", Name: "Alice Ray", Role: "submitter"}}
+	now := time.Now()
+	f.handler.now = func() time.Time { return now }
+	var reads atomic.Int32
+	f.github.onRead = func() {
+		if f.github.merged {
+			// The first read after the PUT cannot confirm the delivery.
+			if reads.Add(1) == 1 {
+				f.github.number = 22
+			} else {
+				f.github.number = 21
+			}
+		}
+	}
+	if res := f.merge(t, alice, false); res.Code != 200 {
+		t.Fatal(res.Code)
+	}
+	check := func(wantTime bool) {
+		t.Helper()
+		body := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice).Body.String()
+		if !strings.Contains(body, `"factory_by":"Alice Ray"`) || strings.Contains(body, "hosting-login") || strings.Contains(body, `"at":"2026-01-02T11:00:00Z"`) != wantTime {
+			t.Fatalf("wrong merge credit or time: %s", body)
+		}
+	}
+	check(false)
+	check(false)
+	if reads.Load() != 2 {
+		t.Fatalf("got %d reads after merge, want one confirmation and one retry", reads.Load())
+	}
+	at := time.Date(2026, 1, 2, 11, 0, 0, 0, time.UTC)
+	f.github.mergedAt = &at
+	now = now.Add(5 * time.Minute)
+	check(true)
+	f.handler.config.GitHubReviewer = nil
+	check(true)
+}
+
 func TestMergeHeaderUsesRecordedActor(t *testing.T) {
 	for _, mode := range []string{"factory", "external", "mark done"} {
 		f := newGitHubMergeFixture(t)
@@ -423,8 +476,11 @@ func TestMergeHeaderUsesRecordedActor(t *testing.T) {
 			if _, err := f.manager.CompleteThreadAs(f.threadID, "alice", false); err != nil {
 				t.Fatal(err)
 			}
-		} else if res := f.merge(t, alice, false); res.Code != 200 {
-			t.Fatal(res.Code)
+		} else {
+			if res := f.merge(t, alice, false); res.Code != 200 {
+				t.Fatal(res.Code)
+			}
+			f.handler.config.GitHubReviewer = nil
 		}
 		snapshot, err := f.manager.GetThread(f.threadID)
 		if err != nil {
@@ -654,7 +710,7 @@ func TestMergeThreadBehindAndClosed(t *testing.T) {
 		case r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 			fmt.Fprint(w, `[]`)
 		case r.URL.Path == "/repos/example/widget/pulls/21" && r.Method == http.MethodGet:
-			fmt.Fprint(w, `{"state":"open","merged":false,"mergeable_state":"behind"}`)
+			fmt.Fprint(w, `{"number":21,"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch"},"base":{"repo":{"full_name":"example/widget"}},"state":"open","merged":false,"mergeable_state":"behind"}`)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			fmt.Fprint(w, `{"message":"Base branch was modified."}`)
@@ -665,7 +721,7 @@ func TestMergeThreadBehindAndClosed(t *testing.T) {
 	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "behind")
 
 	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"state":"closed","merged":false}`)
+		fmt.Fprint(w, `{"number":21,"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch"},"base":{"repo":{"full_name":"example/widget"}},"state":"closed","merged":false}`)
 	}))
 	defer closed.Close()
 	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(closed.URL, mergeToken, closed.Client(), nil)
@@ -700,6 +756,44 @@ func TestMergeThreadNotAvailable(t *testing.T) {
 	})
 }
 
+func TestMergeThreadAlreadyMergedSource(t *testing.T) {
+	for _, name := range []string{"single", "multiple", "lost answer", "unknown"} {
+		t.Run(name, func(t *testing.T) {
+			outcome := githubOutcome("abc1234")
+			if name == "multiple" {
+				outcome.Additional = []restjobs.DeliveredRequest{{Number: 22, Branch: "factory/second", URL: "https://github.com/example/widget/pull/22", Commit: "def5678"}}
+			}
+			f := newMergeFixture(t, outcome, restjobs.StatusSucceeded)
+			f.github.head = outcome.Commit
+			path := "/v1/threads/" + f.threadID
+			if !strings.Contains(teammateGet(t, f.handler, path, alice).Body.String(), `"can_merge":true`) {
+				t.Fatal("missing initial approval")
+			}
+			f.github.dropFirst = name == "lost answer"
+			f.github.merged = !f.github.dropFirst
+			f.github.onRead = func() {
+				if f.github.merged {
+					f.github.head = strings.Repeat("d", 40)
+					if name == "unknown" {
+						f.github.head = ""
+					}
+				}
+			}
+			blocker := "changed"
+			if name == "unknown" {
+				blocker = "unknown"
+				wantMergeError(t, f.merge(t, alice, true), 422, "not_available")
+			} else {
+				wantMergeError(t, f.merge(t, alice, true), 409, "branch_changed")
+			}
+			body := teammateGet(t, f.handler, path, alice).Body.String()
+			if !strings.Contains(body, `"state":"merged"`) || !strings.Contains(body, `"merge_blocked":"`+blocker+`"`) || strings.Contains(body, "can_merge") || strings.Contains(body, "completed_at") || len(f.mergeEntries(t)) != 0 {
+				t.Fatalf("expected GitHub merge without approval: %s", body)
+			}
+		})
+	}
+}
+
 func TestMergeThreadRetriesWhenGitHubDropsTheAnswer(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	f.github.dropFirst = true
@@ -724,13 +818,10 @@ func TestLegacyAlreadyMergedRetry(t *testing.T) {
 	f := newMergeFixture(t, githubOutcome("invalid"), restjobs.StatusSucceeded)
 	f.github.merged = true
 	for range 2 {
-		res := f.merge(t, alice, false)
-		if res.Code != 200 || !strings.Contains(res.Body.String(), `"already_merged":true`) {
-			t.Fatalf("retry: %d %s", res.Code, res.Body.String())
-		}
+		wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
 	}
-	if f.github.puts.Load() != 0 || len(f.mergeEntries(t)) != 1 {
-		t.Fatal("expected one completion without a merge write")
+	if f.github.puts.Load() != 0 || len(f.mergeEntries(t)) != 0 {
+		t.Fatal("approved without a recorded commit")
 	}
 }
 
@@ -772,7 +863,7 @@ func TestSuccessivePullRequestResults(t *testing.T) {
 
 func TestEarlierGitLabResult(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"state":"opened","sha":"def5678"}`, r.Host)
+		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"source_branch":"factory/branch","state":"opened","sha":"def5678"}`, r.Host)
 	}))
 	defer srv.Close()
 	roots := x509.NewCertPool()
@@ -995,6 +1086,30 @@ func TestMergeThreadIgnoresLookalikeComments(t *testing.T) {
 		if len(real) != 1 || len(f.mergeEntries(t)) != 2 {
 			t.Fatalf("merged elsewhere=%t entries=%+v, want the lookalike and one real entry", mergedElsewhere, f.mergeEntries(t))
 		}
+	}
+}
+
+type failingApproval struct{ *restjobs.LocalManager }
+
+func (f failingApproval) CompleteApprovedThreadAs(string, string, bool, string, restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error) {
+	return restjobs.ThreadSnapshot{}, restjobs.ErrManagerClosed
+}
+
+func TestMergeThreadRepairsFailedSave(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.handler.manager = failingApproval{f.manager}
+	res := f.merge(t, alice, false)
+	wantMergeError(t, res, http.StatusConflict, "merged_not_done")
+	if !strings.Contains(res.Body.String(), "was merged") {
+		t.Fatal(res.Body.String())
+	}
+	f.handler.manager = f.manager
+	path := "/v1/threads/" + f.threadID
+	teammateGet(t, f.handler, path, alice)
+	f.handler.config.GitHubReviewer = nil
+	body := teammateGet(t, f.handler, path, alice).Body.String()
+	if !strings.Contains(body, `"state":"merged"`) || f.github.puts.Load() != 1 {
+		t.Fatalf("missing repaired merge: %s", body)
 	}
 }
 

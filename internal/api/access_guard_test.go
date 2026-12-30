@@ -28,11 +28,13 @@ var rawReads = []string{
 // file, or one function of a file. Prefer a viewer method in access.go to a new line here.
 var rawReadsAllowed = map[string]string{
 	// No person asks: work the server does on its own.
-	"phone_alerts.go":             "builds the operator's alerts",
-	"phone_reminders.go":          "builds the operator's reminders",
-	"remote_worker_api.go":        "a Worker claims a run",
-	"github_issue_webhook.go":     "GitHub delivers an issue",
-	"past_tickets.go pastTickets": "a Worker claims a run; sharedFolders and HoldsThread limit what it gets",
+	"phone_alerts.go":                    "builds the operator's alerts",
+	"merged_reviews.go RunMergedReviews": "checks published results without a viewer",
+	"merged_reviews.go savedReview":      "a published request selected by the Controller or already visible to its holder",
+	"phone_reminders.go":                 "builds the operator's reminders",
+	"remote_worker_api.go":               "a Worker claims a run",
+	"github_issue_webhook.go":            "GitHub delivers an issue",
+	"past_tickets.go pastTickets":        "a Worker claims a run; sharedFolders and HoldsThread limit what it gets",
 
 	// Only an administrator reaches these routes.
 	"intake_handler.go":                         "issue intake settings, and the poller",

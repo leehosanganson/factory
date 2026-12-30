@@ -20,7 +20,7 @@ async function open(page: Page, steps: (typeof build & { report?: ReturnType<typ
   return openReview(page, { thread: { steps, title, status, mine: true }, jobs, criteria });
 }
 async function picture(page: Page, name: string) {
-  if (process.env.STEP_PICTURES && !test.info().repeatEachIndex && !/^(01|09|10)-/.test(name)) {
+  if (process.env.STEP_PICTURES && !test.info().repeatEachIndex && !/^(01|10)-/.test(name)) {
     await page.evaluate(() => document.fonts.ready);
     if (name === '08-disagreement' && page.viewportSize()!.width !== 1440) return;
     const size = page.viewportSize()!;

@@ -1,10 +1,10 @@
 import { personWorking, requestStatus } from './status';
 import type { Thread } from './thread-card';
 
-export type ThreadPage = { threads?: Thread[]; has_more?: boolean; next_cursor?: string; next_sequence?: number; snapshot_sequence?: number };
-export type ThreadPagination = { page: Omit<ThreadPage, 'threads'>; extended?: boolean; expired?: boolean };
+import type { PageLink } from './thread-pages';
+
+export type ThreadPage = PageLink & { threads?: Thread[] };
 export type ThreadRead = { thread: Thread; order: number };
-export type ThreadReadMode = 'reset' | 'older' | 'quiet';
 
 export function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
   if (!previous) return incoming;
@@ -19,12 +19,13 @@ export function newestThreadRead(previous: ThreadRead | undefined, incoming: Thr
   return comparison >= 0 ? incoming : previous;
 }
 
-export function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: ThreadReadMode) {
+// 'history' means that every loaded page was read again: a row that is not there is gone, unless it changed locally during the read.
+export function mergeThreadReads(previous: ThreadRead[], incoming: ThreadRead[], mode: 'reset' | 'older' | 'history', kept: (row: ThreadRead) => boolean) {
   const seen = new Map(previous.map((row) => [row.thread.id, row]));
   const page = new Map(incoming.map((row) => [row.thread.id, newestThreadRead(seen.get(row.thread.id), row)]));
   if (mode === 'older') return [...new Map([...seen, ...page]).values()];
   if (mode === 'reset') return [...page.values()];
-  return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id))];
+  return [...page.values(), ...previous.filter((row) => !page.has(row.thread.id) && kept(row))];
 }
 
 // A partial write may come from an older server. Keep state across metadata-only
@@ -33,12 +34,13 @@ export function patchThread(thread: Thread, fields: Partial<Thread>): Thread {
   const changed = ['status', 'outcome', 'completed_at', 'queued', 'stopping'].some(key => key in fields);
   const resetStart = personWorking(thread) && (changed || ('owner' in fields && fields.owner !== thread.owner));
   // can_stop is left out when false, so a write that reports the status also settles it.
-  return { ...thread, state: changed || resetStart ? undefined : thread.state, started_at: resetStart ? undefined : thread.started_at, can_stop: 'status' in fields ? undefined : thread.can_stop, ...fields };
+  return { ...thread, backlog: changed && thread.backlog ? false : thread.backlog, state: changed || resetStart ? undefined : thread.state, started_at: resetStart ? undefined : thread.started_at, can_stop: 'status' in fields ? undefined : thread.can_stop, ...fields };
 }
 
 // A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never
 // puts the old value back for a moment.
 export type SavedFields = Map<string, { fields: Partial<Thread>; order: number }>;
+export const savedAfter = (saved: SavedFields, id: string, order: number) => (saved.get(id)?.order ?? 0) > order;
 export function withSaved(saved: SavedFields, thread: Thread, order: number) {
   const row = saved.get(thread.id);
   return row && order < row.order ? patchThread(thread, row.fields) : thread;

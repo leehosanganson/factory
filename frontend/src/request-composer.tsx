@@ -40,7 +40,7 @@ export function assignmentBlock({ repositories, agents, queueBlocked }: Availabi
 }
 
 // TicketRequest is a ticket no agent works on yet: its project, its text and, when a person was picked, its owner.
-export type TicketRequest = { criteria?: string[]; repository: string; task: string; owner?: string; details?: TicketDetails };
+export type TicketRequest = { backlog?: boolean; criteria?: string[]; repository: string; task: string; owner?: string; details?: TicketDetails };
 
 // The composer starts with an agent picked, as one would usually do the work: Any agent, or the only one there is.
 const startingAgent = (agents?: AgentChoice[]) => agentValue(agents?.length === 1 ? agents[0].name : anyAgent);
@@ -106,6 +106,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const trigger = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const [open, setOpen] = useState(false);
+  const [backlog, setBacklog] = useState(false);
   const [restored, setRestored] = useState(false);
   const [title, setTitle] = useState(() => loadCompose().split('\n', 1)[0]);
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
@@ -249,7 +250,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
     if (invalid || adding || projectMissing || ((start || add) && (waiting || verifyingPerson || projectReason)) || (start && (!agentPicked || reason))) return;
     const fields = { details, repository: repository.trim(), task, ...(criteria.length ? { criteria } : {}) };
     if (add) {
-      const ticket: TicketRequest = { ...fields, ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
+      const ticket: TicketRequest = { ...fields, ...(backlog ? { backlog } : {}), ...(choice.kind === 'person' ? { owner: choice.id } : {}) };
       // A retried ticket keeps its key, so a lost answer cannot add it twice.
       const fingerprint = JSON.stringify([ticket, goal]);
       const key = attempt?.fingerprint === fingerprint ? attempt.key : crypto.randomUUID();
@@ -278,9 +279,14 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
       leaveToast();
       const start = takeNextStart();
       if (!start && !hasWords && repository) restorePair(repository);
+      const later = !!(start && 'folders' in start && start.backlog);
+      setBacklog(later);
+      if (later) setAssignee('');
       returnTo.current = start && 'folders' in start ? start.returnTo : undefined;
       setOffer(null);
-      if (start && 'folders' in start) {
+      if (start && 'folders' in start && start.backlog) {
+        setStartGoal(undefined);
+      } else if (start && 'folders' in start) {
         setStartGoal(start.goal);
         if (start.goal ? !hasWords : !repository || (!hasWords && !goal)) moveTo(start);
         else if (start.goal ? start.goal.id !== goal : !start.folders.includes(repository)) setOffer(start);
@@ -362,7 +368,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           {/* Templates get their own row above on a phone, so Tab reaches them first there. */}
           {phone ? [templates, saveDraft] : [saveDraft, templates]}
           <button type="submit" id="add-ticket" className={agentPicked ? 'secondary' : undefined} aria-keyshortcuts={agentPicked ? undefined : shortcut}
-            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={verifyingPerson || !!projectReason || !!invalid}>{agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>
+            aria-busy={adding} aria-describedby={projectReason ? 'project-reason' : waiting && !adding ? 'assign-reason' : undefined} aria-disabled={waiting || undefined} disabled={verifyingPerson || !!projectReason || !!invalid}>{backlog ? 'Add to Backlog' : agentPicked ? 'Add unassigned' : 'Add to Todo'}</button>
           <button type="submit" id="assign-request" aria-keyshortcuts={agentPicked ? shortcut : undefined} aria-describedby={`${projectReason && 'project-reason '}${reason && reason !== projectReason ? 'assign-reason ' : ''}draft-assignee`}
             disabled={!agentPicked || waiting || !!reason || !!invalid}>Start now</button>
         </div></div>

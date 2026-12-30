@@ -23,7 +23,7 @@ func TestDashboardOwnerGitHubReview(t *testing.T) {
 		calls.Add(1)
 		switch r.URL.Path {
 		case "/repos/example/widget/pulls/21":
-			fmt.Fprint(w, `{"state":"open","merged":false,"body":"secret details","base":{"ref":"release/1.x"}}`)
+			fmt.Fprint(w, `{"state":"open","merged":false,"body":"secret details","number":21,"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch"},"base":{"repo":{"full_name":"example/widget"},"ref":"release/1.x"}}`)
 		case "/repos/example/widget/pulls/21/reviews":
 			if deny.Load() {
 				http.Error(w, "secret error", http.StatusForbidden)

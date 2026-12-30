@@ -174,7 +174,7 @@ var routes = append([]route{
 	{path: "/v1/threads/{id}/due-date", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadDueDate)},
 	{path: "/v1/threads/{id}/priority", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadPriority)},
 	{path: "/v1/threads/{id}/labels", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).setThreadLabels)},
-	{path: "/v1/threads/{id}/position", methods: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).moveThread)},
+	{path: "/v1/threads/{id}/position", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: threadBoardRoute((*Handler).moveThread)},
 	{path: "/v1/threads/{id}/criteria", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
 	{path: "/v1/threads/{id}/criteria/{cid}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
 	{path: "/v1/threads/{id}/criteria/{cid}/position", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},

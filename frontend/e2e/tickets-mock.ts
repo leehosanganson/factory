@@ -26,7 +26,7 @@ export type Row = {
   id: string; title?: string; task?: string; status: string; agent?: string; assigned_agent?: string; owner?: string; owner_name?: string; owner_mine?: boolean;
   mine?: boolean; project?: string; job_ids?: string[]; created_at: string; updated_at: string; completed_at?: string;
   outcome?: 'failed' | 'stopped'; failure_reason?: string; queued?: boolean; waiting?: string; check?: string; check_count?: number; start_date?: string; due_date?: string;
-  priority?: string; labels?: string[]; position?: number;
+  priority?: string; labels?: string[]; position?: number; backlog?: boolean;
 };
 type Job = { id: string; status: string; created_at: string; updated_at: string; specification: { repository: string; task: string }; agent_name?: string; requested_agent?: string };
 
@@ -78,13 +78,13 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string, c
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: state.rows, has_more: false } }));
   await page.route('**/ui/api/v1/threads', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
-    const body = route.request().postDataJSON() as { repository: string; task: string; owner?: string; agent?: string; start?: boolean };
+    const body = route.request().postDataJSON() as { repository: string; task: string; owner?: string; agent?: string; start?: boolean; backlog?: boolean };
     state.created.push(body);
     // Like the server: owner only on a ticket, and a ticket never names an agent.
     if ((body.start === false && body.agent) || (body.start !== false && body.owner !== undefined)) {
       return route.fulfill({ status: 400, json: { error: { code: 'invalid_request', message: 'Refused.' } } });
     }
-    const row = todoRow(`ticket-${state.created.length}`, body.task, { project: body.repository, ...(body.owner ? owned(body.owner) : {}) });
+    const row = todoRow(`ticket-${state.created.length}`, body.task, { project: body.repository, ...(body.backlog ? { backlog: true, position: Date.now() } : {}), ...(body.owner ? owned(body.owner) : {}) });
     let job: Job | null = null;
     // Without start:false the thread starts its first Job at once, as before.
     if (body.start !== false) {
@@ -111,6 +111,7 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string, c
     row.updated_at = new Date().toISOString();
     let job: Job | null = null;
     if (row.status === 'todo' && agent && start !== false) {
+      if (row.backlog) row.backlog = false;
       if (row.state) { delete row.started_at; row.state = 'working'; }
       job = { id: `job-${id}`, status: 'running', created_at: row.updated_at, updated_at: row.updated_at, specification: { repository: row.project ?? 'fixture', task: row.task ?? '' }, agent_name: agent, requested_agent: agent };
       jobs.set(id, [job]);
@@ -141,9 +142,10 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string, c
       if (field === 'position') {
         const high = find(body.above as string)?.position;
         const low = find(body.below as string)?.position;
-        row.position = high === undefined ? low! + 1 : low === undefined ? high - 1 : (high + low) / 2;
+        if (typeof body.backlog === 'boolean') row.backlog = body.backlog;
+        if (high !== undefined || low !== undefined) row.position = high === undefined ? low! + 1 : low === undefined ? high - 1 : (high + low) / 2;
       }
-      return route.fulfill({ json: { id, [field]: row[field] } });
+      return route.fulfill({ json: { id, [field]: row[field], backlog: row.backlog } });
     });
   }
   await page.route('**/ui/api/v1/threads/*/complete', (route) => {

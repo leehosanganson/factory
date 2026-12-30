@@ -120,6 +120,12 @@ func (h *Handler) changeCriterion(c routeCall) {
 		h.writeManagerError(w, err)
 		return
 	}
+	if change.Delete || change.Checked != nil && *change.Checked {
+		select {
+		case h.reviewWake <- id:
+		default:
+		}
+	}
 	if change.Delete {
 		w.WriteHeader(http.StatusNoContent)
 		return

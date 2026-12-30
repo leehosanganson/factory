@@ -17,10 +17,11 @@ import (
 
 // ticketInput is what POST /v1/threads adds for a Thread created without a run.
 type ticketInput struct {
-	owner string
+	backlog bool
+	owner   string
 }
 
-// ticketFields reads "start" and "owner" from a Thread creation body. It returns nil for a
+// ticketFields reads "start", "backlog" and "owner" from a Thread creation body. It returns nil for a
 // Thread created with a run, the default, and writes the error itself when the body is invalid.
 // A ticket takes a task, a repository and an optional owner; it never names an agent, since
 // assigning one is what starts the first Job.
@@ -31,6 +32,11 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 			writeError(w, http.StatusBadRequest, "invalid_request", "Start must be true or false.")
 			return nil, false
 		}
+	}
+	var backlog bool
+	if raw, ok := fields["backlog"]; ok && (start || string(raw) == "null" || json.Unmarshal(raw, &backlog) != nil) {
+		writeError(w, 400, "invalid_request", "Backlog must be true or false with start false.")
+		return nil, false
 	}
 	_, hasOwner := fields["owner"]
 	if start {
@@ -48,14 +54,14 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 		}
 	}
 	if _, ok := fields["sources"]; ok {
-		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria and owner.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria, backlog and owner.")
 		return nil, false
 	}
 	if _, ok := fields["web_research"]; ok {
-		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria and owner.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria, backlog and owner.")
 		return nil, false
 	}
-	input := &ticketInput{}
+	input := &ticketInput{backlog: backlog}
 	var alias string
 	_ = json.Unmarshal(fields["repository"], &alias) // The caller refuses a bad project after the owner.
 	if alias = strings.TrimSpace(alias); !person.CanOpen(alias) {

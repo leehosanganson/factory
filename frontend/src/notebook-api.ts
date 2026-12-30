@@ -7,7 +7,7 @@ import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
 export type PageInfo = { file: string; asset_id?: string; title: string; type?: string; hash: string; size: number; updated_at: string; links?: string[] };
-export type PageList = { pages: PageInfo[]; pictures?: { file: string; asset_id?: string; size: number }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
+export type PageList = { pages: PageInfo[]; pictures?: { file: string; asset_id?: string; size: number; updated_at?: string }[]; truncated: boolean; skipped: { file: string; problem: string }[] };
 export type PageRead = { page: PageInfo; content: string };
 // makers is missing when no names were recorded, and who still says so.
 export type Version = { id: string; time: string; who: string; makers?: Maker[]; description: string; added?: number; removed?: number };
@@ -22,7 +22,7 @@ export const notebookChecksSkippedLimitation = 'Factory did not run checks becau
 const base = '/ui/api/v1/folder/notebooks';
 
 export type PageMatch = { file: string; asset_id?: string; title: string; type?: string; snippet: string };
-export type PageResult = PageMatch & { notebook: string; notebook_title: string };
+export type PageResult = PageMatch & { notebook: string; notebook_title: string; updated_at?: string };
 export type PageSearch = { results: PageResult[]; truncated: boolean };
 
 // findPages reads a page search or the pages that link to a page. Both go stale fast, so unlike notebookCall it can be

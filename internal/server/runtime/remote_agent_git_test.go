@@ -163,10 +163,14 @@ func folderSnapshot(t *testing.T, dir string) string {
 type scriptAgent struct {
 	host   *hostsandbox.Sandbox
 	script string
+	prompt *string
 	env    []string
 }
 
 func (a scriptAgent) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if a.prompt != nil {
+		*a.prompt = task.Prompt
+	}
 	cmd := a.host.Command(ctx, hostsandbox.Job{WorkDir: task.WorkDir, StateDir: task.StateDir}, "sh", "-ec", a.script)
 	cmd.Dir, cmd.Env = task.WorkDir, a.env
 	output, err := cmd.CombinedOutput()
@@ -200,7 +204,7 @@ func localPush(t *testing.T, root string) string {
 	bin := t.TempDir()
 	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
 export GIT_ALLOW_PROTOCOL=file
-case " $* " in *' push --porcelain '*)
+case " $* " in *' push --porcelain '*|*' clone --template='*)
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+restprovider.GitHubWebOrigin+`/acme/widget.git' ;;
 esac
 exec '`+real+`' "$@"
@@ -211,6 +215,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	review                     *restjobs.RemotePublicationPolicy
 	gitlab                     bool
 	secretCheck                bool
 	published                  string
@@ -321,11 +326,17 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"}[run]
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
+	if check == nil {
+		config.VerificationChecks = nil
+	}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
 	claim.Published = controller.published
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
 		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+		if controller.review != nil {
+			claim.Publication = controller.review
+		}
 		if controller.gitlab {
 			claim.Publication.Provider = "gitlab"
 			claim.Publication.BaseURL = "https://gitlab.example.org"
@@ -345,6 +356,116 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestReviewCheckout(t *testing.T) {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten"} {
+		t.Run(mode, func(t *testing.T) {
+			root, run := newDownloadTestRepo(t)
+			results := resolvedTempDir(t)
+			bare := localPush(t, root)
+			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
+			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
+			c := &agentGitController{delivery: true}
+			p := restprovider.NewGitHubPublisher("fake", nil, nil)
+			if mode == "returning" || mode == "dirty" {
+				script := "echo ok"
+				if mode == "dirty" {
+					script = "echo draft > keep.txt; exit 1"
+				}
+				runScriptAttempt(t, c, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
+			}
+			mustWrite(t, filepath.Join(root, "keep.txt"), "human\n", 0600)
+			run("commit", "-qam", "human")
+			run("push", bare, "HEAD:refs/heads/"+branch)
+			if mode == "rewritten" {
+				previous = strings.Repeat("d", 40)
+			}
+			if mode == "returning" {
+				previous = strings.TrimSpace(run("rev-parse", "HEAD"))
+			}
+			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
+			var prompt string
+			runScriptAttempt(t, c, 1, scriptAgent{script: "grep -qx human keep.txt", prompt: &prompt}, []string{"true"}, root, results, p)
+			switch mode {
+			case "dirty", "rewritten":
+				want := "review_history"
+				if mode == "dirty" {
+					want = "review_local"
+					data, _ := os.ReadFile(filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree", "keep.txt"))
+					if string(data) != "draft\n" {
+						t.Fatal("lost draft")
+					}
+				}
+				if prompt != "" || string(c.finished.Evidence.Failure) != want {
+					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+				}
+			default:
+				if c.finished.Status != restjobs.StatusSucceeded || prompt == "" || (mode == "fresh" && !strings.Contains(prompt, "person added commits")) {
+					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+				}
+			}
+		})
+	}
+}
+
+func TestCorrectionDelivery(t *testing.T) {
+	for _, mode := range []string{"workflow refusal", "checks cut short"} {
+		t.Run(mode, func(t *testing.T) {
+			root, run := newDownloadTestRepo(t)
+			bare := localPush(t, root)
+			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
+			run("push", bare, "HEAD:refs/heads/"+branch)
+			head := strings.TrimSpace(run("rev-parse", "HEAD"))
+			policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}
+			c := &agentGitController{delivery: true, review: &policy}
+			client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
+					t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+				}
+				fmt.Fprintf(w, `{"number":3,"state":"open","html_url":"https://github.com/acme/widget/pull/3","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, branch, head)
+			})}}
+			pushes := 0
+			p := restprovider.NewGitHubPublisherWithTokenPush("fake", client, func(_ context.Context, _, _, _, target, commit string) error {
+				pushes++
+				if target != branch {
+					t.Errorf("pushed to %s", target)
+				}
+				if mode == "workflow refusal" {
+					return restprovider.ErrWorkflowPermission
+				}
+				head = commit
+				return nil
+			})
+			script := "mkdir -p .github/workflows; echo change > .github/workflows/test.yml; printf 'test:\n\t@echo ok\n' > Makefile"
+			if mode == "checks cut short" {
+				previous := remoteCheckTimeout
+				remoteCheckTimeout = 250 * time.Millisecond
+				t.Cleanup(func() { remoteCheckTimeout = previous })
+				script += "; printf 'lint:\n\tsleep 30\n' >> Makefile"
+			}
+			id := runScriptAttempt(t, c, 1, scriptAgent{script: script}, nil, root, resolvedTempDir(t), p)
+			finish := c.finished
+			checks := finish.Evidence.Checks
+			if pushes != 1 || finish.Publication == nil || finish.Publication.Uncertain || len(checks) == 0 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "ok" {
+				t.Fatalf("pushes=%d failure=%s checks=%+v", pushes, finish.Evidence.Failure, checks)
+			}
+			if mode == "workflow refusal" {
+				if finish.Status != restjobs.StatusFailed || finish.Evidence.Failure != restjobs.FailureWorkflowPermission || finish.Publication.Outcome != nil {
+					t.Fatalf("workflow refusal: %s %s", finish.Status, finish.Evidence.Failure)
+				}
+				text, _ := json.Marshal(restprovider.Change{JobID: id, Task: "fix"})
+				d := restjobs.DeliveryTask{Policy: policy, JobID: id, Commit: strings.Repeat("b", 40), Text: text}
+				if out, absent, reason := runDelivery(t.Context(), p, d, root); out != nil || !absent || reason != restjobs.FailureWorkflowPermission || pushes != 2 {
+					t.Fatalf("retry: pushes=%d absent=%t reason=%s", pushes, absent, reason)
+				}
+				return
+			}
+			if finish.Status != restjobs.StatusSucceeded || finish.Publication.Outcome == nil || finish.Publication.Outcome.Number != 3 || len(checks) != 2 || checks[1].Outcome != restjobs.VerificationNotCompleted {
+				t.Fatalf("correction: %s checks=%+v", finish.Status, checks)
+			}
+		})
+	}
 }
 
 func TestCopyAfterLostPush(t *testing.T) {
@@ -383,7 +504,10 @@ func TestHeldWorkStaysOffRemote(t *testing.T) {
 			bare := localPush(t, root)
 			token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
 			c := &agentGitController{delivery: true, secretCheck: modern}
-			runScriptAttempt(t, c, 0, scriptAgent{script: "echo safe > keep; printf '%s' '" + token + "' > draft.txt"}, []string{"true"}, root, results, barePublisher{})
+			runScriptAttempt(t, c, 0, scriptAgent{script: "echo safe > keep; printf '%s' '" + token + "' > draft.txt"}, []string{"sh", "-c", `mkdir "$FACTORY_CHECK_SKIPPED"`}, root, results, barePublisher{})
+			if checks := c.finished.Evidence.Checks; len(checks) != 1 || checks[0].Detail != restjobs.VerificationSkippedDetail {
+				t.Fatalf("held change lost its skip: %+v", checks)
+			}
 			p := c.finished.Publication
 			if p == nil || p.Uncertain || c.finished.Status != restjobs.StatusFailed || strings.Contains(c.finishBody, token) || strings.Contains(unzipText(c.zip), token) || folderTestGit(t, bare, "branch", "--list", "factory/*") != "" {
 				t.Fatal("secret escaped or push not blocked")
@@ -400,6 +524,30 @@ func TestHeldWorkStaysOffRemote(t *testing.T) {
 			id := runScriptAttempt(t, c, 1, scriptAgent{script: "echo safe > draft.txt"}, []string{"true"}, root, results, barePublisher{})
 			if c.finished.Status != restjobs.StatusSucceeded || strings.Contains(folderTestGit(t, bare, "log", "-p", restprovider.JobBranch(id)), token) || exec.Command("git", "-C", bare, "cat-file", "-e", p.Held.Commit).Run() == nil {
 				t.Fatal("old commit was sent or replacement failed")
+			}
+		})
+	}
+}
+
+func TestHeldWorkKeepsAdvisoryTimeout(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(map[bool]string{false: "per check", true: "shared budget"}[shared], func(t *testing.T) {
+			want := checkBudgetLimit
+			if !shared {
+				previous := remoteCheckTimeout
+				remoteCheckTimeout = 250 * time.Millisecond
+				t.Cleanup(func() { remoteCheckTimeout = previous })
+				want = checkTimeLimit()
+			}
+			root, results := resolvedTempDir(t), resolvedTempDir(t)
+			initE2ERepository(t, root)
+			c := &agentGitController{delivery: true, secretCheck: true, shortDeadline: true}
+			token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+			script := "echo " + token + " > draft.txt; printf 'test:\n\t@echo private-output\n\tsleep 30\n' > Makefile"
+			runScriptAttempt(t, c, 0, scriptAgent{script: script}, nil, root, results, &remotePublisherFake{})
+			checks := c.finished.Evidence.Checks
+			if c.finished.Evidence.Failure != restjobs.FailureSecret || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationNotCompleted || checks[0].Detail != want || checks[0].Output != "" {
+				t.Fatalf("failure=%s checks=%+v, want %q without output", c.finished.Evidence.Failure, checks, want)
 			}
 		})
 	}
@@ -520,6 +668,55 @@ func TestDownloadAfterFailedDraft(t *testing.T) {
 		t.Fatal("ordinary download lost the draft")
 	}
 }
+
+func TestSkippedCheckPublishes(t *testing.T) {
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true}
+	p := &remotePublisherFake{}
+	runScriptAttempt(t, c, 0, scriptAgent{script: `printf 'test-changed:\n\t@mkdir "$$FACTORY_CHECK_SKIPPED"\ncheck:\n\t@echo quick\n' > Makefile`}, nil, root, results, p)
+	checks := c.finished.Evidence.Checks
+	if p.calls != 1 || len(checks) != 2 || checks[0].Detail != restjobs.VerificationSkippedDetail || checks[1].Outcome != restjobs.VerificationPassed || checks[1].Output != "quick" || !strings.Contains(p.last.Summary, "`make test-changed` skipped") {
+		t.Fatalf("checks=%+v PR=%s", checks, p.last.Summary)
+	}
+}
+
+func TestAdvisoryTimeoutPublishes(t *testing.T) {
+	previous := remoteCheckTimeout
+	remoteCheckTimeout = 250 * time.Millisecond
+	t.Cleanup(func() { remoteCheckTimeout = previous })
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true, shortDeadline: true}
+	p := &remotePublisherFake{}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "printf 'test:\n\tsleep 30\n' > Makefile"}, nil, root, results, p)
+	checks := c.finished.Evidence.Checks
+	if p.calls != 1 || c.finished.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationNotCompleted || !strings.Contains(p.last.Summary, "`make test` did not finish") {
+		t.Fatalf("status=%s checks=%+v PR=%s", c.finished.Status, checks, p.last.Summary)
+	}
+}
+
+func TestWorkflowRefusalKeepsCorrectionChecks(t *testing.T) {
+	logged := captureLog(t)
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true}
+	p := &remotePublisherFake{err: restprovider.ErrWorkflowPermission}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo draft > draft"}, []string{"false"}, root, results, p)
+	if p.calls != 0 || c.finished.Publication != nil {
+		t.Fatal("a failed required check reached delivery")
+	}
+	runScriptAttempt(t, c, 1, scriptAgent{script: "mkdir -p .github/workflows; echo change > .github/workflows/test.yml; printf 'test:\n\t@echo ok\nlint:\n\t@false\n' > Makefile"}, nil, root, results, p)
+	finish := c.finished
+	checks := finish.Evidence.Checks
+	if p.calls != 1 || finish.Status != restjobs.StatusFailed || finish.Evidence.Failure != restjobs.FailureWorkflowPermission || finish.Publication == nil || finish.Publication.Uncertain || len(c.zip) == 0 || !strings.Contains(logged.String(), "workflow_permission") {
+		t.Fatalf("workflow refusal: %s %s, calls=%d", finish.Status, finish.Evidence.Failure, p.calls)
+	}
+	if len(checks) != 2 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "ok" || checks[1].Outcome != restjobs.VerificationFailed {
+		t.Fatalf("correction lost its results: %+v", checks)
+	}
+}
+
 func TestShortDeadlinePublishesWithoutCopy(t *testing.T) {
 	root, results := resolvedTempDir(t), resolvedTempDir(t)
 	initE2ERepository(t, root)
@@ -547,7 +744,7 @@ func TestAnswerAfterPublishedChange(t *testing.T) {
 				t.Fatal("first run did not publish")
 			}
 			agent.script = "cat draft"
-			runScriptAttempt(t, controller, 1, agent, []string{"true"}, root, results, publisher)
+			runScriptAttempt(t, controller, 1, agent, []string{"sh", "-c", `test -f "$FACTORY_CHANGED_FILES" && test ! -s "$FACTORY_CHANGED_FILES"`}, root, results, publisher)
 			finish := controller.finished
 			if finish.Status != restjobs.StatusSucceeded || finish.Publication != nil || publisher.calls != 1 || finish.Evidence.Reply != "done kept" || len(finish.Evidence.Changes) != 0 {
 				t.Fatalf("follow-up answer: %+v", finish)
@@ -685,6 +882,9 @@ func TestStartAgainAfterRefusedPush(t *testing.T) {
 	finish := controller.finished
 	if finish.Status != restjobs.StatusFailed || finish.Evidence.Failure != "push_refused" || finish.Publication == nil || finish.Publication.Uncertain || publisher.calls != 1 {
 		t.Fatalf("expected refusal, got %s %s", finish.Status, finish.Evidence.Failure)
+	}
+	if checks := finish.Evidence.Checks; len(checks) != 1 || checks[0].Outcome != restjobs.VerificationPassed {
+		t.Fatalf("delivery changed passing check: %+v", checks)
 	}
 	commit := publisher.last.Commit
 	publisher.err = nil

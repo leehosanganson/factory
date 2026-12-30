@@ -412,6 +412,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.ticketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
+			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
 			}
@@ -707,6 +708,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
+	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || job.ThreadID == "") {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if claim.Harness.Revision != 0 || claim.Harness.Agent != "" {
 		// A key goes only to an agent that reported it can use the key's provider.
 		h.harness.mu.Lock()

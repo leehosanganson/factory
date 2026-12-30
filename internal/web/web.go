@@ -472,6 +472,10 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	query, queryErr := url.ParseQuery(r.URL.RawQuery)
 	queryAllowed := r.URL.RawQuery == "" || dashboardProxyQueryAllowed(r.URL.Path, r.Method)
+	picture := r.URL.Path == "/ui/api/picture"
+	if picture {
+		queryAllowed = r.Method == http.MethodGet && len(query) == 1 && len(query["url"]) == 1
+	}
 	if r.URL.Path == "/ui/api/v1/threads" && r.URL.RawQuery != "" {
 		queryAllowed = dashboardThreadListQueryAllowed(query)
 	}
@@ -516,6 +520,11 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.mustChangePassword(current) {
 		writeAccountError(w, http.StatusForbidden, "password_change_required", "Choose a new password before using Factory.")
+		return
+	}
+	if picture {
+		// No project check: this route sends no GitHub credentials and only fetches public pictures.
+		serveRemotePicture(w, r, query.Get("url"))
 		return
 	}
 	path := "/" + strings.TrimPrefix(r.URL.Path, "/ui/api/")

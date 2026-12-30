@@ -6,3 +6,7 @@ CREATE TABLE factory_ticket_steps (
     round INTEGER NOT NULL CHECK (round IN (1,2)),
     report TEXT NOT NULL DEFAULT ''
 );
+
+-- Changing the next checker leaves both the current job and its assignee untouched.
+CREATE TRIGGER factory_board_ticket_step AFTER UPDATE ON factory_ticket_steps FOR EACH ROW
+    WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION factory_board_job_detail_changed();

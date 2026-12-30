@@ -1,6 +1,8 @@
 package restjobs
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -82,6 +84,32 @@ func TestTicketStepDuplicateFields(t *testing.T) {
 	}
 }
 
+func TestTicketStepUpgrade(t *testing.T) {
+	check := func(t *testing.T, s discussionStore, db *sql.DB, ledger string, migrate func(context.Context) error) {
+		id := boardTicket(t, s, "existing")
+		for _, stmt := range append(rewindTicketSteps(), `DELETE FROM `+ledger+` WHERE name LIKE '%ticket_steps.sql'`) {
+			_, err := db.Exec(stmt)
+			must(t, err)
+		}
+		must(t, migrate(t.Context()))
+		var count int
+		must(t, db.QueryRow(`SELECT count(*) FROM factory_ticket_steps`).Scan(&count))
+		snap, err := s.GetThread(id)
+		must(t, err)
+		if count != 0 || snap.Thread.Task != "existing" {
+			t.Fatal("upgrade changed an existing ticket")
+		}
+	}
+	t.Run("sqlite", func(t *testing.T) {
+		s := openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "upgrade.db"))
+		check(t, s, s.db, "factory_schema_migrations", s.migrate)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		s := postgresTicketStore(t)
+		check(t, s, s.db, "factory_rest_schema_migrations", s.migrate)
+	})
+}
+
 func TestPostgresTicketStepChange(t *testing.T) {
 	for _, next := range []string{"other", SkipStep, OwnerStep} {
 		t.Run(next, func(t *testing.T) {
@@ -89,6 +117,8 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
 			must(t, err)
 			id := ticket.Thread.ID
+			s.db.SetMaxOpenConns(3) // The live watch holds a connection.
+			watch := watchChanges(t, s)
 			start, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
 			must(t, err)
 			ctx := t.Context()
@@ -102,19 +132,41 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			if !errors.Is(change("bob", "check", "tester", next), ErrNotFound) {
 				t.Fatal("non-owner changed a step")
 			}
+			previous := ticket.Thread.UpdatedAt
+			assertUpdated := func() {
+				t.Helper()
+				snap, err := s.GetThread(id)
+				must(t, err)
+				if !snap.Thread.UpdatedAt.After(previous) {
+					t.Errorf("step did not advance the ticket time: %v", previous)
+				}
+				previous = snap.Thread.UpdatedAt
+				watch.expect("step change", id)
+				page, err := s.ListThreads(ctx, 0, 0, 1)
+				must(t, err)
+				row := page.Threads[0]
+				if !row.UpdatedAt.Equal(previous) || row.ActiveStep != snap.activeStep() || row.TicketTurn != SummarizeThread(snap).TicketTurn {
+					t.Error("Board and ticket disagree on the latest step")
+				}
+			}
+			assertUpdated()
 			must(t, change("alice", "build", "builder", "carol"))
+			assertUpdated()
 			build, err := s.ClaimRemoteAttemptWithFolders(ctx, "claim", "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"carol"}, []HarnessSelection{{Agent: "carol", Revision: 1, Provider: "local", Model: "test"}})
 			must(t, err)
 			if !errors.Is(change("alice", "build", "carol", next), ErrInvalidTransition) {
 				t.Fatal("changed a running build")
 			}
+			assertUpdated()
 			must(t, change("alice", "check", "tester", next))
+			assertUpdated()
 			if !errors.Is(change("alice", "check", "tester", "late"), ErrInvalidTransition) {
 				t.Fatal("lost the newer choice")
 			}
 			must(t, s.FinishRemoteAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built"}))
 			snap, err := s.GetThread(id)
 			must(t, err)
+			assertUpdated()
 			if snap.Steps[0].Checker != next || snap.Thread.CompletedAt != nil {
 				t.Fatal("choice lost or work auto-approved")
 			}
@@ -129,6 +181,7 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			}
 			changed, err := s.ChangeTicketStep(ctx, id, "alice", false, snap.Jobs[1].ID, "check", next, SkipStep)
 			must(t, err)
+			assertUpdated()
 			if changed.Thread.Jobs[1].Status != StatusCanceled {
 				t.Fatal("skipped check still queued")
 			}
@@ -152,8 +205,25 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	_, err = s.BindRemotePublicationPolicy(build.Attempt, RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
 	must(t, err)
 	must(t, s.RecordRemotePublicationCommit(build.Attempt, out.Commit))
-	must(t, s.FinishRemotePublicationAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built"}, RemotePublicationResult{Outcome: &out}))
+	result := VerificationCheck{Name: "tests", Outcome: VerificationPassed, Output: "all passed"}
+	must(t, s.FinishRemotePublicationAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built", Checks: []VerificationCheck{result}}, RemotePublicationResult{Outcome: &out}))
+	assertActive := func(status Status) {
+		t.Helper()
+		if _, err := s.CompleteMergedThread(ticket.Thread.ID, build.Job.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("host merge during %s: %v", status, err)
+		}
+		snap, err := s.GetThread(ticket.Thread.ID)
+		must(t, err)
+		if snap.Thread.CompletedAt != nil || len(snap.Jobs) != 2 || snap.Jobs[1].Status != status {
+			t.Fatal("host merge changed the active step")
+		}
+		if v := snap.Jobs[0].Verification; v == nil || len(v.Checks) != 1 || v.Checks[0] != result {
+			t.Fatal("builder check result lost at handover")
+		}
+	}
+	assertActive(StatusQueued)
 	check := claim("second", "tester")
+	assertActive(StatusRunning)
 	if check.Review == nil || check.Review.Commit != out.Commit || check.Review.Branch != out.Branch {
 		t.Fatal("wrong review")
 	}

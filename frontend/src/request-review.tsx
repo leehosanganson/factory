@@ -1,4 +1,6 @@
 import { TicketHeader, useOpenColumn } from './request-peek';
+import { UpdatedLine } from './updated';
+import { updatedAgo } from './dates';
 import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
@@ -13,7 +15,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { RunSteps, type AgentStep } from './live-step';
-import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
+import { AgentChip, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
 import { answerPending, jobStatus, personWorking, requestStatus, StateMark, StatusChip } from './status';
 import { userHref } from './route';
@@ -23,7 +25,7 @@ import { DateSummary, ThreadDatesControl, type DateFields } from './thread-due-d
 import { ProjectChecksPanel, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
-import { plainInline } from './markdown';
+import { Markdown, plainInline } from './markdown';
 import { NotebookChanges, NotebookReview, notebookRow, useNotebookReview, type NotebookDecision } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
@@ -116,7 +118,8 @@ export type Job = RunDetails & {
   notes?: GivenNote[];
   notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
-  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; can_merge?: boolean };
+  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; can_merge?: boolean;
+    merge_blocked?: 'changed' | 'unknown' | 'pending' | 'criteria' | 'closed' };
   delivery?: Delivery;
   download?: boolean;
   download_left_out?: number;
@@ -321,15 +324,17 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
 }
 // documents says that the result is only documents, where the pull request is just how they are kept.
 function ReviewLine({ review, documents }: { review: PullRequestReview; documents?: boolean }): ReactNode {
+  const cr = useChangeRequest();
+  const host = cr.gitlab ? 'GitLab' : 'GitHub';
   const { state, by, at } = review;
   const actor = review.factory_by ? ' by ' + review.factory_by : by ? ' by @' + by : '';
   const when = at && new Date(at);
-  const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).toLowerCase()}</time></>;
+  const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).replace('Just', 'just')}</time></>;
   switch (state) {
-    case 'approved': return <>Approved{actor} on GitHub{time}.</>;
-    case 'changes_requested': return <>Changes requested{actor} on GitHub.</>;
+    case 'approved': return <>Approved{actor} on {host}{time}.</>;
+    case 'changes_requested': return <>Changes requested{actor} on {host}.</>;
     case 'merged': return <span className="merged">{!review.factory_by ? 'Merged' : documents ? 'Approved' : 'Approved and merged'}{actor}{time}.</span>;
-    case 'closed': return <>Pull request closed without merging.</>;
+    case 'closed': return <>{cr.title} closed without merging.</>;
     default: return null;
   }
 }
@@ -362,6 +367,7 @@ const ShownResults = createContext<{ id?: string; pull?: boolean; download?: boo
 
 function changedHead(job?: Job) {
   const pull = job?.pull_request;
+  if (pull?.review?.state === 'merged' || pull?.review?.state === 'closed') return;
   if (!pull?.commit || !pull.head || pull.head.toLowerCase() === pull.commit.toLowerCase()) return;
   return { request: pull.url.includes('/-/merge_requests/') ? 'Merge request' : 'Pull request', commit: pull.head.slice(0, 7) };
 }
@@ -372,7 +378,7 @@ function ChangesLink({ job, lands }: { job: Job; lands?: boolean }) {
   const pull = pullLink(job);
   if (!pull) return null;
   const name = cr.review(pull.number, lands ? pull.review?.base : undefined);
-  return <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>Review changes</a>;
+  return <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>Review {cr.gitlab ? 'MR !' : 'PR #'}{pull.number}</a>;
 }
 
 // ResultLinks says where one run's result is. While Approve is offered (lands), DecisionRow has the link and this names the branch.
@@ -706,6 +712,16 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
 }
 
 // The server supplies a fixed failure reason. Never derive one from a reply or diagnostics.
+function mergeReason(pull: NonNullable<Job['pull_request']>, noun: string, agent?: string) {
+  switch (pull.merge_blocked) {
+    case 'changed': return `More commits after ${agent ? `${agent}’s` : 'the agent’s'} checks.`;
+    case 'unknown': return 'Factory couldn’t confirm which commit merged.';
+    case 'pending': return `Not all ${noun}s have merged yet.`;
+    case 'criteria': return 'Some success criteria are still open.';
+    case 'closed': return pull.review?.state !== 'closed' && `Another ${noun} closed without merging.`;
+  }
+}
+
 function outcomeSentence(thread: Thread, job: Job | undefined) {
   const { key } = requestStatus(thread);
   // Finishing a request does not hide how its last run ended.
@@ -900,8 +916,6 @@ export function RequestReview(props: ReviewProps) {
   const details = (
     <details className="request-details technical-details">
       <summary>Details</summary>
-      {/* A card leaves the time out when its row is full, so it is always here. */}
-      <p>Updated {date(thread.updated_at)}</p>
       {!canAssign && <p>Owner: {thread.owner ? <a href={userHref('person', thread.owner)}>{ownerLabel(thread)}</a> : ownerLabel(thread)}</p>}
       {/* The owner reviews the work, even when the run has no saved agent assignment. */}
       {canAssign && assignee && <span className="assignee-field is-quiet">
@@ -947,6 +961,7 @@ export function RequestReview(props: ReviewProps) {
       {threadLabel(thread)}
     </h2>
   );
+  const updated = <UpdatedLine time={thread.updated_at} by={thread.updated_by}/>;
   // One set of elements for both layouts: beside the discussion where there is room, and in line with it where there is not.
   const side = (
     <div className="ticket-side">
@@ -987,7 +1002,7 @@ export function RequestReview(props: ReviewProps) {
       {ticketAssets.section}
     </div>
   );
-  const frame = { heading, side, details };
+  const frame = { heading: <>{heading}{updated}</>, side, details };
   return (
     <div className="thread-result" ref={ticket}>
       <TicketHeader>
@@ -1019,7 +1034,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
+        {text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
         {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
           <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>
@@ -1113,7 +1128,11 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // Why a run ended comes before what to do about it. Who approved a result comes after the result.
   const nextStep = stoppedHere && stoppedNextStep(open, canStartAgain, canClose, thread.failure);
   const reasonFirst = !!stoppedHere || key === 'failed' || key === 'needs_you';
-  const said = outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>;
+  const reason = key === 'review' && job?.pull_request && mergeReason(job.pull_request, cr.noun, agent);
+  const said = <>
+    {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
+    {reason && <p className="muted merge-reason">{reason}</p>}
+  </>;
   const finished = job?.status === 'succeeded' && !!job.specification && !pendingAnswer ? job : undefined;
   const [panel, setPanel] = useState<'save' | 'checks'>();
   const row = useRef<HTMLDivElement>(null);

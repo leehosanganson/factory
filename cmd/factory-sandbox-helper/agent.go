@@ -228,8 +228,12 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// the changes are taken. Advisory checks may leave build output behind;
 	// their effects are not returned, so they run after the changes are read.
 	advisory := len(r.spec.Checks) > 0 && r.spec.Checks[0].Advisory
-	if runErr == nil && !advisory && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
+	if runErr == nil && len(r.spec.Checks) > 0 && !advisory && ctx.Err() == nil {
+		before, err := changesSince(ctx, r.project, base)
+		if err != nil {
+			return err
+		}
+		results = runChecks(ctx, r.project, r.home, before, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -244,7 +248,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return err
 	}
 	if runErr == nil && advisory && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
+		results = runChecks(ctx, r.project, r.home, changes, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -635,31 +639,61 @@ func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
 }
 
 // runChecks runs the plan in the project. The checks get no model gateway
-// access: their environment has only PATH, HOME, and TMPDIR.
-func runChecks(ctx context.Context, project, home string, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
+// access. They get the same NUL-separated paths as host checks.
+func runChecks(ctx context.Context, project, home string, changes projectChanges, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.Getenv("TMPDIR"), "PWD=" + project}
+	var data bytes.Buffer
+	for _, name := range slices.Concat(changes.changed, changes.deleted) {
+		data.WriteString(name)
+		data.WriteByte(0)
+	}
 	results := make([]sandbox.CheckResult, len(checks))
+	// Only check processes use this child context. A check timeout must not
+	// turn a successful agent reply into a stopped run.
+	checkCtx := ctx
+	if deadline, err := time.Parse(time.RFC3339Nano, os.Getenv("FACTORY_CHECK_DEADLINE")); err == nil {
+		var cancel context.CancelFunc
+		checkCtx, cancel = context.WithTimeout(ctx, time.Until(deadline)*40/100)
+		defer cancel()
+	}
 	stopped := false
 	for i, check := range checks {
 		results[i] = sandbox.CheckResult{Name: check.Name, Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
-		if stopped || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			results[i].Reason = sandbox.CheckInterrupted
+			continue
+		}
+		if stopped {
+			continue
+		}
+		if checkCtx.Err() != nil {
+			results[i].Reason = sandbox.CheckBudget
 			continue
 		}
 		fmt.Fprintf(log, "== %s\n", check.Name)
 		var printed checkoutput.Recorder
-		results[i] = runCheck(ctx, project, env, check, io.MultiWriter(log, &printed), &printed)
+		checkEnv, marker, cleanup := checkoutput.Environment(env, filepath.Dir(project), data.Bytes(), nil)
+		results[i] = runCheck(checkCtx, project, checkEnv, marker, check, io.MultiWriter(log, &printed), &printed)
+		cleanup()
+		if results[i].Reason == sandbox.CheckTimeout && checkCtx.Err() != nil {
+			if ctx.Err() != nil {
+				results[i].Reason = sandbox.CheckInterrupted
+			} else {
+				results[i].Reason = sandbox.CheckBudget
+			}
+		}
 		results[i].Name = check.Name
 		kept := restjobs.VerificationCheck{Outcome: string(results[i].Outcome)}
 		printed.Record(&kept, redact)
 		results[i].CheckOutput = sandbox.CheckOutput{Output: kept.Output, OutputTruncated: kept.OutputTruncated, DurationMS: kept.DurationMS}
-		if results[i].Outcome != sandbox.CheckPassed && !check.Advisory {
+		if results[i].Outcome != sandbox.CheckPassed && results[i].Reason != sandbox.CheckNotRun && !check.Advisory {
 			stopped = true
 		}
 	}
 	return results
 }
 
-func runCheck(ctx context.Context, project string, env []string, check sandbox.CheckSpec, log io.Writer, printed *checkoutput.Recorder) sandbox.CheckResult {
+func runCheck(ctx context.Context, project string, env []string, marker string, check sandbox.CheckSpec, log io.Writer, printed *checkoutput.Recorder) sandbox.CheckResult {
 	program := check.Argv[0]
 	if strings.Contains(program, "/") {
 		if !filepath.IsAbs(program) {
@@ -684,10 +718,13 @@ func runCheck(ctx context.Context, project string, env []string, check sandbox.C
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
+	case checkCtx.Err() != nil:
+		// A check may end just after its time ran out; that is not a result.
+		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout}
+	case err == nil && checkoutput.Skipped(cmd.ProcessState.ExitCode(), marker):
+		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
 	case err == nil:
 		return sandbox.CheckResult{Outcome: sandbox.CheckPassed}
-	case checkCtx.Err() != nil:
-		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout}
 	case errors.As(err, &exit):
 		return sandbox.CheckResult{Outcome: sandbox.CheckFailed}
 	default:

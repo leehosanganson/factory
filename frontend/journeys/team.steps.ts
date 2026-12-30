@@ -29,6 +29,27 @@ When('{string} opens the link and chooses a password', ({ users }, name: string)
 Then('{string} sees the Board', ({ users }, name: string) => expect(board(users.get(name)!.page)).toBeVisible());
 Then('{string} can open the project {string}', ({ users }, name: string, project: string) => openProject(users.get(name)!.page, project));
 
+When("{string} finds {string} on everyone's Board", async ({ users }, name: string, title: string) => {
+  const { page } = users.get(name)!;
+  await page.getByRole('button', { name: 'Everyone', exact: true }).click();
+  await expect(page.locator('[data-thread-id]').filter({ hasText: title })).toBeVisible();
+});
+When('{string} loses project access while the ticket list is unavailable', async ({ users }, name: string) => {
+  const { page } = users.get(name)!;
+  await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ status: 503, json: {} }));
+  await page.route('**/ui/session', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), repositories: [], folder_projects: [] } });
+  });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.board-error')).toBeVisible();
+});
+Then('{string} no longer sees {string} on the Board', async ({ users }, name: string, title: string) => {
+  const { page } = users.get(name)!;
+  await expect(board(page)).toBeVisible();
+  await expect(page.locator('[data-thread-id]').filter({ hasText: title })).toHaveCount(0);
+});
+
 const refused = 'Username or password was not accepted.';
 
 When('I remove {string} from the team', async ({ page, factory }, name: string) => {

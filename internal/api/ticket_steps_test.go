@@ -492,7 +492,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			}
 			must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
 
-			github := &fakeGitHub{head: out.Commit}
+			github := &fakeGitHub{head: out.Commit, branch: out.Branch}
 			switch scenario {
 			case "edited", "added":
 				text := "Show subtitle"

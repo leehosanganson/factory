@@ -99,8 +99,11 @@ func encodeThreadLabels(labels []string) (string, error) {
 	return string(encoded), nil
 }
 
-// validateThreadMove checks the shape of a move: a Thread goes beside at least one other Thread.
-func validateThreadMove(id, above, below string) error {
+// validateThreadMove checks the shape of a move: only a lane change can omit both neighbours.
+func validateThreadMove(id, above, below string, backlog *bool) error {
+	if above == "" && below == "" && backlog != nil {
+		return nil
+	}
 	if above == "" && below == "" || above == id || below == id || above == below {
 		return ErrInvalidInput
 	}
@@ -124,6 +127,9 @@ type boardOrder interface {
 // since the person saw it. A Thread already in place keeps its position. When no whole number is left
 // between the neighbours, the packed Threads underneath move down to make room; their order never changes.
 func placeOnBoard(order boardOrder, current int64, above, below *int64) (int64, error) {
+	if above == nil && below == nil {
+		return current, nil
+	}
 	var high, low int64
 	var found bool
 	var err error
@@ -245,6 +251,7 @@ func (m *LocalManager) SetThreadPriorityAs(id, actorID string, operator bool, pr
 	}
 	if thread.priority != priority {
 		thread.priority = priority
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -268,6 +275,7 @@ func (m *LocalManager) SetThreadLabelsAs(id, actorID string, operator bool, labe
 	}
 	if !slices.Equal(thread.labels, labels) {
 		thread.labels = labels
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -276,12 +284,12 @@ func (m *LocalManager) SetThreadLabelsAs(id, actorID string, operator bool, labe
 // MoveThreadAs places a Thread directly under the Thread above, or directly over the Thread below when
 // above is empty. The actor rules are those of SetThreadPriorityAs. A missing neighbour is ErrNotFound;
 // the caller checks that the actor may see both neighbours. See placeOnBoard for the rest.
-func (m *LocalManager) MoveThreadAs(id, actorID string, operator bool, above, below string) (ThreadSnapshot, error) {
+func (m *LocalManager) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error) {
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if err := validateThreadMove(id, above, below); err != nil {
+	if err := validateThreadMove(id, above, below, backlog); err != nil {
 		return ThreadSnapshot{}, err
 	}
 	m.mu.Lock()
@@ -289,6 +297,11 @@ func (m *LocalManager) MoveThreadAs(id, actorID string, operator bool, above, be
 	thread, err := m.changeThreadLocked(id, actorID, operator)
 	if err != nil {
 		return ThreadSnapshot{}, err
+	}
+	if backlog != nil {
+		if err := checkWorking(thread.owner, actorID, thread.completedAt == nil && len(thread.jobIDs) == 0 && thread.startedAt == nil, true); err != nil {
+			return ThreadSnapshot{}, err
+		}
 	}
 	var neighbours [2]*int64
 	for i, neighbour := range []string{above, below} {
@@ -306,7 +319,10 @@ func (m *LocalManager) MoveThreadAs(id, actorID string, operator bool, above, be
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if thread.position != position {
+	if thread.position != position || backlog != nil && thread.backlog != *backlog {
+		if backlog != nil {
+			thread.backlog = *backlog
+		}
 		thread.position = position
 		m.touchThreadLocked(id)
 	}

@@ -1,6 +1,7 @@
 import { requestStatus } from './status';
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { threadLabel, updatedAgo, type Thread } from './thread-card';
+import { longAge } from './dates';
+import { threadLabel, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './due-dates';
 
 // Leave out whole items, never part of the project name.
@@ -16,7 +17,7 @@ function droppedWords(dropped: string[], thread: Thread, project?: string) {
     (has('labels') || has('label')) && labels.length > (has('labels') ? 0 : 1) && `Labels: ${labels.join(', ')}`,
     (has('start') || due?.overdue || done) && thread.start_date && thread.start_date !== thread.due_date && 'From ' + dueDayWords(thread.start_date),
     (has('weekday') || has('day') || has('due')) && due?.text,
-    has('time') && `Updated ${updatedAgo(new Date(thread.updated_at)).toLowerCase()}`,
+    has('time') && `Updated ${longAge(Date.parse(thread.updated_at))}`,
   ].filter(Boolean).join(' · ');
 }
 

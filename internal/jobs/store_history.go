@@ -199,13 +199,13 @@ func combineRuns(ctx context.Context, db *sql.DB, checkOpen func() error, query,
 	return runs, nil
 }
 
-// threadListQuery selects one page of Thread IDs, by board position from the top.
+// threadListQuery selects one page of Threads, by board position from the top.
 // The position index serves the order, so a page does not sort every Thread. The
 // admission position, which a Thread created without a run keeps itself and any
 // other Thread takes from its first Job, only decides what the snapshot includes.
 func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSequence uint64, limit int) (string, []any, error) {
 	// SQLite numbers parameters by first appearance, so args follow the query text.
-	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
+	query := threadRows(project == postgresProjectSQL) + `LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
 	args := []any{snapshotSequence}
 	if before != 0 {
 		args = append(args, before)
@@ -214,6 +214,12 @@ func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSe
 	if filter.dates != nil {
 		args = append(args, filter.dates.To, filter.dates.From)
 		query += fmt.Sprintf(` AND COALESCE(NULLIF(t.start_date,''),NULLIF(t.due_date,''))<$%d AND COALESCE(NULLIF(t.due_date,''),NULLIF(t.start_date,''))>=$%d`, len(args)-1, len(args))
+	}
+	if filter.pendingReview {
+		query += ` AND t.completed_at IS NULL AND t.completed_by IS NULL
+			AND NOT EXISTS (SELECT 1 FROM factory_thread_criteria c WHERE c.thread_id=t.id AND NOT c.checked)
+			AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads blocker ON blocker.id=b.blocker_thread_id WHERE b.thread_id=t.id AND blocker.completed_at IS NULL)
+			AND ` + threadLatestSQL(`latest.status='succeeded' AND EXISTS (SELECT 1 FROM factory_job_provider_outcomes o WHERE o.job_id=latest.id)`)
 	}
 	var scopes []string
 	if filter.holder != "" {

@@ -581,7 +581,7 @@ func TestCancelDuringCompletionAfterProviderOutcomeRemainsFailed(t *testing.T) {
 		}),
 		complete: func(ctx context.Context, job restjobs.Snapshot, _ ExecutionResult) error {
 			stored, err := manager.Get(job.ID)
-			if err != nil || stored.Provider == nil || *stored.Provider != *outcome {
+			if err != nil || stored.Provider == nil || !stored.Provider.Equal(*outcome) {
 				return fmt.Errorf("provider outcome was not persisted before completion: job=%+v err=%v", stored, err)
 			}
 			close(completionStarted)
@@ -598,7 +598,7 @@ func TestCancelDuringCompletionAfterProviderOutcomeRemainsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	failed := waitForStatus(t, manager, job.ID, restjobs.StatusFailed)
-	if failed.Provider == nil || *failed.Provider != *outcome || failed.Status == restjobs.StatusSucceeded || failed.Status == restjobs.StatusCanceled {
+	if failed.Provider == nil || !failed.Provider.Equal(*outcome) || failed.Status == restjobs.StatusSucceeded || failed.Status == restjobs.StatusCanceled {
 		t.Fatalf("canceled completion lost confirmed provider outcome or misclassified job: %+v", failed)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)

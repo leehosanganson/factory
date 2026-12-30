@@ -44,6 +44,7 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 		return ThreadSnapshot{}, ErrThreadBlocked
 	}
 	if working != (t.startedAt != nil) {
+		t.backlog = false
 		t.startedAt = nil
 		if working {
 			m.startedLocked(t)
@@ -51,6 +52,7 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 			t.startedAt = &now
 			t.owner, t.ownerBy, t.ownerAt = actorID, actorID, &now
 		}
+		t.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(t), nil
@@ -117,13 +119,13 @@ func setWorking(store interface {
 			if !postgres {
 				changed = now.Format(time.RFC3339Nano)
 			}
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=$1,owner=$2,owner_changed_by=$2,owner_changed_at=$3 WHERE id=$4`, now.UnixMicro(), actor, changed, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=$1,owner=$2,owner_changed_by=$2,owner_changed_at=$3 WHERE id=$4`, now.UnixMicro(), actor, changed, id)
 		} else {
-			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL WHERE id=$1`, id)
+			_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL WHERE id=$1`, id)
 		}
 		if err != nil {
 			return errors.New("persist ticket start")
 		}
-		return nil
+		return markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actor})
 	}
 }

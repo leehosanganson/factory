@@ -11,6 +11,7 @@ import (
 // Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
+	Backlog    bool     `json:"backlog,omitempty"`
 	Criteria   []string `json:"criteria,omitempty"`
 	Repository string   `json:"repository"`
 	Task       string   `json:"task"`
@@ -203,11 +204,12 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	thread := &threadRecord{criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
+	thread := &threadRecord{backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)
 	}
+	thread.mark(personOrVia(principalID, ticket.Via))
 	m.threads[threadID] = thread
 	m.touchThreadLocked(threadID)
 	m.threadIdempotency[identity] = threadID
@@ -301,7 +303,7 @@ func (c AssignmentChange) check(s ThreadSnapshot) error {
 		return ErrStepActive
 	}
 	if c.Owner != nil && c.Shown != nil && c.Shown.Owner != c.Owner.Owner && c.Shown.Revision > 0 && c.Restore {
-		if err := (ownerChange{shown: c.Shown, revision: c.Shown.Revision}).check(s); err != nil {
+		if err := (ownerChange{shown: c.Shown, revision: c.Shown.Revision}).check(s, ""); err != nil {
 			return ErrInvalidTransition
 		}
 	}
@@ -369,6 +371,7 @@ func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operat
 		started = &job
 	}
 	if thread.agent != agent || started != nil || thread.pending != pending {
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	thread.pending, thread.reason = pending, ""
@@ -402,6 +405,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	thread.recordStarter(submitter, created.CreatedAt)
 	m.jobs[jobID].threadID = thread.id
 	if thread.initialJobID == "" {
+		thread.backlog = false
 		thread.startedAt = nil
 		thread.initialJobID = jobID
 	}

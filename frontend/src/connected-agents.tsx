@@ -10,7 +10,7 @@ import { Icon, IconButton } from './icons';
 import { ListError, QuietEmpty } from './page';
 import type { StoredProject, StoredProjects } from './project-groups';
 import { Select } from './select';
-import { updatedAgo } from './thread-card';
+import { updatedAgo } from './dates';
 import './connected-agents.css';
 
 type Access = 'read' | 'write';

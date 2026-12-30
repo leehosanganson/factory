@@ -116,11 +116,14 @@ const (
 	// CheckCannotRun: the program exists but could not start.
 	CheckCannotRun CheckReason = "cannot_run"
 	CheckTimeout   CheckReason = "timeout"
-	// CheckNotRun: an earlier configured check failed, so this one did not run.
+	CheckBudget    CheckReason = "budget"
+	// CheckInterrupted leaves the reason for the stop to the Worker.
+	CheckInterrupted CheckReason = "interrupted"
+	// CheckNotRun: the check skipped itself or an earlier configured check failed.
 	CheckNotRun CheckReason = "not_run"
 )
 
-var checkReasons = map[CheckReason]bool{CheckMissingTool: true, CheckCannotRun: true, CheckTimeout: true, CheckNotRun: true}
+var checkReasons = map[CheckReason]bool{CheckMissingTool: true, CheckCannotRun: true, CheckTimeout: true, CheckBudget: true, CheckInterrupted: true, CheckNotRun: true}
 
 // CheckResult is one entry of EvidenceChecks, in plan order.
 type CheckResult struct {

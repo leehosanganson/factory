@@ -193,6 +193,9 @@ func TestAdvisoryBudgetStopsLaterChecks(t *testing.T) {
 		t.Fatalf("advisory budget exhaustion failed the job: %v", err)
 	}
 	for i, check := range evidence.Checks {
+		if i == 0 && !strings.Contains(check.Detail, "250ms") || i > 0 && !strings.Contains(check.Detail, "40%") {
+			t.Fatalf("wrong limit shown for check %d: %s", i, check.Detail)
+		}
 		if check.Outcome != restjobs.VerificationNotCompleted {
 			t.Fatalf("check %d outcome = %s, want not_completed", i, check.Outcome)
 		}

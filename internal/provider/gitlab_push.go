@@ -30,24 +30,33 @@ const (
 // must be that project on that server; redirects are not followed and hooks do
 // not run.
 func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repository, worktree, branch, commit string) error {
+	_, err := pushGitLabBranch(ctx, remote, token, repository, worktree, branch, commit)
+	return err
+}
+
+func pushGitLabBranch(ctx context.Context, remote GitLabRemote, token, repository, worktree, branch, commit string) (string, error) {
 	host, err := gitLabHost(remote.BaseURL)
 	if ctx == nil || ctx.Err() != nil || err != nil || token == "" || !restjobs.ValidGitLabProjectPath(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || (remote.CAFile != "" && !filepath.IsAbs(remote.CAFile)) {
-		return errors.New("invalid GitLab branch push request")
+		return "", ErrNotSent
 	}
 	pushURL := remote.BaseURL + "/" + repository + ".git"
 	_, err = resolvePublicationRemote(ctx, worktree, pushURL, func(raw string) bool {
 		return MatchesGitLabRepository(raw, remote.BaseURL, repository)
 	})
 	if err != nil {
-		return err
+		return "", ErrNotSent
 	}
-	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, gitLabCredentialArgs(), gitLabEnvironment(host, token, remote.CAFile)); err != nil {
-		if errors.Is(err, ErrPushRefused) {
-			return ErrPushRefused
+	previous, err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, gitLabCredentialArgs(), gitLabEnvironment(host, token, remote.CAFile))
+	if err != nil {
+		if errors.Is(err, ErrNotSent) {
+			return "", ErrNotSent
 		}
-		return errors.New("GitLab branch push failed")
+		if errors.Is(err, ErrPushRefused) {
+			return "", ErrPushRefused
+		}
+		return "", errors.New("GitLab branch push failed")
 	}
-	return nil
+	return previous, nil
 }
 
 // gitLabCredentialArgs disables hooks and redirects, keeps TLS verification on,

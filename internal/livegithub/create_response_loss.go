@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/leehosanganson/factory/internal/provider"
 )
@@ -49,10 +50,10 @@ func (p *createResponseLossTransport) RoundTrip(request *http.Request) (*http.Re
 		Base  string `json:"base"`
 		Body  string `json:"body"`
 	}
-	expectedBody := p.request.Summary + "\n\n<!-- factory-job:" + p.request.JobID + " -->"
+	marker := "<!-- factory-job:" + p.request.JobID + " -->"
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&payload) != nil || decoder.Decode(new(any)) != io.EOF || payload.Title != p.request.Title || payload.Head != restprovider.JobBranch(p.request.JobID) || payload.Base != p.request.BaseBranch || payload.Body != expectedBody {
+	if decoder.Decode(&payload) != nil || decoder.Decode(new(any)) != io.EOF || payload.Title != p.request.Title || payload.Head != restprovider.JobBranch(p.request.JobID) || payload.Base != p.request.BaseBranch || strings.Count(payload.Body, marker) != 1 || !strings.Contains(payload.Body, p.request.Summary+"\n\n"+marker) {
 		return nil, errors.New("live response-loss seam rejected mismatched repository/job/branch/base mapping")
 	}
 	p.forwarded++

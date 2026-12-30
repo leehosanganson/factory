@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -238,6 +239,9 @@ func (s *SQLiteStore) SetThreadGoal(actor, threadID, goalID, repository string, 
 	}
 	if planGoal != "" && planGoal != goalID {
 		return ErrPlanGoal
+	}
+	if err := markGoalChanged(context.Background(), tx, threadID, goalID, actor); err != nil {
+		return err
 	}
 	if goalID == "" {
 		if _, err := tx.Exec(`DELETE FROM factory_goal_threads WHERE thread_id=?`, threadID); err != nil {

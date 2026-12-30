@@ -185,7 +185,7 @@ func TestPostgresThreadJobSaysWhenARestartInterruptedIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	interruptedID := created.Jobs[0].ID
-	if _, err := store.ClaimNextAttempt(); err != nil {
+	if _, err := store.ClaimRemoteAttempt(t.Context(), "lease-claim", "remote-worker", "remote-boot", []string{"widget"}, false); err != nil {
 		t.Fatal(err)
 	}
 	handler := newTestHandler(t, store, nil)

@@ -166,7 +166,7 @@ func TestGitHubPublisherDoesNotInspectOrRetryAfterFailedCreateOrUpdate(t *testin
 					if tc.method == http.MethodPost {
 						_, _ = w.Write([]byte(`[]`))
 					} else {
-						_, _ = w.Write([]byte(`[{"number":19,"state":"open","body":"<!-- factory-job:` + testJobID + ` -->","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}]`))
+						_, _ = w.Write([]byte(`[{"number":19,"state":"open","title":"Original","body":"<!-- factory:start --><!-- factory-job:` + testJobID + ` -->` + titleMarker("Original") + `<!-- factory:end -->","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}]`))
 					}
 					return
 				}
@@ -210,12 +210,8 @@ func TestGitHubPublisherDoesNotInspectOrRetryAfterFailedCreateOrUpdate(t *testin
 				return http.DefaultTransport.RoundTrip(request)
 			})
 			publisher := newGitHubPublisher("secret", &http.Client{Transport: transport}, server.URL, func(context.Context, string, string, string) error { return nil })
-			out, err := publisher.Publish(ctx, PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "title", BaseBranch: "main"})
-			if tc.method == http.MethodPatch && tc.failure != "mismatch" {
-				if err != nil || out.Number != 19 || out.Commit != "commit-sha" {
-					t.Fatalf("lost confirmed request: %+v %v", out, err)
-				}
-			} else if !errors.Is(err, ErrUncertain) {
+			_, err := publisher.Publish(ctx, PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "title", BaseBranch: "main"})
+			if !errors.Is(err, ErrUncertain) {
 				t.Fatalf("Publish() error=%v, want ErrUncertain", err)
 			}
 			if gets != 1 || writes != 1 {
@@ -229,7 +225,7 @@ func TestGitHubPublisherUpdatesExistingJobPROnce(t *testing.T) {
 	patches := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`[{"number":19,"state":"open","body":"<!-- factory-job:` + testJobID + ` -->","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}]`))
+			_, _ = w.Write([]byte(`[{"number":19,"state":"open","title":"Original","body":"<!-- factory:start --><!-- factory-job:` + testJobID + ` -->` + titleMarker("Original") + `<!-- factory:end -->","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}]`))
 			return
 		}
 		if r.Method != http.MethodPatch || r.URL.Path != "/repos/acme/widget/pulls/19" {
@@ -242,7 +238,7 @@ func TestGitHubPublisherUpdatesExistingJobPROnce(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
 		}
-		if payload["title"] != "Updated title" || payload["body"] != "" {
+		if payload["title"] != "Updated title" || !strings.Contains(payload["body"], "Updated summary") {
 			t.Errorf("update payload=%v", payload)
 		}
 		w.WriteHeader(http.StatusOK)
@@ -295,7 +291,7 @@ func TestGitHubPublisherLeavesLostCreateResponseUncertainForExplicitReconciliati
 				t.Errorf("decode create request: %v", err)
 				return
 			}
-			if payload["title"] != "Implement safely" || payload["head"] != JobBranch(testJobID) || payload["base"] != "main" || payload["body"] != "Verified outcome\n\n<!-- factory-job:"+testJobID+" -->" {
+			if payload["title"] != "Implement safely" || payload["head"] != JobBranch(testJobID) || payload["base"] != "main" || payload["body"] != reviewBody("Implement safely", "Verified outcome", testJobID) {
 				t.Errorf("GitHub create payload=%v", payload)
 			}
 			created = PullRequest{Number: 42, State: "open", Body: payload["body"], URL: "https://github.com/acme/widget/pull/42"}

@@ -210,6 +210,9 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 			return err
 		}
 	}
+	if previous != next {
+		return markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actor})
+	}
 	return nil
 }
 
@@ -359,7 +362,7 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 	} else {
 		step.Kind = "build"
 	}
-	last, err := readJobSnapshotPostgres(ctx, tx, step.JobID)
+	last, err := scanPostgresSnapshot(tx.QueryRowContext(ctx, pgSnapshotQuery()+`WHERE j.id=$1`, step.JobID))
 	if err != nil {
 		return nil, err
 	}

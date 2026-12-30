@@ -47,6 +47,8 @@ Both modules share these options under `services.factory-worker`:
 | `instances.<name>.environmentFiles` | Files with `NAME=value` lines, such as `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, loaded at start. |
 | `instances.<name>.extraPackages` | Packages on the Worker's `PATH`. `bash` and `git` are always there, the docker CLI is added when `settings.sandbox.enabled` is true, and bubblewrap when `settings.host_sandbox.enabled` is true. |
 
+Set `instances.<name>.settings.max_concurrent_jobs` to an integer from 1 to 8 for native agents. The default is 1, and a generic command must use 1. Allow processor time, memory and disk space for each build that can run at the same time.
+
 NixOS adds `instances.<name>.supplementaryGroups` (for example `[ "docker" ]`) and `instances.<name>.readWritePaths`. nix-darwin adds `uid` and `gid` for the created account, default 461; pick free ones with `dscl . -list /Users UniqueID`.
 
 Each instance needs its own `stateDir` and `worker_id`. Keep the `worker_id`: the next run of a ticket waits for the Worker [that has its files](rest-worker.md). If you rename a Worker and keep its `stateDir`, list the old ID in `settings.former_worker_ids`. The Worker reads its config and secrets only at start, so restart the unit or daemon after you rotate a secret.
@@ -108,6 +110,19 @@ services.factory-worker.instances.main.settings.host_sandbox.enabled = true;
 The agent cannot read the Worker's secret, other jobs or other projects, but it can reach your network. If it needs a folder outside the Nix store, add it to `host_sandbox.read_only`. Do not keep `shared_secret_file` or `environmentFiles` in `/etc`, which agents see.
 
 The unit then runs without `ProtectKernelTunables` and `ProtectKernelLogs`, and with `ProtectHostname=private`: with the usual values, the kernel refuses the sandbox its own `/proc`. The Worker has no capabilities, so it still cannot change kernel settings or rename the machine, and `SystemCallFilter=~syslog:EPERM` still keeps it from the kernel log. With `configFile`, the module cannot see the setting, so set these four in `systemd.services.factory-worker-<name>.serviceConfig` with `lib.mkForce`, and add `pkgs.bubblewrap` to `extraPackages`.
+
+### Go checks for this repository
+
+On Linux, add this to the NixOS module for a Worker that checks Factory in the host sandbox. The module needs `inputs` and `pkgs` as arguments.
+
+```nix
+services.factory-worker.instances.main.extraPackages =
+  import "${inputs.factory}/nix/worker-go-checks.nix" { inherit pkgs; };
+```
+
+This adds Go (`go_1_26`), `coreutils` for `sleep` and `procps` for `ps`. The Worker already supplies Bash and Git. To use your own `ps`, put its package first: `[ myProcps ] ++ (import "${inputs.factory}/nix/worker-go-checks.nix" { inherit pkgs; })`. Without the import, the Worker defaults stay unchanged. The list is empty on macOS and does not change Docker images.
+
+From the Factory checkout, run `nix build -L .#checks.aarch64-linux.worker-go-checks` (use `x86_64-linux` on Intel or AMD). The check prints the path to `ps` and runs the detached crash and tidy tests without the host `PATH`. It does not run the full CI suite.
 
 ## Mac mini with nix-darwin
 

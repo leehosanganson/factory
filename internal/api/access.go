@@ -850,13 +850,14 @@ type threadWriter interface {
 	AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change restjobs.AssignmentChange) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	SetThreadWorkingAs(id, actorID string, operator, working bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
-	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
+	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
+	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error)
-	MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error)
+	MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (restjobs.ThreadSnapshot, error)
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (restjobs.ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (restjobs.ThreadSnapshot, error)
@@ -876,6 +877,7 @@ func (h *Handler) threadWriter(w http.ResponseWriter, person viewer) (threadWrit
 // says only whether a run takes messages now.
 type discussionWriter interface {
 	threadWriter
+	SaveApprovedReview(ctx context.Context, id string, approval restjobs.ApprovedReview) error
 	AddComment(context.Context, restjobs.Comment) (restjobs.ThreadEntry, error)
 	LiveSteerReady(ctx context.Context, jobID string) (bool, error)
 }
@@ -1023,9 +1025,9 @@ func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working 
 	})
 }
 
-func (t threadChanges) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool, shown *restjobs.ShownAssignment) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.AssignThreadOwnerAs(id, actorID, operator, newOwner, shown)
+		return t.store.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, backlog, shown)
 	})
 }
 
@@ -1038,6 +1040,23 @@ func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, e
 func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
 	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
+	})
+}
+
+func (t threadChanges) SaveApprovedReview(ctx context.Context, id string, approval restjobs.ApprovedReview) error {
+	if err := t.check(id); err != nil {
+		return err
+	}
+	store, ok := t.store.(restjobs.ReviewStore)
+	if !ok {
+		return errThreadsUnavailable
+	}
+	return store.SaveReview(ctx, approval.JobID, approval.Number, approval.Record)
+}
+
+func (t threadChanges) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.CompleteApprovedThreadAs(id, principalID, operator, jobID, approval)
 	})
 }
 
@@ -1059,9 +1078,9 @@ func (t threadChanges) CompleteThreadAs(id, principalID string, operator bool) (
 	})
 }
 
-func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.MoveThreadAs(id, actorID, operator, above, below)
+		return t.store.MoveThreadAs(id, actorID, operator, above, below, backlog)
 	})
 }
 

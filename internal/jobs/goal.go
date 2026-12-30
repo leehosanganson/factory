@@ -318,6 +318,7 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string,
 	}
 	if goalID == "" {
 		if _, ok := m.goalThreads[threadID]; ok {
+			m.threads[threadID].mark(Changer{ChangerPerson, actor})
 			m.touchThreadLocked(threadID)
 		}
 		delete(m.goalThreads, threadID)
@@ -341,6 +342,9 @@ func (m *LocalManager) SetThreadGoal(actor, threadID, goalID, repository string,
 	}
 	if members >= MaxGoalRequests {
 		return ErrGoalLimit
+	}
+	if m.goalThreads[threadID] != goalID {
+		m.threads[threadID].mark(Changer{ChangerPerson, actor})
 	}
 	m.goalThreads[threadID] = goalID
 	m.touchThreadLocked(threadID)

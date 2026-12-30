@@ -138,6 +138,14 @@ When('{string} opens the note {string} in {string}', ({ users }, name: string, n
 Then('I see that {string} is here', ({ page }, name: string) => expect(page.getByRole('button', { name: `Who is here: ${name}` })).toBeVisible());
 When('I add the line {string}', ({ page }, words: string) => addLine(page, words));
 When('{string} adds the line {string}', ({ users }, name: string, words: string) => addLine(users.get(name)!.page, words));
+When('{string} leaves the note', async ({ users }, name: string) => {
+  const { page } = users.get(name)!;
+  await wordsSaved(page);
+  await openPage(page, 'Board');
+});
+Then('I see that {string} updated the note, without loading the page again', async ({ page }, name: string) => {
+  await expect(page.getByRole('button', { name: new RegExp(`^Updated just now by .*${name}`) })).toBeVisible();
+});
 Then('{string} reads {string} in the note', ({ users }, name: string, words: string) => noteSays(users.get(name)!.page, words));
 
 When('I add the picture {string}', async ({ page }, name: string) => {
@@ -146,6 +154,13 @@ When('I add the picture {string}', async ({ page }, name: string) => {
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.keyboard.press('Enter')]);
   await chooser.setFiles({ name, mimeType: 'image/png', buffer: await page.screenshot() });
 });
+Then('opening the picture {string} shows when it changed', async ({ page }, name: string) => {
+  await pageText(page).getByRole('button', { name, exact: true }).click();
+  const picture = page.getByRole('dialog', { name, exact: true });
+  await expect(picture.locator('time')).toHaveText(/^Updated /);
+  await picture.getByRole('button', { name: 'Close' }).click();
+});
+
 Then('the note shows the picture {string}', async ({ page }, name: string) => {
   const picture = pageText(page).getByRole('img', { name, exact: true });
   // While the picture is being sent, the note already shows the copy on this computer.

@@ -1,19 +1,22 @@
 import { DiscussionList } from './discussion-list';
 import { narrowDiscussion, shortHeight } from './layout';
 import { requestStatus } from './status';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ProjectSourceContext } from './project-source';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { forgetComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
 import type { ThreadAssign } from './assignee-picker';
 import { Face } from './face';
 import { userHref } from './route';
-import { AgentChip, updatedAgo, type Thread } from './thread-card';
+import { updatedAgo } from './dates';
+import { AgentChip, type Thread } from './thread-card';
 import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
 import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';
 import { ReplyNotes } from './reply-notes';
 import { Markdown } from './markdown';
+import { SavedMentions, TicketLinks } from './reply-text';
 import type { Job } from './request-review';
-import { CommentField, commentText, mentionsAgent, mentionText, type Mention } from './mentions';
+import { CommentField, mentionsAgent, type Mention } from './mentions';
 import { announce, useAnnounce } from './announcer';
 import { Icon, type IconName } from './icons';
 import { canSendBack, clearSentNotes, messageWithNotes, NotesToSend, useLineNotes } from './line-notes';
@@ -91,11 +94,11 @@ function RunMessage({ job, agent, publicOnly, entries, verdict }: { verdict?: st
   return <>
     <div className="discussion-byline">
       {publicOnly && !author?.author_name ? <><Face name="Run" agent captioned/>Run</> : <AgentChip link={!publicOnly} id={author?.author || job.agent_name} name={author?.author_name || job.agent || agent || 'Any agent'} />}
-      {reply && job.status === 'failed' && <span className="muted">Reply from a failed run</span>}
+      {reply && job.status === 'failed' && job.delivery?.state !== 'sending' && <span className="muted">Reply from a failed run</span>}
       <EntryTime created={author?.created_at ?? job.updated_at} />
     </div>
     {reply && <div className="task-reply"><Markdown source={reply} shift={3} breaks />{!publicOnly && job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}
-    {asked && <p className="discussion-text" data-kind="question">{commentText(asked, question?.mentions)}</p>}
+    {asked && <div className="discussion-text" data-kind="question"><SavedMentions value={question?.mentions}><Markdown source={asked} shift={3} breaks /></SavedMentions></div>}
   </>;
 }
 
@@ -326,9 +329,11 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   if (rows.length > (entries?.length ?? 0)) rows.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
   const firstJob = threadJobs[0];
   const project = thread.project ?? firstJob?.specification?.repository ?? '';
+  const needsFiles = (body = '') => body.includes('pages/') || /!\[[^\]\n]*\]\((?!#asset\/|https?:)/i.test(body);
   const noteReplies = [
-    ...rows.filter(row => (row.kind === 'agent_reply' || row.kind === 'result') && row.body.includes('pages/')).map(row => row.id),
-    ...threadJobs.filter(job => job.reply?.includes('pages/')).map(job => job.id),
+    ...(needsFiles(thread.task) || needsFiles(firstJob?.specification?.task) ? [thread.id] : []),
+    ...rows.filter(row => needsFiles(row.body)).map(row => row.id),
+    ...threadJobs.filter(job => needsFiles(job.reply)).map(job => job.id),
   ];
   const initial = rows.find(entry => entry.kind === 'request' && (!entry.job_id || entry.job_id === firstJob?.id));
   const author = firstJob?.submitter_name || firstJob?.submitted_by;
@@ -400,14 +405,14 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
       <div className="discussion-byline">
         {entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> :
           entry.author && entry.author !== 'automatic' && entry.id !== 'origin' ? <a href={userHref(entry.author_kind, entry.author)}>{byline}</a> : byline}
-        {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
+        {entry.kind === 'result' && job?.status === 'failed' && job.delivery?.state !== 'sending' && <span className="muted">Reply from a failed run</span>}{time}
         {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
       </div>
       {reply && <small className="discussion-delivery reply-to"><Icon name="reply"/><span className="visually-hidden">Reply to </span>{entry.requested_by_name || entry.requested_by}</small>}
       {reply && entry.reply_state !== 'done' ?
         <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
         reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
-        body && <p className="discussion-text">{entry.kind === 'request' ? mentionText(body, entry.mentions) : commentText(body, entry.mentions)}</p>}
+        body && <div className="discussion-text"><SavedMentions value={entry.mentions}><Markdown source={body} shift={3} breaks /></SavedMentions></div>}
       {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
       {write?.reason && <div className="comment-retry">
         <span className="muted">{write.reason}</span>
@@ -477,10 +482,16 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     {question}
     {form}
   </div>;
-  const assets = useLinkedAssets(rows.filter(row => row.kind !== 'request').map(row => row.body).join('\n'));
+  const assets = useLinkedAssets([thread.task, request?.body, ...rows.map(row => row.body), ...threadJobs.map(job => job.reply)].join('\n'));
+  const pull = thread.pull_request ?? firstJob?.pull_request;
+  const source = useContext(ProjectSourceContext);
+  const repository = source?.githubRepositories.get(project);
+  const url = repository ? 'https://github.com/' + repository : source?.linkURLs[project];
+  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?=\/pull\/\d+)/.exec(pull?.url ?? '')?.[0]
+    ?? /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? '')?.[1];
   const orderLabel = oldest ? 'Oldest first. Switch to newest first' : 'Newest first. Switch to oldest first';
   const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
-  return <AssetLinks value={assets}><div className="ticket-body">
+  return <AssetLinks value={assets}><TicketLinks value={{ repo }}><ReplyNotes project={project} replies={noteReplies}><div className="ticket-body">
     {heading}
     {(showRequest || todo) && <ol className="ticket-story">
       {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
@@ -504,11 +515,11 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
           announce(oldest ? 'Newest first' : 'Oldest first');
         }}>{oldest ? 'Oldest first' : 'Newest first'}</button>
       </div>}
-      <ReplyNotes project={project} replies={noteReplies}>{list}</ReplyNotes>
+      {list}
       {failed && <div className="discussion-error">Could not refresh comments.
         <button type="button" className="secondary" onClick={() => { setFailed(false); setRetry(retry + 1); }}>Retry</button>
       </div>}
       {details}
     </div>
-  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack: canStart ? sendBack : undefined })}</AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack: canStart ? sendBack : undefined })}</ReplyNotes></TicketLinks></AssetLinks>;
 }

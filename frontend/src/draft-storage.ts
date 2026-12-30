@@ -52,6 +52,8 @@ export const assetFolded = (group: 'changed' | 'mentioned') => read(assetFoldKey
 export const saveAssetFold = (group: 'changed' | 'mentioned', folded: boolean) => write(assetFoldKey + group, folded ? '1' : '', 'localStorage');
 
 const orderKey = 'factory.discussion.order';
+export const backlogOpen = () => read('factory-backlog', 'localStorage') === '1';
+export const saveBacklogOpen = (open: boolean) => write('factory-backlog', open ? '1' : '', 'localStorage');
 export const oldestFirst = () => read(orderKey, 'localStorage') === 'oldest';
 export const saveOrder = (oldest: boolean) => write(orderKey, oldest ? 'oldest' : '', 'localStorage');
 
