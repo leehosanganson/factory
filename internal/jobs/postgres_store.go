@@ -538,7 +538,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				return AttemptClaim{}, ErrInvalidInput
 			}
 			claim.Harness, claim.Attempt.criteria = settings.HarnessSelection, settings.Criteria
-			claim.TicketStart, claim.MayRecreate = settings.TicketStart, settings.MayRecreate
+			claim.TicketStart = settings.TicketStart
 			if threadSessions {
 				if err := loadClaimThread(ctx, tx, &claim); err != nil {
 					return AttemptClaim{}, err
@@ -618,7 +618,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	}
 	var requestedAgent string
 	var source, project string
-	var missing, mayRecreate bool
+	var missing bool
 	var ticketStart int
 	var review RemotePublicationPolicy
 	policies, _ := json.Marshal(folders.ReviewDestinations)
@@ -634,7 +634,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
                 COALESCE(files.worker_id,''), COALESCE(files.missing,false), j.request_json::jsonb->>'repository',
-                COALESCE(files.ticket_start,0), (files.worker_id IS NOT NULL AND (files.last_work IS NULL OR (`+postgresPublishedFiles+`) IS TRUE))
+                -- Once an agent has used the new copy, ordinary runs no longer need its installation marker.
+                CASE WHEN files.ticket_start > COALESCE(files.last_work,0) THEN files.ticket_start ELSE 0 END
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
@@ -660,7 +661,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     WHERE prior.thread_id=m.thread_id AND result.provider_json::jsonb->>'provider'='github')))
                  OR (($15 OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &mayRecreate)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
 		}
 		return id, sequence, err
 	})
@@ -753,12 +754,12 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 	}
 	if folders.TicketStart && claim.ThreadPosition > 1 && !slices.Contains(folders.Notebooks, project) {
-		claim.TicketStart, claim.MayRecreate = ticketStart, mayRecreate
+		claim.TicketStart = ticketStart
 		if claim.FreshCopy || review.Moved || missing {
 			claim.TicketStart = claim.ThreadPosition
 		}
 	}
-	moved := claimID != "" && claim.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0 || claim.MayRecreate) && snap.Request.Reply == nil
+	moved := claimID != "" && claim.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0) && snap.Request.Reply == nil
 	if moved {
 		// Comment writers lock this row. No note can land between delivery and the history boundary.
 		if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, claim.ThreadID); err != nil {
@@ -771,7 +772,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 	}
 	if claimID != "" {
-		settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart, MayRecreate: claim.MayRecreate}
+		settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart}
 		claim.Job.ClaimedAgent = claim.Harness.Agent
 		if moved {
 			settings.History = &historyBoundary{}

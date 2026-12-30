@@ -126,7 +126,6 @@ type remoteClaimResponse struct {
 	TicketHistory string                            `json:"ticket_history,omitempty"`
 	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
 	TicketStart   int                               `json:"ticket_start,omitempty"`
-	MayRecreate   bool                              `json:"may_recreate,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
@@ -814,7 +813,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
 	var history string
-	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0 || claim.MayRecreate) {
+	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0) {
 		history, err = h.movedAgentHistory(r.Context(), claim)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -830,7 +829,6 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		TicketHistory:    history,
 		FreshCopy:        fresh && r.Header.Get("Factory-Fresh-Copy") == "1",
 		TicketStart:      claim.TicketStart,
-		MayRecreate:      claim.MayRecreate,
 		Published:        published,
 		Harness:          harnessSettings,
 		Publication:      publication,

@@ -39,6 +39,13 @@ Feature: Change an agent's setup
     When I cancel the fresh start
     Then the ticket is still waiting for Birch
 
+  Scenario: Start afresh on the same computer after the ticket folder becomes unusable
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a correction after Birch could not use its ticket folder
+    And I confirm a fresh start on Birch
+    Then the correction starts on Birch without another confirmation
+
   Scenario: Check an agent before assigning a ticket
     Given a computer with the folder "garden" that Factory does not follow yet
     And a computer with two agent setups

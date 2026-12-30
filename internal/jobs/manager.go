@@ -693,7 +693,6 @@ type AttemptClaim struct {
 	ThreadPosition  int
 	FreshCopy       bool
 	TicketStart     int
-	MayRecreate     bool
 }
 
 // ProcessAttempt passes the claim's provider and model to the in-process executor

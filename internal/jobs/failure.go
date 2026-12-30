@@ -69,7 +69,7 @@ var failureReasons = map[Failure]string{
 	FailureSecret:             "Factory found a possible secret and did not send the work.",
 	FailurePushRefused:        "The provider refused the push.",
 	FailureNoFiles:            "This computer cannot resume the ticket files. Confirm a fresh start to continue.",
-	FailureTicketIdentity:     "This ticket copy has no source record. Confirm a fresh start to keep it aside.",
+	FailureTicketIdentity:     "This computer cannot resume the ticket files. Confirm a fresh start to continue.",
 	FailureWorkspace:          "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:             "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:            "The sandbox or AI service was unavailable.",

@@ -30,6 +30,36 @@ Then('I see the agent working on Alder with the original pull request', async ({
   await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
 });
 
+When('I open a correction after Birch could not use its ticket folder', async ({ page }) => {
+  const id = 'damaged-ticket';
+  const at = new Date().toISOString();
+  const thread = { id, mine: true, status: 'in_progress', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at };
+  const run = { created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title } };
+  const fresh = { job: 'retry', source: 'Birch', destination: 'Birch', revision: 0 };
+  let started = false;
+  await page.route('**/ui/api/v1/threads/' + id + '/fresh', route => {
+    expect(route.request().postDataJSON()).toEqual(fresh);
+    started = true;
+    return route.fulfill({ status: 204 });
+  });
+  await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread: { ...thread, queued: !started }, jobs: [
+    { ...run, id: 'failed', status: 'failed', failure: 'ticket_identity', computer: 'Birch' },
+    { ...run, id: fresh.job, ...(started ? { status: 'running', computer: 'Birch' } : { status: 'queued', fresh }) },
+  ] } }));
+  await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(id => { location.hash = '#request/' + id; }, id);
+});
+When('I confirm a fresh start on Birch', async ({ page }) => {
+  await page.getByRole('button', { name: 'Start afresh' }).click();
+  await expect(page.getByText(/On Birch,.*Changes only on Birch/)).toBeVisible();
+  const started = page.waitForResponse(response => response.url().endsWith('/damaged-ticket/fresh') && response.status() === 204);
+  await page.getByRole('dialog', { name: 'Start afresh?' }).getByRole('button', { name: 'Start afresh' }).click();
+  await started;
+});
+Then('the correction starts on Birch without another confirmation', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
+});
+
 When('I open a returned ticket with two corrections waiting for Birch', async ({ page }) => {
   const id = 'moved-ticket';
   const at = new Date().toISOString();

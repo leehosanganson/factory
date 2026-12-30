@@ -20,7 +20,6 @@ type claimSettings struct {
 	Criteria    *criteriaRun     `json:"criteria,omitempty"`
 	History     *historyBoundary `json:"history,omitempty"`
 	TicketStart int              `json:"ticket_start,omitempty"`
-	MayRecreate bool             `json:"may_recreate,omitempty"`
 }
 
 type criteriaRun struct {

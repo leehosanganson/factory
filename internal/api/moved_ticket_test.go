@@ -54,7 +54,7 @@ func missingFilesChoice(t *testing.T, mode string) {
 		return got
 	}
 	attempt := claim("retry", 200).Attempt
-	if err := f.store.FinishRemoteAttempt(restjobs.AttemptHandle{JobID: f.next, WorkerID: attempt.WorkerID, BootID: attempt.BootID, Generation: attempt.Generation, OwnerToken: attempt.OwnerToken}, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: "no_files"}); err != nil {
+	if err := f.store.FinishRemoteAttempt(restjobs.AttemptHandle{JobID: f.next, WorkerID: attempt.WorkerID, BootID: attempt.BootID, Generation: attempt.Generation, OwnerToken: attempt.OwnerToken}, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureTicketIdentity}); err != nil {
 		t.Fatal(err)
 	}
 	f.claims++

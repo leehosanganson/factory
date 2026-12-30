@@ -193,7 +193,8 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace, start int) (Wor
 	_, err := os.Lstat(dir)
 	exists := !errors.Is(err, os.ErrNotExist)
 	if exists {
-		if err := checkOldTicket(dir, p.id); err != nil {
+		// Keep the whole directory without opening anything inside it.
+		if err := verifyProtectedDir(dir); err != nil {
 			return Workspace{}, err
 		}
 		if _, err := os.Lstat(kept); !errors.Is(err, os.ErrNotExist) {
@@ -222,69 +223,14 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace, start int) (Wor
 
 const ticketStartName = ".ticket-start"
 
-var ErrTicketIdentity = errors.New("ticket checkout has no source identity")
-
-// TicketStart returns zero for an unknown start, not evidence of an older copy.
-func TicketStart(threads, id string) (int, error) {
+// TicketInstalled distinguishes an interrupted install from a stop after the
+// rename. Ordinary continuations never depend on this marker.
+func TicketInstalled(threads, id string, start int) bool {
 	dir := filepath.Join(threads, id)
-	if _, err := os.Lstat(dir); err != nil {
-		return 0, err
-	}
-	if err := verifyProtectedDir(dir); err != nil {
-		return 0, err
-	}
-	start := 0
 	path := filepath.Join(dir, ticketStartName)
-	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
-		if err := verifyProtectedFile(path); err != nil {
-			return 0, err
-		}
-		data, err := readProtectedFile(path)
-		if err != nil {
-			return 0, err
-		}
-		start, err = strconv.Atoi(string(data))
-		if err != nil || start <= 0 {
-			return 0, errors.New("invalid ticket start")
-		}
+	if !validJobID(id) || verifyProtectedDir(dir) != nil || verifyProtectedFile(path) != nil {
+		return false
 	}
-	if _, err := os.Lstat(filepath.Join(dir, "worktree")); err != nil {
-		return 0, err
-	}
-	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); errors.Is(err, os.ErrNotExist) {
-		if err := checkOldTicket(dir, id); err != nil {
-			return 0, err
-		}
-		return start, ErrTicketIdentity
-	}
-	return start, nil
-}
-
-func checkOldTicket(dir, id string) error {
-	if err := verifyProtectedDir(dir); err != nil {
-		return err
-	}
-	// Older Workers may have stopped before writing an identity. Preserve these
-	// folders too, but never accept links or an unreadable identity as a retry.
-	for _, name := range []string{"state", "output", "worktree", "worktree/.git"} {
-		path := filepath.Join(dir, name)
-		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err := verifyWorktreeDir(path); err != nil {
-			return err
-		}
-	}
-	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	worktree := filepath.Join(dir, "worktree")
-	if _, err := os.Lstat(worktree); errors.Is(err, os.ErrNotExist) {
-		return verifyProtectedFile(filepath.Join(dir, sourceRevisionName))
-	}
-	if err := verifyPrivateRepository(worktree); err != nil {
-		return err
-	}
-	_, err := new(Manager).readSourceRevision(dir, id, 0, worktree)
-	return err
+	data, err := readProtectedFile(path)
+	return err == nil && string(data) == strconv.Itoa(start)
 }
