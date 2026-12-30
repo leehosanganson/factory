@@ -266,6 +266,10 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker)
+		if errors.Is(err, restjobs.ErrCheckCriteria) {
+			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 	} else {
 		result, err = threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
 	}

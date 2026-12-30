@@ -4,6 +4,12 @@
 .step-pickers > div > span { min-height: var(--button-height); --face-size: 20px; font: var(--type-item); }
 .step-pickers small, .ticket-steps small, .step-proof { display: block; color: var(--muted); font: var(--type-small); margin-block: var(--space-1); overflow-wrap: anywhere; }
 .ticket-steps { grid-column: 1 / -1; min-width: 0; max-width: 100%; }
+@container ticket (width < 860px) {
+  .workbench .thread-result .ticket-facts:has(> .ticket-steps) { display: grid; grid-template-columns: minmax(0, 1fr) auto; margin-left: 0; }
+  .ticket-facts:has(> .ticket-steps) .ticket-tools { display: flex; grid-area: 1 / 2; align-items: center; }
+  .ticket-facts:has(> .ticket-steps) .ticket-state { grid-area: 1 / 1; justify-self: start; }
+  .ticket-steps { grid-row: 2; }
+}
 .ticket-steps ol { margin: 0; padding: 0; list-style: none; }
 .ticket-steps li { --face-size: 20px; color: var(--muted); font: var(--type-item); gap: var(--space-1); overflow-wrap: anywhere; min-width: 0; }
 .ticket-steps li + li::before { content: '›'; color: var(--muted); margin-right: var(--space-1); }

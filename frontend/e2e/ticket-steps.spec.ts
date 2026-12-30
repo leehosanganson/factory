@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixture.js';
-import { openReview, requestID, result, review } from './review-mock.js';
+import { openReview, requestID, result, review, savedNotes } from './review-mock.js';
 import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 const title = 'Keep drafts after a reload';
@@ -20,11 +20,11 @@ async function open(page: Page, steps: (typeof build & { report?: ReturnType<typ
   return openReview(page, { thread: { steps, title, status, mine: true }, jobs, criteria });
 }
 async function picture(page: Page, name: string) {
-  if (process.env.STEP_PICTURES && !test.info().repeatEachIndex) {
+  if (process.env.STEP_PICTURES && !test.info().repeatEachIndex && !/^(01|09|10)-/.test(name)) {
     await page.evaluate(() => document.fonts.ready);
     if (name === '08-disagreement' && page.viewportSize()!.width !== 1440) return;
     const size = page.viewportSize()!;
-    for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
+    for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]]) {
       await page.setViewportSize({ width, height });
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme });
@@ -67,7 +67,74 @@ for (const [i, steps, phase] of [
   await expect(review(page).locator('[aria-current=step]')).toContainText(active.at(-1)!.agent);
   await expect(choice(page)).toHaveCount(0);
   if (i >= 4) await expect(review(page).getByText(/Sent text returned/)).toBeVisible();
+  await expect(review(page).locator('.thread-block[data-status=running]')).toHaveCount(0);
   await picture(page, `0${i}-turn`);
+});
+
+test('phone keeps the turn under the status and tools', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = await open(page, [build, { ...check, state: 'running' }]);
+  for (const status of ['in_progress', 'done', 'approved']) {
+    if (status === 'done') {
+      mock.thread.steps = [build, { ...check, report: report(true) }];
+      mock.thread.status = 'done';
+      mock.jobs[1].status = 'succeeded';
+      await page.reload();
+    }
+    if (status === 'approved') {
+      mock.thread.completed_at = '2026-12-21T11:00:00Z';
+      await page.reload();
+    }
+    const line = await review(page).locator('.ticket-steps').boundingBox();
+    const heading = await review(page).locator('[data-current-thread]').boundingBox();
+    const state = await review(page).locator('.ticket-state').boundingBox();
+    const tools = await review(page).locator('.ticket-tools').boundingBox();
+    expect(line!.y).toBeGreaterThanOrEqual(state!.y + state!.height);
+    expect(line!.x).toBe(heading!.x);
+    expect(tools!.y).toBeLessThan(state!.y + state!.height);
+  }
+});
+
+test('paired approval asks about the builder checks and destination', async ({ page }) => {
+  const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
+  mock.jobs[0].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, can_merge: true, review: { state: 'waiting', base: 'main' } };
+  mock.jobs[0].verification = { checks: [{ name: 'tests', outcome: 'failed' }] };
+  await page.reload();
+  await choice(page).getByRole('button', { name: 'Approve' }).click();
+  await expect(choice(page)).toContainText('1 of 1 failed.');
+  await expect(choice(page)).toContainText('merged into main');
+  expect(mock.merges).toBe(0);
+  await picture(page, '11-confirm');
+});
+
+test('paired approval warns of missing checks, unsent notes and another open branch', async ({ page }) => {
+  await savedNotes(page, [{ path: 'README.md', line: 1, text: 'Use make run to start.', note: 'Once is enough.' }]);
+  const steps = [{ ...build, job_id: 'run-1' }, { ...check, report: report(true) }];
+  const folder = { project: 'site', branch: 'factory/x', can_approve: true, other_branch: { open: 'other', expected: 'main' } };
+  const jobs = [result({ pull_request: undefined, folder_result: folder, verification: { checks: [] } }), result({ id: 'two', pull_request: undefined, changes: undefined })];
+  const mock = await openReview(page, { thread: { steps, title, mine: true }, criteria, jobs });
+  await choice(page).getByRole('button', { name: 'Approve' }).click();
+  const question = choice(page).getByRole('group', { name: 'Approve anyway?' });
+  await expect(question).toContainText('No tests or checks ran');
+  await expect(question).toContainText('Your note was not sent');
+  await expect(question).toContainText('the change is added to other');
+  expect(mock.merges).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toBeFocused();
+});
+
+test('replace deleted agent before sending a failed check back', async ({ page }) => {
+  await mockTickets(page, [], 'alice', [agents[0], { name: 'auditor', label: 'Auditor', ready: true }]);
+  await open(page, [{ ...build, builder: 'builder' }, { ...check, builder: 'builder', checker: 'tester', state: 'failed' }], 'done');
+  const send = choice(page).getByRole('button', { name: 'Send back' });
+  await expect(send).toBeDisabled();
+  await choice(page).getByRole('button', { name: /^Check:/ }).click();
+  await picture(page, '12-replace');
+  await page.getByRole('menuitemradio', { name: 'Auditor' }).click();
+  await page.route('**/threads/*/agent', route => route.fulfill({ json: {} }));
+  const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
+  await send.click();
+  expect((await put).postDataJSON()).toEqual({ agent: 'builder', checker: 'auditor' });
 });
 
 test('proof survives reload; merge the checked run once', async ({ page }) => {
@@ -113,6 +180,16 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
   await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { message: 'A newer run started.' } }));
   await choice(page).getByRole('button', { name: 'Send back' }).click();
   await expect(choice(page)).toContainText('A newer run started.');
+});
+
+test('a manually requested third check returns to the person with its own proof', async ({ page }) => {
+  const third = { ...recheck, job_id: 'six', report: report(false) };
+  third.report.results[1].proof = 'Still fails after another build.';
+  await open(page, [build, rejected, fix, { ...recheck, report: report(false) }, { ...fix, job_id: 'five' }, third], 'needs_answer');
+  await expect(review(page).locator('[data-line=line1]')).toContainText('Round 3 · Needs changes · Still fails after another build.');
+  await expect(choice(page)).toContainText('3 rounds');
+  await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeVisible();
+  await picture(page, '13-extra');
 });
 
 test('take over a disagreement without queuing another agent', async ({ page }) => {

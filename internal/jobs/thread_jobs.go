@@ -287,6 +287,11 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("create PostgreSQL Thread member Job ID")
 	}
+	original := request
+	step, err := followupStep(ctx, tx, threadID, &request)
+	if err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
@@ -303,6 +308,15 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	}
 	if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
+	if step != nil {
+		if err = step.save(ctx, tx, jobID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		encoded, err = json.Marshal(original)
+		if err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
+		}
 	}
 	// The first Job of a Thread created without a run becomes its initial Job.
 	if position == 1 {

@@ -25,6 +25,8 @@ Feature: Build and check on one ticket
     When I give "Write the recipe without bread" to Claude Code and Tester
     Then the proof for the recipe says "Round 2"
     And I can send the recipe back or take over
+    When I send the recipe back for one more check
+    Then the decision comes back to me after that check
 
   Scenario: Change the check before the builder finishes
     When I open Users

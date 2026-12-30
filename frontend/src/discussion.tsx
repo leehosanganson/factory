@@ -357,10 +357,13 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     sending.set(entry, write);
   }
   function runRow(job: Job) {
+    const liveStep = (job.status === 'running' || job.status === 'queued') && thread.steps?.some(step => step.job_id === job.id);
+    const empty = liveStep && !job.reply?.trim() && !job.awaiting_answer && !rows.some(row => row.job_id === job.id && (row.kind === 'result' || row.kind === 'question') && row.body.trim());
     const content = run?.(job);
+    if (empty && !content) return null;
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
     return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
-      <RunMessage job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
+      {!empty && <RunMessage job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
       {content}
     </li>;
   }
@@ -419,7 +422,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   }
   const start = expanded ? 0 : earlier;
   const firstKey = !expanded && history[start] ? rowKey(history[start]) : undefined;
-  const visible = history.slice(start).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry));
+  const visible = history.slice(start).map(entry => 'kind' in entry ? messageRow(entry) : runRow(entry)).filter(row => row !== null);
   if (earlier > 0) visible.unshift(<li key="fold" className="discussion-history">
     <button type="button" className="quiet" aria-expanded={expanded} onClick={() => { setBoundary(undefined); setExpanded(!expanded); }}>
       {expanded ? 'Show recent' : `Show ${earlier} earlier`}

@@ -576,7 +576,7 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
     <ApproveQuestion doubts={doubts} effect={approvalEffect(job, cr.label)} ask={ask} cancel={closeQuestion} approve={() => { closeQuestion(); void send(); }} />
   );
   const button = shown && !asking && (
-    <button key={result} ref={approveButton} type="button" className="approve-button" aria-label={job && job.id !== latestID && !busy && !folder?.applying ? 'Approve earlier result' : undefined} aria-busy={busy || folder?.applying || undefined} title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
+    <button key={result} ref={approveButton} type="button" className="approve-button" aria-label={job && job.id !== latestID && !thread.steps?.length && !busy && !folder?.applying ? 'Approve earlier result' : undefined} aria-busy={busy || folder?.applying || undefined} title={approveEffect(job, cr.noun)} aria-disabled={busy || folder?.applying || undefined} onClick={press}>
       {folder?.applying || (busy && folder) ? 'Applying…' : busy ? (job?.can_accept || job && documentsResult(job) ? 'Approving…' : 'Merging…') : 'Approve'}
     </button>
   );
@@ -1101,7 +1101,9 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const writes = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !pair && !!decided && canAskForCheck(review, decided);
-  const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
+  const buildID = pair && thread.steps?.filter(step => step.kind === 'build').at(-1)?.job_id;
+  const builder = buildID ? threadJobs.find(item => item.id === buildID) : undefined;
+  const approval = useApprove(review, builder ?? waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
@@ -1229,11 +1231,12 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       if (item === earlierChange) return decision;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
-      if (pair?.kind === 'check' && item === review.threadJobs.at(-2) && item.pull_request) return <ResultLinks job={item} secondary />;
+      if (pair?.kind === 'check' && item === builder && item.pull_request) return <ResultLinks job={item} secondary />;
       if (item !== job) return null;
+      if (pair && (running || job.status === 'queued') && !canStop && !step && !job.steps?.length && !job.notes?.length && !threadStopping) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={pairedDecision ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approve={review.approveThread} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
+    decision={pairedDecision ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={approval} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
       const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}

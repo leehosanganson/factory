@@ -94,7 +94,10 @@ func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, er
 		manual := step.Checker == restjobs.SkipStep || step.Checker == restjobs.OwnerStep
 		index := len(s.Jobs) - 1
 		if step.Kind == "check" {
-			index--
+			// A checker may have resumed after one or more questions.
+			for i := n - 1; i >= 0 && s.Steps[i].Kind == "check"; i-- {
+				index--
+			}
 			if manual && step.State != restjobs.StatusCanceled {
 				return nil, errStaleCheck
 			}
@@ -107,7 +110,7 @@ func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, er
 		build := s.Jobs[index]
 		if !manual {
 			r := step.Report
-			if r == nil || r.Stale || r.Answer != "good" {
+			if r == nil || len(r.Results) == 0 || r.Stale || r.Answer != "good" {
 				return nil, errStaleCheck
 			}
 			if build.Provider == nil && r.Commit != "" || build.Provider != nil && (r.Commit == "" || !strings.EqualFold(r.Commit, build.Provider.Commit)) {

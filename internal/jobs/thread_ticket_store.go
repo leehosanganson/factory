@@ -407,13 +407,23 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 		return AgentAssignment{}, err
 	}
 	request, ok := assignmentRequest(current, agent)
-	// Only a fresh, explicit two-agent start can reopen a paused pair.
+	admit := s.admitMemberTx
+	if checker != "" {
+		lines, err := readCriteria(ctx, tx, id)
+		if err != nil {
+			return AgentAssignment{}, err
+		}
+		if len(lines) == 0 {
+			return AgentAssignment{}, ErrCheckCriteria
+		}
+		admit = s.admitStepMemberTx
+	}
 	if checker != "" && len(current.Steps) > 0 && DeriveThreadStatus(current.Jobs, nil) == ThreadStatusNeedsAnswer {
 		request = ticketRequest(ThreadRepository(current), current.Jobs[0].Request.Task, agent)
 		ok = true
 	}
 	if ok && start && !deferred && !repeatsAssignment(current, key, agent) {
-		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
+		if jobID, err = admit(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -432,6 +442,10 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			return AgentAssignment{}, ErrInvalidInput
 		}
 		step := TicketStep{Kind: "build", Builder: agent, Checker: checker, Round: 1}
+		// Round two is the exhausted automatic allowance, even on a manual retry.
+		if n := len(current.Steps); n > 0 {
+			step.Round = current.Steps[n-1].Round
+		}
 		if err := step.save(ctx, tx, jobID); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -448,8 +462,19 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	return agentAssignment(snapshot, jobID), nil
 }
 
-// admitMemberTx admits a Thread Job with the capacity, position and history steps of Thread admission.
 func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
+	step, err := followupStep(ctx, tx, threadID, &request)
+	if err != nil {
+		return "", err
+	}
+	id, err := s.admitStepMemberTx(ctx, tx, threadID, submitter, starter, request, position)
+	if err == nil && step != nil {
+		err = step.save(ctx, tx, id)
+	}
+	return id, err
+}
+
+func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return "", err
 	}

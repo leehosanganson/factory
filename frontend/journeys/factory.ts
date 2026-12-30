@@ -39,7 +39,9 @@ answer=$(
 if asked 'Write the recipe'; then
   if asked 'slowly'; then sleep 8; fi
   if asked 'Bread missing'; then
-    if asked 'without bread'; then write recipe 'More toast'; else write recipe 'Bread'; fi
+    if ! asked 'without bread'; then write recipe 'Bread'
+    elif grep -q 'More toast' recipe.md; then write recipe 'More toast with butter'
+    else write recipe 'More toast'; fi
   else
     write recipe 'Toast'
   fi

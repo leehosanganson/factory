@@ -45,7 +45,7 @@ func TestTicketStepWait(t *testing.T) {
 }
 
 func TestPostgresTicketStepApproval(t *testing.T) {
-	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid"} {
+	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid", "checker question"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, h := newPostgresRemoteWorkerHTTPFixture(t)
 			must := func(err error) {
@@ -59,8 +59,10 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			id := ticket.Thread.ID
 			_, err = s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
 			must(err)
+			claimNumber := 0
 			claim := func(agent string) restjobs.AttemptHandle {
-				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), agent, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				claimNumber++
+				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("%s-%d", agent, claimNumber), "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 				must(err)
 				return c.Attempt
 			}
@@ -74,6 +76,11 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			lines, err := s.ThreadCriteria(t.Context(), id)
 			must(err)
 			reply := fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw title"}]}`, lines[0].ID)
+			if scenario == "checker question" {
+				must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Which title?"}}))
+				_, _, _, err = s.AdmitThreadJobAs(id, "answer", "alice", restjobs.Request{Repository: "widget", Task: "The main title"})
+				must(err)
+			}
 			must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
 
 			github := &fakeGitHub{head: out.Commit}
@@ -107,7 +114,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				}
 				return
 			}
-			if scenario == "valid" {
+			if scenario == "valid" || scenario == "checker question" {
 				if res.Code != 200 || snap.Thread.CompletedAt == nil || github.puts.Load() != 1 || github.shas[0] != out.Commit {
 					t.Fatalf("expected one merge of the checked commit and completion: %d %s", res.Code, res.Body.String())
 				}
@@ -133,6 +140,10 @@ func TestTicketStepAnswerOnly(t *testing.T) {
 		Jobs:  []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Verification: answer}, {ID: "check", Status: restjobs.StatusSucceeded}},
 		Steps: []restjobs.TicketStep{{JobID: "check", Kind: "check", Report: &restjobs.CheckReport{Answer: "good"}}},
 	}
+	if _, err := h.mergeTarget(snap); err == nil {
+		t.Fatal("accepted an empty check")
+	}
+	snap.Steps[0].Report.Results = []restjobs.CriterionProof{{ID: "line", Proof: "Read the note", Passed: new(true)}}
 	if pr, err := h.mergeTarget(snap); pr != nil || err != nil {
 		t.Fatalf("answer only: %v", err)
 	}
@@ -145,7 +156,7 @@ func TestTicketStepAnswerOnly(t *testing.T) {
 func TestTicketStepApproval(t *testing.T) {
 	h, _ := ticketHandler(t)
 	outcome := githubOutcome(strings.Repeat("a", 40))
-	report := &restjobs.CheckReport{Answer: "good", Commit: outcome.Commit}
+	report := &restjobs.CheckReport{Answer: "good", Commit: outcome.Commit, Results: []restjobs.CriterionProof{{ID: "line", Proof: "Ran tests", Passed: new(true)}}}
 	thread := restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Provider: &outcome}, {ID: "check", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "Looks good"}}}, Steps: []restjobs.TicketStep{{JobID: "check", Kind: "check", Report: report}}}
 	if pr, err := h.mergeTarget(thread); err != nil || pr == nil || pr.ID != "build" {
 		t.Fatal("check hid the original pull request")

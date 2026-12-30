@@ -44,7 +44,7 @@ func TestPostgresTicketStepChange(t *testing.T) {
 	for _, next := range []string{"other", SkipStep, OwnerStep} {
 		t.Run(next, func(t *testing.T) {
 			s := postgresTicketStore(t)
-			ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
+			ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
 			must(t, err)
 			id := ticket.Thread.ID
 			start, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
@@ -93,7 +93,7 @@ func TestPostgresTicketStepChange(t *testing.T) {
 
 func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	s := postgresTicketStore(t)
-	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
 	must(t, err)
 	_, err = s.StartTicketSteps(ticket.Thread.ID, "start", "alice", false, "builder", "tester")
 	must(t, err)
@@ -112,7 +112,9 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	if check.Review == nil || check.Review.Commit != out.Commit || check.Review.Branch != out.Branch {
 		t.Fatal("wrong review")
 	}
-	must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: `{"answer":"needs_changes","results":[]}`}))
+	lines, err := s.ThreadCriteria(t.Context(), ticket.Thread.ID)
+	must(t, err)
+	must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
 	snap, err := s.GetThread(ticket.Thread.ID)
 	must(t, err)
 	if worker, err := s.FilesWorker(snap.Jobs[2].ID, false); err != nil || worker != "first" {
@@ -122,7 +124,7 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 
 func TestPostgresTicketStepClosedBeforeClaim(t *testing.T) {
 	s := postgresTicketStore(t)
-	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,13 +140,17 @@ func TestPostgresTicketStepClosedBeforeClaim(t *testing.T) {
 	}
 }
 
+func rejection(id string) string {
+	return fmt.Sprintf(`{"answer":"needs_changes","results":[{"id":%q,"passed":false,"proof":"Missing"}]}`, id)
+}
+
 func TestPostgresTicketSteps(t *testing.T) {
-	for _, scenario := range []string{"good", "unclear", "dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal"} {
+	for _, scenario := range []string{"good", "unclear", "dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "empty", "comment", "answer", "concurrent"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := postgresTicketStore(t)
 			ctx := t.Context()
 			input := Ticket{Task: "Make a note", Repository: "widget", Sessions: true}
-			if scenario == "criteria" {
+			if scenario != "empty" {
 				input.Criteria = []string{"The note exists"}
 			}
 			ticket, _, err := s.CreateTicketAs("ticket", "alice", input)
@@ -165,6 +171,14 @@ func TestPostgresTicketSteps(t *testing.T) {
 				}
 				return a
 			}
+			if scenario == "empty" {
+				if _, err := s.StartTicketSteps(id, "key", "alice", false, "builder", "tester"); err == nil {
+					t.Fatal("accepted empty check", err)
+				}
+				return
+			}
+			lines, err := s.ThreadCriteria(ctx, id)
+			must(t, err)
 			first := start()
 			if again := start(); !again.Replayed || again.Job.ID != first.Job.ID {
 				t.Fatal("duplicate start")
@@ -220,7 +234,10 @@ func TestPostgresTicketSteps(t *testing.T) {
 								t.Fatalf("comment: %+v %v", entry, err)
 							}
 						}
-					case "question":
+					case "removed":
+						_, err = s.ChangeCriterionAs(id, "alice", false, CriterionChange{ID: lines[0].ID, Revision: lines[0].Revision, Delete: true})
+						must(t, err)
+					case "question", "comment", "answer":
 						e.AwaitingAnswer = &AwaitingAnswer{Question: "Which note?"}
 					case "reassigned":
 						if _, err := s.AssignThreadAgentAs(id, "move", "alice", false, "other", false); err != nil {
@@ -241,15 +258,15 @@ func TestPostgresTicketSteps(t *testing.T) {
 					if _, err := s.BeginHandIn(c.Attempt, 1); err == nil {
 						t.Fatal("checker may write")
 					}
-					e.Reply = `{"answer":"needs_changes","results":[]}`
+					e.Reply = rejection(lines[0].ID)
 					switch scenario {
-					case "criteria":
+					case "criteria", "good", "concurrent":
 						lines, err := s.ThreadCriteria(ctx, id)
 						if err != nil || len(lines) != 1 || !strings.Contains(c.StepPrompt, lines[0].Text) {
 							t.Fatal("missing criterion", err)
 						}
 						e.Reply = fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw note"}]}`, lines[0].ID)
-					case "good", "closed goal":
+					case "removed":
 						e.Reply = `{"answer":"good","results":[]}`
 					case "unclear":
 						e.Reply = `{"answer":"needs_changes","answer":"good","results":[]}`
@@ -264,6 +281,18 @@ func TestPostgresTicketSteps(t *testing.T) {
 					if scenario == "dispute" {
 						e.Changes = []ChangedFile{{Path: "note.md", Added: 1}}
 					}
+				}
+				if scenario == "concurrent" && i == 0 {
+					other, err := NewPostgresStore(s.db, s.config)
+					must(t, err)
+					ready := make(chan struct{})
+					done := make(chan error, 2)
+					for _, controller := range []*PostgresStore{s, other} {
+						go func() { <-ready; done <- controller.FinishRemoteAttempt(c.Attempt, status, e) }()
+					}
+					close(ready)
+					must(t, <-done)
+					must(t, <-done)
 				}
 				for attempt := range 2 {
 					if scenario == "good" && i == 0 && attempt == 1 {
@@ -305,11 +334,11 @@ func TestPostgresTicketSteps(t *testing.T) {
 				}
 			}
 			snap := get()
-			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 1, "closed": 1, "criteria": 2, "closed goal": 2}[scenario]
+			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 1, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
 			if len(snap.Steps) != want {
 				t.Fatalf("steps: %+v", snap.Steps)
 			}
-			question := scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
+			question := scenario == "answer" || scenario == "comment" || scenario == "removed" || scenario == "closed goal" || scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
 			if snap.Jobs[want-1].AwaitingAnswer() != question {
 				t.Fatalf("question: %+v", snap.Jobs[want-1].Verification)
 			}
@@ -320,8 +349,36 @@ func TestPostgresTicketSteps(t *testing.T) {
 			}
 			if scenario == "dispute" {
 				a, err := s.StartTicketSteps(id, "human-retry", "alice", false, "builder", "tester")
-				if err != nil || a.Job == nil || a.Thread.Steps[4].Round != 1 {
+				if err != nil || a.Job == nil || a.Thread.Steps[4].Round != 2 {
 					t.Fatal("human restart", err)
+				}
+				b, err := claim(4, "builder", true)
+				must(t, err)
+				must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Fixed", Changes: []ChangedFile{{Path: "note.md", Added: 1}}}))
+				c, err := claim(5, "tester", true)
+				must(t, err)
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
+				if after := get(); len(after.Jobs) != 6 || !after.Jobs[5].AwaitingAnswer() {
+					t.Fatal("extra build started")
+				}
+			}
+			if scenario == "answer" || scenario == "comment" {
+				if scenario == "answer" {
+					_, _, _, err = s.AdmitThreadJobAs(id, "answer", "alice", ticketRequest("widget", "The first", "builder"))
+				} else {
+					_, err = s.AddComment(ctx, Comment{ThreadID: id, Author: "alice", Key: "answer", Body: "The first", Agent: "builder", CanStart: true})
+				}
+				must(t, err)
+				if after := get(); len(after.Steps) != 2 || after.Steps[1].Round != 1 || after.Steps[1].Kind != "build" {
+					t.Fatal("lost step")
+				}
+				b, err := claim(1, "builder", true)
+				must(t, err)
+				must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Made the note"}))
+				c, err := claim(2, "tester", true)
+				must(t, err)
+				if c.Review == nil || len(get().Steps) != 3 {
+					t.Fatal("missing check")
 				}
 			}
 			if scenario == "criteria" {
