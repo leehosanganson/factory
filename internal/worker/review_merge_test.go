@@ -43,14 +43,14 @@ case " $* " in *" merge --no-ff "*) exit %s;; esac
 `, tc.refuse, git, tc.exit))
 			path := os.Getenv("PATH")
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
-			begin := func() (bool, string, error) {
+			begin := func() (*ReviewMerge, error) {
 				if err := SettleReviewMerge(t.Context(), checkout, head, base, "Test", "test@example.invalid"); err != nil {
-					return false, "", err
+					return nil, err
 				}
 				return BeginReviewMerge(t.Context(), checkout, source, head, base, "Test", "test@example.invalid")
 			}
 			for attempt := 1; attempt <= 2; attempt++ {
-				if _, _, err := begin(); err == nil {
+				if _, err := begin(); err == nil {
 					t.Fatalf("accepted failed merge on attempt %d", attempt)
 				}
 			}
@@ -58,8 +58,8 @@ case " $* " in *" merge --no-ff "*) exit %s;; esac
 				t.Fatalf("failed merge left changes: %s", got)
 			}
 			t.Setenv("PATH", path)
-			if active, file, err := begin(); !active || file != "" || err != nil {
-				t.Fatalf("retry: %v %q %v", active, file, err)
+			if active, err := begin(); active == nil || active.Conflict() != "" || err != nil {
+				t.Fatalf("retry: %v %v", active, err)
 			}
 		})
 	}
@@ -83,7 +83,7 @@ func TestSettleReviewMerge(t *testing.T) {
 			run("commit", "-m", "ignore output")
 			run("switch", "--detach", "HEAD^")
 			head, base := nestedGit(t, dir, "rev-parse", "HEAD"), nestedGit(t, dir, "rev-parse", "main")
-			if _, _, err := BeginReviewMerge(t.Context(), dir, dir, head, base, "Test", "test@example.invalid"); err != nil {
+			if _, err := BeginReviewMerge(t.Context(), dir, dir, head, base, "Test", "test@example.invalid"); err != nil {
 				t.Fatal(err)
 			}
 			base = head // Force a restart.
@@ -127,10 +127,12 @@ func TestReviewExposedOutput(t *testing.T) {
 			for _, file := range []string{report, "build/cache", "node_modules/lib/index.js"} {
 				nestedWrite(t, filepath.Join(dir, file), "private")
 			}
+			var merge *ReviewMerge
+			var err error
 			for round := 0; ; round++ {
-				active, conflict, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
-				if err != nil || !active || resolve != (conflict == ".gitignore") {
-					t.Fatal(active, conflict, err)
+				merge, err = BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
+				if err != nil || merge == nil || resolve != (merge.Conflict() == ".gitignore") {
+					t.Fatal(merge, err)
 				}
 				if mode != "retry" || round > 0 {
 					break
@@ -155,7 +157,11 @@ func TestReviewExposedOutput(t *testing.T) {
 				nestedGit(t, dir, "add", "-A")
 				nestedGit(t, dir, "commit", "-m", "check")
 			}
-			if _, err := FinishReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid", "merge", false); err != nil {
+			tree, err := merge.Freeze(t.Context(), dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tree.Commit(t.Context(), dir, "Test", "test@example.invalid", "merge"); err != nil {
 				t.Fatal(err)
 			}
 			if got := nestedGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); got != want {
@@ -201,15 +207,20 @@ func TestReviewMerge(t *testing.T) {
 			}
 			base := save()
 			git("switch", "ticket")
-			begin := func() (bool, string, error) {
+			begin := func() (*ReviewMerge, error) {
 				return BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
 			}
+			merge, err := begin()
 			finish := func() (string, error) {
-				return FinishReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid", "Update review", false)
+				tree, err := merge.Freeze(t.Context(), dir, false)
+				if err != nil {
+					return "", err
+				}
+				return tree.Commit(t.Context(), dir, "Test", "test@example.invalid", "Update review")
 			}
-			active, file, err := begin()
-			if !active || err != nil || conflict != (file == "map.ts") {
-				t.Fatalf("start %v %q %v", active, file, err)
+
+			if merge == nil || err != nil || conflict != (merge.Conflict() == "map.ts") {
+				t.Fatalf("start %v %v", merge, err)
 			}
 			if conflict {
 				if _, err := finish(); err == nil {
@@ -231,8 +242,8 @@ func TestReviewMerge(t *testing.T) {
 				if err := SettleReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid"); err != nil {
 					t.Fatal(err)
 				}
-				if active, file, err := begin(); !active || file != "map.ts" || err != nil {
-					t.Fatalf("restart %v %q %v", active, file, err)
+				if merge, err = begin(); merge == nil || merge.Conflict() != "map.ts" || err != nil {
+					t.Fatalf("restart %v %v", merge, err)
 				}
 				copyRef := nestedGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/factory/review-copies")
 				if copyRef == "" || nestedGit(t, dir, "show", copyRef+":map.ts") != strings.TrimSpace(partial) || nestedGit(t, dir, "show", copyRef+":"+draft) != "draft" {
@@ -256,7 +267,7 @@ func TestReviewMerge(t *testing.T) {
 			if err := ReviewPublished(dir); err != nil {
 				t.Fatal(err)
 			}
-			if active, _, err := begin(); active || err != nil || nestedGit(t, dir, "rev-parse", "HEAD") != tip {
+			if active, err := begin(); active != nil || err != nil || nestedGit(t, dir, "rev-parse", "HEAD") != tip {
 				t.Fatal("repeat", err)
 			}
 		})

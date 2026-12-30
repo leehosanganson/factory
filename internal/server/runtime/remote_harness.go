@@ -121,8 +121,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if job.Update && !continuing {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
 	}
-	var reviewHead, reviewSource, reviewBase, conflict string
-	var merging bool
+	var reviewHead, reviewSource, reviewBase, decisions string
+	var merge *restworker.ReviewMerge
 	if continuing {
 		github, ok := publisher.(*restprovider.GitHubPublisher)
 		if !ok {
@@ -220,15 +220,18 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	if continuing {
-		merging, conflict, err = restworker.BeginReviewMerge(ctx, ws.WorktreePath, reviewSource, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
-		if conflict != "" {
-			conflict = redactAttemptSecrets(workflow.TerminalSafeText(filepath.Base(conflict)), client, claim)
-			claim.Attempt.steps.review("updating", conflict)
+		merge, err = restworker.BeginReviewMerge(ctx, ws.WorktreePath, reviewSource, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
+		if conflict := merge.Conflict(); conflict != "" {
+			if len(merge.Decisions) > 0 {
+				decisions = "These files need a decision:\n" + redactAttemptSecrets(strings.Join(merge.Decisions, "\n"), client, claim)
+			}
+			claim.Attempt.steps.review("updating", redactAttemptSecrets(workflow.TerminalSafeText(filepath.Base(conflict)), client, claim))
 		}
 		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 		}
 	}
+	merging := merge != nil
 	// A notebook job's prompt gets the notebook preamble. Only the prompt changes; the job's task keeps naming its commit.
 	// A combine job runs only when the Controller's claim names it, and never from the request text.
 	combine := claim.NotebookCombine
@@ -289,6 +292,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if merging {
 		prompt += "\nThe Worker has merged the project into this ticket. Resolve all conflict markers, preserving both edits where possible. For generated files, fix the source then run the project's generator. If that fails or a decision needs a person, ask on the ticket and name the file. Do not copy project files or use Git.\n"
+		if decisions != "" {
+			prompt += decisions + "\nFor each, choose what to keep or delete. The folder has the ticket version unless the ticket deleted it, in which case it has the project version.\n"
+		}
 	}
 	if askOwner {
 		var nonceErr error
@@ -334,13 +340,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		checkStart = restworker.CleanProjectCommit(ctx, ws.WorktreePath, since)
 	}
 	live := liveNotesFor(client, claim, thread && !notebook)
-	checksOnly := merging && job.Update && conflict == ""
-	if checksOnly {
-		claim.Attempt.steps.review("checking", "")
-	}
+	checksOnly := merging && job.Update && merge.Conflict() == ""
+	var turns *sandboxTurns
 	if sandboxed {
-		// The checks run in the sandbox right after the agent, so they are
-		// planned from the project as it was before the agent ran.
+		// Plan sandbox checks from the project as it was before the agent ran.
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		// Only a ticket's next run continues in this workspace. A notebook's
 		// starts in a new one, so there is nothing to keep the work for.
@@ -352,13 +355,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
-		if checksOnly {
-			if commandChecks(plan) {
-				turns.checksOnly = true
-				reply, err = turns.Run(ctx, harnessTask)
-			}
-		} else {
+		turns = &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
+		if merging {
+			// Merge checks run in their own sandbox after the Worker validates the agent's files.
+			turns.checks = nil
+		}
+		if !checksOnly {
 			reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		}
 		sandboxChecks = turns.checkResults
@@ -368,12 +370,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			err = errors.Join(sandbox.ErrTimeout, err)
 		}
+	} else if runner == nil && decisions != "" {
+		err = errors.New("no agent for conflict decision")
 	} else if !checksOnly {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
-	if continuing && !checksOnly && err == nil {
-		claim.Attempt.steps.review("checking", "")
-	}
+
 	// The checks and the result never see the notes, which are outside the worktree.
 	dropNotes()
 	var left *restjobs.HandIn
@@ -422,6 +424,34 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		reply.Truncated = reply.Text != "" && reply.Truncated
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
+	var result *restworker.ReviewTree
+	if err != nil && decisions != "" {
+		reply = cleanTaskReply(harness.Reply{Text: decisions}, harnessTask.ReplyLimit, client, claim)
+		if runner == nil {
+			evidence.Failure = restjobs.FailureReviewConflict
+		}
+	}
+	if merging && err == nil && awaitingAnswer == nil {
+		if err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); err == nil {
+			result, err = merge.Freeze(ctx, ws.WorktreePath, checksOnly)
+		}
+		if err != nil {
+			evidence.Failure = restjobs.FailureReviewConflict
+			if errors.Is(err, restworker.ErrProjectChangeLost) {
+				reply.Text = "A project change was reverted to the ticket version. Restore the project change before trying again."
+			}
+		} else {
+			claim.Attempt.steps.review("checking", "")
+			if sandboxed && commandChecks(plan) {
+				turns.checksOnly, turns.checks = true, sandboxCheckSpecs(plan)
+				harnessTask.NotesDir = ""
+				_, err = turns.Run(ctx, harnessTask)
+				sandboxChecks = turns.checkResults
+			}
+		}
+	} else if continuing && err == nil && !merging {
+		claim.Attempt.steps.review("checking", "")
+	}
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	cacheRoot := filepath.Join(resultsBase, "check-cache")
 	if client.host != nil {
@@ -445,6 +475,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			evidence.Limitations = append(evidence.Limitations, limitation)
 		}
+	case merging && awaitingAnswer != nil:
+		// A question is not a resolution. Leave the files for the next turn.
 	case len(sandboxChecks) == 0 && plan.skipIfUnchanged(ctx, ws.WorktreePath, checkStart):
 		evidence = plan.evidence()
 	case sandboxed && commandChecks(plan):
@@ -492,11 +524,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if harnessSucceeded {
 		listChanges := !(unpublished && claim.FolderProject != nil)
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
-		if gitErr == nil && checksOnly {
+		if gitErr == nil && result != nil {
 			var changed bool
-			changed, gitErr = restworker.RestoreReviewTree(ctx, ws.WorktreePath)
+			changed, gitErr = result.Restore(ctx, ws.WorktreePath)
 			if changed {
-				reply.Text = "Checks changed tracked files. Those edits are not included in the update."
+				reply.Text = "Checks changed tracked files. Those edits are not included in the update.\n" + reply.Text
+				reply = cleanTaskReply(reply, harnessTask.ReplyLimit, client, claim)
 			}
 		}
 		if gitErr == nil && listChanges {
@@ -542,7 +575,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	prepare := func(change restprovider.Change) (string, error) {
 		if merging {
-			return restworker.FinishReviewMerge(ctx, ws.WorktreePath, reviewHead, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage(), checksOnly)
+			return result.Commit(ctx, ws.WorktreePath, config.CommitName, config.CommitEmail, change.CommitMessage())
 		}
 		commit, err := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		// The previous attempt committed the files but could not publish them. Its commit is now on this job's branch.
@@ -656,11 +689,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureSecret
 		} else if errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrDescriptionRefused) {
 			evidence.Failure = refusalReason(err)
-		} else if err != nil && merging && commit == "" {
-			evidence.Failure = restjobs.FailureReviewConflict
-			if errors.Is(err, restworker.ErrProjectChangeLost) {
-				reply.Text = "A project change was reverted to the ticket version. Restore the project change before trying again."
-			}
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}

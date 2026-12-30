@@ -55,9 +55,9 @@ func TestReviewKeepsUndeliveredEdits(t *testing.T) {
 				if err := SettleReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid"); err != nil {
 					t.Fatal(round, err)
 				}
-				active, file, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
-				if active || file != "" || err != nil {
-					t.Fatal(round, active, file, err)
+				active, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
+				if active != nil || err != nil {
+					t.Fatal(round, active, err)
 				}
 				if got := readText(t, filepath.Join(dir, "list")); got != draftText || readText(t, filepath.Join(dir, "new")) != "new" {
 					t.Fatalf("round %d: %q", round, got)
@@ -85,7 +85,7 @@ func TestReviewMergeStoppedAtEveryStep(t *testing.T) {
 			if err := SettleReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid"); err != nil {
 				return err
 			}
-			_, _, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
+			_, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
 			return err
 		}
 		if err := prepare(); err != nil {
@@ -151,7 +151,7 @@ func TestReviewMergeAfterKilledGit(t *testing.T) {
 		if err := SettleReviewMerge(t.Context(), dir, head, base, "Test", "test@example.invalid"); err != nil {
 			return err
 		}
-		_, _, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
+		_, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid")
 		return err
 	}
 	if err := prepare(); err != nil {
@@ -222,7 +222,7 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
-	if _, _, err := BeginReviewMerge(ctx, dir, source, head, base, "Test", "test@example.invalid"); err == nil {
+	if _, err := BeginReviewMerge(ctx, dir, source, head, base, "Test", "test@example.invalid"); err == nil {
 		t.Fatal("the merge was not stopped")
 	}
 	cancel()
@@ -241,7 +241,7 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 			t.Fatal("wrong history")
 		}
 	}
-	if active, _, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid"); !active || err != nil {
+	if active, err := BeginReviewMerge(t.Context(), dir, source, head, base, "Test", "test@example.invalid"); active == nil || err != nil {
 		t.Fatal("stuck", active, err)
 	}
 	if got := readText(t, filepath.Join(dir, "hidden")); got != "project" {

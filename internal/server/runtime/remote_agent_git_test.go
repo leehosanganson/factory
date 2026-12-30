@@ -26,6 +26,7 @@ import (
 	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -331,11 +332,12 @@ func changedPaths(changes []restjobs.ChangedFile) string {
 
 // runScriptAttempt runs one attempt of a ticket through the Worker's own steps and returns its job ID. Run 1 continues in
 // the workspace that run 0 left.
-func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent scriptAgent, check []string, root, results string, publisher restprovider.Publisher) string {
+func runScriptAttempt(t *testing.T, controller *agentGitController, run int, agent harness.Runner, check []string, root, results string, publisher restprovider.Publisher) string {
 	t.Helper()
 	const threadID = "00000000-0000-4000-8000-000000000010"
 	jobID := fmt.Sprintf("00000000-0000-4000-8000-%012d", 10+run)
-	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
+	script, _ := agent.(scriptAgent)
+	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: script.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	if check == nil {
 		config.VerificationChecks = nil
@@ -451,7 +453,7 @@ func TestReviewStart(t *testing.T) {
 
 func TestReviewCheckout(t *testing.T) {
 	var cases []reviewCheckoutCase
-	for _, mode := range []string{"fresh", "question", "committed", "reset", "restore", "rewrite", "discard", "custom", "custom-end", "held-merge", "sequence", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
+	for _, mode := range []string{"resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox", "no-agent", "binary", "ticket-deleted", "project-deleted", "fresh", "question", "committed", "reset", "restore", "rewrite", "discard", "custom", "custom-end", "held-merge", "sequence", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
 		cases = append(cases, reviewCheckoutCase{mode: mode})
 	}
 	testReviewCheckouts(t, cases)
@@ -524,7 +526,18 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				}
 				runScriptAttempt(t, c, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
 			}
-			mustWrite(t, filepath.Join(root, "keep.txt"), "human\n", 0600)
+			resolved := strings.HasPrefix(mode, "resolved-")
+			decision := mode == "no-agent" || mode == "binary" || mode == "ticket-deleted" || mode == "project-deleted"
+			switch mode {
+			case "ticket-deleted":
+				run("rm", "keep.txt")
+			case "no-agent", "binary":
+				mustWrite(t, filepath.Join(root, "other file"), "human\x00data", 0600)
+				run("add", "other file")
+				mustWrite(t, filepath.Join(root, "keep.txt"), "human\x00data", 0600)
+			default:
+				mustWrite(t, filepath.Join(root, "keep.txt"), "human\n", 0600)
+			}
 			run("commit", "-qam", "human")
 			run("push", bare, "HEAD:refs/heads/"+branch)
 			if mode == "rewritten" {
@@ -549,8 +562,8 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			}
 			clean := mode == "update" || mode == "reset" || mode == "restore" || mode == "rewrite" || mode == "failed-check" || mode == "git-failed"
 			committed := mode == "committed" || mode == "sequence"
-			c.update = clean || mode == "conflict" || committed
-			conflict := mode == "conflict" || mode == "unresolved" || custom || committed
+			c.update = resolved || decision || clean || mode == "conflict" || committed
+			conflict := resolved || decision || mode == "conflict" || mode == "unresolved" || custom || committed
 			if mode == "discard" || clean || conflict || mode == "advanced" || mode == "corrected-merge" || mode == "held-merge" {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
@@ -565,7 +578,13 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				if mode == "failed-check" {
 					mustWrite(t, filepath.Join(root, ".gitignore"), "dist\noutput-link\n", 0600)
 				}
-				if conflict {
+				switch {
+				case mode == "project-deleted":
+					run("rm", "keep.txt")
+				case mode == "no-agent" || mode == "binary":
+					mustWrite(t, filepath.Join(root, "other file"), "project\x00data", 0600)
+					mustWrite(t, filepath.Join(root, "keep.txt"), "project\x00data", 0600)
+				case conflict:
 					mustWrite(t, filepath.Join(root, "keep.txt"), "project\n", 0600)
 				}
 				run("add", ".")
@@ -589,6 +608,22 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				script += "; echo safe > draft.txt"
 			}
 			switch mode {
+			case "binary", "project-deleted", "ticket-deleted":
+				want := "human"
+				if mode == "ticket-deleted" {
+					want = "project"
+				}
+				script = "grep -aq " + want + " keep.txt && echo chosen > keep.txt"
+				check = "grep -qx chosen keep.txt"
+			case "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete":
+				script += "; git add keep.txt; git update-index --assume-unchanged keep.txt; echo resolved > keep.txt; echo new > agent.txt"
+				check = map[string]string{
+					"resolved-restore": "git restore --source=HEAD --staged --worktree .",
+					"resolved-reset":   "git reset --merge",
+					"resolved-stage":   "echo altered > keep.txt; git add -A",
+					"resolved-commit":  "echo altered > keep.txt; git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m altered",
+					"resolved-delete":  "rm keep.txt agent.txt",
+				}[mode]
 			case "reset":
 				check = "git reset --merge"
 			case "restore":
@@ -596,10 +631,11 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			case "rewrite":
 				check = "echo altered > keep.txt; git -c user.name=Test -c user.email=test@example.invalid commit -am altered"
 			case "discard":
-				check = "git restore --source=HEAD --staged --worktree gone.txt"
+				script += "; git restore --source=HEAD --staged --worktree gone.txt"
+				check = "exit 1"
 			case "custom-end":
 				script = "echo '>>>>>>>>>>>> project' > keep.txt; rm .gitattributes"
-				check = "git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m partial"
+				check = "exit 1"
 			case "custom":
 				script = "grep -q '^<<<<<<<<<<<< ' keep.txt && echo resolved > keep.txt"
 				check = "grep -qx resolved keep.txt"
@@ -610,7 +646,8 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				script = "echo valid > draft.txt; echo; echo 'FACTORY-ASK-NONCE: What next?'"
 			}
 			if committed {
-				check = "git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m unresolved"
+				script += "; git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m unresolved"
+				check = "exit 1"
 			}
 			if mode == "held-merge" {
 				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
@@ -621,11 +658,55 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			if mode == "update" {
 				commands = nil // Detect the new Makefile on main.
 			}
-			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, commands, root, results, p)
+			if mode == "no-agent" {
+				runScriptAttempt(t, c, 1, nil, commands, root, results, p)
+				e := c.finished.Evidence
+				if e.Failure != restjobs.FailureReviewConflict || !strings.Contains(e.Reply, "need a decision") || !strings.Contains(e.Reply, "keep.txt") || !strings.Contains(e.Reply, "other file") || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("missing conflict names or reason", e.Failure)
+				}
+				return
+			}
+			var runner harness.Runner = scriptAgent{script: script, prompt: &prompt}
+			if mode == "resolved-sandbox" {
+				executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, work, out string) error {
+					data, err := os.ReadFile(filepath.Join(work, sandbox.JobFile))
+					if err != nil {
+						return err
+					}
+					spec, err := sandbox.DecodeJobSpec(data)
+					if err != nil {
+						return err
+					}
+					r := succeeded("done")
+					if spec.Mode == sandbox.ModeAgent && len(spec.Checks) == 0 {
+						r.files = map[string]string{"keep.txt": "resolved", "agent.txt": "new"}
+					} else if spec.Mode == sandbox.ModeChecks && len(spec.Checks) == 1 {
+						if got, err := os.ReadFile(filepath.Join(work, "keep.txt")); err != nil || string(got) != "resolved" {
+							return errors.New("checks did not get the resolution")
+						}
+						r.files = map[string]string{"keep.txt": "altered"}
+						r.checks = []sandbox.CheckResult{{Name: spec.Checks[0].Name, Outcome: sandbox.CheckPassed}}
+					} else {
+						return errors.New("expected separate resolution and check turns")
+					}
+					return r.write(t, out)
+				})
+				runner = testAgent(executor)
+			}
+			runScriptAttempt(t, c, 1, runner, commands, root, results, p)
 			if clean && prompt != "" {
 				t.Fatal("started agent for clean update")
 			}
 			switch mode {
+			case "binary", "project-deleted", "ticket-deleted":
+				want := map[string]string{"binary": "ticket changed, project changed", "project-deleted": "ticket changed, project deleted", "ticket-deleted": "ticket deleted, project changed"}[mode]
+				if !strings.Contains(prompt, "keep.txt") || !strings.Contains(prompt, want) || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != "chosen" {
+					t.Fatal("missing conflict decision", c.finished.Evidence.Failure)
+				}
+			case "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox":
+				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != "resolved" || folderTestGit(t, bare, "show", branch+":agent.txt") != "new" || !strings.Contains(c.finished.Evidence.Reply, "tracked files") || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
+					t.Fatal("check changed resolution or missing notice", c.finished.Evidence.Failure)
+				}
 			case "reset", "restore", "rewrite":
 				if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(c.finished.Evidence.Reply, "tracked files") || folderTestGit(t, bare, "show", branch+":project.txt") != "landed" || folderTestGit(t, bare, "show", branch+":keep.txt") != "human" {
 					t.Fatal("did not report and exclude changes by checks", c.finished.Evidence.Failure)
