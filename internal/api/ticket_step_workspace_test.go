@@ -70,7 +70,7 @@ func (p orderProject) prepare(t *testing.T, base string, c restjobs.AttemptClaim
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := restjobs.TicketStart{Position: c.ThreadPosition, Fresh: c.FreshCopy, Review: c.Review}
+	start := restjobs.TicketStart{PriorWork: c.PriorWork, Fresh: c.FreshCopy, Review: c.Review}
 	var ws restworkspace.Workspace
 	if c.Review == nil {
 		ws, err = restworker.OpenTicket(ctx, manager, c.ThreadID, start.Source() == restjobs.KeptFiles, false, threads)

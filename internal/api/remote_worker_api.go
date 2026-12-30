@@ -121,6 +121,7 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
+	PriorWork     *bool                             `json:"prior_work,omitempty"`
 	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
@@ -488,6 +489,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
+	folders.TicketFiles = request.ThreadSessions && r.Header.Get("Factory-Ticket-Files") == "1"
 	folders.TicketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 	h.harness.mu.Lock()
 	folders.TicketStart = r.Header.Get("Factory-Ticket-Start") == "1"
@@ -550,7 +552,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.TicketFiles || folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -812,7 +814,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
-	start := restjobs.TicketStart{Position: job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
+	start := restjobs.TicketStart{PriorWork: claim.PriorWork, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
 	switch {
 	case folderProject != nil && slices.Contains(folders.Notebooks, folderProject.Alias):
 		start.Project = restjobs.NotesProject
@@ -852,20 +854,24 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
 	var history string
-	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.StepPrompt != "" || claim.TicketStart != 0) {
+	if !reply && job.ThreadPosition > 1 && (folders.TicketFiles || claim.Harness.SessionRevision != 0 || claim.StepPrompt != "" || claim.TicketStart != 0) {
 		history, err = h.movedAgentHistory(r.Context(), claim)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
 	}
-	if job.ThreadPosition > 1 && source == restjobs.ProjectFiles {
-		// Keep the real position for history, but provision a new workspace like a first run.
+	var prior *bool
+	if folders.TicketFiles && job.ThreadID != "" {
+		prior = &claim.PriorWork
+	} else if job.ThreadPosition > 1 && source == restjobs.ProjectFiles {
+		// Legacy Workers only understand the original checkout hint.
 		job.ThreadPosition = 1
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		Review:           claim.Review,
 		TicketHistory:    history,
+		PriorWork:        prior,
 		FreshCopy:        claim.FreshCopy && r.Header.Get("Factory-Fresh-Copy") == "1",
 		TicketStart:      claim.TicketStart,
 		Published:        published,

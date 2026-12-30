@@ -287,8 +287,14 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
-	if err := checkUpdateTarget(ctx, tx, threadID, request.UpdateOf); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if request.UpdateOf != "" {
+		current, err := threadMembers(ctx, tx, threadID, "", true)
+		if err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if !current.CanUpdate(request.UpdateOf) {
+			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+		}
 	}
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
@@ -386,6 +392,19 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 		return snapshot, member, replay, nil
 	}
 	return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
+}
+
+// A finished Check reviews the delivery but does not replace it.
+func (s ThreadSnapshot) CanUpdate(id string) bool {
+	if len(s.Jobs) == 0 {
+		return false
+	}
+	last := s.Jobs[len(s.Jobs)-1]
+	if len(s.Steps) == 0 {
+		return last.CanUpdate(id)
+	}
+	d := s.ReviewDecision()
+	return d.Result != nil && d.Result.ID == id && (last.Request.UpdateOf == "" || last.CanUpdate(id))
 }
 
 // CanUpdate checks the latest job while admitting an update of a reviewed result.

@@ -174,6 +174,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	PriorWork     *bool                             `json:"prior_work,omitempty"`
 	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
@@ -357,6 +358,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Move-PR", "1")
 		req.Header.Set("Factory-Fresh-Copy", "1")
 		req.Header.Set("Factory-Ticket-Start", "1")
+		req.Header.Set("Factory-Ticket-Files", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
@@ -669,7 +671,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
 	start := claim.ticketStart(false)
-	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || claim.Job.ThreadPosition == 1 && *claim.Review != (restjobs.StepReview{})) {
+	if claim.Review != nil && (start.Source() == restjobs.WaitForFiles || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 1 || !start.PriorWork && *claim.Review != (restjobs.StepReview{})) {
 		return nil, errors.New("invalid read-only check")
 	}
 	if (claim.Job.Request.Reply || claim.Review != nil) && claim.GitHubProject != nil {
@@ -1422,7 +1424,12 @@ func (claim remoteWorkerClaim) bringsProject() bool {
 }
 
 func (claim remoteWorkerClaim) ticketStart(notebook bool) restjobs.TicketStart {
-	start := restjobs.TicketStart{Position: claim.Job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy}
+	prior := claim.PriorWork
+	if prior == nil {
+		// Older Controllers used thread_position as a checkout hint.
+		prior = new(claim.Job.ThreadPosition > 1)
+	}
+	start := restjobs.TicketStart{PriorWork: *prior, Review: claim.Review, Fresh: claim.FreshCopy}
 	switch {
 	case notebook:
 		start.Project = restjobs.NotesProject

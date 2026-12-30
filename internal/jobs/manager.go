@@ -697,6 +697,7 @@ type AttemptClaim struct {
 	Attempt         AttemptHandle
 	ThreadID        string
 	ThreadPosition  int
+	PriorWork       bool
 	FreshCopy       bool
 	TicketStart     int
 }

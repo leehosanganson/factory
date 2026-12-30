@@ -34,6 +34,8 @@ An unclear answer, missing proof or changed criteria during a check asks the per
 
 Approval requires a passing check on the current criteria and, for a published change, the current pull request commit unless the person skipped Check or removed all criteria. A skipped Check, including its earlier questions, leaves only the current build for review. After skipping Build, a passing standalone Check offers only its answer, never a previous change. If the check is missing or out of date, `POST /v1/threads/{id}/merge` returns `409 stale_check` and leaves the ticket open. When `review.restart` is true, the owner or submitter can post a new ticket job to repeat just Check. The task need not match an earlier job.
 
+An automatic pull request update is not a step and starts no Check. The earlier Check does not count for the new commit. Choose **Check again** to check the updated pull request.
+
 ## Waiting for other tickets
 
 Use `PUT /v1/threads/{id}/blockers/{blocker_id}` to make an unstarted ticket wait for another unfinished ticket in the same project. You must be able to edit the first ticket and open the second. Tickets cannot wait for themselves or form a cycle. One ticket can wait for at most 20 unfinished tickets; one more gets 409 `blocker_limit`. Use `DELETE` on the same path to remove the link. Both changes are safe to repeat. The ticket history records additions, removals and when the last blocker clears, as `status` entries.

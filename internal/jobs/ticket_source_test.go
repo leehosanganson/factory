@@ -37,15 +37,15 @@ func TestTicketSource(t *testing.T) {
 					changed bool
 					want    TicketSource
 				}{
-					{"none", TicketStart{Position: 1}, false, ProjectFiles},
-					{"saved answer only", TicketStart{Position: 2}, false, quiet},
-					{"no changes", TicketStart{Position: 3}, false, quiet},
-					{"edited", TicketStart{Position: 3}, true, here},
-					{"deleted", TicketStart{Position: 3}, true, here},
-					{"image", TicketStart{Position: 3}, true, here},
-					{"unsent elsewhere", TicketStart{Position: 3, Away: true}, true, WaitForFiles},
-					{"published", TicketStart{Position: 3, Away: true, Published: true}, true, published},
-					{"confirmed", TicketStart{Position: 3, Away: true, Fresh: true}, true, confirmed},
+					{"none", TicketStart{}, false, ProjectFiles},
+					{"saved answer only", TicketStart{PriorWork: true}, false, quiet},
+					{"no changes", TicketStart{PriorWork: true}, false, quiet},
+					{"edited", TicketStart{PriorWork: true}, true, here},
+					{"deleted", TicketStart{PriorWork: true}, true, here},
+					{"image", TicketStart{PriorWork: true}, true, here},
+					{"unsent elsewhere", TicketStart{PriorWork: true, Away: true}, true, WaitForFiles},
+					{"published", TicketStart{PriorWork: true, Away: true, Published: true}, true, published},
+					{"confirmed", TicketStart{PriorWork: true, Away: true, Fresh: true}, true, confirmed},
 				} {
 					start := place.start
 					start.Project = project.kind

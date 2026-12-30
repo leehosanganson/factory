@@ -1,6 +1,8 @@
 package restapi
 
 import (
+	"slices"
+
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
@@ -27,7 +29,7 @@ func (h *Handler) ticketReview(s restjobs.ThreadSnapshot, caller restserver.Prin
 	if len(s.Steps) == 0 {
 		d.folder = h.newestFolderChange(s)
 		d.published = h.publishedResult(s)
-		answer := job.Status == restjobs.StatusSucceeded && job.Provider == nil && job.Verification != nil && job.Verification.AnswerOnly()
+		answer := job.Request.UpdateOf == "" && job.Status == restjobs.StatusSucceeded && job.Provider == nil && job.Verification != nil && job.Verification.AnswerOnly()
 		if !answer && d.published != nil && d.published.Provider.Provider == restjobs.ProviderGitHub {
 			d.pr = d.published
 			d.Result = d.pr
@@ -94,12 +96,15 @@ func (d ticketReview) refusal() *mergeRefusal {
 // Ordinary tickets retain their published result for links even if the newest answer supersedes it.
 func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	result := restjobs.SummarizeThread(s).Result
-	if len(s.Jobs) == 0 || result == nil || result.Provider == nil {
+	if len(s.Jobs) == 0 || result == nil || result.Provider == nil || slices.ContainsFunc(s.Jobs, h.working) {
 		return nil
 	}
 	latest := s.Jobs[len(s.Jobs)-1]
 	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
 		return nil
+	}
+	if latest.Status == restjobs.StatusFailed && latest.CanUpdate(result.ID) {
+		return result
 	}
 	if latest.ID != result.ID && latest.Provider != nil {
 		return nil

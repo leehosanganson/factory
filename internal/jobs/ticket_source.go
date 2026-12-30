@@ -23,10 +23,10 @@ const (
 )
 
 // TicketStart describes the files a Worker can use, not the number of
-// messages on a ticket. Position 1 means no earlier run kept a folder.
+// messages on a ticket. Only non-disposable attempts can leave work.
 type TicketStart struct {
 	Project   TicketProject
-	Position  int
+	PriorWork bool
 	Review    *StepReview
 	Published bool
 	Away      bool
@@ -42,7 +42,7 @@ func (s TicketStart) Source() TicketSource {
 			return WaitForFiles
 		}
 		if r := s.Review; r != nil {
-			if r.Commit != "" || r.PendingBuild != "" || r.Branch != "" || r.Files && s.Position <= 1 {
+			if r.Commit != "" || r.PendingBuild != "" || r.Branch != "" || r.Files && !s.PriorWork {
 				return WaitForFiles
 			}
 			if r.Files {
@@ -50,7 +50,7 @@ func (s TicketStart) Source() TicketSource {
 			}
 			return ProjectFiles
 		}
-		if s.Position > 1 {
+		if s.PriorWork {
 			return NotebookFollowupFiles
 		}
 		return ProjectFiles
@@ -59,10 +59,10 @@ func (s TicketStart) Source() TicketSource {
 		if r.Commit != "" || r.PendingBuild != "" || r.Branch != "" {
 			return PublishedFiles
 		}
-		if s.Position <= 1 && !r.Files {
+		if !s.PriorWork && !r.Files {
 			return ProjectFiles
 		}
-		if s.Position <= 1 || s.Away || s.Fresh {
+		if !s.PriorWork || s.Away || s.Fresh {
 			return WaitForFiles
 		}
 		return BuilderFiles
@@ -70,7 +70,7 @@ func (s TicketStart) Source() TicketSource {
 	if s.Published {
 		return PublishedFiles
 	}
-	if s.Position <= 1 || s.Fresh {
+	if !s.PriorWork || s.Fresh {
 		return ProjectFiles
 	}
 	if s.Away {

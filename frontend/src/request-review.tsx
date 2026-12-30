@@ -1309,7 +1309,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       if (lastStep && (running || job.status === 'queued') && !canStop && !step && !job.steps?.length && !job.notes?.length && !threadStopping) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={pair ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={pairApproval} restart={restart} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
+    decision={pair ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={update ? { ...pairApproval, button: update } : pairApproval} restart={restart} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
       const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}

@@ -13,7 +13,7 @@ import (
 
 func TestTicketStepWithoutSandbox(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Factory-Ticket-Steps") != "1" {
+		if r.Header.Get("Factory-Ticket-Steps") != "1" || r.Header.Get("Factory-Ticket-Files") != "1" {
 			t.Error("steps not offered")
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -25,6 +25,11 @@ func TestTicketStepWithoutSandbox(t *testing.T) {
 	if _, err := client.validateClaim(&claim); err != nil {
 		t.Error(err)
 	}
+	claim.PriorWork = new(false)
+	if claim.ticketStart(false).Source() != restjobs.ProjectFiles || claim.ticketStart(true).Source() != restjobs.ProjectFiles {
+		t.Error("answer to standalone Check must not reuse a workspace")
+	}
+	claim.PriorWork = nil
 	claim.Job.ThreadPosition = 1
 	if _, err := client.validateClaim(&claim); err != nil {
 		t.Error("check without a build", err)

@@ -453,6 +453,9 @@ func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 // A follow-up is another job, not another turn. Keep the step and restore
 // the assignment cleared when the agent paused for an answer.
 func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Request, direct bool) (*TicketStep, error) {
+	if request.UpdateOf != "" {
+		return nil, nil
+	}
 	snapshot, err := threadMembers(ctx, tx, thread, "", true)
 	if err != nil || len(snapshot.Steps) == 0 || len(snapshot.Jobs) == 0 {
 		return nil, err

@@ -102,14 +102,14 @@ func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
 // Both the dashboard and approval use the same live offer. A redacted operator
 // can approve a pull request but cannot start a correction for its holder.
 func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Principal, job restjobs.Snapshot, review *restprovider.PullRequestReview) bool {
-	if review == nil || !review.Behind || review.Head == "" || (review.State != "waiting" && review.State != "approved") ||
+	if len(s.Jobs) == 0 || review == nil || !review.Behind || review.Head == "" || (review.State != "waiting" && review.State != "approved") ||
 		s.Thread.CompletedAt != nil || !restjobs.HoldsThread(caller.ID, s.Thread.Submitter, s.Thread.Owner) ||
 		job.Worker == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub || job.Status != restjobs.StatusSucceeded {
 		return false
 	}
 	last := s.Jobs[len(s.Jobs)-1]
 	// A retry can fetch a new head, but cannot approve it.
-	if !last.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
+	if !s.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
 		return false
 	}
 	project := job.Request.Repository
@@ -118,7 +118,7 @@ func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Princ
 	}
 	agent := h.followupAgent(s)
 	source := job.Worker.WorkerID
-	if last.Worker != nil {
+	if last.Worker != nil && (len(s.Steps) == 0 || last.Request.UpdateOf != "") {
 		source = last.Worker.WorkerID
 	}
 	return h.updateWorker(source, agent, project)

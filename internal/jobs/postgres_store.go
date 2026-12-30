@@ -762,7 +762,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, err
 		}
 	}
-	if folders.TicketStart && claim.ThreadPosition > 1 && !slices.Contains(folders.Notebooks, project) {
+	if folders.TicketStart && claim.PriorWork && !slices.Contains(folders.Notebooks, project) {
 		claim.TicketStart = ticketStart
 		if claim.FreshCopy || review.Moved || missing {
 			claim.TicketStart = claim.ThreadPosition
@@ -775,7 +775,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 		claim.Review, claim.StepPrompt = settings.Review, settings.StepPrompt
 	}
-	moved := claimID != "" && claim.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || settings.Step != nil || claim.TicketStart != 0) && snap.Request.Reply == nil
+	moved := claimID != "" && claim.ThreadPosition > 1 && (folders.TicketFiles || claim.Harness.SessionRevision != 0 || settings.Step != nil || claim.TicketStart != 0) && snap.Request.Reply == nil
 	if moved {
 		// Comment writers lock this row. No note can land between delivery and the history boundary.
 		if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, claim.ThreadID); err != nil {
@@ -827,12 +827,12 @@ func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error
 	if claim.Job.Request.Agent == "" {
 		target = freshDestination(claim.Attempt.WorkerID, "", 0)
 	}
-	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
+	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, j.position, EXISTS (
         SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
         WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
         AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=earlier.job_id AND kind='check')
-    ) THEN j.position ELSE 1 END, COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
-    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, target).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.FreshCopy)
+    ), COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
+    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, target).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.PriorWork, &claim.FreshCopy)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return postgresClaimContextError(ctx, "read PostgreSQL remote claim Thread membership")
 	}
@@ -896,6 +896,7 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
 	TicketSteps        bool
+	TicketFiles        bool
 	TicketStart        bool
 	MovedAgents        []string
 	ReviewDestinations map[string]RemotePublicationPolicy

@@ -37,11 +37,19 @@ func (h *Handler) replyPrompt(ctx context.Context, request restjobs.Request, pro
 			told.Ticket = thread.Jobs[0].Request.Task
 		}
 	}
+	var question, exchange string
 	for _, entry := range timeline(thread, comments, replies, person.caller.ID) {
+		if readsText && entry.Kind == "question" {
+			question = entry.Body
+		} else if question != "" && entry.Kind == "request" {
+			exchange = "Question: " + question + "\nAnswer: " + entry.Body + "\n"
+			question = ""
+		}
 		if entry.Kind == "result" || entry.Kind == "question" {
 			told.LastRun = entry.Body
 		}
 	}
+	told.LastRun = exchange + told.LastRun
 	earlier := ""
 	if project && thread.Thread.CompletedAt == nil && len(thread.Jobs) > 0 && !slices.ContainsFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return !job.Status.Terminal() }) {
 		earlier = thread.Thread.ID

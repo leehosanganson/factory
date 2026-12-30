@@ -61,7 +61,7 @@ func finishFollowupFirst(t *testing.T, manager *restjobs.LocalManager, key strin
 		t.Fatalf("claimed %s, want the follow-up %s", claim.Job.ID, follow.ID)
 	}
 	// The Controller's durable claim carries the Thread position; the in-memory claim does not.
-	claim.ThreadID, claim.ThreadPosition = thread.Thread.ID, 2
+	claim.ThreadID, claim.ThreadPosition, claim.PriorWork = thread.Thread.ID, 2, true
 	return claim, first
 }
 
@@ -134,7 +134,7 @@ func admitFollowupClaim(t *testing.T, manager *restjobs.LocalManager, key, threa
 	if err != nil {
 		t.Fatal(err)
 	}
-	claim.ThreadID, claim.ThreadPosition = threadID, position
+	claim.ThreadID, claim.ThreadPosition, claim.PriorWork = threadID, position, true
 	return claim
 }
 

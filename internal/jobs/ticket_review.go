@@ -30,6 +30,10 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	if s.PersonalWork() || !latest.Status.Terminal() {
 		return d
 	}
+	// Updating a pull request changes its delivery, not whose turn it is.
+	for i := len(s.Jobs) - 1; i > 0 && latest.Request.UpdateOf != ""; i-- {
+		latest = &s.Jobs[i-1]
+	}
 	paired := step.Builder != SkipStep && step.Checker != SkipStep && step.Checker != OwnerStep
 	if s.Thread.CompletedAt == nil && step.JobID == latest.ID {
 		stopped := latest.Status == StatusFailed || latest.Status == StatusCanceled
@@ -70,6 +74,14 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 			break
 		}
 	}
+	if result != nil && result.Provider != nil {
+		for i := range s.Jobs {
+			update := &s.Jobs[i]
+			if update.Request.UpdateOf == result.ID && update.Status == StatusSucceeded && update.Provider != nil {
+				result = update
+			}
+		}
+	}
 	if result == nil || result.Status != StatusSucceeded || result.AwaitingAnswer() {
 		return d
 	}
@@ -84,7 +96,7 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	}
 	// The original publication remains immutable. Only approval targets the
 	// commit pinned to this Check, even if the branch moved since Build.
-	if r := step.Report; r != nil && r.Commit != "" && result.Provider != nil && step.Checker != SkipStep {
+	if r := step.Report; r != nil && !r.Stale && r.Commit != "" && result.Provider != nil && step.Checker != SkipStep {
 		checked, delivery := *result, *result.Provider
 		delivery.Commit = r.Commit
 		checked.Provider = &delivery

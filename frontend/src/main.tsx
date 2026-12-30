@@ -1149,7 +1149,9 @@ function App() {
     if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
     const fingerprint = JSON.stringify({ ...input, update_of: updateOf });
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
-    const id = thread.id; const key = updateOf ? 'update-' + threadJobs.at(-1)!.id : appendAttempt.current.key; setThreadPending(true);
+    const latest = threadJobs.at(-1);
+    if (updateOf && !latest) return false;
+    const id = thread.id; const key = updateOf && latest ? 'update-' + latest.id : appendAttempt.current.key; setThreadPending(true);
     try {
       const outcome = await runAction({
         label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),

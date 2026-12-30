@@ -178,6 +178,16 @@ Feature: Build and check on one ticket
     When I complete my own work
     Then the ticket is done
 
+  Scenario: A standalone checker remembers its question in a clean copy
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I choose "Skip step" for the queued build
+    Then Tester has the next turn
+    When I resume the compute
+    Then the proof for the recipe says "Bread missing"
+    When I answer "Use the second option"
+    Then the proof for the recipe says "Checked the second option in a clean copy"
+
   Scenario: Start ordinary work after a standalone check
     When I pause the compute
     And I give "Write the recipe" to Claude Code and Tester

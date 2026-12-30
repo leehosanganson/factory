@@ -473,7 +473,7 @@ func TestPostgresTicketStepResume(t *testing.T) {
 }
 
 func TestPostgresTicketStepApproval(t *testing.T) {
-	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid", "checker question"} {
+	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid", "checker question", "automatic update"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, h := newPostgresRemoteWorkerHTTPFixture(t)
 			must := func(err error) {
@@ -490,7 +490,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			claimNumber := 0
 			claim := func(agent string) restjobs.AttemptHandle {
 				claimNumber++
-				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("%s-%d", agent, claimNumber), "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("%s-%d", agent, claimNumber), "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true, ContinuePR: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 				must(err)
 				if c.Review != nil {
 					must(s.PinCheck(t.Context(), &c, h.checkHead))
@@ -519,6 +519,38 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
 
 			switch scenario {
+			case "automatic update":
+				h.recordSandboxedLocked("worker", true, false, nil)
+				h.recordOfferLocked("worker", []restjobs.HarnessSelection{{Agent: "builder"}, {Agent: "tester"}}, []string{"widget"})
+				h.keepWorkerLocked("worker", func(w *workerIsolation) { w.updatePR = true })
+				github.base, github.baseSHA, github.comparison = "main", strings.Repeat("b", 40), `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
+				f := mergeFixture{handler: h, threadID: id}
+				if res := teammateGet(t, h, "/v1/threads/"+id, alice); !strings.Contains(res.Body.String(), `"update":true`) || strings.Contains(res.Body.String(), `"can_merge":true`) {
+					t.Fatal("the paired ticket must offer Update instead of Approve")
+				}
+				if res := f.merge(t, alice, false); res.Code != 409 || !strings.Contains(res.Body.String(), `"behind"`) {
+					t.Fatalf("expected Update: %d %s", res.Code, res.Body.String())
+				}
+				_, _, _, err = s.AdmitThreadJobAs(id, "update", "alice", restjobs.Request{Repository: "widget", Agent: "builder", Task: "Update", UpdateOf: build.JobID})
+				must(err)
+				update := claim("builder")
+				out.Commit = strings.Repeat("c", 40)
+				_, err = s.BindRemotePublicationPolicy(update, restjobs.RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+				must(err)
+				must(s.RecordRemotePublicationCommit(update, out.Commit))
+				must(s.FinishRemotePublicationAttempt(update, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Updated"}, restjobs.RemotePublicationResult{Outcome: &out}))
+				github.head, github.comparison = out.Commit, `{"behind_by":0}`
+				updated, err := s.GetThread(id)
+				must(err)
+				if len(updated.Jobs) != 3 || len(updated.Steps) != 2 || !updated.Steps[1].Report.Stale || !updated.ReviewDecision().Restart {
+					t.Fatal("Update must not start a step or reuse the old Check")
+				}
+				if res := f.merge(t, alice, false); res.Code != 409 || !strings.Contains(res.Body.String(), `"stale_check"`) {
+					t.Fatalf("approved old Check: %d", res.Code)
+				}
+				_, _, _, err = s.AdmitThreadJobAs(id, "repeat", "alice", restjobs.Request{Repository: "widget", Task: "Check again"})
+				must(err)
+				must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
 			case "edited", "added":
 				text := "Show subtitle"
 				change := restjobs.CriterionChange{Text: &text}
@@ -545,7 +577,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				}
 				return
 			}
-			if scenario == "valid" || scenario == "checker question" {
+			if scenario == "valid" || scenario == "checker question" || scenario == "automatic update" {
 				if res.Code != 200 || snap.Thread.CompletedAt == nil || github.puts.Load() != 1 || github.shas[0] != out.Commit {
 					t.Fatalf("expected one merge of the checked commit and completion: %d %s", res.Code, res.Body.String())
 				}

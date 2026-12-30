@@ -45,7 +45,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	if store == nil {
 		return nil
 	}
-	start := restjobs.TicketStart{Position: index + 1, Away: true, Fresh: true}
+	start := restjobs.TicketStart{PriorWork: true, Away: true, Fresh: true}
 	var step bool
 	for _, s := range ticket.Steps {
 		if s.JobID == job.ID {

@@ -29,7 +29,9 @@ fi
 if asked 'Check the work read-only' && asked 'names bread'; then
   line=$(printf '%s' "$prompt" | awk -F: '/: "The (note|recipe) names bread"$/ {print $1;exit}')
   answer=needs_changes; passed=false; proof='Bread missing'
-  if [ -d pages ] && grep -q Bread pages/recipe.md && asked 'I wrote the recipe'; then
+  if asked 'The check asked for changes. What should we do next?' && asked 'Use the second option' && [ ! -f recipe.md ]; then
+    answer=good; passed=true; proof='Checked the second option in a clean copy'
+  elif [ -d pages ] && grep -q Bread pages/recipe.md && asked 'I wrote the recipe'; then
     answer=good; passed=true; proof='Bread in the proposed note'
     printf 'Checker edit' > pages/recipe.md
   elif grep -q 'Bread' recipe.md && asked 'I wrote the recipe'; then

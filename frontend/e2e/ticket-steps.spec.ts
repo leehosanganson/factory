@@ -125,6 +125,19 @@ test('only the offered result and actions survive a skipped retry', async ({ pag
   expect((await sent).headers()['if-match']).toBe('"two"');
 });
 
+test('Update targets the build after a passing Check', async ({ page }) => {
+  const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
+  mock.jobs[0].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, update: true, review: { state: 'waiting', behind: true } };
+  await page.reload();
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  const post = page.waitForRequest(req => req.url().endsWith('/jobs') && req.method() === 'POST');
+  await page.route('**/threads/*/jobs', route => route.fulfill({ json: { job: { id: 'three' } } }));
+  await choice(page).getByRole('button', { name: 'Update', exact: true }).click();
+  expect((await post).postDataJSON().update_of).toBe('one');
+  expect((await post).headers()['idempotency-key']).toBe('update-two');
+  expect(mock.merges).toBe(0);
+});
+
 test('paired approval asks about the builder checks and destination', async ({ page }) => {
   const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
   mock.jobs[0].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, can_merge: true, review: { state: 'waiting', base: 'main' } };

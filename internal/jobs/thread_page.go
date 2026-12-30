@@ -158,7 +158,15 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 			}
 			item := &tickets[index[id]]
 			if step.Kind == "" {
-				item.Steps = nil
+				if job.Request.UpdateOf == "" {
+					item.Steps = nil
+				} else if job.Status == StatusSucceeded && job.Provider != nil {
+					for _, prior := range item.Steps {
+						if r := prior.Report; r != nil && r.Commit != "" && !strings.EqualFold(r.Commit, job.Provider.Commit) {
+							r.Stale = true
+						}
+					}
+				}
 			} else {
 				step.JobID, step.State = job.ID, job.Status
 				step.Agent = step.Builder
