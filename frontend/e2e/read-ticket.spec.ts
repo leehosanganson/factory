@@ -112,3 +112,24 @@ test('unclosed log and missing assets stay inside the ticket', async ({ page }) 
   expect(await story.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(files).toEqual([]);
 });
+
+test('GitHub picture uses only the dashboard', async ({ page }) => {
+  const outside: string[] = [];
+  await page.route('https://github.com/**', route => { outside.push(route.request().url()); return route.abort(); });
+  const source = 'https://github.com/user-attachments/assets/example';
+  const missing = 'https://raw.githubusercontent.com/example/site/main/missing.png';
+  await page.route('**/ui/api/picture?*', route => new URL(route.request().url()).searchParams.get('url') === source
+    ? route.fulfill({ path: 'public/favicon.png', contentType: 'image/png' }) : route.fulfill({ status: 404 }));
+  await open(page, `Map\n![Journey](${source})\n![Other map](${missing})\n![Tracking](https://example.org/pixel.gif)`);
+  await expect(page.locator('.ticket-story a.missing-picture')).toHaveAttribute('href', missing);
+  await expect(page.locator('.ticket-story img')).toHaveCount(1);
+  for (const width of [1440, 820, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const image = page.locator('img[alt=Journey]');
+    await expect(image).toBeVisible();
+    await image.click();
+    await expect(page.getByRole('dialog', { name: 'Journey' })).toBeVisible();
+    await page.keyboard.press('Escape');
+  }
+  expect(outside).toEqual([]);
+});

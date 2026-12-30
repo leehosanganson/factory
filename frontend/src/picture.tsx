@@ -18,15 +18,21 @@ export function Picture({ address, alt, notebook }: { address: string; alt: stri
   const pictures = useContext(ProjectPictures);
   const file = linkedPicture(pictures ? address.replace(/^(?:pages|pictures)\//, '') : address);
   const name = notebook ?? context?.name ?? (file && pictures?.get(file));
+  if (/^https?:\/\//i.test(address)) {
+    const github = /^https:\/\/(?:github\.com\/user-attachments\/assets|(?:user-images|private-user-images|raw)\.githubusercontent\.com)\//i;
+    if (!pictures || !github.test(address)) return <a href={address} target="_blank" rel="noopener noreferrer">{alt || address}</a>;
+    const src = '/ui/api/picture?url=' + encodeURIComponent(address);
+    return <PagePicture key={src} src={src} alt={alt || 'Picture'} original={address} />;
+  }
   if (!name || !file) return <>{alt || 'Picture'}</>;
   const src = `/ui/api/v1/folder/notebooks/${encodeURIComponent(name)}/${folder}/${encodeURIComponent(file)}`;
   return <PagePicture key={src} src={src} alt={alt} />;
 }
 
-function PagePicture({ src, alt }: { src: string; alt: string }) {
+function PagePicture({ src, alt, original }: { src: string; alt: string; original?: string }) {
   const [loaded, setLoaded] = useState<'waiting' | 'missing' | 'ready'>('waiting');
   const [open, setOpen] = useState(false);
-  if (loaded === 'missing') return <a className="missing-picture" href={src} target="_blank" rel="noopener noreferrer"><span role="img" aria-label={`Missing picture: ${alt}`}><Icon name="warning" />{alt || 'Missing picture'}</span></a>;
+  if (loaded === 'missing') return <a className="missing-picture" href={original ?? src} target="_blank" rel="noopener noreferrer"><span role="img" aria-label={`Missing picture: ${alt}`}><Icon name="warning" />{alt || 'Missing picture'}</span></a>;
   return <>
     <button type="button" className="page-picture" data-loading={loaded === 'waiting'} aria-label={alt || 'Picture'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <img src={src} loading="lazy" decoding="async" alt={alt} onLoad={() => setLoaded('ready')} onError={() => setLoaded('missing')} />
