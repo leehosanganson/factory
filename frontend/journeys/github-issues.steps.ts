@@ -40,9 +40,24 @@ When('the agent asks about the date filter', async ({ page, factory }) => {
   factory.askAboutMonth();
   await page.reload();
 });
-When('the reporter changes issue 42 on GitHub', async ({ page, factory }) => {
+const draft = 'Use the month in the report.';
+When('the reporter changes issue 42 while I type my answer', async ({ page, factory }) => {
+  const answer = review(page).getByLabel('Your answer', { exact: true });
+  await answer.fill(draft);
   factory.editIssue();
-  await page.reload();
+  await expect(review(page).locator('.issue-report')).toContainText('Use September', { timeout: 15000 });
+  await expect(answer).toBeFocused();
+});
+When('I press Answer the report gets focus and my draft stays', async ({ page }) => {
+  const ticket = review(page);
+  await ticket.getByRole('button', { name: 'Answer', exact: true }).click();
+  await expect(ticket.locator('.issue-report')).toBeFocused();
+  await expect(ticket.locator('.issue-report')).toContainText('Read the new report.');
+  await expect(ticket.getByLabel('Your answer', { exact: true })).toHaveValue(draft);
+  if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: `../bin/pictures/draft${page.viewportSize()?.width}.png`, animations: 'disabled' });
+});
+When('I send the answer again', async ({ page }) => {
+  await review(page).getByRole('button', { name: 'Answer', exact: true }).click();
 });
 Then('I see the new month beside the question', async ({ page }) => {
   const ticket = review(page);

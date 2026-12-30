@@ -146,6 +146,8 @@ type Request struct {
 	IssueProvenance *IssueProvenance `json:"issue_provenance,omitempty"`
 	// ReviewedTask and ReviewedTitle are set only by ticket admission. The task includes the issue version and quoted report.
 	reviewedIssue `json:"-"`
+	// IssueVersion is the person's review for this admission, never a Worker input.
+	IssueVersion string `json:"-"`
 	// UpdateOf pins an explicit pull request update to the reviewed job.
 	UpdateOf string `json:"update_of,omitempty"`
 	// Agent names the Worker agent that must run the Job. Empty means the

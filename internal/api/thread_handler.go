@@ -427,6 +427,17 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 	if _, named := fields["agent"]; !named {
 		request.Agent = h.inheritedAgent(threadID, person)
 	}
+	if version := r.Header.Get("Factory-Issue-Version"); version != "" {
+		current, err := person.OwnThread(threadID)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		request.IssueVersion, ok = h.issueReview(w, r, person, current, version)
+		if !ok {
+			return
+		}
+	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
 	if err != nil {
 		h.writeManagerError(w, err)

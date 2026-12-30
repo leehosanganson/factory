@@ -28,9 +28,10 @@ Feature: Choose GitHub issues for Backlog
     When the agent asks about the date filter
     Then the agent asks "Which month?"
     Given an agent ready to queue GitHub work
-    When the reporter changes issue 42 on GitHub
+    When the reporter changes issue 42 while I type my answer
     Then I see the new month beside the question
-    When I answer "Use the month in the report."
+    When I press Answer the report gets focus and my draft stays
+    And I send the answer again
     Then the answer is queued with the reviewed September report
 
   Scenario: Issue intake already made a ticket

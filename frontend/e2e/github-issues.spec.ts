@@ -1,6 +1,35 @@
 import { expect, test } from './fixture.js';
 import { openProjects, project } from './projects-mock.js';
-import { mockTickets, signIn, todoRow } from './tickets-mock.js';
+import { mockEvents, mockTickets, signIn, todoRow } from './tickets-mock.js';
+
+for (const width of [390, 1440]) test(`An agent pick needs the visible report at ${width}`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 844 });
+  const issue = { title: 'Calendar', body: 'Keep August.', number: 42, state: 'open', version: 'v1', url: 'https://github.com/octo/gadgets/issues/42' };
+  const row = { ...todoRow('calendar', issue.title), github_number: issue.number, github_issue: issue };
+  const state = await mockTickets(page, [row]);
+  const events = await mockEvents(page);
+  await signIn(page, info);
+  const agent = page.getByRole('menuitemradio', { name: /Codex/ });
+  await page.locator('#assignee-calendar').click();
+  await agent.click();
+  const report = page.locator('.issue-report');
+  await expect(report).toContainText('Keep August.');
+  expect(state.agentPuts).toHaveLength(0);
+  const pick = page.locator('#thread-assignee');
+  await pick.click();
+  issue.body = 'Use September.';
+  issue.version = 'v2';
+  await events.send([row.id]);
+  await expect(report).toContainText('Use September.');
+  await agent.click();
+  await expect(report).toBeFocused();
+  await expect(report).toContainText('Read the new report.');
+  expect(state.agentPuts).toHaveLength(0);
+  await pick.click();
+  const sent = page.waitForRequest(request => request.url().endsWith('/calendar/agent'));
+  await agent.click();
+  expect((await sent).postDataJSON()).toMatchObject({ issue_version: 'v2' });
+});
 
 test('An oversized issue keeps the last report without offering Start', async ({ page }, info) => {
   const issue = { title: 'Saved report', body: 'Last text', number: 42, state: 'open', version: '', url: 'https://github.com/octo/gadgets/issues/42' };

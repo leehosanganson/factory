@@ -893,10 +893,34 @@ export function RequestReview(props: ReviewProps) {
   const newest = useRef(latest?.id);
   useLayoutEffect(() => { newest.current = latest?.id; });
   const ticket = useRef<HTMLDivElement>(null);
+  // The ticket is keyed by ID. Only a person's action can advance this version,
+  // not a quiet read while a picker, a confirmation or a draft is open.
+  const issue = thread.github_issue;
+  const seen = useRef(issue?.version);
+  const [issueNotice, setIssueNotice] = useState('');
+  function reviewIssue() {
+    if (!issue) return true;
+    if (issue.version && issue.version === seen.current && issue.state === 'open') {
+      setIssueNotice('');
+      return true;
+    }
+    const report = ticket.current?.querySelector<HTMLElement>('.issue-report');
+    if (report) {
+      seen.current = issue.version;
+      // A phone picker must release its focus trap first.
+      requestAnimationFrame(() => {
+        report.focus({ preventScroll: true });
+        report.scrollIntoView({ block: 'start' });
+      });
+    }
+    setIssueNotice(issue.state !== 'open' || !issue.version ? 'Check the issue on GitHub.' : 'Issue changed. Read the new report.');
+    return false;
+  }
   const outcome = useRef<HTMLSpanElement>(null);
   const openColumn = useOpenColumn();
   async function approveThread(wanted: () => boolean) {
     const run = latest?.id;
+    if (!reviewIssue()) return { ok: false, code: 'issue_changed', message: 'Check the issue before approving.' };
     const answer = await props.approveThread(wanted);
     if (answer.ok && newest.current === run) setApproved(run);
     return answer;
@@ -935,7 +959,12 @@ export function RequestReview(props: ReviewProps) {
   const criteria = useCriteria(thread.id, thread.criteria ?? [], !thread.github_number && threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
-  const review = { ...props, threadRepository, answering, approveThread, notes };
+  const review = { ...props, threadRepository, answering, approveThread, notes,
+    issueNotice, assign: { ...assign, reviewIssue },
+    sendComment: (comment) => (!comment.starting || reviewIssue()) && props.sendComment(comment),
+    sendInstruction: async (...args) => reviewIssue() && props.sendInstruction(...args),
+    sendFollowup: async (...args) => reviewIssue() && props.sendFollowup(...args),
+  } satisfies OwnerProps;
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -947,7 +976,7 @@ export function RequestReview(props: ReviewProps) {
   const ownerTurn = canAssign && turn?.owner && !thread.assigned_agent && !agent ? turn : undefined;
   const assignment = canAssign ? (
     <span className="assignee-field" data-unassigned={!thread.owner && !assignee || undefined} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
-      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
+      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={review.assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
   ) : assignee && <AgentChip link id={threadReadOnly ? undefined : thread.assigned_agent || latest?.agent_name || thread.agent} name={assignee}/>;
@@ -1060,7 +1089,7 @@ export function RequestReview(props: ReviewProps) {
       </MoreMenu>}
       <ShownResults value={shown}>
         {threadReadOnly ? <TeammateReview review={review} frame={frame}/>
-          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={todo && <TodoTicket key="todo" review={props}/>}/>}
+          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={todo && <TodoTicket key="todo" review={review}/>}/>}
       </ShownResults>
     </div>
   );
@@ -1083,7 +1112,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
         {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
           <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>
-          {start && <button type="button" disabled={busy} onClick={() => void assign.work?.(thread, true)}>Start</button>}
+          {start && <button type="button" disabled={busy} onClick={() => { if (assign.reviewIssue?.() !== false) void assign.work?.(thread, true); }}>Start</button>}
         </div>}
       </section>
     </article>

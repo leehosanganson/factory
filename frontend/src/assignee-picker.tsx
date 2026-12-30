@@ -455,6 +455,7 @@ export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: str
   pending?: ReadonlySet<string>;
   self?: string;
   movingToWork?: () => boolean;
+  reviewIssue?: () => boolean;
   // saved shows a saved priority, label list or place; labels are the names already used on the board.
   saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[];
   // refused reads the board again after a change to one of those was not saved.
@@ -480,7 +481,9 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
     onOpen={() => { moving.current = !!assign.movingToWork?.(); }}
     onPick={(value) => {
-      if (moving.current && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true);
+      const start = moving.current && !thread.owner && assign.self && value === personValue(assign.self);
+      if ((start || parseAssignee(value).kind === 'agent') && assign.reviewIssue?.() === false) return;
+      if (start && assign.work) void assign.work(thread, true);
       else void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) });
     }}/>;
 }

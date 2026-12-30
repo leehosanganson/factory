@@ -1067,7 +1067,7 @@ function App() {
     void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
       '/v1/threads/' + encodeURIComponent(id) + '/comments', {
         signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
-        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined, issue_version: thread.github_issue?.version }),
+        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined, issue_version: row.starting ? thread.github_issue?.version : undefined, start: thread.github_issue && !row.starting ? false : undefined }),
       }, session.csrf), {
       retry,
       saved: result => {
@@ -1116,7 +1116,7 @@ function App() {
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
-  const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
+  const postFollowup = (id: string, body: string, key: string, version?: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, ...(version && { 'Factory-Issue-Version': version }) }, body }, session.csrf);
   // checkFromBoard asks for a check of a finished request from its card's menu, without opening it. The card has no
   // project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
   async function checkFromBoard(id: string) {
@@ -1145,7 +1145,7 @@ function App() {
       const outcome = await runAction({
         label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
         run: async () => {
-          try { return await postFollowup(id, fingerprint, key); }
+          try { return await postFollowup(id, fingerprint, key, thread.github_issue?.version); }
           catch (error) {
             if ((error as ApiError).code !== 'thread_closed') throw error;
             if (activeThreadID.current === id && mounted.current) await inspectThread(id);

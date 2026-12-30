@@ -240,8 +240,10 @@ func TestGitHubTicketActions(t *testing.T) {
 						}
 					}
 					if edited {
-						if err := act(i.Version); err != ErrIssueChanged {
-							t.Fatalf("stale review: %v", err)
+						if tc.state != "done" {
+							if err := act(i.Version); err != ErrIssueChanged {
+								t.Fatalf("stale review: %v", err)
+							}
 						}
 						if tc.state == "question" || tc.state == "review" {
 							_, err := s.AddComment(ctx, Comment{ThreadID: id, Key: "agent", Author: "alice", Via: "helper", Body: "Monday", CanStart: true, IssueVersion: version})
@@ -254,7 +256,7 @@ func TestGitHubTicketActions(t *testing.T) {
 						t.Fatal(err)
 					}
 					snap, err := s.GetThread(id)
-					if err != nil || snap.Thread.GitHub.Changed || snap.Thread.GitHub.Version != version {
+					if err != nil || snap.Thread.GitHub.Changed != (edited && tc.state == "done") || snap.Thread.GitHub.Version != version {
 						t.Fatalf("review: %+v %v", snap.Thread.GitHub, err)
 					}
 					if (snap.Thread.CompletedAt != nil) != (tc.action == "approve" || tc.state == "done") {

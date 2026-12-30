@@ -102,8 +102,32 @@ func (c Comment) replay(entry ThreadEntry) (ThreadEntry, error) {
 // Nothing is saved, so the person can send it again.
 var ErrCannotStart = fmt.Errorf("no run may start now: %w", ErrInvalidInput)
 
+// ReachesAgent is shared by the provider check and the locked review write.
+// A reply-only mention can reach an agent even before the first assignment.
+func (c Comment) ReachesAgent(s ThreadSnapshot) bool {
+	if c.Via != "" || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) {
+		return false
+	}
+	if c.Reply != nil {
+		for _, mention := range resolveMentions(c.Body, c.Directory.Visible(s.Thread)) {
+			if mention.Kind == "agent" && slices.Contains(c.Reply.ReadyAgents, mention.ID) {
+				return true
+			}
+		}
+	}
+	if c.RecordOnly || c.NoStart || s.Thread.CompletedAt != nil {
+		return false
+	}
+	if c.SteerJobID != "" {
+		return slices.ContainsFunc(s.Jobs, func(job Snapshot) bool {
+			return job.ID == c.SteerJobID && (job.Status == StatusRunning || c.Stop && c.CanStart)
+		})
+	}
+	return c.CanStart && (len(s.Jobs) != 0 || s.Thread.Agent != "")
+}
+
 func (c Comment) review(s ThreadSnapshot) []string {
-	if c.IssueVersion != "" && c.Via == "" && c.CanStart && !c.NoStart && HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) && (len(s.Jobs) > 0 || s.Thread.Agent != "") {
+	if c.IssueVersion != "" && c.ReachesAgent(s) {
 		return []string{c.IssueVersion}
 	}
 	return nil

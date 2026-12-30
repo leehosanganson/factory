@@ -98,7 +98,7 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
     open && answer && submitter && { icon: 'reply', name: 'Answer', run: () => onSelect(thread.id, 'answer') },
     open && !answer && key !== 'todo' && !personWorking(thread) && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
     open && running && thread.can_stop && !stopChip && { icon: 'stop', name: 'Stop', run: () => onSelect(thread.id, 'stop') },
-    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Sending…' : 'Check this work', title: 'Check this work', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
+    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Sending…' : 'Check this work', title: 'Check this work', disabled: sending, run: () => { if (!sending) { if (thread.github_number) onSelect(thread.id); else onCheck(thread.id); } } },
     { icon: 'digest', name: 'Set due date', run: () => onSelect(thread.id, 'due') },
   ];
   return tools.filter((tool): tool is CardTool => !!tool);
@@ -256,7 +256,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {row && checks}
-        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={faceNote}/>
+        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={thread.github_number ? { ...assign, reviewIssue: () => { select(); return false; } } : assign} runAgent={runAgent} turnNote={faceNote}/>
           : runAgent ? <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent} avatarOnly note={faceNote}/>
           : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={faceNote}/>
             : owner ? <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>

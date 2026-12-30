@@ -526,6 +526,7 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
   function assignCard(id: string, ask = asks(id)) {
     const thread = rowOf(id);
     if (!thread || !editable(thread) || requestStatus(thread).key !== 'todo') return;
+    if (thread.github_number) return onSelect(id);
     if (!ask) {
       if (thread.owner_mine) void assign?.work?.(thread, true);
       return;

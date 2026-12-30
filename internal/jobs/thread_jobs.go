@@ -51,6 +51,18 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	if thread.completedAt != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
+	if normalized.IssueVersion != "" && thread.ticket != nil {
+		previous, reviewed := thread.ticket.GitHub, thread.issueReviewed
+		if err := thread.reviewIssue([]string{normalized.IssueVersion}); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		defer func() {
+			if err != nil {
+				thread.ticket.GitHub, thread.issueReviewed = previous, reviewed
+			}
+		}()
+		normalized.IssueVersion = ""
+	}
 	created, err := m.admitMemberLocked(thread, principalID, normalized, key)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
@@ -137,6 +149,9 @@ func (s *SQLiteStore) addThreadJob(ctx context.Context, threadID, key, principal
 	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite job queue position")
 	}
+	if err := reviewIssueTx(ctx, tx, threadID, []string{request.IssueVersion}); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	if position == 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("SQLite Thread has no initial membership")
 	}
@@ -211,9 +226,6 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err := checkUpdateTarget(ctx, tx, threadID, request.UpdateOf); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
 	if !initialJob.Valid && request.Repository != repository {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
@@ -223,6 +235,9 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	var position int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=$1`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate PostgreSQL Thread member position")
+	}
+	if err := reviewIssueTx(ctx, tx, threadID, []string{request.IssueVersion}); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if position <= 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread has no initial membership")

@@ -225,13 +225,13 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	if holds && (comment.SteerJobID == "" || comment.Stop) {
 		comment.Agent = h.inheritedAgent(id, person)
 		comment.CanStart = ready
-		if ready && !comment.NoStart {
-			version, ok := h.issueReview(w, r, person, snapshot, input.IssueVersion)
-			if !ok {
-				return
-			}
-			comment.IssueVersion = version
+	}
+	if snapshot.Thread.GitHub != nil && comment.ReachesAgent(snapshot) {
+		version, ok := h.issueReview(w, r, person, snapshot, input.IssueVersion)
+		if !ok {
+			return
 		}
+		comment.IssueVersion = version
 	}
 	entry, err := store.AddComment(r.Context(), comment)
 	if errors.Is(err, restjobs.ErrInvalidTransition) && comment.SteerJobID != "" {

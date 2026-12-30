@@ -118,10 +118,7 @@ func checkIssueClaims(t *testing.T, s issueClaimStore) {
 						_, err := s.AssignThreadAgentAs(id, "start", "alice", false, "pi", true, version)
 						return err
 					case "check", "retry":
-						if _, err := s.AddComment(t.Context(), restjobs.Comment{ThreadID: id, Author: "alice", CanStart: true, RecordOnly: true, Key: "review", Body: "reviewed", IssueVersion: version}); err != nil {
-							return err
-						}
-						req := restjobs.Request{Repository: "widget", Task: "check the month"}
+						req := restjobs.Request{Repository: "widget", Task: "check the month", IssueVersion: version}
 						_, _, _, err := s.AdmitThreadJobAs(id, "check", "alice", req)
 						if kind == "retry" && err == nil {
 							_, _, again, e := s.AdmitThreadJobAs(id, "check", "alice", req)

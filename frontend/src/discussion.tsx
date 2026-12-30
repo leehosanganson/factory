@@ -26,6 +26,7 @@ import './discussion.css';
 
 export type EntryPage = { steerable_job_id?: string; steerable_now?: boolean; mention_choices?: Mention[]; unavailable_agents?: Mention[]; entries: Entry[]; has_more: boolean; next_cursor: string };
 export type DiscussionProps = {
+  issueNotice?: string;
   readEntries: (id: string, cursor: string, signal: AbortSignal) => Promise<EntryPage>;
   sendComment: (comment: CommentDraft | CommentWrite) => boolean;
 };
@@ -124,7 +125,7 @@ function Sending({ starting }: { starting: boolean }) {
   return <span className="muted" data-message="note">{starting && 'Starting…'}{slow && (starting ? ' Sending…' : 'Sending…')}</span>;
 }
 
-export function Discussion({ assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ issueNotice, assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [unavailable, setUnavailable] = useState<Mention[]>([]);
@@ -315,7 +316,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   }
   function send() {
     if (!ready) return;
-    const starting = !ordinary || canStart || replyOnly;
+    const starting = !ordinary || canStart || replyOnly || (!!thread.github_issue && submitter && (!!threadJobs.length || !!thread.assigned_agent));
     if (!sendComment({ body: message, starting, replyOnly, steerJob, noteCount: going.length })) return;
     if (selected === 'Results') { setSelected('All'); setBoundary(undefined); }
     setReadNow('next');
@@ -496,8 +497,8 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   return <AssetLinks value={assets}><TicketLinks value={{ repo }}><ReplyNotes project={project} replies={noteReplies}><div className="ticket-body">
     {heading}
     {(thread.github_issue || showRequest || todo) && <ol className="ticket-story">
-      {thread.github_issue && <li className="thread-block issue-report">
-        {!thread.github_issue.version ? <strong>Last saved report. Read the full issue on GitHub.</strong> : thread.github_issue.changed && <span className="muted">Issue changed</span>}
+      {thread.github_issue && <li className="thread-block issue-report" tabIndex={-1}>
+        {issueNotice ? <span className="muted" data-message="note">{issueNotice}</span> : !thread.github_issue.version ? <strong>Last saved report. Read the full issue on GitHub.</strong> : thread.github_issue.changed && <span className="muted">Issue changed</span>}
         <Markdown source={thread.github_issue.body} shift={3} breaks/>
         <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
       </li>}
