@@ -1,7 +1,8 @@
 # Weekly dependency updates. Titles use "build(deps): ..." so they match the
 # pull request format check; each PR still needs a green CI result to merge.
 # Small updates come together. A new major version gets its own pull request, so
-# that it can be read and tested alone. A version must be three days old first,
+# that it can be read and tested alone; packages that must match, such as React
+# and React DOM, come together. A version must be three days old first,
 # because a bad release is often withdrawn within that time; security updates
 # do not wait.
 # Some versions move together by hand, so they are left out here:
@@ -27,8 +28,10 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@playwright/test"
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     groups:
       npm-packages: { patterns: ["*"], update-types: [minor, patch] }
+      react: { patterns: [react, react-dom, "@types/react", "@types/react-dom"], update-types: [major] }
   - package-ecosystem: cargo
     directory: /desktop
     schedule: { interval: weekly }
@@ -36,6 +39,7 @@ updates:
     commit-message: { prefix: build, include: scope }
     groups:
       desktop: { patterns: ["*"], update-types: [minor, patch] }
+      tauri: { patterns: [tauri, "tauri-*"], update-types: [major] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
@@ -52,6 +56,6 @@ updates:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
       - dependency-name: golang
-        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     groups:
       docker-images: { patterns: ["*"], update-types: [minor, patch] }
