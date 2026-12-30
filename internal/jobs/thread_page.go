@@ -160,12 +160,6 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 			if step.Kind == "" {
 				if job.Request.UpdateOf == "" {
 					item.Steps = nil
-				} else if job.Status == StatusSucceeded && job.Provider != nil {
-					for _, prior := range item.Steps {
-						if r := prior.Report; r != nil && r.Commit != "" && !strings.EqualFold(r.Commit, job.Provider.Commit) {
-							r.Stale = true
-						}
-					}
 				}
 			} else {
 				step.JobID, step.State = job.ID, job.Status
@@ -213,6 +207,15 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 		}
 		item := &tickets[index[id]]
 		item.Jobs = append(item.Jobs, job)
+		// Invalidate only proof from before this publication. A later Check
+		// may legitimately pin a newer head pushed outside Factory.
+		if job.Request.UpdateOf != "" && item.DeliveredResult() == &item.Jobs[len(item.Jobs)-1] {
+			for _, step := range item.Steps {
+				if r := step.Report; r != nil && r.Commit != "" && !strings.EqualFold(r.Commit, job.Provider.Commit) {
+					r.Stale = true
+				}
+			}
+		}
 		item.Thread.JobIDs = append(item.Thread.JobIDs, job.ID)
 	}
 	if rows.Err() != nil {

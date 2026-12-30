@@ -7024,7 +7024,7 @@
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
-          "update_of": { "type": "string", "format": "uuid", "description": "Latest successful remote GitHub Job ID to update. Omit agent. Only one update at a time across all reviewers. After failure or cancellation, retry the same delivered result with a new idempotency key. A retry can fetch a newer head, but approval still requires the delivered commit. An update reply never replaces the pull request as the approval target. An automatic update is not a Build or Check and starts no Check. A Check of the previous commit does not count for the new one." },
+          "update_of": { "type": "string", "format": "uuid", "description": "Latest successful remote GitHub Job ID to update. Omit agent. Only one update at a time across all reviewers. After failure or cancellation, retry the same delivered result with a new idempotency key. A retry can fetch a newer head, but approval still requires the delivered commit. An update reply never replaces the pull request as the approval target. An automatic update never starts or changes a step, including a skipped Check. Only publication to the open pull request changes the delivery used for Check and approval. Proof for a previous commit does not count for a new one. A skipped Check stays optional." },
           "agent": { "$ref": "#/components/schemas/FollowupAgentName" }
         }
       },

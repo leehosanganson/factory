@@ -59,6 +59,12 @@ Feature: Work on code in a folder
     When I open a stopped correction with overlapping changes
     Then approval still targets the earlier pull request
 
+  Scenario: Update leaves a skipped Check out of the approval path
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a published update after skipping Check
+    Then Check is still skipped and I can approve the update
+
   Scenario: An already current update leaves the pull request for review
     Given a Factory that is ready for work
     And I am signed in

@@ -327,9 +327,6 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
@@ -344,11 +341,16 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread membership")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULLIF(completed_by,''),started_at=NULL,personal_step=false,backlog=false WHERE id=$1 AND completed_at IS NULL AND (completed_by='' OR started_at IS NOT NULL OR personal_step OR backlog)`, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
-	if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if request.UpdateOf == "" {
+		if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULLIF(completed_by,''),started_at=NULL,personal_step=false,backlog=false WHERE id=$1 AND completed_at IS NULL AND (completed_by='' OR started_at IS NOT NULL OR personal_step OR backlog)`, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
 	}
 	if step != nil {
 		if err = step.save(ctx, tx, jobID); err != nil {

@@ -194,10 +194,53 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			}
 		}
 	}
+	// Replay Updates at every prefix where a publication is ready for review.
+	// Other prefixes cannot admit an Update, including a pending Check.
+	for _, o := range slices.Clone(orders) {
+		if o.turn != "review" || o.result != "publish" || o.stale && o.criteria != 0 {
+			continue
+		}
+		for _, update := range []string{"updated", "failed-update", "stopped-update", "queued-update", "timeout-update"} {
+			after := o.state
+			after.stale = after.stale || update == "updated" && after.report && !slices.Contains(o.path, "outside") && !slices.Contains(o.path, "new-commit")
+			path := append(slices.Clone(o.path), update)
+			orders = append(orders, order{after, path})
+			if len(o.path) == 2 && o.report && update != "queued-update" {
+				orders = append(orders, order{o.state, append(slices.Clone(path), "edit", "recheck", "pass")})
+			}
+		}
+	}
 	project := newOrderProject(t)
-	prepared := 0
+	prepared, compared, approvals, checks := 0, 0, 0, 0
+	// Probe every position, even where the owner cannot currently admit
+	// an Update. A successful no-op has no publication, just like a failure.
+	compare := func(t *testing.T, s restjobs.ThreadSnapshot) {
+		t.Helper()
+		if len(s.Steps) == 0 {
+			return
+		}
+		want := s.ReviewDecision()
+		want.LatestID, want.Result = "", nil
+		base := restjobs.SummarizeThread(s)
+		update := restjobs.Snapshot{ID: "update", Request: restjobs.Request{UpdateOf: "previous"}}
+		if result := s.DeliveredResult(); result != nil {
+			update.Request.UpdateOf = result.ID
+		}
+		for _, status := range []restjobs.Status{restjobs.StatusQueued, restjobs.StatusRunning, restjobs.StatusFailed, restjobs.StatusCanceled, restjobs.StatusSucceeded} {
+			update.Status = status
+			with := s
+			with.Jobs = append(slices.Clip(s.Jobs), update)
+			got := with.ReviewDecision()
+			got.LatestID, got.Result = "", nil
+			row := restjobs.SummarizeThread(with)
+			if got != want || row.StepTurn != base.StepTurn || row.ActiveStep != base.ActiveStep || row.Queued != base.Queued || row.Stopping != base.Stopping || row.Question != base.Question {
+				t.Fatalf("%s Update changed turn or actions: %+v, want %+v", status, got, want)
+			}
+			compared++
+		}
+	}
 	defer func() {
-		t.Logf("%d orders selected, %d extra prefixes; %d jobs prepared", selected, len(orders)-selected, prepared)
+		t.Logf("%d orders selected, %d extra prefixes and Update paths; %d comparisons, %d jobs prepared (%d Checks), %d approvals", selected, len(orders)-selected, compared, prepared, checks, approvals)
 	}()
 	for _, v := range orders {
 		pairedDecision := v.paired && (v.report || v.stopped)
@@ -255,7 +298,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					t.Helper()
 					count := 0
 					for _, job := range snap.Jobs {
-						if job.Status == restjobs.StatusQueued || job.Status == restjobs.StatusRunning {
+						if job.Request.UpdateOf == "" && (job.Status == restjobs.StatusQueued || job.Status == restjobs.StatusRunning) {
 							count++
 							if job.Request.Agent != agent {
 								t.Fatalf("live agent %q, want %q", job.Request.Agent, agent)
@@ -275,8 +318,15 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					if agent == "" {
 						agent = "audit"
 					}
-					c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+					worker := "worker"
+					if agent == "tester" && published != nil && slices.Contains(path, "recheck") {
+						worker = "other-worker"
+					}
+					c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, worker, "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true, ContinuePR: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 					must(err)
+					if c.Review != nil && published != nil && c.Review.PendingBuild == "" {
+						t.Fatal("published Check has no pinned delivery")
+					}
 					if c.Review != nil && c.Review.PendingBuild != "" {
 						must(s.PinCheck(t.Context(), &c, h.checkHead))
 						if published == nil || c.Review.Commit != published.head {
@@ -284,6 +334,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						}
 					}
 					project.prepare(t, base, c, action)
+					if c.Review != nil {
+						checks++
+					}
 					prepared++
 					return c
 				}
@@ -304,6 +357,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				roles := map[string]string{"build": "builder", "check": "tester"}
 				for i, action := range path {
 					before := read()
+					compare(t, before)
 					row := h.projectDashboardThread(before, owner.ID)
 					if len(row.Steps) == 0 {
 						t.Fatalf("before %s: pair ended unexpectedly", action)
@@ -455,6 +509,37 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						if _, ok := h.projectThreadJobs(t.Context(), read(), owner)[0].(teammateThreadJobResponse); !ok {
 							t.Fatal("new owner can see the old task")
 						}
+					case "updated", "failed-update", "stopped-update", "queued-update", "timeout-update":
+						prior := before.ReviewDecision()
+						_, _, _, err := s.AdmitThreadJobAs(id, key, owner.ID, restjobs.Request{Repository: "widget", Task: "Update", UpdateOf: prior.JobID})
+						must(err)
+						if action != "queued-update" {
+							c := claim(key, "builder", action)
+							switch action {
+							case "updated":
+								out := *prior.Result.Provider
+								out.Commit = project.outside
+								_, err = s.BindRemotePublicationPolicy(c.Attempt, restjobs.RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+								must(err)
+								must(s.RecordRemotePublicationCommit(c.Attempt, out.Commit))
+								must(s.FinishRemotePublicationAttempt(c.Attempt, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Updated"}, restjobs.RemotePublicationResult{Outcome: &out}))
+								published.head = out.Commit
+							case "stopped-update":
+								_, err = s.Cancel(c.Job.ID)
+								must(err)
+								must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusCanceled, restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationAgentNotVerdict}}))
+							default:
+								failure := restjobs.FailureReviewMoved
+								if action == "timeout-update" {
+									failure = restjobs.FailureTimeout
+								}
+								must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: failure}))
+							}
+						}
+						after := read()
+						if after.StepTurn() != before.StepTurn() || len(after.Steps) != len(before.Steps) || after.Steps[len(after.Steps)-1].JobID != step.JobID {
+							t.Fatal("Update changed the step or turn")
+						}
 					case "outside":
 						published.head = project.outside
 					case "new-commit":
@@ -536,6 +621,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					}
 				}
 				snap := read()
+				compare(t, snap)
 				if v.turn == "preview" {
 					for _, job := range snap.Jobs {
 						if job.Status == restjobs.StatusQueued {
@@ -573,7 +659,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					comment("-comment")
 				}
 				for _, job := range snap.Jobs {
-					if !job.Status.Terminal() && (!queued || job.ID != row.ActiveStep || job.Request.Agent != v.turn) {
+					if job.Request.UpdateOf == "" && !job.Status.Terminal() && (!queued || job.ID != row.ActiveStep || job.Request.Agent != v.turn) {
 						t.Fatal("unexpected live job")
 					}
 				}
@@ -619,6 +705,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						t.Fatalf("offer %q: merge %d %s", offer, merge.Code, merge.Body)
 					}
 
+					if offer != "" {
+						approvals++
+					}
 					if offer == "publish" && (len(published.shas) != 1 || published.shas[0] != published.head) {
 						t.Fatal("did not merge the checked head")
 					}
@@ -665,6 +754,10 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						oneLive(after, agent)
 						if len(after.Jobs) != len(snap.Jobs)+1 || after.Jobs[len(snap.Jobs)].Request.Agent != agent {
 							t.Fatal("send back did not start Build")
+						}
+						if slices.Contains(path, "queued-update") {
+							_, err := s.Cancel(snap.Jobs[len(snap.Jobs)-1].ID)
+							must(err)
 						}
 						stop(after.Jobs[len(after.Jobs)-1])
 						return

@@ -570,15 +570,16 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // threadSummary projects a list row from a snapshot that already carries the
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
+	history := snapshot.stepHistory()
 	summary := ThreadSummary{
 		StepTurn: snapshot.StepTurn(), ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
-		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
+		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(history), Queued: ThreadQueued(history),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
-	if !snapshot.PersonalWork() && len(snapshot.Jobs) > 0 {
-		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if !snapshot.PersonalWork() && len(history) > 0 {
+		latest := history[len(history)-1]
 		summary.LatestJob = latest.ID
 		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn {
 			step := snapshot.Steps[n-1]
@@ -610,18 +611,25 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		}
 	}
 	summary.Question = threadQuestion(snapshot)
-	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
-	for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
-		job := snapshot.Jobs[index]
-		published := job.Provider != nil && job.Provider.URL != ""
-		if job.Status != StatusSucceeded || !published && (job.Verification == nil || len(job.Verification.Changes) == 0) {
-			continue
-		}
-		summary.Result = &job
-		if published {
+	summary.Check, summary.CheckCount = ThreadCheck(history, snapshot.Thread.Status)
+	if len(snapshot.Steps) > 0 {
+		summary.Result = snapshot.DeliveredResult()
+		if job := summary.Result; job != nil && job.Provider != nil {
 			summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 		}
-		break
+	} else {
+		for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
+			job := snapshot.Jobs[index]
+			published := job.Provider != nil && job.Provider.URL != ""
+			if job.Status != StatusSucceeded || !published && (job.Verification == nil || len(job.Verification.Changes) == 0) {
+				continue
+			}
+			summary.Result = &job
+			if published {
+				summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
+			}
+			break
+		}
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
@@ -639,7 +647,8 @@ func threadQuestion(snapshot ThreadSnapshot) string {
 	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil || len(snapshot.Jobs) == 0 {
 		return ""
 	}
-	line := strings.Join(strings.Fields(snapshot.Jobs[len(snapshot.Jobs)-1].Verification.AwaitingAnswer.Question), " ")
+	history := snapshot.stepHistory()
+	line := strings.Join(strings.Fields(history[len(history)-1].Verification.AwaitingAnswer.Question), " ")
 	if runes := []rune(line); len(runes) > ThreadQuestionMaxRunes {
 		return strings.TrimRight(string(runes[:ThreadQuestionMaxRunes-1]), " ") + "…"
 	}
@@ -1130,7 +1139,7 @@ func (s ThreadSnapshot) threadStatus(recovery func(string) bool) ThreadStatus {
 	if s.StepTurn() == NobodyTurn {
 		return ThreadStatusDone
 	}
-	return DeriveThreadStatus(s.Jobs, recovery)
+	return DeriveThreadStatus(s.stepHistory(), recovery)
 }
 
 // DeriveThreadStatus projects the aggregate status from authoritative Job

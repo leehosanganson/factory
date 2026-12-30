@@ -164,7 +164,7 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 	if !back && (turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "") {
 		return nil, "none", nil
 	}
-	for _, job := range s.Jobs {
+	for _, job := range s.stepHistory() {
 		if !job.Status.Terminal() {
 			return nil, "next_run", nil
 		}

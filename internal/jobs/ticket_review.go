@@ -1,5 +1,60 @@
 package restjobs
 
+import "slices"
+
+// An Update is a delivery attempt, never a turn. Keep the actual job list for
+// history positions and optimistic concurrency, including an Update in flight.
+func (s ThreadSnapshot) stepHistory() []Snapshot {
+	if len(s.Steps) == 0 {
+		return s.Jobs
+	}
+	update := func(j Snapshot) bool { return j.Request.UpdateOf != "" }
+	if !slices.ContainsFunc(s.Jobs, update) {
+		return s.Jobs
+	}
+	return slices.DeleteFunc(slices.Clone(s.Jobs), update)
+}
+
+// DeliveredResult follows the current Build, not a previous round's files.
+// A standalone Check answers only for itself. Only a publication to the same
+// open pull request can replace a delivery, never an Update's local reply.
+func (s ThreadSnapshot) DeliveredResult() *Snapshot {
+	if len(s.Steps) == 0 {
+		return nil
+	}
+	step := s.Steps[len(s.Steps)-1]
+	if step.Builder != SkipStep {
+		for i := len(s.Steps) - 1; i >= 0; i-- {
+			step = s.Steps[i]
+			if step.Kind == "build" {
+				break
+			}
+		}
+		if step.Kind != "build" {
+			return nil
+		}
+	}
+	var result *Snapshot
+	for i := range s.Jobs {
+		job := &s.Jobs[i]
+		if job.Status != StatusSucceeded || job.AwaitingAnswer() {
+			continue
+		}
+		if job.ID == step.JobID {
+			if step.Builder == SkipStep && (job.Provider != nil || job.Verification == nil || !job.Verification.AnswerOnly()) {
+				return nil
+			}
+			result = job
+		} else if result != nil && job.Request.UpdateOf == result.ID && result.Provider != nil && job.Provider != nil {
+			p, q := result.Provider, job.Provider
+			if q.State == "open" && q.Commit != "" && q.Provider == p.Provider && q.Repository == p.Repository && q.Number == p.Number && q.Branch == p.Branch {
+				result = job
+			}
+		}
+	}
+	return result
+}
+
 // TicketReview identifies the result separately from the last admitted job.
 // A withdrawn Check can leave its earlier attempts in the history.
 type TicketReview struct {
@@ -27,12 +82,13 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 		return d
 	}
 	step := s.Steps[len(s.Steps)-1]
-	if s.PersonalWork() || !latest.Status.Terminal() {
+	history := s.stepHistory()
+	if s.PersonalWork() || len(history) == 0 {
 		return d
 	}
-	// Updating a pull request changes its delivery, not whose turn it is.
-	for i := len(s.Jobs) - 1; i > 0 && latest.Request.UpdateOf != ""; i-- {
-		latest = &s.Jobs[i-1]
+	latest = &history[len(history)-1]
+	if !latest.Status.Terminal() {
+		return d
 	}
 	paired := step.Builder != SkipStep && step.Checker != SkipStep && step.Checker != OwnerStep
 	if s.Thread.CompletedAt == nil && step.JobID == latest.ID {
@@ -53,36 +109,8 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	if step.Checker == SkipStep && s.StepTurn() != NobodyTurn {
 		return d
 	}
-	var result *Snapshot
-	if step.Builder == SkipStep {
-		// A standalone check only answers for itself, even after a rejected build.
-		if step.JobID != latest.ID || latest.Provider != nil || latest.Verification == nil || !latest.Verification.AnswerOnly() {
-			return d
-		}
-		result = latest
-	} else {
-		for i := len(s.Steps) - 1; i >= 0; i-- {
-			if s.Steps[i].Kind != "build" {
-				continue
-			}
-			for j := len(s.Jobs) - 1; j >= 0; j-- {
-				if s.Jobs[j].ID == s.Steps[i].JobID {
-					result = &s.Jobs[j]
-					break
-				}
-			}
-			break
-		}
-	}
-	if result != nil && result.Provider != nil {
-		for i := range s.Jobs {
-			update := &s.Jobs[i]
-			if update.Request.UpdateOf == result.ID && update.Status == StatusSucceeded && update.Provider != nil {
-				result = update
-			}
-		}
-	}
-	if result == nil || result.Status != StatusSucceeded || result.AwaitingAnswer() {
+	result := s.DeliveredResult()
+	if result == nil {
 		return d
 	}
 	if step.Checker != SkipStep && (s.hasCriteria || !step.finished) {

@@ -11,6 +11,7 @@ CREATE TABLE factory_ticket_steps (
     builder TEXT NOT NULL,
     checker TEXT NOT NULL CHECK (checker <> builder OR checker IN ('@skip','@owner')),
     round INTEGER NOT NULL CHECK (round IN (1,2)),
+    published BOOLEAN NOT NULL DEFAULT FALSE,
     report TEXT NOT NULL DEFAULT '',
     finished BOOLEAN NOT NULL DEFAULT FALSE,
     -- Keep the step choice after its queued job leaves the ticket.

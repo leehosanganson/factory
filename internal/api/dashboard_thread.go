@@ -534,16 +534,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			gitLabID = result.ID
 		}
 	}
-	// Questions and repeat checks can separate a report from its build.
-	checks := make(map[string][]restjobs.TicketStep)
-	var build string
-	for _, step := range snapshot.Steps {
-		if step.Kind == "build" {
-			build = step.JobID
-		} else if step.Report != nil && step.Report.Commit != "" {
-			checks[build] = append(checks[build], step)
-		}
-	}
+	delivered := snapshot.DeliveredResult()
 	fresh := h.freshChoice(ctx, snapshot, caller.ID, nil)
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
@@ -624,12 +615,16 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
 			pullRequest.Commit = job.Provider.Commit
 		}
-		if pullRequest != nil && (latest || selected || gitLabID == job.ID || len(checks[job.ID]) > 0) {
+		current := delivered != nil && delivered.ID == job.ID
+		if pullRequest != nil && (latest || selected || gitLabID == job.ID || current) {
 			requests := h.resultReviews(ctx, job)
 			*pullRequest = requests[0]
 			pullRequest.additional = requests[1:]
-			for _, step := range checks[job.ID] {
-				h.markCheckedHead(ctx, step, pullRequest.Head)
+			if current {
+				step := snapshot.Steps[len(snapshot.Steps)-1]
+				if step.Report != nil && !step.Report.Stale {
+					h.markCheckedHead(ctx, step, pullRequest.Head)
+				}
 			}
 			if pullRequest.MergeBlocked == "pending" && len(requests) == 1 || !latest || snapshot.Thread.CompletedAt != nil {
 				pullRequest.MergeBlocked = ""

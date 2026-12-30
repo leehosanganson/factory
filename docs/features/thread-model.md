@@ -34,7 +34,7 @@ An unclear answer, missing proof or changed criteria during a check asks the per
 
 Approval requires a passing check on the current criteria and, for a published change, the current pull request commit unless the person skipped Check or removed all criteria. A skipped Check, including its earlier questions, leaves only the current build for review. After skipping Build, a passing standalone Check offers only its answer, never a previous change. If the check is missing or out of date, `POST /v1/threads/{id}/merge` returns `409 stale_check` and leaves the ticket open. When `review.restart` is true, the owner or submitter can post a new ticket job to repeat just Check. The task need not match an earlier job.
 
-An automatic pull request update is not a step and starts no Check. The earlier Check does not count for the new commit. Choose **Check again** to check the updated pull request.
+An automatic pull request update is not a step. Queuing, retrying or finishing one never changes the turn or a skipped step. Approval and Check use the last successful publication to the open pull request, even after a failed or stopped update. If an update publishes a new commit, choose **Check again** before approval unless you skipped Check or removed all criteria.
 
 ## Waiting for other tickets
 
