@@ -318,6 +318,23 @@ func (m *Manager) createRevisionContext(ctx context.Context, jobID string, gener
 }
 
 func (w Workspace) PrepareHistory(ctx context.Context, root, review, branch string) error {
+	// Keep the original push boundary outside the agent's checkout. Unshallowing
+	// for checks removes .git/shallow without bringing back old file contents.
+	if w.SourceRevision.Commit != "" {
+		dir := filepath.Dir(w.WorktreePath)
+		file, err := os.CreateTemp(dir, ".factory-push-base-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(file.Name())
+		_, err = file.WriteString(w.SourceRevision.Commit + "\n")
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		if err := os.Rename(file.Name(), filepath.Join(dir, ".factory-push-base")); err != nil {
+			return err
+		}
+	}
 	// The detached checkout already has its files. Add commits and trees only,
 	// without persisting a URL or replacing the index or any unsent work.
 	fetch := func(source, ref string) error {

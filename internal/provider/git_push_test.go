@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
 func TestPublicationRemoteRejectsURLRewrites(t *testing.T) {
@@ -201,8 +203,66 @@ func TestGitHubPushIgnoresCommitGraph(t *testing.T) {
 	}
 }
 
-// Job workspaces have only the newest commit of main, and main can move on while the agent works.
 func TestGitHubPushFromShallowWorkspaceAfterMainMoved(t *testing.T) {
+	t.Run("filtered", testFilteredWorkspacePush)
+	t.Run("shallow", testShallowWorkspacePush)
+}
+
+func testFilteredWorkspacePush(t *testing.T) {
+	source, _ := gitLabPushWorktree(t)
+	runGit(t, source, "branch", "-M", "main")
+	old := strings.TrimSpace(string(gitOutputForTest(t, source, "rev-parse", "HEAD:file")))
+	replace := func(dir, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "file"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, dir, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "-qam", text)
+	}
+	replace(source, "base")
+	source, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: source, ResultsRoot: results})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := manager.Create(testJobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.PrepareHistory(t.Context(), source, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	worktree := ws.WorktreePath
+	objects := gitOutputForTest(t, worktree, "rev-list", "--objects", "--missing=print", "origin/main")
+	if !strings.Contains(string(objects), "?"+old) {
+		t.Fatal("expected history without the original file contents")
+	}
+	replace(worktree, "ticket")
+	commit := strings.TrimSpace(string(gitOutputForTest(t, worktree, "rev-parse", "HEAD")))
+	replace(source, "upstream")
+	seen := filepath.Join(t.TempDir(), "seen")
+	bare, _ := localGitHubPush(t, `test ! -e "$2/shallow" || cp "$2/shallow" '`+seen+`'`)
+	runGit(t, source, "push", "-q", bare, "HEAD:refs/heads/main")
+	if err := pushGitHubForTest(worktree, commit); err != nil {
+		t.Fatal(err)
+	}
+	if got := remoteBranch(t, bare); got != commit {
+		t.Fatalf("remote branch = %q, want %q", got, commit)
+	}
+	runGit(t, bare, "fsck", "--connectivity-only")
+	if got, err := os.ReadFile(seen); err != nil || string(got) != ws.SourceRevision.Commit+"\n" {
+		t.Fatalf("push boundary = %q (%v), want original checkout %s", got, err, ws.SourceRevision.Commit)
+	}
+}
+
+func testShallowWorkspacePush(t *testing.T) {
 	source, _ := gitLabPushWorktree(t)
 	author := []string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit", "--allow-empty", "-qm"}
 	runGit(t, source, append(author, "base")...)
