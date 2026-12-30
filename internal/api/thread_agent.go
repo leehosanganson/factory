@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,10 +17,11 @@ import (
 
 // ticketInput is what POST /v1/threads adds for a Thread created without a run.
 type ticketInput struct {
-	owner string
+	backlog bool
+	owner   string
 }
 
-// ticketFields reads "start" and "owner" from a Thread creation body. It returns nil for a
+// ticketFields reads "start", "backlog" and "owner" from a Thread creation body. It returns nil for a
 // Thread created with a run, the default, and writes the error itself when the body is invalid.
 // A ticket takes a task, a repository and an optional owner; it never names an agent, since
 // assigning one is what starts the first Job.
@@ -30,6 +32,11 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 			writeError(w, http.StatusBadRequest, "invalid_request", "Start must be true or false.")
 			return nil, false
 		}
+	}
+	var backlog bool
+	if raw, ok := fields["backlog"]; ok && (start || string(raw) == "null" || json.Unmarshal(raw, &backlog) != nil) {
+		writeError(w, 400, "invalid_request", "Backlog must be true or false with start false.")
+		return nil, false
 	}
 	_, hasOwner := fields["owner"]
 	if start {
@@ -47,14 +54,14 @@ func (h *Handler) ticketFields(w http.ResponseWriter, r *http.Request, person vi
 		}
 	}
 	if _, ok := fields["sources"]; ok {
-		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria and owner.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria, backlog and owner.")
 		return nil, false
 	}
 	if _, ok := fields["web_research"]; ok {
-		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria and owner.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "A Thread created with start false takes only repository, task, criteria, backlog and owner.")
 		return nil, false
 	}
-	input := &ticketInput{}
+	input := &ticketInput{backlog: backlog}
 	var alias string
 	_ = json.Unmarshal(fields["repository"], &alias) // The caller refuses a bad project after the owner.
 	if alias = strings.TrimSpace(alias); !person.CanOpen(alias) {
@@ -121,11 +128,19 @@ func (h *Handler) assignmentAllowed(alias string) bool {
 // that nobody named yet may be on a computer that has not reported. It is gone only when it was there since the restart
 // and no report has it any more.
 func (h *Handler) assignmentProject(alias string) (allowed, certain bool) {
-	if h.repositoryAllowed(alias) {
+	return h.assignmentIn(context.Background(), alias)
+}
+
+func (h *Handler) assignmentIn(ctx context.Context, alias string) (allowed, certain bool) {
+	allowed, folder, err := h.repositoryAdmission(ctx, alias)
+	if err != nil {
+		return false, !errors.Is(err, errLocationUnknown)
+	}
+	if allowed {
 		h.folders.met(alias)
 		return true, true
 	}
-	if h.folders == nil || h.folderTaken()(alias) {
+	if !folder {
 		return false, true
 	}
 	return h.folders.find(h.folderWorkers(), alias)
@@ -207,9 +222,11 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			h.writeManagerError(w, err)
 			return
 		}
-		if current.Thread.CompletedAt == nil && !h.assignmentAllowed(restjobs.ThreadRepository(current)) {
-			writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
-			return
+		if current.Thread.CompletedAt == nil {
+			if allowed, _ := h.assignmentIn(r.Context(), restjobs.ThreadRepository(current)); !allowed {
+				writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
+				return
+			}
 		}
 	}
 	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)

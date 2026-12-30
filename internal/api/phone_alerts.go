@@ -496,8 +496,9 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, name
 		GetThreadForPrincipal(id, principalID string) (restjobs.ThreadSnapshot, error)
 	}); ok {
 		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
+			ctx := h.notebookOperation(context.Background())
 			if label := restjobs.ThreadTitle(snapshot.Jobs); label != "" && named {
-				title = alertSubject(label, h.notebookHandOffTitle(owner, snapshot.Jobs))
+				title = alertSubject(label, h.notebookHandOffTitle(ctx, owner, snapshot.Jobs))
 			}
 			if n := len(snapshot.Jobs); n > 0 {
 				switch snapshot.Jobs[n-1].Status {
@@ -508,7 +509,7 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, name
 				}
 			}
 			if !needsAnswer && named {
-				review = h.notebookReviewLink(owner, link, snapshot.Jobs)
+				review = h.notebookReviewLink(ctx, owner, link, snapshot.Jobs)
 			}
 		}
 	}
@@ -547,12 +548,12 @@ func alertSubject(request, notebook string) string {
 // notebookHandOffTitle is the display title of the notebook that the Thread's latest hand-off went to. It is
 // empty unless the owner is the operator, since notebook names are for the operator only, and unless that
 // notebook is ready in a fresh folder report. The folder report is already in memory, so no Worker call is made.
-func (h *Handler) notebookHandOffTitle(owner string, jobs []restjobs.Snapshot) string {
+func (h *Handler) notebookHandOffTitle(ctx context.Context, owner string, jobs []restjobs.Snapshot) string {
 	if owner == "" || h.config.DashboardOperatorID == "" || owner != h.config.DashboardOperatorID || len(jobs) == 0 {
 		return ""
 	}
 	repository := jobs[len(jobs)-1].Request.Repository
-	for _, notebook := range h.readyNotebooks() {
+	for _, notebook := range h.readyNotebooks(ctx) {
 		if notebook.Name == repository {
 			if cleanAlertText(notebook.Title, maxAlertNotebookRunes) != "" {
 				return notebook.Title
@@ -566,12 +567,12 @@ func (h *Handler) notebookHandOffTitle(owner string, jobs []restjobs.Snapshot) s
 // notebookReviewLink is the link to the review of the operator's latest hand-off to a notebook when it
 // succeeded. It is empty for anyone else, for a Thread that is not a notebook hand-off, and when the
 // message has no link to build on. The link opens the review only; the result is not in the message.
-func (h *Handler) notebookReviewLink(owner, link string, jobs []restjobs.Snapshot) string {
+func (h *Handler) notebookReviewLink(ctx context.Context, owner, link string, jobs []restjobs.Snapshot) string {
 	if link == "" || h.config.DashboardOperatorID == "" || owner != h.config.DashboardOperatorID || len(jobs) == 0 {
 		return ""
 	}
 	latest := jobs[len(jobs)-1]
-	if latest.Status != restjobs.StatusSucceeded || !slices.Contains(h.readyNotebookNames(), latest.Request.Repository) {
+	if latest.Status != restjobs.StatusSucceeded || !slices.Contains(h.readyNotebookNames(ctx), latest.Request.Repository) {
 		return ""
 	}
 	return link + notebookReviewHash(latest.Request.Repository, latest.ID)

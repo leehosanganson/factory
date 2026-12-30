@@ -163,10 +163,14 @@ func folderSnapshot(t *testing.T, dir string) string {
 type scriptAgent struct {
 	host   *hostsandbox.Sandbox
 	script string
+	prompt *string
 	env    []string
 }
 
 func (a scriptAgent) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if a.prompt != nil {
+		*a.prompt = task.Prompt
+	}
 	cmd := a.host.Command(ctx, hostsandbox.Job{WorkDir: task.WorkDir, StateDir: task.StateDir}, "sh", "-ec", a.script)
 	cmd.Dir, cmd.Env = task.WorkDir, a.env
 	output, err := cmd.CombinedOutput()
@@ -200,7 +204,7 @@ func localPush(t *testing.T, root string) string {
 	bin := t.TempDir()
 	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
 export GIT_ALLOW_PROTOCOL=file
-case " $* " in *' push --porcelain '*)
+case " $* " in *' push --porcelain '*|*' clone --template='*)
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+restprovider.GitHubWebOrigin+`/acme/widget.git' ;;
 esac
 exec '`+real+`' "$@"
@@ -211,6 +215,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	review                     *restjobs.RemotePublicationPolicy
 	gitlab                     bool
 	secretCheck                bool
 	published                  string
@@ -326,6 +331,9 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
 		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+		if controller.review != nil {
+			claim.Publication = controller.review
+		}
 		if controller.gitlab {
 			claim.Publication.Provider = "gitlab"
 			claim.Publication.BaseURL = "https://gitlab.example.org"
@@ -345,6 +353,57 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestReviewCheckout(t *testing.T) {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten"} {
+		t.Run(mode, func(t *testing.T) {
+			root, run := newDownloadTestRepo(t)
+			results := resolvedTempDir(t)
+			bare := localPush(t, root)
+			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
+			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
+			c := &agentGitController{delivery: true}
+			p := restprovider.NewGitHubPublisher("fake", nil, nil)
+			if mode == "returning" || mode == "dirty" {
+				script := "echo ok"
+				if mode == "dirty" {
+					script = "echo draft > keep.txt; exit 1"
+				}
+				runScriptAttempt(t, c, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
+			}
+			mustWrite(t, filepath.Join(root, "keep.txt"), "human\n", 0600)
+			run("commit", "-qam", "human")
+			run("push", bare, "HEAD:refs/heads/"+branch)
+			if mode == "rewritten" {
+				previous = strings.Repeat("d", 40)
+			}
+			if mode == "returning" {
+				previous = strings.TrimSpace(run("rev-parse", "HEAD"))
+			}
+			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
+			var prompt string
+			runScriptAttempt(t, c, 1, scriptAgent{script: "grep -qx human keep.txt", prompt: &prompt}, []string{"true"}, root, results, p)
+			switch mode {
+			case "dirty", "rewritten":
+				want := "review_history"
+				if mode == "dirty" {
+					want = "review_local"
+					data, _ := os.ReadFile(filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree", "keep.txt"))
+					if string(data) != "draft\n" {
+						t.Fatal("lost draft")
+					}
+				}
+				if prompt != "" || string(c.finished.Evidence.Failure) != want {
+					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+				}
+			default:
+				if c.finished.Status != restjobs.StatusSucceeded || prompt == "" || (mode == "fresh" && !strings.Contains(prompt, "person added commits")) {
+					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+				}
+			}
+		})
+	}
 }
 
 func TestCopyAfterLostPush(t *testing.T) {

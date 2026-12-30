@@ -106,6 +106,7 @@ var agentProjectRoutes = map[string]string{
 	"/v1/threads/{id}/owner":                   "PUT",
 	"/v1/threads/{id}/agent":                   "PUT",
 	"/v1/threads/{id}/due-date":                "PUT",
+	"/v1/threads/{id}/position":                "PUT",
 	"/v1/threads/{id}/priority":                "PUT",
 	"/v1/threads/{id}/labels":                  "PUT",
 	"/v1/threads/{id}/criteria":                "POST",

@@ -32,7 +32,7 @@ type GoalPeople = { people: Person[]; creator?: string };
 // GoalRef is the Goal a request belongs to, as a request detail shows it.
 export type GoalRef = { id: string; name: string };
 // todo counts the tickets no one has started; they are not in progress. An older server leaves it out.
-type Progress = { total: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
+type Progress = { total: number; backlog?: number; todo?: number; review?: number; stopped?: number; done: number; in_progress: number; needs_attention: number };
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; can_delete: boolean; owner: string; owner_name: string; due_date: string | null; created_by?: string; created_at: string; updated_at: string };
 // An older server sends neither plan_state nor proposals. proposals counts those the reader may see.
 export type GoalListItem = Goal & { progress: Progress; open_due_dates?: string[]; plan_state?: 'none' | 'assigned' | StatusKey; proposals?: number };
@@ -69,6 +69,7 @@ const requestRank: Record<StatusKey, number> = { needs_you: 0, failed: 0, review
 function GoalProgress({ progress }: { progress: Progress }) {
   const summary = `${progress.done} of ${progress.total} done`;
   const counts = [
+    { n: progress.backlog, status: statuses.todo, word: 'in Backlog' },
     { n: progress.todo, status: statuses.todo, word: 'to do' },
     { n: progress.in_progress, status: statuses.working, word: 'in progress' },
     { n: progress.needs_attention, status: statuses.needs_you, word: progress.needs_attention === 1 ? 'needs attention' : 'need attention' },

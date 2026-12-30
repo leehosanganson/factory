@@ -248,6 +248,33 @@ test('a change of who can open a project reaches a signed-in member without a re
   await expect(lock(row('Spring at the cafe'))).toBeVisible();
 });
 
+for (const scope of ['Mine', 'Everyone']) test(`${scope} drops revoked tickets even when the list refresh fails`, async ({ page }) => {
+  await page.addInitScript(() => {
+    class LiveStream extends EventTarget {
+      constructor() {
+        super();
+        queueMicrotask(() => this.dispatchEvent(new Event('ready')));
+      }
+      close() {}
+    }
+    Object.assign(window, { EventSource: LiveStream });
+  });
+  const world = await openAsTeammate(page);
+  if (scope === 'Everyone') await page.getByRole('button', { name: scope, exact: true }).click();
+  await page.getByRole('button', { name: 'Load older tickets', exact: true }).click();
+  const revoked = page.locator('[data-thread-id^="site"]');
+  const retained = page.locator('[data-thread-id^="fixture"]');
+  await expect(revoked).toHaveCount(2);
+  await expect(retained).toHaveCount(2);
+  await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ status: 503, json: {} }));
+  world.repositories = ['fixture'];
+  world.limited = [];
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.board-error')).toBeVisible();
+  await expect(revoked).toHaveCount(0);
+  await expect(retained).toHaveCount(2);
+});
+
 test('an open request goes away when its project closes', async ({ page }) => {
   const world = await openAsTeammate(page);
   await page.route('**/ui/api/v1/threads/site', route => route.fulfill(!world.repositories.includes('site') ? { status: 404, json: { error: { code: 'not_found', message: 'Resource not found.' } } } : { json: { thread: { id: 'site', title: 'Work on site', project: 'site', mine: true, status: 'todo', created_at: '2026-12-10T09:00:00Z', updated_at: '2026-12-10T09:00:00Z' }, jobs: [] } }));

@@ -143,7 +143,7 @@ func TestBoardFieldsReachEveryView(t *testing.T) {
 	if _, err := manager.SetThreadLabelsAs(id, "alice", false, []string{"Design"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.MoveThreadAs(id, "alice", false, "", plain); err != nil {
+	if _, err := manager.MoveThreadAs(id, "alice", false, "", plain, nil); err != nil {
 		t.Fatal(err)
 	}
 	handler := ownerControlHandler(t, manager)

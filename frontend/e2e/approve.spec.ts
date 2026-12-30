@@ -96,7 +96,7 @@ test.describe('Approve on the review sheet', () => {
     await expect(approve).toHaveText('Approve');
     const link = sheet(page).locator('.decision-actions').getByRole('link', { name: 'Review changes, pull request #3' });
     await expect(link).toHaveAttribute('href', prLink);
-    await expect(link).toHaveText('Review changes');
+    await expect(link).toHaveText('Review PR #3');
     // The review happens here, so nothing says it waits on GitHub.
     await expect(sheet(page)).not.toContainText('Waiting for your review');
     await expect(sheet(page).locator('.outcome-sentence')).toHaveCount(0);
