@@ -513,6 +513,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if gitProjectsClaimable {
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
+	folders.ContinuePR = r.Header.Get("Factory-Continue-PR") == "2"
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
 	if h.harness.compute[request.WorkerID].paused {
 		// Without a selection the store hands out nothing new. It still repeats a run that this same claim got before the
@@ -523,7 +524,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.ContinuePR || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)

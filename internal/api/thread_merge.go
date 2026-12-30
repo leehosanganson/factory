@@ -52,7 +52,8 @@ var mergeRefusals = []mergeRefusal{
 	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
 	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
 	{restprovider.ErrMergeConflict, http.StatusConflict, "conflicts", "This change conflicts with newer work. Send it back to fix the conflicts."},
-	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "The project changed. Update before approving."},
+	{restprovider.ErrComparisonUnavailable, http.StatusServiceUnavailable, "comparison_unavailable", restprovider.ErrComparisonUnavailable.Error()},
+	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "The project changed. Review it again."},
 	{restprovider.ErrMergeHeadChanged, http.StatusConflict, "branch_changed", "The pull request changed after this run. Review it on GitHub."},
 	{restprovider.ErrMergeNotPermitted, http.StatusUnprocessableEntity, "not_permitted", "Factory's GitHub access may not merge this pull request."},
 	{restprovider.ErrMergeClosed, http.StatusConflict, "pr_closed", "This pull request was closed on GitHub."},
@@ -127,7 +128,7 @@ func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapsh
 }
 
 func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
-	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && !pr.Review.Behind && !pr.Review.Unchecked && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
+	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && !pr.Review.ComparisonUnavailable && !pr.Review.Behind && !pr.Review.Unchecked && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
 }
 
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
@@ -261,6 +262,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			writeMergeError(w, restprovider.ErrMergeHeadChanged)
 			return
 		}
+		if review.ComparisonUnavailable {
+			writeMergeError(w, restprovider.ErrComparisonUnavailable)
+			return
+		}
 		if review.Behind {
 			writeMergeError(w, restprovider.ErrMergeBehind)
 			return
@@ -274,7 +279,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	// move between the fresh review and GitHub applying the merge.
 	head := job.Provider.Commit
 	// Recheck after the provider reads, just before the irreversible PUT.
-	authorize := func(base string) error {
+	authorize := func(base, commit string) error {
 		current, err := person.fresh().OwnThread(threadID)
 		if err != nil {
 			return err
@@ -286,7 +291,13 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
 			return restjobs.ErrNotFound
 		}
-		return checkBase(shownBase, base)
+		if err := checkBase(shownBase, base); err != nil {
+			return err
+		}
+		if commit != review.BaseSHA {
+			return restprovider.ErrMergeBehind
+		}
+		return nil
 	}
 	result := restprovider.MergeResult{AlreadyMerged: review.State == "merged"}
 	if !result.AlreadyMerged {

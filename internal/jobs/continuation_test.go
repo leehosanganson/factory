@@ -29,9 +29,17 @@ func TestPostgresReviewUpdate(t *testing.T) {
 	if job.Status != StatusQueued {
 		t.Fatal("not queued while offline")
 	}
-	next, err := s.ClaimRemoteAttempt(t.Context(), "update-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+	if _, err := s.ClaimRemoteAttempt(t.Context(), "old-claim", "old", "boot", []string{"widget"}, false); err != ErrNoQueuedJobs {
+		t.Errorf("older worker took update: %v", err)
+	}
+	next, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "update-claim", "remote-worker", "remote-boot", []string{"widget"}, FolderEligibility{ContinuePR: true}, false, nil, []HarnessSelection{{}})
 	if err != nil || next.Job.Request.UpdateOf != first.Job.ID {
 		t.Fatal("lost update", err)
+	}
+	must(t, s.FinishRemoteAttempt(next.Attempt, StatusFailed, VerificationEvidence{}))
+	_, retry, _, err := s.AdmitThreadJobAs(thread, "retry", "alice", request)
+	if err != nil || retry.ID == job.ID || retry.Request.UpdateOf != first.Job.ID {
+		t.Fatal("retry", err)
 	}
 }
 

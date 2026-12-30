@@ -13,15 +13,16 @@ import (
 // Merge refusals. Callers match them with errors.Is to explain why GitHub did
 // not merge; the wrapped text adds at most GitHub's short message.
 var (
-	ErrMergeChecksPending  = errors.New("required checks have not finished")
-	ErrMergeChecksFailed   = errors.New("required checks failed")
-	ErrMergeReviewRequired = errors.New("a required review is missing")
-	ErrMergeBehind         = errors.New("the branch is behind its base and must be updated")
-	ErrMergeConflict       = errors.New("the pull request has merge conflicts")
-	ErrMergeHeadChanged    = errors.New("the pull request head changed")
-	ErrMergeNotPermitted   = errors.New("the GitHub token may not merge this pull request")
-	ErrMergeClosed         = errors.New("the pull request is closed without merging")
-	ErrMergeRefused        = errors.New("GitHub refused the merge")
+	ErrMergeChecksPending    = errors.New("required checks have not finished")
+	ErrMergeChecksFailed     = errors.New("required checks failed")
+	ErrMergeReviewRequired   = errors.New("a required review is missing")
+	ErrComparisonUnavailable = errors.New("Factory cannot compare this with main right now.")
+	ErrMergeBehind           = errors.New("the branch is behind its base and must be updated")
+	ErrMergeConflict         = errors.New("the pull request has merge conflicts")
+	ErrMergeHeadChanged      = errors.New("the pull request head changed")
+	ErrMergeNotPermitted     = errors.New("the GitHub token may not merge this pull request")
+	ErrMergeClosed           = errors.New("the pull request is closed without merging")
+	ErrMergeRefused          = errors.New("GitHub refused the merge")
 	// ErrMergeUnavailable may hide a merge that went through; call Merge again, which reports AlreadyMerged.
 	ErrMergeUnavailable = errors.New("GitHub is unavailable")
 )
@@ -55,8 +56,8 @@ func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number i
 }
 
 // MergeIf reads the pull request and calls authorize before each merge PUT, with
-// the base branch GitHub just reported, empty when it reported none.
-func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func(base string) error) (MergeResult, error) {
+// the base branch and commit GitHub just reported.
+func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func(base, commit string) error) (MergeResult, error) {
 	if ctx == nil || !g.MergeReady() {
 		return MergeResult{}, errors.New("GitHub provider is not configured")
 	}
@@ -71,8 +72,11 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 			State          string  `json:"state"`
 			Merged         *bool   `json:"merged"`
 			MergeCommitSHA *string `json:"merge_commit_sha"`
-			Mergeable      *bool   `json:"mergeable"`
-			MergeableState string  `json:"mergeable_state"`
+			Head           struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+			Mergeable      *bool  `json:"mergeable"`
+			MergeableState string `json:"mergeable_state"`
 			Base           struct {
 				SHA string `json:"sha"`
 				Ref string `json:"ref"`
@@ -95,14 +99,22 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 		if pr.State != "open" {
 			return MergeResult{}, ErrMergeClosed
 		}
-		if pr.Base.SHA != "" && expectedHeadSHA != "" {
-			if update, _ := g.needsUpdate(ctx, endpoint, pr.Base.SHA, expectedHeadSHA, pr.Mergeable); update {
+		if expectedHeadSHA != "" {
+			if ValidHeadSHA(pr.Head.SHA) && !strings.EqualFold(pr.Head.SHA, expectedHeadSHA) {
+				g.forgetReview(repository, number)
+				return MergeResult{}, ErrMergeHeadChanged
+			}
+			switch g.compareReview(ctx, endpoint, pr.Base.SHA, pr.Head.SHA, pr.Mergeable) {
+			case unavailable:
+				g.forgetReview(repository, number)
+				return MergeResult{}, ErrComparisonUnavailable
+			case overlap, tooLarge:
 				g.forgetReview(repository, number)
 				return MergeResult{}, ErrMergeBehind
 			}
 		}
 		if authorize != nil {
-			if err := authorize(pr.Base.Ref); err != nil {
+			if err := authorize(pr.Base.Ref, pr.Base.SHA); err != nil {
 				g.forgetReview(repository, number)
 				return MergeResult{}, err
 			}

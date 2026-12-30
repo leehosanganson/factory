@@ -80,6 +80,7 @@ type PullRequestReview = {
   at?: string;
   behind?: boolean;
   unchecked?: boolean;
+  comparison_unavailable?: boolean;
   // base is the branch the pull request goes into.
   base?: string;
 };
@@ -878,12 +879,14 @@ export function RequestReview(props: ReviewProps) {
   });
   const movedDuringRun = latest?.delivery?.reason === 'review_moved' && latest.delivery.state === 'refused';
   const progress = working ? latest?.steps?.at(-1) : undefined;
-  const updateLine = movedDuringRun ? 'Project changed again' : latest?.pull_request?.review?.unchecked ? 'Could not compare all files.'
+  const pullReview = [...threadJobs].reverse().find(row => row.pull_request?.review)?.pull_request?.review;
+  const updateLine = movedDuringRun ? 'Project changed again' : !working && pullReview?.comparison_unavailable ? 'Factory cannot compare this with main right now.'
+    : !working && pullReview?.unchecked ? 'Could not compare all files.'
     : progress?.conflict ? (agent || 'Agent') + ' is resolving a conflict in ' + progress.conflict
     : progress?.code === 'checking' ? 'Checking' : progress?.code === 'updating' ? 'Updating' : '';
   useAnnounceChange(updateLine);
   const pullURL = [...threadJobs].reverse().find(row => row.pull_request)?.pull_request?.url;
-  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine } : undefined);
+  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine, conflict: progress?.conflict } : undefined);
   const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
@@ -1084,7 +1087,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const held = delivery?.state === 'held';
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const canStartAgain = !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const updateTarget = (key === 'review' || key === 'failed') && threadJobs.find(row => row.pull_request?.update);
+  const canStartAgain = !updateTarget && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
   const notesResult = review.notes?.shown ? review.notes : undefined;
@@ -1161,8 +1165,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     {!copy && !reasonFirst && said}
   </>;
   // Something waits for this person's decision, so the row is there.
-  const update = key === 'review' && job?.pull_request?.update && threadRepository && <button type="button" className="approve-button" disabled={threadPending}
-    onClick={() => void sendFollowup({ repository: threadRepository, task: 'Update this pull request. Resolve only the conflicts and keep both edits where possible.' }, 'Updating', job.id)}>Update</button>;
+  const update = updateTarget && threadRepository && <button type="button" className="approve-button" disabled={threadPending}
+    onClick={() => void sendFollowup({ repository: threadRepository, task: 'Update this pull request. Resolve only the conflicts and keep both edits where possible.' }, 'Updating', updateTarget.id)}>Update</button>;
   const deciding = !!update || approvable || notesRow || (held && open) || !!moved;
   // Only the newest successful change can still need a merge after a follow-up.
   const result = !target && !pendingAnswer && !threadStopping && !cr.gitlab && (key === 'review' || key === 'failed' || key === 'stopped')

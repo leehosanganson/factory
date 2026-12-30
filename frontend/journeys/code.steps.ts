@@ -37,18 +37,18 @@ Then('I can review PR number 3 before approving', async ({ page }) => {
 
 const changePath = '**/ui/api/v1/threads/review-correction';
 const changed = (page: Page) => review(page).getByRole('region', { name: 'Changed' });
-async function showUpdate(page: Page, phase: 'conflict' | 'updating' | 'checking' | 'behind' | 'ready', id: string) {
+async function showUpdate(page: Page, phase: 'conflict' | 'updating' | 'checking' | 'behind' | 'failed' | 'ready', id: string) {
   const at = new Date().toISOString();
   const running = phase === 'updating' || phase === 'conflict' || phase === 'checking';
-  const thread = { id: 'review-correction', title: 'Map labels', project: 'site', status: running ? 'in_progress' : 'done', created_at: at, updated_at: at };
+  const thread = { id: 'review-correction', title: 'Map labels', project: 'site', status: running ? 'in_progress' : phase === 'failed' ? 'failed' : 'done', created_at: at, updated_at: at };
   const url = 'https://github.com/example/site/pull/3';
   const assets = [{ kind: 'pull_request', number: 3, url, state: 'open', at }];
   const result = { id, status: 'succeeded', created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title }, reply: 'Kept both labels.',
     changes: [{ path: 'map.ts', added: 2, deleted: 1 }], verification: { checks: [{ name: 'tests', outcome: 'passed' }] },
-    pull_request: { number: 3, url, commit: checkedCommit, can_merge: phase === 'ready', update: phase === 'behind', review: { state: 'waiting' } } };
-  const job = { ...result, id: id + '-next', agent: 'Pip', status: 'running', reply: undefined, verification: undefined, changes: undefined, pull_request: undefined,
+    pull_request: { number: 3, url, commit: checkedCommit, can_merge: phase === 'ready', update: phase === 'behind' || phase === 'failed', review: { state: 'waiting' } } };
+  const job = { ...result, id: id + '-next', agent: 'Pip', status: phase === 'failed' ? 'failed' : 'running', reply: undefined, verification: undefined, changes: undefined, pull_request: undefined,
     steps: [{ code: phase === 'checking' ? 'checking' : 'updating', conflict: phase === 'conflict' ? 'map.ts' : undefined, at }] };
-  await page.route(changePath, route => route.fulfill({ json: { thread, assets, jobs: running ? [result, job] : [result] } }));
+  await page.route(changePath, route => route.fulfill({ json: { thread, assets, jobs: running || phase === 'failed' ? [result, job] : [result] } }));
 }
 When('the project changes the same file', async ({ page }) => {
   await page.route(changePath + '/comments', async route => {
@@ -78,6 +78,7 @@ Then('Changed says {word} instead of offering approval', async ({ page }, status
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
 });
 When('the project checks start again', async ({ page }) => { await showUpdate(page, 'checking', 'run-1'); await page.reload(); });
+When('the update fails a required check', async ({ page }) => { await showUpdate(page, 'failed', 'run-1'); await page.reload(); });
 When('the new checks pass', async ({ page }) => { await showUpdate(page, 'ready', 'run-2'); await page.reload(); });
 When('the project moves again as I approve', async ({ page }) => {
   await page.route(changePath + '/merge', async route => {

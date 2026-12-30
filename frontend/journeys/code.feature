@@ -54,6 +54,10 @@ Feature: Work on code in a folder
     Then Changed says Updating instead of offering approval
     When the project checks start again
     Then Changed says Checking instead of offering approval
+    When the update fails a required check
+    Then I can update instead of approving
+    When I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
     When the new checks pass
     Then I can review PR number 3 before approving
     When the project moves again as I approve

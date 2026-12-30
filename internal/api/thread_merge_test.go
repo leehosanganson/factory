@@ -104,6 +104,10 @@ type mergeFixture struct {
 	threadID string
 }
 
+func currentGitHubReview(head string) *fakeGitHub {
+	return &fakeGitHub{base: "main", baseSHA: strings.Repeat("b", 40), head: head, comparison: `{"behind_by":0}`}
+}
+
 func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status restjobs.Status) *mergeFixture {
 	t.Helper()
 	manager := newTestManager(t, managerConfig(4, 16, 8))
@@ -124,7 +128,7 @@ func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status rest
 	if _, err := manager.AssignThreadOwnerAs(created.Thread.ID, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeGitHub{}
+	fake := currentGitHubReview(outcome.Commit)
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	handler := newTestHandler(t, manager, nil)
@@ -250,10 +254,11 @@ func TestReviewExplicitUpdate(t *testing.T) {
 		t.Fatal("started on open", err)
 	}
 	id := snapshot.Jobs[0].ID
+	key := "update-" + id
 	press := func(user restserver.Principal, want int) {
 		req := httptest.NewRequest(http.MethodPost, path+"/jobs", strings.NewReader(fmt.Sprintf(`{"repository":"widget","task":"Update","update_of":%q}`, id)))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Idempotency-Key", "update-"+id)
+		req.Header.Set("Idempotency-Key", key)
 		res := httptest.NewRecorder()
 		f.handler.ServeAsDashboardSubmitter(res, req, user)
 		if res.Code != want {
@@ -267,6 +272,21 @@ func TestReviewExplicitUpdate(t *testing.T) {
 	if err != nil || len(snapshot.Jobs) != 2 || snapshot.Jobs[1].Request.UpdateOf != id {
 		t.Fatal("expected one update", err)
 	}
+	claim, err := f.manager.ClaimNextAttemptForWorker("worker", "boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(t, claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{})
+	if !strings.Contains(teammateGet(t, f.handler, path, alice).Body.String(), `"update":true`) {
+		t.Error("lost Update after failure")
+	}
+	key = "update-" + claim.Job.ID
+	press(alice, 202)
+	press(bob, 409)
+	snapshot, err = f.manager.GetThread(f.threadID)
+	if err != nil || len(snapshot.Jobs) != 3 || snapshot.Jobs[2].Request.UpdateOf != id {
+		t.Fatal("wrong retry", err)
+	}
 }
 
 func TestMergeReviewUnrelated(t *testing.T) {
@@ -278,11 +298,62 @@ func TestMergeReviewUnrelated(t *testing.T) {
 	}
 }
 
+func TestMergeReviewInputs(t *testing.T) {
+	for _, input := range []string{"base", "head", "comparison"} {
+		for _, late := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/late=%v", input, late), func(t *testing.T) {
+				f := newMergeFixture(t, githubOutcome(strings.Repeat("a", 40)), restjobs.StatusSucceeded)
+				omit := func() {
+					switch input {
+					case "base":
+						f.github.baseSHA = ""
+					case "head":
+						f.github.head = ""
+					case "comparison":
+						f.github.comparison = "{}"
+					}
+				}
+				if late {
+					f.github.onRead = func() { f.github.onRead = omit }
+				} else {
+					omit()
+					f.wantOffer(t, false)
+				}
+				res := f.merge(t, alice, true)
+				wantMergeError(t, res, 503, "comparison_unavailable")
+				if f.github.puts.Load() != 0 || !strings.Contains(res.Body.String(), "Factory cannot compare this with main right now.") {
+					t.Fatal(res.Body.String())
+				}
+			})
+		}
+	}
+}
+
+func TestMergeReviewDuringApproval(t *testing.T) {
+	for _, file := range []string{"map.ts", "other.ts"} {
+		t.Run(file, func(t *testing.T) {
+			f := newMergeFixture(t, githubOutcome(strings.Repeat("a", 40)), restjobs.StatusSucceeded)
+			reads := 0
+			f.github.onRead = func() {
+				reads++
+				if reads == 2 {
+					f.github.baseSHA = strings.Repeat("c", 40)
+					f.github.comparison = fmt.Sprintf(`{"behind_by":1,"files":[{"filename":%q}]}`, file)
+				}
+			}
+			wantMergeError(t, f.merge(t, alice, true), 409, "behind")
+			if reads != 2 || f.github.puts.Load() != 0 {
+				t.Fatal("did not recheck main", reads)
+			}
+		})
+	}
+}
+
 func TestMergeReviewMoved(t *testing.T) {
 	for _, tc := range []struct {
 		comparison, code string
 		status           int
-	}{{`{"behind_by":1,"files":[{"filename":"map.ts"}]}`, "behind", 409}, {`{}`, "behind", 409}} {
+	}{{`{"behind_by":1,"files":[{"filename":"map.ts"}]}`, "behind", 409}, {`{}`, "comparison_unavailable", 503}} {
 		head := strings.Repeat("a", 40)
 		f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
 		f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, tc.comparison
@@ -393,6 +464,7 @@ func TestMergeEarlierPullRequestSafety(t *testing.T) {
 			older := githubOutcome("def1234")
 			older.Number, older.URL = 20, "https://github.com/example/widget/pull/20"
 			f := newMergeFixture(t, older, restjobs.StatusSucceeded)
+			f.github.head = "abc1234"
 			attempt := f.followUp(t, "second")
 			if err := f.manager.RecordProviderOutcomeForAttempt(attempt, githubOutcome("abc1234")); err != nil {
 				t.Fatal(err)
@@ -719,7 +791,9 @@ func TestMergeThreadBehindAndClosed(t *testing.T) {
 		case r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 			fmt.Fprint(w, `[]`)
 		case r.URL.Path == "/repos/example/widget/pulls/21" && r.Method == http.MethodGet:
-			fmt.Fprint(w, `{"state":"open","merged":false,"mergeable_state":"behind"}`)
+			fmt.Fprint(w, `{"state":"open","merged":false,"base":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"head":{"sha":"abc1234"},"mergeable_state":"behind"}`)
+		case strings.Contains(r.URL.Path, "/compare/"):
+			fmt.Fprint(w, `{"behind_by":0}`)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			fmt.Fprint(w, `{"message":"Base branch was modified."}`)

@@ -522,7 +522,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			h.loadReview(ctx, job, pullRequest)
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
-			pullRequest.Update = latest && selected && job.Worker != nil && pullRequest.Review != nil && pullRequest.Review.Behind && pullRequest.Head == pullRequest.Commit && pullRequest.Review.State != "changes_requested"
+			pullRequest.Update = selected && snapshot.Jobs[len(snapshot.Jobs)-1].CanUpdate(job.ID) && job.Worker != nil && pullRequest.Review != nil && pullRequest.Review.Behind && pullRequest.Head == pullRequest.Commit && pullRequest.Review.State != "changes_requested"
 		}
 		jobs = append(jobs, projected)
 	}

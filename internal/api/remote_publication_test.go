@@ -1,7 +1,9 @@
 package restapi
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -40,6 +42,29 @@ func TestRemotePublicationFinishCarriesBoundedOutcome(t *testing.T) {
 	response := remoteRequest(handler, "/v1/worker/attempts/"+remoteTestJobID+"/finish", body, remoteTestSecret)
 	if response.Code != http.StatusOK || store.result == nil || !store.result.Uncertain {
 		t.Fatalf("publication result lost: %d %s", response.Code, response.Body.String())
+	}
+}
+
+type reviewClaimStore struct {
+	remotePublicationStoreFake
+	capable bool
+}
+
+func (s *reviewClaimStore) ClaimRemoteAttemptWithFolders(_ context.Context, _, _, _ string, _ []string, folders restjobs.FolderEligibility, _ bool, _ []string, _ []restjobs.HarnessSelection) (restjobs.AttemptClaim, error) {
+	s.capable = folders.ContinuePR
+	return restjobs.AttemptClaim{}, restjobs.ErrNoQueuedJobs
+}
+func TestRemoteClaimReviewCapability(t *testing.T) {
+	store := &reviewClaimStore{}
+	handler := newRemoteWorkerHandler(t, store)
+	req := httptest.NewRequest(http.MethodPost, "/v1/worker/claims", strings.NewReader(`{"claim_id":"claim-1","worker_id":"worker-1","boot_id":"boot-1","repositories":["widget"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	req.Header.Set("Factory-Continue-PR", "2")
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != 204 || !store.capable {
+		t.Fatal("lost update capability", res.Code)
 	}
 }
 

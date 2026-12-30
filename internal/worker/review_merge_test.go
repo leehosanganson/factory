@@ -16,6 +16,7 @@ func TestReviewMerge(t *testing.T) {
 			save := func() string { git("add", "."); git("commit", "-m", "change"); return git("rev-parse", "HEAD") }
 			git("init", "-b", "main")
 			write("map.ts", "start\n")
+			write("README.md", "Example\n=======\n")
 			save()
 			git("switch", "-c", "ticket")
 			write("map.ts", "ticket\n")

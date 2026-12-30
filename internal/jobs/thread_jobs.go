@@ -42,7 +42,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		}
 		return m.threadSnapshotLocked(thread), cloneSnapshot(entry.snapshot), true, nil
 	}
-	if normalized.UpdateOf != "" && (len(thread.jobIDs) == 0 || thread.jobIDs[len(thread.jobIDs)-1] != normalized.UpdateOf) {
+	if normalized.UpdateOf != "" && (len(thread.jobIDs) == 0 || !m.jobs[thread.jobIDs[len(thread.jobIDs)-1]].snapshot.CanUpdate(normalized.UpdateOf)) {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 	}
 	if thread.initialJobID == "" && normalized.Repository != thread.repository {
@@ -346,15 +346,24 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 	return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
 }
 
+// CanUpdate checks the latest job while admitting an update of a reviewed result.
+func (latest Snapshot) CanUpdate(result string) bool {
+	return result != "" && (latest.ID == result && latest.Status == StatusSucceeded || latest.Status == StatusFailed && latest.Request.UpdateOf == result)
+}
+
 // Under the ticket's writer lock, a second reviewer cannot enqueue another
 // update of the same result, even with a different idempotency key.
 func checkUpdateTarget(ctx context.Context, tx *sql.Tx, threadID, expected string) error {
 	if expected == "" {
 		return nil
 	}
-	var latest string
-	err := tx.QueryRowContext(ctx, `SELECT job_id FROM factory_thread_jobs WHERE thread_id=$1 ORDER BY position DESC LIMIT 1`, threadID).Scan(&latest)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && expected != latest {
+	var latest Snapshot
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT j.id,j.status,j.request_json FROM factory_thread_jobs m JOIN factory_jobs j ON m.job_id=j.id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1`, threadID).Scan(&latest.ID, &latest.Status, &raw)
+	if err == nil {
+		err = json.Unmarshal(raw, &latest.Request)
+	}
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !latest.CanUpdate(expected) {
 		return ErrIdempotencyConflict
 	}
 	return err

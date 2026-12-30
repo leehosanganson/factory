@@ -300,6 +300,8 @@ func (g *GitHubPublisher) doJSON(ctx context.Context, method, endpoint string, b
 	return err
 }
 
+var errResponseTooLarge = errors.New("GitHub API response too large")
+
 // callJSON is doJSON that also reports the HTTP status (0 when no response
 // arrived) and, for a non-2xx response, GitHub's short "message" field.
 func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string, body []byte, target any) (int, string, error) {
@@ -326,7 +328,10 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure)
 		return status, failure.Message, fmt.Errorf("GitHub API returned HTTP %d", status)
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
+	if len(data) > 1<<20 {
+		return status, "", errResponseTooLarge
+	}
 	if err != nil || len(bytes.TrimSpace(data)) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return status, "", errors.New("GitHub API response was malformed")
 	}

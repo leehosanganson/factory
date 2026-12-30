@@ -11,6 +11,33 @@ import (
 	"time"
 )
 
+func TestReviewLarge(t *testing.T) {
+	for _, behind := range []int{0, 1} {
+		t.Run(fmt.Sprint(behind), func(t *testing.T) {
+			var lists atomic.Int32
+			base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("per_page") != "1" {
+					t.Error("large page")
+				}
+				if r.URL.Query().Get("page") == "2" {
+					fmt.Fprintf(w, `{"behind_by":%d}`, behind)
+					return
+				}
+				lists.Add(1)
+				fmt.Fprintf(w, `{"behind_by":%d,"files":[{"filename":"large","patch":%q}]}`, behind, strings.Repeat("a", 1<<20))
+			}))
+			defer srv.Close()
+			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
+			fit := true
+			got := p.compareReview(t.Context(), srv.URL+"/repos/example/site/pulls/3", base, head, &fit)
+			if (behind == 0 && got != current) || (behind > 0 && got != tooLarge) || int(lists.Load()) != behind {
+				t.Fatal(got, lists.Load())
+			}
+		})
+	}
+}
+
 func TestReviewOverlap(t *testing.T) {
 	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	file := `{"filename":"map.ts","status":"modified"}`
@@ -26,8 +53,8 @@ func TestReviewOverlap(t *testing.T) {
 		{"rename project", file, rename, "true", true, false},
 		{"deleted", file, `{"filename":"map.ts","status":"removed"}`, "true", true, false},
 		{"conflict", file, "", "false", true, false},
-		{"unknown fit", file, "", "null", true, true},
-		{"failed", file, "error", "true", true, true},
+		{"unknown fit", file, "", "null", false, false},
+		{"failed", file, "error", "true", false, false},
 		{"limit", strings.Repeat(file+",", 299) + file, "", "true", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -48,7 +75,7 @@ func TestReviewOverlap(t *testing.T) {
 			defer srv.Close()
 			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
 			got := p.Review(t.Context(), "example/site", 3, "run")
-			if got == nil || got.Behind != tc.update || got.Unchecked != tc.unknown {
+			if got == nil || got.Behind != tc.update || got.Unchecked != tc.unknown || got.ComparisonUnavailable != (tc.name == "failed" || tc.name == "unknown fit") {
 				t.Fatalf("review: %+v", got)
 			}
 		})
@@ -61,9 +88,9 @@ func TestGitHubReview(t *testing.T) {
 	const changes = `{"state":"CHANGES_REQUESTED","user":{"login":"ada"},"submitted_at":"2026-01-01T10:00:00Z"}`
 	const other = `{"state":"CHANGES_REQUESTED","user":{"login":"sam"},"submitted_at":"2026-01-02T10:00:00Z"}`
 	for _, tc := range []struct{ name, pr, reviews, want string }{
-		{"waiting", open, `[{"state":"COMMENTED"},{"state":"DISMISSED"}]`, `{"state":"waiting","base":"main"}`},
-		{"approved", open, `[` + changes + `,` + approved + `,{"state":"COMMENTED"}]`, `{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z","base":"main"}`},
-		{"changes_requested", open, `[` + changes + `,` + other + `,` + approved + `]`, `{"state":"changes_requested","by":"sam","at":"2026-01-02T10:00:00Z","base":"main"}`},
+		{"waiting", open, `[{"state":"COMMENTED"},{"state":"DISMISSED"}]`, `{"state":"waiting","base":"main","comparison_unavailable":true}`},
+		{"approved", open, `[` + changes + `,` + approved + `,{"state":"COMMENTED"}]`, `{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z","base":"main","comparison_unavailable":true}`},
+		{"changes_requested", open, `[` + changes + `,` + other + `,` + approved + `]`, `{"state":"changes_requested","by":"sam","at":"2026-01-02T10:00:00Z","base":"main","comparison_unavailable":true}`},
 		{"merged", `{"state":"closed","merged":true,"merged_at":"2026-02-01T10:00:00Z","merged_by":{"login":"Lee"},"base":{"ref":"release/1.0"}}`, "", `{"state":"merged","by":"Lee","at":"2026-02-01T10:00:00Z","base":"release/1.0"}`},
 		{"closed", `{"state":"closed","merged":false,"base":{"ref":"main"}}`, "", `{"state":"closed","base":"main"}`},
 		{"no_branch", `{"state":"closed","merged":false}`, "", `{"state":"closed"}`},

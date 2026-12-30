@@ -2,6 +2,7 @@ package restprovider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -12,14 +13,16 @@ import (
 // PullRequestReview contains the decision shown to the request owner and the
 // branch the pull request merges into.
 type PullRequestReview struct {
-	FactoryBy string     `json:"factory_by,omitempty"`
-	State     string     `json:"state"`
-	By        string     `json:"by,omitempty"`
-	At        *time.Time `json:"at,omitempty"`
-	Base      string     `json:"base,omitempty"`
-	Head      string     `json:"-"`
-	Behind    bool       `json:"behind,omitempty"`
-	Unchecked bool       `json:"unchecked,omitempty"`
+	FactoryBy             string     `json:"factory_by,omitempty"`
+	State                 string     `json:"state"`
+	By                    string     `json:"by,omitempty"`
+	At                    *time.Time `json:"at,omitempty"`
+	Base                  string     `json:"base,omitempty"`
+	Head                  string     `json:"-"`
+	BaseSHA               string     `json:"-"`
+	Behind                bool       `json:"behind,omitempty"`
+	Unchecked             bool       `json:"unchecked,omitempty"`
+	ComparisonUnavailable bool       `json:"comparison_unavailable,omitempty"`
 }
 
 type reviewCache struct {
@@ -92,7 +95,7 @@ func (c *reviewCache) lookup(ctx context.Context, endpoint, run string, fresh bo
 
 	entry.review = read(ctx, endpoint)
 	ttl := time.Minute
-	if entry.review == nil {
+	if entry.review == nil || entry.review.ComparisonUnavailable {
 		ttl = 5 * time.Second
 	}
 	c.Lock()
@@ -170,12 +173,14 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		if len(reviews) < 100 {
 			review := overallReview(latest)
 			review.Base = pr.Base.Ref
+			review.BaseSHA = pr.Base.SHA
 			if ValidHeadSHA(pr.Head.SHA) {
 				review.Head = pr.Head.SHA
 			}
-			if pr.Base.SHA != "" {
-				review.Behind, review.Unchecked = g.needsUpdate(ctx, endpoint, pr.Base.SHA, pr.Head.SHA, pr.Mergeable)
-			}
+			comparison := g.compareReview(ctx, endpoint, pr.Base.SHA, pr.Head.SHA, pr.Mergeable)
+			review.ComparisonUnavailable = comparison == unavailable
+			review.Behind = comparison == overlap || comparison == tooLarge
+			review.Unchecked = comparison == tooLarge
 			return review
 		}
 	}
@@ -188,41 +193,55 @@ type comparisonFile struct {
 	Status   string `json:"status"`
 }
 
-// Each direction of GitHub's three-dot comparison lists changes from the
-// common ancestor. Only page one includes files, capped at 300 without a total.
-func (g *GitHubPublisher) needsUpdate(ctx context.Context, endpoint, base, head string, mergeable *bool) (update, unchecked bool) {
+type reviewComparison int
+
+const (
+	unavailable reviewComparison = iota
+	current
+	overlap
+	tooLarge
+)
+
+// GitHub includes the files only on page one. Page two still reports the
+// ancestry counts even when the ticket has no second commit.
+func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, head string, mergeable *bool) reviewComparison {
 	repo, _, ok := strings.Cut(endpoint, "/pulls/")
-	if !ok || !isGitObjectID(base) || !isGitObjectID(head) {
-		return true, true
+	if !ok || !isGitObjectID(base) || !ValidHeadSHA(head) {
+		return unavailable
 	}
-	type comparison struct {
-		Behind *int             `json:"behind_by"`
-		Files  []comparisonFile `json:"files"`
+	compare := func(from, to string) string { return repo + "/compare/" + from + "..." + to + "?per_page=1" }
+	var ancestry struct {
+		Behind *int `json:"behind_by"`
 	}
-	read := func(from, to string, result *comparison) bool {
-		return g.doJSON(ctx, http.MethodGet, repo+"/compare/"+from+"..."+to+"?per_page=1", nil, result) == nil
+	if g.doJSON(ctx, http.MethodGet, compare(base, head)+"&page=2", nil, &ancestry) != nil || ancestry.Behind == nil || *ancestry.Behind < 0 {
+		return unavailable
 	}
-	var ticket, project comparison
-	if !read(base, head, &ticket) || ticket.Behind == nil || *ticket.Behind < 0 {
-		return true, true
+	if *ancestry.Behind == 0 {
+		return current
 	}
-	if *ticket.Behind == 0 {
-		return false, false
+	if mergeable == nil {
+		return unavailable
 	}
-	if mergeable == nil || !*mergeable {
-		return true, mergeable == nil
+	if !*mergeable {
+		return overlap
 	}
-	if !read(head, base, &project) {
-		return true, true
-	}
+	// The two directions give the files since the common ancestor. GitHub
+	// caps each list at 300 without a total.
 	paths := make(map[string]bool)
-	for side, files := range [][]comparisonFile{ticket.Files, project.Files} {
-		if files == nil || len(files) >= 300 {
-			return true, true
+	for side, url := range []string{compare(base, head), compare(head, base)} {
+		var result struct {
+			Files []comparisonFile `json:"files"`
 		}
-		for _, file := range files {
+		err := g.doJSON(ctx, http.MethodGet, url, nil, &result)
+		if errors.Is(err, errResponseTooLarge) || len(result.Files) >= 300 {
+			return tooLarge
+		}
+		if err != nil || result.Files == nil {
+			return unavailable
+		}
+		for _, file := range result.Files {
 			if file.Name == "" || (file.Status == "renamed" && file.Previous == "") {
-				return true, true
+				return unavailable
 			}
 			for _, name := range []string{file.Name, file.Previous} {
 				if name == "" {
@@ -231,12 +250,12 @@ func (g *GitHubPublisher) needsUpdate(ctx context.Context, endpoint, base, head 
 				if side == 0 {
 					paths[name] = true
 				} else if paths[name] {
-					return true, false
+					return overlap
 				}
 			}
 		}
 	}
-	return false, false
+	return current
 }
 
 // One outstanding request for changes takes precedence over other approvals.

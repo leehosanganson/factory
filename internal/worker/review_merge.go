@@ -64,15 +64,27 @@ func FinishReviewMerge(ctx context.Context, dir, base, name, email, message stri
 	if err != nil || pending != base || strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
 		return "", errors.New("invalid review merge")
 	}
+	// Staging clears the unmerged index entries. Check those paths first,
+	// leaving the entries intact if a resolution still contains markers.
+	files, err := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
+	if err != nil {
+		return "", err
+	}
+	if len(files) > 0 {
+		args := []string{"grep", "-I", "-l", "-E", "^(<{7}|={7}|>{7}|[|]{7})( |$)", "--"}
+		for _, file := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+			args = append(args, ":(literal)"+file)
+		}
+		markers := git(args...)
+		if err := markers.Run(); err == nil || markers.ProcessState == nil || markers.ProcessState.ExitCode() != 1 {
+			return "", errors.New("unresolved conflict")
+		}
+	}
 	if err := git("add", "--all").Run(); err != nil {
 		return "", err
 	}
 	if err := refuseStagedRepositories(ctx, dir); err != nil {
 		return "", err
-	}
-	markers := git("grep", "--cached", "-I", "-l", "-E", "^(<{7}|={7}|>{7}|[|]{7})( |$)", "--")
-	if err := markers.Run(); markers.ProcessState == nil || markers.ProcessState.ExitCode() != 1 || err == nil {
-		return "", errors.New("unresolved conflict")
 	}
 	if err := git("-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "--cleanup=verbatim", "-m", message).Run(); err != nil {
 		return "", err
