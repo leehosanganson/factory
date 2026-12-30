@@ -77,14 +77,14 @@ func moveIgnoredFiles(ctx context.Context, dir, commit string) error {
 		return err
 	}
 	files, folders := map[string]bool{}, map[string]bool{}
-	for file := range strings.SplitSeq(strings.TrimSuffix(string(tracked), "\x00"), "\x00") {
+	for _, file := range pathList(tracked) {
 		files[file] = true
 		for folder := path.Dir(file); folder != "." && !folders[folder]; folder = path.Dir(folder) {
 			folders[folder] = true
 		}
 	}
 	var blocking []string
-	for file := range strings.SplitSeq(strings.TrimSuffix(string(ignored), "\x00"), "\x00") {
+	for _, file := range pathList(ignored) {
 		blocks := files[file] || folders[file]
 		for folder := path.Dir(file); folder != "." && !blocks; folder = path.Dir(folder) {
 			blocks = files[folder]
@@ -260,10 +260,15 @@ func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
 // git add skipped.
 func keepReviewOutput(ctx context.Context, dir string) error {
 	files, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z").Output()
-	if err != nil || len(files) == 0 {
+	if err != nil {
 		return err
 	}
-	return moveBesideCheckout(ctx, dir, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+	return moveBesideCheckout(ctx, dir, pathList(files))
+}
+
+// pathList reads Git's -z output. Without output there is no path.
+func pathList(output []byte) []string {
+	return strings.FieldsFunc(string(output), func(r rune) bool { return r == 0 })
 }
 
 func moveBesideCheckout(ctx context.Context, dir string, files []string) error {
