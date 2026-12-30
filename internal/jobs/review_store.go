@@ -121,6 +121,13 @@ func markReviewChecked(ctx context.Context, db *sql.DB, jobID string, number int
 	return err
 }
 
+// ApprovedReview may refer to an earlier run when a follow-up failed.
+type ApprovedReview struct {
+	JobID  string
+	Number int
+	Record ReviewRecord
+}
+
 type ReviewRecord struct {
 	CheckedMS             int64
 	State, Head, By, Base string
@@ -154,6 +161,10 @@ func (m *LocalManager) SaveReview(ctx context.Context, jobID string, number int,
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	return m.saveReviewLocked(jobID, number, record)
+}
+
+func (m *LocalManager) saveReviewLocked(jobID string, number int, record ReviewRecord) error {
 	entry := m.jobs[jobID]
 	if entry == nil {
 		return ErrNotFound
@@ -210,7 +221,11 @@ func (s *PostgresStore) SaveReview(ctx context.Context, jobID string, number int
 	return saveReview(ctx, s.db, jobID, number, record)
 }
 
-func saveReview(ctx context.Context, db *sql.DB, jobID string, number int, record ReviewRecord) error {
+type reviewWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+func saveReview(ctx context.Context, db reviewWriter, jobID string, number int, record ReviewRecord) error {
 	var at string
 	if record.At != nil {
 		at = record.At.Format(time.RFC3339Nano)

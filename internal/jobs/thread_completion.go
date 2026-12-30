@@ -27,22 +27,26 @@ func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (T
 }
 
 func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "", false)
+	return s.completeThread(id, principalID, operator, jobID, "", false, nil)
+}
+
+func (s *SQLiteStore) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, jobID, "", false, &approval)
 }
 
 func (s *SQLiteStore) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, "", true, jobID, "", true)
+	return s.completeThread(id, "", true, jobID, "", true, nil)
 }
 
 func (s *SQLiteStore) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, latestID, keptID, false)
+	return s.completeThread(id, principalID, operator, latestID, keptID, false, nil)
 }
 
 func (s *SQLiteStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
 	return s.changeThreadAs(id, principalID, operator, reopenKeptThread(principalID, keptID, false))
 }
 
-func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool) (ThreadSnapshot, error) {
+func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -110,6 +114,11 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
 	}
+	if approval != nil {
+		if err := saveReview(ctx, tx, approval.JobID, approval.Number, approval.Record); err != nil {
+			return ThreadSnapshot{}, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return ThreadSnapshot{}, errors.New("commit SQLite Thread completion")
 	}
@@ -121,15 +130,19 @@ func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) 
 }
 
 func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "", false)
+	return s.completeThread(id, principalID, operator, jobID, "", false, nil)
+}
+
+func (s *PostgresStore) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, jobID, "", false, &approval)
 }
 
 func (s *PostgresStore) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, "", true, jobID, "", true)
+	return s.completeThread(id, "", true, jobID, "", true, nil)
 }
 
 func (s *PostgresStore) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, latestID, keptID, false)
+	return s.completeThread(id, principalID, operator, latestID, keptID, false, nil)
 }
 
 func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
@@ -137,7 +150,7 @@ func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool
 	return s.changeThreadAs(id, principalID, operator, true, reopenKeptThread(principalID, keptID, true))
 }
 
-func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool) (ThreadSnapshot, error) {
+func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -204,6 +217,11 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	}
 	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
+	}
+	if approval != nil {
+		if err := saveReview(ctx, tx, approval.JobID, approval.Number, approval.Record); err != nil {
+			return ThreadSnapshot{}, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return ThreadSnapshot{}, errors.New("commit PostgreSQL Thread completion")

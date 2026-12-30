@@ -313,6 +313,11 @@ func checkBothMerges(t *testing.T, approve bool) {
 		if response := fixture.merge(t, alice, false); response.Code != 200 || fixture.github.puts.Load() != 1 || second.puts.Load() != 0 {
 			t.Fatalf("approve: %d %s", response.Code, response.Body)
 		}
+		fixture.handler.config.GitHubReviewer = nil
+		lines := threadLines(t, teammateGet(t, fixture.handler, "/v1/threads/"+fixture.threadID, alice).Body.Bytes())
+		if len(lines) != 2 || lines[0].State != "merged" || lines[1].State == "merged" {
+			t.Fatalf("disconnected after approval: %+v", lines)
+		}
 	} else {
 		fixture.github.merged = true
 	}

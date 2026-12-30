@@ -298,6 +298,7 @@ type ThreadStore interface {
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
+	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error)
 	CompleteMergedThread(id, jobID string) (ThreadSnapshot, error)
 	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
@@ -619,18 +620,22 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (
 }
 
 func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, jobID, "", false)
+	return m.completeThread(id, principalID, operator, jobID, "", false, nil)
+}
+
+func (m *LocalManager) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
+	return m.completeThread(id, principalID, operator, jobID, "", false, &approval)
 }
 
 func (m *LocalManager) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, "", true, jobID, "", true)
+	return m.completeThread(id, "", true, jobID, "", true, nil)
 }
 
 func (m *LocalManager) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, latestID, keptID, false)
+	return m.completeThread(id, principalID, operator, latestID, keptID, false, nil)
 }
 
-func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool) (ThreadSnapshot, error) {
+func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
 	principalID, err := completionPrincipal(principalID, merged)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -660,6 +665,11 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	}
 	if m.blocked(thread) {
 		return ThreadSnapshot{}, ErrThreadBlocked
+	}
+	if approval != nil {
+		if err := m.saveReviewLocked(approval.JobID, approval.Number, approval.Record); err != nil {
+			return ThreadSnapshot{}, err
+		}
 	}
 	if thread.completedAt == nil {
 		m.startedLocked(thread)

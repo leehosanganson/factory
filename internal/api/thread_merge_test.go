@@ -434,8 +434,11 @@ func TestMergeHeaderUsesRecordedActor(t *testing.T) {
 			if _, err := f.manager.CompleteThreadAs(f.threadID, "alice", false); err != nil {
 				t.Fatal(err)
 			}
-		} else if res := f.merge(t, alice, false); res.Code != 200 {
-			t.Fatal(res.Code)
+		} else {
+			if res := f.merge(t, alice, false); res.Code != 200 {
+				t.Fatal(res.Code)
+			}
+			f.handler.config.GitHubReviewer = nil
 		}
 		snapshot, err := f.manager.GetThread(f.threadID)
 		if err != nil {
@@ -1041,6 +1044,30 @@ func TestMergeThreadIgnoresLookalikeComments(t *testing.T) {
 		if len(real) != 1 || len(f.mergeEntries(t)) != 2 {
 			t.Fatalf("merged elsewhere=%t entries=%+v, want the lookalike and one real entry", mergedElsewhere, f.mergeEntries(t))
 		}
+	}
+}
+
+type failingApproval struct{ *restjobs.LocalManager }
+
+func (f failingApproval) CompleteApprovedThreadAs(string, string, bool, string, restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error) {
+	return restjobs.ThreadSnapshot{}, restjobs.ErrManagerClosed
+}
+
+func TestMergeThreadRepairsFailedSave(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.handler.manager = failingApproval{f.manager}
+	res := f.merge(t, alice, false)
+	wantMergeError(t, res, http.StatusConflict, "merged_not_done")
+	if !strings.Contains(res.Body.String(), "was merged") {
+		t.Fatal(res.Body.String())
+	}
+	f.handler.manager = f.manager
+	path := "/v1/threads/" + f.threadID
+	teammateGet(t, f.handler, path, alice)
+	f.handler.config.GitHubReviewer = nil
+	body := teammateGet(t, f.handler, path, alice).Body.String()
+	if !strings.Contains(body, `"state":"merged"`) || f.github.puts.Load() != 1 {
+		t.Fatalf("missing repaired merge: %s", body)
 	}
 }
 

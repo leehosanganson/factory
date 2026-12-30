@@ -7,6 +7,38 @@ import (
 	"time"
 )
 
+func TestCompleteApprovedThread(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
+		store := threads.(requestStatusStore)
+		thread, _, err := store.AdmitThreadAs("approval", "alice", Request{Repository: "widget", Task: "approve"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishAttempt(claim.Attempt, StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+		id, run := thread.Thread.ID, thread.Jobs[0].ID
+		approval := ApprovedReview{JobID: "missing", Number: 21, Record: ReviewRecord{State: "merged", Head: "abc1234", By: "fern"}}
+		if _, err := store.CompleteApprovedThreadAs(id, "alice", false, run, approval); err == nil {
+			t.Fatal("saved a review for a missing job")
+		}
+		if current, err := store.GetThread(id); err != nil || current.Thread.CompletedAt != nil {
+			t.Fatalf("failed save left ticket done: %v, %v", current.Thread.CompletedAt, err)
+		}
+		approval.JobID = run
+		if done, err := store.CompleteApprovedThreadAs(id, "alice", false, run, approval); err != nil || done.Thread.CompletedBy != "alice" {
+			t.Fatalf("approval: %v, %v", done.Thread.CompletedAt, err)
+		}
+		if saved, err := threads.(ReviewStore).SavedReview(t.Context(), run, 21); err != nil || saved != approval.Record {
+			t.Fatalf("saved review: %+v, %v", saved, err)
+		}
+	})
+}
+
 func TestCompleteMergedThread(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
 		store := threads.(requestStatusStore)

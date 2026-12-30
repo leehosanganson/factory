@@ -168,6 +168,10 @@ func mergeBlocker(requests []ownerPullRequest) string {
 	return ""
 }
 
+func reviewRecord(review *restprovider.PullRequestReview) restjobs.ReviewRecord {
+	return restjobs.ReviewRecord{State: review.State, By: review.By, At: review.At, Head: review.Head, Base: review.Base}
+}
+
 func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest, background bool) *restprovider.PullRequestReview {
 	store, ok := h.manager.(restjobs.ReviewStore)
 	var saved restjobs.ReviewRecord
@@ -207,7 +211,7 @@ func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ow
 			_, _ = store.ClaimReview(ctx, job.Provider.Provider, "", h.now(), poll.RetryAt)
 		}
 		if review.MatchesDelivery(job.Provider.Repository, pr.Number, pr.branch) && (saved.State != "merged" || review.State == "merged") {
-			record := restjobs.ReviewRecord{State: review.State, By: review.By, At: review.At, Head: review.Head, Base: review.Base}
+			record := reviewRecord(review)
 			if ok && (saved.State != record.State || saved.Head != record.Head || saved.By != record.By || saved.Base != record.Base || !sameReviewTime(saved.At, record.At)) {
 				if err := store.SaveReview(ctx, job.ID, pr.Number, record); err != nil && review.State == "merged" {
 					return nil

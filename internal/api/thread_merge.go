@@ -319,8 +319,24 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			writeMergeError(w, restprovider.ErrMergeHeadChanged)
 			return
 		}
+	} else {
+		// The pinned PUT confirms the source even if GitHub cannot return merge credit yet.
+		merged := publisher.ReviewFresh(ctx, repository, number, job.ID)
+		if merged.MatchesDelivery(repository, number, job.Provider.Branch) && merged.State == "merged" && strings.EqualFold(merged.Head, head) {
+			review = merged
+		} else {
+			review = &restprovider.PullRequestReview{State: "merged", Head: head, Base: review.Base}
+		}
 	}
-	if len(job.Provider.Additional) > 0 && h.resultReviews(ctx, job)[0].MergeBlocked != "" {
+	approval := restjobs.ApprovedReview{JobID: job.ID, Number: number, Record: reviewRecord(review)}
+	others := deliveredReviews(job)[1:]
+	for i := range others {
+		h.loadReview(ctx, job, &others[i], false)
+	}
+	if mergeBlocker(others) != "" {
+		if err := store.SaveApprovedReview(r.Context(), threadID, approval); err != nil {
+			log.Printf("approve: could not save merged review of #%d: %v", number, err)
+		}
 		if !result.AlreadyMerged {
 			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
 				log.Printf("approve: could not record merge of #%d: %v", number, err)
@@ -329,16 +345,16 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, snapshot, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 		return
 	}
-	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID)
+	completed, err := store.CompleteApprovedThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID, approval)
 	if err != nil {
-		// A newer run or owner arrived while GitHub merged. The merge cannot be undone, so say it happened.
+		// A concurrent change or failed save cannot undo the merge.
 		log.Printf("approve: merged pull request #%d of Thread %s but could not complete it: %v", number, threadID, err)
 		if !result.AlreadyMerged {
 			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
 				log.Printf("approve: could not record the merge of pull request #%d of Thread %s: %v", number, threadID, err)
 			}
 		}
-		writeError(w, http.StatusConflict, "merged_not_done", fmt.Sprintf("Pull request #%d was merged, but the request changed at the same moment and stays open. Refresh it.", number))
+		writeError(w, http.StatusConflict, "merged_not_done", fmt.Sprintf("Pull request #%d was merged, but Factory could not mark the ticket done. Refresh it.", number))
 		return
 	}
 	// Record the merge once: when this call merged the pull request, or when it
