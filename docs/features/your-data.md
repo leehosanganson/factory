@@ -17,6 +17,17 @@ For a copy, a correction or a removal request, contact your admin outside Factor
 
 When an admin [removes a member](rest-web-ui.md#user-accounts), Factory permanently blocks sign-in, ends sessions, cancels their open invites and clears the account email field. It keeps the account record, including the username, name and sign-in details. A linked sign-in can still contain an email address. The person's contributions and attribution stay. Removal sets no expiry for them.
 
+Account removal also leaves these records in place. They have no fixed expiry.
+
+| Record | Where it stays and why |
+| --- | --- |
+| Calendar events | The server database keeps the event details and creator ID so the team can see what is planned. Events stay until deleted. |
+| Inbox notifications | The server database keeps ticket notices and recipient IDs for each person's Inbox. New notices can replace earlier ones. |
+| Ticket mentions | The server database keeps the names and IDs of people and agents mentioned in each comment so readers can tell who was addressed. |
+| Note versions | PostgreSQL keeps earlier text and contributor details for review and restoration. For notebooks stored in folders, this history lives in the notebook's Git repository. |
+| Comments on pages | The server database keeps comments, replies and author details with a reference to the passage so readers can follow the discussion. |
+| Browser alert subscriptions | To deliver alerts, the server saves the account ID, browser delivery address and encryption details in `browser-push.json`, an encrypted file in the setup directory. A subscription can be removed separately, for example when the delivery service reports it is gone. |
+
 ## Other services
 
 Each service controls how long it keeps its copies. Removing a Factory account does not delete them. Ask the operator which of these apply:
