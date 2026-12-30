@@ -204,7 +204,7 @@ func localPush(t *testing.T, root string) string {
 	bin := t.TempDir()
 	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
 export GIT_ALLOW_PROTOCOL=file
-case " $* " in *' push --porcelain '*|*' clone --template='*|*' fetch --no-tags --no-recurse-submodules -- '*)
+case " $* " in *' push --porcelain '*|*' clone --template='*)
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+restprovider.GitHubWebOrigin+`/acme/widget.git' ;;
 esac
 exec '`+real+`' "$@"

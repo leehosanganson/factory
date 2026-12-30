@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -257,20 +258,19 @@ func (g *GitHubPublisher) CloneReview(ctx context.Context, r PublishRequest, dir
 	if !isGitObjectID(pr.Base.SHA) {
 		return "", ReviewRefusal(restjobs.FailureReviewLookup)
 	}
-	if _, err := gitOutput(ctx, directory, "init", "--template="); err != nil {
+	scratch, err := os.MkdirTemp("", "factory-review-clone-*")
+	if err != nil {
 		return "", err
 	}
+	defer os.RemoveAll(scratch)
 	options, env := githubGitOptions(g.token)
-	args := append(options, "fetch", "--no-tags", "--no-recurse-submodules", "--", GitHubWebOrigin+"/"+r.Repository+".git", "refs/heads/"+r.Branch+":refs/factory/ticket", "refs/heads/"+r.BaseBranch+":refs/factory/base")
-	if err := runPrivateGit(ctx, directory, env, args...); err != nil {
+	args := append(options, "clone", "--template=", "--no-tags", "--no-recurse-submodules", "--branch", r.Branch, "--", GitHubWebOrigin+"/"+r.Repository+".git", directory)
+	if err := runPrivateGit(ctx, scratch, env, args...); err != nil {
 		return "", err
 	}
-	tips, err := gitOutput(ctx, directory, "rev-parse", "refs/factory/ticket", "refs/factory/base")
+	tips, err := gitOutput(ctx, directory, "rev-parse", "HEAD", "refs/remotes/origin/"+r.BaseBranch)
 	if err != nil || strings.TrimSpace(tips) != pr.Head.SHA+"\n"+pr.Base.SHA {
 		return "", reviewChanged
-	}
-	if _, err := gitOutput(ctx, directory, "checkout", "--detach", pr.Head.SHA); err != nil {
-		return "", err
 	}
 	return pr.Base.SHA, nil
 }
