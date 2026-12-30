@@ -418,6 +418,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
 			worker.continuePR = canContinue
+			worker.updatePR = canUpdate && request.ThreadSessions
 			worker.movePR = canMoveReview
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {

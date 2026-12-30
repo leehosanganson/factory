@@ -38,10 +38,11 @@ test('only an explicit press updates a stale review', async ({ page }) => {
   expect(mock.merges).toBe(0);
 });
 
-test('missing comparison inputs stop approval without asking for an update', async ({ page }) => {
-  await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, commit: 'a'.repeat(40), review: { state: 'waiting', comparison_unavailable: true } } })] });
+test('missing comparison inputs warn without replacing approval', async ({ page }) => {
+  await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, commit: 'a'.repeat(40), can_merge: true, review: { state: 'waiting', comparison_unavailable: true } } })] });
   await expect(review(page).getByText('Factory cannot compare this with main right now.')).toBeVisible();
-  await expect(review(page).getByRole('button', { name: /^(Approve|Update)$/ })).toHaveCount(0);
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
   await pictures(page, 'comparison');
 });
 

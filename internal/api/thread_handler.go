@@ -318,6 +318,10 @@ func (h *Handler) inheritedAgent(threadID string, person viewer) string {
 	if err != nil {
 		return ""
 	}
+	return h.followupAgent(thread)
+}
+
+func (h *Handler) followupAgent(thread restjobs.ThreadSnapshot) string {
 	name := thread.Thread.Agent
 	if name == restjobs.AgentAutomatic {
 		return ""

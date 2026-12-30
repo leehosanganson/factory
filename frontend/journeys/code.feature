@@ -53,6 +53,12 @@ Feature: Work on code in a folder
     When the project moves again as I approve
     Then I can update instead of approving
 
+  Scenario: The project touched the same file after a stopped correction
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a stopped correction with overlapping changes
+    Then approval still targets the earlier pull request
+
   Scenario: An already current update leaves the pull request for review
     Given a Factory that is ready for work
     And I am signed in

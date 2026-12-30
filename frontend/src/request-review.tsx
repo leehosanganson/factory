@@ -1133,7 +1133,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const held = delivery?.state === 'held';
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const updateTarget = (key === 'review' || key === 'failed' || key === 'stopped' || (key === 'needs_you' && delivery)) && threadJobs.find(row => row.pull_request?.update);
+  const updateTarget = threadJobs.find(row => row.pull_request?.update);
   const canStartAgain = !updateTarget && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
@@ -1154,7 +1154,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
-  const checks = useRunChecks(decided && !decided.pull_request?.review?.behind && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
+  const checks = useRunChecks(decided && !decided.pull_request?.update && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
   const earlierChange = target && target.id !== job?.id ? target : undefined;

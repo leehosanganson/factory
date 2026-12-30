@@ -146,6 +146,9 @@ func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status rest
 	t.Cleanup(srv.Close)
 	handler := newTestHandler(t, manager, nil)
 	handler.config.DashboardOperatorID = "ops"
+	handler.recordSandboxedLocked("worker", true, false, nil)
+	handler.recordOfferLocked("worker", []restjobs.HarnessSelection{{}}, []string{"widget"})
+	handler.keepWorkerLocked("worker", func(w *workerIsolation) { w.updatePR = true })
 	handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(srv.URL, mergeToken, srv.Client(), nil)
 	return &mergeFixture{manager: manager, handler: handler, github: fake, server: srv, threadID: created.Thread.ID}
 }
@@ -363,19 +366,22 @@ func TestApproveAfterUpdate(t *testing.T) {
 	}
 }
 
+var reviewFailures = []restjobs.Failure{
+	restjobs.FailureDescriptionPermission, restjobs.FailureDescriptionMissing, restjobs.FailureDescriptionInvalid,
+	restjobs.FailureAlreadyClosed, restjobs.FailureAlreadyMerged,
+	restjobs.FailureReviewClosed, restjobs.FailureReviewMerged,
+	restjobs.FailureReviewMoved, restjobs.FailureReviewChanged,
+	restjobs.FailureReviewLookup, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory,
+	restjobs.FailureReviewLocal, restjobs.FailureReviewFetch, restjobs.FailureUpdateWorker,
+	restjobs.FailureNoChanges, restjobs.FailureTimeout, restjobs.FailureChecks,
+	restjobs.FailureStart, restjobs.FailureService, restjobs.FailureSave, restjobs.FailurePublish,
+	restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkflowPermission, restjobs.FailureWorkspace,
+	restjobs.FailureWorker, restjobs.FailureSandbox, restjobs.FailureAccess, restjobs.FailureUnknown,
+	restjobs.FailureFetchTimeout, restjobs.FailureFreshSpace, restjobs.FailureNotFound, restjobs.FailureNoFiles, restjobs.FailureTicketIdentity,
+}
+
 func TestReviewFailedUpdate(t *testing.T) {
-	for _, failure := range []restjobs.Failure{
-		restjobs.FailureDescriptionPermission, restjobs.FailureDescriptionMissing, restjobs.FailureDescriptionInvalid,
-		restjobs.FailureAlreadyClosed, restjobs.FailureAlreadyMerged,
-		restjobs.FailureReviewClosed, restjobs.FailureReviewMerged,
-		restjobs.FailureReviewMoved, restjobs.FailureReviewChanged,
-		restjobs.FailureReviewLookup, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory,
-		restjobs.FailureReviewLocal, restjobs.FailureReviewFetch, restjobs.FailureUpdateWorker,
-		restjobs.FailureNoChanges, restjobs.FailureTimeout, restjobs.FailureChecks,
-		restjobs.FailureStart, restjobs.FailureService, restjobs.FailureSave, restjobs.FailurePublish,
-		restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkflowPermission, restjobs.FailureWorkspace,
-		restjobs.FailureWorker, restjobs.FailureSandbox, restjobs.FailureAccess, restjobs.FailureUnknown,
-	} {
+	for _, failure := range reviewFailures {
 		t.Run(string(failure), func(t *testing.T) {
 			head := strings.Repeat("a", 40)
 			f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
@@ -446,6 +452,92 @@ func TestReviewFailedUpdate(t *testing.T) {
 	}
 }
 
+func TestReviewActions(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.github.comparison = `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
+	original, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		state  restjobs.ThreadState
+		kind   string
+		status restjobs.Status
+		want   string
+	}{
+		{"todo", "none", "", ""}, {"queued", "correction", "queued", ""}, {"working", "update", "running", ""},
+		{"needs_you", "question", "succeeded", ""}, {"done", "published", "succeeded", ""},
+		{"review", "published", "succeeded", "update"}, {"review", "local", "succeeded", "approve"},
+		{"review", "gitlab", "succeeded", ""}, {"review", "answer", "succeeded", "accept"},
+		{"review", "update", "succeeded", "approve"}, {"review", "files", "succeeded", "accept"},
+		{"failed", "correction", "failed", "approve"}, {"stopped", "correction", "canceled", "approve"},
+		{"failed", "update", "failed", "update"}, {"stopped", "update", "canceled", "update"},
+	} {
+		reasons := []restjobs.Failure{""}
+		if tc.status == restjobs.StatusFailed {
+			reasons = append(reasons, reviewFailures...)
+		}
+		for _, reason := range reasons {
+			t.Run(string(tc.state)+"/"+tc.kind+"/"+string(reason), func(t *testing.T) {
+				s := original
+				result := original.Jobs[0]
+				s.Jobs = []restjobs.Snapshot{result}
+				want := tc.want
+				switch tc.kind {
+				case "none":
+					s.Jobs = nil
+				case "published":
+					if tc.state == restjobs.ThreadStateDone {
+						now := time.Now()
+						s.Thread.CompletedAt = &now
+					}
+				case "local":
+					s.Jobs[0].Worker = nil
+				case "gitlab":
+					provider := *result.Provider
+					provider.Provider = restjobs.ProviderGitLab
+					s.Jobs[0].Provider = &provider
+				default:
+					next := result
+					next.ID, next.Status, next.Provider = "later", tc.status, nil
+					next.Verification = &restjobs.VerificationEvidence{Failure: reason}
+					switch tc.kind {
+					case "question":
+						next.Verification.AwaitingAnswer = &restjobs.AwaitingAnswer{Question: "What next?"}
+					case "answer":
+						next.Verification.Reply = "Done"
+					case "files":
+						evidence := changed("file.txt")
+						next.Verification = &evidence
+					case "update":
+						next.Request.UpdateOf = result.ID
+						if tc.status == restjobs.StatusSucceeded {
+							next.Verification.Reply = "Already current"
+						}
+						if reason.DescriptionRefused() {
+							want = "approve"
+						}
+					}
+					s.Jobs = append(s.Jobs, next)
+				}
+				s.Thread.Status = restjobs.DeriveThreadStatus(s.Jobs, nil)
+				if state := restjobs.DeriveThreadState(restjobs.SummarizeThread(s)); state != tc.state {
+					t.Fatalf("state = %s", state)
+				}
+				rows, err := json.Marshal(f.handler.projectThreadJobs(t.Context(), s, alice))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for field, action := range map[string]string{"can_merge": "approve", "update": "update", "can_accept": "accept"} {
+					if strings.Contains(string(rows), `"`+field+`":true`) != (want == action) {
+						t.Fatalf("want %q, got %s", want, rows)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestMergeReviewUnrelated(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
@@ -476,11 +568,10 @@ func TestMergeReviewInputs(t *testing.T) {
 					f.github.onRead = func() { f.github.onRead = omit }
 				} else {
 					omit()
-					f.wantOffer(t, false)
+					f.wantOffer(t, true)
 				}
 				res := f.merge(t, alice, true)
-				wantMergeError(t, res, 503, "comparison_unavailable")
-				if f.github.puts.Load() != 0 || !strings.Contains(res.Body.String(), "Factory cannot compare this with main right now.") {
+				if res.Code != 200 || f.github.puts.Load() != 1 || f.github.shas[0] != strings.Repeat("a", 40) {
 					t.Fatal(res.Body.String())
 				}
 			})
@@ -509,17 +600,53 @@ func TestMergeReviewDuringApproval(t *testing.T) {
 }
 
 func TestMergeReviewMoved(t *testing.T) {
-	for _, tc := range []struct {
-		comparison, code string
-		status           int
-	}{{`{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`, "behind", 409}, {`{}`, "comparison_unavailable", 503}} {
-		head := strings.Repeat("a", 40)
-		f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
-		f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, tc.comparison
-		wantMergeError(t, f.merge(t, alice, true), tc.status, tc.code)
-		if f.github.puts.Load() != 0 {
-			t.Fatal("merged unverified work")
-		}
+	for _, reason := range []string{"available", "old Worker", "offline", "paused", "wrong project", "no ready agent", "operator", "no admission"} {
+		t.Run(reason, func(t *testing.T) {
+			f := newGitHubMergeFixture(t)
+			f.github.comparison = `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
+			h := f.handler
+			caller := alice
+			h.keepWorkerLocked("worker", func(w *workerIsolation) {
+				switch reason {
+				case "old Worker":
+					w.updatePR = false
+					w.continuePR = true
+				case "offline":
+					w.seen = time.Time{}
+				case "paused":
+					h.harness.compute["worker"] = computeRecord{paused: true}
+				case "wrong project":
+					w.offer.projects = []string{"other"}
+				case "no ready agent":
+					w.offer.agents = nil
+				case "operator":
+					caller = restserver.Principal{ID: "ops", Role: "operator"}
+				case "no admission":
+					delete(h.config.RepositoryAliases, "widget")
+				}
+			})
+			path := "/v1/threads/" + f.threadID
+			var detail *httptest.ResponseRecorder
+			if caller.Role == "operator" {
+				detail = httptest.NewRecorder()
+				h.ServeAsDashboardOperator(detail, httptest.NewRequest(http.MethodGet, path, nil))
+			} else {
+				detail = teammateGet(t, h, path, caller)
+			}
+			update := reason == "available"
+			if strings.Contains(detail.Body.String(), `"update":true`) != update || strings.Contains(detail.Body.String(), `"can_merge":true`) == update {
+				t.Fatalf("wrong review actions: %s", detail.Body.String())
+			}
+			res := f.merge(t, caller, true)
+			if update {
+				wantMergeError(t, res, 409, "behind")
+				if f.github.puts.Load() != 0 {
+					t.Fatal("merged despite Update")
+				}
+			} else if res.Code != 200 || f.github.puts.Load() != 1 {
+				t.Fatal(res.Code, res.Body.String())
+			}
+		})
 	}
 }
 
@@ -600,6 +727,7 @@ func TestMergeEarlierPullRequest(t *testing.T) {
 			wantMergeError(t, f.merge(t, alice, false), 409, "run_in_progress")
 			f.github.onRead = nil
 			f.finish(t, attempt, tc.status, tc.evidence)
+			f.github.comparison = `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
 			f.wantOffer(t, true)
 			wantMergeError(t, f.merge(t, mallory, false), 404, "not_found")
 			for _, retry := range []bool{false, true} {

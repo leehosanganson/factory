@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
@@ -560,15 +559,8 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				pullRequest.MergeBlocked = "criteria"
 			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
+			pullRequest.Update = selected && h.offerUpdate(snapshot, caller, job, pullRequest.Review)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
-			last := snapshot.Jobs[len(snapshot.Jobs)-1]
-			review := pullRequest.Review
-			if selected && last.CanUpdate(job.ID) && job.Worker != nil && !last.Failure().DescriptionRefused() &&
-				review != nil && (review.State == "waiting" || review.State == "approved") {
-				// A retry can fetch a new head, but cannot approve it.
-				moved := !strings.EqualFold(pullRequest.Head, pullRequest.Commit)
-				pullRequest.Update = pullRequest.Head != "" && review.Behind && (!moved || last.Status == restjobs.StatusFailed)
-			}
 		}
 		jobs = append(jobs, projected)
 	}

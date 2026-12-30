@@ -53,7 +53,6 @@ var mergeRefusals = []mergeRefusal{
 	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
 	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
 	{restprovider.ErrMergeConflict, http.StatusConflict, "conflicts", "This change conflicts with newer work. Send it back to fix the conflicts."},
-	{restprovider.ErrComparisonUnavailable, http.StatusServiceUnavailable, "comparison_unavailable", restprovider.ErrComparisonUnavailable.Error()},
 	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "This change is behind the main branch. Update it on GitHub, then try again."},
 	{restprovider.ErrMergeHeadChanged, http.StatusConflict, "branch_changed", "The pull request changed after this run. Review it on GitHub."},
 	{restprovider.ErrMergeNotPermitted, http.StatusUnprocessableEntity, "not_permitted", "Factory's GitHub access may not merge this pull request."},
@@ -118,7 +117,7 @@ func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot 
 	if latest.Status == restjobs.StatusFailed && latest.CanUpdate(result.ID) {
 		return result
 	}
-	if latest.Failure() == restjobs.FailureReviewMoved || latest.ID != result.ID && latest.Provider != nil {
+	if latest.ID != result.ID && latest.Provider != nil {
 		return nil
 	}
 	return result
@@ -136,7 +135,46 @@ func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapsh
 }
 
 func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
-	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && !pr.Review.ComparisonUnavailable && !pr.Review.Behind && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
+	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && !pr.Update && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
+}
+
+// Both the dashboard and approval use the same live offer. A redacted operator
+// can approve a pull request but cannot start a correction for its holder.
+func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Principal, job restjobs.Snapshot, review *restprovider.PullRequestReview) bool {
+	if review == nil || !review.Behind || review.Head == "" || (review.State != "waiting" && review.State != "approved") ||
+		s.Thread.CompletedAt != nil || !restjobs.HoldsThread(caller.ID, s.Thread.Submitter, s.Thread.Owner) ||
+		job.Worker == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub || job.Status != restjobs.StatusSucceeded {
+		return false
+	}
+	last := s.Jobs[len(s.Jobs)-1]
+	// A retry can fetch a new head, but cannot approve it.
+	if !last.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
+		return false
+	}
+	project := job.Request.Repository
+	if !h.viewerOf(caller).CanStartIn(project) {
+		return false
+	}
+	agent := h.followupAgent(s)
+	source := job.Worker.WorkerID
+	if last.Worker != nil {
+		source = last.Worker.WorkerID
+	}
+	return h.updateWorker(source, agent, project)
+}
+
+func (h *Handler) updateWorker(source, agent, project string) bool {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	target := source
+	if a := h.harness.agents[agent]; a != nil && a.moved != 0 {
+		target = a.created.worker
+	}
+	w, paused, there := h.filesWorkerLocked(target)
+	if !there || paused || w.cannotRun || !w.updatePR || target != source && !w.movePR {
+		return false
+	}
+	return w.offer != nil && slices.Contains(w.offer.projects, project) && len(w.offer.agents) > 0 && (agent == "" || slices.Contains(w.offer.agents, agent))
 }
 
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
@@ -274,11 +312,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			writeMergeError(w, restprovider.ErrMergeHeadChanged)
 			return
 		}
-		if review.ComparisonUnavailable {
-			writeMergeError(w, restprovider.ErrComparisonUnavailable)
-			return
-		}
-		if review.Behind {
+		if h.offerUpdate(snapshot, caller, job, review) {
 			writeMergeError(w, restprovider.ErrMergeBehind)
 			return
 		}
@@ -306,7 +340,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if err := checkBase(shownBase, base); err != nil {
 			return err
 		}
-		if commit != review.BaseSHA {
+		if commit != "" && review.BaseSHA != "" && commit != review.BaseSHA {
 			return restprovider.ErrMergeBehind
 		}
 		return nil

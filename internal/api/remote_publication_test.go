@@ -87,6 +87,9 @@ func TestRemoteClaimReviewCapability(t *testing.T) {
 				if tc.update && version == "1" {
 					want = 204
 				}
+				if handler.harness.isolation["worker-1"].updatePR != (version == "2") {
+					t.Fatal("review actions do not match the advertised Worker version")
+				}
 				if res.Code != want || store.capable != (version == "2") {
 					t.Fatalf("claim: status %d, want %d; update capability %t", res.Code, want, store.capable)
 				}

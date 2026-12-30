@@ -238,6 +238,7 @@ type workerIsolation struct {
 	deliveryBoot string
 	secretCheck  bool
 	continuePR   bool
+	updatePR     bool
 	movePR       bool
 	ticketStart  bool
 }
@@ -757,6 +758,10 @@ func (h *Handler) recordBusy(workerID string) {
 func (h *Handler) filesWorker(id string) (found workerIsolation, paused, there bool) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
+	return h.filesWorkerLocked(id)
+}
+
+func (h *Handler) filesWorkerLocked(id string) (found workerIsolation, paused, there bool) {
 	if h.workerThereLocked(id) {
 		return h.harness.isolation[id], h.harness.compute[id].paused, true
 	}
