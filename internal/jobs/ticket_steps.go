@@ -336,6 +336,24 @@ func (s *PostgresStore) cancelQueuedStep(ctx context.Context, tx *sql.Tx, thread
 	return s.cancelTx(ctx, tx, id)
 }
 
+// MarkCheckedHead records the mismatch on the immutable Check, not on the
+// ticket's latest job: another Check may already have started. Only publish a
+// new restart offer after the write succeeds. A failed write retries on refresh.
+func (s *PostgresStore) MarkCheckedHead(ctx context.Context, step TicketStep, head string) {
+	r := step.Report
+	if r == nil || r.Commit == "" || head == "" || strings.EqualFold(r.Commit, head) {
+		return
+	}
+	var stale bool
+	err := s.db.QueryRowContext(ctx, `UPDATE factory_ticket_steps
+		SET report=jsonb_set(report::jsonb, '{stale}', 'true')::text
+		WHERE job_id=$1 AND NOT report::jsonb ? 'stale'
+		RETURNING report::jsonb->>'stale'`, step.JobID).Scan(&stale)
+	if err == nil {
+		r.Stale = stale
+	}
+}
+
 func refreshStepReports(ctx context.Context, tx *sql.Tx, id string, steps []TicketStep) error {
 	if !slices.ContainsFunc(steps, func(s TicketStep) bool { return s.Report != nil }) {
 		return nil

@@ -586,14 +586,7 @@ func TestTicketStepApproval(t *testing.T) {
 	if len(h.projectDashboardThread(thread, "alice").Steps) != 2 || len(h.projectDashboardThread(thread, "bob").Steps) != 0 {
 		t.Fatal("report visibility")
 	}
-	markCheckedHead(thread.Steps, "check", report.Commit)
-	if report.Stale {
-		t.Fatal("unchanged report is stale")
-	}
-	markCheckedHead(thread.Steps, "check", strings.Repeat("b", 40))
-	if !report.Stale {
-		t.Fatal("proof ignored new commit")
-	}
+	report.Stale = true
 	if !h.ticketReview(thread, alice).stale {
 		t.Fatal("stale report offered for merge")
 	}

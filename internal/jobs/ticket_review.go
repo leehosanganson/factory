@@ -38,7 +38,7 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 		pairDecision := paired && (stopped || step.Report != nil)
 		d.Paired = pairDecision && s.hasCriteria
 		d.SendBack = d.Paired
-		d.CommentBack = pairDecision && !s.hasCriteria
+		d.CommentBack = pairDecision && !s.hasCriteria && !latest.AwaitingAnswer()
 		d.TakeOver = d.Paired && step.Round == 2 && step.Report != nil && step.Report.Answer == "needs_changes" && latest.AwaitingAnswer()
 		d.Restart = !paired && stopped || step.Report != nil && step.Report.Stale
 	}

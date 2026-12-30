@@ -35,6 +35,12 @@ Then('the Board keeps Claude Code and says the step is running', async ({ page }
 Then('the proof for the recipe says {string}', async ({ page }, words: string) => {
   await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText(words, { timeout: 45_000 });
 });
+When('I remove the recipe criterion', async ({ page }) => {
+  const ticket = review(page);
+  await ticket.getByRole('button', { name: 'Remove The note names bread' }).press('Enter');
+  await expect(ticket.getByText('Check out of date')).toBeVisible();
+  await ticket.getByRole('button', { name: 'Close', exact: true }).click();
+});
 When('I edit the recipe criterion and ask for another check', async ({ page }) => {
   const ticket = review(page);
   await ticket.getByRole('button', { name: 'Edit The note names bread' }).click();

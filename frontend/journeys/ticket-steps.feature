@@ -36,6 +36,15 @@ Feature: Build and check on one ticket
     When I send the recipe back for one more check
     Then the decision comes back to me after three checks
 
+  Scenario: Answer Tester after deleting the last criterion
+    When I give "Write the recipe without bread" to Claude Code and Tester
+    Then the proof for the recipe says "Round 2"
+    When I remove the recipe criterion
+    And I pause the compute
+    And I open the ticket "Write the recipe without bread"
+    And I answer "Check the title instead"
+    Then Tester has the next turn
+
   Scenario: Change the check before the builder finishes
     When I open Users
     And I add the agent "Auditor"

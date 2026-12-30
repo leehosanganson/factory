@@ -512,6 +512,16 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			gitLabID = result.ID
 		}
 	}
+	// Questions and repeat checks can separate a report from its build.
+	checks := make(map[string][]restjobs.TicketStep)
+	var build string
+	for _, step := range snapshot.Steps {
+		if step.Kind == "build" {
+			build = step.JobID
+		} else if step.Report != nil && step.Report.Commit != "" {
+			checks[build] = append(checks[build], step)
+		}
+	}
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		selected := decision.merge && job.ID == pr.ID
@@ -574,15 +584,14 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
 			pullRequest.Commit = job.Provider.Commit
 		}
-		checked := index+1 < len(snapshot.Jobs) && slices.ContainsFunc(snapshot.Steps, func(step restjobs.TicketStep) bool {
-			return step.JobID == snapshot.Jobs[index+1].ID && step.Report != nil
-		})
-		if pullRequest != nil && (latest || selected || gitLabID == job.ID || checked) {
+		if pullRequest != nil && (latest || selected || gitLabID == job.ID || len(checks[job.ID]) > 0) {
 			requests := h.resultReviews(ctx, job)
 			*pullRequest = requests[0]
 			pullRequest.additional = requests[1:]
-			if checked {
-				markCheckedHead(snapshot.Steps, snapshot.Jobs[index+1].ID, pullRequest.Head)
+			if store, ok := h.manager.(*restjobs.PostgresStore); ok {
+				for _, step := range checks[job.ID] {
+					store.MarkCheckedHead(ctx, step, pullRequest.Head)
+				}
 			}
 			if pullRequest.MergeBlocked == "pending" && len(requests) == 1 || !latest || snapshot.Thread.CompletedAt != nil {
 				pullRequest.MergeBlocked = ""
@@ -595,14 +604,6 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		jobs = append(jobs, projected)
 	}
 	return jobs
-}
-
-func markCheckedHead(steps []restjobs.TicketStep, job, head string) {
-	for _, step := range steps {
-		if r := step.Report; step.JobID == job && r != nil && r.Commit != "" && head != "" && r.Commit != head {
-			r.Stale = true
-		}
-	}
 }
 
 // A completion alone can be Mark done. Only a server-written merge record names a Factory approver.

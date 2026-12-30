@@ -139,10 +139,15 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		long := slices.DeleteFunc(orders, func(o order) bool { return len(o.path) <= 3 })
 		orders = append(short, long[:2000-len(short)]...)
 	}
+	orders = append(orders,
+		order{state{turn: "review", result: "publish", paired: true, report: true, stale: true, criteria: 1}, []string{"publish", "pass", "new-commit"}},
+		order{state{turn: "review", result: "publish", paired: true, report: true, stale: true, criteria: 1}, []string{"publish", "ask", "answer", "pass", "new-commit"}},
+		order{state{turn: "tester", paired: true, second: true}, []string{"publish", "changes", "publish", "changes", "delete", "reply"}},
+	)
 	for _, v := range orders {
 		pairedDecision := v.paired && (v.report || v.stopped)
 		wantBack := pairedDecision && v.criteria > 0
-		wantComment := pairedDecision && v.criteria == 0
+		wantComment := pairedDecision && v.criteria == 0 && !v.question
 		for _, back := range []bool{false, true} {
 			if back && !(pairedDecision && (v.turn == "review" || v.stale)) {
 				continue
@@ -190,6 +195,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					}
 				}
 				call(http.MethodPut, "agent", `{"agent":"builder","checker":"tester"}`, name+"-pair")
+				var published *fakeGitHub
 				for i, action := range path {
 					before := read()
 					row := h.projectDashboardThread(before, "alice")
@@ -221,6 +227,18 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						if res.Code != http.StatusOK {
 							t.Fatalf("stop: %d %s", res.Code, res.Body.String())
 						}
+					case "new-commit":
+						published.head = strings.Repeat("b", 40)
+						h.projectThreadJobs(t.Context(), before, alice)
+						if !h.projectDashboardThread(before, alice.ID).Review.Restart {
+							t.Fatal("no Check again on changed commit")
+						}
+					case "reply":
+						call(http.MethodPost, "comments", `{"body":"Check the title"}`, key)
+						after := read()
+						if len(after.Steps) != len(before.Steps)+1 || after.Jobs[len(after.Jobs)-1].Request.Agent != step.Agent || row.Review.CommentBack {
+							t.Fatal("answer did not resume the waiting step")
+						}
 					case "restart", "answer", "recheck":
 						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Build"}`, key)
 					case "finish", "ask", "folder", "publish", "pass", "changes":
@@ -239,7 +257,8 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							out.Branch = policy.TargetBranch(c.Attempt.JobID)
 							must(s.RecordRemotePublicationCommit(c.Attempt, out.Commit))
 							must(s.FinishRemotePublicationAttempt(c.Attempt, restjobs.StatusSucceeded, e, restjobs.RemotePublicationResult{Outcome: &out}))
-							github := httptest.NewServer(&fakeGitHub{head: out.Commit, branch: out.Branch})
+							published = &fakeGitHub{head: out.Commit, branch: out.Branch}
+							github := httptest.NewServer(published)
 							defer github.Close()
 							h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(github.URL, mergeToken, github.Client(), nil)
 							continue
