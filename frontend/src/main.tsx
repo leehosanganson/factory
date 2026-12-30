@@ -796,18 +796,26 @@ function App() {
     // Only the end of a read that showed its status pays the owed one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectStatus]);
-  // When someone changes which projects this person may open, the board is read again from the start, so it neither keeps
-  // the requests of a closed project nor misses those of a new one.
+  // Drop closed projects before paint, even if the new ticket lists never arrive.
   const openProjects = useRef({ csrf: session.csrf, projects: projectsOf(session) });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const last = openProjects.current;
     const projects = projectsOf(session);
     openProjects.current = { csrf: session.csrf, projects };
     if (session.role !== 'submitter' || last.csrf !== session.csrf || last.projects === projects) return;
+    const allowed = new Set(session.repositories);
+    const visible = (row: Thread) => !row.project || allowed.has(row.project);
+    setThreadReads(rows => rows.filter(row => visible(row.thread)));
+    setProjectThreads(rows => rows.filter(visible));
     void refreshThreads();
     if (boardScope === 'project') void loadProjectThreads();
-    const name = thread?.project;
-    if (name && (JSON.parse(last.projects) as string[][])[0].includes(name) && !session.repositories?.includes(name)) {
+    else {
+      // A read started in Everyone before switching to Mine must not restore closed projects.
+      projectRead.current++;
+      projectBusy.current = false;
+      setProjectStatus('');
+    }
+    if (thread && !visible(thread)) {
       setUnavailable(thread.id);
       setThread(null);
     }

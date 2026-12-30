@@ -170,7 +170,11 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   // until the drop.
   const withFields = useTicketFields();
   const [held, setHeld] = useState<Thread[] | null>(null);
-  const threads = useMemo(() => held ?? loaded.map(withFields), [held, loaded, withFields]);
+  const threads = useMemo(() => {
+    if (!held) return loaded.map(withFields);
+    // A drag freezes the order, not access to the projects in it.
+    return onScope ? held.filter(row => !row.project || repositories?.includes(row.project)) : held;
+  }, [held, loaded, withFields, onScope, repositories]);
   // An older server keeps no order, priority or labels, so the board leaves those controls out.
   const kanban = threads.some(movable);
   const [drafts, setDrafts] = useState<Draft[]>(loadDrafts);
