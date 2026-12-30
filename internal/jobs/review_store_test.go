@@ -209,6 +209,16 @@ func checkReviews(t *testing.T, store reviewTestStore) string {
 		t.Fatal(err)
 	}
 	checkReview(t, store, id, 8, open)
+	partial := mergedReviewFixture()
+	partial.At = nil
+	later := mergedReviewFixture()
+	later.Head, later.By, later.Base = "other", "bob", "release"
+	for _, record := range []ReviewRecord{partial, later, open, partial} {
+		if err := store.SaveReview(t.Context(), id, 8, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkReview(t, store, id, 8, mergedReviewFixture())
 	checkReview(t, store, id, 7, mergedReviewFixture())
 	if after, err := store.History(id); err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("history changed: %+v, %v", after, err)

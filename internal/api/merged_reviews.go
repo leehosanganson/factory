@@ -187,16 +187,18 @@ func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ow
 	if background && !connected {
 		return nil
 	}
-	if connected && (saved.State != "merged" || saved.Head == "") {
+	// Time alone is not needed for background completion. A later page read
+	// can recover it under the same shared limits as a background poll.
+	if connected && (saved.State != "merged" || saved.Head == "" || !background && saved.At == nil) {
 		var poll restprovider.ReviewPoll
-		if background {
-			if !ok || pr.Commit == "" {
-				return nil
+		if background || saved.State == "merged" {
+			if !ok || background && pr.Commit == "" {
+				return storedReview(saved, pr)
 			}
 			now := h.now()
 			claimed, err := store.ClaimReview(ctx, job.Provider.Provider, pr.URL, now, now.Add(reviewInterval(saved.State)))
 			if err != nil || !claimed || store.MarkReviewChecked(ctx, job.ID, pr.Number, now) != nil {
-				return nil
+				return storedReview(saved, pr)
 			}
 			ctx = poll.Context(ctx)
 		}
@@ -214,12 +216,23 @@ func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ow
 			record := reviewRecord(review)
 			if ok && (saved.State != record.State || saved.Head != record.Head || saved.By != record.By || saved.Base != record.Base || !sameReviewTime(saved.At, record.At)) {
 				if err := store.SaveReview(ctx, job.ID, pr.Number, record); err != nil && review.State == "merged" {
-					return nil
+					return storedReview(saved, pr)
+				}
+				if record.State == "merged" {
+					// A concurrent write may have confirmed different details first.
+					if updated, err := store.SavedReview(ctx, job.ID, pr.Number); err == nil && updated.State == "merged" {
+						return storedReview(updated, pr)
+					}
+					return storedReview(saved, pr)
 				}
 			}
 			return review
 		}
 	}
+	return storedReview(saved, pr)
+}
+
+func storedReview(saved restjobs.ReviewRecord, pr *ownerPullRequest) *restprovider.PullRequestReview {
 	if saved.State != "merged" && saved.State != "closed" {
 		// Keep Changed stable without allowing approval from a stale review.
 		pr.lastOpen = saved.State != ""

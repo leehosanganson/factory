@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -173,9 +174,12 @@ func (m *LocalManager) saveReviewLocked(jobID string, number int, record ReviewR
 		entry.reviews = make(map[int]ReviewRecord)
 	}
 	if saved := entry.reviews[number]; saved.State == "merged" {
-		if saved.Head == "" && record.State == "merged" && record.Head != "" {
-			saved.Head = record.Head
-			entry.reviews[number] = saved
+		if record.State == "merged" {
+			saved.Head = cmp.Or(saved.Head, record.Head)
+			saved.By = cmp.Or(saved.By, record.By)
+			saved.Base = cmp.Or(saved.Base, record.Base)
+			saved.At = cmp.Or(saved.At, record.At)
+			entry.reviews[number] = saved.clone()
 		}
 		return nil
 	}
@@ -232,12 +236,12 @@ func saveReview(ctx context.Context, db reviewWriter, jobID string, number int, 
 	}
 	_, err := db.ExecContext(ctx, `INSERT INTO factory_job_reviews(job_id, number, state, head, reviewer, base, reviewed_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)
-		ON CONFLICT(job_id, number) DO UPDATE SET state=excluded.state, head=excluded.head,
-			reviewer=CASE WHEN factory_job_reviews.state='merged' THEN factory_job_reviews.reviewer ELSE excluded.reviewer END,
-			base=CASE WHEN factory_job_reviews.state='merged' THEN factory_job_reviews.base ELSE excluded.base END,
-			reviewed_at=CASE WHEN factory_job_reviews.state='merged' THEN factory_job_reviews.reviewed_at ELSE excluded.reviewed_at END
-		WHERE factory_job_reviews.state <> 'merged'
-			OR (factory_job_reviews.head='' AND excluded.state='merged' AND excluded.head<>'')`,
+		ON CONFLICT(job_id, number) DO UPDATE SET state=excluded.state,
+			head=CASE WHEN factory_job_reviews.state='merged' AND factory_job_reviews.head<>'' THEN factory_job_reviews.head ELSE excluded.head END,
+			reviewer=CASE WHEN factory_job_reviews.state='merged' AND factory_job_reviews.reviewer<>'' THEN factory_job_reviews.reviewer ELSE excluded.reviewer END,
+			base=CASE WHEN factory_job_reviews.state='merged' AND factory_job_reviews.base<>'' THEN factory_job_reviews.base ELSE excluded.base END,
+			reviewed_at=CASE WHEN factory_job_reviews.state='merged' AND factory_job_reviews.reviewed_at<>'' THEN factory_job_reviews.reviewed_at ELSE excluded.reviewed_at END
+		WHERE factory_job_reviews.state <> 'merged' OR excluded.state='merged'`,
 		jobID, number, record.State, record.Head, record.By, record.Base, at)
 	return err
 }

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/provider"
@@ -29,6 +30,7 @@ type fakeGitHub struct {
 	mu        sync.Mutex
 	closed    bool
 	merged    bool
+	mergedAt  *time.Time
 	review    string // APPROVED, CHANGES_REQUESTED or empty for no review
 	refuse    int    // status for the merge PUT; zero merges
 	message   string // message sent with a refusal
@@ -59,7 +61,8 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.closed {
 			state = "closed"
 		}
-		fmt.Fprintf(w, `{"number":%d,"state":%q,"merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"repo":{"full_name":"example/widget"},"ref":%q},"head":{"repo":{"full_name":"example/widget"},"ref":%q,"sha":%q}}`, number, state, f.merged, f.base, branch, f.head)
+		at, _ := json.Marshal(f.mergedAt)
+		fmt.Fprintf(w, `{"number":%d,"state":%q,"merged":%t,"merged_at":%s,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"repo":{"full_name":"example/widget"},"ref":%q},"head":{"repo":{"full_name":"example/widget"},"ref":%q,"sha":%q}}`, number, state, f.merged, at, f.base, branch, f.head)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -423,6 +426,45 @@ func TestMergeEarlierPullRequestRequiresHead(t *testing.T) {
 	if err != nil || strings.Contains(string(data), "can_merge") || strings.Contains(string(data), "can_accept") {
 		t.Fatalf("approval without a recorded head: %s %v", data, err)
 	}
+}
+
+func TestMergeRecoversMissingTime(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	f.handler.config.People = []Person{{ID: "alice", Name: "Alice Ray", Role: "submitter"}}
+	now := time.Now()
+	f.handler.now = func() time.Time { return now }
+	var reads atomic.Int32
+	f.github.onRead = func() {
+		if f.github.merged {
+			// The first read after the PUT cannot confirm the delivery.
+			if reads.Add(1) == 1 {
+				f.github.number = 22
+			} else {
+				f.github.number = 21
+			}
+		}
+	}
+	if res := f.merge(t, alice, false); res.Code != 200 {
+		t.Fatal(res.Code)
+	}
+	check := func(wantTime bool) {
+		t.Helper()
+		body := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice).Body.String()
+		if !strings.Contains(body, `"factory_by":"Alice Ray"`) || strings.Contains(body, "hosting-login") || strings.Contains(body, `"at":"2026-01-02T11:00:00Z"`) != wantTime {
+			t.Fatalf("wrong merge credit or time: %s", body)
+		}
+	}
+	check(false)
+	check(false)
+	if reads.Load() != 2 {
+		t.Fatalf("got %d reads after merge, want one confirmation and one retry", reads.Load())
+	}
+	at := time.Date(2026, 1, 2, 11, 0, 0, 0, time.UTC)
+	f.github.mergedAt = &at
+	now = now.Add(5 * time.Minute)
+	check(true)
+	f.handler.config.GitHubReviewer = nil
+	check(true)
 }
 
 func TestMergeHeaderUsesRecordedActor(t *testing.T) {
