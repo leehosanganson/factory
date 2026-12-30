@@ -196,7 +196,7 @@ func TestPostgresFreshCorrectionStaysOnItsNewComputer(t *testing.T) {
 			if err != nil || !claim.FreshCopy || claim.Job.ID != next.ID {
 				t.Fatal("did not get the fresh correction", err)
 			}
-			// A failed run transfers the files only if the agent actually started.
+			// A reported agent run can leave local edits even on failure.
 			if err := w.store.FinishRemoteAttempt(claim.Attempt, end, VerificationEvidence{Run: &RunSummary{Isolation: IsolationProcess}}); err != nil {
 				t.Fatal(err)
 			}

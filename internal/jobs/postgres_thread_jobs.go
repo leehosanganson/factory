@@ -112,14 +112,14 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	return threadMembers(ctx, tx, id, principalID, true)
 }
 
-// Neither consent nor a moved claim proves that the destination got the files.
-// Keep the previous owner until a run, publication or success is recorded.
+// A stopped move may have left edits behind. Only the Worker's own pre-agent
+// failure report rules that out, not an operator resolving an interruption.
 const postgresMoveState = `
 		LEFT JOIN factory_rest_remote_publication_policy saved ON saved.job_id=run.id AND saved.generation=owner.generation
-		LEFT JOIN factory_job_verification_evidence evidence ON evidence.job_id=run.id
+		LEFT JOIN factory_rest_remote_results report ON report.job_id=run.id AND report.generation=owner.generation
 		CROSS JOIN LATERAL (SELECT ((saved.policy_json::jsonb->>'moved'='true' OR run.request_json::jsonb->>'_fresh' IS NOT NULL)
-			AND run.status<>'succeeded'
-			AND evidence.evidence_json::jsonb->'run' IS NULL
+			AND (run.status='running' OR (report.status='failed' AND report.evidence_json::jsonb->>'failure' IS NOT NULL
+				AND report.evidence_json::jsonb->'run' IS NULL))
 			AND NOT EXISTS (SELECT 1 FROM factory_job_provider_attempts intent WHERE intent.job_id=run.id)) IS TRUE AS pending) move`
 
 // Legacy failures elsewhere also leave the original owner unchanged.

@@ -830,6 +830,113 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 	}
 }
 
+func TestPostgresStoppedMove(t *testing.T) {
+	for _, report := range []string{"before start", "after start", "no report"} {
+		t.Run(report, func(t *testing.T) {
+			s, expire := runtimePostgresStoreWithExpiry(t)
+			root, git := newDownloadTestRepo(t)
+			bare := localPush(t, root)
+			req := restjobs.Request{Repository: "widget", Task: "change the project", Agent: "writer"}
+			ticket, _, err := s.AdmitSessionThreadAs("first", "alice", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dest := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+			take := func(key, worker string) (restjobs.AttemptClaim, error) {
+				folders := restjobs.FolderEligibility{MovedAgents: []string{"writer"}, ReviewDestinations: map[string]restjobs.RemotePublicationPolicy{"widget": dest}}
+				return s.ClaimRemoteAttemptWithFolders(t.Context(), key, worker, "boot", []string{"widget"}, folders, true, []string{"writer"}, []restjobs.HarnessSelection{{Agent: "writer", SessionRevision: 1}})
+			}
+			claim := func(key, worker string) (restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) {
+				t.Helper()
+				got, err := take(key, worker)
+				if err != nil {
+					t.Fatal(key, err)
+				}
+				policy, err := s.BindRemotePublicationPolicy(got.Attempt, dest)
+				if err != nil || got.FreshCopy || policy.Moved != (key == "move") {
+					t.Fatalf("%s: moved=%t fresh=%t: %v", key, policy.Moved, got.FreshCopy, err)
+				}
+				return got.Attempt, policy
+			}
+			first, _ := claim("first", "birch")
+			out := restjobs.ProviderOutcome{Provider: "github", Repository: dest.Repository, Number: 3, URL: "https://github.com/acme/widget/pull/3", Branch: "factory/job/" + first.JobID, Commit: strings.TrimSpace(git("rev-parse", "HEAD")), State: "open"}
+			git("push", bare, "HEAD:refs/heads/"+out.Branch)
+			if err := s.RecordRemotePublicationCommit(first, out.Commit); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.FinishRemotePublicationAttempt(first, restjobs.StatusSucceeded, restjobs.VerificationEvidence{}, restjobs.RemotePublicationResult{Outcome: &out}); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "move", "alice", req); err != nil {
+				t.Fatal(err)
+			}
+			birch, alder := resolvedTempDir(t), resolvedTempDir(t)
+			runScriptAttempt(t, &agentGitController{worker: "birch"}, 0, scriptAgent{script: "echo birch > keep.txt; exit 1"}, nil, root, birch, nil)
+			move, policy := claim("move", "alder")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				pr := restprovider.PullRequest{Number: 3, URL: out.URL, State: "open"}
+				pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = out.Branch, out.Commit, dest.Repository
+				pr.Base.Ref, pr.Base.Repo.FullName = "main", dest.Repository
+				if report == "before start" {
+					pr.State = "closed"
+				}
+				_ = json.NewEncoder(w).Encode(pr)
+			}))
+			defer server.Close()
+			p := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), nil)
+			c := &agentGitController{delivery: true, worker: "alder", review: &policy}
+			runScriptAttempt(t, c, 1, scriptAgent{script: "echo alder > keep.txt"}, []string{"false"}, root, alder, p)
+			holder, results := "alder", alder
+			if report == "before start" {
+				if c.finished.Evidence.Failure != restjobs.FailureReviewClosed {
+					t.Fatal(c.finished.Evidence.Failure)
+				}
+				holder, results = "birch", birch
+			} else if c.finished.Evidence.Failure != restjobs.FailureChecks {
+				t.Fatal(c.finished.Evidence.Failure)
+			}
+			if report == "no report" {
+				expire(move.JobID)
+				err = s.ResolveInterrupted(move.JobID, restjobs.InterruptedDispositionFailed)
+			} else {
+				evidence := restjobs.VerificationEvidence{Failure: c.finished.Evidence.Failure}
+				if c.finished.Evidence.Isolation != "" {
+					evidence.Run = &restjobs.RunSummary{Isolation: c.finished.Evidence.Isolation}
+				}
+				err = s.FinishRemoteAttempt(move, restjobs.StatusFailed, evidence)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, next, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "resume", "alice", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if owner, err := s.FilesWorker(next.ID, false); err != nil || owner != holder {
+				t.Errorf("files on %q, want %q: %v", owner, holder, err)
+			}
+			if holder == "alder" {
+				if local, err := s.LocalFilesWorker(next.ID, false, dest); err != nil || local != holder {
+					t.Errorf("review would replace local edits on %s: %v", holder, err)
+				}
+				if _, err := take("unconfirmed", "cedar"); !errors.Is(err, restjobs.ErrNoQueuedJobs) {
+					t.Fatal("cedar should need confirmation", err)
+				}
+				if ok, err := s.FreshCopy(t.Context(), ticket.Thread.ID, next.ID, "alice", "cedar", "writer", 2, false); err != nil || !ok {
+					t.Fatal("cannot offer a fresh start on cedar", err)
+				}
+			}
+			_, resume := claim("resume", holder)
+			marker := filepath.Join(results, "seen")
+			script := fmt.Sprintf("grep -qx %s keep.txt && touch %q; exit 1", holder, marker)
+			runScriptAttempt(t, &agentGitController{delivery: true, worker: holder, review: &resume}, 2, scriptAgent{script: script}, nil, root, results, p)
+			if _, err := os.Stat(marker); err != nil {
+				t.Fatal("agent did not see draft", err)
+			}
+		})
+	}
+}
+
 func TestPostgresResumeReview(t *testing.T) {
 	for _, prior := range []string{"check", "question", "interrupted"} {
 		for _, files := range []string{"draft", "local commit and draft"} {
@@ -1404,6 +1511,12 @@ func TestPostgresAnswerAfterUncertainPublication(t *testing.T) {
 // runtimePostgresStore is a store in a schema of its own in the test database.
 func runtimePostgresStore(t *testing.T) *restjobs.PostgresStore {
 	t.Helper()
+	store, _ := runtimePostgresStoreWithExpiry(t)
+	return store
+}
+
+func runtimePostgresStoreWithExpiry(t *testing.T) (*restjobs.PostgresStore, func(string)) {
+	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
 		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
@@ -1434,7 +1547,12 @@ func runtimePostgresStore(t *testing.T) *restjobs.PostgresStore {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
-	return store
+	return store, func(id string) {
+		t.Helper()
+		if _, err := admin.Exec(`UPDATE `+schema+`.factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestStartAgainAfterRefusedPush(t *testing.T) {
