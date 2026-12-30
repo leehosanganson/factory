@@ -64,6 +64,38 @@ case " $* " in *" merge --no-ff "*) exit %s;; esac
 	}
 }
 
+func TestSettleReviewMerge(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, action := range map[string]string{
+		"late edit":    "echo changed > README.md",
+		"failed read":  "exit 1",
+		"move refused": "mv output gone",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := nestedWorktree(t)
+			run := func(args ...string) { nestedGit(t, dir, args...) }
+			nestedWrite(t, filepath.Join(dir, ".gitignore"), "output\n")
+			run("add", ".")
+			run("commit", "-m", "ignore output")
+			run("switch", "--detach", "HEAD^")
+			run("merge", "--no-ff", "--no-commit", "main")
+			nestedWrite(t, filepath.Join(dir, "output"), "result")
+			bin := t.TempDir()
+			nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
+"%s" "$@" || exit $?
+case " $* " in *" ls-files --others "*) %s;; esac
+`, git, action))
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if err := SettleReviewMerge(t.Context(), dir, "Test", "test@example.invalid"); err == nil {
+				t.Fatal("accepted incomplete cleanup")
+			}
+		})
+	}
+}
+
 func TestReviewMerge(t *testing.T) {
 	for _, conflict := range []bool{false, true} {
 		t.Run(fmt.Sprintf("conflict=%v", conflict), func(t *testing.T) {

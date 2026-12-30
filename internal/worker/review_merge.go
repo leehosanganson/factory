@@ -21,6 +21,17 @@ func abortReviewMerge(ctx context.Context, dir, guard string) error {
 // SettleReviewMerge runs before advancing a retained ticket checkout. Even
 // when neither branch moved, retry from a clean index, not a partial resolution.
 func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
+	if err := settlePendingMerge(ctx, dir, name, email); err != nil {
+		return err
+	}
+	status, err := RemoteChangesGit(ctx, dir, nil, "status", "--porcelain", "--untracked-files=all").Output()
+	if err != nil || len(status) != 0 {
+		return errors.New("local changes")
+	}
+	return nil
+}
+
+func settlePendingMerge(ctx context.Context, dir, name, email string) error {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
 	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
 	if err != nil {
@@ -61,7 +72,40 @@ func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
 	if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
 		return err
 	}
-	return git("reset", "--merge").Run()
+	if err := git("reset", "--merge").Run(); err != nil {
+		return err
+	}
+	// Restoring the ticket's ignore rules can expose output that git add skipped.
+	files, err := git("ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z").Output()
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	ticket := filepath.Dir(dir)
+	kept, err := os.MkdirTemp(ticket, "review-output-")
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(ticket)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for file := range strings.SplitSeq(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !filepath.IsLocal(file) {
+			return errors.New("invalid untracked path")
+		}
+		dest := filepath.Join(filepath.Base(kept), file)
+		if err := root.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		if err := root.Rename(filepath.Join(filepath.Base(dir), file), dest); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BeginReviewMerge keeps MERGE_HEAD while the agent and checks run.

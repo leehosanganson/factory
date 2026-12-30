@@ -444,6 +444,9 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			if clean || mode == "conflict" || mode == "unresolved" || mode == "advanced" {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
+				if mode == "failed-check" {
+					mustWrite(t, filepath.Join(root, ".gitignore"), "dist\noutput-link\n", 0600)
+				}
 				if !clean && mode != "advanced" {
 					mustWrite(t, filepath.Join(root, "keep.txt"), "project\n", 0600)
 				}
@@ -458,7 +461,9 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 					script += "; printf 'human\\nproject\\n' > keep.txt"
 				}
 				check = "grep -qx landed project.txt && grep -qx human keep.txt"
-				if mode == "failed-check" || mode == "git-failed" {
+				if mode == "failed-check" {
+					check = `mkdir -p dist/sub logs && echo result > dist/sub/output.js && echo log > logs/dist && ln -s keep.txt output-link && echo failed; exit 1`
+				} else if mode == "git-failed" {
 					check = "echo failed; exit 1"
 				}
 			}
@@ -544,6 +549,29 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			runScriptAttempt(t, c, 2, scriptAgent{script: "printf 'human\\nproject\\n' > keep.txt", prompt: &prompt}, []string{"sh", "-c", check}, root, results, p)
 			if (prompt != "") != (!c.update || !clean) || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+base {
 				t.Fatalf("retry ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
+			}
+			if mode == "failed-check" && !other {
+				copies, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*"))
+				if err != nil || len(copies) != 1 {
+					t.Fatalf("saved output: %v %v", copies, err)
+				}
+				if info, err := os.Stat(copies[0]); err != nil || info.Mode().Perm() != 0700 {
+					t.Fatal("output is not private")
+				}
+				for path, want := range map[string]string{"dist/sub/output.js": "result\n", "logs/dist": "log\n"} {
+					if got, err := os.ReadFile(filepath.Join(copies[0], path)); err != nil || string(got) != want {
+						t.Fatalf("lost %s: %q %v", path, got, err)
+					}
+					if _, err := os.Lstat(filepath.Join(dir, path)); !os.IsNotExist(err) {
+						t.Fatalf("left %s in checkout", path)
+					}
+				}
+				if _, err := os.Lstat(filepath.Join(dir, "dist")); !os.IsNotExist(err) {
+					t.Fatal("left output directory in checkout")
+				}
+				if target, err := os.Readlink(filepath.Join(copies[0], "output-link")); err != nil || target != "keep.txt" {
+					t.Fatal("did not preserve the link")
+				}
 			}
 			if mode != "git-failed" {
 				if other {
