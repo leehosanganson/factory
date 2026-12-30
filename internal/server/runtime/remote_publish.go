@@ -62,6 +62,7 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 	if ctx == nil || publisher == nil || policy == nil || (policy.Provider != restjobs.ProviderGitHub && policy.Provider != restjobs.ProviderGitLab) || recordIntent == nil {
 		return result, errors.New("remote publication is unavailable")
 	}
+	result.NotSent = true
 	if err := recordIntent(ctx, commit); err != nil {
 		if ctx.Err() != nil {
 			// A stopped run says so, and the ticket shows the stop.
@@ -69,13 +70,22 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 		}
 		return result, errors.New("remote publication intent was not acknowledged")
 	}
-	// A recorded intent requires explicit recovery even if cancellation prevents the call.
-	result.Uncertain = true
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
 	// The publisher may push before its PR request fails. Never retry this call.
 	outcome, err := publisher.Publish(ctx, change.Describe(restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit}))
+	if errors.Is(err, restprovider.ErrNotSent) {
+		if ctx.Err() != nil {
+			return result, ctx.Err()
+		}
+		return result, err
+	}
+	result.NotSent = false
+	result.Uncertain = true
+	if errors.Is(err, restprovider.ErrWorkflowPermission) {
+		return restjobs.RemotePublicationResult{}, restprovider.ErrWorkflowPermission
+	}
 	if errors.Is(err, restprovider.ErrPushRefused) {
 		return restjobs.RemotePublicationResult{}, restprovider.ErrPushRefused
 	}
@@ -101,20 +111,20 @@ type countedPublisher struct {
 func (p countedPublisher) Publish(ctx context.Context, request restprovider.PublishRequest) (restprovider.Outcome, error) {
 	before, err := p.counted()
 	if err != nil {
-		return restprovider.Outcome{}, err
+		return restprovider.Outcome{}, errors.Join(restprovider.ErrNotSent, err)
 	}
 	if err := p.count(request.Commit); err != nil {
-		return restprovider.Outcome{}, err
+		return restprovider.Outcome{}, errors.Join(restprovider.ErrNotSent, err)
 	}
 	if err := ctx.Err(); err != nil {
 		// Stopped before the provider was called, so nothing was sent.
-		return restprovider.Outcome{}, errors.Join(err, p.count(before))
+		return restprovider.Outcome{}, errors.Join(restprovider.ErrNotSent, err, p.count(before))
 	}
 	outcome, err := p.Publisher.Publish(ctx, request)
-	if errors.Is(err, restprovider.ErrPushRefused) {
+	if errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrNotSent) {
 		// A refusal is also proof that the commit can be sent on Start again.
 		if restoreErr := p.count(before); restoreErr != nil {
-			return restprovider.Outcome{}, restoreErr
+			return restprovider.Outcome{}, errors.Join(err, restoreErr)
 		}
 	}
 	return outcome, err

@@ -800,6 +800,10 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Usage = nil
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
+	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailureWorkflowPermission {
+		outcome.Evidence.Failure = restjobs.FailurePushRefused
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailurePushRefused {
 		// Older Controllers require uncertainty for every failed publication with intent.
 		outcome.Evidence.Failure = restjobs.FailurePublish
@@ -1507,13 +1511,14 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		return nil
 	}
 	if heartbeatResult.err != nil {
+		log.Printf("job %s: lost Controller connection or attempt lease; stopped before finish", claim.Job.ID)
 		return errors.New("remote Worker heartbeat failed; assigned job remains inspectable")
 	}
 	status := restjobs.StatusSucceeded
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure == restjobs.FailurePushRefused || evidence.Failure == restjobs.FailureSecret)
+	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure.PushRefused() || evidence.Failure == restjobs.FailureSecret)
 	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && !failedPublication {
 		status = restjobs.StatusCanceled
 	}
@@ -1532,17 +1537,32 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 			evidence.Checks[i] = restjobs.VerificationCheck{Name: fmt.Sprintf("check-%02d", i+1), Outcome: restjobs.VerificationNotCompleted, Description: checkDescription(config.VerificationChecks[i])}
 		}
 	}
-	if status == restjobs.StatusCanceled {
-		for i := range evidence.Checks {
-			evidence.Checks[i].Outcome = restjobs.VerificationCanceled
+	for i := range evidence.Checks {
+		check := &evidence.Checks[i]
+		if check.Outcome != restjobs.VerificationNotCompleted && check.Outcome != restjobs.VerificationCanceled {
+			continue
+		}
+		switch {
+		case status == restjobs.StatusCanceled:
+			check.Outcome, check.Detail = restjobs.VerificationCanceled, "Run stopped by request."
+		case evidence.Failure == restjobs.FailureTimeout && errors.Is(executionErr, sandbox.ErrTimeout):
+			check.Detail = "Sandbox run time limit reached."
+		case evidence.Failure == restjobs.FailureTimeout:
+			check.Detail = "Job time limit reached."
+		case check.Detail == "" && evidence.Failure == restjobs.FailureChecks:
+			check.Detail = "An earlier check stopped the run."
+		case check.Detail == "" && status == restjobs.StatusFailed:
+			check.Detail = "Run stopped before this check finished."
+		case check.Detail == "":
+			check.Detail = "Could not prepare the check."
+		}
+		// Website findings may contain private project paths.
+		if check.Name != restjobs.VerificationCheckWebsite {
+			log.Printf("job %s: %s: %s", claim.Job.ID, check.Name, check.Detail)
 		}
 	}
-	if status == restjobs.StatusFailed {
-		for i := range evidence.Checks {
-			if evidence.Checks[i].Outcome == restjobs.VerificationPassed {
-				evidence.Checks[i].Outcome = restjobs.VerificationNotCompleted
-			}
-		}
+	if publication != nil && executionErr != nil {
+		log.Printf("job %s: delivery: %s (not sent=%t, uncertain=%t)", claim.Job.ID, evidence.Failure, publication.NotSent, publication.Uncertain)
 	}
 	if status == restjobs.StatusCanceled {
 		evidence.Failure, evidence.Reply, evidence.ReplyTruncated = "", "", false
@@ -1560,12 +1580,6 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if errors.Is(err, errRemoteFinishRejected) && status == restjobs.StatusSucceeded && publication == nil && evidence.AwaitingAnswer == nil && !handedInFiles(handIn) && claim.Publication != nil && claim.Publication.Provider != "" {
 		// An older Controller takes no answer in place of a pull request, and none does while an earlier push is uncertain. The failure it knows ends the run with the answer kept.
 		outcome.Status, outcome.HandIn, outcome.Evidence.Failure = restjobs.StatusFailed, nil, restjobs.FailureNoChanges
-		outcome.Evidence.Checks = slices.Clone(outcome.Evidence.Checks)
-		for i := range outcome.Evidence.Checks {
-			if outcome.Evidence.Checks[i].Outcome == restjobs.VerificationPassed {
-				outcome.Evidence.Checks[i].Outcome = restjobs.VerificationNotCompleted
-			}
-		}
 		err = retryRemoteFinishAfterStop(parent, client, claim.Attempt, outcome, true)
 	}
 	if err != nil && parent.Err() == nil {

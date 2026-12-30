@@ -227,6 +227,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
 		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		sandboxChecks = turns.checkResults
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = errors.Join(sandbox.ErrTimeout, err)
+		}
 	} else {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
@@ -475,13 +478,15 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureNoChanges
 		} else if blocked && publication != nil && publication.Held != nil {
 			evidence.Failure = restjobs.FailureSecret
+		} else if errors.Is(err, restprovider.ErrWorkflowPermission) {
+			evidence.Failure = restjobs.FailureWorkflowPermission
 		} else if errors.Is(err, restprovider.ErrPushRefused) {
 			evidence.Failure = restjobs.FailurePushRefused
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err != nil && ctx.Err() == context.DeadlineExceeded && evidence.Failure != restjobs.FailurePushRefused && !blocked {
+	if err != nil && ctx.Err() == context.DeadlineExceeded && !evidence.Failure.PushRefused() && !blocked {
 		evidence.Failure = restjobs.FailureTimeout
 	}
 	if err != nil && client.delivery.Load() && claim.FolderProject == nil && ws.SourceRevision.Commit != "" {
@@ -577,8 +582,17 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
 		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
 		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated
-		if result.Reason == sandbox.CheckMissingTool {
-			evidence.Checks[i].Detail = sandboxMissingToolDetail
+		switch result.Reason {
+		case sandbox.CheckMissingTool:
+			check.Detail = sandboxMissingToolDetail
+		case sandbox.CheckCannotRun:
+			check.Detail = "Could not start the check."
+		case sandbox.CheckBudget:
+			check.Detail = checkBudgetLimit
+		case sandbox.CheckTimeout:
+			check.Detail = checkTimeLimit()
+		case sandbox.CheckNotRun:
+			check.Detail = "An earlier check stopped the run."
 		}
 		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {
 			err = errCheckNotPassed

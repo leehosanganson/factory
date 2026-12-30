@@ -25,6 +25,7 @@ type DeliveryTask struct {
 }
 
 type Delivery struct {
+	Failure  Failure
 	Commit   string
 	Allowed  bool
 	Report   *secretscan.Result
@@ -106,7 +107,7 @@ const latestDelivery = `NOT EXISTS (SELECT 1 FROM factory_thread_jobs a JOIN fac
 const deliveryState = `CASE WHEN d.state IN ('checking','sending') AND d.changed_at < now()-interval '2 minutes' THEN 'uncertain' ELSE d.state END`
 
 func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[string]Delivery, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT job_id,worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at,d.commit_id,d.allowed,d.secret_check FROM factory_deliveries d JOIN factory_rest_remote_publication_policy p USING(job_id,generation) WHERE job_id=ANY($1) AND d.state<>'initial' AND `+latestDelivery, ids)
+	rows, err := s.db.QueryContext(ctx, `SELECT job_id,worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at,d.commit_id,d.allowed,d.secret_check,COALESCE(e.evidence_json::json->>'failure','') FROM factory_deliveries d JOIN factory_rest_remote_publication_policy p USING(job_id,generation) LEFT JOIN factory_job_verification_evidence e USING(job_id) WHERE job_id=ANY($1) AND d.state<>'initial' AND `+latestDelivery, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +117,7 @@ func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[strin
 		var id string
 		var d Delivery
 		var raw []byte
-		if err := rows.Scan(&id, &d.Worker, &d.Provider, &d.State, &d.Tries, &d.At, &d.Commit, &d.Allowed, &raw); err != nil {
+		if err := rows.Scan(&id, &d.Worker, &d.Provider, &d.State, &d.Tries, &d.At, &d.Commit, &d.Allowed, &raw, &d.Failure); err != nil {
 			return nil, err
 		}
 		if d.State == "held" && (json.Unmarshal(raw, &d.Report) != nil || d.Report == nil || !d.Report.Valid()) {
@@ -211,9 +212,12 @@ func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot str
 	return &d, tx.Commit()
 }
 func (s *PostgresStore) ResolveDelivery(ctx context.Context, id, worker, boot, token string, version int64, out *ProviderOutcome, absent bool) error {
-	return s.ResolveCheckedDelivery(ctx, id, worker, boot, token, version, out, absent, nil)
+	return s.ResolveCheckedDelivery(ctx, id, worker, boot, token, version, out, absent, nil, false)
 }
-func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, boot, token string, version int64, out *ProviderOutcome, absent bool, report *secretscan.Result) error {
+func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, boot, token string, version int64, out *ProviderOutcome, absent bool, report *secretscan.Result, workflowDenied bool) error {
+	if workflowDenied && (!absent || out != nil || report != nil) {
+		return ErrInvalidInput
+	}
 	if report != nil && (!absent || out != nil || !report.Valid()) {
 		return ErrInvalidInput
 	}
@@ -228,7 +232,8 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	if err = s.lockPostgresJob(ctx, tx, id); err != nil {
 		return err
 	}
-	if err = tx.QueryRowContext(ctx, `SELECT generation FROM factory_deliveries d WHERE ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil).Scan(&a.Generation); err != nil {
+	var checking bool
+	if err = tx.QueryRowContext(ctx, `SELECT generation,state='checking' FROM factory_deliveries d WHERE (NOT $7 OR state='sending') AND ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil, workflowDenied).Scan(&a.Generation, &checking); err != nil {
 		return ErrStaleAttempt
 	}
 	state := "uncertain"
@@ -265,6 +270,11 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	failure := FailurePublish
 	if absent {
 		failure = FailurePushRefused
+		if checking {
+			failure = FailureNotFound
+		} else if workflowDenied {
+			failure = FailureWorkflowPermission
+		}
 		if report != nil {
 			failure = FailureSecret
 		}

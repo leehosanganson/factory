@@ -10,7 +10,7 @@ export type Delivery = {
   state: 'held' | 'refused' | 'sending' | 'uncertain'; provider: 'github' | 'gitlab';
   can_allow?: boolean; commit?: string; checked?: boolean; findings_total?: number;
   findings?: { kind: string; path: string; line: number }[];
-  reason: 'secret' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
+  reason: 'secret' | 'workflows' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
   tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean; queued?: boolean;
   computer?: { name?: string; online: boolean; last_seen?: string };
 };
@@ -27,6 +27,7 @@ export function deliveryWords(delivery: Delivery) {
   if (delivery.state === 'uncertain') return `May be on ${host} already`;
   if (delivery.state === 'held') return delivery.checked === false && !delivery.findings_total ? 'Check incomplete' : 'Possible secret';
   if (offline(delivery)) return `${delivery.computer?.name || 'Computer'} is offline`;
+  if (delivery.reason === 'missing') return delivery.provider === 'github' ? 'No pull request found on GitHub' : 'No merge request found on GitLab';
   const count = delivery.tries;
   return `${host} refused it` + (count > 2 ? ` ${count} times` : count === 2 ? ' twice' : '');
 }
@@ -55,7 +56,9 @@ export function DeliveryLine({ delivery }: { delivery: Delivery }) {
   const date = at && new Date(at);
   return <div className="copy-line">
     <Icon name={sending ? 'progress' : away ? 'monitor' : delivery.state === 'uncertain' ? 'bubble' : 'warning'} className={sending ? 'state-working' : 'state-needs_you'}/>
-    <span>{deliveryWords(delivery)}</span>
+    <span>{delivery.state === 'refused' && delivery.reason === 'workflows'
+      ? 'GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.'
+      : deliveryWords(delivery)}</span>
     {!sending && date && <time className="muted" dateTime={at} title={date.toLocaleString()}>{away ? date.toLocaleDateString() : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })}</time>}
   </div>;
 }

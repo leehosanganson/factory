@@ -497,9 +497,17 @@ func TestRemoteHeartbeatMonitorSeparatesCancellationAndTransportFailure(t *testi
 }
 
 func TestRemoteHeartbeatMonitorOutlastsAControllerRestart(t *testing.T) {
+	// Both checks must be in progress while the Controller is unavailable.
+	dir := t.TempDir()
 	var asked atomic.Int32
 	back := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range []string{"first", "second"} {
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+				_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
+				return
+			}
+		}
 		switch asked.Add(1) {
 		case 2:
 			// The connection breaks, as when the Controller stops.
@@ -517,9 +525,24 @@ func TestRemoteHeartbeatMonitorOutlastsAControllerRestart(t *testing.T) {
 	client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
+	results := make(chan string, 2)
+	for _, name := range []string{"first", "second"} {
+		go func() {
+			evidence, _ := runRemoteChecks(ctx, dir, [][]string{{"sh", "-c", "touch " + name + "; while ! test -f back; do sleep .05; done; echo " + name}})
+			check := evidence.Checks[0]
+			results <- check.Outcome + ":" + check.Output
+		}()
+	}
 	done := monitorRemoteAttempt(ctx, cancel, client, remoteWorkerAttempt{JobID: "job", Generation: 1, OwnerToken: "token", WorkerID: "w", BootID: "b"}, 10*time.Millisecond, time.Minute)
 	select {
 	case <-back:
+		mustWrite(t, filepath.Join(dir, "back"), "", 0600)
+		got := map[string]bool{<-results: true, <-results: true}
+		if !got["passed:first"] || !got["passed:second"] {
+			t.Fatalf("concurrent checks: %v", got)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("checks never resumed")
 	case result := <-done:
 		t.Fatalf("the attempt ended while the Controller restarted: %+v", result)
 	}

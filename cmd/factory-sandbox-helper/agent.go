@@ -639,15 +639,30 @@ func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
 func runChecks(ctx context.Context, project, home string, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.Getenv("TMPDIR"), "PWD=" + project}
 	results := make([]sandbox.CheckResult, len(checks))
+	// Only check processes use this child context. A check timeout must not
+	// turn a successful agent reply into a stopped run.
+	checkCtx := ctx
+	if deadline, err := time.Parse(time.RFC3339Nano, os.Getenv("FACTORY_CHECK_DEADLINE")); err == nil {
+		var cancel context.CancelFunc
+		checkCtx, cancel = context.WithTimeout(ctx, time.Until(deadline)*40/100)
+		defer cancel()
+	}
 	stopped := false
 	for i, check := range checks {
 		results[i] = sandbox.CheckResult{Name: check.Name, Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
 		if stopped || ctx.Err() != nil {
 			continue
 		}
+		if checkCtx.Err() != nil {
+			results[i].Reason = sandbox.CheckBudget
+			continue
+		}
 		fmt.Fprintf(log, "== %s\n", check.Name)
 		var printed checkoutput.Recorder
-		results[i] = runCheck(ctx, project, env, check, io.MultiWriter(log, &printed), &printed)
+		results[i] = runCheck(checkCtx, project, env, check, io.MultiWriter(log, &printed), &printed)
+		if results[i].Reason == sandbox.CheckTimeout && checkCtx.Err() != nil && ctx.Err() == nil {
+			results[i].Reason = sandbox.CheckBudget
+		}
 		results[i].Name = check.Name
 		kept := restjobs.VerificationCheck{Outcome: string(results[i].Outcome)}
 		printed.Record(&kept, redact)

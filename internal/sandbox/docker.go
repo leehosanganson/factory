@@ -173,6 +173,9 @@ func (d *Docker) runArgs(job Job, name string, labels []string, envFile string, 
 		"--security-opt=no-new-privileges",
 		"--network="+cmp.Or(job.Gateway.Network, NoNetwork),
 	)
+	if !job.CheckDeadline.IsZero() {
+		args = append(args, "--env=FACTORY_CHECK_DEADLINE="+job.CheckDeadline.UTC().Format(time.RFC3339Nano))
+	}
 	if envFile != "" {
 		args = append(args, "--env-file="+envFile)
 	}

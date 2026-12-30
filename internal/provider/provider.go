@@ -11,8 +11,14 @@ import (
 	"strings"
 )
 
+// ErrNotSent means publication stopped before starting Git's push process.
+var ErrNotSent = errors.New("publication stopped before dispatch")
+
 // ErrPushRefused means Git confirmed that it did not update the job branch.
 var ErrPushRefused = errors.New("provider refused the push")
+
+// ErrWorkflowPermission is a confirmed refusal, without the remote's diagnostic or file name.
+var ErrWorkflowPermission = fmt.Errorf("%w: GitHub Workflows permission required", ErrPushRefused)
 
 var ErrUncertain = errors.New("provider write outcome is uncertain")
 

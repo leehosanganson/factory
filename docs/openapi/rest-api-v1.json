@@ -6441,7 +6441,8 @@
           "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
           "secret_check": { "$ref": "#/components/schemas/SecretCheck" },
-          "absent": { "type": "boolean", "description": "True only after a complete negative check, a secret hold or a refused push. Never combine with an outcome." }
+          "workflow_denied": { "type": "boolean", "description": "Only with absent after GitHub explicitly refused workflow changes." },
+          "absent": { "type": "boolean", "description": "True only after a complete negative check, a secret hold, a send stopped before dispatch or a refused push. Never combine with an outcome." }
         }
       },
       "WorkerDeliveryResponse": {
@@ -6696,10 +6697,11 @@
       },
       "RemotePublicationResult": {
         "type": "object", "additionalProperties": false,
-        "description": "Outcome must match saved intent and is allowed only with succeeded. Uncertain is allowed only with failed. A refused push requires saved intent, an empty publication object and evidence.failure set to push_refused. Both failures are accepted during pending cancellation. Outcome and uncertain cannot be supplied together.",
+        "description": "Outcome must match saved intent and is allowed only with succeeded. Uncertain is allowed only with failed. A refused push requires saved intent, an empty publication object and evidence.failure set to push_refused or workflow_permission. Both failures are accepted during pending cancellation. Outcome and uncertain cannot be supplied together.",
         "properties": {
           "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
           "held": { "description": "Failure secret only. No provider intent or write.", "allOf": [ { "$ref": "#/components/schemas/SecretCheck" }, { "type": "object", "required": ["commit", "digest"], "properties": { "commit": { "type": "string" }, "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" } } } ] },
+          "not_sent": { "type": "boolean", "description": "Failed or canceled before dispatch. Exclusive with uncertain, outcome and held." },
           "uncertain": { "type": "boolean" }
         }
       },
@@ -6729,7 +6731,7 @@
         "properties": {
           "isolation": { "type": "string", "enum": [ "process", "sandbox" ], "description": "Required with usage." },
           "usage": { "$ref": "#/components/schemas/ModelUsage" },
-          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "secret", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
+          "failure": { "type": "string", "enum": [ "no_changes", "timeout", "checks", "start", "service", "publish", "push_refused", "workflow_permission", "secret", "save", "workspace", "worker_lost", "sandbox", "access", "unknown" ], "description": "Optional fixed category for failed runs only. push_refused means Git confirmed that the provider refused the push without updating the branch. access means the run was never started, because the person it was for can no longer open its project. Never a diagnostic message." },
           "reply": { "type": "string", "maxLength": 8192, "x-maxBytes": 8192, "description": "Private harness reply for a successful or failed Thread Job. A nonblank answer without file changes can satisfy a publication policy without a pull request when no provider intent exists. Older Workers may still report no_changes with a reply. Not included in public Job snapshots." },
           "reply_truncated": { "type": "boolean" },
           "awaiting_answer": { "type": "object", "description": "Question the agent asked the owner in a successful Thread Job. A follow-up sent as the answer clears it. Shown only in the owner projection.", "required": [ "question" ], "properties": { "question": { "type": "string", "minLength": 1, "maxLength": 500 } } },
@@ -7168,7 +7170,7 @@
           "queued": { "type": "boolean", "description": "True until a Worker takes the send or check. Starting work or completing the ticket cancels it without counting a try." },
           "checking": { "type": "boolean", "description": "True for a queued or running read-only check. State is sending until it finishes." },
           "state": { "type": "string", "enum": ["refused", "sending", "uncertain", "held"] }, "job_id": { "type": "string" },
-          "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string" },
+          "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string", "description": "workflows when GitHub explicitly refused a workflow file change; missing after a complete lookup found no request." },
           "tries": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
           "findings": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/SecretFinding" } },
           "findings_total": { "type": "integer", "minimum": 0 }, "checked": { "type": "boolean" },

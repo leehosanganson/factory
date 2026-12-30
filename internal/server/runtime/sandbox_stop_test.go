@@ -493,12 +493,16 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 		status  restjobs.Status
 		outcome string
 	}{
-		"stopped":    {status: restjobs.StatusCanceled, outcome: restjobs.VerificationCanceled},
-		"time limit": {timeout: "1s", status: restjobs.StatusFailed, outcome: restjobs.VerificationNotCompleted},
+		"stopped":         {status: restjobs.StatusCanceled, outcome: restjobs.VerificationCanceled},
+		"time limit":      {timeout: "1s", status: restjobs.StatusFailed, outcome: restjobs.VerificationNotCompleted},
+		"container limit": {timeout: "3s", status: restjobs.StatusFailed, outcome: restjobs.VerificationNotCompleted},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ticket := newStopTicket(t)
 			ticket.timeout = tc.timeout
+			if name == "container limit" {
+				ticket.executor.runTimeout = time.Second
+			}
 			ticket.checks = [][]string{{"make", "lint"}, {"make", "test"}}
 			result := stopped(map[string]string{"draft.txt": "draft\n"}, nil)
 			result.checks = []sandbox.CheckResult{
@@ -516,8 +520,15 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 				t.Fatalf("finished %+v, %v", finished, err)
 			}
 			want := []restjobs.VerificationCheck{
-				{Name: "check-01", Outcome: tc.outcome, Description: "make lint", Output: "clean [redacted]", DurationMS: 5},
+				{Name: "check-01", Outcome: restjobs.VerificationPassed, Description: "make lint", Output: "clean [redacted]", DurationMS: 5},
 				{Name: "check-02", Outcome: tc.outcome, Description: "make test", Output: "halfway", DurationMS: 7},
+			}
+			want[1].Detail = "Run stopped by request."
+			if tc.timeout != "" {
+				want[1].Detail = "Job time limit reached."
+			}
+			if name == "container limit" {
+				want[1].Detail = "Sandbox run time limit reached."
 			}
 			if !slices.Equal(finished.Evidence.Checks, want) {
 				t.Errorf("checks = %+v, want %+v", finished.Evidence.Checks, want)

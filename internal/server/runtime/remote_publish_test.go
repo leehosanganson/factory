@@ -270,7 +270,7 @@ func TestRemotePublicationReportsMatchingConfirmedOutcome(t *testing.T) {
 	}
 }
 
-func TestRemotePublicationCancellationAfterIntentRetainsRecoveryState(t *testing.T) {
+func TestRemotePublicationCancellationAfterIntentDidNotSend(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	publisher := &remotePublisherFake{}
@@ -279,8 +279,8 @@ func TestRemotePublicationCancellationAfterIntentRetainsRecoveryState(t *testing
 		cancel()
 		return nil
 	})
-	if !errors.Is(err, context.Canceled) || publisher.calls != 0 || !result.Uncertain || result.Outcome != nil {
-		t.Fatalf("recorded intent lost on cancellation: result=%+v err=%v calls=%d", result, err, publisher.calls)
+	if !errors.Is(err, context.Canceled) || publisher.calls != 0 || !result.NotSent || result.Uncertain || result.Outcome != nil {
+		t.Fatalf("unused intent on cancellation: result=%+v err=%v calls=%d", result, err, publisher.calls)
 	}
 }
 

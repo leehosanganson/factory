@@ -25,6 +25,8 @@ for (const [name, delivery, words, action] of [
   ['waiting', { ...sending, queued: true, computer: away.computer }, 'Waiting for mac-mini', ''],
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
+  ['missing', { ...refused, reason: 'missing' }, 'No pull request found on GitHub', 'Try again'],
+  ['workflows', { ...refused, reason: 'workflows' }, 'GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.', 'Try again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
 ] as const) test(`work copy: ${name}`, async ({ page }) => {
   await open(page, delivery, name === 'again', name === 'large');
@@ -55,7 +57,7 @@ for (const [name, delivery, words, action] of [
   }
   await page.evaluate(() => { location.hash = '#board'; });
   const card = page.locator('.request-card').filter({ hasText: 'Add opening hours' });
-  await expect(card.getByText(words, { exact: true })).toBeVisible();
+  await expect(card.getByText(name === 'workflows' ? 'GitHub refused it' : words, { exact: true })).toBeVisible();
   await expect(card.getByRole('link', { name: /Download/ })).toHaveCount(0);
   await expect(card.getByRole('button', { name: /^(Try again|Check GitHub|Start again)$/ })).toHaveCount(0);
   await shot(page, `${name}-board`);

@@ -321,6 +321,9 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	jobID := []string{threadID, "00000000-0000-4000-8000-000000000011", "00000000-0000-4000-8000-000000000012"}[run]
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
+	if check == nil {
+		config.VerificationChecks = nil
+	}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
 	claim.Published = controller.published
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
@@ -520,6 +523,42 @@ func TestDownloadAfterFailedDraft(t *testing.T) {
 		t.Fatal("ordinary download lost the draft")
 	}
 }
+func TestAdvisoryTimeoutPublishes(t *testing.T) {
+	previous := remoteCheckTimeout
+	remoteCheckTimeout = 250 * time.Millisecond
+	t.Cleanup(func() { remoteCheckTimeout = previous })
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true, shortDeadline: true}
+	p := &remotePublisherFake{}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "printf 'test:\n\tsleep 30\n' > Makefile"}, nil, root, results, p)
+	checks := c.finished.Evidence.Checks
+	if p.calls != 1 || c.finished.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationNotCompleted || !strings.Contains(p.last.Summary, "`make test` did not finish") {
+		t.Fatalf("status=%s checks=%+v PR=%s", c.finished.Status, checks, p.last.Summary)
+	}
+}
+
+func TestWorkflowRefusalKeepsCorrectionChecks(t *testing.T) {
+	logged := captureLog(t)
+	root, results := resolvedTempDir(t), resolvedTempDir(t)
+	initE2ERepository(t, root)
+	c := &agentGitController{delivery: true}
+	p := &remotePublisherFake{err: restprovider.ErrWorkflowPermission}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo draft > draft"}, []string{"false"}, root, results, p)
+	if p.calls != 0 || c.finished.Publication != nil {
+		t.Fatal("a failed required check reached delivery")
+	}
+	runScriptAttempt(t, c, 1, scriptAgent{script: "mkdir -p .github/workflows; echo change > .github/workflows/test.yml; printf 'test:\n\t@echo ok\nlint:\n\t@false\n' > Makefile"}, nil, root, results, p)
+	finish := c.finished
+	checks := finish.Evidence.Checks
+	if p.calls != 1 || finish.Status != restjobs.StatusFailed || finish.Evidence.Failure != restjobs.FailureWorkflowPermission || finish.Publication == nil || finish.Publication.Uncertain || len(c.zip) == 0 || !strings.Contains(logged.String(), "workflow_permission") {
+		t.Fatalf("workflow refusal: %s %s, calls=%d", finish.Status, finish.Evidence.Failure, p.calls)
+	}
+	if len(checks) != 2 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "ok" || checks[1].Outcome != restjobs.VerificationFailed {
+		t.Fatalf("correction lost its results: %+v", checks)
+	}
+}
+
 func TestShortDeadlinePublishesWithoutCopy(t *testing.T) {
 	root, results := resolvedTempDir(t), resolvedTempDir(t)
 	initE2ERepository(t, root)
@@ -685,6 +724,9 @@ func TestStartAgainAfterRefusedPush(t *testing.T) {
 	finish := controller.finished
 	if finish.Status != restjobs.StatusFailed || finish.Evidence.Failure != "push_refused" || finish.Publication == nil || finish.Publication.Uncertain || publisher.calls != 1 {
 		t.Fatalf("expected refusal, got %s %s", finish.Status, finish.Evidence.Failure)
+	}
+	if checks := finish.Evidence.Checks; len(checks) != 1 || checks[0].Outcome != restjobs.VerificationPassed {
+		t.Fatalf("delivery changed passing check: %+v", checks)
 	}
 	commit := publisher.last.Commit
 	publisher.err = nil

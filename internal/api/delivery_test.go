@@ -71,7 +71,7 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 		return w.Body.String()
 	}
 	worker(prefix+"provider-intent", fmt.Sprintf(`{%s,"commit":%q,"description":{"JobID":%q}}`, attempt, commit, id), 200)
-	worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":"push_refused","checks":[],"limitations":[]},"publication":{}}`, attempt), 200)
+	worker(prefix+"finish", fmt.Sprintf(`{%s,"status":"failed","evidence":{"failure":"workflow_permission","checks":[{"name":"check-01","outcome":"passed"}],"limitations":[]},"publication":{}}`, attempt), 200)
 	who := "alice"
 	person := func(method, path string, code int, want string) {
 		t.Helper()
@@ -90,6 +90,8 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	h.ServeHTTP(httptest.NewRecorder(), req)
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"can_retry":true`)
 	person("GET", "/v1/threads", 200, `"can_retry":true`)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"reason":"workflows"`)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"outcome":"passed"`)
 	if _, err := s.AssignThreadOwnerAs(ticket.Thread.ID, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}

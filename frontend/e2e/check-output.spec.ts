@@ -49,7 +49,9 @@ test('a failed check starts open, and what it printed stays text', async ({ page
 });
 
 test('a check that did not finish has a warning mark, and its words are for screen readers', async ({ page }) => {
-  await openReview(page, { jobs: [checked({ name: 'tests', outcome: 'not_completed', output: 'still waiting', duration_ms: 600_000 })] });
+  const detail = 'Time ran out (checks share 40% of the remaining run time).';
+  await openReview(page, { jobs: [checked({ name: 'tests', outcome: 'not_completed', detail, output: 'still waiting', duration_ms: 600_000 })] });
+  await expect(review(page).getByText(detail)).toBeVisible();
   await expect(row(page, 'Project tests did not finish. 10m')).toBeVisible();
   await expect(review(page).locator('.check-name > span').first()).toHaveClass('visually-hidden');
   await expect(review(page).locator('.check-time')).toHaveText('10m');

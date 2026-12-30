@@ -534,6 +534,25 @@ func TestAgentModeReportsAnAgentFailureWithItsLogs(t *testing.T) {
 	t.Fatal("the failed agent did not return its draft")
 }
 
+func TestSandboxAdvisoryBudgetPreservesAgentWork(t *testing.T) {
+	agentEnv(t)
+	t.Setenv("FACTORY_CHECK_DEADLINE", time.Now().Add(time.Second).Format(time.RFC3339Nano))
+	spec := agentJob("claude", "anthropic")
+	spec.Checks = []sandbox.CheckSpec{
+		{Name: "tests", Argv: []string{"sleep", "2"}, TimeoutSeconds: 10, Advisory: true},
+		{Name: "lint", Argv: []string{"true"}, TimeoutSeconds: 10, Advisory: true},
+	}
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || got.result.Reply == "" || len(got.result.Checks) != 2 || !hasFile(got.bundle, sandbox.PatchFilesDir+"/new.txt") {
+		t.Fatal("agent work lost")
+	}
+	for _, c := range got.result.Checks {
+		if c.Outcome != sandbox.CheckNotCompleted || c.Reason != "budget" {
+			t.Fatalf("check escaped shared budget: %+v", c)
+		}
+	}
+}
+
 func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	agentEnv(t)
 	t.Run("configured", func(t *testing.T) {

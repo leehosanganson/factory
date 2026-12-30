@@ -54,6 +54,11 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 		v.Reason = "secret"
 		v.CanAllow = v.Computer.Online && h.harness.isolation[d.Worker].secretCheck
 	}
+	if d.Failure == restjobs.FailureWorkflowPermission && d.State == "refused" && d.Provider == restjobs.ProviderGitHub {
+		v.Reason = "workflows"
+	} else if d.State == "refused" && d.Failure == restjobs.FailureNotFound {
+		v.Reason = "missing"
+	}
 	v.CanRetry = v.Computer.Online && d.State == "refused"
 	v.CanCheck = v.Computer.Online && d.State == "uncertain"
 	v.Queued = d.State == "send" || d.State == "check"
@@ -116,14 +121,15 @@ func deliveryRoute(check bool) func(*Handler, routeCall) {
 
 func remoteDelivery(h *Handler, c routeCall) {
 	var req struct {
-		Report     *secretscan.Result        `json:"secret_check,omitempty"`
-		Boot       string                    `json:"boot_id"`
-		OwnerToken string                    `json:"owner_token,omitempty"`
-		Worker     string                    `json:"worker_id"`
-		JobID      string                    `json:"job_id,omitempty"`
-		Version    int64                     `json:"version,omitempty"`
-		Outcome    *restjobs.ProviderOutcome `json:"outcome,omitempty"`
-		Absent     bool                      `json:"absent,omitempty"`
+		Report         *secretscan.Result        `json:"secret_check,omitempty"`
+		Boot           string                    `json:"boot_id"`
+		OwnerToken     string                    `json:"owner_token,omitempty"`
+		Worker         string                    `json:"worker_id"`
+		JobID          string                    `json:"job_id,omitempty"`
+		Version        int64                     `json:"version,omitempty"`
+		Outcome        *restjobs.ProviderOutcome `json:"outcome,omitempty"`
+		WorkflowDenied bool                      `json:"workflow_denied,omitempty"`
+		Absent         bool                      `json:"absent,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(c.w, c.r, &req, maxRemoteWorkerRequestBytes) {
 		return
@@ -135,7 +141,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 	}
 	ctx := c.r.Context()
 	if req.JobID != "" {
-		if err := store.ResolveCheckedDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent, req.Report); err != nil {
+		if err := store.ResolveCheckedDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent, req.Report, req.WorkflowDenied); err != nil {
 			writeRemoteWorkerStoreError(c.w, err)
 			return
 		}

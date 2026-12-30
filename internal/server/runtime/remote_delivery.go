@@ -65,7 +65,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	defer cancel()
 	var report *secretscan.Result
 	var out *restjobs.ProviderOutcome
-	absent := true
+	absent, workflowDenied := true, false
 	held, ready := heldDescription(d, worktree), d.Check
 	if !d.Check {
 		m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(base, aliasDirectory(reply.Alias), "threads")})
@@ -97,9 +97,12 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		}}
 	}
 	if ready && report == nil {
-		out, absent = runDelivery(ctx, publisher, d, worktree)
+		out, absent, workflowDenied = runDelivery(ctx, publisher, d, worktree)
 	}
 	result := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "owner_token": d.OwnerToken, "job_id": d.JobID, "version": d.Version, "absent": absent}
+	if workflowDenied {
+		result["workflow_denied"] = true
+	}
 	if report != nil && c.secretCheck.Load() {
 		result["secret_check"] = report
 	}
@@ -112,7 +115,12 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	}
 	// Retry only the acknowledgement. Never repeat a provider write after losing its answer.
 	for parent.Err() == nil {
-		_, err = c.do(parent, http.MethodPost, path, result, nil)
+		status, err := c.do(parent, http.MethodPost, path, result, nil)
+		if status == http.StatusBadRequest && workflowDenied {
+			delete(result, "workflow_denied")
+			workflowDenied = false
+			continue
+		}
 		var retry remoteWorkerRetryableError
 		if !errors.As(err, &retry) || !waitRemoteWorkerRetry(parent) {
 			return
@@ -146,11 +154,11 @@ func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovi
 	return change, json.Unmarshal(d.Text, &change) == nil && change.JobID == d.JobID
 }
 
-func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.DeliveryTask, worktree string) (*restjobs.ProviderOutcome, bool) {
+func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.DeliveryTask, worktree string) (outcome *restjobs.ProviderOutcome, absent, workflowDenied bool) {
 	// A check only reads, and finds the work by its job and commit.
 	change := restprovider.Change{JobID: d.JobID}
 	if !d.Check && (json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID) {
-		return nil, false
+		return nil, false, false
 	}
 	request := change.Describe(restprovider.PublishRequest{JobID: d.JobID, Worktree: worktree, Branch: restprovider.JobBranch(d.JobID), Commit: d.Commit, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch})
 	var out restprovider.Outcome
@@ -158,17 +166,17 @@ func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.Deliv
 	if d.Check {
 		reader, ok := p.(restprovider.Reconciler)
 		if !ok {
-			return nil, false
+			return nil, false, false
 		}
 		out, err = reader.Reconcile(ctx, request)
 		if err != nil {
-			return nil, errors.Is(err, restprovider.ErrPublicationAbsent)
+			return nil, errors.Is(err, restprovider.ErrPublicationAbsent), false
 		}
 	} else {
 		out, err = p.Publish(ctx, request)
 		if err != nil {
-			return nil, errors.Is(err, restprovider.ErrPushRefused)
+			return nil, errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrNotSent), errors.Is(err, restprovider.ErrWorkflowPermission)
 		}
 	}
-	return &restjobs.ProviderOutcome{Provider: out.Provider, Repository: out.Repository, Branch: out.Branch, Commit: out.Commit, Number: out.Number, URL: out.URL, State: out.State}, false
+	return &restjobs.ProviderOutcome{Provider: out.Provider, Repository: out.Repository, Branch: out.Branch, Commit: out.Commit, Number: out.Number, URL: out.URL, State: out.State}, false, false
 }
