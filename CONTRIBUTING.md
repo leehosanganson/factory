@@ -109,12 +109,16 @@ A pull request runs the tests its files can affect and publishes nothing:
 
 ## Static analysis
 
-Run `make check` before opening a pull request. It runs the quick checks of CI: Go formatting, the borders below, `make vet`, `make lint` and `make frontend-check`. Tests are apart: `make test`.
+Run `make test-changed` locally. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, vet, lint and frontend checks.
 
-The full suites are heavy, so CI runs them. On your own computer, run the unit tests, the build and the tests of the parts you changed:
+`make test-changed` compares the working tree, including new files, with the merge base of `origin/main`. Without that ref it uses the oldest branch reflog entry, or `HEAD` if there is no branch history. Documentation alone runs nothing. Changes under `frontend/` run the Node unit tests. The target does not install dependencies: have the Go modules cached and run `npm ci --prefix frontend` once before working on the web app.
+
+Go changes run short tests in the changed packages and their direct importers. Test files and test data affect only their own package. Changes to `go.mod` or `go.sum` select every Go package. In `internal/api`, `internal/jobs`, `internal/server/runtime`, `internal/web` and `cmd/factory`, the target runs tests from changed or matching test files only. If none match, it still builds the package and its tests. GitHub checks the rest.
+
+To work on one rule at a time:
 
 - **A rule of the web app**, such as what is shown, in which order, or when something counts as late: put it in a plain function without React and test it in `frontend/unit/`. `make test-frontend-unit` runs these tests in a few seconds, without a browser. Write this test before the screen that uses the rule.
-- **A rule of the server:** `go test ./internal/<package> -run <test>`, or `make test PKG=./internal/<package>` for the whole package. On Linux, `make test` keeps the databases of the tests in memory, which is much faster than a disk.
+- **A rule of the server:** `go test ./internal/<package> -run <test>`. On Linux, `make test-changed` uses memory for temporary databases when space allows.
 - **What only a browser can show**, such as layout, focus, touch, and one path through the screen: a test in `frontend/e2e/`. Run the files of the screen you changed. A part that many screens share, such as a ticket's discussion, needs every file that opens it.
 
 Then open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. Mark the pull request ready when the checks pass.

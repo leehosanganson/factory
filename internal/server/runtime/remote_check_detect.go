@@ -25,7 +25,7 @@ const maxDetectedChecks = 4
 // npmDefaultTestScript is what `npm init` writes when no test is configured.
 const npmDefaultTestScript = `echo "Error: no test specified" && exit 1`
 
-var makefileCheckTargetPattern = regexp.MustCompile(`(?m)^(test|check|lint)\s*:([^=]|$)`)
+var makefileCheckTargetPattern = regexp.MustCompile(`(?m)^(test-changed|test|check|lint)[ \t]*:([^=]|$)`)
 
 // detectChecks reads project files in worktree and returns the checks the
 // project's own tooling defines. It never runs a program, installs anything,
@@ -61,15 +61,52 @@ func detectMakefileChecks(worktree string) map[string][]string {
 		targets[string(match[1])] = true
 	}
 	checks := make(map[string][]string)
-	if targets["test"] {
+	if targets["test-changed"] {
+		checks[restjobs.VerificationCheckTests] = []string{"make", "test-changed"}
+	} else if targets["test"] {
 		checks[restjobs.VerificationCheckTests] = []string{"make", "test"}
 	}
 	if targets[restjobs.VerificationCheckLint] {
 		checks[restjobs.VerificationCheckLint] = []string{"make", restjobs.VerificationCheckLint}
-	} else if targets["check"] {
+	} else if targets["check"] && (!targets["test-changed"] || quickMakeCheck(string(data))) {
 		checks[restjobs.VerificationCheckLint] = []string{"make", "check"}
 	}
 	return checks
+}
+
+// Do not follow arbitrary prerequisites or shell scripts back into a full test
+// run. Only keep a standalone check with simple, known quick commands.
+func quickMakeCheck(makefile string) bool {
+	inCheck := false
+	for line := range strings.SplitSeq(makefile, "\n") {
+		code, _, _ := strings.Cut(line, "#")
+		code = strings.TrimSpace(code)
+		if code == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "\t") {
+			target, rest, ok := strings.Cut(code, ":")
+			inCheck = ok && strings.TrimSpace(target) == "check"
+			if inCheck && strings.TrimSpace(rest) != "" {
+				return false
+			}
+			continue
+		}
+		if inCheck {
+			cmd := strings.TrimLeft(code, "@- ")
+			if strings.ContainsAny(cmd, "&;|$`\\") {
+				return false
+			}
+			switch cmd {
+			case "true", ":", "go vet ./...", "npm run lint":
+			default:
+				if !strings.HasPrefix(cmd, "echo ") && !strings.HasPrefix(cmd, "gofmt ") {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func detectGoChecks(worktree string) map[string][]string {
