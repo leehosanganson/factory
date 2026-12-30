@@ -557,6 +557,182 @@ async function pick(page: Page, name: string) {
 }
 const unreached = 'Could not reach Factory.';
 
+async function reloadComposer(page: Page) {
+  await page.reload();
+  await expect(page.locator('#new-request')).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(page.getByPlaceholder('Ticket title')).toBeFocused();
+}
+
+for (const leave of ['reload', 'another page']) {
+  test(`unsent assignee edit survives an earlier Todo on ${leave}`, async ({ page }, info) => {
+    await mockTickets(page, []);
+    const { keys, release } = await holdAdd(page, leave === 'reload');
+    await signIn(page, info);
+    await page.keyboard.press('c');
+    const title = page.getByPlaceholder('Ticket title');
+    await title.fill('Buy seeds');
+    await pick(page, 'Alice Ray');
+    await addButton(page).click();
+    await expect.poll(() => keys.length).toBe(1);
+    if (leave === 'reload') {
+      release();
+      await expect(page.getByRole('dialog')).toContainText('You cannot add tickets to this project.');
+    }
+    await pick(page, 'Bob Lee');
+    if (leave === 'reload') {
+      await reloadComposer(page);
+    } else {
+      await page.keyboard.press('Escape');
+      await visitAssets(page);
+      release();
+      await expect(page.locator('.action-toast')).toContainText('Added: Buy seeds');
+      await page.locator('#new-request').click();
+    }
+    await expect(title).toHaveValue('Buy seeds');
+    await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Bob Lee');
+  });
+}
+
+test('a failed assignee write cannot bring back an earlier agent on reload', async ({ page }, info) => {
+  const state = await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  const title = page.getByPlaceholder('Ticket title');
+  await title.fill('Buy seeds');
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Any agent');
+  await page.route('**/ui/api/v1/threads', route => route.fulfill({ status: 403, json: { error: { code: 'forbidden', message: 'You cannot add tickets to this project.' } } }), { times: 1 });
+  await addButton(page).click();
+  await expect(page.getByRole('dialog')).toContainText('You cannot add tickets to this project.');
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && key === 'factory.compose.for.v1') throw new DOMException('Full', 'QuotaExceededError');
+      set.call(this, key, value);
+    };
+  });
+  await pick(page, 'Bob Lee');
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Bob Lee');
+  await reloadComposer(page);
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: No one');
+  await title.press('Control+Enter');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Buy seeds', start: false }]);
+});
+
+test('unsent assignee with only success criteria is kept', async ({ page }, info) => {
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  await pick(page, 'Bob Lee');
+  await page.getByRole('button', { name: 'Add success criteria' }).click();
+  await page.locator('#draft-criteria').fill('Seeds arrive by Friday');
+  await reloadComposer(page);
+  await expect(page.locator('#draft-criteria')).toHaveValue('Seeds arrive by Friday');
+  await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Bob Lee');
+  await expect(page.getByRole('dialog').getByText('Draft kept')).toBeVisible();
+});
+
+test('unsent assignee read can fail repeatedly and recover without changing the owner', async ({ page }, info) => {
+  const state = await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  await page.getByPlaceholder('Ticket title').fill('Buy seeds');
+  await pick(page, 'Bob Lee');
+  let fail = true;
+  const path = '**/ui/api/v1/people';
+  await page.route(path, route => fail ? route.fulfill({ status: 503 }) : route.fallback());
+  await reloadComposer(page);
+  const retry = page.getByRole('dialog').getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('Could not load people.');
+  const failed = page.waitForResponse(path);
+  await retry.click();
+  expect((await failed).status()).toBe(503);
+  await expect(retry).toBeEnabled();
+  await expect(addButton(page)).toBeDisabled();
+  await page.getByPlaceholder('Ticket title').press('Control+Enter');
+  expect(state.created).toEqual([]);
+  fail = false;
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(addButton(page)).toBeEnabled();
+  await addButton(page).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(state.created).toEqual([{ repository: 'fixture', task: 'Buy seeds', start: false, owner: 'bob' }]);
+});
+
+test('unsent assignee read failure still allows No one and agents', async ({ page }, info) => {
+  await mockTickets(page, []);
+  await signIn(page, info);
+  await page.keyboard.press('c');
+  await page.getByPlaceholder('Ticket title').fill('Buy seeds');
+  await pick(page, 'Bob Lee');
+  await page.route('**/ui/api/v1/people', route => route.abort());
+  await reloadComposer(page);
+  const retry = page.getByRole('dialog').getByRole('button', { name: 'Try again' });
+  await expect(retry).toBeVisible();
+  await pick(page, 'No one');
+  await expect(retry).toBeHidden();
+  await expect(addButton(page)).toBeEnabled();
+  await pick(page, 'Codex');
+  await expect(page.locator('#assign-request')).toBeEnabled();
+});
+
+for (const present of [true, false]) {
+  test(`unsent assignee waits for people and ${present ? 'keeps the same owner' : 'drops a missing owner'}`, async ({ page }, info) => {
+    const state = await mockTickets(page, []);
+    await signIn(page, info);
+    await page.keyboard.press('c');
+    await page.getByPlaceholder('Ticket title').fill('Buy seeds');
+    await pick(page, 'Bob Lee');
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/ui/api/v1/people', async route => {
+      await held;
+      await route.fulfill({ json: { people: [{ id: present ? 'bob' : 'other', name: present ? 'Robert Lee' : 'Bob Lee' }] } });
+    });
+    await reloadComposer(page);
+    if (present) {
+      await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Bob Lee');
+      await expect(page.locator('#draft-assignee')).toContainText('Bob Lee');
+    }
+    await expect(addButton(page)).toBeDisabled();
+    await expect(page.locator('#assign-request')).toBeDisabled();
+    await page.keyboard.press('Control+Enter');
+    expect(state.created).toEqual([]);
+    release();
+    await expect(page.locator('#draft-assignee')).toHaveAccessibleName(`Assignee: ${present ? 'Robert Lee' : 'No one'}`);
+    if (!present) await expect(page.locator('[data-announcer="polite"]')).toContainText('Assignee unavailable. No one selected.');
+    await expect(addButton(page)).toHaveAccessibleName('Add to Todo');
+    await page.keyboard.press('Control+Enter');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    expect(state.created).toEqual([{ repository: 'fixture', task: 'Buy seeds', start: false, ...(present ? { owner: 'bob' } : {}) }]);
+    await reloadComposer(page);
+    await expect(page.getByPlaceholder('Ticket title')).toHaveValue('');
+    await expect(page.locator('#draft-assignee')).toHaveAccessibleName('Assignee: Any agent');
+  });
+}
+
+for (const choice of ['No one', 'legacy', 'Codex', 'Claude Code (not ready)']) {
+  test(`unsent assignee restores ${choice} without choosing a different agent`, async ({ page }, info) => {
+    const state = await mockTickets(page, []);
+    await signIn(page, info);
+    await page.keyboard.press('c');
+    await page.getByPlaceholder('Ticket title').fill('Plan for later');
+    if (choice === 'legacy') await page.evaluate(() => sessionStorage.setItem('factory.compose.for.v1', JSON.stringify({ project: 'fixture', goal: '' })));
+    else await pick(page, choice);
+    if (choice === 'Codex') await offer(page, { agents: [{ ...agents[1], ready: true }] });
+    await reloadComposer(page);
+    if (choice === 'Codex') await expect(page.locator('[data-announcer="polite"]')).toContainText('Assignee unavailable. No one selected.');
+    const offline = choice === 'Claude Code (not ready)';
+    await expect(page.locator('#draft-assignee')).toHaveAccessibleName(`Assignee: ${offline ? choice : 'No one'}`);
+    await expect(page.locator('#assign-request')).toBeDisabled();
+    await expect(addButton(page)).toHaveAccessibleName(offline ? 'Add unassigned' : 'Add to Todo');
+    expect(state.created).toEqual([]);
+  });
+}
+
 test('a Todo for a person keeps its owner and key over a reload, also before the people are read', async ({ page }, info) => {
   const state = await mockTickets(page, []);
   const { keys, release } = await holdAdd(page);

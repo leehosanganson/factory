@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
+import { idempotency } from './api';
 import { Face } from './face';
 import './ticket-presence.css';
 
@@ -87,7 +88,7 @@ export function useTicketPresence(id: string, csrf: string) {
     };
     const open = () => {
       if (client) return;
-      client = crypto.randomUUID();
+      client = idempotency();
       forgetPresence(id);
       repeat();
     };

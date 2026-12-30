@@ -1,5 +1,5 @@
 import { Component, createRef, type ReactElement, type MouseEventHandler } from 'react';
-import { seen, slideFrom } from './motion';
+import { glide, seen, slideFrom } from './motion';
 
 type Props = {
   assets?: import('./ticket-assets').TicketAsset[];
@@ -81,6 +81,9 @@ export class DiscussionList extends Component<Props> {
     this.remember();
     const { before, width } = snapshot;
     if (list.clientWidth !== width) return still();
+    if (!before.size && rows.length === 1 && rows[0].matches('[data-send="pending"]')) {
+      return glide(rows[0], { x: 0, y: -10 }, { fade: 'in' });
+    }
     slideFrom(before, rows.map(row => [row, row]));
   }
 
