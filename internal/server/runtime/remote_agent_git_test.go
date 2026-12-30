@@ -660,7 +660,7 @@ func TestAnswerAfterPublishedChange(t *testing.T) {
 				t.Fatal("first run did not publish")
 			}
 			agent.script = "cat draft"
-			runScriptAttempt(t, controller, 1, agent, []string{"true"}, root, results, publisher)
+			runScriptAttempt(t, controller, 1, agent, []string{"sh", "-c", `test -f "$FACTORY_CHANGED_FILES" && test ! -s "$FACTORY_CHANGED_FILES"`}, root, results, publisher)
 			finish := controller.finished
 			if finish.Status != restjobs.StatusSucceeded || finish.Publication != nil || publisher.calls != 1 || finish.Evidence.Reply != "done kept" || len(finish.Evidence.Changes) != 0 {
 				t.Fatalf("follow-up answer: %+v", finish)

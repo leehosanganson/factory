@@ -74,6 +74,14 @@ Feature: Work on code in a folder
     When I choose Update on the ticket
     Then Changed says Updating instead of offering approval
 
+  Scenario: No tests match my change
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where no tests matched
+    Then the check says "1 not finished"
+    When I approve the result
+    Then Factory asks me to confirm approval
+
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work
     And I am signed in

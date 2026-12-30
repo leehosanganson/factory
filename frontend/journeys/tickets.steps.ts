@@ -239,6 +239,8 @@ Then('the comment arrives once', async ({ page }) => {
   await expect(row).toHaveCount(1);
   await expect(row.locator('time')).toBeVisible();
 });
+Then('the comment has the heading {string}', ({ page }, name: string) =>
+  expect(review(page).getByRole('heading', { name, exact: true })).toBeVisible());
 When('I comment {string}', ({ page }, words: string) => comment(page, words));
 Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());
 Then('the answer links to the decision {string} by {string}', async ({ page }, title: string, agent: string) => {

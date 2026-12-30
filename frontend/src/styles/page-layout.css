@@ -144,7 +144,7 @@ html:has(.request-peek:where(:not(.is-leaving *))) { overflow-anchor: none; }
 }
 .request-back { margin-bottom: 12px; }
 .request-back, .workbench .thread-review a.download-link.icon-action { width: var(--icon-size); padding: 0; justify-content: center; }
-.workbench .ticket-page > .thread-review :is(h2, h3, h4, p, .task-reply) { max-width: 720px; }
+.workbench .ticket-page > .thread-review .markdown > :is(p, ol, ul, blockquote) { max-width: 100ch; }
 @media (min-width: 1200px) {
   .workbench { transition: none; }
   .workbench:has(.request-peek:where(:not(.is-leaving *))) { margin-right: var(--peek-width); }
