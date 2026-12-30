@@ -196,6 +196,13 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   useKeyboardInset(open);
   useShortcut('c', () => trigger.current?.click());
 
+  function pickAssignee(value: string) {
+    setAssignee(value);
+    // A check needs a named builder, other than the checker.
+    const picked = parseAssignee(value);
+    if (picked.kind !== 'agent' || picked.name === anyAgent || picked.name === chosenChecker) setChecker('');
+  }
+
   function restorePair(project: string) {
     const pair = lastPair(project);
     if (pair && agents?.some(item => item.name === pair.agent) && agents.some(item => item.name === pair.checker)) {
@@ -337,7 +344,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           <div className="composer-project" data-state={!projectReason ? 'set' : gone || task.trim() ? 'needed' : 'empty'}>
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); if (!agent && !checker && agentPicked) restorePair(value); }}/>
           </div>
-          {!pairing && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>}
+          {!pairing && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={pickAssignee}/>}
           {!showCriteria && <IconButton icon="checklist" label="Add success criteria" onClick={() => {
             setShowCriteria(true);
             requestAnimationFrame(() => document.getElementById('draft-criteria')?.focus());
@@ -346,10 +353,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           <GoalSelect id="draft-goal" repository={repository} value={goal} current={startGoal?.id === goal ? startGoal : undefined} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
         {pairing && <div className="step-pickers">
-          <div><small>Build</small><AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={value => {
-            setAssignee(value);
-            if (!options.find(option => option.value === value)?.choice || value === agentValue(checker)) setChecker('');
-          }}/></div>
+          <div><small>Build</small><AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={pickAssignee}/></div>
           <div><small>Check</small><CheckPicker agents={agents} builder={agent} checker={checker} change={setChecker}/></div>
           {checker && <div><small>Approve</small><span><Face name="You" captioned/>You</span></div>}
         </div>}

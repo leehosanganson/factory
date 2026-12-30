@@ -382,6 +382,28 @@ test('a lost start answer retries the same ticket and pair', async ({ page }, in
   expect(attempts).toEqual([attempts[0], attempts[0]]);
 });
 
+test('a checker does not come back for another assignee', async ({ page }, info) => {
+  await mockTickets(page, [], 'alice', agents);
+  await signIn(page, info);
+  await page.locator('#new-request').click();
+  await page.getByLabel('Ticket title', { exact: true }).fill('Plan the beds');
+  const pick = async (name: string | RegExp) => {
+    await page.locator('#draft-assignee').click();
+    await page.getByRole('menuitemradio', { name }).click();
+  };
+  await pick('Builder');
+  await page.getByRole('button', { name: 'Add success criteria' }).click();
+  const criteria = page.getByLabel('Success criteria', { exact: true });
+  await criteria.fill('Works');
+  await page.getByRole('button', { name: 'Check: Skip check' }).click();
+  await page.getByRole('menuitemradio', { name: 'Tester' }).click();
+  await criteria.fill('');
+  await pick(/^Any agent/);
+  await criteria.fill('Works');
+  await expect(page.getByText('Choose two different agents.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Start now', exact: true })).toBeEnabled();
+});
+
 for (const state of ['failed', 'canceled']) test(`a ${state} check is not a pass`, async ({ page }) => {
   await open(page, [build, { ...check, state }], 'done');
   await expect(choice(page).getByRole('button', { name: 'Send back' })).toBeVisible();
