@@ -25,6 +25,11 @@ else
       problems+=("The description needs a '## $section' section.")
     fi
   done
+  # Comments come from the template and prove nothing.
+  evidence=$(perl -0pe 's/<!--.*?-->//gs' <<<"${PR_BODY//$'\r'/}" | awk 'tolower($0) ~ /^#+[ \t]+end-to-end test evidence[ \t]*$/ {found = 1; next} found')
+  if ! grep -Eiq '!\[[^]]*\]\([^)]+\)|<(img|video)[[:space:]]|https://github\.com/user-attachments/assets/|https://[^[:space:]]+\.(png|jpe?g|gif|webp|mp4|webm|mov)|^([-*][[:space:]]+)?No picture:[[:space:]]*[^[:space:]<]' <<<"$evidence"; then
+    problems+=("'End-to-end test evidence' needs a screenshot or a short video of each finished requirement. If there is nothing to see, add the line 'No picture: <reason>'.")
+  fi
 fi
 
 if ((${#problems[@]})); then
