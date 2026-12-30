@@ -71,6 +71,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	m.nextSequence++
 	m.jobs[jobID] = entry
 	thread.jobIDs = append(thread.jobIDs, jobID)
+	thread.reopened = false
 	m.touchThreadLocked(thread.id)
 	// The first Job of a Thread created without a run becomes its initial Job.
 	first := thread.initialJobID == ""
@@ -193,6 +194,9 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, stamp); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread membership")
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=? AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	if err := recordStarterTx(ctx, tx, threadID, principalID, false); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -301,6 +305,9 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread membership")
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=$1 AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err

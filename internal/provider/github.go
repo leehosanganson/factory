@@ -302,6 +302,7 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 		return 0, "", errors.New("GitHub request transport failed")
 	}
 	defer resp.Body.Close()
+	observeReviewLimit(ctx, resp)
 	status := resp.StatusCode
 	if status < 200 || status >= 300 {
 		var failure struct {

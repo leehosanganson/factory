@@ -200,7 +200,7 @@ func (s *PostgresStore) LocalFilesWorker(id string, notebook bool, destination R
 		return "", errors.New("read PostgreSQL Thread files")
 	}
 	if worker != "" && destination.Provider != "" {
-		if _, err := savedReview(ctx, s.db, id, destination); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if _, err := savedMoveReview(ctx, s.db, id, destination); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return "", err
 		}
 	}

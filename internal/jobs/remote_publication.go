@@ -43,7 +43,7 @@ func (p RemotePublicationPolicy) ValidContinuation() bool {
 var ErrReviewChanged = errors.New("review destination changed")
 
 // Even a confirmed fresh start may leave behind only local files, never the review.
-func savedReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p RemotePublicationPolicy) (RemotePublicationPolicy, error) {
+func savedMoveReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p RemotePublicationPolicy) (RemotePublicationPolicy, error) {
 	var repository, base string
 	err := tx.QueryRowContext(ctx, `SELECT o.provider_json::jsonb->>'repository', p.policy_json::jsonb->>'base_branch',
  o.provider_json::jsonb->>'branch', o.provider_json::jsonb->>'number', o.provider_json::jsonb->>'commit'
@@ -60,7 +60,7 @@ func savedReview(ctx context.Context, tx postgresRecoveryQueryer, job string, p 
 }
 
 func movedReview(ctx context.Context, tx *sql.Tx, job string, destination RemotePublicationPolicy) (RemotePublicationPolicy, Failure, error) {
-	p, err := savedReview(ctx, tx, job, destination)
+	p, err := savedMoveReview(ctx, tx, job, destination)
 	if errors.Is(err, sql.ErrNoRows) {
 		// An unanswered first send could already have opened a review on either host.
 		err = refuseUnsettledAnswer(ctx, tx, job, postgresSentAgain)
@@ -151,6 +151,11 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 }
 
 func (p RemotePublicationPolicy) matchesOutcome(outcome ProviderOutcome) bool {
+	for _, request := range outcome.Additional {
+		if p.Provider == ProviderGitLab && request.URL != p.BaseURL+"/"+p.Repository+"/-/merge_requests/"+strconv.Itoa(request.Number) {
+			return false
+		}
+	}
 	if p.PullNumber != 0 && (outcome.Number != p.PullNumber || outcome.Branch != p.Branch) {
 		return false
 	}

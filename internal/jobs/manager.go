@@ -50,6 +50,16 @@ func validateProviderOutcome(outcome ProviderOutcome) error {
 	if !ValidProviderRepository(outcome.Provider, outcome.Repository) || outcome.Number <= 0 || outcome.Branch == "" || outcome.Commit == "" || outcome.State != "open" || !ProviderOutcomeURLMatches(outcome.Provider, outcome.Repository, outcome.Number, outcome.URL) {
 		return ErrInvalidInput
 	}
+	if len(outcome.Additional) > 9 {
+		return ErrInvalidInput
+	}
+	seen := map[int]bool{outcome.Number: true}
+	for _, request := range outcome.Additional {
+		if request.Number <= 0 || seen[request.Number] || request.Commit == "" || request.Branch == "" || !ProviderOutcomeURLMatches(outcome.Provider, outcome.Repository, request.Number, request.URL) {
+			return ErrInvalidInput
+		}
+		seen[request.Number] = true
+	}
 	return nil
 }
 
@@ -233,13 +243,25 @@ type ProviderRecoveryReader interface {
 
 // ProviderOutcome is a validated provider-side PR result.
 type ProviderOutcome struct {
-	Provider   string `json:"provider"`
-	Repository string `json:"repository"`
-	Number     int    `json:"number"`
-	URL        string `json:"url"`
-	Branch     string `json:"branch"`
-	Commit     string `json:"commit"`
-	State      string `json:"state"`
+	Additional []DeliveredRequest `json:"additional,omitempty"`
+	Provider   string             `json:"provider"`
+	Repository string             `json:"repository"`
+	Number     int                `json:"number"`
+	URL        string             `json:"url"`
+	Branch     string             `json:"branch"`
+	Commit     string             `json:"commit"`
+	State      string             `json:"state"`
+}
+
+type DeliveredRequest struct {
+	Branch string `json:"branch"`
+	Number int    `json:"number"`
+	URL    string `json:"url"`
+	Commit string `json:"commit"`
+}
+
+func (outcome ProviderOutcome) Equal(other ProviderOutcome) bool {
+	return outcome.Provider == other.Provider && outcome.Repository == other.Repository && outcome.Number == other.Number && outcome.URL == other.URL && outcome.Branch == other.Branch && outcome.Commit == other.Commit && outcome.State == other.State && slices.Equal(outcome.Additional, other.Additional)
 }
 
 // VerificationCheck contains only a generated safe label and outcome.
@@ -933,12 +955,14 @@ type job struct {
 	events              []Event
 	truncated           bool
 	accountedBytes      uint64
+	reviews             map[int]ReviewRecord
 }
 
 const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
+	reviewClaims map[string]time.Time
 	projectAdmin
 	files map[string]JobFile
 	// assetRefs holds the asset numbered n at n-1; assetNumbers is the way back.
@@ -1805,6 +1829,7 @@ func (m *LocalManager) RecordProviderOutcomeForAttempt(attempt AttemptHandle, ou
 		return ErrInvalidInput
 	}
 	copy := outcome
+	copy.Additional = slices.Clone(outcome.Additional)
 	entry.snapshot.Provider = &copy
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
@@ -1854,6 +1879,7 @@ func (m *LocalManager) RecordProviderOutcome(id string, outcome ProviderOutcome)
 		return ErrInvalidInput
 	}
 	copy := outcome
+	copy.Additional = slices.Clone(outcome.Additional)
 	entry.snapshot.Provider = &copy
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
@@ -2468,6 +2494,11 @@ func cloneProgress(progress *ProgressSummary) *ProgressSummary {
 }
 
 func cloneSnapshot(snapshot Snapshot) Snapshot {
+	if snapshot.Provider != nil {
+		provider := *snapshot.Provider
+		provider.Additional = slices.Clone(provider.Additional)
+		snapshot.Provider = &provider
+	}
 	if snapshot.Request.Reply != nil {
 		ref := *snapshot.Request.Reply
 		snapshot.Request.Reply = &ref

@@ -19,7 +19,7 @@ type blockerTestStore interface {
 
 func rewindBlockers(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
-	var statements []string
+	statements := []string{}
 	for _, name := range []string{"factory_guard_blocked_start", "factory_cancel_waiting_start", "factory_blocker_completion"} {
 		if postgres {
 			statements = append(statements, "DROP TRIGGER "+name+" ON factory_threads", "DROP FUNCTION "+name+"() CASCADE")
