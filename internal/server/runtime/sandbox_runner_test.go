@@ -266,6 +266,49 @@ func TestSandboxReplyOmitsProjectAndDiscardsPatch(t *testing.T) {
 	}
 }
 
+func TestSandboxChecksOnlyPreserveTicket(t *testing.T) {
+	for _, mode := range []string{"pass", "fail", "interrupt"} {
+		t.Run(mode, func(t *testing.T) {
+			work, state, output := sandboxWorkspace(t)
+			mustWrite(t, filepath.Join(state, sandboxStateDir, "session.json"), `{"turn":1}`, 0600)
+			mustWrite(t, filepath.Join(work, "draft"), "local\x00work", 0600)
+			beforeWork, beforeState := folderSnapshot(t, work), folderSnapshot(t, state)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			outcome := sandbox.CheckPassed
+			if mode == "fail" {
+				outcome = sandbox.CheckFailed
+			}
+			executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, dir, out string) error {
+				if _, err := os.Stat(filepath.Join(dir, sandbox.JobStateDir, "session.json")); !errors.Is(err, os.ErrNotExist) {
+					t.Error("checks received the saved session")
+				}
+				if mode == "interrupt" {
+					cancel()
+				}
+				r := succeeded("")
+				r.files = map[string]string{"draft": "changed"}
+				r.state = map[string]string{"session.json": "replaced"}
+				r.checks = []sandbox.CheckResult{{Name: "check-01", Outcome: outcome}}
+				return r.write(t, out)
+			})
+			checks := []sandbox.CheckSpec{{Name: "check-01", Argv: []string{"make", "test"}, TimeoutSeconds: 120}}
+			turns := sandboxTurns{checksOnly: true, agent: testAgent(executor), jobID: sandboxTestJob, generation: 1, checks: checks, outputDir: output, attempt: ctx}
+			_, err := turns.Run(ctx, harness.Task{WorkDir: work, StateDir: state, ReplyLimit: 1024})
+			if mode == "interrupt" {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("expected cancellation, got %v", err)
+				}
+			} else if err != nil || len(turns.checkResults) != 1 || turns.checkResults[0].Outcome != outcome {
+				t.Fatalf("checks: %+v, %v", turns.checkResults, err)
+			}
+			if folderSnapshot(t, work) != beforeWork || folderSnapshot(t, state) != beforeState {
+				t.Fatal("checks changed the ticket folder or agent state")
+			}
+		})
+	}
+}
+
 func TestSandboxAttemptSendsJobAndAppliesResult(t *testing.T) {
 	worktree, stateDir, outputDir := sandboxWorkspace(t)
 	if err := os.MkdirAll(filepath.Join(stateDir, sandboxStateDir), 0o700); err != nil {

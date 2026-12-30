@@ -392,7 +392,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		prompt = harness.WithAskInstruction(prompt, nonce)
 	}
-	if stateAgent != "" {
+	if !merging && stateAgent != "" {
 		if err := makeAgentStateDir(ws.StatePath, stateAgent); err != nil {
 			return workspaceFailure(restjobs.FailureWorkspace, nil)
 		}
@@ -430,8 +430,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	dropNotes()
 	defer dropNotes()
 	notesDir, notesPrompt, notes := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
-	handIn := prepareHandIn(claim, stateDir, sandboxed)
-	defer handIn.drop(claim)
+	var handIn *handInFolder
+	if !merging {
+		handIn = prepareHandIn(claim, stateDir, sandboxed)
+		defer handIn.drop(claim)
+	}
 	prompt = briefPrompt(claim) + handIn.prompt(notebook) + notesPrompt + prompt
 	harnessTask := harness.Task{
 		Usage:   &harness.UsageLog{},
@@ -511,7 +514,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	sandboxFailed := false
 	if err != nil && !errors.Is(err, context.Canceled) {
 		switch {
-		case sandboxed && !sandboxBlamesAgent(ctx, err):
+		case sandboxed && (merging || !sandboxBlamesAgent(ctx, err)):
 			// The sandbox, Docker, or the gateway failed, not the agent, so
 			// its model settings stay confirmed.
 			log.Printf("job %s failed in the sandbox infrastructure, not the agent: %v", job.ID, err)

@@ -1746,6 +1746,17 @@ func TestReviewCheckout(t *testing.T) {
 				})
 				runner = testAgent(executor)
 			}
+			if mode == "update" || mode == "sandbox" {
+				state := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "state")
+				mustWrite(t, filepath.Join(state, sandbox.HandInDir, "draft"), "host", 0600)
+				mustWrite(t, filepath.Join(state, sandboxStateDir, sandbox.HandInDir, "draft"), "sandbox", 0600)
+				before := folderSnapshot(t, state)
+				defer func() {
+					if folderSnapshot(t, state) != before {
+						t.Error("automatic update changed saved agent files")
+					}
+				}()
+			}
 			if mode == "moved computer" {
 				// The new computer has neither a project checkout nor the old ticket folder.
 				root = ""

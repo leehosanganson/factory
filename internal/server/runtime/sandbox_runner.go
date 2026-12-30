@@ -530,7 +530,10 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 		return harness.Reply{}, err
 	}
 	defer os.RemoveAll(scratch)
-	stateDir := filepath.Join(turn.StateDir, sandboxStateDir)
+	var stateDir string
+	if !t.checksOnly {
+		stateDir = filepath.Join(turn.StateDir, sandboxStateDir)
+	}
 	snapshot, err := sandbox.BuildSnapshot(ctx, turn.WorkDir, spec, stateDir, scratch)
 	if err != nil {
 		return harness.Reply{}, stoppedOr(ctx, err)
@@ -599,6 +602,8 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	if !turn.TextOnly {
 		keepSandboxLogs(bundle, t.outputDir)
+	}
+	if !turn.TextOnly && !t.checksOnly {
 		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
 			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
@@ -614,6 +619,10 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	if err := checkFinished(result, turn, expected); err != nil {
 		return harness.Reply{}, errors.Join(sandbox.ErrWorkLost, err)
+	}
+	if t.checksOnly {
+		t.checkResults = result.Checks
+		return harness.Reply{}, nil
 	}
 	if turn.TextOnly {
 		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
