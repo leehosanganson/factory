@@ -33,12 +33,14 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 	source, dir := t.TempDir(), filepath.Join(t.TempDir(), "checkout")
 	git(source, "init", "-b", "main")
 	write(source, "list", "old\n")
+	write(source, ".gitignore", "local*\n")
 	git(source, "add", ".")
 	git(source, "commit", "-m", "start")
 	git(source, "clone", source, dir)
 	write(source, "list", "newer\n")
 	write(source, "added", "added\n")
-	git(source, "add", ".")
+	write(source, "local", "theirs\n")
+	git(source, "add", "--force", ".")
 	git(source, "commit", "-m", "advance")
 	head := git(source, "rev-parse", "HEAD")
 
@@ -53,6 +55,8 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 	}
 	t.Setenv("PATH", path)
 	write(dir, "mine", "mine\n") // Somebody can look into the folder before the next run.
+	write(dir, "local", "secret\n")
+	write(dir, "local2", "stays\n")
 
 	if !advanceReview(t.Context(), dir, source, head, "Test", "test@example.invalid") {
 		t.Fatal("the ticket is stuck")
@@ -66,6 +70,16 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 
 	if got := git(dir, "show", git(dir, "for-each-ref", "--format=%(refname)", "refs/factory/review-copies")+":mine"); got != "mine" {
 		t.Fatal(got)
+	}
+
+	kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*", "local"))
+	if len(kept) != 1 {
+		t.Fatal("the ignored file is gone", kept)
+	}
+	for file, want := range map[string]string{kept[0]: "secret\n", filepath.Join(dir, "local"): "theirs\n", filepath.Join(dir, "local2"): "stays\n"} {
+		if text, _ := os.ReadFile(file); string(text) != want {
+			t.Fatal(file, string(text))
+		}
 	}
 
 	// Work that an agent left later is not part of a move, so it stays.

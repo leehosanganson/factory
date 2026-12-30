@@ -239,8 +239,15 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 			nestedGit(t, dir, "reset", "--hard")
 			nestedGit(t, dir, "clean", "-fd")
 		}
+		// The project now tracks a file that the ticket's rules ignore.
+		nestedWrite(t, filepath.Join(dir, ".git", "info", "exclude"), "hidden\n")
+		nestedWrite(t, filepath.Join(dir, "hidden"), "mine")
+		nestedWrite(t, filepath.Join(source, "hidden"), "project")
+		nestedGit(t, source, "add", ".")
+		nestedGit(t, source, "commit", "-m", "track")
+		base = nestedGit(t, source, "rev-parse", "HEAD")
 		bin := t.TempDir()
-		nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *' merge '*) printf half > list; printf 'output\\n' > .gitignore; printf half > output; kill -9 $$;; esac\nexec %q \"$@\"\n", real))
+		nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *' merge '*) printf half > list; printf 'output\\n' > .gitignore; printf half > output; printf half > hidden; kill -9 $$;; esac\nexec %q \"$@\"\n", real))
 		if err := os.Chmod(filepath.Join(bin, "git"), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -264,6 +271,23 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 			if nestedGit(t, dir, "rev-parse", "HEAD") != head {
 				t.Fatal("wrong history")
 			}
+		}
+		if active, _, err := BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid"); !active || err != nil {
+			t.Fatal("stuck", active, err)
+		}
+		if got := readText(t, filepath.Join(dir, "hidden")); got != "project" {
+			t.Fatal(got)
+		}
+		found := false
+		kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*", "hidden"))
+		for _, file := range kept {
+			found = found || readText(t, file) == "mine"
+		}
+		if !found {
+			t.Fatal("the ignored file is gone", kept)
+		}
+		if got := nestedGit(t, dir, "for-each-ref", reviewIncoming); got != "" {
+			t.Fatal(got)
 		}
 	}
 }

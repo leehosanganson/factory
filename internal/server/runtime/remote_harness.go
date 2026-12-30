@@ -35,7 +35,7 @@ func advanceReview(ctx context.Context, worktree, source, head, name, email stri
 	// newer commit, which look like local work. Keep a copy of them and finish that move first.
 	const moving = "refs/factory/review-advance"
 	if git("show-ref", "--verify", "--quiet", moving) == nil {
-		if !clean() && (restworker.SetReviewFilesAside(ctx, worktree, name, email) != nil || git("checkout", "--force", "--detach", moving) != nil) || git("update-ref", "--no-deref", "-d", moving) != nil {
+		if !clean() && (restworker.SetReviewFilesAside(ctx, worktree, moving, name, email) != nil || git("checkout", "--force", "--detach", moving) != nil) || git("update-ref", "--no-deref", "-d", moving) != nil {
 			return false
 		}
 	}

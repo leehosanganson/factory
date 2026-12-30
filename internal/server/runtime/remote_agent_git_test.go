@@ -539,6 +539,7 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
 			if mode == "git-failed" {
 				// Simulate a stop after Git wrote MERGE_HEAD but before its exit was verified.
+				folderTestGit(t, dir, "update-ref", "refs/factory/review-incoming", "MERGE_HEAD")
 				if err := os.Mkdir(filepath.Join(dir, ".git", "factory-merge-starting"), 0700); err != nil {
 					t.Fatal(err)
 				}

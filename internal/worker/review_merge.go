@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,6 +17,9 @@ import (
 // reviewDraft names the commit with the edits a run left before a merge started. Its parent is the ticket's commit.
 const reviewDraft = "refs/factory/review-draft"
 
+// reviewIncoming names the project commit while Git starts to merge it.
+const reviewIncoming = "refs/factory/review-incoming"
+
 // abortReviewMerge puts back the checkout as it was before the merge. It can run again after a stop at any step.
 func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
@@ -23,7 +27,7 @@ func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error
 	if err != nil {
 		return err
 	}
-	if err := SetReviewFilesAside(ctx, dir, name, email); err != nil {
+	if err := SetReviewFilesAside(ctx, dir, reviewIncoming, name, email); err != nil {
 		return err
 	}
 	if err := git("reset", "--hard", cmp.Or(draft, "HEAD")).Run(); err != nil {
@@ -40,17 +44,54 @@ func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error
 	if err := forgetDraft(ctx, dir, draft); err != nil {
 		return err
 	}
-	return os.Remove(guard)
+	if err := os.Remove(guard); err != nil {
+		return err
+	}
+	return git("update-ref", "--no-deref", "-d", reviewIncoming).Run()
 }
 
 // SetReviewFilesAside keeps a copy of every changed file and stages it. Git can then replace the files of a step that
 // was stopped halfway, including new ones, without losing an edit that somebody made since.
-func SetReviewFilesAside(ctx context.Context, dir, name, email string) error {
+func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string) error {
+	if err := moveIgnoredFiles(ctx, dir, incoming); err != nil {
+		return err
+	}
 	copyID, err := saveReviewFiles(ctx, dir, name, email, "")
 	if err != nil || copyID == "" {
 		return err
 	}
 	return RemoteChangesGit(ctx, dir, nil, "update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run()
+}
+
+// moveIgnoredFiles moves ignored files beside the checkout when the incoming commit has a file in their place. A merge
+// would replace them without a word.
+func moveIgnoredFiles(ctx context.Context, dir, incoming string) error {
+	tracked, err := RemoteChangesGit(ctx, dir, nil, "ls-tree", "-r", "--name-only", "-z", incoming).Output()
+	if err != nil {
+		return err
+	}
+	ignored, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--ignored", "--exclude-standard", "-z").Output()
+	if err != nil {
+		return err
+	}
+	files, folders := map[string]bool{}, map[string]bool{}
+	for file := range strings.SplitSeq(strings.TrimSuffix(string(tracked), "\x00"), "\x00") {
+		files[file] = true
+		for folder := path.Dir(file); folder != "." && !folders[folder]; folder = path.Dir(folder) {
+			folders[folder] = true
+		}
+	}
+	var blocking []string
+	for file := range strings.SplitSeq(strings.TrimSuffix(string(ignored), "\x00"), "\x00") {
+		blocks := files[file] || folders[file]
+		for folder := path.Dir(file); folder != "." && !blocks; folder = path.Dir(folder) {
+			blocks = files[folder]
+		}
+		if blocks {
+			blocking = append(blocking, file)
+		}
+	}
+	return moveBesideCheckout(ctx, dir, blocking)
 }
 
 // forgetDraft takes the draft out of the reflogs. The cleanup of a finished ticket counts every commit there as work
@@ -220,6 +261,13 @@ func keepReviewOutput(ctx context.Context, dir string) error {
 	if err != nil || len(files) == 0 {
 		return err
 	}
+	return moveBesideCheckout(ctx, dir, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
+}
+
+func moveBesideCheckout(ctx context.Context, dir string, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
 	ticket := filepath.Dir(dir)
 	kept, err := os.MkdirTemp(ticket, "review-output-")
 	if err != nil {
@@ -230,7 +278,7 @@ func keepReviewOutput(ctx context.Context, dir string) error {
 		return err
 	}
 	defer root.Close()
-	for file := range strings.SplitSeq(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+	for _, file := range files {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -274,6 +322,9 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err != nil {
 		return false, "", err
 	}
+	if err := moveIgnoredFiles(ctx, dir, base); err != nil {
+		return false, "", err
+	}
 	// Edits of a run that was not delivered take part in the merge, but their own commit stays out of the ticket's history.
 	draft, err := saveReviewFiles(ctx, dir, name, email, "")
 	if err != nil {
@@ -285,6 +336,9 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		err = git("update-ref", "--no-deref", "-d", reviewDraft).Run()
 	}
 	if err != nil {
+		return false, "", err
+	}
+	if err := git("update-ref", "--no-deref", reviewIncoming, base).Run(); err != nil {
 		return false, "", err
 	}
 	if err := os.Mkdir(guard, 0700); err != nil {
@@ -318,6 +372,9 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		}
 	}
 	if err := os.Remove(guard); err != nil {
+		return false, "", err
+	}
+	if err := git("update-ref", "--no-deref", "-d", reviewIncoming).Run(); err != nil {
 		return false, "", err
 	}
 	if len(files) == 0 {
