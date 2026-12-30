@@ -306,8 +306,9 @@ for (const providers of [['google'], []]) test(`a link to a service that is no l
 test('linking works again after Back from the service', async ({ page }) => {
   const card = await openLinkedSignIns(page, ['google', 'github'], []);
   let started = 0;
+  await page.route('**/stand-in-service', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Google</title>' }));
   // An empty answer leaves this page open, as the browser's cache does.
-  await page.route('**/stand-in-service', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/stand-in-service', (route) => route.fulfill({ status: 204 }), { times: 1 });
   await page.route('**/ui/api/v1/account/sign-in/link', (route) => { started++; return route.fulfill({ json: { url: '/stand-in-service' } }); });
   await card.getByRole('button', { name: 'Link Google', exact: true }).click();
   await card.getByLabel('Password', { exact: true }).fill('the account password');
@@ -321,6 +322,7 @@ test('linking works again after Back from the service', async ({ page }) => {
   await card.getByRole('button', { name: 'Continue to Google', exact: true }).click();
   await expect.poll(() => started).toBe(2);
   await left;
+  await page.waitForURL('**/stand-in-service');
 });
 
 test('a refused sign-in is explained between the password and the button, and the password is ready to retype', async ({ page }) => {
