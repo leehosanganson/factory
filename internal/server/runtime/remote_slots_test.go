@@ -20,7 +20,7 @@ import (
 )
 
 func TestRemoteWorkerPiSlots(t *testing.T) {
-	for _, slots := range []int{1, 2} {
+	for _, slots := range []int{1, 2, 3} {
 		t.Run(fmt.Sprintf("%d_slots", slots), func(t *testing.T) {
 			testRemoteWorkerPiSlots(t, slots, false, "pi")
 		})
@@ -31,7 +31,7 @@ func TestRemoteWorkerPiSlots(t *testing.T) {
 }
 
 func TestRemoteWorkerA2APiSlots(t *testing.T) {
-	for _, slots := range []int{1, 2} {
+	for _, slots := range []int{1, 2, 3} {
 		t.Run(fmt.Sprintf("%d_slots", slots), func(t *testing.T) { testRemoteWorkerPiSlots(t, slots, false, "a2a-pi") })
 	}
 	t.Run("fatal_slot_drains_sibling", func(t *testing.T) { testRemoteWorkerPiSlots(t, 2, true, "a2a-pi") })
@@ -54,9 +54,12 @@ func testRemoteWorkerPiSlots(t *testing.T, slots int, rejectFirstFinish bool, ad
 	harness := filepath.Join(state, "pi")
 	if err := os.WriteFile(harness, []byte(`#!/bin/sh
 IFS= read -r task
+while [ "$#" -gt 0 ] && [ "$1" != --session-dir ]; do shift; done
+printf '%s\n%s\n' "$PWD" "$2" > "$PI_CODING_AGENT_DIR/$task.paths"
 printf '%s\n' "$$" > "$PI_CODING_AGENT_DIR/$task.tmp"
 mv "$PI_CODING_AGENT_DIR/$task.tmp" "$PI_CODING_AGENT_DIR/$task.pid"
 while [ ! -f "$PI_CODING_AGENT_DIR/$task.release" ]; do sleep .02; done
+[ ! -f "$PI_CODING_AGENT_DIR/$task.fail" ] || exit 1
 printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"reply for %s"}]}}\n' "$task"
 `), 0o700); err != nil {
 		t.Fatal(err)
@@ -67,6 +70,14 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 	}
 
 	firstFinished := make(chan struct{})
+	jobs := slots
+	if slots == 3 {
+		jobs++
+		if err := os.WriteFile(filepath.Join(state, "job-1.fail"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	succeeded := make(chan int, jobs)
 	siblingHeartbeat := make(chan struct{}, 1)
 	siblingFinished := make(chan struct{})
 	refill := make(chan struct{}, 1)
@@ -107,11 +118,12 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
-			if n > slots {
+			if n > slots && !finished {
+				t.Error("claimed another job before a slot finished")
+			}
+			if n > jobs {
 				if rejectFirstFinish {
 					t.Error("claimed another job after a fatal slot error")
-				} else if !finished {
-					t.Error("claimed another job before a slot finished")
 				}
 				select {
 				case refill <- struct{}{}:
@@ -130,7 +142,7 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 		}
 		var n int
 		var action string
-		if _, err := fmt.Sscanf(r.URL.Path, "/v1/worker/attempts/00000000-0000-4000-8000-%d/%s", &n, &action); err != nil || n < 1 || n > slots {
+		if _, err := fmt.Sscanf(r.URL.Path, "/v1/worker/attempts/00000000-0000-4000-8000-%d/%s", &n, &action); err != nil || n < 1 || n > jobs {
 			t.Errorf("unexpected attempt request %s", r.URL.Path)
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -149,12 +161,24 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			}
 			_, _ = fmt.Fprint(w, `{"cancellation_requested":false}`)
 		case "finish":
+			if slots == 3 && n != 1 {
+				if !finished || payload.Status != restjobs.StatusSucceeded || payload.Evidence.Reply != fmt.Sprintf("reply for job-%d", n) {
+					t.Errorf("unexpected finish for job %d: %+v", n, payload)
+				}
+				succeeded <- n
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			if rejectFirstFinish && n == 2 && finished && payload.Status == restjobs.StatusSucceeded && payload.Evidence.Reply == "reply for job-2" {
 				close(siblingFinished)
 				w.WriteHeader(http.StatusNoContent)
 				return
 			}
-			if n != 1 || finished || payload.Status != restjobs.StatusSucceeded || payload.Evidence.Reply != "reply for job-1" {
+			valid := payload.Status == restjobs.StatusSucceeded && payload.Evidence.Reply == "reply for job-1"
+			if slots == 3 {
+				valid = payload.Status == restjobs.StatusFailed
+			}
+			if n != 1 || finished || !valid {
 				t.Errorf("unexpected finish for job %d: %+v", n, payload)
 				w.WriteHeader(http.StatusBadRequest)
 				return
@@ -183,8 +207,8 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 		HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"local": {Adapter: adapter, Executable: harness, Repositories: []string{"widget"}}},
 		Limits:          restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
 	}
-	if slots == 2 {
-		config.MaxConcurrentJobs = 2
+	if slots > 1 {
+		config.MaxConcurrentJobs = slots
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	done := make(chan struct{})
@@ -211,15 +235,27 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			t.Fatalf("timed out waiting for %s", what)
 		}
 	}
-	pids := make([]int, slots)
+	pids := make([]int, jobs)
+	paths := make(map[string]bool)
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	for i := range pids {
+	waitStarted := func(i int) {
+		t.Helper()
 		for {
 			data, err := os.ReadFile(filepath.Join(state, fmt.Sprintf("job-%d.pid", i+1)))
 			if err == nil {
 				if _, err := fmt.Sscan(string(data), &pids[i]); err != nil {
 					t.Fatal(err)
+				}
+				data, err = os.ReadFile(filepath.Join(state, fmt.Sprintf("job-%d.paths", i+1)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+					if !filepath.IsAbs(path) || paths[path] {
+						t.Fatalf("job %d has missing or shared folder %q", i+1, path)
+					}
+					paths[path] = true
 				}
 				break
 			}
@@ -235,6 +271,9 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			}
 		}
 	}
+	for index := range slots {
+		waitStarted(index)
+	}
 	mu.Lock()
 	gotClaims, retried := len(claims), claimRetried
 	mu.Unlock()
@@ -249,6 +288,22 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 		t.Fatal(err)
 	}
 	wait(firstFinished, "first job finish")
+	if slots == 3 {
+		waitStarted(3)
+		for job := 2; job <= jobs; job++ {
+			if err := os.WriteFile(filepath.Join(state, fmt.Sprintf("job-%d.release", job)), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case got := <-succeeded:
+				if got != job {
+					t.Fatalf("job %d finished, want %d", got, job)
+				}
+			case <-ctx.Done():
+				t.Fatalf("job %d did not finish after job 1 failed", job)
+			}
+		}
+	}
 	if rejectFirstFinish {
 		wait(siblingHeartbeat, "healthy sibling heartbeat after rejected finish")
 		if err := os.WriteFile(filepath.Join(state, "job-2.release"), nil, 0o600); err != nil {

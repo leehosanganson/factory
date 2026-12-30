@@ -344,6 +344,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
 		req.Header.Set("Factory-Delivery", "1")
+		req.Header.Set("Factory-Continue-PR", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
@@ -649,6 +650,9 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 			return nil, errors.New("remote Worker project reply claim is invalid")
 		}
 	}
+	if p := claim.Publication; p != nil && *p != p.Destination() && (!p.ValidContinuation() || claim.Job.ThreadID == "" || claim.Job.ThreadPosition < 2) {
+		return nil, errors.New("invalid pull request continuation")
+	}
 	if claim.Job.Request.Reply && claim.Publication != nil && claim.Publication.Provider != "" {
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
@@ -669,7 +673,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		if !c.gitProjects || !validRemoteWorkerGitLinkProject(*claim.GitProject) || claim.GitProject.Alias != claim.Job.Request.Repository || claim.Publication != nil && claim.Publication.Provider != "" {
 			return nil, errors.New("remote Worker link project claim is invalid; attempt requires operator inspection")
 		}
-	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.RemotePublicationPolicy(claim.Job.Request.Repository) != *claim.Publication) {
+	} else if claim.Publication != nil && claim.Publication.Provider != "" && (c.publisher == nil || c.publicationConfig.RemotePublicationPolicy(claim.Job.Request.Repository) != claim.Publication.Destination()) {
 		return nil, errors.New("remote Worker publication policy is unavailable or mismatched; attempt requires operator inspection")
 	}
 	return claim, nil
@@ -1518,7 +1522,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure.PushRefused() || evidence.Failure == restjobs.FailureSecret)
+	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure.PublicationRefused() || evidence.Failure == restjobs.FailureSecret)
 	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && !failedPublication {
 		status = restjobs.StatusCanceled
 	}

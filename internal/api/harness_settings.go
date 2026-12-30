@@ -236,6 +236,7 @@ type workerIsolation struct {
 	briefs       bool
 	deliveryBoot string
 	secretCheck  bool
+	continuePR   bool
 }
 
 type workerOffer struct{ agents, projects []string }

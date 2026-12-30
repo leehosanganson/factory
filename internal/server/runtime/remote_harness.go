@@ -23,6 +23,23 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
+// Only move a retained checkout forward. A local draft on top of the
+// fetched commit can stay; divergent or dirty work must not be reset.
+func advanceReview(ctx context.Context, worktree, source, head string) bool {
+	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
+	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
+		return false
+	}
+	if git("merge-base", "--is-ancestor", head, "HEAD") == nil {
+		return true
+	}
+	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
+		return false
+	}
+	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
+	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+}
+
 func ticketHistory(prompt, history string) string {
 	return restapi.FitTicketHistory(history, sandbox.MaxPromptBytes-len(prompt))
 }
@@ -82,6 +99,35 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
 		}
 	}
+	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
+	var reviewHead, reviewSource string
+	if continuing {
+		github, ok := publisher.(*restprovider.GitHubPublisher)
+		if !ok {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		}
+		reviewSource, err = os.MkdirTemp("", "factory-review-*")
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		}
+		defer os.RemoveAll(reviewSource)
+		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
+		policy := claim.Publication
+		if github.CloneReview(ctx, policy.Repository, policy.Branch, reviewSource) != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
+		}
+		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
+		}
+		if _, statErr := os.Lstat(filepath.Join(copies, id)); errors.Is(statErr, os.ErrNotExist) {
+			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
+			if err != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			}
+			resume, removed = false, true
+		}
+	}
 	switch {
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
@@ -91,6 +137,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	default:
 		ws, err = manager.CreateContext(ctx, id)
+	}
+	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)
@@ -111,7 +160,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	since := ws.SourceRevision.Commit
 	if thread && !notebook && (claim.FolderProject != nil || claim.Publication != nil && claim.Publication.Provider != "") {
 		since = saved
-		if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
+		if continuing {
+			if remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, reviewHead).Run() != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+			}
+		} else if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
 			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
 			}
@@ -172,6 +225,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
+	if continuing && reviewHead != claim.Publication.PreviousCommit {
+		prompt += "\nA person added commits to this pull request. Keep their changes.\n"
+	}
 	if askOwner {
 		var nonceErr error
 		nonce, nonceErr = harness.NewAskNonce()
@@ -430,6 +486,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
+		change.ReviewHead = reviewHead
 		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
@@ -478,15 +535,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureNoChanges
 		} else if blocked && publication != nil && publication.Held != nil {
 			evidence.Failure = restjobs.FailureSecret
-		} else if errors.Is(err, restprovider.ErrWorkflowPermission) {
-			evidence.Failure = restjobs.FailureWorkflowPermission
 		} else if errors.Is(err, restprovider.ErrPushRefused) {
-			evidence.Failure = restjobs.FailurePushRefused
+			evidence.Failure = refusalReason(err)
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
 	}
-	if err != nil && ctx.Err() == context.DeadlineExceeded && !evidence.Failure.PushRefused() && !blocked {
+	if err != nil && ctx.Err() == context.DeadlineExceeded && !evidence.Failure.PublicationRefused() && !blocked {
 		evidence.Failure = restjobs.FailureTimeout
 	}
 	if err != nil && client.delivery.Load() && claim.FolderProject == nil && ws.SourceRevision.Commit != "" {

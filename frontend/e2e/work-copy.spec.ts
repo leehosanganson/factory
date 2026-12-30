@@ -8,7 +8,7 @@ const away = { ...refused, can_retry: false, computer: { name: 'mac-mini', onlin
 const again = { ...refused, tries: 2 };
 const shots = process.env.WORK_COPY_SHOTS;
 
-async function open(page: Page, delivery?: typeof refused & { queued?: boolean }, operator = false, large = false) {
+async function open(page: Page, delivery?: typeof refused & { queued?: boolean; message?: string }, operator = false, large = false) {
   return openReview(page, { operator,
     thread: { mine: true, title: 'Add opening hours to the footer', delivery, outcome: 'failed', failure_reason: 'Time limit reached' },
     jobs: [result({ status: 'failed', delivery, download: !large, download_too_large: large, download_left_out: delivery ? undefined : 1,
@@ -28,6 +28,8 @@ for (const [name, delivery, words, action] of [
   ['missing', { ...refused, reason: 'missing' }, 'No pull request found on GitHub', 'Try again'],
   ['workflows', { ...refused, reason: 'workflows' }, 'GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.', 'Try again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
+  ['older computer', { ...sending, queued: true, message: 'This computer needs an update.' }, 'This computer needs an update.', ''],
+  ['changed', { ...refused, message: 'The pull request changed. Review it on GitHub.' }, 'The pull request changed. Review it on GitHub.', 'Try again'],
 ] as const) test(`work copy: ${name}`, async ({ page }) => {
   await open(page, delivery, name === 'again', name === 'large');
   const ticket = review(page);
