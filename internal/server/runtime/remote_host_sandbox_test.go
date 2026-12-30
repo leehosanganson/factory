@@ -428,7 +428,7 @@ func TestWorkerSkippedChecks(t *testing.T) {
 	testGit(t, dir, "add", ".")
 	testGit(t, dir, "commit", "-m", "fixture")
 	mustWrite(t, filepath.Join(dir, "README.md"), "updated", 0600)
-	checks := [][]string{{"sh", "-c", "echo Nothing; exit 77"}, {"make", "test-changed"}, {"true"}}
+	checks := [][]string{{"sh", "-c", "echo Nothing; mkdir \"$FACTORY_CHECK_SKIPPED\""}, {"make", "test-changed"}, {"true"}}
 	evidence, err := runRemoteChecks(t.Context(), dir, checks)
 	got := evidence.Checks
 	if err != nil || !restjobs.ValidVerificationChecks(got) || got[0].Outcome != restjobs.VerificationNotCompleted || got[0].Output != "Nothing" || got[1].Outcome != restjobs.VerificationNotCompleted || !strings.Contains(got[1].Output, "No tests were run: no matching") || got[2].Outcome != restjobs.VerificationPassed {

@@ -178,6 +178,7 @@ func TestDetectChecksAvoidsFullSuiteThroughCheck(t *testing.T) {
 		"check:\ninclude checks.mk",
 		"define suite\ncheck:\n\ttrue\nendef",
 		"check:\n\t$(RUN)",
+		"check:\n\techo \"Step #1\"; npm test",
 		"lint:\n\t$(RUN)",
 		"check:\n\tnpm run lint", "check: test", "check:\n\t$(MAKE) test", "check:\n\tgo test ./...", "check: all\nall: test", "check:\n\ttrue\n\n\tnpm test"} {
 		dir := t.TempDir()

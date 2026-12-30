@@ -104,8 +104,9 @@ func quickMakeCheck(makefile, name string) bool {
 			continue
 		}
 		if inCheck {
-			cmd := strings.TrimLeft(code, "@- ")
-			if strings.ContainsAny(cmd, "&;|$`\\") {
+			// Make passes a # in a recipe on to the shell, so it does not end the command here.
+			cmd := strings.TrimLeft(strings.TrimSpace(line), "@- ")
+			if strings.ContainsAny(cmd, "#&;|$`\\") {
 				return false
 			}
 			switch cmd {

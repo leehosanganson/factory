@@ -539,7 +539,7 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	for _, advisory := range []bool{false, true} {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{
-			{Name: "skip", Argv: []string{"sh", "-c", `: > "$FACTORY_CHANGED_FILES"; echo Nothing; exit 77`}, Advisory: advisory, TimeoutSeconds: 10},
+			{Name: "skip", Argv: []string{"sh", "-c", `: > "$FACTORY_CHANGED_FILES"; echo Nothing; mkdir "$FACTORY_CHECK_SKIPPED"`}, Advisory: advisory, TimeoutSeconds: 10},
 			{Name: "list", Argv: []string{"sh", "-c", `case "$FACTORY_CHANGED_FILES" in ""|"$PWD"/*) exit 1;; esac
  printf 'README.md\0new.txt\0old.txt\0' | cmp - "$FACTORY_CHANGED_FILES"`}, Advisory: advisory, TimeoutSeconds: 10}}
 		got := runAgent(t, spec, baseProject, nil)

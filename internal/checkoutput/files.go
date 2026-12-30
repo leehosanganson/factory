@@ -20,11 +20,12 @@ func Environment(env []string, root string, paths []byte, readErr error) ([]stri
 	return append(env, "FACTORY_CHANGED_FILES="+list, "FACTORY_CHECK_SKIPPED="+marker), marker, func() { os.RemoveAll(dir) }
 }
 
-// Make folds all recipe errors into exit 2. Our recipe creates the marker
-// only for exit 77. A later error must still fail the check.
+// Skipped reports whether a check that ended well says it had nothing to do, by
+// making the folder named in FACTORY_CHECK_SKIPPED. An exit code cannot say it:
+// other programs use every code for their own failures.
 func Skipped(code int, marker string) bool {
 	if code != 0 || marker == "" {
-		return code == 77
+		return false
 	}
 	info, err := os.Lstat(marker)
 	return err == nil && info.IsDir()
