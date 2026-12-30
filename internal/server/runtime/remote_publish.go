@@ -41,7 +41,7 @@ func (c *remoteWorkerClient) holdChanges(ctx context.Context, claim remoteWorker
 	if err != nil || closeErr != nil || os.Rename(file.Name(), filepath.Join(filepath.Dir(worktree), "held-"+digest)) != nil {
 		return nil, errors.New("cannot retain publication")
 	}
-	return &restjobs.RemotePublicationResult{Held: &restjobs.HeldPublication{Commit: commit, Digest: digest, Result: report}}, errors.New(restjobs.FailureSecret.Reason())
+	return &restjobs.RemotePublicationResult{Held: &restjobs.HeldPublication{Commit: commit, Digest: digest, ReviewHead: change.ReviewHead, Result: report}}, errors.New(restjobs.FailureSecret.Reason())
 }
 
 // A newer run of the ticket replaces every earlier hold, which can then no
@@ -54,6 +54,14 @@ func removeHeldDescriptions(worktree string) {
 			_ = os.Remove(filepath.Join(dir, file.Name()))
 		}
 	}
+}
+
+func refusalReason(err error) restjobs.Failure {
+	var reason restprovider.ReviewRefusal
+	if errors.As(err, &reason) {
+		return restjobs.Failure(reason)
+	}
+	return restjobs.FailurePushRefused
 }
 
 func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher, claim remoteWorkerClaim, worktree, commit string, change restprovider.Change, recordIntent func(context.Context, string) error) (restjobs.RemotePublicationResult, error) {
@@ -75,14 +83,18 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 		return result, err
 	}
 	// The publisher may push before its PR request fails. Never retry this call.
-	outcome, err := publisher.Publish(ctx, change.Describe(restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit}))
+	outcome, err := publisher.Publish(ctx, change.Describe(restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: policy.TargetBranch(claim.Job.ID), PullNumber: policy.PullNumber, PreviousCommit: policy.PreviousCommit, Commit: commit}))
 	if errors.Is(err, restprovider.ErrPushRefused) {
+		var reason restprovider.ReviewRefusal
+		if errors.As(err, &reason) {
+			return restjobs.RemotePublicationResult{}, reason
+		}
 		return restjobs.RemotePublicationResult{}, restprovider.ErrPushRefused
 	}
 	if err != nil {
 		return result, errors.New("remote publication failed after possible write")
 	}
-	if outcome.Provider != policy.Provider || outcome.Repository != policy.Repository || outcome.Branch != restprovider.JobBranch(claim.Job.ID) || outcome.Commit != commit || outcome.State != "open" || outcome.Number < 1 {
+	if outcome.Provider != policy.Provider || outcome.Repository != policy.Repository || outcome.Branch != policy.TargetBranch(claim.Job.ID) || policy.PullNumber != 0 && outcome.Number != policy.PullNumber || outcome.Commit != commit || outcome.State != "open" || outcome.Number < 1 {
 		return result, errors.New("remote publication outcome did not match intent")
 	}
 	result.Uncertain = false

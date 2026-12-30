@@ -264,6 +264,9 @@ func (s *PostgresStore) SetThreadGoal(actor, threadID, goalID, repository string
 	if planGoal != "" && planGoal != goalID {
 		return ErrPlanGoal
 	}
+	if err := markGoalChanged(ctx, tx, threadID, goalID, actor); err != nil {
+		return err
+	}
 	if goalID == "" {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_goal_threads WHERE thread_id=$1`, threadID); err != nil {
 			return errors.New("detach PostgreSQL request goal")

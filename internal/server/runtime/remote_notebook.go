@@ -454,12 +454,17 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		return json.Marshal(map[string]any{"page": notebookPageFor(page)})
 	case "history":
 		var args struct {
-			Path string `json:"path"`
+			Latest string `json:"latest"`
+			Path   string `json:"path"`
 		}
 		if err := json.Unmarshal(call.Args, &args); err != nil {
 			return nil, projectsfolder.ErrBadInput
 		}
-		list, err := folder.PageHistory(ctx, call.Notebook, args.Path)
+		read := folder.PageHistory
+		if args.Latest == "yes" {
+			read = folder.LatestPageVersion
+		}
+		list, err := read(ctx, call.Notebook, args.Path)
 		if err != nil {
 			return nil, err
 		}

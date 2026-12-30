@@ -13,10 +13,11 @@ import { FolderName, useFolderLabel } from './folder-names';
 import { EditScheduleSheet, type ScheduleDefinition, type ScheduleAssignee } from './schedule-sheet';
 import { describeSchedule, nextWords, onReaderClock, otherZone, plainCron } from './schedule-rules';
 import { type Fact, Facts, ScheduleWhen } from './schedule-words';
+import { UpdatedLine } from './updated';
 import { jobStatus, StatusChip, statusEntry, type StatusKey } from './status';
 import type { Person } from './thread-owner';
 
-export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; time_zone?: string; revision: number; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string }; open_thread_id?: string };
+export type Schedule = { assignee?: ScheduleAssignee; needs_assignee?: boolean; id: string; status: string; cron: string; time_zone?: string; revision: number; updated_at?: string; updated_by?: string; pause_reason?: string; next_run_at?: string; pending_occurrence_at?: string; skipped_occurrences?: { count: number; first_at: string; last_at: string }; open_thread_id?: string };
 // A teammate's run has only a ticket, and an agent's run a ticket and a job. One from before that has only a job.
 type ScheduleRun = { occurrence_at: string; status: string; state?: StatusKey; waiting?: string } & ({ job_id: string; thread_id?: string } | { thread_id: string; job_id?: never });
 
@@ -270,6 +271,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
         </MenuButton>}
       </div>
       {open && <div className="schedule-more" id={more}>
+        <UpdatedLine time={schedule.updated_at} by={schedule.updated_by}/>
         {paused && schedule.pause_reason && <p>{schedule.pause_reason}</p>}
         {/* In one column the face has no tooltip to name it. */}
         {(assigned || automatic) && <p className="schedule-who">Assigned to <strong>{assigned || 'Any agent'}</strong></p>}
@@ -302,7 +304,7 @@ export function ScheduleCard({ schedule, repositories, people, agents, me, revis
               </li>)}
             </ul>}
       </div>}
-      {edit && <EditScheduleSheet assign={edit.assign} agents={agents} people={people} definition={edit.definition} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
+      {edit && <EditScheduleSheet assign={edit.assign} agents={agents} people={people} definition={edit.definition} updated={schedule} newer={edit.newer} repositories={repositories} onClose={() => showEdit(null)} onSave={saveEdit}
         returnFocus={() => row.current?.querySelector<HTMLElement>(edit.assign ? '.schedule-assign' : '.page-more > button') ?? listHeading()}/>}
     </article>
   );

@@ -42,6 +42,14 @@ func (h *Handler) people() []Person {
 
 // PersonName resolves public names only. Sign-in and provider names are not part of Person.
 func (h *Handler) PersonName(id string) string {
+	if name := h.knownPersonName(id); name != "" {
+		return name
+	}
+	return id
+}
+
+// knownPersonName is PersonName, but empty for somebody Factory has no name for, such as a removed person.
+func (h *Handler) knownPersonName(id string) string {
 	for _, p := range h.people() {
 		if p.ID == id {
 			if p.Role == "operator" && p.AccountName != "" {
@@ -59,7 +67,7 @@ func (h *Handler) PersonName(id string) string {
 	if id != "" && id == h.config.DashboardOperatorID {
 		return "Admin"
 	}
-	return id
+	return ""
 }
 
 // threadOwner projects a Thread's owner label for callerID; an unassigned Thread projects no owner.
@@ -134,8 +142,9 @@ func (h *Handler) listPeople(w http.ResponseWriter, r *http.Request) {
 // the request then takes back the change that If-Match names, and false says that nobody had chosen yet, which is not
 // the same as a cleared owner.
 type threadOwnerInput struct {
-	Owner  *string `json:"owner"`
-	Chosen *bool   `json:"chosen"`
+	Backlog *bool   `json:"backlog"`
+	Owner   *string `json:"owner"`
+	Chosen  *bool   `json:"chosen"`
 }
 
 // threadOwnerChange is what taking the change back needs: earlier is the body and revision the If-Match.
@@ -237,7 +246,7 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	}
 	owner := *input.Owner
 	restore := input.Chosen != nil
-	if restore && !*input.Chosen && owner != "" {
+	if restore && (input.Backlog != nil || !*input.Chosen && owner != "") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -264,7 +273,11 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	if restore {
 		snapshot, err = threadStore.RestoreThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", restjobs.OwnerChoice{Owner: owner, Chosen: *input.Chosen}, revision)
 	} else {
-		snapshot, err = threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)
+		snapshot, err = threadStore.AssignThreadOwnerWithBacklogAs(threadID, caller.ID, caller.Role == "operator", owner, input.Backlog)
+		if err == restjobs.ErrNotPlain || err == restjobs.ErrOwnedByOther {
+			writeError(w, 409, "cannot_move", "Only your own or unassigned Todo tickets can move in or out of Backlog.")
+			return
+		}
 	}
 	if errors.Is(err, restjobs.ErrOwnerConflict) {
 		writeError(w, http.StatusConflict, "revision_conflict", "This ticket changed. Read it again.")

@@ -25,9 +25,11 @@ type dashboardThreadResponse struct {
 	Status    restjobs.ThreadStatus `json:"status"`
 	CreatedAt time.Time             `json:"created_at"`
 	UpdatedAt time.Time             `json:"updated_at"`
-	StartedAt *time.Time            `json:"started_at,omitempty"`
-	Completed *time.Time            `json:"completed_at,omitempty"`
-	Title     string                `json:"title,omitempty"`
+	// UpdatedBy names who made the last change, or "you", when Factory knows it. Holders only.
+	UpdatedBy string     `json:"updated_by,omitempty"`
+	StartedAt *time.Time `json:"started_at,omitempty"`
+	Completed *time.Time `json:"completed_at,omitempty"`
+	Title     string     `json:"title,omitempty"`
 	// Via names the connected agent that filed the ticket, and ViaFor its submitter, the person the agent acted for.
 	// Only an opened ticket carries them.
 	Via    string `json:"via,omitempty"`
@@ -61,7 +63,7 @@ type dashboardThreadResponse struct {
 	threadOwnerFields
 	// threadDueDateFields are the calendar start and due dates, each omitted while it is not set.
 	threadDueDateFields
-	// threadBoardFields are the priority, the labels and the place on the board.
+	// threadBoardFields are the priority, labels, backlog and place on the board.
 	threadBoardFields
 	// Task is the ticket text of a Thread created without a run. Holders only.
 	Task string `json:"task,omitempty"`
@@ -102,6 +104,7 @@ func summaryCheck(thread restjobs.ThreadSummary) threadCheckFields {
 }
 
 type dashboardThreadPage struct {
+	SupportsBacklog  bool                      `json:"supports_backlog"`
 	Threads          []dashboardThreadResponse `json:"threads"`
 	SnapshotSequence uint64                    `json:"snapshot_sequence"`
 	NextSequence     uint64                    `json:"next_sequence,omitempty"`
@@ -109,9 +112,10 @@ type dashboardThreadPage struct {
 }
 
 type submitterThreadPage struct {
-	Threads    []dashboardThreadResponse `json:"threads"`
-	HasMore    bool                      `json:"has_more"`
-	NextCursor string                    `json:"next_cursor,omitempty"`
+	SupportsBacklog bool                      `json:"supports_backlog"`
+	Threads         []dashboardThreadResponse `json:"threads"`
+	HasMore         bool                      `json:"has_more"`
+	NextCursor      string                    `json:"next_cursor,omitempty"`
 }
 
 type dashboardThreadJobResponse struct {
@@ -199,6 +203,21 @@ type submitterDashboardJobResponse struct {
 	DownloadLeftOut  int           `json:"download_left_out,omitempty"`
 	DownloadTooLarge bool          `json:"download_too_large,omitempty"`
 	Delivery         *deliveryView `json:"delivery,omitempty"`
+}
+
+// changerName is the shown name of who changed a ticket last. An unknown or removed one has none.
+func (h *Handler) changerName(by restjobs.Changer, callerID string) string {
+	switch {
+	case by.Kind == restjobs.ChangerPerson && by.ID == callerID:
+		return "you"
+	case by.Kind == restjobs.ChangerPerson:
+		return h.knownPersonName(by.ID)
+	case by.Kind == restjobs.ChangerAgent:
+		return agentLabel(by.ID, h.agentStatuses())
+	case by.Kind == restjobs.ChangerVia:
+		return by.ID
+	}
+	return ""
 }
 
 // Only configured labels can cross a sharing boundary, never a Worker-supplied ID.
@@ -335,6 +354,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 		h.setLatestJob(&row, thread, mine, holds)
 		h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 		if holds {
+			row.UpdatedBy = h.changerName(thread.UpdatedBy, callerID)
 			row.Mine = true
 			row.CanStop = canStopLatest(thread, callerID)
 			row.Project = thread.Repository
@@ -409,6 +429,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	h.setLatestJob(&row, summary, mine, holds)
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if holds {
+		row.UpdatedBy = h.changerName(thread.UpdatedBy, callerID)
 		row.Mine = true
 		row.CanStop = canStopLatest(summary, callerID)
 		row.Project = summary.Repository

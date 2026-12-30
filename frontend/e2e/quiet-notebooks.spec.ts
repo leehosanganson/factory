@@ -68,7 +68,7 @@ for (const [size, width] of [['a laptop', 1280], ['a phone', 390]] as const) tes
   await openNotebook(page, { pages: [info('plan.md', 'Renovation plan', 2), info('ideas.md', '', 50)], skipped: [{ file: 'archive.md', problem: 'This file is larger than 256 KB.' }] });
   const rows = page.getByRole('list', { name: 'Pages' }).getByRole('listitem');
   // A page without a title goes by its file name.
-  await expect(rows).toHaveText([/^Renovation plan2h$/, /^ideas\.md(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/]);
+  await expect(rows).toHaveText([/^Renovation plan2h$/, /^ideas\.md2d$/]);
   await expect(rows.first().locator('time')).toHaveAttribute('title', /\d{4}/);
   await expect(page.getByText('Updated', { exact: false })).toHaveCount(0);
   await expect(page.getByRole('list', { name: 'Skipped files' })).toHaveText('archive.md: This file is larger than 256 KB.');

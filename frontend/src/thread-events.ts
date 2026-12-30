@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { noteNews, scheduleNews, ticketNews } from './asset-news';
 import { heardCalendar } from './calendar-news';
 import { heardCanvas } from './canvas-places';
 import { doubtPresence, forgetPresence, readPresence } from './ticket-presence';
@@ -43,6 +44,8 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         heardCanvas();
         heardCalendar();
         tell();
+        // There is no replay, even between the initial reads and the first connection.
+        for (const news of [noteNews, ticketNews, scheduleNews]) news.heard();
         if (dropped) for (const notify of ticketListeners) notify();
         dropped = false;
       });
@@ -50,10 +53,12 @@ export function useThreadEvents(enabled: boolean, changed: (ids?: string[]) => b
         let ids: string[] | undefined;
         try { ids = (JSON.parse((event as MessageEvent<string>).data) as { ids?: string[] }).ids; } catch { /* Without ids everything is read again. */ }
         tell(ids);
+        ticketNews.heard((event as MessageEvent<string>).data);
         for (const notify of ticketListeners) notify(ids);
         heardCalendar();
       });
-      source.addEventListener('calendar', heardCalendar);
+      source.addEventListener('calendar', () => { heardCalendar(); scheduleNews.heard(); });
+      source.addEventListener('notes', (event) => noteNews.heard((event as MessageEvent<string>).data));
       source.addEventListener('presence', (event) => readPresence((event as MessageEvent<string>).data));
       source.addEventListener('canvas', (event) => heardCanvas((event as MessageEvent<string>).data));
       source.addEventListener('error', () => {

@@ -90,6 +90,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		m.nextSequence--
 		return ThreadSnapshot{}, Snapshot{}, false, ErrRegistryFull
 	}
+	thread.backlog = false
 	m.startedLocked(thread)
 	thread.recordStarter(principalID, now)
 	thread.startedAt = nil
@@ -201,7 +202,7 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	}
 	// The first Job of a Thread created without a run becomes its initial Job.
 	if position == 1 {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,initial_job_id=? WHERE id=?`, jobID, threadID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=? WHERE id=?`, jobID, threadID); err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread initial Job")
 		}
 	}
@@ -313,7 +314,7 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	}
 	// The first Job of a Thread created without a run becomes its initial Job.
 	if position == 1 {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,initial_job_id=$1 WHERE id=$2`, jobID, threadID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=$1 WHERE id=$2`, jobID, threadID); err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread initial Job")
 		}
 	}
@@ -355,109 +356,15 @@ func normalizeThreadJobAdmission(config Config, threadID, key, principalID strin
 }
 
 func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID string, postgres bool) (ThreadSnapshot, Snapshot, error) {
-	placeholder := "?"
-	if postgres {
-		placeholder = "$1"
-	}
-	query := `SELECT job_id FROM factory_thread_jobs WHERE thread_id=` + placeholder + ` ORDER BY position`
-	rows, err := tx.QueryContext(ctx, query, threadID)
+	snapshot, err := threadMembers(ctx, tx, threadID, "", postgres)
 	if err != nil {
-		return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread membership: " + err.Error())
+		return ThreadSnapshot{}, Snapshot{}, err
 	}
-	var jobIDs []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return ThreadSnapshot{}, Snapshot{}, errors.New("scan Thread membership")
-		}
-		jobIDs = append(jobIDs, id)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread membership")
-	}
-	if err := rows.Close(); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, errors.New("close Thread membership")
-	}
-	jobs := make([]Snapshot, 0, len(jobIDs))
-	for _, id := range jobIDs {
-		var job Snapshot
-		if postgres {
-			job, err = readJobSnapshotPostgres(ctx, tx, id)
-		} else {
-			job, err = readJobSnapshotSQLite(ctx, tx, id)
-		}
-		if err != nil {
-			return ThreadSnapshot{}, Snapshot{}, fmt.Errorf("read Thread member %s: %w", id, err)
-		}
-		jobs = append(jobs, job)
-	}
-	threadQuery := `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,started_at,COALESCE(due_date,''),start_date,task,repository,agent,priority,labels,position,kept_job_id,via FROM factory_threads WHERE id=?`
-	if postgres {
-		threadQuery = `SELECT id,submitter,created_at,completed_at,completed_by,COALESCE(owner,''),owner_changed_by,owner_changed_at,started_at,COALESCE(due_date,''),start_date,task,repository,agent,priority,labels,position,kept_job_id,via FROM factory_threads WHERE id=$1`
-	}
-	var thread Thread
-	if postgres {
-		var ownerAt sql.NullTime
-		var ownerBy sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &thread.CreatedAt, &thread.CompletedAt, &thread.CompletedBy, &thread.Owner, &ownerBy, &ownerAt, startedColumn{&thread.StartedAt}, &thread.DueDate, &thread.StartDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.KeptJobID, &thread.Via); errors.Is(err, sql.ErrNoRows) {
-			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
-		} else if err != nil {
-			return ThreadSnapshot{}, Snapshot{}, errors.New("read Thread record")
-		}
-		thread.OwnerChangedBy = ownerBy.String
-		if ownerAt.Valid {
-			thread.OwnerChangedAt = &ownerAt.Time
-		}
-	} else {
-		var createdAt string
-		var completedAt, completedBy, ownerBy, ownerAt sql.NullString
-		if err := tx.QueryRowContext(ctx, threadQuery, threadID).Scan(&thread.ID, &thread.Submitter, &createdAt, &completedAt, &completedBy, &thread.Owner, &ownerBy, &ownerAt, startedColumn{&thread.StartedAt}, &thread.DueDate, &thread.StartDate, &thread.Task, &thread.Repository, &thread.Agent, &thread.Priority, (*threadLabelsColumn)(&thread.Labels), &thread.Position, &thread.KeptJobID, &thread.Via); errors.Is(err, sql.ErrNoRows) {
-			return ThreadSnapshot{}, Snapshot{}, ErrNotFound
-		} else if err != nil {
-			return ThreadSnapshot{}, Snapshot{}, errors.New("read SQLite Thread record")
-		}
-		thread.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
-		if err != nil {
-			return ThreadSnapshot{}, Snapshot{}, errors.New("decode SQLite Thread timestamp")
-		}
-		if completedBy.Valid {
-			thread.CompletedBy = completedBy.String
-		}
-		if completedAt.Valid {
-			completed, parseErr := time.Parse(time.RFC3339Nano, completedAt.String)
-			if parseErr != nil {
-				return ThreadSnapshot{}, Snapshot{}, errors.New("decode SQLite Thread completion timestamp")
-			}
-			thread.CompletedAt = &completed
-		}
-		thread.OwnerChangedBy = ownerBy.String
-		if ownerAt.Valid {
-			changed, parseErr := time.Parse(time.RFC3339Nano, ownerAt.String)
-			if parseErr != nil {
-				return ThreadSnapshot{}, Snapshot{}, errors.New("decode SQLite Thread owner timestamp")
-			}
-			thread.OwnerChangedAt = &changed
-		}
-	}
-	thread.JobIDs = make([]string, len(jobs))
-	thread.UpdatedAt = thread.CreatedAt
-	for i, job := range jobs {
-		thread.JobIDs[i] = job.ID
-		if job.UpdatedAt.After(thread.UpdatedAt) {
-			thread.UpdatedAt = job.UpdatedAt
-		}
-	}
-	thread.Status = DeriveThreadStatus(jobs, nil)
-	if len(jobs) == 0 {
+	if len(snapshot.Jobs) == 0 {
 		return ThreadSnapshot{}, Snapshot{}, errors.New("Thread has no members")
 	}
-	var last Snapshot
-	if len(jobs) > 0 {
-		last = jobs[len(jobs)-1]
-	}
-	return ThreadSnapshot{Thread: thread, Jobs: jobs}, last, nil
+	snapshot.Thread.Status = DeriveThreadStatus(snapshot.Jobs, nil)
+	return snapshot, snapshot.Jobs[len(snapshot.Jobs)-1], nil
 }
 
 func readJobSnapshotSQLite(ctx context.Context, tx *sql.Tx, id string) (Snapshot, error) {
@@ -469,8 +376,4 @@ func readJobSnapshotSQLite(ctx context.Context, tx *sql.Tx, id string) (Snapshot
 		return Snapshot{}, errors.New("read SQLite Thread member Job")
 	}
 	return snapshot, nil
-}
-
-func readJobSnapshotPostgres(ctx context.Context, tx *sql.Tx, id string) (Snapshot, error) {
-	return scanPostgresSnapshot(tx.QueryRowContext(ctx, pgSnapshotQuery()+`WHERE j.id=$1`, id))
 }

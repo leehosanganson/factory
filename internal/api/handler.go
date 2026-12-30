@@ -845,7 +845,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "owner" && name != "criteria" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "backlog" && name != "owner" && name != "criteria" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -869,6 +869,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	if ticket != nil {
 		delete(fields, "start")
+		delete(fields, "backlog")
 		delete(fields, "owner")
 	}
 	if ticket != nil || criteria != nil {
@@ -926,7 +927,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	sessions := h.config.RemoteWorkerAPI != nil && (folder || isDashboardSubmitter(r) || h.config.RequireWorkerReadiness)
 	if ticket != nil {
-		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Criteria: criteria, Owner: ticket.owner, Via: agent.Name, Sessions: sessions})
+		h.createTicket(w, r, threadStore, keyValues[0], caller, restjobs.Ticket{Repository: request.Repository, Task: request.Task, Criteria: criteria, Owner: ticket.owner, Backlog: ticket.backlog, Via: agent.Name, Sessions: sessions})
 		return
 	}
 	request.InitialCriteria = criteria

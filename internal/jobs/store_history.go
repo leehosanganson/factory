@@ -199,13 +199,13 @@ func combineRuns(ctx context.Context, db *sql.DB, checkOpen func() error, query,
 	return runs, nil
 }
 
-// threadListQuery selects one page of Thread IDs, by board position from the top.
+// threadListQuery selects one page of Threads, by board position from the top.
 // The position index serves the order, so a page does not sort every Thread. The
 // admission position, which a Thread created without a run keeps itself and any
 // other Thread takes from its first Job, only decides what the snapshot includes.
 func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSequence uint64, limit int) (string, []any, error) {
 	// SQLite numbers parameters by first appearance, so args follow the query text.
-	query := `SELECT t.id,t.position FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
+	query := threadRows(project == postgresProjectSQL) + `LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE COALESCE(t.list_sequence,j.queue_sequence)<=$1`
 	args := []any{snapshotSequence}
 	if before != 0 {
 		args = append(args, before)

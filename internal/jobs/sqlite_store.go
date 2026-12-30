@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -21,6 +22,13 @@ import (
 
 	sqlite "modernc.org/sqlite"
 )
+
+// SQLite's built-in subsecond clock rounds to milliseconds. Ticket fields and PostgreSQL use microseconds.
+func init() {
+	sqlite.MustRegisterScalarFunction("factory_now_micros", 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		return time.Now().UnixMicro(), nil
+	})
+}
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
@@ -2371,14 +2379,14 @@ func insertEvent(ctx context.Context, tx *sql.Tx, id, eventType, message string,
 	return nil
 }
 
-const sqliteSnapshotQuery = `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),(SELECT steps FROM factory_job_steps WHERE job_id=j.id) FROM factory_jobs j `
+const sqliteSnapshotQuery = `SELECT j.id,j.request_json,j.status,j.created_at,j.updated_at,j.history_truncated,j.cancellation_requested,j.submitter,(SELECT provider_json FROM factory_job_provider_outcomes WHERE job_id=j.id),(SELECT evidence_json FROM factory_job_verification_evidence WHERE job_id=j.id),(SELECT steps FROM factory_job_steps WHERE job_id=j.id),j.status_changed_at FROM factory_jobs j `
 
 func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	var snapshot Snapshot
 	var raw, status, created, updated string
 	var truncated, cancellationRequested int
 	var providerJSON, evidenceJSON sql.NullString
-	if err := row.Scan(&snapshot.ID, &raw, &status, &created, &updated, &truncated, &cancellationRequested, &snapshot.Submitter, &providerJSON, &evidenceJSON, (*stepList)(&snapshot.Steps)); err != nil {
+	if err := row.Scan(&snapshot.ID, &raw, &status, &created, &updated, &truncated, &cancellationRequested, &snapshot.Submitter, &providerJSON, &evidenceJSON, (*stepList)(&snapshot.Steps), microsColumn{&snapshot.statusChangedAt}); err != nil {
 		return Snapshot{}, err
 	}
 	if err := json.Unmarshal([]byte(raw), &snapshot.Request); err != nil {

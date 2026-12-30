@@ -45,6 +45,8 @@ import { InstructField, ReplyField } from './live/delegate';
 import { CommentList, focusComment, LiveComments } from './live/comments';
 import { sectionSpan } from './live/sections';
 import { agentAtStart, type AgentChoice } from './agent-field';
+import { UpdatedLine } from './updated';
+import { useNoteChange } from './note-changed';
 import { EditorMenu } from './editor/menu';
 import { EditorMenuList } from './editor/menu-list';
 import { useAssetChoices, useLinkedAssets } from './asset-data';
@@ -289,6 +291,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     return () => document.removeEventListener('keydown', key);
   }, [preview]);
   const { list: pageList, pages, load: loadPages } = usePages(name, draft, mode === 'live');
+  const changed = useNoteChange(name, file, loaded?.page.updated_at || pageList?.find(page => page.file === file)?.updated_at);
   useEffect(() => {
     links.setPages(pages, assets, [
       ...(setup.people ?? []).map(person => ({ ...person, kind: 'person' as const })),
@@ -863,8 +866,6 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
     }
   }
 
-  const stamp = Date.parse(loaded.page.updated_at || pageList?.find(page => page.file === file)?.updated_at || '');
-  const updated = Number.isFinite(stamp) ? new Date(stamp) : null;
   const live = handJob?.status === 'running' || handJob?.status === 'queued';
   const agent = live && handAgent ? handAgent : setup.agents?.length === 1 ? setup.agents[0].label : 'Any agent';
   function jump(from: number) {
@@ -911,8 +912,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
         <div className="note-meta">
           {liveStatus && !liveStatus.canEdit ? <PageTypeMark type={pageType(draft)} />
             : <PageTypeButton type={pageType(draft)} disabled={saving || handing || offer !== null} onPick={changePageType} />}
-          {updated && <time dateTime={updated.toISOString()} title={updated.toLocaleString()}>{updated.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</time>}
-          <span className="note-space" />
+          <UpdatedLine {...changed}/>
           {!preview && <PageOutline body={body} backlinks={legacy ? backlinks.length : incoming.assets.length} jump={jump} />}
           {liveStatus && <LiveStatusWord status={liveStatus} />}
           {liveSession && livePeople && <CommentList session={liveSession} people={livePeople} />}
