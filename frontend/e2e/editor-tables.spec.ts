@@ -591,6 +591,34 @@ for (const [device, use] of [['desktop', {}], ['Android', { userAgent: devices['
   });
 }
 
+for (const [where, body] of [['cell', short.replace('b', 'bee')], ['paragraph', 'bee']]) {
+  test(`undo includes typing just after a composition in a ${where}`, async ({ page }) => {
+    const { editor, notebook } = await openEditor(page, body);
+    await put(editor, body, 'bee');
+    // Type the next character after the page renders the first edit but before its passive effects run.
+    await editor.evaluate(node => new Promise<void>(resolve => {
+      const view = (node as Content).cmTile.root.view;
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('button[aria-label="Save"]')) return;
+        observer.disconnect();
+        view.dispatch({ ...view.state.replaceSelection('!'), userEvent: 'input.type' });
+        resolve();
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+      view.dispatch({ ...view.state.replaceSelection('ho'), userEvent: 'input.type.compose.start' });
+    }));
+    const typed = body.replace('bee', 'beeho!');
+    await expectPageValue(editor, typed);
+    await editor.press('ControlOrMeta+s');
+    await expect.poll(() => notebook.saves).toEqual([title + typed]);
+    await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeHidden();
+    await editor.press('ControlOrMeta+z');
+    await expectPageValue(editor, body);
+    await editor.press('ControlOrMeta+s');
+    await expect.poll(() => notebook.saves).toEqual([title + typed, title + body]);
+  });
+}
+
 test('an input method at the hidden edges and over several cells keeps the row', async ({ page }) => {
   const { editor } = await openEditor(page, short);
   await placePageCursor(editor, 0);
