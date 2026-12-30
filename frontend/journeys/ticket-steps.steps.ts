@@ -53,6 +53,19 @@ When('I change the next check from {string} to {string}', async ({ page }, from:
   await page.getByRole('menuitemradio', { name: to, exact: true }).click();
   await expect(review(page).getByRole('button', { name: 'Check: ' + to, exact: true })).toBeVisible();
 });
+When('I choose {string} for the queued build', async ({ page }, choice: string) => {
+  await review(page).getByRole('button', { name: 'Build: Claude Code', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: choice, exact: true }).click();
+});
+Then('the ticket is ready to start in Todo', async ({ page }) => {
+  await expect(review(page).locator('.ticket-state')).toHaveText('Todo');
+  await expect(review(page).getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
+});
+Then('I am working on the ticket myself', async ({ page }) => {
+  await expect(review(page).locator('.ticket-state')).toHaveText('Working');
+  await expect(review(page).getByRole('button', { name: 'Complete', exact: true })).toBeEnabled();
+});
+When('I complete my own work', ({ page }) => review(page).getByRole('button', { name: 'Complete', exact: true }).click());
 Then('I can review the recipe myself', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(review(page).getByRole('list', { name: 'Ticket steps' }).getByRole('listitem').nth(1)).toContainText('You');

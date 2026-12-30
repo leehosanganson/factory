@@ -55,6 +55,23 @@ Feature: Build and check on one ticket
     Then my agent cannot clear the step on "Write the recipe slowly"
     And my agent cannot clear the reviewer on "Write the recipe slowly"
 
+  Scenario: Skip both queued steps and leave the ticket in Todo
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I change the next check from "Tester" to "Skip step"
+    And I choose "Skip step" for the queued build
+    Then the ticket is ready to start in Todo
+    And there is no line of ticket steps
+
+  Scenario: Take both queued steps and finish the work myself
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I change the next check from "Tester" to "Take it myself"
+    And I choose "Take it myself" for the queued build
+    Then I am working on the ticket myself
+    When I complete my own work
+    Then the ticket is done
+
   Scenario: Skip the check on a short ticket
     When I ask "Claude Code" to "Write three ideas"
     Then the agent answers "I wrote a note with three ideas."

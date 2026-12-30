@@ -75,6 +75,10 @@ type CriterionProof struct {
 	Revision int64  `json:"revision"`
 }
 
+func (step TicketStep) sameAgent() bool {
+	return step.Builder == step.Checker && step.Builder != SkipStep && step.Builder != OwnerStep
+}
+
 func (step TicketStep) save(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round) VALUES($1,$2,$3,$4,$5)`, id, step.Kind, step.Builder, step.Checker, step.Round)
 	return err
@@ -183,7 +187,7 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 		}
 		step.Checker = next
 	}
-	if step.Builder == step.Checker && ValidAgentName(next) {
+	if step.sameAgent() {
 		return ErrStepPartner
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET builder=$1,checker=$2 WHERE job_id=$3`, step.Builder, step.Checker, job); err != nil {
@@ -201,6 +205,17 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 		if next == OwnerStep || next == SkipStep {
 			if err = s.cancelTx(ctx, tx, job); err != nil {
 				return err
+			}
+			// Keep the cancellation record, but a first build that nobody will
+			// run must not make a plain ticket look like stopped agent work.
+			if len(snap.Jobs) == 1 && step.Kind == "build" && step.Builder == step.Checker {
+				if _, err = tx.ExecContext(ctx, `DELETE FROM factory_thread_jobs WHERE thread_id=$1 AND job_id=$2`, id, job); err != nil {
+					return err
+				}
+				if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=NULL,
+					started_at=CASE WHEN $1 THEN (EXTRACT(EPOCH FROM clock_timestamp())*1000000)::bigint END WHERE id=$2`, next == OwnerStep, id); err != nil {
+					return err
+				}
 			}
 			next = ""
 		} else if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET request_json=jsonb_set(request_json::jsonb,'{agent}',to_jsonb($1::text))::text,updated_at=clock_timestamp() WHERE id=$2`, next, job); err != nil {
@@ -370,7 +385,7 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 		request.Agent = *role
 	}
 	*role = request.Agent
-	if step.Builder == step.Checker || request.Agent == SkipStep || request.Agent == OwnerStep || request.Agent == AgentAutomatic {
+	if step.sameAgent() || request.Agent == SkipStep || request.Agent == OwnerStep || request.Agent == AgentAutomatic {
 		return nil, ErrInvalidTransition
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, request.Agent, thread)

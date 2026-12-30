@@ -7434,7 +7434,7 @@
         "properties": {
           "step": {
             "type": "object", "additionalProperties": false,
-            "description": "Only a person. Change a queued step or the next check during a build. Send the latest job_id and previous choice from the ticket, including @skip and @owner. For assign send a different named agent in agent; for skip or take send an empty agent. Take assigns ownership to the caller and requires matching shown alongside step. Omit checker, start and Idempotency-Key. A changed or started step returns 409 step_changed.",
+            "description": "Only a person. Change a queued step or the next check during a build. Send the latest job_id and previous choice from the ticket, including @skip and @owner. For assign send a different named agent in agent; for skip or take send an empty agent. Take assigns ownership to the caller and requires matching shown alongside step. Only named agents must differ. While the first build is queued, change check before build to skip both (ordinary unstarted ticket) or take both (caller working until manual completion). Omit checker, start and Idempotency-Key. A changed or started step returns 409 step_changed.",
             "required": ["kind", "job_id", "previous", "action"],
             "properties": {
               "kind": {"type":"string", "enum":["build","check"]},
