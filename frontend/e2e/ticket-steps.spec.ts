@@ -13,9 +13,9 @@ const recheck = { ...check, job_id: 'four', round: 2 };
 const report = (good: boolean) => ({ answer: good ? 'good' : 'needs_changes', results: criteria.map(({ id, revision }, index) => ({ id, revision, passed: !index || good, proof: !index ? 'Same text after three reloads.' : good ? 'Empty after sending and reloading.' : 'Sent text returned after reload.' })) });
 const rejected = { ...check, report: report(false) };
 const passed = { ...recheck, report: report(true) };
-const question = 'Two checks asked for changes. What should we do next?';
 const choice = (page: Page) => review(page).getByRole('region', { name: 'Decision' });
 async function open(page: Page, steps: (typeof build & { report?: ReturnType<typeof report>; wait_reason?: string })[], status = 'in_progress') {
+  const question = steps.filter(step => step.report).length === 3 ? 'Three checks asked for changes. What should we do next?' : 'Two checks asked for changes. What should we do next?';
   const jobs = steps.map(({ job_id, agent, state }, i) => result({ id: job_id, agent, status: state, specification: { repository: 'site', task: `${title}\nKeep unsent comments in this browser.` }, changes: undefined, pull_request: undefined, reply: state === 'succeeded' ? ['Drafts survive a reload.', 'Check finished.', 'Fixed: clear the draft on send.', 'Checked again.'][i] : undefined, awaiting_answer: status === 'needs_answer' && i === steps.length - 1 ? { question } : undefined }));
   return openReview(page, { thread: { steps, title, status, mine: true }, jobs, criteria });
 }
@@ -123,13 +123,56 @@ test('paired approval warns of missing checks, unsent notes and another open bra
   await expect(choice(page).getByRole('button', { name: 'Approve' })).toBeFocused();
 });
 
+for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) for (const colorScheme of ['light', 'dark'] as const) {
+  test(`names stay aligned at ${width} ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme });
+    const mock = await open(page, [build, rejected, fix, { ...recheck, report: report(false) }], 'needs_answer');
+    const facts = review(page).locator('.ticket-facts');
+    const line = facts.locator('.ticket-steps');
+    const state = facts.locator('.ticket-state');
+    const face = facts.locator('.turn-face');
+    await expect(face).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const box = (await state.boundingBox())!;
+    expect((await face.boundingBox())!.y).toBeLessThan(box.y + box.height);
+    await expect(line).toContainText('Disagreement · 2 rounds');
+    const top = (await line.boundingBox())!.y;
+    for (const status of ['in_progress', 'done', 'approved']) {
+      mock.thread.status = status === 'in_progress' ? status : 'done';
+      mock.jobs[3].awaiting_answer = undefined;
+      mock.jobs[3].status = status === 'in_progress' ? 'running' : 'succeeded';
+      mock.thread.steps = [build, rejected, fix, status === 'in_progress' ? { ...recheck, state: 'running' } : passed];
+      if (status === 'approved') mock.thread.completed_at = '2026-12-21T11:00:00Z';
+      await page.reload();
+      await expect(line).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect.soft((await line.boundingBox())!.y, status).toBe(top);
+    }
+  });
+}
+
 test('replace deleted agent before sending a failed check back', async ({ page }) => {
   await mockTickets(page, [], 'alice', [agents[0], { name: 'auditor', label: 'Auditor', ready: true }]);
   await open(page, [{ ...build, builder: 'builder' }, { ...check, builder: 'builder', checker: 'tester', state: 'failed' }], 'done');
   const send = choice(page).getByRole('button', { name: 'Send back' });
   await expect(send).toBeDisabled();
-  await choice(page).getByRole('button', { name: /^Check:/ }).click();
-  await picture(page, '12-replace');
+  const trigger = choice(page).getByRole('button', { name: 'Check: Choose agent' });
+  await expect(trigger.locator('[data-face]')).toHaveCount(0);
+  await expect(choice(page).locator('.step-pickers')).toHaveCSS('border-top-width', '0px');
+  for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await trigger.click();
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      const option = page.getByRole('menuitemradio', { name: 'Auditor' });
+      await expect(option).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('menuitemradio')).toHaveCount(1);
+      await expect(option).toHaveAttribute('aria-checked', 'false');
+      if (process.env.STEP_PICTURES && !test.info().repeatEachIndex) await page.screenshot({ path: `../bin/pictures/12-replace-${width}-${colorScheme}.png`, animations: 'disabled' });
+    }
+    if (width !== 390) await page.keyboard.press('Escape');
+  }
   await page.getByRole('menuitemradio', { name: 'Auditor' }).click();
   await page.route('**/threads/*/agent', route => route.fulfill({ json: {} }));
   const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
@@ -189,6 +232,14 @@ test('a manually requested third check returns to the person with its own proof'
   await expect(review(page).locator('[data-line=line1]')).toContainText('Round 3 · Needs changes · Still fails after another build.');
   await expect(choice(page)).toContainText('3 rounds');
   await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeVisible();
+  for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
+    await page.setViewportSize({ width, height });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(review(page).locator('.ticket-steps')).toContainText('Disagreement · 3 rounds');
+      await expect(review(page).getByText(/Three checks asked for changes/)).toBeVisible();
+    }
+  }
   await picture(page, '13-extra');
 });
 

@@ -116,10 +116,11 @@ const adminInvites = 'Only the admin can invite';
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space activates the focused control, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
+export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
   options: AssigneeOption[];
+  placeholder?: string;
   onPick: (value: string) => void;
   onOpen?: () => void;
   disabled?: boolean;
@@ -144,7 +145,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
-  const selected = options.find((option) => option.value === value) ?? options[0];
+  const selected = options.find((option) => option.value === value) ?? (placeholder ? { value: '', name: placeholder, agent: false } : options[0]);
   const close = () => { setOpen(false); setQuery(''); setInspected(''); };
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
@@ -152,9 +153,9 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
   useLayoutEffect(() => {
     const list = menu.current;
     const button = trigger.current;
-    const track = button?.closest('.ticket-lanes, .ticket-side');
+    const track = button?.closest('.ticket-lanes, .ticket-side, .ticket-choice');
     if (!open || phone || !list || !button || !track) return;
-    const onTicket = track.matches('.ticket-side');
+    const onTicket = track.matches('.ticket-side, .ticket-choice');
     if (onTicket) {
       list.popover = 'manual';
       list.showPopover();
@@ -162,7 +163,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
     const place = () => {
       const box = button.getBoundingClientRect();
       const below = window.innerHeight - box.bottom;
-      const above = below < list.scrollHeight && box.top > below;
+      const above = (track.matches('.ticket-choice') || below < list.scrollHeight) && box.top > below;
       list.style.position = 'fixed';
       if (onTicket) {
         list.style.right = 'auto';

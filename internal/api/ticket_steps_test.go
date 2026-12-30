@@ -44,6 +44,92 @@ func TestTicketStepWait(t *testing.T) {
 	}
 }
 
+func TestPostgresTicketStepResume(t *testing.T) {
+	for _, waiting := range []string{"builder", "tester"} {
+		for _, route := range []string{"jobs", "comments", "override", "race"} {
+			t.Run(waiting+"/"+route, func(t *testing.T) {
+				s, h := newPostgresRemoteWorkerHTTPFixture(t)
+				testChoosableAgents(h, "builder", "tester", "other")
+				must := func(err error) {
+					t.Helper()
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				snap, _, err := s.CreateTicketAs("ticket", "alice", restjobs.Ticket{Repository: "widget", Task: "Build", Sessions: true, Criteria: []string{"Show title"}})
+				must(err)
+				id := snap.Thread.ID
+				_, err = s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
+				must(err)
+				claim := func(agent, key string) restjobs.AttemptHandle {
+					c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+					must(err)
+					return c.Attempt
+				}
+				if waiting == "tester" {
+					must(s.FinishRemoteAttempt(claim("builder", "first"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
+				}
+				must(s.FinishRemoteAttempt(claim(waiting, "ask"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Which title?"}}))
+				post := func(path, body, key string) *httptest.ResponseRecorder {
+					return keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/"+path, body, namedPrincipalToken("alice"), key)
+				}
+				answer := func(key string) *httptest.ResponseRecorder {
+					return post("jobs", `{"repository":"widget","task":"Main title"}`, key)
+				}
+				switch route {
+				case "race":
+					start := make(chan struct{})
+					results := make(chan *httptest.ResponseRecorder, 2)
+					for _, key := range []string{"one", "two"} {
+						go func() { <-start; results <- answer(key) }()
+					}
+					close(start)
+					a, b := <-results, <-results
+					if a.Code == 409 {
+						a, b = b, a
+					}
+					if a.Code != 202 || b.Code != 409 || !strings.Contains(b.Body.String(), "step_active") {
+						t.Fatalf("answers: %d and %d: %s", a.Code, b.Code, b.Body.String())
+					}
+				case "comments":
+					if res := post("comments", `{"body":"Main title"}`, "comment"); res.Code != 200 {
+						t.Fatalf("comment: %d %s", res.Code, res.Body.String())
+					}
+				case "override":
+					if res := post("jobs", `{"repository":"widget","task":"Main title","agent":"other"}`, "answer"); res.Code != 202 {
+						t.Fatalf("answer: %d %s", res.Code, res.Body.String())
+					}
+				default:
+					for range 2 {
+						if res := answer("answer"); res.Code != 202 {
+							t.Fatalf("answer: %d %s", res.Code, res.Body.String())
+						}
+					}
+				}
+				snap, err = s.GetThread(id)
+				must(err)
+				last := snap.Jobs[len(snap.Jobs)-1]
+				if last.Status != restjobs.StatusQueued || last.Request.Agent != waiting || snap.Thread.Agent != waiting {
+					t.Fatalf("queued %s for %s, want %s", last.Status, last.Request.Agent, waiting)
+				}
+				// A fresh Controller must see the queued step without in-process state.
+				h = newPostgresRemoteWorkerHandler(t, s)
+				testChoosableAgents(h, "builder", "tester", "other")
+				if res := answer("after-restart"); res.Code != 409 || !strings.Contains(res.Body.String(), "step_active") {
+					t.Fatalf("after restart: %d", res.Code)
+				}
+				claim(waiting, "resume")
+				if res := answer("late"); res.Code != 409 || !strings.Contains(res.Body.String(), "step_active") {
+					t.Fatalf("running: %d", res.Code)
+				}
+				if res := post("comments", `{"body":"One more detail"}`, "detail"); res.Code != 200 || strings.Contains(res.Body.String(), "started_job_id") || !strings.Contains(res.Body.String(), "One more detail") {
+					t.Fatalf("detail: %d", res.Code)
+				}
+			})
+		}
+	}
+}
+
 func TestPostgresTicketStepApproval(t *testing.T) {
 	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid", "checker question"} {
 		t.Run(scenario, func(t *testing.T) {

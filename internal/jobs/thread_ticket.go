@@ -305,8 +305,8 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 }
 
 func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request) (Snapshot, error) {
-	if m.blocked(thread) {
-		return Snapshot{}, ErrThreadBlocked
+	if err := m.checkMemberStartLocked(thread); err != nil {
+		return Snapshot{}, err
 	}
 	jobID, err := newJobID()
 	if err != nil {

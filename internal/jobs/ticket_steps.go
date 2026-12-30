@@ -16,6 +16,36 @@ const (
 	SkipStep  = "@skip"
 )
 
+var ErrStepActive = errors.New("A step is already queued or running on this ticket.")
+
+// Called under the thread lock, after replay lookup and before queue insertion.
+func checkMemberStart(ctx context.Context, tx *sql.Tx, id string) error {
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM factory_thread_jobs m JOIN factory_ticket_steps s ON s.job_id=m.job_id
+		JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 AND j.status IN ('queued','running'))`, id).Scan(&active); err != nil {
+		return err
+	}
+	if active {
+		return ErrStepActive
+	}
+	return checkStart(ctx, tx, id)
+}
+
+func (m *LocalManager) checkMemberStartLocked(t *threadRecord) error {
+	if t.paired {
+		for _, id := range t.jobIDs {
+			if !m.jobs[id].snapshot.Status.Terminal() {
+				return ErrStepActive
+			}
+		}
+	}
+	if m.blocked(t) {
+		return ErrThreadBlocked
+	}
+	return nil
+}
+
 var ErrCheckCriteria = errors.New("Add at least one success criterion before starting a check.")
 
 // TicketStep is one member of a ticket, in the same order as its jobs.
@@ -259,7 +289,7 @@ func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 // the assignment cleared when the agent paused for an answer.
 func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Request) (*TicketStep, error) {
 	var step TicketStep
-	err := tx.QueryRowContext(ctx, `SELECT s.kind,s.builder,s.checker,s.round FROM factory_thread_jobs m JOIN factory_ticket_steps s ON s.job_id=m.job_id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1`, thread).Scan(&step.Kind, &step.Builder, &step.Checker, &step.Round)
+	err := tx.QueryRowContext(ctx, `SELECT s.job_id,s.kind,s.builder,s.checker,s.round FROM factory_thread_jobs m JOIN factory_ticket_steps s ON s.job_id=m.job_id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1`, thread).Scan(&step.JobID, &step.Kind, &step.Builder, &step.Checker, &step.Round)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -272,7 +302,11 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 	} else {
 		step.Kind = "build"
 	}
-	if request.Agent == "" {
+	last, err := readJobSnapshotPostgres(ctx, tx, step.JobID)
+	if err != nil {
+		return nil, err
+	}
+	if last.AwaitingAnswer() || request.Agent == "" {
 		request.Agent = *role
 	}
 	*role = request.Agent
@@ -355,6 +389,19 @@ func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *Atte
 	return nil
 }
 
+func changeQuestion(count int) string {
+	label := fmt.Sprintf("%d checks", count)
+	switch count {
+	case 1:
+		label = "One check"
+	case 2:
+		label = "Two checks"
+	case 3:
+		label = "Three checks"
+	}
+	return label + " asked for changes. What should we do next?"
+}
+
 // The caller holds the ticket and attempt locks and has already settled hand-ins.
 func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job string, settings claimSettings, status Status, e *VerificationEvidence, stopped bool) error {
 	step := *settings.Step
@@ -405,7 +452,13 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 				e.AwaitingAnswer = &AwaitingAnswer{Question: "The criteria changed during the check. Should we check again?"}
 			} else if r.Answer == "needs_changes" {
 				if step.Round == 2 {
-					e.AwaitingAnswer = &AwaitingAnswer{Question: "Two checks asked for changes. What should we do next?"}
+					count := 1
+					for _, prior := range current.Steps {
+						if prior.Report != nil && prior.Report.Answer == "needs_changes" {
+							count++
+						}
+					}
+					e.AwaitingAnswer = &AwaitingAnswer{Question: changeQuestion(count)}
 				} else {
 					step.Kind = "build"
 					step.Round++

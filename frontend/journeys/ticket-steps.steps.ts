@@ -34,7 +34,8 @@ When('I send the recipe back for one more check', async ({ page }) => {
   await review(page).getByRole('region', { name: 'Decision' }).getByRole('button', { name: 'Send back' }).click();
   await expect(review(page).getByText('Checking again', { exact: true })).toBeVisible({ timeout: 45_000 });
 });
-Then('the decision comes back to me after that check', async ({ page }) => {
+Then('the decision comes back to me after three checks', async ({ page }) => {
+  await expect(review(page)).toContainText('Three checks asked for changes.', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Take over' })).toBeVisible({ timeout: 45_000 });
 });
 When('I change the next check from {string} to {string}', async ({ page }, from: string, to: string) => {

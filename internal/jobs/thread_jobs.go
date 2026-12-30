@@ -48,8 +48,8 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	if thread.completedAt != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if m.blocked(thread) {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadBlocked
+	if err := m.checkMemberStartLocked(thread); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrQueueFull
@@ -159,7 +159,7 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := checkStart(ctx, tx, threadID); err != nil {
+	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
@@ -270,7 +270,7 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := checkStart(ctx, tx, threadID); err != nil {
+	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {

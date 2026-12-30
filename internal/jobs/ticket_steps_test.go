@@ -3,9 +3,51 @@ package restjobs
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// Local stores do not start worker pairs. Seed an active pair to exercise
+// their member admission paths independently of worker availability.
+func TestTicketStepLocalAdmission(t *testing.T) {
+	for _, backend := range []string{"memory", "sqlite"} {
+		t.Run(backend, func(t *testing.T) {
+			var store ThreadStore
+			if backend == "memory" {
+				m := testManager(t, testConfig())
+				defer m.Close()
+				store = m
+			} else {
+				s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "steps.db"), testConfig())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer s.CloseStore()
+				store = s
+			}
+			req := ticketRequest("widget", "Build", "builder")
+			snap, _, err := store.AdmitThreadAs("ticket", "alice", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := snap.Thread.ID
+			switch s := store.(type) {
+			case *LocalManager:
+				s.mu.Lock()
+				s.threads[id].paired = true
+				s.mu.Unlock()
+			case *SQLiteStore:
+				if _, err := s.db.Exec(`INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round) VALUES(?,'build','builder','tester',1)`, snap.Jobs[0].ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, _, err := store.AdmitThreadJobAs(id, "second", "alice", req); !errors.Is(err, ErrStepActive) {
+				t.Fatalf("second admission: %v", err)
+			}
+		})
+	}
+}
 
 func TestTicketStepProof(t *testing.T) {
 	criteria := &criteriaRun{Lines: []criterionAtClaim{{ID: "first", Revision: 2}, {ID: "second", Revision: 1}}}
@@ -360,6 +402,8 @@ func TestPostgresTicketSteps(t *testing.T) {
 				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
 				if after := get(); len(after.Jobs) != 6 || !after.Jobs[5].AwaitingAnswer() {
 					t.Fatal("extra build started")
+				} else if q := after.Jobs[5].Verification.AwaitingAnswer.Question; q != "Three checks asked for changes. What should we do next?" {
+					t.Fatalf("third question: %s", q)
 				}
 			}
 			if scenario == "answer" || scenario == "comment" {

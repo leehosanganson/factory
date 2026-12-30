@@ -362,6 +362,7 @@ func (f threadFilter) matchesProject(alias string) bool {
 
 type threadRecord struct {
 	ticketWait
+	paired          bool
 	pendingStops    int
 	unsettled       bool // a removed run may have sent work that was never confirmed
 	id              string

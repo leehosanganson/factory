@@ -44,6 +44,11 @@ export function checkedCriteria(rows: Criterion[], steps?: TicketStep[]) {
 
 // The stored round caps the automatic retry budget at two. Count later
 // checks requested by a person separately when displaying their proof.
+function roundCount(steps: TicketStep[]) {
+  const count = reports(steps).length;
+  return count === 1 ? '1 round' : count + ' rounds';
+}
+
 function reports(steps: TicketStep[]) {
   const checks = steps.filter(step => step.report);
   const start = checks.map(step => step.round).lastIndexOf(1);
@@ -110,7 +115,7 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   const current = live ? step.kind === 'build' ? 0 : 1 : thread.completed_at ? -1 : 2;
   const wait = step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '';
   const phase = live ? step.kind === 'build' ? step.round === 1 ? 'Building' : `Sent back to ${names[0]}` : step.round === 1 ? 'Checking' : 'Checking again'
-    : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round === 2 ? `Disagreement · ${reports(thread.steps!).length} rounds` : '';
+    : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round === 2 ? `Disagreement · ${roundCount(thread.steps!)}` : '';
   return <div className="ticket-steps">
     <ol aria-label="Ticket steps">{names.map((name, i) => <li key={i} aria-current={i === current ? 'step' : undefined}>
       <span className="visually-hidden">{['Build', 'Check', 'Approve'][i]}: </span>
@@ -137,8 +142,7 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
   function replacement(check: boolean) {
     const name = check ? checker : builder;
     const options = assigneeOptions([], assign.agents).filter(item => item.choice && item.choice.name !== (check ? builder : checker));
-    if (!known(name)) options.unshift({ value: agentValue(name), name: 'Choose agent', agent: true, disabled: true });
-    return <AssigneePicker id={check ? 'retry-check' : 'retry-build'} label={check ? 'Check' : 'Build'} quiet disabled={pending || !!busy} options={options} value={agentValue(name)} onPick={value => {
+    return <AssigneePicker placeholder="Choose agent" id={check ? 'retry-check' : 'retry-build'} label={check ? 'Check' : 'Build'} quiet disabled={!options.length || pending || !!busy} options={options} value={agentValue(name)} onPick={value => {
       const pick = parseAssignee(value);
       if (pick.kind !== 'agent') return;
       setKey(crypto.randomUUID());
@@ -174,7 +178,7 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
     {error && <p className="approve-error" data-message="error">{error}</p>}
     {good && approval.error}
     {failed && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
-    {good && approval.question ? approval.question : <div className="decision-actions"><span className="decision-review">{dispute ? `${reports(thread.steps!).length} rounds · No agreement` : good ? 'Check passed' : 'Check again'}</span>
+    {good && approval.question ? approval.question : <div className="decision-actions"><span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>
       <div className="choice-buttons">{button('Send back', good || dispute)}{good ? approval.button : dispute && assign.self && button('Take over')}</div>
     </div>}
   </section>;

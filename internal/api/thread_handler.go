@@ -326,7 +326,7 @@ func (h *Handler) inheritedAgent(threadID string, person viewer) string {
 		last := thread.Jobs[len(thread.Jobs)-1]
 		name = last.Request.Agent
 		if n := len(thread.Steps); n != 0 && thread.Steps[n-1].JobID == last.ID {
-			name = thread.Steps[n-1].Builder
+			name = thread.Steps[n-1].Agent
 		}
 	}
 	if h.agentChoiceError(name) != "" {
