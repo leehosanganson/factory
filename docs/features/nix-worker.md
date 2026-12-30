@@ -47,6 +47,14 @@ Both modules share these options under `services.factory-worker`:
 | `instances.<name>.environmentFiles` | Files with `NAME=value` lines, such as `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, loaded at start. |
 | `instances.<name>.extraPackages` | Packages on the Worker's `PATH`. `bash` and `git` are always there, the docker CLI is added when `settings.sandbox.enabled` is true, and bubblewrap when `settings.host_sandbox.enabled` is true. |
 
+If a project check reports `command not found`, add the package that provides the missing program to that Worker's `extraPackages` list. Keep the packages already there. Edit the existing list rather than setting the option twice in the same file. For example, if the `main` Worker already has Go and reports `node: command not found`, add Node.js like this:
+
+```nix
+services.factory-worker.instances.main.extraPackages = [ pkgs.go pkgs.nodejs ];
+```
+
+Rebuild the Worker's system with `sudo nixos-rebuild switch` or `sudo darwin-rebuild switch`, then rerun the check.
+
 Set `instances.<name>.settings.max_concurrent_jobs` to an integer from 1 to 8 for native agents. The default is 1, and a generic command must use 1. Allow processor time, memory and disk space for each build that can run at the same time.
 
 NixOS adds `instances.<name>.supplementaryGroups` (for example `[ "docker" ]`) and `instances.<name>.readWritePaths`. nix-darwin adds `uid` and `gid` for the created account, default 461; pick free ones with `dscl . -list /Users UniqueID`.
