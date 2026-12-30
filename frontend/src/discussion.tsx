@@ -30,8 +30,15 @@ export type DiscussionProps = {
   sendComment: (comment: CommentDraft | CommentWrite) => boolean;
 };
 
-// rowTop measures from the top of the ticket's sheet, which may still slide in, or of the window on the full page.
-const rowTop = (row: Element) => row.getBoundingClientRect().top - (row.closest('.request-peek')?.getBoundingClientRect().top ?? 0);
+// scrollBy uses layout pixels, but the opening sheet slides on phones and scales on desktop.
+function rowTop(row: Element) {
+  const top = row.getBoundingClientRect().top;
+  const sheet = row.closest('.request-peek');
+  if (!sheet) return top;
+  const { transform } = getComputedStyle(sheet);
+  const scale = transform === 'none' ? 1 : new DOMMatrix(transform).m22;
+  return (top - sheet.getBoundingClientRect().top) / scale;
+}
 
 // ViaByline names a connected agent and the person it acted for.
 export function ViaByline({ agent, person }: { agent: string; person?: string }) {
