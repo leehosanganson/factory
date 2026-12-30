@@ -295,7 +295,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		if ticket.PlanGoal == "" || !ValidAgentName(ticket.PlanAgent) {
 			return ThreadSnapshot{}, false, ErrInvalidInput
 		}
-		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true); err != nil {
+		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true, ""); err != nil {
 			return ThreadSnapshot{}, false, err
 		}
 	}
@@ -313,6 +313,17 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 }
 
 func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+	return s.assignAgent(id, idempotencyKey, actorID, operator, agent, start, "")
+}
+
+func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string) (AgentAssignment, error) {
+	if builder == "" || checker == "" || !ValidAgentName(builder) || !ValidAgentName(checker) || builder == checker || builder == AgentAutomatic || checker == AgentAutomatic {
+		return AgentAssignment{}, ErrInvalidInput
+	}
+	return s.assignAgent(id, key, actor, operator, builder, true, checker)
+}
+
+func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator bool, agent string, start bool, checker string) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -333,7 +344,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return AgentAssignment{}, errors.New("lock PostgreSQL admission")
 	}
-	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start)
+	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start, checker)
 	if err != nil {
 		return AgentAssignment{}, err
 	}
@@ -343,7 +354,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	return result, nil
 }
 
-func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool, checker string) (AgentAssignment, error) {
 	var submitter, owner string
 	var completedAt sql.NullTime
 
@@ -355,12 +366,16 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if !threadOwnerMayChange(actorID, operator, submitter, owner) {
 		return AgentAssignment{}, ErrNotFound
 	}
+	identity := assignmentIdentity(agent, start)
+	if checker != "" {
+		identity += "/check/" + checker
+	}
 	if key != "" {
 		var storedAgent string
 		var storedJob sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT agent,job_id FROM factory_thread_agent_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, actorID, id, key).Scan(&storedAgent, &storedJob)
 		if err == nil {
-			if storedAgent != assignmentIdentity(agent, start) {
+			if storedAgent != identity {
 				return AgentAssignment{}, ErrIdempotencyConflict
 			}
 			snapshot, err := s.threadSnapshotTx(ctx, tx, id, "")
@@ -391,13 +406,38 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
+	request, ok := assignmentRequest(current, agent)
+	// Only a fresh, explicit two-agent start can reopen a paused pair.
+	if checker != "" && len(current.Steps) > 0 && DeriveThreadStatus(current.Jobs, nil) == ThreadStatusNeedsAnswer {
+		request = ticketRequest(ThreadRepository(current), current.Jobs[0].Request.Task, agent)
+		ok = true
+	}
+	if ok && start && !deferred && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
+	if checker != "" {
+		if deferred {
+			return AgentAssignment{}, ErrThreadBlocked
+		}
+		if jobID == "" {
+			return AgentAssignment{}, ErrInvalidTransition
+		}
+		var session bool
+		if err := tx.QueryRowContext(ctx, `SELECT thread_sessions AND plan_goal IS NULL FROM factory_threads WHERE id=$1`, id).Scan(&session); err != nil {
+			return AgentAssignment{}, err
+		}
+		if !session {
+			return AgentAssignment{}, ErrInvalidInput
+		}
+		step := TicketStep{Kind: "build", Builder: agent, Checker: checker, Round: 1}
+		if err := step.save(ctx, tx, jobID); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
 	if key != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES($1,$2,$3,$4,$5)`, actorID, id, key, identity, nullableText(jobID)); err != nil {
 			return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent idempotency key")
 		}
 	}

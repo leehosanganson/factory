@@ -239,6 +239,12 @@ An admin can write down what an agent is for: a `role`, its responsibility in on
 - **Two admins at once.** A change of a text needs the `profile_revision` it was read with. When somebody else changed the agent meanwhile, the answer is `409 conflict` and nothing is saved.
 - **Older versions.** A Worker from before this gets the same work without the texts, and the list of [computers](#manage-the-computers) shows that it needs an update. An older Controller refuses the field with which a Worker asks for them, so the Worker leaves it out and tries again every 10 minutes. Before you go back to an older Controller, copy its settings file: the older one does not start with a file over 64 KiB, and drops the texts, the names of computers and their pauses when it next saves a setting.
 
+#### Checking another agent's work
+
+A native Worker with the host sandbox offers `Factory-Ticket-Steps: 1` on claims. The Controller queues [ticket steps](thread-model.md#build-and-check-on-one-ticket) only for named agents and leaves them for capable Workers. The checker receives `review` with the published branch and commit when present, plus the ticket context and criteria. The Worker makes a private copy from the ticket workspace. A published commit must match the retained head. If required files cannot be copied, the check fails instead of checking the default branch. The sandbox mounts the copy read-only and keeps agent state writable. The checker cannot hand in files or publish a change.
+
+The checker replies with JSON, for example `{"answer":"good","results":[{"id":"criterion-id","passed":true,"proof":"The login form labels the email field."}]}`. A failed criterion needs `needs_changes`. Proof is limited to 2048 bytes per criterion and the whole answer must fit the ordinary reply limit. Missing or truncated results ask the person for a decision.
+
 #### Pull request text
 
 When a run publishes a GitHub pull request or GitLab merge request, the agent can follow the project's rules in CONTRIBUTING and its pull request template. It writes one file, `hand-in/pull-request.md`. The first non-empty line is the title, with an optional `# ` at the start. The rest is the description. The agent should only report tests it ran.

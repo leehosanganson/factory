@@ -14,6 +14,18 @@ A Thread's `agent` is a configured agent name, `automatic`, or empty when no age
 
 **Assigning an agent can start another run.** On an idle, unblocked open ticket, a non-empty assignment starts a Job as the person making the assignment, even after earlier runs. It uses the first run’s task, or the ticket task if there are no runs. Without a key, repeating the current assignment when it matches the last run does not start another Job. During a run or an outstanding question, assignment only selects the next agent. A person can send `"start": false` to change the assignment without starting work. Setting `""` clears the agent and never cancels a Job. The response is `{thread, job, replayed, start_pending}`, where `job` is the Job the assignment started, or null.
 
+## Build and check on one ticket
+
+On a PostgreSQL Controller with remote Workers, create a ticket with `start: false`. A person who can assign work can then use `PUT /v1/threads/{id}/agent` with `{"agent":"builder","checker":"tester"}`. Use two different configured names and an `Idempotency-Key` for safe retries. The ticket must be open, idle, unblocked and use Worker sessions. Leave out `checker` for an ordinary assignment. A ticket with a pair needs a [Worker with the host sandbox](rest-worker.md#host-sandbox) that can run both agents in the same project.
+
+The Controller admits each step as a normal run on the same ticket. It records the result and queues the next run in one transaction. The next run waits its turn. Stopping, assigning a different agent, completing the ticket or asking a question interrupts the automatic handover. Closing a goal does not close its tickets. A person can start another pair with a new key after a question or a dispute. Ordinary follow-ups are single runs.
+
+The submitter and owner get `thread.steps` in the dashboard detail and assignment response. Each admitted step gives `job_id`, `kind` (`build` or `check`), `agent`, `builder`, `checker`, `state` (the run status) and `round` (1 or 2). A queued step can report `wait_reason: needs_step_worker` (update the Worker and enable the host sandbox) or `agent_unavailable`. The assigned agent follows the active step. Approval stays with a person.
+
+A check returns `report.answer` (`good` or `needs_changes`) and `report.results`, one `{id, revision, passed, proof}` for each success criterion, or an empty list if there are none. The check does not tick or change the criteria. Changed criteria make the proof `stale`. For a published change the report records the commit. Dashboard detail also marks the proof stale when the provider reports a different head during review. An unavailable provider does not confirm freshness.
+
+An unclear answer, missing proof or changed criteria during a check asks the person what to do. The first request for changes goes to the builder, then back to the checker. A second request for changes or a return without file changes asks the person. A good check never merges or completes the ticket.
+
 ## Waiting for other tickets
 
 Use `PUT /v1/threads/{id}/blockers/{blocker_id}` to make an unstarted ticket wait for another unfinished ticket in the same project. You must be able to edit the first ticket and open the second. Tickets cannot wait for themselves or form a cycle. One ticket can wait for at most 20 unfinished tickets; one more gets 409 `blocker_limit`. Use `DELETE` on the same path to remove the link. Both changes are safe to repeat. The ticket history records additions, removals and when the last blocker clears, as `status` entries.

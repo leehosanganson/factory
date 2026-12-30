@@ -198,7 +198,8 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 			thread.UpdatedAt = job.UpdatedAt
 		}
 	}
-	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
+	steps, err := readTicketSteps(ctx, tx, id)
+	return ThreadSnapshot{Thread: thread, Jobs: jobs, Steps: steps}, err
 }
 
 // postgresFilesWorker selects the Worker that has the files the next run of a session Thread goes on from, or NULL when

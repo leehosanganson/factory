@@ -15,6 +15,7 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
+	Steps []restjobs.TicketStep `json:"steps,omitempty"`
 	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
@@ -410,11 +411,32 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	h.setLatestJob(&row, summary, mine, holds)
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if holds {
+		row.Steps = snapshot.Steps
+		if n := len(row.Steps); n > 0 && row.Steps[n-1].State == restjobs.StatusQueued {
+			step := &row.Steps[n-1]
+			step.WaitReason = h.ticketStepWait(step.Agent)
+		}
 		row.Mine = true
 		row.CanStop = canStopLatest(summary, callerID)
 		row.Project = summary.Repository
 	}
 	return row
+}
+
+func (h *Handler) ticketStepWait(agent string) string {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	reason := "agent_unavailable"
+	for _, worker := range h.harness.isolation {
+		if worker.offer == nil || worker.silent(h.now()) || !slices.Contains(worker.offer.agents, agent) {
+			continue
+		}
+		if worker.ticketSteps {
+			return ""
+		}
+		reason = "needs_step_worker"
+	}
+	return reason
 }
 
 func projectDashboardThreadJob(job restjobs.Snapshot) dashboardThreadJobResponse {
@@ -511,14 +533,28 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		if pullRequest != nil && restprovider.ValidHeadSHA(job.Provider.Commit) {
 			pullRequest.Commit = job.Provider.Commit
 		}
-		if pullRequest != nil && (latest || selected || gitLabID == job.ID) {
+		checked := index+1 < len(snapshot.Jobs) && slices.ContainsFunc(snapshot.Steps, func(step restjobs.TicketStep) bool {
+			return step.JobID == snapshot.Jobs[index+1].ID && step.Report != nil
+		})
+		if pullRequest != nil && (latest || selected || gitLabID == job.ID || checked) {
 			h.loadReview(ctx, job, pullRequest)
+			if checked {
+				markCheckedHead(snapshot.Steps, snapshot.Jobs[index+1].ID, pullRequest.Head)
+			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
 		}
 		jobs = append(jobs, projected)
 	}
 	return jobs
+}
+
+func markCheckedHead(steps []restjobs.TicketStep, job, head string) {
+	for _, step := range steps {
+		if r := step.Report; step.JobID == job && r != nil && r.Commit != "" && head != "" && r.Commit != head {
+			r.Stale = true
+		}
+	}
 }
 
 // A completion alone can be Mark done. Only a server-written merge record names a Factory approver.

@@ -121,6 +121,7 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
+	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
@@ -408,6 +409,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.replyJobs, worker.projectReplies = request.ReplyJobs, request.ProjectReplies
 			worker.briefs = request.AgentBriefs
 			worker.handIn = request.HandIn && request.ThreadSessions
+			worker.ticketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
 			if r.Header.Get("Factory-Steps") == "1" {
@@ -469,6 +471,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
+	folders.TicketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 	h.harness.mu.Lock()
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
@@ -515,7 +518,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.TicketSteps || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -607,7 +610,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	task := claim.Job.Request.Task
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
-	handIn = handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	handIn = claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
 	thread := claim.ThreadID
 	if reply {
 		thread = claim.Job.Request.Reply.ThreadID
@@ -667,7 +670,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	policyStore, bindable := store.(interface {
 		BindRemotePublicationPolicy(restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error)
 	})
-	if project != nil && !reply {
+	if project != nil && !reply && claim.Review == nil {
 		// A project job always publishes to its connected repository.
 		if !bindable {
 			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
@@ -682,7 +685,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	} else if bindable {
 		// A reply never inherits the repository's publication policy.
 		var desired restjobs.RemotePublicationPolicy
-		if !reply {
+		if !reply && claim.Review == nil {
 			desired = h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository]
 		}
 		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, desired)
@@ -690,7 +693,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
-		if !reply {
+		if !reply && claim.Review == nil {
 			publication = &policy
 		}
 	} else if len(h.config.RemoteWorkerAPI.PublicationPolicies) != 0 {
@@ -775,11 +778,12 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		published = base
 		agentPrompt += hint
 	}
-	if r.Header.Get("Factory-Criteria") == "2" {
+	agentPrompt += claim.StepPrompt
+	if claim.Review == nil && r.Header.Get("Factory-Criteria") == "2" {
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
 	var history string
-	if !reply && job.ThreadPosition > 1 && claim.Harness.SessionRevision != 0 {
+	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.StepPrompt != "") {
 		history, err = h.movedAgentHistory(r.Context(), claim)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -787,6 +791,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
+		Review:           claim.Review,
 		TicketHistory:    history,
 		Published:        published,
 		Harness:          harnessSettings,

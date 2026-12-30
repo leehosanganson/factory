@@ -82,6 +82,13 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
 	if len(s.Jobs) != 0 {
 		latest := s.Jobs[len(s.Jobs)-1]
+		if n := len(s.Steps); n > 0 && s.Steps[n-1].JobID == latest.ID && s.Steps[n-1].Kind == "check" {
+			r := s.Steps[n-1].Report
+			if r == nil || r.Stale || r.Answer != "good" {
+				return nil
+			}
+			return h.pullRequestJob(s)
+		}
 		if latest.Status == restjobs.StatusSucceeded && latest.Provider == nil && latest.Verification != nil && latest.Verification.AnswerOnly() {
 			return nil
 		}

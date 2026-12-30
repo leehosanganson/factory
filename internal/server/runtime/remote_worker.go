@@ -172,6 +172,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
@@ -343,6 +344,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
+		if c.host != nil && c.sandbox == nil {
+			req.Header.Set("Factory-Ticket-Steps", "1")
+		}
 		req.Header.Set("Factory-Delivery", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
@@ -652,7 +656,10 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if claim.Job.Request.Reply && claim.Publication != nil && claim.Publication.Provider != "" {
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
-	if claim.Job.Request.Reply && claim.GitHubProject != nil {
+	if claim.Review != nil && (c.host == nil || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 2) {
+		return nil, errors.New("invalid read-only check")
+	}
+	if (claim.Job.Request.Reply || claim.Review != nil) && claim.GitHubProject != nil {
 		// A reply reads the project with the claim's token and publishes nothing.
 		if !c.githubProjects || !validRemoteWorkerGitHubProject(*claim.GitHubProject) || claim.GitHubProject.Alias != claim.Job.Request.Repository {
 			return nil, errors.New("remote Worker project claim is invalid; attempt requires operator inspection")
@@ -1364,6 +1371,9 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 		settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 	}
 	native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: c.sandbox, host: c.host}
+	if claim.Review != nil {
+		native.host = c.host.ReadOnlyWorktree()
+	}
 	return native.runner(settings, keyForNative(native, settings.Provider, apiKey))
 }
 
@@ -1402,7 +1412,10 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		// Drop the token from this attempt's claim once the attempt returns.
 		defer func() { project.Token = "" }()
 	}
-	if claim.Job.Request.Reply {
+	if claim.Review != nil {
+		claim.ProjectReply = &remoteWorkerProjectReply{ThreadID: claim.Job.ThreadID}
+	}
+	if claim.Job.Request.Reply || claim.Review != nil {
 		return runRemoteReplyAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim)
 	}
 	folder := claim.FolderProject != nil

@@ -656,6 +656,8 @@ type HarnessSelection struct {
 
 // AttemptClaim pairs a claimed job snapshot with its fencing identity.
 type AttemptClaim struct {
+	Review     *StepReview
+	StepPrompt string
 	// History is separate from the current run's comments and only for a fresh session.
 	HistoryComments []ThreadEntry
 	HistoryReplies  []ThreadReply

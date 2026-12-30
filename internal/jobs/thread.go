@@ -70,9 +70,10 @@ type Thread struct {
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
 type ThreadSnapshot struct {
-	OpenCriteria int        `json:"open_criteria,omitempty"`
-	Thread       Thread     `json:"thread"`
-	Jobs         []Snapshot `json:"jobs"`
+	Steps        []TicketStep `json:"-"`
+	OpenCriteria int          `json:"open_criteria,omitempty"`
+	Thread       Thread       `json:"thread"`
+	Jobs         []Snapshot   `json:"jobs"`
 	// EarlierOwner is the choice an owner change replaced. Only that change's own answer carries it.
 	EarlierOwner OwnerChoice `json:"-"`
 }

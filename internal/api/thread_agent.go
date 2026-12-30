@@ -99,8 +99,9 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
-	Agent *string         `json:"agent"`
-	Start json.RawMessage `json:"start"`
+	Checker json.RawMessage `json:"checker"`
+	Agent   *string         `json:"agent"`
+	Start   json.RawMessage `json:"start"`
 }
 
 type threadAgentResponse struct {
@@ -212,7 +213,21 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
-	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
+	var result restjobs.AgentAssignment
+	if input.Checker != nil {
+		if _, byAgent := actingAgent(r); byAgent {
+			writeAgentRefusal(w, "Only a person can start ticket steps.")
+			return
+		}
+		var checker string
+		if !start || json.Unmarshal(input.Checker, &checker) != nil || checker == "" || !restjobs.ValidAgentName(checker) || checker == agent || agent == "" || checker == restjobs.AgentAutomatic || agent == restjobs.AgentAutomatic || h.agentChoiceError(checker) != "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Choose two different agents.")
+			return
+		}
+		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker)
+	} else {
+		result, err = threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

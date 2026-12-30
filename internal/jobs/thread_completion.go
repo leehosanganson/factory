@@ -136,6 +136,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 		if err := checkStart(ctx, tx, id); err != nil {
 			return ThreadSnapshot{}, err
 		}
+		if err := s.cancelQueuedStep(ctx, tx, id); err != nil {
+			return ThreadSnapshot{}, err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread completion")
 		}

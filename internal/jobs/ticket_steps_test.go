@@ -1,0 +1,222 @@
+package restjobs
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestTicketStepProof(t *testing.T) {
+	criteria := &criteriaRun{Lines: []criterionAtClaim{{ID: "first", Revision: 2}, {ID: "second", Revision: 1}}}
+	first := `{"id":"first","passed":true,"proof":"go test"}`
+	second := `{"id":"second","passed":false,"proof":"missing link"}`
+	for _, tc := range []struct {
+		answer, results string
+		valid           bool
+	}{
+		{"good", "", false}, {"good", first, false}, {"good", first + "," + first, false}, {"good", first + "," + second, false}, {"needs_changes", second + "," + first, true}, {"maybe", second + "," + first, false}, {"needs_changes", strings.Replace(second, "missing link", strings.Repeat("x", 2049), 1) + "," + first, false},
+	} {
+		got := parseCheck(VerificationEvidence{Reply: fmt.Sprintf(`{"answer":%q,"results":[%s]}`, tc.answer, tc.results)}, criteria)
+		if (got != nil) != tc.valid {
+			t.Fatalf("%s %s: %+v", tc.answer, tc.results, got)
+		}
+	}
+}
+
+func TestPostgresTicketStepClosedBeforeClaim(t *testing.T) {
+	s := postgresTicketStore(t)
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartTicketSteps(ticket.Thread.ID, "start", "alice", false, "builder", "tester"); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := s.CompleteThreadAs(ticket.Thread.ID, "alice", false)
+	if err != nil || len(closed.Jobs) != 1 || closed.Jobs[0].Status != StatusCanceled {
+		t.Fatalf("queued step survived completion: %v %v", closed.Jobs, err)
+	}
+}
+
+func TestPostgresTicketSteps(t *testing.T) {
+	for _, scenario := range []string{"good", "unclear", "dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal"} {
+		t.Run(scenario, func(t *testing.T) {
+			s := postgresTicketStore(t)
+			ctx := t.Context()
+			input := Ticket{Task: "Make a note", Repository: "widget", Sessions: true}
+			if scenario == "criteria" {
+				input.Criteria = []string{"The note exists"}
+			}
+			ticket, _, err := s.CreateTicketAs("ticket", "alice", input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := ticket.Thread.ID
+			if _, err := s.StartTicketSteps(id, "key", "bob", false, "builder", "tester"); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("member: %v", err)
+			}
+			if _, err := s.StartTicketSteps(id, "key", "alice", false, "builder", "builder"); !errors.Is(err, ErrInvalidInput) {
+				t.Fatalf("self: %v", err)
+			}
+			start := func() AgentAssignment {
+				a, err := s.StartTicketSteps(id, "key", "alice", false, "builder", "tester")
+				if err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+			first := start()
+			if again := start(); !again.Replayed || again.Job.ID != first.Job.ID {
+				t.Fatal("duplicate start")
+			}
+			if _, err := s.StartTicketSteps(id, "other", "alice", false, "builder", "tester"); !errors.Is(err, ErrInvalidTransition) {
+				t.Fatalf("concurrent start: %v", err)
+			}
+			claim := func(i int, agent string, capable bool) (AttemptClaim, error) {
+				return s.ClaimRemoteAttemptWithFolders(ctx, fmt.Sprintf("claim-%d-%t-%s", i, capable, agent), "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: capable}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+			}
+			get := func() ThreadSnapshot {
+				snap, err := s.GetThread(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return snap
+			}
+			for i, agent := range []string{"builder", "tester", "builder", "tester"} {
+				if _, err := claim(i, agent, false); !errors.Is(err, ErrNoQueuedJobs) {
+					t.Fatalf("old Worker: %v", err)
+				}
+				if _, err := claim(i, "other", true); !errors.Is(err, ErrNoQueuedJobs) {
+					t.Fatalf("missing agent: %v", err)
+				}
+				c, err := claim(i, agent, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				status := StatusSucceeded
+				e := VerificationEvidence{Reply: "Made the note", Checks: []VerificationCheck{}, Limitations: []string{}}
+				if i == 0 {
+					switch scenario {
+					case "closed":
+						if _, err := s.CompleteThreadAs(id, "alice", false); err != nil {
+							t.Fatal(err)
+						}
+					case "closed goal":
+						goal, err := s.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Deliver"})
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := s.SetThreadGoal("alice", id, goal.ID, "widget", false); err != nil {
+							t.Fatal(err)
+						}
+						closed := true
+						if _, err := s.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Closed: &closed}); err != nil {
+							t.Fatal(err)
+						}
+					case "good":
+						for _, author := range []string{"alice", "bob"} {
+							entry, err := s.AddComment(ctx, Comment{ThreadID: id, Author: author, Key: "comment", Body: "Remember the title"})
+							if err != nil || entry.JobID != "" {
+								t.Fatalf("comment: %+v %v", entry, err)
+							}
+						}
+					case "question":
+						e.AwaitingAnswer = &AwaitingAnswer{Question: "Which note?"}
+					case "reassigned":
+						if _, err := s.AssignThreadAgentAs(id, "move", "alice", false, "other", false); err != nil {
+							t.Fatal(err)
+						}
+					case "stop":
+						if _, err := s.Cancel(c.Job.ID); err != nil {
+							t.Fatal(err)
+						}
+						status = StatusCanceled
+						e.Reply = ""
+					}
+				}
+				if agent == "tester" {
+					if c.Review == nil || !strings.Contains(c.StepPrompt, "Made the note") {
+						t.Fatalf("missing review context: %s", c.StepPrompt)
+					}
+					if _, err := s.BeginHandIn(c.Attempt, 1); err == nil {
+						t.Fatal("checker may write")
+					}
+					e.Reply = `{"answer":"needs_changes","results":[]}`
+					switch scenario {
+					case "criteria":
+						lines, err := s.ThreadCriteria(ctx, id)
+						if err != nil || len(lines) != 1 || !strings.Contains(c.StepPrompt, lines[0].Text) {
+							t.Fatal("missing criterion", err)
+						}
+						e.Reply = fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw note"}]}`, lines[0].ID)
+					case "good", "closed goal":
+						e.Reply = `{"answer":"good","results":[]}`
+					case "unclear":
+						e.Reply = "I don't know"
+					case "failed":
+						status = StatusFailed
+						e.Reply = ""
+					}
+				} else if i == 2 {
+					if !strings.Contains(c.StepPrompt, "needs_changes") {
+						t.Fatal("missing findings")
+					}
+					if scenario == "dispute" {
+						e.Changes = []ChangedFile{{Path: "note.md", Added: 1}}
+					}
+				}
+				for attempt := range 2 {
+					if scenario == "good" && i == 0 && attempt == 1 {
+						// Recreate the Controller over the same durable database between finish and retry.
+						s, err = NewPostgresStore(s.db, s.config)
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
+					if err := s.FinishRemoteAttempt(c.Attempt, status, e); err != nil {
+						t.Fatalf("step %d: %v", i, err)
+					}
+				}
+				snap := get()
+				if len(snap.Jobs) == i+1 {
+					break
+				}
+				if len(snap.Jobs) != i+2 || snap.Thread.Agent == agent {
+					t.Fatal("bad handover")
+				}
+			}
+			snap := get()
+			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 1, "closed": 1, "criteria": 2, "closed goal": 2}[scenario]
+			if len(snap.Steps) != want {
+				t.Fatalf("steps: %+v", snap.Steps)
+			}
+			question := scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
+			if snap.Jobs[want-1].AwaitingAnswer() != question {
+				t.Fatalf("question: %+v", snap.Jobs[want-1].Verification)
+			}
+			if scenario == "dispute" {
+				a, err := s.StartTicketSteps(id, "human-retry", "alice", false, "builder", "tester")
+				if err != nil || a.Job == nil || a.Thread.Steps[4].Round != 1 {
+					t.Fatal("human restart", err)
+				}
+			}
+			if scenario == "criteria" {
+				r := snap.Steps[1].Report
+				if r == nil || r.Stale || len(r.Results) != 1 || r.Results[0].Proof != "Saw note" {
+					t.Fatalf("proof: %+v", r)
+				}
+				changed := "The note has a title"
+				if _, err := s.ChangeCriterionAs(id, "alice", false, CriterionChange{ID: r.Results[0].ID, Revision: r.Results[0].Revision, Text: &changed}); err != nil {
+					t.Fatal(err)
+				}
+				if !get().Steps[1].Report.Stale {
+					t.Fatal("old proof still current")
+				}
+			}
+			if scenario == "good" && (snap.Steps[1].Report == nil || snap.Steps[1].Report.Answer != "good" || snap.Thread.CompletedAt != nil) {
+				t.Fatal("expected proof awaiting human approval")
+			}
+		})
+	}
+}

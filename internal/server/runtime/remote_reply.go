@@ -108,6 +108,9 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	defer remove()
 	state := replyTicketState
 	ws, ok := ticketWorkCopy(ctx, config, claim, root, results, manager)
+	if !ok && claim.Review != nil && (claim.Review.Commit != "" || claim.Review.Files) {
+		return harness.Reply{}, nil, errors.New("cannot open the change to check")
+	}
 	if !ok {
 		remove()
 		state = replyCurrentState
@@ -119,6 +122,10 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	notesDir, notesPrompt, _ := notesForAgent(ctx, config, claim, ws.OutputPath, sandboxed)
 	handIn := prepareHandIn(claim, ws.StatePath, sandboxed)
 	task := harness.Task{OnStep: claim.Attempt.steps.record, WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task + claim.AgentPrompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
+	if claim.Review != nil {
+		task.Prompt = briefPrompt(claim) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
+		task.Prompt += ticketHistory(task.Prompt, claim.TicketHistory)
+	}
 	var reply harness.Reply
 	if sandboxed {
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)
@@ -156,6 +163,25 @@ func ticketWorkCopy(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	earlier, err := tickets.RetainedWorkspace(ticket)
 	if err != nil {
 		return none, false
+	}
+	if review := claim.Review; review != nil && review.Commit != "" {
+		// Use only the exact published commit, never the working tree or today's default branch.
+		source, err := restworkspace.New(restworkspace.Config{RepositoryRoot: earlier.WorktreePath, ResultsRoot: filepath.Join(results, "replies")})
+		if err != nil {
+			return none, false
+		}
+		rev, err := source.CaptureContext(ctx)
+		if err != nil || rev.Commit != review.Commit {
+			return none, false
+		}
+		copy, err := source.CreateRevisionContext(ctx, claim.Job.ID, rev)
+		if err != nil {
+			return none, false
+		}
+		if remoteChangesGit(ctx, copy.WorktreePath, nil, "checkout", "-B", review.Branch, review.Commit).Run() != nil {
+			return none, false
+		}
+		return copy, true
 	}
 	_, env, cleanup, err := remoteDownloadIndex(ctx, earlier.WorktreePath)
 	if err != nil {

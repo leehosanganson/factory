@@ -3956,7 +3956,7 @@
     "/v1/worker/claims": {
       "post": {
         "operationId": "claimWorkerJob",
-        "parameters": [ { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Criteria", "in": "header", "schema": { "type": "string", "enum": ["2"] }, "description": "The Worker can receive success criteria in agent_prompt and keep reports out of logs and publication text." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
+        "parameters": [ { "name": "Factory-Ticket-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer ticket steps with a read-only worktree and no publication on checks. Requires thread sessions." }, { "name": "Factory-Steps", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer live steps. Send only if echoed." }, { "name": "Factory-Secret-Check", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer secret holds with delivery. Use only if echoed." }, { "name": "Factory-Delivery", "in": "header", "schema": { "type": "string", "enum": ["1"] }, "description": "Offer delivery and work copies. Use only if echoed." }, { "name": "Factory-Criteria", "in": "header", "schema": { "type": "string", "enum": ["2"] }, "description": "The Worker can receive success criteria in agent_prompt and keep reports out of logs and publication text." }, { "name": "Factory-Agent-Prompt", "in": "header", "schema": { "type": "string", "enum": [ "1" ] }, "description": "The Worker can add agent_prompt to the agent's prompt without changing the task." } ],
         "summary": "Claim a queued job for a remote Worker",
         "description": "Optional Worker-only endpoint, enabled by remote_worker_api on a PostgreSQL-backed Controller. It is authenticated with the separately configured shared-secret Worker bearer credential, not the human/operator API credential or worker-session credential. Claim ID retries from the same worker and boot return the same active claim and owner token only when the allowed repository set is exactly unchanged; reuse with a changed set, worker, or boot conflicts. Returns 204 when no queued job or worker capacity is available. The returned owner_token is a worker-only fencing value: it is present only in this authenticated claim response and is required for that attempt's heartbeat and finish. It is not exposed in public job snapshots. The HTTP API server does not terminate TLS; use HTTPS except for loopback-only development. Standalone Workers reject non-loopback HTTP unless the local config explicitly sets allow_insecure_http=true; redirects are not followed.",
         "security": [ { "remoteWorkerBearer": [] } ],
@@ -6348,6 +6348,7 @@
           "project_notes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": [ "alias", "title" ], "properties": { "alias": { "type": "string", "minLength": 1, "maxLength": 39, "pattern": "^[a-z0-9][a-z0-9-]{0,38}$" }, "title": { "type": "string" } } }, "description": "The other notebooks of the job's project on this Worker, for the agent to read. A notebook is named only when everyone who can open the job's folder can open it too, as decided at this claim. Missing when there is none, on text-only replies, and for a Worker that did not set project_notes. When the Controller cannot read the projects, the claim answers 503 and the Worker asks again with the same claim_id." },
           "past_tickets": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": [ "id", "title", "finished" ], "properties": { "id": { "type": "string", "pattern": "^A-[1-9][0-9]{0,17}$" }, "title": { "type": "string" }, "finished": { "type": "string", "format": "date-time" }, "request": { "type": "string", "description": "What was asked, up to 4 KiB. Missing when the person the job is for sees only the title and the answer of this ticket." }, "answer": { "type": "string", "description": "The answer of the ticket's last run that succeeded, up to 4 KiB. Missing when there is none." } } }, "description": "The finished tickets of the job's project for the agent to read, the newest first and at most 256 KiB together. They are of the job's folder and of folders that everyone who can open the job's folder can open too, as decided at this claim. Missing when there is none, on text-only replies, for a Worker that did not set past_tickets, and on a server without PostgreSQL. When the Controller cannot read them, the claim answers 503 and the Worker asks again with the same claim_id." },
           "project_reply": { "type": "object", "additionalProperties": false, "properties": { "thread_id": { "type": "string", "description": "The ticket whose earlier work the agent's copy may start from. Missing while a run of the ticket is waiting or going on, and when the ticket has no run or is done." } }, "description": "Set only on a reply whose agent gets its own copy of the project. The claim then names the project but has no publication and no checks_preset, and only text may come back." },
+          "review": { "type": "object", "description": "Read-only ticket check. Use the exact commit on the named branch when supplied. Return the requested JSON as the reply. No publication or write hand-in.", "properties": { "branch": {"type":"string"}, "commit": {"type":"string"}, "files": {"type":"boolean"} } },
           "ticket_history": { "type": "string", "description": "Private ticket context for follow-ups by a moved agent. Requires Factory-Agent-Sessions: 1. Frozen at claim, with author and shared-project access rechecked on retry. Append only when starting a fresh session, never on resume or live notes. Fit the title, description and newest entries into the space left after all instructions in the 1 MiB prompt; mark omitted older comments." },
           "agent_prompt": { "type": "string", "description": "Private hand-in instructions, names and roles, guidance after a secret hold or success criteria. Never include in search queries or publication text." },
           "hand_in": { "type": "boolean", "description": "The agent of this run may leave new notes and new tickets, and the finish may carry hand_in. Missing for other runs, for a Worker that does not claim with hand_in, and on a server without PostgreSQL." },
@@ -7372,11 +7373,28 @@
           "start_date": { "type": "string", "format": "date" }
         }
       },
+      "TicketStep": {
+        "type": "object",
+        "required": ["agent", "builder", "checker", "kind", "job_id", "state", "round"],
+        "properties": {
+          "agent": {"type":"string"}, "builder": {"type":"string"}, "checker": {"type":"string"},
+          "kind": {"enum":["build","check"]}, "job_id": {"type":"string"}, "state": {"type":"string"}, "round": {"enum":[1,2]},
+          "wait_reason": {"enum":["agent_unavailable","needs_step_worker"]},
+          "report": {
+            "type":"object", "required":["answer","results"],
+            "properties": {
+              "answer":{"enum":["good","needs_changes"]}, "commit":{"type":"string"}, "stale":{"type":"boolean"},
+              "results":{"type":"array","maxItems":30,"items":{"type":"object","required":["id","passed","proof","revision"],"properties":{"id":{"type":"string"},"passed":{"type":"boolean"},"proof":{"type":"string","maxLength":2048},"revision":{"type":"integer"}}}}
+            }
+          }
+        }
+      },
       "ThreadAgentInput": {
         "type": "object",
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
+          "checker": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only a person on an idle session ticket. Start a build followed by a check with two distinct named agents. Requires start=true or omitted." },
           "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
         }
@@ -7386,7 +7404,7 @@
         "required": [ "thread", "job", "replayed" ],
         "properties": {
           "start_pending": {"type":"boolean"},
-          "thread": { "type": "object", "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
+          "thread": { "type": "object", "properties":{"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
           "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
           "replayed": { "type": "boolean" }
         }
@@ -7591,6 +7609,7 @@
         "type": "object",
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
+          "steps": {"type":"array","description":"Dashboard ticket detail for the submitter or owner, in admission order.","items":{"$ref":"#/components/schemas/TicketStep"}},
           "blocked_count": {"type":"integer","minimum":0},
           "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
           "start_pending": {"type":"boolean"},
