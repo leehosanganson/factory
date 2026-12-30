@@ -41,7 +41,7 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 		return true
 	}
 	if git("cat-file", "-e", head+"^{commit}") != nil {
-		if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-tags", "--no-recurse-submodules", source, "HEAD") != nil {
+		if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
 			return false
 		}
 	}
