@@ -920,7 +920,7 @@ function App() {
     try {
       // Like /owner, the reply only contains the owner. Read the actual state and start time back.
       const owner = await api<OwnerFields>('/v1/threads/' + encodeURIComponent(id) + '/working', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working }), signal: AbortSignal.timeout(15000),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working, issue_version: working ? before.github_issue?.version : undefined }), signal: AbortSignal.timeout(15000),
       }, session.csrf);
       if (generation !== loginGeneration.current) return;
       // Keep the confirmed move if a list refresh is busy or this ticket is on an older page.
@@ -1067,7 +1067,7 @@ function App() {
     void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
       '/v1/threads/' + encodeURIComponent(id) + '/comments', {
         signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
-        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined }),
+        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined, issue_version: thread.github_issue?.version }),
       }, session.csrf), {
       retry,
       saved: result => {
@@ -1082,6 +1082,7 @@ function App() {
       },
       failed: error => {
         if (!ticketWrites.snapshot().includes(row)) return;
+        if ((error as ApiError).code === 'issue_changed' && activeThreadID.current === id) void inspectThread(id);
         const reason = commentFailure(error as ApiError);
         const failed = { ...row, reason };
         storeComment(failed);
@@ -1102,7 +1103,7 @@ function App() {
           return result.started_job_id ? 'Follow-up sent.' : 'Instructions saved.';
         },
         run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop: true }),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop: true, issue_version: thread.github_issue?.version }),
         }, session.csrf),
       });
       if (!outcome.ok) return false;
@@ -1195,14 +1196,15 @@ function App() {
         run: async () => {
           const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
           const base = merging?.pull_request?.review?.base;
-          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
+          const version = thread.github_issue?.version;
+          const headers = job ? { ...(version && { 'Factory-Issue-Version': version }), 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
         // Not awaited, so the row has the refusal before it names the new destination.
-        if (error.code === 'base_changed' && activeThreadID.current === id && mounted.current) void inspectThread(id);
+        if ((error.code === 'base_changed' || error.code === 'issue_changed') && activeThreadID.current === id && mounted.current) void inspectThread(id);
         return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {

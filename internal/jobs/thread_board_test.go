@@ -25,6 +25,7 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 
 func rewindReviews() []string {
 	return []string{
+		`DROP TABLE IF EXISTS factory_github_connections`,
 		`DROP INDEX factory_github_ticket`,
 		`DROP INDEX factory_github_due`,
 		`ALTER TABLE factory_threads DROP COLUMN github_key`,

@@ -648,6 +648,21 @@ func (v viewer) canOpenIssueSource(source string) bool {
 	return true
 }
 
+// Publish the complete file-backed connection list before a new alias becomes usable.
+func (h *Handler) syncGitHubConnections(ctx context.Context, projects []GitHubProject) error {
+	store, ok := h.manager.(interface {
+		SyncGitHubConnections(context.Context, map[string]string) error
+	})
+	if !ok {
+		return nil
+	}
+	aliases := make(map[string]string, len(projects))
+	for _, project := range projects {
+		aliases[project.Alias] = project.Repository
+	}
+	return store.SyncGitHubConnections(ctx, aliases)
+}
+
 // The caller supplies an already visible ticket, or a ticket selected by the background check.
 func (h *Handler) issueStore() restjobs.GitHubTicketStore {
 	store, _ := h.manager.(restjobs.GitHubTicketStore)
@@ -940,10 +955,10 @@ type threadWriter interface {
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
-	SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (restjobs.ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error)
-	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
+	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (restjobs.ThreadSnapshot, error)
 	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
@@ -1084,9 +1099,9 @@ func (t threadChanges) AssignThreadDatesAs(id, actorID string, operator bool, du
 	})
 }
 
-func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.SetThreadWorkingAs(id, actorID, operator, working)
+		return t.store.SetThreadWorkingAs(id, actorID, operator, working, issueVersion...)
 	})
 }
 
@@ -1102,9 +1117,9 @@ func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, e
 	})
 }
 
-func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (restjobs.ThreadSnapshot, error) {
 	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
+		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID, issueVersion...)
 	})
 }
 

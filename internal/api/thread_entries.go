@@ -138,15 +138,16 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		return
 	}
 	var input struct {
-		Body       string          `json:"body"`
-		SteerJobID json.RawMessage `json:"steer_job_id"`
-		Stop       json.RawMessage `json:"stop"`
-		Start      *bool           `json:"start"`
-		ReplyOnly  bool            `json:"reply_only"`
+		Body         string          `json:"body"`
+		SteerJobID   json.RawMessage `json:"steer_job_id"`
+		Stop         json.RawMessage `json:"stop"`
+		Start        *bool           `json:"start"`
+		ReplyOnly    bool            `json:"reply_only"`
+		IssueVersion string          `json:"issue_version"`
 	}
 	if resource == "plan" {
 		input.Body = planComment
-	} else if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start", "reply_only"}, &input) {
+	} else if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"body", "steer_job_id", "stop", "start", "reply_only", "issue_version"}, &input) {
 		return
 	}
 	comment := restjobs.Comment{ThreadID: id, Author: caller.ID, Key: keys[0], Body: input.Body, RequireHolder: requireHolder || resource == "plan", RequireRun: resource == "plan"}
@@ -224,6 +225,13 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 	if holds && (comment.SteerJobID == "" || comment.Stop) {
 		comment.Agent = h.inheritedAgent(id, person)
 		comment.CanStart = ready
+		if ready && !comment.NoStart {
+			version, ok := h.issueReview(w, r, person, snapshot, input.IssueVersion)
+			if !ok {
+				return
+			}
+			comment.IssueVersion = version
+		}
 	}
 	entry, err := store.AddComment(r.Context(), comment)
 	if errors.Is(err, restjobs.ErrInvalidTransition) && comment.SteerJobID != "" {

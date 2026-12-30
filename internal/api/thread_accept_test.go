@@ -31,9 +31,9 @@ type beforeAcceptance struct {
 	change func()
 }
 
-func (s beforeAcceptance) CompleteLatestThreadAs(id, actor string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
+func (s beforeAcceptance) CompleteLatestThreadAs(id, actor string, operator bool, jobID string, issueVersion ...string) (restjobs.ThreadSnapshot, error) {
 	s.change()
-	return s.approvalStore.CompleteLatestThreadAs(id, actor, operator, jobID)
+	return s.approvalStore.CompleteLatestThreadAs(id, actor, operator, jobID, issueVersion...)
 }
 
 func (s beforeAcceptance) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error) {

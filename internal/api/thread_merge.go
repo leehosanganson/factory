@@ -218,13 +218,17 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 	defer release()
+	version, ok := h.issueReview(w, r, person, snapshot, r.Header.Get("Factory-Issue-Version"))
+	if !ok {
+		return
+	}
 
 	if job.Provider == nil {
 		if change != nil {
 			h.approveFolder(w, r, snapshot, *change, person, store)
 			return
 		}
-		h.acceptResult(w, r, store, caller, threadID, job.ID)
+		h.acceptResult(w, r, store, caller, threadID, job.ID, version)
 		return
 	}
 	publisher := h.githubPublisherFor(job)
@@ -328,7 +332,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			review = &restprovider.PullRequestReview{State: "merged", Head: head, Base: review.Base}
 		}
 	}
-	approval := restjobs.ApprovedReview{JobID: job.ID, Number: number, Record: reviewRecord(review)}
+	approval := restjobs.ApprovedReview{IssueVersion: version, JobID: job.ID, Number: number, Record: reviewRecord(review)}
 	others := deliveredReviews(job)[1:]
 	for i := range others {
 		h.loadReview(ctx, job, &others[i], false)
@@ -369,8 +373,8 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, completed, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
 }
 
-func (h *Handler) acceptResult(w http.ResponseWriter, r *http.Request, store discussionWriter, caller restserver.Principal, threadID, jobID string) {
-	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", jobID)
+func (h *Handler) acceptResult(w http.ResponseWriter, r *http.Request, store discussionWriter, caller restserver.Principal, threadID, jobID, version string) {
+	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", jobID, version)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

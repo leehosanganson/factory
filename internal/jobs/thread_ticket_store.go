@@ -143,7 +143,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	request, ok := assignmentRequest(current, agent)
 	run := ok && start && !deferred && !repeatsAssignment(current, key, agent)
-	if run || deferred {
+	if start && agent != "" {
 		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, issueVersion, deferred); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -155,11 +155,6 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	if jobID != "" || current.Thread.Agent != agent {
 		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
-			return AgentAssignment{}, err
-		}
-	}
-	if i := current.Thread.GitHub; jobID != "" && i != nil && i.Changed {
-		if err := attachIssue(ctx, tx, id, i.accepted()); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -178,15 +173,13 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	return result, nil
 }
 
-// Only a person's explicit start supplies a review. A failed admission rolls it back.
+// Only an explicit action by a person supplies a review. Admission failure rolls it back.
 func prepareIssueStart(ctx context.Context, tx *sql.Tx, id string, issue *GitHubIssue, version []string, deferred bool) error {
 	if issue == nil {
 		return nil
 	}
-	if len(version) == 1 {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET github_reviewed=$1 WHERE id=$2`, version[0], id); err != nil {
-			return err
-		}
+	if err := reviewIssueTx(ctx, tx, id, version); err != nil {
+		return err
 	}
 	if deferred {
 		return checkIssueStartTx(ctx, tx, id, "")
@@ -455,7 +448,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	request, ok := assignmentRequest(current, agent)
 	run := ok && start && !deferred && !repeatsAssignment(current, key, agent)
-	if run || deferred {
+	if start && agent != "" {
 		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, issueVersion, deferred); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -467,11 +460,6 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	if jobID != "" || current.Thread.Agent != agent {
 		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
-			return AgentAssignment{}, err
-		}
-	}
-	if i := current.Thread.GitHub; jobID != "" && i != nil && i.Changed {
-		if err := attachIssue(ctx, tx, id, i.accepted()); err != nil {
 			return AgentAssignment{}, err
 		}
 	}

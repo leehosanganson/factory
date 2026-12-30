@@ -532,7 +532,7 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
   const folder = job?.folder_result;
   const pull = job?.pull_request;
   // A refresh can change what Approve does without changing either run ID.
-  const result = JSON.stringify([thread.id, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.commit, pull?.head, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
+  const result = JSON.stringify([thread.id, thread.github_issue?.version, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.commit, pull?.head, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ code: string; message: string; keep?: string } | null>(null);
   const run = JSON.stringify([thread.id, job?.id, latestID, pull?.number]);

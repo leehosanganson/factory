@@ -80,11 +80,11 @@ type leakStore struct {
 	beforeClose func()
 }
 
-func (s *leakStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
+func (s *leakStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (restjobs.ThreadSnapshot, error) {
 	if s.beforeClose != nil {
 		s.beforeClose()
 	}
-	return s.leakDatabase.CompleteLatestThreadAs(id, principalID, operator, jobID)
+	return s.leakDatabase.CompleteLatestThreadAs(id, principalID, operator, jobID, issueVersion...)
 }
 
 func (s *leakStore) EventStreamState(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {

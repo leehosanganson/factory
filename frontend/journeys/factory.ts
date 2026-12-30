@@ -255,11 +255,30 @@ export class Factory {
   private issues?: PlainServer;
 
   // Terminate the Controller's HTTPS requests locally. No proxy request is forwarded.
+  private report?: { body: string; updated_at: string };
+
+  // Stand in for the remote Worker in this private GitHub fixture. The Controller handles the answer.
+  askAboutMonth() {
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
+      `WITH asked AS (UPDATE factory_jobs SET status='succeeded', updated_at=clock_timestamp() WHERE status='queued' RETURNING id)
+       INSERT INTO factory_job_verification_evidence(job_id, evidence_json)
+       SELECT id, '{"checks":[],"limitations":["Agent-reported completion is not an independent correctness verdict."],"awaiting_answer":{"question":"Which month?"}}' FROM asked`]);
+  }
+
+  editIssue() {
+    if (!this.report) throw new Error('No GitHub report');
+    this.report.body = 'Use September for the date filter.';
+    this.report.updated_at = '2026-01-03T03:04:05Z';
+    // Expire the read cooldown instead of waiting 30 seconds.
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c', 'DELETE FROM factory_review_claims']);
+  }
+
   private async githubIssues() {
     const key = join(this.root, 'issues.key');
     const cert = join(this.root, 'issues.crt');
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=api.github.com', '-addext', 'subjectAltName=DNS:api.github.com'], { stdio: 'ignore' });
     const issue = { id: 101, number: 42, title: 'Restore the date filter', body: 'Keep the chosen month.', state: 'open', html_url: 'https://github.com/Octo/Gadgets/issues/42', updated_at: '2026-01-02T03:04:05Z' };
+    this.report = issue;
     const replies = new Map<string, object>([
       ['/user', { login: 'octo', id: 1 }],
       ['/repos/octo/gadgets', { full_name: 'Octo/Gadgets', private: true, default_branch: 'main', permissions: { push: true } }],
@@ -401,7 +420,7 @@ export class Factory {
       },
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
     }));
-    this.run('worker', binary, ['worker', 'remote', '--config', config], {
+    return this.run('worker', binary, ['worker', 'remote', '--config', config], {
       ...(login && { CLAUDE_CODE_OAUTH_TOKEN: login }),
       ...(secondSetup && { PATH: this.folder('tools') + ':' + process.env.PATH }),
     });

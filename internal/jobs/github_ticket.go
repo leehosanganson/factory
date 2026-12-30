@@ -121,6 +121,42 @@ func (t *threadRecord) checkIssueStart(target string) error {
 	return t.ticket.GitHub.checkStart(t.issueReviewed, t.repository, target)
 }
 
+func (t *threadRecord) reviewIssue(version []string) error {
+	if len(version) != 1 || version[0] == "" || t.ticket == nil || t.ticket.GitHub == nil {
+		return nil
+	}
+	i := t.ticket.GitHub
+	if err := i.checkStart(version[0], "", ""); err != nil {
+		return err
+	}
+	t.issueReviewed, t.ticket.GitHub = version[0], i.accepted()
+	return nil
+}
+
+func reviewIssueTx(ctx context.Context, tx *sql.Tx, id string, version []string) error {
+	if len(version) != 1 || version[0] == "" {
+		return nil
+	}
+	var data string
+	if err := tx.QueryRowContext(ctx, `SELECT github_issue FROM factory_threads WHERE id=$1`, id).Scan(&data); err != nil || data == "" {
+		return err
+	}
+	var issue GitHubIssue
+	if err := json.Unmarshal([]byte(data), &issue); err != nil {
+		return err
+	}
+	if err := issue.checkStart(version[0], "", ""); err != nil {
+		return err
+	}
+	if issue.Changed {
+		if err := attachIssue(ctx, tx, id, issue.accepted()); err != nil {
+			return err
+		}
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET github_reviewed=$1 WHERE id=$2`, version[0], id)
+	return err
+}
+
 func (i *GitHubIssue) accepted() *GitHubIssue {
 	accepted := *i
 	accepted.Changed = false

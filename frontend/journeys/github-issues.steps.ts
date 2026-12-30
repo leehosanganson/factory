@@ -1,5 +1,13 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, Given, review, Then, When } from './shared.js';
+import { activateAgent, choose, Given, review, Then, When } from './shared.js';
+
+Given('an agent ready to queue GitHub work', async ({ factory, request }) => {
+  const worker = factory.startWorker('good-login');
+  await activateAgent(request, factory.url);
+  // Leave the agent enabled but never let a Worker try to clone the simulated repository.
+  worker.kill('SIGINT');
+  await new Promise<void>(done => worker.once('exit', () => done()));
+});
 
 Given('I connect the private gadgets repository', async ({ page, factory }) => {
   const { csrf } = await (await page.request.get(factory.url + '/ui/session')).json();
@@ -26,6 +34,30 @@ Then('I can read its report and queue work from the ticket', async ({ page }) =>
   await expect(ticket.getByText('Queued', { exact: true }).first()).toBeVisible();
   if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: `../bin/pictures/queued${page.viewportSize()?.width}.png`, animations: 'disabled' });
   expect(await (await assigned).json()).toMatchObject({ job: { status: 'queued' }, thread: { github_issue: { number: 42 } } });
+});
+
+When('the agent asks about the date filter', async ({ page, factory }) => {
+  factory.askAboutMonth();
+  await page.reload();
+});
+When('the reporter changes issue 42 on GitHub', async ({ page, factory }) => {
+  factory.editIssue();
+  await page.reload();
+});
+Then('I see the new month beside the question', async ({ page }) => {
+  const ticket = review(page);
+  await expect(ticket.getByText('Issue changed', { exact: true })).toBeVisible();
+  await expect(ticket.getByText('Use September for the date filter.')).toBeVisible();
+  await expect(ticket.locator('.issue-report')).not.toContainText('Keep the chosen month.');
+  await expect(ticket.getByLabel('Your answer', { exact: true })).toBeVisible();
+  if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: `../bin/pictures/answer${page.viewportSize()?.width}.png`, animations: 'disabled' });
+});
+Then('the agent has the answer and the latest report is reviewed', async ({ page }) => {
+  const ticket = review(page);
+  await expect(ticket.getByLabel('Your answer', { exact: true })).toHaveCount(0);
+  await expect(ticket.getByText('Queued', { exact: true }).first()).toBeVisible();
+  await expect(ticket.getByText('Use September.', { exact: true }).first()).toBeVisible();
+  await expect(ticket.getByText('Issue changed', { exact: true })).toHaveCount(0);
 });
 
 // Keep selection and repair scenarios independent of the repository fixture.

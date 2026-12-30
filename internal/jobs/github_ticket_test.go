@@ -166,6 +166,120 @@ func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 	})
 }
 
+func TestGitHubTicketActions(t *testing.T) {
+	eachBlockerStoreWith(t, workConfig(), func(t *testing.T, s blockerTestStore) {
+		ctx := t.Context()
+		w := workTickets{store: s}
+		number := 0
+		for _, tc := range []struct{ state, action string }{
+			{"todo", "work"}, {"todo", "start"}, {"working", "assign"}, {"question", "assign"}, {"question", "answer"},
+			{"review", "send back"}, {"review", "approve"}, {"review", "assign"}, {"sent back", "assign"}, {"done", "comment"},
+		} {
+			for _, edited := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%s/edited=%t", tc.state, tc.action, edited), func(t *testing.T) {
+					w.t = t
+					number++
+					i := GitHubIssue{ID: int64(number), Number: number, Repository: "octo/bakery", State: "open", Version: "v1", Title: "Fix"}
+					made, _, err := s.CreateTicketAs(fmt.Sprint(number), "alice", Ticket{Repository: "bakery", Task: "quoted", GitHub: &i})
+					if err != nil {
+						t.Fatal(err)
+					}
+					id := made.Thread.ID
+					var job string
+					var running AttemptHandle
+					if tc.state != "todo" {
+						started, err := s.AssignThreadAgentAs(id, "first", "alice", false, "codex", true, i.Version)
+						if err != nil {
+							t.Fatal(err)
+						}
+						job = started.Job.ID
+						switch tc.state {
+						case "question":
+							w.end(StatusSucceeded, "Which day?")
+						case "working":
+							running = w.claim()
+						default:
+							w.end(StatusSucceeded, "")
+						}
+					}
+					if tc.state == "sent back" {
+						if _, err := s.AddComment(ctx, Comment{ThreadID: id, Author: "alice", Body: "again", Key: "again", CanStart: true}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if tc.state == "done" {
+						w.complete(id)
+					}
+					version := i.Version
+					if edited {
+						next := i
+						next.Version, next.Body, next.Changed = "v2", "new report", true
+						version = next.Version
+						if err := s.(GitHubTicketStore).RefreshGitHubTicket(ctx, id, i, next, "edited"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					act := func(v string) error {
+						switch tc.action {
+						case "work":
+							_, err := s.SetThreadWorkingAs(id, "alice", false, true, v)
+							return err
+						case "assign", "start":
+							_, err := s.AssignThreadAgentAs(id, "act", "alice", false, "claude", true, v)
+							return err
+						case "approve":
+							_, err := s.CompleteLatestThreadAs(id, "alice", false, job, v)
+							return err
+						default:
+							entry, err := s.AddComment(ctx, Comment{ThreadID: id, Key: "act", Author: "alice", Body: "Monday", CanStart: true, IssueVersion: v})
+							wantStart := tc.action == "answer" || tc.action == "send back"
+							if err == nil && (entry.JobID != "") != wantStart {
+								t.Fatalf("unexpected job %q", entry.JobID)
+							}
+							return err
+						}
+					}
+					if edited {
+						if err := act(i.Version); err != ErrIssueChanged {
+							t.Fatalf("stale review: %v", err)
+						}
+						if tc.state == "question" || tc.state == "review" {
+							_, err := s.AddComment(ctx, Comment{ThreadID: id, Key: "agent", Author: "alice", Via: "helper", Body: "Monday", CanStart: true, IssueVersion: version})
+							if err != ErrIssueChanged {
+								t.Fatalf("agent review: %v", err)
+							}
+						}
+					}
+					if err := act(version); err != nil {
+						t.Fatal(err)
+					}
+					snap, err := s.GetThread(id)
+					if err != nil || snap.Thread.GitHub.Changed || snap.Thread.GitHub.Version != version {
+						t.Fatalf("review: %+v %v", snap.Thread.GitHub, err)
+					}
+					if (snap.Thread.CompletedAt != nil) != (tc.action == "approve" || tc.state == "done") {
+						t.Fatal("wrong completion")
+					}
+					if tc.state == "working" {
+						if err := s.FinishAttempt(running, StatusSucceeded); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if len(snap.Jobs) > 0 && snap.Jobs[len(snap.Jobs)-1].Status == StatusQueued {
+						w.end(StatusSucceeded, "")
+					}
+					if snap.Thread.CompletedAt == nil {
+						if _, _, _, err := s.AdmitThreadJobAs(id, "continue", "alice", Request{Repository: "bakery", Task: "continue"}); err != nil {
+							t.Fatal(err)
+						}
+						w.end(StatusSucceeded, "")
+					}
+				})
+			}
+		}
+	})
+}
+
 func TestGitHubTicketStarts(t *testing.T) {
 	cfg := testConfig()
 	cfg.MaxRecords, cfg.QueueCapacity = 100, 40

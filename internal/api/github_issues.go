@@ -203,6 +203,28 @@ func (h *Handler) checkGitHubIssues(ctx context.Context, threads restjobs.Thread
 	}
 }
 
+// A version supplied by a connected agent never counts as a person's review.
+func (h *Handler) issueReview(w http.ResponseWriter, r *http.Request, person viewer, s restjobs.ThreadSnapshot, version string) (string, bool) {
+	if _, agent := actingAgent(r); agent || version == "" || s.Thread.GitHub == nil {
+		return "", true
+	}
+	if !h.refreshIssue(r.Context(), s, true) {
+		writeError(w, 409, "issue_unavailable", "Check the issue on GitHub before continuing.")
+		return "", false
+	}
+	// Check before a provider merge as well as under the store lock.
+	current, err := person.OwnThread(s.Thread.ID)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return "", false
+	}
+	if i := current.Thread.GitHub; i == nil || i.State != "open" || i.Version != version {
+		h.writeManagerError(w, restjobs.ErrIssueChanged)
+		return "", false
+	}
+	return version, true
+}
+
 func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, force bool) bool {
 	old := s.Thread.GitHub
 	store := h.issueStore()
@@ -214,7 +236,7 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 		return false
 	}
 	now := h.now()
-	// Reserve refreshes across Controllers. An explicit start always needs a fresh read,
+	// Reserve refreshes across Controllers. An explicit review always needs a fresh read,
 	// but still observes the provider's pause.
 	link, until := old.URL, now.Add(30*time.Second)
 	if force {
@@ -247,6 +269,6 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 		// Keep the confirmed state and link, but never let an old task stand in for this edit.
 		next.Title, next.Body, next.Version, task = old.Title, old.Body, "", s.Thread.Task
 	}
-	next.Changed = old.Changed || s.Thread.Status == restjobs.ThreadStatusInProgress && (old.Version != next.Version || old.Title != next.Title || old.Body != next.Body || old.State != next.State || !slices.Equal(old.Labels, next.Labels))
+	next.Changed = old.Changed || len(s.Jobs) > 0 && (old.Version != next.Version || old.Title != next.Title || old.Body != next.Body || old.State != next.State || !slices.Equal(old.Labels, next.Labels))
 	return store.RefreshGitHubTicket(ctx, s.Thread.ID, *old, next, task) == nil
 }

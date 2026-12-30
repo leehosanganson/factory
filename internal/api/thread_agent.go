@@ -230,12 +230,14 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 				return
 			}
 		}
-		if _, byAgent := actingAgent(r); !byAgent && start && input.IssueVersion != "" && current.Thread.GitHub != nil {
-			if !h.refreshIssue(r.Context(), current, true) {
-				writeError(w, 409, "issue_unavailable", "Check the issue on GitHub before starting.")
+		if start {
+			version, ok := h.issueReview(w, r, h.viewer(r, caller), current, input.IssueVersion)
+			if !ok {
 				return
 			}
-			review = []string{input.IssueVersion}
+			if version != "" {
+				review = []string{version}
+			}
 		}
 	}
 	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, review...)

@@ -206,7 +206,13 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.projectAddMu.Lock()
-	project, err := h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), h.takenProjectAliases(), h.closeNewProjectName(r.Context()))
+	_, _, _, projects := h.github.snapshot()
+	project, err := h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), h.takenProjectAliases(), func(alias string) error {
+		if err := h.closeNewProjectName(r.Context())(alias); err != nil {
+			return err
+		}
+		return h.syncGitHubConnections(r.Context(), append(projects, GitHubProject{Alias: alias, Repository: repo.FullName}))
+	})
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
@@ -260,6 +266,11 @@ func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, al
 		return
 	}
 	h.cancelQueuedProjectJobs([]string{alias})
+	_, _, _, projects := h.github.snapshot()
+	if err := h.syncGitHubConnections(r.Context(), projects); err != nil {
+		h.writeManagerError(w, errProjectsUnavailable)
+		return
+	}
 	writeJSON(w, http.StatusOK, h.githubStatus())
 }
 

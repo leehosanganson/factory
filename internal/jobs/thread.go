@@ -321,14 +321,14 @@ type ThreadStore interface {
 	ListThreadWork(ctx context.Context, query ThreadWorkQuery) (ThreadWork, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
-	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
+	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (ThreadSnapshot, error)
 	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error)
 	CompleteMergedThread(id, jobID string) (ThreadSnapshot, error)
 	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
-	SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
 	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error)
@@ -647,12 +647,12 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (
 	return m.CompleteLatestThreadAs(id, principalID, operator, "")
 }
 
-func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, jobID, "", false, nil)
+func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (ThreadSnapshot, error) {
+	return m.completeThread(id, principalID, operator, jobID, "", false, nil, issueVersion...)
 }
 
 func (m *LocalManager) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, jobID, "", false, &approval)
+	return m.completeThread(id, principalID, operator, jobID, "", false, &approval, approval.IssueVersion)
 }
 
 func (m *LocalManager) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
@@ -663,7 +663,7 @@ func (m *LocalManager) FinishKeptThreadAs(id, principalID string, operator bool,
 	return m.completeThread(id, principalID, operator, latestID, keptID, false, nil)
 }
 
-func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
+func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview, issueVersion ...string) (ThreadSnapshot, error) {
 	principalID, err := completionPrincipal(principalID, merged)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -697,8 +697,19 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	if m.blocked(thread) {
 		return ThreadSnapshot{}, ErrThreadBlocked
 	}
+	var previous *GitHubIssue
+	if thread.ticket != nil {
+		previous = thread.ticket.GitHub
+	}
+	priorVersion := thread.issueReviewed
+	if err := thread.reviewIssue(issueVersion); err != nil {
+		return ThreadSnapshot{}, err
+	}
 	if approval != nil {
 		if err := m.saveReviewLocked(approval.JobID, approval.Number, approval.Record); err != nil {
+			if previous != nil {
+				thread.issueReviewed, thread.ticket.GitHub = priorVersion, previous
+			}
 			return ThreadSnapshot{}, err
 		}
 	}

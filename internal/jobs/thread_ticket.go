@@ -287,12 +287,14 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	deferStart := agent != "" && start && m.blocked(thread)
 	run := canStart && start && !repeatsAssignment(current, key, agent)
 	var pending *PendingStart
-	if (deferStart || run) && current.Thread.GitHub != nil && len(issueVersion) == 1 {
+	if current.Thread.GitHub != nil && agent != "" && start && len(issueVersion) == 1 {
 		previous := thread.issueReviewed
-		thread.issueReviewed = issueVersion[0]
+		if err := thread.reviewIssue(issueVersion); err != nil {
+			return AgentAssignment{}, err
+		}
 		defer func() {
-			if started == nil && pending == nil {
-				thread.issueReviewed = previous
+			if (run || deferStart) && started == nil && pending == nil {
+				thread.issueReviewed, thread.ticket.GitHub = previous, current.Thread.GitHub
 			}
 		}()
 	}
@@ -311,9 +313,6 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 			return AgentAssignment{}, err
 		}
 		started = &job
-		if i := current.Thread.GitHub; i != nil && i.Changed {
-			thread.ticket.GitHub = i.accepted()
-		}
 	}
 	if thread.agent != agent || started != nil || thread.pending != pending {
 		thread.mark(Changer{ChangerPerson, actorID})

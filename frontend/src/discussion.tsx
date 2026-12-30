@@ -497,7 +497,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     {heading}
     {(thread.github_issue || showRequest || todo) && <ol className="ticket-story">
       {thread.github_issue && <li className="thread-block issue-report">
-        {!thread.github_issue.version ? <strong>Last saved report. Read the full issue on GitHub.</strong> : thread.github_issue.changed && <strong>Issue changed</strong>}
+        {!thread.github_issue.version ? <strong>Last saved report. Read the full issue on GitHub.</strong> : thread.github_issue.changed && <span className="muted">Issue changed</span>}
         <Markdown source={thread.github_issue.body} shift={3} breaks/>
         <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
       </li>}

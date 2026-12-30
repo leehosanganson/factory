@@ -18,6 +18,21 @@ Feature: Choose GitHub issues for Backlog
     And I import issue 42 from gadgets
     Then I can read its report and queue work from the ticket
 
+  @githubIssues
+  Scenario: Answer a question after the report changes on GitHub
+    Given I am signed in
+    And I connect the private gadgets repository
+    When I open GitHub issues from Backlog
+    And I import issue 42 from gadgets
+    Then I can read its report and queue work from the ticket
+    When the agent asks about the date filter
+    Then the agent asks "Which month?"
+    Given an agent ready to queue GitHub work
+    When the reporter changes issue 42 on GitHub
+    Then I see the new month beside the question
+    When I answer "Use September."
+    Then the agent has the answer and the latest report is reviewed
+
   Scenario: Issue intake already made a ticket
     Given a Factory that is ready for work
     And Issue intake already made a ticket for issue 42

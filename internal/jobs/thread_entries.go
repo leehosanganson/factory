@@ -54,8 +54,9 @@ type Comment struct {
 	SteerJobID string
 	Stop       bool
 	// The controller supplies a validated inherited agent and checks project access.
-	Agent    string
-	CanStart bool
+	Agent        string
+	CanStart     bool
+	IssueVersion string
 	// liveAnnounced is set by the store when the running attempt can take live notes.
 	liveAnnounced bool
 	RecordOnly    bool // Approval receipts never instruct the agent.
@@ -100,6 +101,13 @@ func (c Comment) replay(entry ThreadEntry) (ThreadEntry, error) {
 // ErrCannotStart refuses a comment that would start a run while none may start.
 // Nothing is saved, so the person can send it again.
 var ErrCannotStart = fmt.Errorf("no run may start now: %w", ErrInvalidInput)
+
+func (c Comment) review(s ThreadSnapshot) []string {
+	if c.IssueVersion != "" && c.Via == "" && c.CanStart && !c.NoStart && HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) && (len(s.Jobs) > 0 || s.Thread.Agent != "") {
+		return []string{c.IssueVersion}
+	}
+	return nil
+}
 
 func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request, error) {
 	id, err := newJobID()
@@ -196,7 +204,7 @@ func (m *LocalManager) ThreadComments(ctx context.Context, id string) ([]ThreadE
 	}
 	return out, ctx.Err()
 }
-func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, error) {
+func (m *LocalManager) AddComment(ctx context.Context, c Comment) (result ThreadEntry, err error) {
 	if err := c.normalize(); err != nil {
 		return ThreadEntry{}, err
 	}
@@ -230,6 +238,17 @@ func (m *LocalManager) AddComment(ctx context.Context, c Comment) (ThreadEntry, 
 		if index < 0 {
 			return ThreadEntry{}, ErrRegistryFull
 		}
+	}
+	if version := c.review(snapshot); snapshot.Thread.GitHub != nil && len(version) > 0 {
+		previous := thread.issueReviewed
+		if err := thread.reviewIssue(version); err != nil {
+			return ThreadEntry{}, err
+		}
+		defer func() {
+			if err != nil {
+				thread.issueReviewed, thread.ticket.GitHub = previous, snapshot.Thread.GitHub
+			}
+		}()
 	}
 	if request != nil {
 		job, err := m.admitMemberLocked(thread, c.Author, *request)
@@ -395,6 +414,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	}
 	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)
 	if err != nil {
+		return ThreadEntry{}, err
+	}
+	if err := reviewIssueTx(ctx, tx, c.ThreadID, c.review(snapshot)); err != nil {
 		return ThreadEntry{}, err
 	}
 	if request != nil {

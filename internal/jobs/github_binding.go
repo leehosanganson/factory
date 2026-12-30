@@ -34,6 +34,24 @@ func (s *PostgresStore) GitHubTicketProjects(ctx context.Context) (map[string]st
  AND NOT EXISTS (SELECT 1 FROM factory_github_issue_webhook_deliveries d WHERE d.thread_id=t.id)`)
 }
 
+// SyncGitHubConnections makes the dashboard aliases visible to the separate poller process.
+func (s *PostgresStore) SyncGitHubConnections(ctx context.Context, projects map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_github_connections`); err != nil {
+		return err
+	}
+	for alias, repo := range projects {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_github_connections(alias,repository) VALUES($1,lower($2))`, alias, repo); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // A CLI poller or a former webhook can have sent issues to another project.
 // Find destinations by repository only, never by a caller-supplied issue number.
 func (s *PostgresStore) GitHubSourceProjects(ctx context.Context, source string) ([]string, error) {
@@ -41,7 +59,8 @@ func (s *PostgresStore) GitHubSourceProjects(ctx context.Context, source string)
 }
 
 func githubSourceProjects(ctx context.Context, db replyReader, source string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT DISTINCT COALESCE(NULLIF(t.repository,''),j.request_json::jsonb->>'repository')
+	rows, err := db.QueryContext(ctx, `SELECT alias FROM factory_github_connections WHERE repository=lower($1)
+ UNION SELECT COALESCE(NULLIF(t.repository,''),j.request_json::jsonb->>'repository')
  FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id
  WHERE t.github_key IS NOT NULL AND split_part(t.github_key,'#',1)=lower($1)`, source)
 	if err != nil {

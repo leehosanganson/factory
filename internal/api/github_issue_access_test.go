@@ -90,14 +90,16 @@ func TestGitHubIssueSourceAccess(t *testing.T) {
 					w := githubWebhookRequest(h, payload, "first", "issues", true)
 					return answer{w.Code, w.Body.String()}
 				}})
-				for _, way := range []string{"dashboard", "cli", "legacy poller"} {
+				for _, way := range []string{"dashboard", "cli", "cli into widget", "legacy poller", "legacy into widget"} {
 					ways = append(ways, route{way, 0, func() answer {
 						req := job
-						req.Repository = "gadgets"
+						if !strings.HasSuffix(way, "into widget") {
+							req.Repository = "gadgets"
+						}
 						var err error
 						switch way {
-						case "cli":
-							_, _, err = pg.AdmitIssuePollerThread(ctx, way, "github-issue-poller", req, way, cli)
+						case "cli", "cli into widget":
+							_, _, err = pg.AdmitIssuePollerThread(ctx, way, "github-issue-poller", req, "cli", cli)
 						case "dashboard":
 							_, _, err = pg.AdmitIssuePollerThread(ctx, way, person.ID, req, way, restjobs.IntakeOwner{SourceRepository: source, TriggerLabel: way, Kind: restjobs.IntakeOwnerPoller, Generation: 1})
 						default:

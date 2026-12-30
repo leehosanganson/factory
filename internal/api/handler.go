@@ -293,6 +293,9 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.github = github
+		if err := h.syncGitHubConnections(context.Background(), github.projects); err != nil {
+			return nil, err
+		}
 		if err := h.reserveGitHubNames(context.Background()); err != nil {
 			return nil, err
 		}

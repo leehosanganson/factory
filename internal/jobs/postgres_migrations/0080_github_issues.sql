@@ -2,6 +2,8 @@ ALTER TABLE factory_threads ADD COLUMN github_key TEXT;
 ALTER TABLE factory_threads ADD COLUMN github_issue TEXT NOT NULL DEFAULT '';
 ALTER TABLE factory_threads ADD COLUMN github_reviewed TEXT NOT NULL DEFAULT '';
 ALTER TABLE factory_threads ADD COLUMN github_checked BIGINT NOT NULL DEFAULT 0;
+-- The standalone poller cannot read the Controller's dashboard project file.
+CREATE TABLE factory_github_connections (alias TEXT PRIMARY KEY, repository TEXT NOT NULL);
 -- Earlier adapters could create several tickets. Keep their history and link the oldest.
 -- Only signed webhook deliveries use the Controller's fixed source header.
 WITH earlier AS (

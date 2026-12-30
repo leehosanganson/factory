@@ -23,7 +23,7 @@ func checkWorking(owner, actor string, plain, working bool) error {
 	return nil
 }
 
-func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error) {
+func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error) {
 	actorID, err := normalizePrincipalID(actorID)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -39,6 +39,11 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 	}
 	if working && m.blocked(t) {
 		return ThreadSnapshot{}, ErrThreadBlocked
+	}
+	if working {
+		if err := t.reviewIssue(issueVersion); err != nil {
+			return ThreadSnapshot{}, err
+		}
 	}
 	if working != (t.startedAt != nil) {
 		t.backlog = false
@@ -69,17 +74,17 @@ func (c startedColumn) Scan(value any) error {
 	return nil
 }
 
-func (s *SQLiteStore) SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, actorID, operator, setWorking(actorID, working, false))
+func (s *SQLiteStore) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error) {
+	return s.changeThreadAs(id, actorID, operator, setWorking(actorID, working, false, issueVersion))
 }
 
-func (s *PostgresStore) SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, actorID, operator, working, setWorking(actorID, working, true))
+func (s *PostgresStore) SetThreadWorkingAs(id, actorID string, operator, working bool, issueVersion ...string) (ThreadSnapshot, error) {
+	return s.changeThreadAs(id, actorID, operator, working, setWorking(actorID, working, true, issueVersion))
 }
 
 // changeThreadAs holds the ticket lock through the ownership check and the write. A start is recorded as the owner's
 // own choice, also when they were the owner already, so an earlier owner change can no longer be undone after a stop.
-func setWorking(actor string, working, postgres bool) func(context.Context, *sql.Tx, string) error {
+func setWorking(actor string, working, postgres bool, issueVersion []string) func(context.Context, *sql.Tx, string) error {
 	actor = strings.TrimSpace(actor)
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
 		var owner string
@@ -91,6 +96,9 @@ func setWorking(actor string, working, postgres bool) func(context.Context, *sql
 			return err
 		}
 		if working {
+			if err := reviewIssueTx(ctx, tx, id, issueVersion); err != nil {
+				return err
+			}
 			if err := checkStart(ctx, tx, id); err != nil {
 				return err
 			}
