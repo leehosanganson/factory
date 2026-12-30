@@ -2,9 +2,12 @@ package restprovider
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"log"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -125,7 +128,7 @@ func fakeGit(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
 	argvLog := filepath.Join(dir, "argv.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argvLog + "\n" + body + "\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> " + argvLog + "\n" + body + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -150,9 +153,9 @@ func TestCloneGitLinkRefusesNonPublicHostBeforeGit(t *testing.T) {
 	}
 }
 
-func TestCloneGitLinkRunsShallowHardenedClone(t *testing.T) {
+func TestCloneGitLinkRunsFilteredHardenedClone(t *testing.T) {
 	publicResolver(t)
-	argvLog := fakeGit(t, `for d; do :; done; mkdir -p "$d"; printf 'x' > "$d/file.txt"`)
+	argvLog := fakeGit(t, `case " $* " in *' clone '*) for d; do :; done; mkdir -p "$d"; printf 'x' > "$d/file.txt";; esac`)
 	dest := filepath.Join(t.TempDir(), "repository")
 	if err := CloneGitLink(context.Background(), "https://gitlab.example.com/group/project.git", dest); err != nil {
 		t.Fatalf("CloneGitLink error = %v", err)
@@ -162,13 +165,120 @@ func TestCloneGitLinkRunsShallowHardenedClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Split(strings.TrimSpace(string(logged)), "\n")
-	for _, want := range []string{"--depth=1", "--no-tags", "credential.helper=", "protocol.allow=never", "--"} {
+	for _, want := range []string{"--filter=blob:none", "--no-tags", "credential.helper=", "protocol.allow=never", "--"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("git argv %q lacks %q", args, want)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(dest, "file.txt")); err != nil {
 		t.Fatalf("clone output missing: %v", err)
+	}
+}
+
+func TestCloneGitLinkHistory(t *testing.T) {
+	publicResolver(t)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	runGit(t, source, "init", "-q", "-b", "main")
+	for _, text := range []string{"old", "new"} {
+		if err := os.WriteFile(filepath.Join(source, "file"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, source, "add", "file")
+		runGit(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", text)
+	}
+	oldBlob, err := exec.Command(realGit, "-C", source, "rev-parse", "HEAD^:file").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const link = "https://gitlab.example.com/group/project"
+	for _, filter := range []string{"false", "true"} {
+		t.Run("filter="+filter, func(t *testing.T) {
+			runGit(t, source, "config", "uploadpack.allowFilter", filter)
+			fakeGit(t, `export GIT_ALLOW_PROTOCOL=file
+exec "`+realGit+`" -c "url.file://`+source+`.insteadOf=`+link+`" "$@"`)
+			dest := filepath.Join(t.TempDir(), "repository")
+			if err := CloneGitLink(context.Background(), link, dest); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dest, "file")); err != nil || string(data) != "new" {
+				t.Fatalf("checkout = %q, %v", data, err)
+			}
+			shallow, err := exec.Command(realGit, "-C", dest, "rev-parse", "--is-shallow-repository").Output()
+			if err != nil || (strings.TrimSpace(string(shallow)) == "true") != (filter == "false") {
+				t.Errorf("unexpected shallow state: %q, %v", shallow, err)
+			}
+			if err := exec.Command(realGit, "-C", dest, "rev-parse", "--verify", "HEAD^").Run(); (err == nil) != (filter == "true") {
+				t.Errorf("unexpected parent availability: %v", err)
+			}
+			if err := exec.Command(realGit, "-C", dest, "--no-lazy-fetch", "cat-file", "-e", strings.TrimSpace(string(oldBlob))).Run(); err == nil {
+				t.Error("downloaded historical blob")
+			}
+		})
+	}
+}
+
+func TestGitLinkKeepsShallowCheckout(t *testing.T) {
+	publicResolver(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, _ := gitLabPushWorktree(t)
+	runGit(t, source, "branch", "-M", "main")
+	runGit(t, source, "config", "uploadpack.allowFilter", "true")
+	message := filepath.Join(t.TempDir(), "message")
+	var history strings.Builder
+	for history.Len() < 256<<10 {
+		history.WriteString(rand.Text())
+	}
+	if err := os.WriteFile(message, []byte(history.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-F", message}, {"-m", "tip"}} {
+		runGit(t, source, append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-q"}, args...)...)
+	}
+	const link = "https://gitlab.example.com/group/project"
+	for _, mode := range []string{"size", "refused", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			var warning strings.Builder
+			previous := log.Writer()
+			log.SetOutput(&warning)
+			t.Cleanup(func() { log.SetOutput(previous) })
+			var before string
+			switch mode {
+			case "size":
+				limit := gitLinkMaxBytes
+				gitLinkMaxBytes = 96 << 10
+				t.Cleanup(func() { gitLinkMaxBytes = limit })
+			case "refused":
+				before = `case " $* " in *' --filter=blob:none '*) exit 128;; esac`
+			case "timeout":
+				limit := gitLinkCloneTimeout
+				gitLinkCloneTimeout = time.Second
+				t.Cleanup(func() { gitLinkCloneTimeout = limit })
+				before = `case " $* " in *' --unshallow '*) exec sleep 10;; esac`
+			}
+			fakeGit(t, before+`
+export GIT_ALLOW_PROTOCOL=file
+exec "`+git+`" -c "url.file://`+source+`.insteadOf=`+link+`" "$@"`)
+			dest := filepath.Join(t.TempDir(), "repository")
+			if err := CloneGitLink(t.Context(), link, dest); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dest, "file")); err != nil || string(data) != "change" {
+				t.Fatalf("checkout = %q, %v", data, err)
+			}
+			if size, err := directorySize(dest); err != nil || size > gitLinkMaxBytes || string(gitOutputForTest(t, dest, "rev-parse", "--is-shallow-repository")) != "true\n" {
+				t.Fatalf("expected only a shallow checkout, size %d, %v", size, err)
+			}
+			if !strings.Contains(warning.String(), "history is unavailable") || strings.Contains(warning.String(), link) {
+				t.Fatalf("unexpected warning: %q", warning.String())
+			}
+		})
 	}
 }
 

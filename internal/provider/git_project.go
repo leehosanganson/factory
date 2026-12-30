@@ -6,10 +6,32 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// Leave time for a usable checkout if optional history stalls.
+func historyContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	limit := 2 * time.Minute
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(deadline)/2)
+	}
+	return context.WithTimeout(ctx, limit)
+}
 
 // GitCloneBranch clones from the Worker-selected URL, outside the projects directory.
 func GitCloneBranch(ctx context.Context, token, origin, branch, destination string, shallow bool) error {
+	if ctx == nil {
+		return errors.New("invalid Git clone request")
+	}
+	if shallow {
+		return cloneGitBranch(ctx, token, origin, branch, destination, "--depth=1")
+	}
+	ctx, cancel := historyContext(ctx)
+	defer cancel()
+	return cloneGitBranch(ctx, token, origin, branch, destination, "--filter=blob:none")
+}
+
+func cloneGitBranch(ctx context.Context, token, origin, branch, destination string, extra ...string) error {
 	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(destination) {
 		return errors.New("invalid Git clone request")
 	}
@@ -19,16 +41,14 @@ func GitCloneBranch(ctx context.Context, token, origin, branch, destination stri
 	}
 	defer os.RemoveAll(dir)
 	options, env := githubGitOptions(token)
-	args := append(options, "clone", "--template=", "--single-branch", "--branch", branch)
-	if shallow {
-		args = append(args, "--depth=1")
-	}
+	args := append(options, "clone", "--template=", "--single-branch", "--no-tags", "--branch", branch)
+	args = append(args, extra...)
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }
 
 // clone --branch also accepts a tag. Fetch explicit branch refs into a new
 // repository, then check out the fetched commit without credentials.
-func fetchReview(ctx context.Context, token, origin, branch, commit, destination, base string) error {
+func fetchReview(ctx context.Context, token, origin, branch, commit, destination, base string, filtered bool) error {
 	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(destination) {
 		return errors.New("invalid review checkout")
 	}
@@ -45,14 +65,22 @@ func fetchReview(ctx context.Context, token, origin, branch, commit, destination
 		return err
 	}
 	options, env := githubGitOptions(token)
-	args := append(options, "-C", destination, "fetch", "--no-tags", "--", origin, "refs/heads/"+branch)
-	if base != "" {
-		args = append(args, "refs/heads/"+base+":refs/factory/base")
+	options = append(options, "-C", destination, "fetch")
+	if filtered {
+		options = append(options, "--filter=blob:none")
 	}
-	if err := runPrivateGit(ctx, dir, env, args...); err != nil {
+	options = append(options, "--no-tags")
+	const ref = "refs/factory/review"
+	if base != "" {
+		// A merge needs both complete histories, including the ancestor's files.
+		args := append(options, "--", origin, "refs/heads/"+branch+":"+ref, "refs/heads/"+base+":refs/factory/base")
+		if err := runPrivateGit(ctx, dir, env, args...); err != nil {
+			return err
+		}
+	} else if _, err := fetchBranchFiles(ctx, dir, destination, origin, branch, ref, options, env); err != nil {
 		return err
 	}
-	_, err = gitOutput(ctx, destination, "checkout", "--detach", "FETCH_HEAD")
+	_, err = gitOutput(ctx, destination, "checkout", "--detach", ref)
 	return err
 }
 
@@ -62,6 +90,8 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 	if err := VerifyCloneOrigin(ctx, path, origin); err != nil {
 		return err
 	}
+	ctx, cancel := historyContext(ctx)
+	defer cancel()
 	dir, err := os.MkdirTemp("", "factory-fetch-*")
 	if err != nil {
 		return err
@@ -76,21 +106,65 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 	const ref = "refs/factory/base"
 	// The empty alternate refs command keeps the token-bearing fetch from
 	// running Git inside the checkout; refs/factory/have names what it has.
-	args := append(options, "-c", "core.alternateRefsCommand=true", "--git-dir=.", "fetch", "--no-tags", "--", origin, "refs/heads/"+branch+":"+ref)
-	if err := runPrivateGit(ctx, dir, env, args...); err != nil {
+	options = append(options, "-c", "core.alternateRefsCommand=true", "-c", "core.attributesFile=/dev/null",
+		"--git-dir=.", "fetch", "--no-tags", "--filter=blob:none")
+	missing, err := fetchBranchFiles(ctx, dir, dir, origin, branch, ref, options, env)
+	if err != nil {
 		return err
 	}
+	if _, err := gitOutput(ctx, dir, "config", "uploadpack.allowFilter", "true"); err != nil {
+		return err
+	}
+	prefix := []string{
+		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+		"-c", "remote.factory-transfer.url=" + dir,
+		"-c", "remote.factory-transfer.promisor=true",
+		"-c", "remote.factory-transfer.partialclonefilter=blob:none",
+	}
+	local := []string{"GIT_ALLOW_PROTOCOL=file"}
+	transfer := gitProviderCommand(ctx, path, local, append(prefix, "fetch", "--no-tags", "--no-recurse-submodules", "--stdin", "factory-transfer", "+"+ref+":"+tracking)...)
+	transfer.Stdin = strings.NewReader(missing)
+	if err := transfer.Run(); err != nil {
+		return errors.New("Git operation failed")
+	}
 	for _, args := range [][]string{
-		{"fetch", "--no-tags", "--no-recurse-submodules", dir, "+" + ref + ":" + tracking},
 		{"checkout", "--force", "-B", branch, tracking},
 		{"clean", "-ffdx"},
 	} {
-		prefix := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
-		if _, err := gitOutputWithEnv(ctx, path, []string{"GIT_ALLOW_PROTOCOL=file"}, append(prefix, args...)...); err != nil {
+		if _, err := gitOutputWithEnv(ctx, path, local, append(prefix, args...)...); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// Fetch the exact branch, then only the blobs needed to check out its tip.
+func fetchBranchFiles(ctx context.Context, dir, repo, origin, branch, ref string, options, env []string) (string, error) {
+	fetch, err := privateGitCommand(ctx, dir, env, append(options, "--", origin, "refs/heads/"+branch+":"+ref)...)
+	if err != nil {
+		return "", err
+	}
+	if err := fetch.Run(); err != nil {
+		return "", errors.New("Git operation failed")
+	}
+	objects, err := gitOutput(ctx, repo, "rev-list", "--objects", "--no-object-names", "--missing=print", ref+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	var missing strings.Builder
+	for line := range strings.SplitSeq(objects, "\n") {
+		if id, ok := strings.CutPrefix(line, "?"); ok && isGitObjectID(id) {
+			missing.WriteString(id + "\n")
+		}
+	}
+	if missing.Len() != 0 {
+		cmd := gitProviderCommand(ctx, dir, fetch.Env, append(options, "--stdin", "--", origin)...)
+		cmd.Stdin = strings.NewReader(missing.String())
+		if err := cmd.Run(); err != nil {
+			return "", errors.New("Git operation failed")
+		}
+	}
+	return missing.String(), nil
 }
 
 // borrowCheckoutObjects lets the private fetch repository read the checkout's

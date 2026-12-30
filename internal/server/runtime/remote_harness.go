@@ -38,17 +38,19 @@ func checkedReviewHead(ctx context.Context, source, previous, checked string) (s
 // A local draft on top of the fetched commit can stay. Never reset divergent or dirty work.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
-	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
-		return false
-	}
 	if git("merge-base", "--is-ancestor", head, "HEAD") == nil {
 		return true
+	}
+	if git("cat-file", "-e", head+"^{commit}") != nil {
+		if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
+			return false
+		}
 	}
 	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
 		return false
 	}
 	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
-	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+	return err == nil && dirty == "" && git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "-c", "remote.factory.url="+source, "checkout", "--no-overwrite-ignore", "--detach", head) == nil
 }
 
 type updateResult int
@@ -178,7 +180,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if !ok {
 			return preparationFailure(restjobs.FailureWorkspace, nil)
 		}
-		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
+		// Verify ancestry outside the ticket copy, even when comparison history is unavailable.
 		policy := claim.Publication
 		fetch := ctx
 		var checked restprovider.PullRequest
@@ -219,10 +221,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				reviewBase, err = github.CloneUpdate(fetch, request, restprovider.PullRequest{}, reviewSource)
 			}
 		} else {
-			err = github.CloneReview(fetch, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource)
-		}
-		if prep != nil {
-			root = reviewSource
+			reviewSource, err = github.CloneReview(fetch, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource)
 		}
 		if err != nil {
 			if errors.Is(fetch.Err(), context.DeadlineExceeded) {
@@ -255,11 +254,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		return preparationFailure(reason, err)
 	}
-	destination := copies
+	source, destination := root, copies
 	if prep != nil {
+		if continuing {
+			source = reviewSource
+		}
 		destination = prep.Root
 	}
-	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: destination})
+	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: source, ResultsRoot: destination})
 	if err != nil {
 		return workspaceFailure(restjobs.FailureWorkspace, nil)
 	}
@@ -272,6 +274,24 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	default:
 		ws, err = manager.CreateContext(ctx, id)
+	}
+	var baseBranch string
+	if err == nil && claim.GitProject != nil {
+		baseBranch, _ = remoteChangesOutput(remoteChangesGit(ctx, root, nil, "symbolic-ref", "--short", "HEAD"))
+	} else if claim.Publication != nil && claim.Publication.Provider == "github" {
+		baseBranch = claim.Publication.BaseBranch
+	}
+	if err == nil && baseBranch != "" {
+		historyCtx, cancelHistory := context.WithTimeout(ctx, min(timeout/2, 2*time.Minute))
+		historyRoot := root
+		if historyRoot == "" {
+			historyRoot = source
+		}
+		historyErr := ws.PrepareHistory(historyCtx, historyRoot, reviewSource, baseBranch)
+		cancelHistory()
+		if historyErr != nil {
+			_ = remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", "-d", "refs/remotes/origin/"+baseBranch).Run()
+		}
 	}
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
 		return workspaceFailure(restjobs.FailureReviewLocal, nil)
@@ -381,6 +401,18 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
+	// For a clean merge, its verified second parent is already the common ancestor.
+	if !merging && (baseBranch != "" || resume || folder != nil) {
+		base, baseErr := checkMergeBase(ctx, root, ws.WorktreePath, baseBranch)
+		if baseErr == nil {
+			checkBase = base
+		} else {
+			log.Printf("job %s: comparison history is unavailable; using the publication or download baseline for checks", job.ID)
+			if baseBranch != "" {
+				prompt += "\nThe common starting point with origin/" + baseBranch + " is missing. Comparison history is unavailable, so make test-changed cannot select tests.\n"
+			}
+		}
+	}
 	if continuing && reviewHead != claim.Publication.PreviousCommit {
 		prompt += "\nA person added commits to this pull request. Keep their changes.\n"
 	}

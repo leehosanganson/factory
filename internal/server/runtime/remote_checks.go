@@ -311,6 +311,22 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 	return evidence, nil
 }
 
+func checkMergeBase(ctx context.Context, root, workdir, branch string) (string, error) {
+	if branch != "" {
+		return remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "merge-base", "refs/remotes/origin/"+branch, "HEAD"))
+	}
+	// Without a tracking branch, the project itself holds the applied ticket commits.
+	shallow, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--is-shallow-repository"))
+	if err != nil || shallow == "true" {
+		return "", errors.New("project history is unavailable")
+	}
+	tip, err := remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+	if err != nil {
+		return "", err
+	}
+	return remoteChangesOutput(remoteChangesGit(ctx, root, nil, "merge-base", tip, "HEAD"))
+}
+
 // Use the same isolated index as downloads, not the capped evidence or the agent's index.
 func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, error) {
 	base, env, cleanup, err := remoteDownloadIndex(ctx, workdir)

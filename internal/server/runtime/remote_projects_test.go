@@ -141,13 +141,56 @@ func TestRemoteProjectClonesFetchesAndRecoversBrokenCheckout(t *testing.T) {
 	assertNoSentinel(t, remotes)
 }
 
+func TestRemoteProjectRefusedFilter(t *testing.T) {
+	remotes, seed := projectRemote(t)
+	useProjectGitHub(t, "file://"+remotes, "http://127.0.0.1:1")
+	rejectHistoryFilter(t)
+	project := testProject("widget-shallow")
+	for _, text := range []string{"first\n", "second\n"} {
+		if text == "second\n" {
+			mustWrite(t, filepath.Join(seed, "README.md"), text, 0600)
+			projectGit(t, seed, "commit", "-qam", "update")
+			projectGit(t, seed, "push", filepath.Join(remotes, "octo/widget.git"), "main")
+		}
+		path, err := prepareRemoteProject(t.Context(), project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(filepath.Join(path, "README.md")); err != nil || string(data) != text {
+			t.Fatalf("checkout = %q, %v", data, err)
+		}
+	}
+}
+
+func rejectHistoryFilter(t *testing.T) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "git"), `#!/bin/sh
+case " $* " in
+  *' clone '*' --filter=blob:none '*)
+    for destination; do :; done
+    mkdir -p "$destination/.git" || exit 1
+    echo incomplete > "$destination/.git/partial"
+    kill -KILL $$ ;;
+  *' --filter=blob:none '*) exit 128 ;;
+esac
+exec '`+git+`' "$@"
+`, 0700)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestRemoteProjectIsolatesCloneAndFetch(t *testing.T) {
 	remotes, seed := projectRemote(t)
-	useProjectGitHub(t, remotes, "http://127.0.0.1:1")
+	projectGit(t, filepath.Join(remotes, "octo/widget.git"), "config", "uploadpack.allowFilter", "true")
+	useProjectGitHub(t, "file://"+remotes, "http://127.0.0.1:1")
 	project := testProject("widget-private")
 	root := projectsRootForTest(t)
 	path := filepath.Join(root, project.Alias)
-	origin := filepath.Join(remotes, "octo/widget.git")
+	origin := "file://" + filepath.Join(remotes, "octo/widget.git")
 	dir := resolvedTempDir(t)
 	marker := filepath.Join(dir, "ran")
 	git, err := exec.LookPath("git")
@@ -187,7 +230,10 @@ exec '` + git + `' "$@"
 		t.Fatal(err)
 	}
 	projectGit(t, path, "config", "core.fsmonitor", monitor)
-	projectGit(t, seed, "commit", "--allow-empty", "-qm", "new tip")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("new tip\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	projectGit(t, seed, "commit", "-qam", "new tip")
 	projectGit(t, seed, "push", origin, "main")
 	if err := updateRemoteProject(context.Background(), project, path, origin); err != nil {
 		t.Error(err)
@@ -195,7 +241,7 @@ exec '` + git + `' "$@"
 	if got := projectGit(t, path, "rev-parse", "HEAD"); got != projectGit(t, seed, "rev-parse", "HEAD") {
 		t.Error("checkout did not advance to the new tip")
 	}
-	if calls, err := os.ReadFile(filepath.Join(dir, "calls")); err != nil || string(calls) != "clone\nfetch\n" {
+	if calls, err := os.ReadFile(filepath.Join(dir, "calls")); err != nil || string(calls) != "clone\nfetch\nfetch\n" {
 		t.Errorf("authenticated commands = %q, %v", calls, err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -323,7 +369,7 @@ func runProjectAttemptScenario(t *testing.T, operatorIdentity bool) {
 	state := os.Getenv("XDG_STATE_HOME")
 	captured := filepath.Join(resolvedTempDir(t), "env.txt")
 	harnessPath := filepath.Join(state, "agent")
-	script := fmt.Sprintf("#!/bin/sh\nset -eu\nenv > %q\necho agent > change.txt\nprintf 'agent reply\\n'\n", captured)
+	script := fmt.Sprintf("#!/bin/sh\nset -eu\nenv > %q\ngit merge-base --is-ancestor origin/main HEAD\necho agent > change.txt\nprintf 'agent reply\\n'\n", captured)
 	if err := os.WriteFile(harnessPath, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -334,14 +380,15 @@ func runProjectAttemptScenario(t *testing.T, operatorIdentity bool) {
 	defer controller.Close()
 
 	config := restserver.RemoteWorkerConfig{
-		ControllerBaseURL: controller.URL,
-		AllowInsecureHTTP: true,
-		SharedSecretFile:  secretFile,
-		WorkerID:          "project-worker",
-		MaxConcurrentJobs: 1,
-		Repositories:      map[string]string{"widget-two": t.TempDir()},
-		HarnessProfiles:   map[string]restserver.RemoteHarnessConfig{"agent": {Adapter: "pi", Executable: harnessPath, Repositories: []string{"widget-two"}}},
-		Limits:            restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
+		ControllerBaseURL:  controller.URL,
+		VerificationChecks: [][]string{{"git", "merge-base", "--is-ancestor", "origin/main", "HEAD"}},
+		AllowInsecureHTTP:  true,
+		SharedSecretFile:   secretFile,
+		WorkerID:           "project-worker",
+		MaxConcurrentJobs:  1,
+		Repositories:       map[string]string{"widget-two": t.TempDir()},
+		HarnessProfiles:    map[string]restserver.RemoteHarnessConfig{"agent": {Adapter: "pi", Executable: harnessPath, Repositories: []string{"widget-two"}}},
+		Limits:             restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
 	}
 	client, err := newRemoteWorkerClient(config, []byte(secret))
 	if err != nil {
@@ -446,13 +493,19 @@ func TestRemoteWorkerRejectsProjectClaimsWithoutCapability(t *testing.T) {
 	}
 }
 
-// TestRemoteProjectUpdateNeedsNoLazyFetch proves the checkout is a full clone: a
-// blob that upstream added after the clone is fetched by the token-bearing
-// update, and checkout, clean, and reads then work with the origin removed.
+// The update must bring new files, but not the contents of superseded files.
 // The marker shows the update reused the checkout rather than cloning again.
 func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 	remotes, seed := projectRemote(t)
-	useProjectGitHub(t, remotes, "http://127.0.0.1:1")
+	bare := filepath.Join(remotes, "octo", "widget.git")
+	projectGit(t, bare, "config", "uploadpack.allowFilter", "true")
+	old := projectGit(t, seed, "rev-parse", "HEAD:README.md")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("current\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	projectGit(t, seed, "commit", "-qam", "replace readme")
+	projectGit(t, seed, "push", "-q", bare, "main")
+	useProjectGitHub(t, "file://"+remotes, "http://127.0.0.1:1")
 	project := testProject("widget-blobs")
 	path, err := prepareRemoteProject(context.Background(), project)
 	if err != nil {
@@ -461,6 +514,13 @@ func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, ".git", "factory-marker"), []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(seed, "temporary.bin"), make([]byte, 8<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	projectGit(t, seed, "add", "temporary.bin")
+	projectGit(t, seed, "commit", "-qm", "add temporary file")
+	intermediate := projectGit(t, seed, "rev-parse", "HEAD:temporary.bin")
+	projectGit(t, seed, "rm", "-q", "temporary.bin")
 	if err := os.MkdirAll(filepath.Join(seed, "docs"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -469,11 +529,33 @@ func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 	}
 	projectGit(t, seed, "add", "docs/new.txt")
 	projectGit(t, seed, "commit", "-q", "-m", "add docs")
-	bare := filepath.Join(remotes, "octo", "widget.git")
 	projectGit(t, seed, "push", "-q", bare, "main")
 
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := resolvedTempDir(t)
+	marker := filepath.Join(dir, "downloaded")
+	wrapper := `#!/bin/sh
+set -e
+'` + git + `' "$@"
+if test -n "$FACTORY_GITHUB_TOKEN"; then
+  unset FACTORY_GITHUB_TOKEN
+  if GIT_NO_LAZY_FETCH=1 '` + git + `' cat-file -e '` + intermediate + `'; then
+    touch '` + marker + `'
+  fi
+fi
+`
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := prepareRemoteProject(context.Background(), project); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("private fetch downloaded the large intermediate blob")
 	}
 	if _, err := os.Stat(filepath.Join(path, ".git", "factory-marker")); err != nil {
 		t.Fatal("update re-cloned the checkout instead of reusing it")
@@ -482,6 +564,16 @@ func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Rename(bare+".away", bare) })
+	if config := projectGit(t, path, "config", "--local", "--list"); strings.Contains(config, "factory-transfer") || strings.Contains(config, "factory-fetch-") {
+		t.Fatal("temporary fetch remote persisted in checkout")
+	}
+	objects := projectGit(t, path, "rev-list", "--objects", "--missing=print", "HEAD")
+	if !strings.Contains(objects, "?"+old) {
+		t.Fatal("downloaded the superseded README")
+	}
+	if !strings.Contains(objects, "?"+intermediate) {
+		t.Fatal("downloaded the large intermediate blob during update")
+	}
 	if got := projectGit(t, path, "show", "HEAD:docs/new.txt"); got != "fresh-upstream-content" {
 		t.Fatalf("new blob not local: %q", got)
 	}

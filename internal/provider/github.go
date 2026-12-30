@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -255,12 +256,24 @@ func outcomeFor(pr PullRequest, request PublishRequest, branch string) Outcome {
 	return Outcome{Provider: "github", Repository: request.Repository, Number: pr.Number, URL: pr.URL, Branch: branch, Commit: request.Commit, State: pr.State}
 }
 
-// CloneReview starts an absent ticket copy without exposing credentials to the workspace.
-func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, commit, directory string) error {
-	if !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
-		return errors.New("invalid review source")
+// CloneReview fetches only the reviewed branch, outside the ticket copy.
+func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, commit, directory string) (string, error) {
+	if ctx == nil || !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
+		return "", errors.New("invalid review source")
 	}
-	return fetchReview(ctx, g.token, GitHubWebOrigin+"/"+repository+".git", branch, commit, directory, "")
+	origin := GitHubWebOrigin + "/" + repository + ".git"
+	filtered := filepath.Join(directory, "filtered")
+	history, cancel := historyContext(ctx)
+	err := fetchReview(history, g.token, origin, branch, commit, filtered, "", true)
+	cancel()
+	if err == nil {
+		return filtered, nil
+	}
+	fallback := filepath.Join(directory, "fallback")
+	if err := fetchReview(ctx, g.token, origin, branch, commit, fallback, "", false); err != nil {
+		return "", err
+	}
+	return fallback, nil
 }
 
 // CloneUpdate fetches both histories without exposing credentials to the workspace.
@@ -278,7 +291,7 @@ func (g *GitHubPublisher) CloneUpdate(ctx context.Context, r PublishRequest, pr 
 	if !isGitObjectID(pr.Base.SHA) {
 		return "", ReviewRefusal(restjobs.FailureReviewLookup)
 	}
-	if err := fetchReview(ctx, g.token, GitHubWebOrigin+"/"+r.Repository+".git", r.Branch, pr.Head.SHA, directory, r.BaseBranch); err != nil {
+	if err := fetchReview(ctx, g.token, GitHubWebOrigin+"/"+r.Repository+".git", r.Branch, pr.Head.SHA, directory, r.BaseBranch, false); err != nil {
 		return "", err
 	}
 	tips, err := gitOutput(ctx, directory, "rev-parse", "HEAD", "refs/factory/base")
