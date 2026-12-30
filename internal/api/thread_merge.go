@@ -58,7 +58,7 @@ var mergeRefusals = []mergeRefusal{
 	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
 	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
 	{restprovider.ErrMergeConflict, http.StatusConflict, "conflicts", "This change conflicts with newer work. Send it back to fix the conflicts."},
-	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "This change is behind the main branch. Update it on GitHub, then try again."},
+	{restprovider.ErrMergeBehind, http.StatusConflict, "behind", "This change is behind the project. Refresh the ticket and choose Update. If it is not offered, update on GitHub."},
 	{restprovider.ErrMergeHeadChanged, http.StatusConflict, "branch_changed", "The pull request changed after this run. Review it on GitHub."},
 	{restprovider.ErrMergeNotPermitted, http.StatusUnprocessableEntity, "not_permitted", "Factory's GitHub access may not merge this pull request."},
 	{restprovider.ErrMergeClosed, http.StatusConflict, "pr_closed", "This pull request was closed on GitHub."},

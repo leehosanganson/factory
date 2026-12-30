@@ -38,13 +38,18 @@ test('only an explicit press updates a stale review', async ({ page }) => {
   expect(mock.merges).toBe(0);
 });
 
-test('missing comparison inputs warn without replacing approval', async ({ page }) => {
-  await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, commit: 'a'.repeat(40), can_merge: true, review: { state: 'waiting', comparison_unavailable: true } } })] });
-  await expect(review(page).getByText('Factory cannot compare this with main right now.')).toBeVisible();
-  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
-  await expect(review(page).getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
-  await pictures(page, 'comparison');
-});
+for (const [name, base] of [['release', 'release'], ['unknown branch', undefined], ['long branch on a phone', 'r'.repeat(200)]] as const) {
+  test(`missing comparison warns without replacing approval: ${name}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, commit: 'a'.repeat(40), can_merge: true, review: { state: 'waiting', base, comparison_unavailable: true } } })] });
+    const warning = review(page).getByText(`Factory cannot compare this with ${base ?? 'the project'} right now.`);
+    await expect(warning).toBeVisible();
+    expect(await warning.evaluate(element => element.scrollWidth <= element.clientWidth && element.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+    await expect(review(page).getByRole('button', { name: 'Update', exact: true })).toHaveCount(0);
+    await pictures(page, `comparison-${name}`);
+  });
+}
 
 test('retry keeps the reviewed result after a failed Update', async ({ page }) => {
   const failed = result({ id: 'run-2', status: 'failed', pull_request: undefined, reply: undefined, changes: undefined, verification: { checks: [{ name: 'tests', outcome: 'failed' }] } });
