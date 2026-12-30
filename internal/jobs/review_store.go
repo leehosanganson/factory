@@ -11,6 +11,7 @@ import (
 const ReviewSweep = "sweep"
 
 type ReviewStore interface {
+	LatestCodeMerges(ctx context.Context) (map[string]CodeMerge, error)
 	ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error)
 	ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error)
 	MarkReviewChecked(ctx context.Context, jobID string, number int, now time.Time) error
@@ -244,4 +245,56 @@ func saveReview(ctx context.Context, db reviewWriter, jobID string, number int, 
 		WHERE factory_job_reviews.state <> 'merged' OR excluded.state='merged'`,
 		jobID, number, record.State, record.Head, record.By, record.Base, at)
 	return err
+}
+
+type CodeMerge struct {
+	At           time.Time
+	ThreadID, By string
+	Number       int
+}
+
+func (m *LocalManager) LatestCodeMerges(ctx context.Context) (map[string]CodeMerge, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	latest := make(map[string]CodeMerge)
+	for _, entry := range m.jobs {
+		alias := entry.snapshot.Request.Repository
+		for number, review := range entry.reviews {
+			if review.State == "merged" && review.At != nil && review.At.After(latest[alias].At) {
+				latest[alias] = CodeMerge{At: *review.At, ThreadID: entry.threadID, By: review.By, Number: number}
+			}
+		}
+	}
+	return latest, ctx.Err()
+}
+
+func (s *SQLiteStore) LatestCodeMerges(ctx context.Context) (map[string]CodeMerge, error) {
+	return latestCodeMerges(ctx, s.db, sqliteProjectSQL)
+}
+
+func (s *PostgresStore) LatestCodeMerges(ctx context.Context) (map[string]CodeMerge, error) {
+	return latestCodeMerges(ctx, s.db, postgresProjectSQL)
+}
+
+func latestCodeMerges(ctx context.Context, db *sql.DB, project projectSQL) (map[string]CodeMerge, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+project.runProject("j")+`, r.reviewed_at, r.reviewer, r.number, COALESCE(run.thread_id,'') FROM factory_job_reviews r
+		LEFT JOIN factory_thread_jobs run ON run.job_id=r.job_id
+		JOIN factory_jobs j ON j.id=r.job_id WHERE r.state='merged' AND r.reviewed_at<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	latest := make(map[string]CodeMerge)
+	for rows.Next() {
+		var alias, stamp string
+		var merge CodeMerge
+		if err := rows.Scan(&alias, &stamp, &merge.By, &merge.Number, &merge.ThreadID); err != nil {
+			return nil, err
+		}
+		if at, err := time.Parse(time.RFC3339Nano, stamp); err == nil && at.After(latest[alias].At) {
+			merge.At = at
+			latest[alias] = merge
+		}
+	}
+	return latest, rows.Err()
 }

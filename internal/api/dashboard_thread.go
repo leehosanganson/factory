@@ -608,21 +608,12 @@ func markCheckedHead(steps []restjobs.TicketStep, job, head string) {
 
 // A completion alone can be Mark done. Only a server-written merge record names a Factory approver.
 func (h *Handler) nameMerge(ctx context.Context, threadID string, pr *ownerPullRequest) {
-	store, ok := h.manager.(restjobs.EntryStore)
-	if !ok || pr.Review == nil || pr.Review.State != "merged" {
+	if pr.Review == nil || pr.Review.State != "merged" {
 		return
 	}
-	comments, err := store.ThreadComments(ctx, threadID)
-	if err != nil {
-		return
-	}
-	key := approvalKey(pr.Number)
-	for _, comment := range comments {
-		if comment.Key == key {
-			pr.Review.FactoryBy = h.PersonName(comment.Author)
-			pr.Review.By = ""
-			return
-		}
+	if author, _ := h.mergeAuthor(ctx, threadID, pr.Number); author != "" {
+		pr.Review.FactoryBy = h.PersonName(author)
+		pr.Review.By = ""
 	}
 }
 

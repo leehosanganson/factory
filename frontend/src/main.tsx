@@ -229,7 +229,7 @@ function App() {
   const marks = useMemo(() => agentMarks(session.agents ?? []), [session.agents]);
   const agentNames = useMemo(() => new Map((session.agents ?? []).map(agent => [agent.name, agent.label])), [session.agents]);
   const [newProject, setNewProject] = useState('');
-  const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '');
+  const directory = useProjects(session.repositories ?? noFolders, session.folder_projects ?? noFolders, session.authenticated ? JSON.stringify([session.principal_id, session.csrf, session.role]) : '', route === 'project' ? hash : '', route === 'everything');
   // The AI model settings became each agent's own page, so their addresses, which are still in links and notes, lead there.
   const moved = session.authenticated && session.role === 'operator' ? agentAddress(hash, session.agents ?? []) : undefined;
   const replaceAddress = useCallback((address: string) => {

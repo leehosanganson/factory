@@ -75,7 +75,6 @@ var rawReadsAllowed = map[string]string{
 	// Each limits the answer to the person in another way.
 	"thread_events.go streamThreadEvents": "SeesThreads filters the changes",
 	"job_news.go watchJob":                "says only when to read again; streamEvents reads through JobStream, which checks",
-	"dashboard_thread.go nameMerge":       "a ticket that is already open",
 	"dashboard_thread.go interrupted":     "a ticket that is already open",
 	"dashboard_job.go writeDashboardJob":  "a run that is already open",
 
