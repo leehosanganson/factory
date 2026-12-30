@@ -34,7 +34,7 @@ else
       if (RLENGTH <= level) level = 0
     }
     level')
-  if ! grep -Eiq '!\[[^]]*\]\([^)]+\)|<(img|video)[[:space:]]|https://github\.com/user-attachments/assets/|https://[^[:space:]]+\.(png|jpe?g|gif|webp|mp4|webm|mov)|\[[^]]*(video|recording|film|screencast|screenshot|picture)[^]]*\]\(https://[^)]+\)|^([-*][[:space:]]+)?No picture:[[:space:]]*[^[:space:]<]' <<<"$evidence"; then
+  if ! grep -Eiq '!\[[^]]*\]\([^)]+\)|<(img|video)[[:space:]]|https://github\.com/user-attachments/assets/|https://[^[:space:]]+\.(png|jpe?g|gif|webp|mp4|webm|mov)|\[[^]]*(video|recording|film|clip|demo|walkthrough|screencast|screenshot|picture)[^]]*\]\(https://[^)]+\)|^([-*][[:space:]]+)?No picture:[[:space:]]*[^[:space:]<]' <<<"$evidence"; then
     problems+=("'End-to-end test evidence' needs a screenshot or a short video of each finished requirement. If there is nothing to see, add the line 'No picture: <reason>'.")
   fi
 fi
