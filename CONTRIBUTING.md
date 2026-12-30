@@ -55,6 +55,8 @@ A fault, a question or work that nobody sees needs neither: say what happens, wh
 
 ### Start a mock-up with Factory UI
 
+The current parts are in one place: [`library/factory-ui.fig`](https://github.com/leehosanganson/factory/tree/mock-ups/library) on the `mock-ups` branch. Take a copy of that file. After a change to a shared part, make it again with the commands below and replace the file there, together with its two pictures.
+
 From `frontend/`, install the app dependencies with `npm ci` and Chromium with `npx playwright install chromium`. Install OpenPencil separately. These commands make a local file, not a page in Factory:
 
 ```sh
