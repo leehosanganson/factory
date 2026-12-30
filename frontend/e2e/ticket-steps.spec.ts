@@ -549,3 +549,43 @@ test('single agent and read-only tickets have no private step controls', async (
   await expect(choice(page)).toHaveCount(0);
   await picture(page, '10-single');
 });
+
+test('a refused first start keeps the checker and names the builder beside the reason', async ({ page }) => {
+  await mockTickets(page, [], 'alice', agents);
+  await openReview(page, { thread: { title, status: 'todo', mine: true }, criteria, jobs: [] });
+  await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { error: { code: 'agent_not_ready' } } }));
+  await review(page).getByRole('button', { name: /^Assignee:/ }).click();
+  const checker = page.getByRole('button', { name: 'Check', exact: true });
+  await checker.click();
+  await page.getByRole('option', { name: 'Tester' }).click();
+  const start = page.getByRole('menuitemradio', { name: 'Builder Start' });
+  await start.click();
+  await expect(page.getByText('Builder: This agent is not ready. Choose another agent.')).toBeVisible();
+  await expect(checker).toHaveText('Tester');
+  await expect(start).toBeEnabled();
+});
+
+for (const [reason, choices, lines, jobs] of [
+  ['no criteria', agents, [], []],
+  ['one agent', agents.slice(0, 1), criteria, []],
+  ['previous work', agents, criteria, [result()]],
+] as const) test(`the assignee menu offers no checker with ${reason}`, async ({ page }) => {
+  await mockTickets(page, [], 'alice', choices);
+  await openReview(page, { thread: { title, status: 'todo', mine: true }, criteria: [...lines], jobs: [...jobs] });
+  await review(page).getByRole('button', { name: /^Assignee:/ }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Builder', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveCount(0);
+});
+
+test('a competing start shows the agent who got the ticket', async ({ page }) => {
+  await mockTickets(page, [], 'alice', agents);
+  const mock = await openReview(page, { thread: { title, status: 'todo', mine: true }, criteria, jobs: [] });
+  await page.route('**/threads/*/agent', route => {
+    mock.thread = { ...mock.thread, status: 'in_progress', assigned_agent: 'tester' };
+    mock.jobs = [result({ agent: 'Tester', status: 'running' })];
+    return route.fulfill({ status: 409, json: { error: { code: 'step_changed' } } });
+  });
+  await review(page).getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Builder Start' }).click();
+  await expect(review(page).getByRole('button', { name: /^Assignee: Tester/ })).toHaveAttribute('aria-expanded', 'false');
+});

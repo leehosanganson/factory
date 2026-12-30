@@ -984,6 +984,7 @@ export function RequestReview(props: ReviewProps) {
   const assignment = canAssign ? (
     <span className="assignee-field" data-unassigned={!thread.owner && !assignee || undefined} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
       <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={review.assign} runAgent={agent}
+        allowCheck={status.key === 'todo' && !latest && !thread.steps?.length && !!thread.criteria?.length}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
   ) : assignee && <AgentChip link id={threadReadOnly ? undefined : thread.assigned_agent || latest?.agent_name || thread.agent} name={assignee}/>;
