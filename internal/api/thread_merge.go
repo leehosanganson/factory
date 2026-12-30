@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -106,8 +107,12 @@ func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot 
 	if result == nil || result.Provider == nil {
 		return nil
 	}
+	// Runs of one ticket go in order, but a later one can fail before it starts.
+	if slices.ContainsFunc(s.Jobs, func(job restjobs.Snapshot) bool { return !job.Status.Terminal() }) {
+		return nil
+	}
 	latest := s.Jobs[len(s.Jobs)-1]
-	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
+	if latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
 		return nil
 	}
 	// A failed Update still targets the delivered commit, not its unfinished work.

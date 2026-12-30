@@ -1234,3 +1234,26 @@ func TestMergeThreadSucceedsWhenTheEntryCannotBeSaved(t *testing.T) {
 		t.Fatalf("puts=%d thread=%+v", f.github.puts.Load(), snapshot.Thread)
 	}
 }
+
+// A later run can fail before it starts, while an earlier one still works.
+func TestNoResultWhileAnEarlierRunWorks(t *testing.T) {
+	f := newMergeFixture(t, githubOutcome(strings.Repeat("a", 40)), restjobs.StatusSucceeded)
+	snapshot, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivered := snapshot.Jobs[0]
+	failed := delivered
+	failed.ID, failed.Status, failed.Provider = "update", restjobs.StatusFailed, nil
+	failed.Request.UpdateOf = delivered.ID
+	for _, status := range []restjobs.Status{restjobs.StatusQueued, restjobs.StatusRunning, restjobs.StatusFailed} {
+		earlier := failed
+		earlier.ID, earlier.Status = "earlier", status
+		thread := snapshot
+		thread.Jobs = []restjobs.Snapshot{delivered, earlier, failed}
+		result := (&Handler{}).publishedResult(thread)
+		if status == restjobs.StatusFailed && (result == nil || result.ID != delivered.ID) || status != restjobs.StatusFailed && result != nil {
+			t.Errorf("earlier run %s: got %v", status, result != nil)
+		}
+	}
+}
