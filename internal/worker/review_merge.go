@@ -9,29 +9,61 @@ import (
 	"strings"
 )
 
+// reviewDraft names the commit with the edits a run left before a merge started. Its parent is the ticket's commit.
+const reviewDraft = "refs/factory/review-draft"
+
+// abortReviewMerge puts back the checkout as it was before the merge. It can run again after a stop at any step.
 func abortReviewMerge(ctx context.Context, dir, guard string) error {
-	if RemoteChangesGit(ctx, dir, nil, "merge", "--abort").Run() != nil {
-		if err := RemoteChangesGit(ctx, dir, nil, "reset", "--merge").Run(); err != nil {
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	draft, err := reviewDraftCommit(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if draft != "" {
+		if err := git("reset", "--hard", draft).Run(); err != nil {
+			return err
+		}
+		if err := git("reset", "--soft", draft+"^").Run(); err != nil {
+			return err
+		}
+	} else if git("merge", "--abort").Run() != nil {
+		if err := git("reset", "--merge").Run(); err != nil {
 			return err
 		}
 	}
 	return os.Remove(guard)
 }
 
-// SettleReviewMerge runs before advancing a retained ticket checkout. Even
-// when neither branch moved, retry from a clean index, not a partial resolution.
-func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
-	if err := settlePendingMerge(ctx, dir, name, email); err != nil {
-		return err
-	}
-	status, err := RemoteChangesGit(ctx, dir, nil, "status", "--porcelain", "--untracked-files=all").Output()
-	if err != nil || len(status) != 0 {
-		return errors.New("local changes")
-	}
-	return nil
+func reviewDraftCommit(ctx context.Context, dir string) (string, error) {
+	return RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "for-each-ref", "--format=%(objectname)", reviewDraft))
 }
 
-func settlePendingMerge(ctx context.Context, dir, name, email string) error {
+// saveReviewFiles stages every file and returns a commit of them outside the ticket's history. It returns nothing when
+// there is no change to save.
+func saveReviewFiles(ctx context.Context, dir, name, email, pending string) (string, error) {
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	if err := git("add", "--all").Run(); err != nil {
+		return "", err
+	}
+	if err := refuseStagedRepositories(ctx, dir); err != nil {
+		return "", err
+	}
+	tree, err := RemoteChangesOutput(git("write-tree"))
+	if err != nil {
+		return "", err
+	}
+	args := []string{"-c", "user.name=" + name, "-c", "user.email=" + email, "commit-tree", tree, "-p", "HEAD"}
+	if pending != "" {
+		args = append(args, "-p", pending)
+	} else if head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD^{tree}")); err != nil || head == tree {
+		return "", err
+	}
+	return RemoteChangesOutput(git(append(args, "-m", "Keep unfinished review changes")...))
+}
+
+// SettleReviewMerge runs before advancing a retained ticket checkout. An unfinished merge is saved aside and taken back,
+// so the next one starts from the ticket's commit and the edits that were there before it. Without a merge, the files stay.
+func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
 	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
 	if err != nil {
@@ -44,39 +76,77 @@ func settlePendingMerge(ctx context.Context, dir, name, email string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
+	pending := ""
+	if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); err == nil {
+		if pending, err = RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD")); err != nil {
+			return err
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	pending, err := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
-	if err != nil {
+	// The reset forgets the merge before the cleanup is done, so this marker stays until the end.
+	settling := filepath.Join(gitDir, "factory-merge-settling")
+	if _, err := os.Stat(settling); errors.Is(err, os.ErrNotExist) {
+		if pending == "" {
+			return nil
+		}
+	} else if err != nil {
 		return err
+	} else if pending == "" {
+		if err := keepReviewOutput(ctx, dir); err != nil {
+			return err
+		}
 	}
 	// Keep even partial resolutions out of the history we may push.
 	// Cleanup checks for unsent commits, so a tree alone is not enough.
-	if err := git("add", "--all").Run(); err != nil {
-		return err
-	}
-	if err := refuseStagedRepositories(ctx, dir); err != nil {
-		return err
-	}
-	tree, err := RemoteChangesOutput(git("write-tree"))
+	copyID, err := saveReviewFiles(ctx, dir, name, email, pending)
 	if err != nil {
 		return err
 	}
-	copyID, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", "HEAD", "-p", pending, "-m", "Keep unfinished review merge"))
-	if err != nil {
-		return err
+	if copyID != "" {
+		if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
+			return err
+		}
 	}
-	if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
+	if err := os.MkdirAll(settling, 0700); err != nil {
 		return err
 	}
 	if err := git("reset", "--merge").Run(); err != nil {
 		return err
 	}
-	// Restoring the ticket's ignore rules can expose output that git add skipped.
-	files, err := git("ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z").Output()
+	if err := keepReviewOutput(ctx, dir); err != nil {
+		return err
+	}
+	status, err := git("status", "--porcelain", "--untracked-files=all").Output()
+	if err != nil || len(status) != 0 {
+		return errors.New("local changes")
+	}
+	draft, err := reviewDraftCommit(ctx, dir)
+	if err != nil {
+		return err
+	}
+	if draft != "" {
+		parent, err := RemoteChangesOutput(git("rev-parse", "--verify", draft+"^"))
+		if err != nil {
+			return err
+		}
+		head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD"))
+		if err != nil {
+			return err
+		}
+		if parent == head {
+			if err := git("read-tree", "-m", "-u", "HEAD", draft).Run(); err != nil {
+				return err
+			}
+		}
+	}
+	return os.Remove(settling)
+}
+
+// keepReviewOutput moves untracked files beside the checkout. Restoring the ticket's ignore rules can expose output that
+// git add skipped.
+func keepReviewOutput(ctx context.Context, dir string) error {
+	files, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z").Output()
 	if err != nil || len(files) == 0 {
 		return err
 	}
@@ -130,12 +200,30 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if git("merge-base", "--is-ancestor", base, "HEAD").Run() == nil {
 		return false, "", nil
 	}
-	dirty, err := RemoteChangesOutput(git("status", "--porcelain"))
-	if err != nil || dirty != "" {
-		return false, "", errors.New("local changes")
+	head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD"))
+	if err != nil {
+		return false, "", err
+	}
+	// Edits of a run that was not delivered take part in the merge, but their own commit stays out of the ticket's history.
+	draft, err := saveReviewFiles(ctx, dir, name, email, "")
+	if err != nil {
+		return false, "", err
+	}
+	if draft != "" {
+		err = git("update-ref", "--no-deref", reviewDraft, draft).Run()
+	} else {
+		err = git("update-ref", "--no-deref", "-d", reviewDraft).Run()
+	}
+	if err != nil {
+		return false, "", err
 	}
 	if err := os.Mkdir(guard, 0700); err != nil {
 		return false, "", err
+	}
+	if draft != "" {
+		if err := git("reset", "--soft", draft).Run(); err != nil {
+			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
+		}
 	}
 	mergeErr := git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
 	// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
@@ -150,6 +238,11 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	files, readErr := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
 	if readErr != nil || (mergeErr != nil && len(files) == 0) {
 		return false, "", errors.Join(mergeErr, readErr, abortReviewMerge(ctx, dir, guard))
+	}
+	if draft != "" {
+		if err := git("update-ref", "HEAD", head).Run(); err != nil {
+			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
+		}
 	}
 	if err := os.Remove(guard); err != nil {
 		return false, "", err
@@ -197,6 +290,9 @@ func FinishReviewMerge(ctx context.Context, dir, base, name, email, message stri
 		return "", err
 	}
 	if err := git("-c", "user.name="+name, "-c", "user.email="+email, "commit", "--no-gpg-sign", "--cleanup=verbatim", "-m", message).Run(); err != nil {
+		return "", err
+	}
+	if err := git("update-ref", "--no-deref", "-d", reviewDraft).Run(); err != nil {
 		return "", err
 	}
 	return RemoteChangesOutput(git("rev-parse", "--verify", "HEAD"))
