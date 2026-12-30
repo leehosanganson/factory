@@ -29,6 +29,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
 const outsideSecret = "OUTSIDE-SECRET-7f3a91"
@@ -338,6 +339,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	if controller.freshHistory != "" {
 		claim.Job.ThreadPosition = 1
 		claim.TicketHistory = controller.freshHistory
+		claim.FreshCopy = true
 	}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
@@ -399,6 +401,13 @@ func TestPostgresFreshAfterCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	confirm(queue("prepare"))
+	root, _ := newDownloadTestRepo(t)
+	copies := filepath.Join(resolvedTempDir(t), aliasDirectory("widget"), "threads")
+	partial := filepath.Join(copies, ticket.Thread.ID)
+	if err := os.MkdirAll(partial, 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(partial, "draft"), "unfinished", 0600)
 	if err := s.FinishRemoteAttempt(claim("prepare", "alder").Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureWorkspace}); err != nil {
 		t.Fatal(err)
 	}
@@ -410,6 +419,17 @@ func TestPostgresFreshAfterCancel(t *testing.T) {
 	got := claim("retry", "alder")
 	if got.Job.ID != first || !got.FreshCopy {
 		t.Fatal("wrong correction or workspace")
+	}
+	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.CreateFreshTicket(t.Context(), got.ThreadID, got.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	kept := filepath.Join(copies, ".kept-"+got.ThreadID+"-"+got.Job.ID)
+	if data, err := os.ReadFile(filepath.Join(kept, "draft")); err != nil || string(data) != "unfinished" {
+		t.Fatal("partial copy lost", err)
 	}
 	localFreshCopyWithDiscussion(t, got.Attempt.WorkerID)
 }
@@ -433,6 +453,91 @@ func localFreshCopyWithDiscussion(t *testing.T, destination string) {
 	runScriptAttempt(t, c, 1, scriptAgent{script: "test ! -e draft && test -f keep.txt", prompt: &prompt}, []string{"true"}, root, alder, nil)
 	if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(prompt, c.freshHistory) || before != folderSnapshot(t, birch) {
 		t.Fatal("lost discussion, reused a draft or changed the original files")
+	}
+}
+
+func TestFreshPreparationRetry(t *testing.T) {
+	const ticket = "00000000-0000-4000-8000-000000000010"
+	const retry = "00000000-0000-4000-8000-000000000012"
+	root, _ := newDownloadTestRepo(t)
+	for _, stop := range []string{"folder", "init", "fetch", "checkout", "complete", "link", "linked worktree", "collision", "identity", "permissions"} {
+		t.Run(stop, func(t *testing.T) {
+			results := resolvedTempDir(t)
+			copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+			dir := filepath.Join(copies, ticket)
+			kept := filepath.Join(copies, ".kept-"+ticket+"-"+retry)
+			other := filepath.Join(copies, "00000000-0000-4000-8000-000000000099")
+			if err := os.MkdirAll(other, 0700); err != nil {
+				t.Fatal(err)
+			}
+			mustWrite(t, filepath.Join(other, "draft"), "private", 0600)
+			before := folderSnapshot(t, other)
+			stopped := errors.New("stop after git")
+			m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies, RunGit: func(ctx context.Context, path string, args ...string) error {
+				testGit(t, path, args...)
+				for _, arg := range args {
+					if arg == stop {
+						return stopped
+					}
+				}
+				return nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch stop {
+			case "init", "fetch", "checkout":
+				if _, err := m.CreateContext(t.Context(), ticket); !errors.Is(err, stopped) {
+					t.Fatal("did not interrupt preparation", err)
+				}
+			case "complete":
+				ws, err := m.CreateContext(t.Context(), ticket)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustWrite(t, filepath.Join(ws.WorktreePath, "draft"), "unsent", 0600)
+			case "link":
+				err = os.Symlink(other, dir)
+			default:
+				err = os.Mkdir(dir, 0700)
+				if err == nil {
+					switch stop {
+					case "linked worktree":
+						err = os.Symlink(other, filepath.Join(dir, "worktree"))
+					case "collision":
+						err = os.Mkdir(kept, 0700)
+					case "identity":
+						err = os.Symlink(filepath.Join(other, "missing"), filepath.Join(dir, ".source-revision.json"))
+					case "permissions":
+						err = os.Chmod(dir, 0755)
+					}
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			original, err := os.Lstat(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			attempt := func(run int, history string) restjobs.Status {
+				c := &agentGitController{freshHistory: history}
+				runScriptAttempt(t, c, run, scriptAgent{script: "test -f keep.txt && test ! -e draft"}, []string{"true"}, root, results, nil)
+				return c.finished.Status
+			}
+			recoverable := stop == "folder" || stop == "init" || stop == "fetch" || stop == "checkout"
+			if recoverable && (attempt(1, "") != restjobs.StatusFailed || attempt(0, "") != restjobs.StatusFailed) {
+				t.Fatal("recovered without confirmation")
+			}
+			status := attempt(2, "first task")
+			want, path := restjobs.StatusFailed, dir
+			if recoverable {
+				want, path = restjobs.StatusSucceeded, kept
+			}
+			if got, err := os.Lstat(path); status != want || err != nil || !os.SameFile(original, got) || before != folderSnapshot(t, other) {
+				t.Fatalf("retry = %s, want %s and original folder at %s: %v", status, want, path, err)
+			}
+		})
 	}
 }
 

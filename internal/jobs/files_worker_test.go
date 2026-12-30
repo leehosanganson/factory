@@ -141,7 +141,8 @@ func TestPostgresFreshRaces(t *testing.T) {
 				for _, key := range []string{"a", "b"} {
 					go func() { wins <- take(key, "two", 2) }()
 				}
-				if <-wins == <-wins {
+				firstWon, secondWon := <-wins, <-wins
+				if firstWon == secondWon {
 					t.Fatal("expected exactly one claim")
 				}
 			case "return":

@@ -36,6 +36,9 @@ func movedTicketFresh(t *testing.T, mode string) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 		req.Header.Set("Factory-Agent-Sessions", "1")
+		if key == "prepare" {
+			req.Header.Set("Factory-Fresh-Copy", "1")
+		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		if w.Code != status {
@@ -77,7 +80,11 @@ func movedTicketFresh(t *testing.T, mode string) {
 			t.Fatal("cannot confirm", err)
 		}
 		var c remoteClaimResponse
-		if err := json.Unmarshal([]byte(claim("prepare", 200)), &c); err != nil {
+		response := claim("prepare", 200)
+		if !strings.Contains(response, `"fresh_copy":true`) {
+			t.Fatal("Worker cannot distinguish confirmation from an ordinary first run")
+		}
+		if err := json.Unmarshal([]byte(response), &c); err != nil {
 			t.Fatal(err)
 		}
 		attempt := c.Attempt
@@ -135,7 +142,7 @@ func movedTicketFresh(t *testing.T, mode string) {
 	var started postgresHTTPWorkerClaim
 	for range 2 {
 		got := claim("after", 200)
-		if !strings.Contains(got, `"thread_position":1`) || !strings.Contains(got, "first") || !strings.Contains(got, "next") || json.Unmarshal([]byte(got), &started) != nil || started.Job.ID != first {
+		if strings.Contains(got, `"fresh_copy"`) || !strings.Contains(got, `"thread_position":1`) || !strings.Contains(got, "first") || !strings.Contains(got, "next") || json.Unmarshal([]byte(got), &started) != nil || started.Job.ID != first {
 			t.Fatal("missing history, fresh copy or correction")
 		}
 	}

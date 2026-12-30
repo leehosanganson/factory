@@ -71,7 +71,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		id = job.ThreadID
 		lock := ticketLock(id)
-		if continuing {
+		if continuing || claim.FreshCopy {
 			// Replacing the ticket copy must exclude deliveries and replies too.
 			lock.Lock()
 			defer lock.Unlock()
@@ -151,6 +151,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
 	switch {
+	case claim.FreshCopy && thread && job.ThreadPosition == 1 && !continuing:
+		ws, err = manager.CreateFreshTicket(ctx, id, job.ID)
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
 	case removed:

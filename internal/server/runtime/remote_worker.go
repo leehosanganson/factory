@@ -175,6 +175,7 @@ type remoteWorkerClaim struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
+	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -346,6 +347,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Delivery", "1")
 		req.Header.Set("Factory-Continue-PR", "1")
 		req.Header.Set("Factory-Move-PR", "1")
+		req.Header.Set("Factory-Fresh-Copy", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}

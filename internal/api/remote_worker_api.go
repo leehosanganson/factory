@@ -124,6 +124,7 @@ type remoteClaimResponse struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
+	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
@@ -815,12 +816,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
-	if claim.FreshCopy && (publication == nil || publication.PullNumber == 0) {
+	fresh := claim.FreshCopy && (publication == nil || publication.PullNumber == 0)
+	if fresh {
 		// Keep the real position for history, but provision a new workspace like a first run.
 		job.ThreadPosition = 1
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		TicketHistory:    history,
+		FreshCopy:        fresh && r.Header.Get("Factory-Fresh-Copy") == "1",
 		Published:        published,
 		Harness:          harnessSettings,
 		Publication:      publication,
