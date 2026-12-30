@@ -58,7 +58,7 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 			return ThreadSnapshot{}, err
 		}
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,completed_at=?,completed_by=?,kept_job_id=? WHERE id=?`, stamp, principalID, keptID, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,completed_at=?,completed_by=?,kept_job_id=? WHERE id=?`, stamp, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread completion")
 		}
 	}
@@ -136,7 +136,7 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 		if err := checkStart(ctx, tx, id); err != nil {
 			return ThreadSnapshot{}, err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET started_at=NULL,completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,completed_at=clock_timestamp(),completed_by=$1,kept_job_id=$2 WHERE id=$3`, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist PostgreSQL Thread completion")
 		}
 	}

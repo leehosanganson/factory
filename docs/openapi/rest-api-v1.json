@@ -3187,14 +3187,15 @@
         "operationId": "moveThread",
         "summary": "Move a request on the board",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Puts a request directly under the request above and directly over the request below. Name at least one. When both are given but are no longer beside each other, above decides. The order is shared by everyone who sees the board. When no room is left between two neighbours, the server moves the requests underneath down in the same transaction, and their order does not change. The submitter, the current owner, or an operator may change it, the same people who may change the owner label. Missing and unauthorized requests, and a neighbour the caller cannot see, return 404.",
+        "description": "Puts a request directly under the request above and directly over the request below. Name at least one unless setting backlog. Only someone who could start the Todo ticket can change its backlog placement. When both are given but are no longer beside each other, above decides. The order is shared by everyone who sees the board. When no room is left between two neighbours, the server moves the requests underneath down in the same transaction, and their order does not change. The submitter, the current owner, or an operator may change it, the same people who may change the owner label. Missing and unauthorized requests, and a neighbour the caller cannot see, return 404.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadPositionInput" } } } },
         "responses": {
           "200": { "description": "The request ID and its board fields; priority and labels are omitted when unset.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadBoardResponse" } } } },
-          "400": { "description": "Body must name above, below or both, as two different requests other than this one (invalid_request). Otherwise the body must be a valid JSON object with only above and below.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "400": { "description": "Invalid backlog or neighbours.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request or a neighbour does not exist or is not visible to this principal, or this principal may not move the request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Ticket is no longer Todo or belongs to another person." },
           "405": { "description": "Only PUT is supported on this path." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -3226,17 +3227,17 @@
         "operationId": "setThreadOwner",
         "summary": "Name the person who owns a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Sets or clears the owner label of a request. Starting an agent sets the starter as owner only if nobody has chosen or cleared one. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. Setting the same value again changes nothing. To take a change back, send its earlier object as the body and its revision as If-Match. That restores the earlier owner, a cleared owner, or that nobody had chosen yet, and returns 409 when the owner changed or work started since. Missing and unauthorized requests return 404.",
+        "description": "Sets or clears the owner label of a request. Starting an agent sets the starter as owner only if nobody has chosen or cleared one. The owner may read, work on and complete this one request while they own it, and it appears in their list and Inbox; they get nothing outside it, and only the outcome of Jobs other people started. The submitter keeps their access. A person assigned by someone else gets one assigned notice. The submitter, the current owner, or an operator may change it. A non-empty owner must be an enabled submitter or operator on this server; an empty owner clears the label. You may also send backlog to move an unstarted ticket you own or that is unassigned. Both changes succeed together or neither is saved. To take only the owner change back, send its earlier object as the body and its revision as If-Match. That restores the earlier owner, a cleared owner, or that nobody had chosen yet, and returns 409 when the owner changed or work started since. Missing and unauthorized requests return 404.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "If-Match", "in": "header", "required": false, "description": "The revision of the owner change to take back, in double quotes. Required with chosen, ignored without it.", "schema": { "type": "string", "pattern": "^\"[1-9][0-9]*\"$" } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerInput" } } } },
         "responses": {
           "200": { "description": "The request ID and its owner label, with what is needed to take the change back; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
-          "400": { "description": "Body must include owner. A non-empty owner must be an enabled submitter or operator (invalid_owner); an empty string clears it. chosen false needs an empty owner. If-Match must be one quoted revision. Otherwise the body must be a valid JSON object with only owner and chosen.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "400": { "description": "Body must include owner. A non-empty owner must be an enabled submitter or operator (invalid_owner); an empty string clears it. chosen false needs an empty owner. If-Match must be one quoted revision. Otherwise the body must be a valid JSON object with owner and at most one of chosen or backlog.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
-          "409": { "description": "revision_conflict: the owner changed or work started after the change to take back.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "revision_conflict: the owner changed or work started after the change to take back. cannot_move: the ticket is no longer unstarted or someone else owns it.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "428": { "description": "precondition_required: chosen was sent without If-Match.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -6791,7 +6792,8 @@
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
           "agent": { "$ref": "#/components/schemas/AgentName" },
           "criteria": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/CriterionText" } },
-          "start": { "type": "boolean", "default": true, "description": "True makes the caller the ticket owner. False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task, criteria and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
+          "backlog": { "type": "boolean", "description": "Only with start false. Default false." },
+          "start": { "type": "boolean", "default": true, "description": "True makes the caller the ticket owner. False creates a todo ticket with no Job: the response job is null. A ticket takes only repository, task, criteria, backlog and owner; a non-empty agent, sources or web_research is refused with 400 invalid_request. Assign an agent with PUT /v1/threads/{id}/agent to start it." },
           "owner": { "type": "string", "description": "Only with start false: an enabled submitter or operator to own the ticket (invalid_owner otherwise), or an empty string for none." },
           "web_research": { "type": "boolean", "description": "Optional for the first hand-off on a ready Projects-folder notebook only. Ask the Worker to search with up to 1024 bytes of the task text. Refused if no Worker offers it. See NotebookSourceListing.web_research for dashboard availability. Defaults to false." },
           "sources": { "type": "array", "maxItems": 10, "uniqueItems": true, "items": { "type": "string", "minLength": 5, "maxLength": 79, "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}\\.([Pp][Dd][Ff]|[Tt][Xx][Tt]|[Mm][Dd]|[Cc][Ss][Vv])$" }, "description": "Optional, for a ready notebook in the projects folder only: file names in the notebook's sources/ folder that the agent is given to read and cite. Names that look like secrets are refused. The Worker checks each file again before the agent starts, and a missing or unusable file fails the job." }
@@ -7211,6 +7213,7 @@
           "start_date": { "type": "string", "format": "date", "description": "Calendar start date in the same form, never after due_date; omitted while none is set." },
           "priority": { "type": "string", "enum": [ "urgent", "high", "medium", "low" ], "description": "Omitted while none is set." },
           "labels": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "In the order given. Omitted while none are set." },
+          "backlog": { "type": "boolean", "description": "A Todo ticket waiting outside the pipeline. Cleared on start or completion." },
           "position": { "type": "integer", "format": "int64", "description": "Place on the board; higher sorts first. Starts as the creation time in microseconds." }
         }
       },
@@ -7348,8 +7351,9 @@
       "ThreadPositionInput": {
         "type": "object",
         "additionalProperties": false,
-        "description": "At least one of above and below is a request ID.",
+        "description": "Name a neighbour or set backlog, or both.",
         "properties": {
+          "backlog": { "type": "boolean", "description": "True moves a Todo ticket to Backlog, false brings it to Todo. Omit to reorder only." },
           "above": { "type": [ "string", "null" ], "description": "The request that ends up directly over the moved one." },
           "below": { "type": [ "string", "null" ], "description": "The request that ends up directly under the moved one." }
         }
@@ -7365,6 +7369,7 @@
           "id": { "type": "string" },
           "priority": { "type": "string", "enum": [ "urgent", "high", "medium", "low" ], "description": "Omitted while none is set." },
           "labels": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "In the order given. Omitted while none are set." },
+          "backlog": { "type": "boolean", "description": "A Todo ticket waiting outside the pipeline. Cleared on start or completion." },
           "position": { "type": "integer", "format": "int64", "description": "Place on the board; higher sorts first. Starts as the creation time in microseconds." }
         }
       },
@@ -7412,6 +7417,7 @@
         "additionalProperties": false,
         "properties": {
           "owner": { "type": "string", "description": "Principal ID of an enabled submitter or operator on this server, or an empty string to clear the owner. Required." },
+          "backlog": { "type": "boolean", "description": "Move to Backlog (true) or Todo (false) without changing position. Not allowed with chosen." },
           "chosen": { "type": "boolean", "description": "Send it only to take a change back; it needs If-Match. True puts back this owner, or a cleared one. False puts back that nobody has chosen yet, so the person who starts an agent becomes the owner, and needs an empty owner." }
         }
       },
@@ -7632,6 +7638,7 @@
           "owner_changed_at": { "type": "string", "format": "date-time", "description": "When the owner was last changed. Present only after the owner was ever set or cleared." },
           "priority": { "type": "string", "enum": [ "urgent", "high", "medium", "low" ], "description": "Omitted while none is set." },
           "labels": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "In the order given. Omitted while none are set." },
+          "backlog": { "type": "boolean", "description": "A Todo ticket waiting outside the pipeline. Cleared on start or completion." },
           "position": { "type": "integer", "format": "int64", "description": "Place on the board; higher sorts first. Starts as the creation time in microseconds." }
         }
       },
@@ -7856,7 +7863,8 @@
         "required": ["total", "todo", "done", "in_progress", "needs_attention", "review", "stopped"],
         "properties": {
           "total": { "type": "integer", "minimum": 0 },
-          "todo": { "type": "integer", "minimum": 0, "description": "Open tickets with no Job and no personal start." },
+          "todo": { "type": "integer", "minimum": 0, "description": "Unstarted tickets outside Backlog." },
+          "backlog": { "type": "integer", "minimum": 0, "description": "Unstarted tickets in Backlog." },
           "done": { "type": "integer", "minimum": 0, "description": "Explicitly completed or approved tickets only." },
           "review": { "type": "integer", "minimum": 0 },
           "stopped": { "type": "integer", "minimum": 0 },
@@ -7871,6 +7879,7 @@
           "blocked_count": {"type":"integer","minimum":0,"description":"Unfinished blockers of this ticket. All blockers the reader cannot open count as one."},
           "id": { "type": "string" },
           "title": { "type": "string", "description": "First non-empty line of the request's task, at most 80 characters. Only readable tickets are included." },
+          "backlog": { "type": "boolean" },
           "due_date": { "type": "string", "format": "date", "description": "Calendar day without a time zone. Omitted if unset." },
           "owner_name": { "type": "string", "description": "Assigned person's display name, or Someone if unknown. Omitted when unassigned." },
           "state": { "$ref": "#/components/schemas/ThreadState" },

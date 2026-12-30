@@ -81,7 +81,7 @@ For a feature, first show the value to the user with alternative mock-ups and ag
 
 ## 8. Announcements
 
-Screen readers hear the dashboard through one announcer, `frontend/src/announcer.tsx`: a polite and an assertive region mounted once at the app root, outside every layer. Screens never add `aria-live`, `role="status"` or `role="alert"`; `make frontend-check` fails if they do. Call `announce(text, tone)` when something happens, or `useAnnounce` for a message held in state.
+Screen readers hear the dashboard through one announcer, `frontend/src/announcer.tsx`: a polite and an assertive region mounted once at the app root, outside every layer. While a native dialog is open they move into the one on top, because it hides everything else from screen readers. Screens never add `aria-live`, `role="status"` or `role="alert"`; `make frontend-check` fails if they do. Call `announce(text, tone)` when something happens, or `useAnnounce` for a message held in state.
 
 - The result of the person's own action: success is polite; failure is assertive and says the reason and the next step. Words said twice are read twice.
 - Background changes are polite, one message per change, never for timers or polling ticks. The first load is not news.

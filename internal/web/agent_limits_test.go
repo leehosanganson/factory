@@ -123,7 +123,7 @@ func testLimitedAgent(t *testing.T, database sessionDatabase) {
 	}
 
 	// The project goes: its agents reach nothing, and the list no longer says its name.
-	_, one := c.connectWith(t, dana, "Last bot", restjobs.AgentKeyWrite, spring)
+	lastID, lastKey := c.connectWith(t, dana, "Last bot", restjobs.AgentKeyWrite, spring)
 	if w := owner.send(t, c, http.MethodDelete, "/ui/api/v1/project-groups/"+spring, ""); w.Code >= 300 {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
@@ -131,19 +131,26 @@ func testLimitedAgent(t *testing.T, database sessionDatabase) {
 		"list_projects": `{}`, "list_tickets": `{}`, "get_ticket": `{"id":"` + ticket.ID + `"}`, "list_people": `{}`, "list_goals": `{}`,
 		"list_notebooks": `{}`, "create_ticket": `{"folder":"widget","text":"No"}`,
 	} {
-		if text, failed := useTool(t, c, one, tool, arguments); !failed || !strings.Contains(text, "The project this agent works in is not available.") || strings.Contains(text, "Spring") {
+		if text, failed := useTool(t, c, lastKey, tool, arguments); !failed || !strings.Contains(text, "The project this agent works in is not available.") || strings.Contains(text, "Spring") {
 			t.Errorf("%s after the project went: %v %s", tool, failed, text)
 		}
 	}
 	agents, body := c.agentList(t, dana)
-	if last := agents[len(agents)-1]; last.Name != "Last bot" || !last.ProjectUnavailable || last.Project != nil || strings.Contains(body, "Spring") {
+	var last agentView
+	for _, agent := range agents {
+		if agent.ID == lastID {
+			last = agent
+			break
+		}
+	}
+	if last.Name != "Last bot" || !last.ProjectUnavailable || last.Project != nil || strings.Contains(body, "Spring") {
 		t.Errorf("list %s", body)
 	}
-	id := agents[len(agents)-1].ID
-	if w := dana.send(t, c, http.MethodPost, agentRemovePath, `{"id":"`+id+`"}`); w.Code != http.StatusOK {
+	if w := dana.send(t, c, http.MethodPost, agentRemovePath, `{"id":"`+lastID+`"}`); w.Code != http.StatusOK {
 		t.Errorf("remove: %d %s", w.Code, w.Body)
 	}
-	wantKeyWorks(t, c, one, false, "after it was removed")
+	wantKeyWorks(t, c, lastKey, false, "after it was removed")
+	wantKeyWorks(t, c, plain.Key, true, "after Last bot was removed")
 }
 
 // storedLimits changes what the store says about a key.
