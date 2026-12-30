@@ -25,6 +25,12 @@ Feature: Change an agent's setup
     When I open a correction after the agent moved from Birch to Alder
     Then I see the agent working on Alder with the original pull request
 
+  Scenario: The original computer retries a correction after losing project access
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a correction after Birch regained project access
+    Then I see the agent working on Birch with the original pull request
+
   Scenario: A missing checkout does not block a published correction for any agent
     Given a Factory that is ready for work
     And I am signed in

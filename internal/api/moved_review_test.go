@@ -18,7 +18,8 @@ import (
 
 func (f *filesTicket) checkCorrectionOwner(mode string, claim func(string, string, int) remoteClaimResponse, finish func(remoteClaimResponse, string)) {
 	t, h := f.t, f.h
-	if mode == "files missing" || mode == "start confirmed" {
+	switch mode {
+	case "files missing", "start confirmed", "owner retry", "older owner retry":
 		f.claims++
 		f.follow("widget", "codex")
 		claim("two", "before-report", 204)
@@ -51,7 +52,7 @@ func (f *filesTicket) checkCorrectionOwner(mode string, claim func(string, strin
 		delete(h.harness.isolation, "one")
 		claim("two", "other", 204)
 		return
-	case "ordinary", "older owner", "any agent":
+	case "ordinary", "older owner", "any agent", "owner retry", "older owner retry":
 		claim("two", "other", 204)
 		if c := claim("one", "owner", 200); c.Job.ID != f.next || c.TicketStart != 0 || c.FreshCopy {
 			t.Fatal("owner did not resume the correction in place")
@@ -64,8 +65,8 @@ func (f *filesTicket) checkCorrectionOwner(mode string, claim func(string, strin
 }
 
 func TestPostgresMovedReview(t *testing.T) {
-	ownership := []string{"ordinary", "agent moved", "files missing", "start confirmed", "owner offline", "older owner", "any agent"}
-	for _, mode := range append(ownership, "both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "onward", "after fetch", "agent failed", "different base", "gitlab") {
+	ownership := []string{"ordinary", "agent moved", "files missing", "start confirmed", "owner offline", "older owner", "any agent", "owner retry", "older owner retry"}
+	for _, mode := range append(ownership, "both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "return after workspace", "onward", "after fetch", "agent failed", "different base", "gitlab") {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -76,7 +77,8 @@ func TestPostgresMovedReview(t *testing.T) {
 			}
 			h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": dest}
 			f.follow("widget", "codex")
-			startRecords := slices.Contains(ownership, mode)
+			ownerCase := slices.Contains(ownership, mode)
+			olderOwner := strings.HasPrefix(mode, "older owner") || mode == "return after workspace"
 			claim := func(worker, key string, code int) remoteClaimResponse {
 				t.Helper()
 				req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(fmt.Sprintf(`{"claim_id":%q,"worker_id":%q,"boot_id":"boot","repositories":["widget"],"thread_sessions":true,"sandboxed":true,"ready_agents":["codex"]}`, key, worker)))
@@ -88,7 +90,7 @@ func TestPostgresMovedReview(t *testing.T) {
 					req.Header.Set("Factory-Move-PR", "1")
 					req.Header.Set("Factory-Fresh-Copy", "1")
 				}
-				if startRecords && (mode != "older owner" || worker != "one") {
+				if (ownerCase || mode == "return after workspace") && !(olderOwner && worker == "one") {
 					req.Header.Set("Factory-Ticket-Start", "1")
 				}
 				w := httptest.NewRecorder()
@@ -111,7 +113,8 @@ func TestPostgresMovedReview(t *testing.T) {
 					}
 					return
 				}
-				if how == "unsent" || how == "fetch failed" || how == "unknown folder" || how == "files missing" || how == "start confirmed" {
+				switch how {
+				case "owner retry", "older owner retry", "unsent", "fetch failed", "unknown folder", "files missing", "start confirmed":
 					failure := restjobs.FailureWorkspace
 					if how == "files missing" {
 						failure = restjobs.FailureNoFiles
@@ -147,7 +150,7 @@ func TestPostgresMovedReview(t *testing.T) {
 			} else {
 				finish(initial, "published")
 			}
-			if startRecords {
+			if ownerCase {
 				f.checkCorrectionOwner(mode, claim, finish)
 				return
 			}
@@ -265,6 +268,14 @@ func TestPostgresMovedReview(t *testing.T) {
 						finish(c, "unsent")
 					}
 				}
+				return
+			case "return after workspace":
+				finish(claim("two", "move", 200), "unsent")
+				next()
+				h.harness.isolation["one"] = workerIsolation{moveAgents: true, seen: f.now}
+				a.created.worker = "one"
+				a.moved++
+				claim("one", "return", 200)
 				return
 			case "retry", "return", "onward", "after fetch", "agent failed":
 				worker := "two"

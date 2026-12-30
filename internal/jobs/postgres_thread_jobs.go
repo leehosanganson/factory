@@ -112,6 +112,11 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	return threadMembers(ctx, tx, id, principalID, true)
 }
 
+// These failures pause automatic moves, not retries on the owner. Only
+// ticket_identity rules out reusing the folder; legacy no_files permits recovery.
+const postgresMoveBlockers = `('ticket_identity','workspace','save','fresh_space','review_history','review_changed',
+				'review_closed','review_merged','review_permission','review_local')`
+
 // A stopped move may have left edits behind. Only the Worker's own pre-agent
 // failure report rules that out, not an operator resolving an interruption.
 // A permanent preparation failure blocks automatic recovery without counting
@@ -125,8 +130,7 @@ const postgresMoveState = `
 		CROSS JOIN LATERAL (SELECT (saved.policy_json::jsonb->>'moved'='true' OR run.request_json::jsonb->>'_fresh' IS NOT NULL
 			OR (claimed.harness_json::jsonb->>'ticket_start')::int=earlier.position) IS TRUE AS started,
 			(run.status='running' AND intent.job_id IS NULL OR prep.failure IS NOT NULL) AS pending,
-			(prep.failure IN ('ticket_identity','workspace','save','fresh_space','review_history','review_changed',
-				'review_closed','review_merged','review_permission','review_local')) IS TRUE AS blocked,
+			(prep.failure IN ` + postgresMoveBlockers + `) IS TRUE AS blocked,
 			CASE WHEN run.status='succeeded' OR report.evidence_json::jsonb->'run' IS NOT NULL OR intent.job_id IS NOT NULL
 				THEN earlier.position END AS work) move`
 
@@ -137,10 +141,10 @@ const postgresMoveState = `
 func postgresFilesSource(notebook string) string {
 	return ` LEFT JOIN LATERAL (SELECT first_value(owner.worker_id) OVER (ORDER BY CASE
 			WHEN run.status='succeeded' OR (move.started AND NOT move.pending) THEN -earlier.position ELSE earlier.position END) AS worker_id,
-			max((claimed.harness_json::jsonb->>'ticket_start')::int) OVER () AS ticket_start,
+			max((claimed.harness_json::jsonb->>'ticket_start')::int) FILTER (WHERE NOT (move.started AND move.pending)) OVER () AS ticket_start,
 			first_value(move.work) OVER latest AS last_work, first_value(run.id) OVER latest AS source_id,
 			first_value(run.status) OVER latest AS source_status, first_value(saved.policy_json) OVER latest AS policy_json,
-			earlier.position, move.blocked, (prep.failure='no_files' OR move.blocked) IS TRUE AS missing
+			earlier.position, move.blocked, (prep.failure IN ('no_files','ticket_identity')) IS TRUE AS missing
 		FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
