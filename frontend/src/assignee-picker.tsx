@@ -118,6 +118,7 @@ const adminInvites = 'Only the admin can invite';
 type PickerChoice = {
   value: string;
   onPick: (value: string) => void;
+  ticketTitle?: string;
   startAgent?: (value: string, checker: string) => Promise<string> | undefined;
 };
 
@@ -228,7 +229,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
         void result.then(message => {
           setStarting(false);
           if (menu.current !== list) {
-            if (message && currentSession()) notify(message, 'error');
+            if (message && currentSession()) notify(`“${choice.ticketTitle}”: ${message}`, 'error');
             return;
           }
           if (message) setFailure(option.name + ': ' + message);
@@ -329,7 +330,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
       {!compact && <><span className="assignee-name">{shown.name.replace(notReady, '')}</span>{notReady.test(shown.name) && <small className="assignee-ready">(not ready)</small>}<span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
-    {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked}>
+    {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked} returnFocus={() => trigger.current}>
       <h2 id={`${id}-sheet-title`}>{label}</h2>
       {list}
     </Sheet>}
@@ -470,7 +471,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     onPick={pick}
     onOpen={() => {
       if (allowCheck && (assign.agents?.length ?? 0) > 1) return {
-        value: threadAssignee(thread), onPick: pick,
+        value: threadAssignee(thread), onPick: pick, ticketTitle: threadLabel(thread),
         startAgent: (value, checker) => assignThread(thread, value, options, assign, checker)?.then(result => {
           if (result.ok) return '';
           return result.error instanceof Error ? result.error.message : 'The agent did not start.';

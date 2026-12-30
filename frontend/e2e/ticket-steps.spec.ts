@@ -598,14 +598,67 @@ async function openFirstStart(page: Page, choices = agents, assigned_agent?: str
   return { trigger, checker: page.getByRole('button', { name: 'Check', exact: true }), start: page.getByRole('menuitemradio', { name: 'Builder Start' }) };
 }
 
-test('first start keeps Check below search while its options are open', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const { checker } = await openFirstStart(page, [...agents, ...Array.from({ length: 6 }, (_, index) => ({ name: 'agent' + index, label: 'Agent ' + index, ready: true }))]);
-  await page.locator('.assignee-picker > .assignee-menu').evaluate(menu => menu.scrollBy(0, 18));
-  await checker.click();
-  await expect(page.getByRole('option', { name: 'Tester' })).toBeVisible();
-  const search = await page.getByRole('searchbox', { name: 'Find people or agents' }).boundingBox();
-  expect((await checker.boundingBox())!.y).toBeGreaterThanOrEqual(search!.y + search!.height);
+for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 600 }]) {
+  const choices = [...agents, ...Array.from({ length: 6 }, (_, index) => ({ name: 'agent' + index, label: 'Agent ' + index, ready: true }))];
+  test(`first start keeps Check below search while its options are open at ${viewport.height}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { checker } = await openFirstStart(page, choices);
+    const groups = page.locator('.assignee-picker > .assignee-menu > .assignee-groups');
+    await groups.evaluate(list => list.scrollTo(0, list.scrollHeight));
+    expect(await groups.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
+    await checker.click();
+    await expect(page.getByRole('option', { name: 'Tester' })).toBeVisible();
+    const search = await page.getByRole('searchbox', { name: 'Find people or agents' }).boundingBox();
+    expect((await page.locator('.assignee-check').boundingBox())!.y).toBeGreaterThanOrEqual(search!.y + search!.height);
+  });
+
+  test(`first start can choose the last checker after filtering builders at ${viewport.height}px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    const { checker } = await openFirstStart(page, choices);
+    const menu = page.locator('.assignee-picker > .assignee-menu');
+    const height = (await menu.boundingBox())!.height;
+    await page.getByRole('searchbox', { name: 'Find people or agents' }).fill('Builder');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(1);
+    await checker.click();
+    await page.getByRole('option', { name: 'Agent 5' }).click();
+    await expect(checker).toHaveText('Agent 5');
+    expect((await menu.boundingBox())!.height).toBe(height);
+  });
+}
+
+test.describe('first start on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 412, height: 915 } });
+
+  test('returns focus to Assignee after starting from the sheet', async ({ page }) => {
+    await mockTickets(page, [], 'alice', agents);
+    const mock = await openReview(page, { thread: { title, status: 'todo', mine: true }, criteria, jobs: [] });
+    await page.route('**/threads/*/agent', route => {
+      mock.thread = { ...mock.thread, status: 'in_progress', assigned_agent: 'builder' };
+      mock.jobs = [result({ agent: 'Builder', status: 'running' })];
+      return route.fulfill({ json: { thread: mock.thread, job: mock.jobs[0] } });
+    });
+    const trigger = review(page).getByRole('button', { name: /^Assignee:/ });
+    await trigger.dispatchEvent('click');
+    await page.locator('.assignee-sheet').getByRole('menuitemradio', { name: 'Builder Start' }).tap();
+    await expect(trigger).toHaveAccessibleName(/^Assignee: Builder/);
+    await expect(trigger).toBeFocused();
+  });
+});
+
+test('first start refused on another ticket names the original ticket', async ({ page }) => {
+  const { trigger, start } = await openFirstStart(page);
+  const pending = new Promise<Route>(resolve => { void page.route('**/threads/*/agent', resolve); });
+  await start.click();
+  const route = await pending;
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  const other = todoRow('second', 'Update the navigation');
+  await page.route('**/threads/second', request => request.fulfill({ json: { thread: other, jobs: [] } }));
+  await page.evaluate(() => { window.location.hash = '#request/second'; });
+  await expect(review(page).getByRole('heading', { level: 2 })).toContainText(other.title!);
+  await route.fulfill({ status: 409, json: { error: { code: 'agent_not_ready' } } });
+  await expect(page.locator('.action-toast')).toContainText(title);
+  await expect(page.locator('.action-toast')).toContainText('This agent is not ready.');
 });
 
 test('first start refused after closing the menu shows a toast only', async ({ page }) => {
