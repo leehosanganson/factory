@@ -128,7 +128,7 @@ func newMergeFixture(t *testing.T, outcome restjobs.ProviderOutcome, status rest
 	if _, err := manager.AssignThreadOwnerAs(created.Thread.ID, "alice", false, "bob"); err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeGitHub{}
+	fake := &fakeGitHub{head: outcome.Commit}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	handler := newTestHandler(t, manager, nil)
@@ -345,6 +345,7 @@ func TestMergeEarlierPullRequestSafety(t *testing.T) {
 			evidence := changed("title.txt")
 			evidence.AwaitingAnswer = &restjobs.AwaitingAnswer{Question: "Which title?"}
 			f.finish(t, attempt, restjobs.StatusSucceeded, evidence)
+			f.github.head = "abc1234"
 			f.github.closed, f.github.merged = state == "closed", state == "merged"
 			if state == "changes_requested" {
 				f.github.review = "CHANGES_REQUESTED"
@@ -710,6 +711,44 @@ func TestMergeThreadNotAvailable(t *testing.T) {
 	})
 }
 
+func TestMergeThreadAlreadyMergedSource(t *testing.T) {
+	for _, name := range []string{"single", "multiple", "lost answer", "unknown"} {
+		t.Run(name, func(t *testing.T) {
+			outcome := githubOutcome("abc1234")
+			if name == "multiple" {
+				outcome.Additional = []restjobs.DeliveredRequest{{Number: 22, Branch: "factory/second", URL: "https://github.com/example/widget/pull/22", Commit: "def5678"}}
+			}
+			f := newMergeFixture(t, outcome, restjobs.StatusSucceeded)
+			f.github.head = outcome.Commit
+			path := "/v1/threads/" + f.threadID
+			if !strings.Contains(teammateGet(t, f.handler, path, alice).Body.String(), `"can_merge":true`) {
+				t.Fatal("missing initial approval")
+			}
+			f.github.dropFirst = name == "lost answer"
+			f.github.merged = !f.github.dropFirst
+			f.github.onRead = func() {
+				if f.github.merged {
+					f.github.head = strings.Repeat("d", 40)
+					if name == "unknown" {
+						f.github.head = ""
+					}
+				}
+			}
+			blocker := "changed"
+			if name == "unknown" {
+				blocker = "unknown"
+				wantMergeError(t, f.merge(t, alice, true), 422, "not_available")
+			} else {
+				wantMergeError(t, f.merge(t, alice, true), 409, "branch_changed")
+			}
+			body := teammateGet(t, f.handler, path, alice).Body.String()
+			if !strings.Contains(body, `"state":"merged"`) || !strings.Contains(body, `"merge_blocked":"`+blocker+`"`) || strings.Contains(body, "can_merge") || strings.Contains(body, "completed_at") || len(f.mergeEntries(t)) != 0 {
+				t.Fatalf("expected GitHub merge without approval: %s", body)
+			}
+		})
+	}
+}
+
 func TestMergeThreadRetriesWhenGitHubDropsTheAnswer(t *testing.T) {
 	f := newGitHubMergeFixture(t)
 	f.github.dropFirst = true
@@ -734,13 +773,10 @@ func TestLegacyAlreadyMergedRetry(t *testing.T) {
 	f := newMergeFixture(t, githubOutcome("invalid"), restjobs.StatusSucceeded)
 	f.github.merged = true
 	for range 2 {
-		res := f.merge(t, alice, false)
-		if res.Code != 200 || !strings.Contains(res.Body.String(), `"already_merged":true`) {
-			t.Fatalf("retry: %d %s", res.Code, res.Body.String())
-		}
+		wantMergeError(t, f.merge(t, alice, false), 422, "not_available")
 	}
-	if f.github.puts.Load() != 0 || len(f.mergeEntries(t)) != 1 {
-		t.Fatal("expected one completion without a merge write")
+	if f.github.puts.Load() != 0 || len(f.mergeEntries(t)) != 0 {
+		t.Fatal("approved without a recorded commit")
 	}
 }
 

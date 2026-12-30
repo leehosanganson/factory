@@ -324,6 +324,23 @@ func checkBothMerges(t *testing.T, approve bool) {
 	check(true)
 }
 
+func TestSavedReviewWithoutConnection(t *testing.T) {
+	for _, state := range []string{"merged", "closed"} {
+		t.Run(state, func(t *testing.T) {
+			f := newGitHubMergeFixture(t)
+			f.github.head, f.github.merged, f.github.closed = "abc1234", state == "merged", true
+			path := "/v1/threads/" + f.threadID
+			teammateGet(t, f.handler, path, alice)
+			f.handler.config.GitHubReviewer = nil
+			body := teammateGet(t, f.handler, path, alice).Body.String()
+			if !strings.Contains(body, `"state":"`+state+`"`) || strings.Contains(body, "can_merge") || state == "merged" && !strings.Contains(body, `"by":"hosting-login"`) {
+				t.Fatalf("lost saved review: %s", body)
+			}
+			wantMergeError(t, f.merge(t, alice, true), 422, "not_available")
+		})
+	}
+}
+
 func TestOpenRequestKeepsStateDuringOutage(t *testing.T) {
 	fixture := newGitHubMergeFixture(t)
 	fixture.github.head, fixture.github.review = "abc1234", "APPROVED"

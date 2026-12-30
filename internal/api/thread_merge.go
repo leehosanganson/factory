@@ -244,7 +244,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, 409, "thread_closed", "This request is already done.")
 		return
 	}
-	if review.State != "merged" && !restprovider.ValidHeadSHA(job.Provider.Commit) {
+	if !restprovider.ValidHeadSHA(job.Provider.Commit) {
 		writeError(w, 422, "not_available", "Factory cannot check which change would merge. Review it on GitHub.")
 		return
 	}
@@ -302,6 +302,24 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 
+	if result.AlreadyMerged {
+		// After an unclear PUT, MergeIf reports the destination SHA, not the source we showed.
+		if review.State != "merged" {
+			review = publisher.ReviewFresh(ctx, repository, number, job.ID)
+			if !review.MatchesDelivery(repository, number, job.Provider.Branch) || review.State != "merged" {
+				writeMergeError(w, restprovider.ErrMergeUnavailable)
+				return
+			}
+		}
+		if review.Head == "" {
+			writeError(w, 422, "not_available", "Factory couldn’t confirm which commit merged.")
+			return
+		}
+		if !strings.EqualFold(review.Head, head) {
+			writeMergeError(w, restprovider.ErrMergeHeadChanged)
+			return
+		}
+	}
 	if len(job.Provider.Additional) > 0 && h.resultReviews(ctx, job)[0].MergeBlocked != "" {
 		if !result.AlreadyMerged {
 			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {

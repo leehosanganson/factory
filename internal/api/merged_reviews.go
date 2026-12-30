@@ -169,10 +169,6 @@ func mergeBlocker(requests []ownerPullRequest) string {
 }
 
 func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest, background bool) *restprovider.PullRequestReview {
-	github := h.githubPublisherFor(job)
-	if github == nil && (job.Provider.Provider != restjobs.ProviderGitLab || h.config.GitLabReviewer == nil) {
-		return nil
-	}
 	store, ok := h.manager.(restjobs.ReviewStore)
 	var saved restjobs.ReviewRecord
 	if ok {
@@ -182,7 +178,12 @@ func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ow
 			return nil
 		}
 	}
-	if saved.State != "merged" || saved.Head == "" {
+	github := h.githubPublisherFor(job)
+	connected := github != nil || job.Provider.Provider == restjobs.ProviderGitLab && h.config.GitLabReviewer != nil
+	if background && !connected {
+		return nil
+	}
+	if connected && (saved.State != "merged" || saved.Head == "") {
 		var poll restprovider.ReviewPoll
 		if background {
 			if !ok || pr.Commit == "" {
