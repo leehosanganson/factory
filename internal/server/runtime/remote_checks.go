@@ -45,7 +45,7 @@ type remoteCheck struct {
 // explains why, so the evidence never reports a missing check as a pass.
 type remoteCheckPlan struct {
 	checks     []remoteCheck
-	since      *string // nil uses HEAD; an empty commit means the comparison is unavailable
+	since      string // baseline for the unabridged list passed to checks
 	limitation string
 	// redact hides the run's secrets in what the checks print.
 	redact func(string) string
@@ -316,6 +316,10 @@ func checkMergeBase(ctx context.Context, root, workdir, branch string) (string, 
 		return remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "merge-base", "refs/remotes/origin/"+branch, "HEAD"))
 	}
 	// Without a tracking branch, the project itself holds the applied ticket commits.
+	shallow, err := remoteChangesOutput(remoteChangesGit(ctx, root, nil, "rev-parse", "--is-shallow-repository"))
+	if err != nil || shallow == "true" {
+		return "", errors.New("project history is unavailable")
+	}
 	tip, err := remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 	if err != nil {
 		return "", err
@@ -324,17 +328,17 @@ func checkMergeBase(ctx context.Context, root, workdir, branch string) (string, 
 }
 
 // Use the same isolated index as downloads, not the capped evidence or the agent's index.
-func checkChangedPaths(ctx context.Context, workdir string, since *string) ([]byte, error) {
+func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, error) {
 	base, env, cleanup, err := remoteDownloadIndex(ctx, workdir)
 	if err != nil {
 		return nil, err
 	}
 	defer cleanup()
-	if since != nil {
-		if *since == "" {
-			return nil, errors.New("missing comparison commit")
+	if since != "" {
+		base, err = remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", since+"^{commit}"))
+		if err != nil {
+			return nil, err
 		}
-		base = *since
 	}
 	return remoteChangesGit(ctx, workdir, env, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--").Output()
 }

@@ -197,6 +197,66 @@ test('a queued request says Queued once', async ({ page }) => {
   await shot(page, 'job-waiting-desktop');
 });
 
+test('a moved agent continues on the original GitHub review', async ({ page }) => {
+  const url = 'https://github.com/example/site/pull/3';
+  const prior = finishedJob({ pull_request: { url, number: 3, commit: 'a'.repeat(40) } });
+  const running = finishedJob({ id: 'correction', status: 'running', agent: 'Codex', agent_name: 'codex', computer: 'Alder' });
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/entries**`, route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await openAgentThread(page, [prior, running], { body: null });
+  for (const [name, width, height] of [['desktop', 1440, 960], ['tablet', 820, 1180], ['wide', 1180, 820], ['phone', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByText('On Alder', { exact: true })).toBeVisible();
+    await expect(page.locator('.fresh-start a')).toHaveAttribute('href', url);
+    await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
+    await shot(page, `resume-${name}`);
+  }
+});
+
+for (const later of [false, true]) test('a moved agent waits for files until the owner confirms a fresh start' + (later ? ' after the second correction was canceled' : ''), async ({ page }) => {
+  const fresh = { job: 'correction', source: 'Birch'.repeat(12), destination: 'Alder'.repeat(12), revision: 2 };
+  const queued: ThreadJob = { ...finishedJob({}), id: fresh.job, status: 'queued', agent_name: 'codex', agent: 'Codex', fresh, waiting: `Waiting for files on ${fresh.source}` };
+  const sent: unknown[] = [];
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/entries**`, route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/fresh`, route => {
+    sent.push(route.request().postDataJSON());
+    delete queued.fresh;
+    delete queued.waiting;
+    return route.fulfill({ status: 204 });
+  });
+  const canceled = finishedJob({ id: 'later', status: 'canceled', agent_name: 'codex' });
+  await openAgentThread(page, [finishedJob({}), queued, ...(later ? [canceled] : [])], { body: null });
+  const start = page.getByRole('button', { name: 'Start afresh' });
+  for (const [name, width, height] of [['desktop', 1440, 960], ['tablet', 820, 1180], ['wide', 1180, 820], ['phone', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByText(`Waiting for files on ${fresh.source}`, { exact: true })).toBeVisible();
+    await expect(start).toBeVisible();
+    await shot(page, `wait-${name}`);
+    await start.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog').filter({ hasText: 'Start afresh?' }).last();
+    await expect(dialog).toContainText(fresh.destination);
+    await expect(dialog).toContainText(`Changes only on ${fresh.source}`);
+    expect(await dialog.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await shot(page, `confirm-${name}`);
+    await expect(dialog.getByRole('button', { name: 'Start afresh' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(start).toBeFocused();
+  }
+  expect(sent).toEqual([]);
+  await page.keyboard.press('Enter');
+  const confirm = page.getByRole('dialog').filter({ hasText: 'Start afresh?' }).last();
+
+  await expect(confirm.getByRole('button', { name: 'Start afresh' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(start).toHaveCount(0);
+  if (!later) await expect(page.locator('.request-context .status')).toHaveText('Queued');
+  await expect(page.locator('.request-context .ticket-state')).toBeFocused();
+  expect(sent).toEqual([fresh]);
+});
+
 test('the composer leaves agent inheritance to the server', async ({ page }) => {
   const submitted: Submitted = { body: null };
   await openAgentThread(page, [finishedJob({ requested_agent: 'codex', agent: 'Codex', agent_name: 'codex' })], submitted);

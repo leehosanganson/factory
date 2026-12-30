@@ -23,8 +23,18 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
-// Only move a retained checkout forward. A local draft on top of the
-// fetched commit can stay; divergent or dirty work must not be reset.
+func checkedReviewHead(ctx context.Context, source, previous, checked string) (string, restjobs.Failure) {
+	head, err := remoteChangesOutput(remoteChangesGit(ctx, source, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+	if err == nil && checked != "" && head != checked {
+		return "", restjobs.FailureReviewChanged
+	}
+	if err != nil || remoteChangesGit(ctx, source, nil, "merge-base", "--is-ancestor", previous, head).Run() != nil {
+		return "", restjobs.FailureReviewHistory
+	}
+	return head, ""
+}
+
+// A local draft on top of the fetched commit can stay. Never reset divergent or dirty work.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
 	if git("merge-base", "--is-ancestor", head, "HEAD") == nil {
@@ -54,6 +64,8 @@ func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (har
 	return harness.RunCounted(ctx, runner, task)
 }
 
+var preparationSpace = restworkspace.CheckFreshSpace
+
 // runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
 // own state directory; empty keeps the workspace's state directory.
 func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string, publisher restprovider.Publisher, stateAgent string) error {
@@ -67,27 +79,36 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A notebook follow-up starts from the notebook's current version in a workspace of its own.
 	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
 	followup := thread && notebook && job.ThreadPosition > 1
+	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
 	if thread {
 		if !remoteWorkerJobIDPattern.MatchString(job.ThreadID) || job.ThreadPosition < 1 {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureUnknown)
 		}
 		id = job.ThreadID
 		lock := ticketLock(id)
-		lock.RLock()
-		defer lock.RUnlock()
+		if continuing || claim.FreshCopy || claim.TicketStart > 0 {
+			// Replacing the ticket copy must exclude deliveries and replies too.
+			lock.Lock()
+			defer lock.Unlock()
+		} else {
+			lock.RLock()
+			defer lock.RUnlock()
+		}
 		if followup {
 			id = job.ID
 		}
 		directory = "threads"
 	}
-	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)})
-	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
-	}
+	var err error
 	var ws restworkspace.Workspace
-	resume := thread && job.ThreadPosition > 1 && !followup
-	// This Worker removed the copy after the ticket was finished. Its work was sent, so start from the project of today.
 	copies := filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)
+	resume := thread && job.ThreadPosition > 1 && !followup && !claim.FreshCopy
+	if resume && (claim.TicketStart > 0 || continuing && claim.Publication.Moved) {
+		resume, err = restworkspace.ResumeTicket(copies, id, claim.TicketStart)
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureTicketIdentity)
+		}
+	}
 	removed := resume && restworkspace.TicketRemoved(copies, id)
 	resume = resume && !removed
 	var folder *projectsfolder.Folder
@@ -101,39 +122,91 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
 		}
 	}
-	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
+	var prep *restworkspace.Preparation
+	preparationFailure := func(reason restjobs.Failure, err error) error {
+		// Closing the preparation can free the space that the checkout needed.
+		if errors.Is(err, restworkspace.ErrFreshSpace) || prep != nil && errors.Is(preparationSpace(prep.Root), restworkspace.ErrFreshSpace) {
+			reason = restjobs.FailureFreshSpace
+		}
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, reason)
+	}
+	if thread && !resume && (continuing || claim.FreshCopy || claim.TicketStart > 0) {
+		prep, err = restworkspace.BeginFreshTicket(copies, id, job.ID)
+		if err != nil {
+			return preparationFailure(restjobs.FailureWorkspace, err)
+		}
+		defer prep.Close()
+	}
 	var reviewHead, reviewSource string
 	if continuing {
 		github, ok := publisher.(*restprovider.GitHubPublisher)
 		if !ok {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return preparationFailure(restjobs.FailureWorkspace, nil)
 		}
-		reviewDir, err := os.MkdirTemp("", "factory-review-*")
-		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
-		}
-		defer os.RemoveAll(reviewDir)
-		// Check ancestry in a credential-isolated clone, not the ticket copy.
+		// Verify ancestry outside the ticket copy, even when comparison history is unavailable.
 		policy := claim.Publication
-		if reviewSource, err = github.CloneReview(ctx, policy.Repository, policy.Branch, reviewDir); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
-		}
-		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
-		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
-		}
-		if _, statErr := os.Lstat(filepath.Join(copies, id)); errors.Is(statErr, os.ErrNotExist) {
-			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
-			if err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		fetch := ctx
+		var checkedHead string
+		if prep == nil {
+			if root == "" {
+				root, err = prepareClaimedProject(ctx, config, claim)
+				if err != nil {
+					return preparationFailure(restjobs.FailureWorkspace, err)
+				}
 			}
-			resume, removed = false, true
+			reviewSource, err = os.MkdirTemp("", "factory-review-*")
+			if err != nil {
+				return preparationFailure(restjobs.FailureWorkspace, nil)
+			}
+			defer os.RemoveAll(reviewSource)
+		} else {
+			reviewSource = filepath.Join(prep.Root, "review")
+			lookup, cancelLookup := context.WithTimeout(ctx, 5*time.Second)
+			var failure restjobs.Failure
+			checkedHead, failure = github.CheckMovedReview(lookup, *policy)
+			cancelLookup()
+			if failure != "" {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, failure)
+			}
+			// Match the Worker's public Git clone budget, within the whole job limit.
+			var cancelFetch context.CancelFunc
+			fetch, cancelFetch = context.WithTimeout(ctx, 2*time.Minute)
+			defer cancelFetch()
 		}
+		if reviewSource, err = github.CloneReview(fetch, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource); err != nil {
+			if errors.Is(fetch.Err(), context.DeadlineExceeded) {
+				return preparationFailure(restjobs.FailureFetchTimeout, nil)
+			}
+			return preparationFailure(restjobs.FailureReviewFetch, nil)
+		}
+		var failure restjobs.Failure
+		reviewHead, failure = checkedReviewHead(ctx, reviewSource, policy.PreviousCommit, checkedHead)
+		if failure != "" {
+			return preparationFailure(failure, nil)
+		}
+	}
+	// From here on any failure preparing the retained folder needs a way out.
+	workspaceFailure := func(reason restjobs.Failure, err error) error {
+		if resume {
+			reason = restjobs.FailureTicketIdentity
+		}
+		return preparationFailure(reason, err)
+	}
+	source, destination := root, copies
+	if prep != nil {
+		if continuing {
+			source = reviewSource
+		}
+		destination = prep.Root
+	}
+	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: source, ResultsRoot: destination})
+	if err != nil {
+		return workspaceFailure(restjobs.FailureWorkspace, nil)
 	}
 	switch {
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
-	case removed:
+	case removed && prep == nil:
 		if ws, err = manager.CreateAgain(ctx, id); err == nil {
 			restworkspace.ForgetRemoval(copies, id)
 		}
@@ -148,15 +221,24 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if err == nil && baseBranch != "" {
 		historyCtx, cancelHistory := context.WithTimeout(ctx, min(timeout/2, 2*time.Minute))
-		historyErr := ws.PrepareHistory(historyCtx, root, reviewSource, baseBranch)
+		historyRoot := root
+		if historyRoot == "" {
+			historyRoot = source
+		}
+		historyErr := ws.PrepareHistory(historyCtx, historyRoot, reviewSource, baseBranch)
 		cancelHistory()
 		if historyErr != nil {
-			log.Printf("job %s: comparison history is unavailable", job.ID)
 			_ = remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", "-d", "refs/remotes/origin/"+baseBranch).Run()
 		}
 	}
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+		return workspaceFailure(restjobs.FailureReviewLocal, nil)
+	}
+	if err == nil && continuing && prep != nil {
+		head, err := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+		if err != nil || head != reviewHead {
+			return workspaceFailure(restjobs.FailureReviewLocal, nil)
+		}
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)
@@ -166,7 +248,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		return workspaceFailure(restjobs.FailureWorkspace, nil)
 	}
 	if claim.FolderProject != nil && startErr == nil {
 		start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, before)
@@ -179,11 +261,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		since = saved
 		if continuing {
 			if remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, reviewHead).Run() != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+				return workspaceFailure(restjobs.FailureSave, nil)
 			}
 		} else if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
 			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+				return workspaceFailure(restjobs.FailureSave, nil)
 			}
 		}
 	}
@@ -208,13 +290,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	switch {
 	case combine != nil:
 		if err := prepareNotebookCombine(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, combine); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return workspaceFailure(restjobs.FailureWorkspace, nil)
 		}
 		task = notebookCombinePrompt(task)
 	case followup && claim.NotebookFollowup != nil:
 		missing, err := prepareNotebookFollowup(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, claim.NotebookFollowup.Previous)
 		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return workspaceFailure(restjobs.FailureWorkspace, nil)
 		}
 		if missing {
 			task = notebookFreshFollowupPrompt(job.ID, task)
@@ -224,7 +306,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	case notebook:
 		if len(sources) > 0 {
 			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources, research); err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+				return workspaceFailure(restjobs.FailureWorkspace, nil)
 			}
 		}
 		ownsSources = len(sources) > 0
@@ -234,7 +316,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			ownsSources = ownsSources || created
 		}
 		if ownsSources {
-			defer removeNotebookSources(ws.WorktreePath)
+			defer func() { removeNotebookSources(ws.WorktreePath) }()
 		}
 		task = notebookTaskPrompt(job.ID, task, sources, webSources...)
 	}
@@ -242,15 +324,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
-	checkSince := ws.SourceRevision.Commit
-	if baseBranch != "" || resume {
+	checkSince := since
+	if baseBranch != "" || resume || folder != nil {
 		base, baseErr := checkMergeBase(ctx, root, ws.WorktreePath, baseBranch)
 		if baseErr == nil {
 			checkSince = base
 		} else {
-			if continuing {
-				checkSince = ""
-			}
+			log.Printf("job %s: comparison history is unavailable; using the publication or download baseline for checks", job.ID)
 			if baseBranch != "" {
 				prompt += "\nThe common starting point with origin/" + baseBranch + " is missing. Comparison history is unavailable, so make test-changed cannot select tests.\n"
 			}
@@ -267,12 +347,25 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		prompt = harness.WithAskInstruction(prompt, nonce)
 	}
+	if stateAgent != "" {
+		if err := makeAgentStateDir(ws.StatePath, stateAgent); err != nil {
+			return workspaceFailure(restjobs.FailureWorkspace, nil)
+		}
+	}
+	if prep != nil {
+		installed, err := prep.Publish(ctx, ws, claim.TicketStart)
+		if err != nil {
+			return workspaceFailure(restjobs.FailureWorkspace, err)
+		}
+		ws = installed
+		if err := prep.Close(); err != nil {
+			log.Printf("job %s: could not remove preparation: %q", job.ID, err)
+		}
+		restworkspace.ForgetRemoval(copies, id)
+	}
 	stateDir := ws.StatePath
 	if stateAgent != "" {
 		stateDir = filepath.Join(ws.StatePath, "agents", stateAgent)
-		if err := makeAgentStateDir(ws.StatePath, stateAgent); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
-		}
 	}
 	agent, sandboxed := runner.(sandboxAgent)
 	dropNotes := func() {
@@ -407,12 +500,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
-		plan.since = &checkSince
+		plan.since = checkSince
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
-		plan.since = &checkSince
+		plan.since = checkSince
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() && len(evidence.Limitations) < 4 {

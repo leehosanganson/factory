@@ -93,13 +93,18 @@ test.describe('Check this work', () => {
     await serve(page, pulled, job({ pull_request: { url: 'https://github.com/e/s/pull/3', number: 3, review: { state: 'waiting' } } }));
     await signIn(page, info);
     const ask = page.getByRole('menuitem', { name: 'Check this work', exact: true });
-    const more = (id: string) => page.locator('article.request-card').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).getByRole('button', { name: /^More/ });
-    await page.locator('[data-thread-id="pulled"]').hover();
-    await more('pulled').click();
+    async function openMenu(id: string) {
+      const title = page.locator(`[data-thread-id="${id}"]`);
+      const card = page.locator('article.request-card').filter({ has: title });
+      // A title can fit while More is offscreen. Scrolling after hover can move the card out from under the pointer.
+      await card.scrollIntoViewIfNeeded();
+      await title.hover();
+      await card.getByRole('button', { name: /^More/ }).click();
+    }
+    await openMenu('pulled');
     await expect(ask).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.locator('[data-thread-id="in-folder"]').hover();
-    await more('in-folder').click();
+    await openMenu('in-folder');
     await expect(page.getByRole('menuitem', { name: 'Send back', exact: true })).toBeVisible();
     await expect(ask).toHaveCount(0);
     await page.keyboard.press('Escape');

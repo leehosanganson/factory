@@ -46,6 +46,38 @@ func cloneGitBranch(ctx context.Context, token, origin, branch, destination stri
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }
 
+// clone --branch also accepts a tag. Fetch only the reviewed head into a new
+// repository, then check out the fetched commit without credentials.
+func fetchReview(ctx context.Context, token, origin, branch, commit, destination string, filtered bool) error {
+	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(destination) {
+		return errors.New("invalid review checkout")
+	}
+	dir, err := os.MkdirTemp("", "factory-fetch-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	format := "sha1"
+	if len(commit) == 64 {
+		format = "sha256"
+	}
+	if _, err := gitOutput(ctx, dir, "init", "--template=", "--object-format="+format, "--", destination); err != nil {
+		return err
+	}
+	options, env := githubGitOptions(token)
+	options = append(options, "-C", destination, "fetch")
+	if filtered {
+		options = append(options, "--filter=blob:none")
+	}
+	options = append(options, "--no-tags")
+	const ref = "refs/factory/review"
+	if _, err := fetchBranchFiles(ctx, dir, destination, origin, branch, ref, options, env); err != nil {
+		return err
+	}
+	_, err = gitOutput(ctx, destination, "checkout", "--detach", ref)
+	return err
+}
+
 // GitUpdateBranch fetches into a fresh bare repository. Only the token-free
 // local transfer and checkout commands read the project's Git configuration.
 func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) error {
@@ -70,29 +102,9 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 	// running Git inside the checkout; refs/factory/have names what it has.
 	options = append(options, "-c", "core.alternateRefsCommand=true", "-c", "core.attributesFile=/dev/null",
 		"--git-dir=.", "fetch", "--no-tags", "--filter=blob:none")
-	fetch, err := privateGitCommand(ctx, dir, env, append(options, "--", origin, "refs/heads/"+branch+":"+ref)...)
+	missing, err := fetchBranchFiles(ctx, dir, dir, origin, branch, ref, options, env)
 	if err != nil {
 		return err
-	}
-	if err := fetch.Run(); err != nil {
-		return errors.New("Git operation failed")
-	}
-	objects, err := gitOutput(ctx, dir, "rev-list", "--objects", "--no-object-names", "--missing=print", ref+"^{tree}")
-	if err != nil {
-		return err
-	}
-	var missing strings.Builder
-	for line := range strings.SplitSeq(objects, "\n") {
-		if id, ok := strings.CutPrefix(line, "?"); ok && isGitObjectID(id) {
-			missing.WriteString(id + "\n")
-		}
-	}
-	if missing.Len() != 0 {
-		cmd := gitProviderCommand(ctx, dir, fetch.Env, append(options, "--stdin", "--", origin)...)
-		cmd.Stdin = strings.NewReader(missing.String())
-		if err := cmd.Run(); err != nil {
-			return errors.New("Git operation failed")
-		}
 	}
 	if _, err := gitOutput(ctx, dir, "config", "uploadpack.allowFilter", "true"); err != nil {
 		return err
@@ -105,7 +117,7 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 	}
 	local := []string{"GIT_ALLOW_PROTOCOL=file"}
 	transfer := gitProviderCommand(ctx, path, local, append(prefix, "fetch", "--no-tags", "--no-recurse-submodules", "--stdin", "factory-transfer", "+"+ref+":"+tracking)...)
-	transfer.Stdin = strings.NewReader(missing.String())
+	transfer.Stdin = strings.NewReader(missing)
 	if err := transfer.Run(); err != nil {
 		return errors.New("Git operation failed")
 	}
@@ -118,6 +130,35 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 		}
 	}
 	return nil
+}
+
+// Fetch the exact branch, then only the blobs needed to check out its tip.
+func fetchBranchFiles(ctx context.Context, dir, repo, origin, branch, ref string, options, env []string) (string, error) {
+	fetch, err := privateGitCommand(ctx, dir, env, append(options, "--", origin, "refs/heads/"+branch+":"+ref)...)
+	if err != nil {
+		return "", err
+	}
+	if err := fetch.Run(); err != nil {
+		return "", errors.New("Git operation failed")
+	}
+	objects, err := gitOutput(ctx, repo, "rev-list", "--objects", "--no-object-names", "--missing=print", ref+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	var missing strings.Builder
+	for line := range strings.SplitSeq(objects, "\n") {
+		if id, ok := strings.CutPrefix(line, "?"); ok && isGitObjectID(id) {
+			missing.WriteString(id + "\n")
+		}
+	}
+	if missing.Len() != 0 {
+		cmd := gitProviderCommand(ctx, dir, fetch.Env, append(options, "--stdin", "--", origin)...)
+		cmd.Stdin = strings.NewReader(missing.String())
+		if err := cmd.Run(); err != nil {
+			return "", errors.New("Git operation failed")
+		}
+	}
+	return missing.String(), nil
 }
 
 // borrowCheckoutObjects lets the private fetch repository read the checkout's

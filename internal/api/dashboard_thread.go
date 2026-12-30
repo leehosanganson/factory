@@ -276,7 +276,9 @@ type ownerSpecification struct {
 }
 
 type submitterThreadJobResponse struct {
-	CanAccept bool `json:"can_accept,omitempty"`
+	Computer  string       `json:"computer,omitempty"`
+	Fresh     *freshChoice `json:"fresh,omitempty"`
+	CanAccept bool         `json:"can_accept,omitempty"`
 	submitterDashboardJobResponse
 	Specification ownerSpecification `json:"specification"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
@@ -469,6 +471,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			gitLabID = result.ID
 		}
 	}
+	fresh := h.freshChoice(ctx, snapshot, caller.ID, nil)
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		selected := offerPR && job.ID == pr.ID
@@ -490,7 +493,21 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
+			if latest && job.Worker != nil && index > 0 && job.Request.Agent != "" {
+				h.harness.mu.Lock()
+				if a := h.harness.agents[job.Request.Agent]; a != nil && a.moved != 0 {
+					full.Computer = h.harness.compute[job.Worker.WorkerID].name
+					if full.Computer == "" {
+						full.Computer = job.Worker.WorkerID
+					}
+				}
+				h.harness.mu.Unlock()
+			}
 			full.Waiting = h.waitingRun(job, full.Waiting)
+			if fresh != nil && fresh.Job == job.ID {
+				full.Fresh = fresh
+				full.Waiting = "Waiting for files on " + fresh.Source
+			}
 			full.CanAccept = canAccept
 			full.FolderResult = folder
 			full.CanStop = !job.Status.Terminal()
