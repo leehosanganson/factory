@@ -32,7 +32,7 @@ import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
 import { threadLabel, type Thread } from './thread-card';
 import { dueDayWords, dueWords } from './due-dates';
-import { Updated } from './updated';
+import { Updated, UpdatedLine } from './updated';
 import './project-page.css';
 
 type Directory = ReturnType<typeof useProjects>;
@@ -249,6 +249,7 @@ function FolderCaption({ folder, project, directory, csrf, hidden }: { hidden: b
     <Icon name={notebook ? 'book' : 'code'}/>
     {there ? <a href={notebook ? notebookHref(alias) : '#everything?' + new URLSearchParams({ project: alias })}>{title}</a> : <span className="folder-away">{title} · Not available</span>}
     {main ? <MainMark/> : <ProjectLock name={alias}/>}
+    {!notebook && <UpdatedLine time={folder.updated}/>}
     {directory.editable && <FolderMenu {...{ folder, project, directory, csrf }}/>}
   </div>;
 }
@@ -383,7 +384,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       {!phone && add}
     </>}
     count={phone || !main ? undefined : role === 'operator' ? <People main={main} csrf={csrf} changed={changed}/> : <ProjectLock name={main}/>}
-    messages={unread}>
+    messages={<>{!stored && <UpdatedLine time={directory.folderOf(main).updated}/>}{unread}</>}>
     {writing && <NewPage name={writing} csrf={csrf} cancel={cancel}/>}
     {canvas ? <>
       {error && <ListError message={error} pending={requests.pending} retry={retry}/>}

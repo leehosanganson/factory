@@ -453,7 +453,9 @@ Only a change counts, not opening or reading. What counts depends on the kind:
 | Note, decision, research | An open page has the time of its newest version. A list has the time of the file on the Worker. When the file is newer than the newest version, something outside Factory changed it | The people and agents of that version, on the open page |
 | Schedule | Its settings changed, or it was paused or resumed. Its runs stay a separate fact | The person who did it |
 | Picture | The time of the file on the Worker. An older Worker does not send it, and then nothing shows | Not known |
-| Code | No time. The Worker does not report the time of the last commit on the followed branch. Showing it remains part of [#1101](https://github.com/leehosanganson/factory/issues/1101). | |
+| Code | For a folder, the commit checked out when the Worker last scanned it. For a connected repository, the latest merge time the host reported to Factory. Adding a link, opening the code and editing uncommitted files do not count | Not shown |
+
+Assets sorts code by this time. Open a code folder to see **Updated** under the project title. In a project with several folders, each code folder has its own time. Assets and open projects check for newer times every 30 seconds while visible. If Factory has no time, for example with an older Worker or a repository with no known merge, it shows nothing.
 
 When you search **Assets**, even a note beyond the first 200 pages shows its file time if the Worker sends it. When Factory learns that you can no longer open a project, it removes its notes and matching text and repeats the search.
 

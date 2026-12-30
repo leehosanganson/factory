@@ -416,13 +416,17 @@ func (v viewer) folderThreads(ctx context.Context, folders []string) (threads []
 
 // CodeFolders names the code of every project the person may open, with its asset ID. It is in the order of the names,
 // in which new IDs are given too, because the known projects come in no fixed order.
-func (v viewer) CodeFolders() []codeFolder {
+func (v viewer) CodeFolders(ctx context.Context) []codeFolder {
+	var merges map[string]time.Time
+	if store, ok := v.h.manager.(restjobs.ReviewStore); ok {
+		merges, _ = store.LatestCodeMerges(ctx)
+	}
 	known, _ := v.h.knownProjects()
 	folders := []codeFolder{}
 	var refs []restjobs.AssetRef
 	for _, project := range known {
 		if !project.notebook && v.CanOpen(project.alias) {
-			folders = append(folders, codeFolder{Folder: project.alias})
+			folders = append(folders, codeFolder{Folder: project.alias, UpdatedAt: cmp.Or(project.updatedAt, merges[project.alias])})
 		}
 	}
 	slices.SortFunc(folders, func(a, b codeFolder) int { return cmp.Compare(a.Folder, b.Folder) })
@@ -1894,7 +1898,7 @@ func (v viewer) ProjectGroups(ctx context.Context) ([]projectGroupView, []codeFo
 	if err != nil {
 		return nil, nil, err
 	}
-	return v.projectGroups(access, stored), v.at(access, stored).CodeFolders(), nil
+	return v.projectGroups(access, stored), v.at(access, stored).CodeFolders(ctx), nil
 }
 
 // canvasGate decides what a person sees and moves on one canvas: the cards of folders they may open, and of the requests

@@ -516,17 +516,16 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       items.push({ key: 'schedule:' + id, assetID: asset_id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
         preview: describeSchedule(onReaderClock({ cron, time_zone })), href: scheduleHref(id), updated: Date.parse(updated_at ?? '') || 0, updatedBy: updated_by, rank: 2, textMatch: false });
     }
-    const codeIDs = new Map(code?.map(({ folder, asset_id }) => [folder, asset_id]));
+    const codeFolders = new Map(code?.map(item => [item.folder, item]));
     for (const project of projects) {
       for (const alias of project.folders) {
         const link = source?.linkURLs[alias];
         let host = source?.githubAliases.includes(alias) ? 'GitHub' : '';
         if (link) { try { host = new URL(link).hostname; } catch { /* Unknown host. */ } }
-        const id = codeIDs.get(alias);
-        if (!host && ((address.kind !== 'code' && (!id || id !== wantedID)) || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
+        const { asset_id: id, updated_at } = codeFolders.get(alias) ?? {};
+        if (!host && !updated_at && ((address.kind !== 'code' && (!id || id !== wantedID)) || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
         items.push({ key: 'code:' + alias, assetID: id, kind: 'code', project: alias, label: nameOf(alias), title: alias,
-          // The Worker does not report the last commit time on the followed branch.
-          preview: host, href: project.href, updated: 0, rank: 2, textMatch: false });
+          preview: host, href: project.href, updated: Date.parse(updated_at ?? '') || 0, rank: 2, textMatch: false });
       }
     }
     return items;

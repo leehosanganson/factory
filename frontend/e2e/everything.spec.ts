@@ -924,3 +924,31 @@ test('asset filters show pictures, linked code and active schedules from their o
   await page.locator('.every-empty').getByRole('button', { name: 'Clear' }).click();
   await expect(kindButton(page, 'All')).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('code times reorder Assets and refresh on the open project without guessing', async ({ page }) => {
+  await page.clock.install();
+  const site = minutes(3);
+  let shop: string | undefined;
+  await page.route('**/ui/api/v1/project-groups', route => route.fulfill({ json: { projects: [], code: [
+    { folder: 'site', updated_at: site }, { folder: 'shop', updated_at: shop },
+  ] } }));
+  await signIn(page, { notebooks: [renovation[0]] });
+  await openEverything(page, '?kind=code');
+  await expect(page.locator('.every-link')).toHaveText(['site', 'shop']);
+  await expect(rows(page).first().locator('time')).toHaveText('3m');
+  await expect(rows(page).last().locator('time')).toHaveCount(0);
+  shop = minutes(1);
+  await page.clock.fastForward(31_000);
+  await expect(page.locator('.every-link')).toHaveText(['shop', 'site']);
+  await page.locator('.every-link').first().click();
+  const line = page.locator('.project-page .updated-line time');
+  await expect(line).toHaveText('Updated 1 min ago');
+  await page.clock.fastForward(60_000);
+  await expect(line).toHaveText('Updated 2 min ago');
+  shop = hours(2);
+  await page.clock.fastForward(31_000);
+  await expect(line).toHaveAttribute('datetime', shop);
+  shop = undefined;
+  await page.clock.fastForward(31_000);
+  await expect(line).toHaveCount(0);
+});

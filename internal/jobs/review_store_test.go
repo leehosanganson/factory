@@ -225,3 +225,24 @@ func checkReviews(t *testing.T, store reviewTestStore) string {
 	}
 	return id
 }
+
+func TestLatestCodeMerges(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
+		store := threads.(reviewTestStore)
+		job, _, err := store.Admit("code", Request{Repository: "widget", Task: "work"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest := time.Now().UTC()
+		older, later := latest.Add(-time.Hour), latest.Add(time.Hour)
+		for number, record := range []ReviewRecord{{State: "merged", At: &latest}, {State: "merged", At: &older}, {State: "open", At: &later}, {State: "merged"}} {
+			if err := store.SaveReview(t.Context(), job.ID, number+1, record); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, err := store.LatestCodeMerges(t.Context())
+		if err != nil || len(got) != 1 || !got["widget"].Equal(latest) {
+			t.Fatalf("latest merges = %v, want widget at %v: %v", got, latest, err)
+		}
+	})
+}

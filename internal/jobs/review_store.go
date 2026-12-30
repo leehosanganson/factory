@@ -11,6 +11,7 @@ import (
 const ReviewSweep = "sweep"
 
 type ReviewStore interface {
+	LatestCodeMerges(ctx context.Context) (map[string]time.Time, error)
 	ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error)
 	ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error)
 	MarkReviewChecked(ctx context.Context, jobID string, number int, now time.Time) error
@@ -244,4 +245,47 @@ func saveReview(ctx context.Context, db reviewWriter, jobID string, number int, 
 		WHERE factory_job_reviews.state <> 'merged' OR excluded.state='merged'`,
 		jobID, number, record.State, record.Head, record.By, record.Base, at)
 	return err
+}
+
+func (m *LocalManager) LatestCodeMerges(ctx context.Context) (map[string]time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	latest := make(map[string]time.Time)
+	for _, entry := range m.jobs {
+		alias := entry.snapshot.Request.Repository
+		for _, review := range entry.reviews {
+			if review.State == "merged" && review.At != nil && review.At.After(latest[alias]) {
+				latest[alias] = *review.At
+			}
+		}
+	}
+	return latest, ctx.Err()
+}
+
+func (s *SQLiteStore) LatestCodeMerges(ctx context.Context) (map[string]time.Time, error) {
+	return latestCodeMerges(ctx, s.db, sqliteProjectSQL)
+}
+
+func (s *PostgresStore) LatestCodeMerges(ctx context.Context) (map[string]time.Time, error) {
+	return latestCodeMerges(ctx, s.db, postgresProjectSQL)
+}
+
+func latestCodeMerges(ctx context.Context, db *sql.DB, project projectSQL) (map[string]time.Time, error) {
+	rows, err := db.QueryContext(ctx, `SELECT `+project.runProject("j")+`, r.reviewed_at FROM factory_job_reviews r
+		JOIN factory_jobs j ON j.id=r.job_id WHERE r.state='merged' AND r.reviewed_at<>''`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	latest := make(map[string]time.Time)
+	for rows.Next() {
+		var alias, stamp string
+		if err := rows.Scan(&alias, &stamp); err != nil {
+			return nil, err
+		}
+		if at, err := time.Parse(time.RFC3339Nano, stamp); err == nil && at.After(latest[alias]) {
+			latest[alias] = at
+		}
+	}
+	return latest, rows.Err()
 }

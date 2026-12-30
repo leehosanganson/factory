@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { follow, ticketNews } from './asset-news';
 import { folderAddress } from './route';
 import { api } from './api';
 import { practiceProject } from './first-request';
@@ -9,7 +10,7 @@ import type { Mark } from './project-pictures';
 import { previewLoad, type PreviewCache } from './project-preview';
 
 // A folder is one notebook or code folder. there is false while no Worker reports it.
-export type Folder = { alias: string; title: string; notebook: boolean; there: boolean };
+export type Folder = { alias: string; title: string; notebook: boolean; there: boolean; updated?: string };
 // A project is one a person made (stored), or a folder that stands alone and is its own main folder.
 export type Project = { main: string; folders: string[]; name: string; href: string; mark: Mark; stored?: StoredProject };
 export type ProjectLink = Pick<Project, 'href' | 'name' | 'mark'>;
@@ -76,7 +77,7 @@ export function startFolder({ main, folders, stored }: Project, folderOf: (alias
 }
 
 // Only session aliases and the projects of the server's answer become destinations. Keep just the open folder during a Worker outage.
-export function useProjects(names: string[], folders: string[], session: string, active: string) {
+export function useProjects(names: string[], folders: string[], session: string, active: string, assets: boolean) {
   const version = useTabReturn(active);
   const [cache, setCache] = useState<PreviewCache>(() => new Map());
   const [lastOpened, setLastOpened] = useState<string>();
@@ -104,12 +105,19 @@ export function useProjects(names: string[], folders: string[], session: string,
   }, [session, hasFolders, folderKey, attempt, version]);
   const list = result?.session === session ? result.list : undefined;
   const { groups, read, signedIn } = useStoredProjects(session, active, JSON.stringify(names), version);
+  const watchingCode = !!session && (assets || !!active) && !!groups?.code?.length;
+  useEffect(() => {
+    if (!watchingCode) return;
+    const stop = follow(ticketNews, read);
+    const timer = window.setInterval(() => { if (!document.hidden) void read(); }, 30_000);
+    return () => { stop(); window.clearInterval(timer); };
+  }, [watchingCode, read]);
   const stored = groups?.projects;
   const folderOf = useCallback((alias: string): Folder => {
     const notebook = list?.find(item => item.name === alias);
     // Without the notebook list, a folder of the projects folder is tried as a notebook.
-    return { alias, title: notebook?.title || alias, notebook: !!notebook || (!list && folders.includes(alias)), there: names.includes(alias) };
-  }, [list, names, folders]);
+    return { alias, updated: groups?.code?.find(item => item.folder === alias)?.updated_at, title: notebook?.title || alias, notebook: !!notebook || (!list && folders.includes(alias)), there: names.includes(alias) };
+  }, [list, names, folders, groups?.code]);
   // A folder is listed in the project that holds it, or on its own, never twice. Until the first answer nothing is.
   const projects = useMemo((): Project[] => {
     if (!stored) return [];

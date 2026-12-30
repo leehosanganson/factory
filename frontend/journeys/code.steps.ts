@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { Given, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
+import { Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
 Given('a computer with the folder {string} that Factory does not follow yet', ({ factory }, name: string) => factory.addPlainFolder(name));
 When('I set up the folder {string} in the settings', async ({ page }, name: string) => {
@@ -123,4 +123,20 @@ Then('the reply {string} explains why checks were skipped without a verdict', as
 Then('the Board shows a failed check on {string}', async ({ page }, title: string) => {
   const card = page.locator('article.ticket').filter({ has: page.getByRole('button', { name: title, exact: true }) });
   await expect(card.getByRole('img', { name: 'A check failed' })).toBeVisible();
+});
+
+When('I open the code list in Assets', async ({ page }) => {
+  await openPage(page, 'Assets');
+  await page.getByRole('group', { name: 'Kind', exact: true }).getByRole('button', { name: 'Code', exact: true }).click();
+});
+Then('the time on {string} matches the time when I open it', async ({ page }, name: string) => {
+  const link = page.getByRole('link', { name, exact: true });
+  const row = page.getByRole('list', { name: 'Assets' }).getByRole('listitem').filter({ has: link });
+  const time = row.locator('time');
+  await expect(time).toBeVisible();
+  const stamp = await time.getAttribute('datetime');
+  await row.getByRole('link').click();
+  const opened = page.locator('.project-page .updated-line time');
+  await expect(opened).toHaveText(/^Updated /);
+  expect(Date.parse((await opened.getAttribute('datetime'))!)).toBe(Date.parse(stamp!));
 });

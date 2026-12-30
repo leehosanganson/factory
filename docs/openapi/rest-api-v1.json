@@ -5408,6 +5408,7 @@
         "properties": {
           "name": {"type": "string"},
           "versioned": {"type": "boolean"},
+          "updated_at": {"type": "string", "format": "date-time", "description": "Commit time of the checked-out code, when reported by the Worker."},
           "state": {"type": "string"},
           "reason": {"type": "string"},
           "kind": {"type": "string"},
@@ -7506,6 +7507,7 @@
           "projects": { "type": "array", "items": { "$ref": "#/components/schemas/ProjectGroup" } },
           "code": { "type": "array", "description": "The code of each folder the caller may open that is not a notebook.", "items": { "type": "object", "required": [ "folder" ], "additionalProperties": false, "properties": {
             "folder": { "type": "string" },
+            "updated_at": { "type": "string", "format": "date-time", "description": "Last known code commit or confirmed repository merge, when available." },
             "asset_id": { "$ref": "#/components/schemas/AssetID" }
           } } }
         }

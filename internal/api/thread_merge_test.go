@@ -465,6 +465,11 @@ func TestMergeRecoversMissingTime(t *testing.T) {
 	check(true)
 	f.handler.config.GitHubReviewer = nil
 	check(true)
+	f.handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
+	code := f.handler.viewerOf(alice).CodeFolders(t.Context())
+	if len(code) != 1 || !code[0].UpdatedAt.Equal(at) {
+		t.Fatalf("code after recovering the merge time = %+v, want %v", code, at)
+	}
 }
 
 func TestMergeHeaderUsesRecordedActor(t *testing.T) {
