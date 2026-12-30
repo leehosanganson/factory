@@ -547,6 +547,20 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 			t.Errorf("advisory %v: %+v", advisory, got.result.Checks)
 		}
 	}
+	t.Run("a program left running", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Checks = []sandbox.CheckSpec{
+			{Name: "late pass", Argv: []string{"sh", "-c", "sleep 1.5 &"}, Advisory: true, TimeoutSeconds: 1},
+			{Name: "late skip", Argv: []string{"sh", "-c", `sleep 1.5 & mkdir "$FACTORY_CHECK_SKIPPED"`}, Advisory: true, TimeoutSeconds: 1},
+			{Name: "never ends", Argv: []string{"sh", "-c", `sleep 6 & mkdir "$FACTORY_CHECK_SKIPPED"`}, Advisory: true, TimeoutSeconds: 30},
+		}
+		got := runAgent(t, spec, baseProject, nil)
+		for i, want := range []sandbox.CheckReason{sandbox.CheckTimeout, sandbox.CheckTimeout, sandbox.CheckCannotRun} {
+			if check := got.result.Checks[i]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != want {
+				t.Errorf("%s = %+v, want %s", check.Name, check, want)
+			}
+		}
+	})
 	t.Run("configured", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{

@@ -86,6 +86,10 @@ func quickMakeCheck(makefile, name string) bool {
 	found := false
 	inCheck := false
 	for line := range strings.SplitSeq(makefile, "\n") {
+		// Make expands $(shell …) in a recipe line even when the shell would see only a comment.
+		if inCheck && strings.HasPrefix(line, "\t") && strings.Contains(line, "#") {
+			return false
+		}
 		code, _, _ := strings.Cut(line, "#")
 		code = strings.TrimSpace(code)
 		if code == "" {
@@ -104,9 +108,8 @@ func quickMakeCheck(makefile, name string) bool {
 			continue
 		}
 		if inCheck {
-			// Make passes a # in a recipe on to the shell, so it does not end the command here.
 			cmd := strings.TrimLeft(strings.TrimSpace(line), "@- ")
-			if strings.ContainsAny(cmd, "#&;|$`\\") {
+			if strings.ContainsAny(cmd, "&;|$`\\") {
 				return false
 			}
 			switch cmd {

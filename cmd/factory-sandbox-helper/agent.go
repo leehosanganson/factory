@@ -695,12 +695,13 @@ func runCheck(ctx context.Context, project string, env []string, marker string, 
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
-	case checkCtx.Err() == nil && cmd.ProcessState != nil && checkoutput.Skipped(cmd.ProcessState.ExitCode(), marker):
+	case checkCtx.Err() != nil:
+		// A check may end just after its time ran out; that is not a result.
+		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout}
+	case err == nil && checkoutput.Skipped(cmd.ProcessState.ExitCode(), marker):
 		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
 	case err == nil:
 		return sandbox.CheckResult{Outcome: sandbox.CheckPassed}
-	case checkCtx.Err() != nil:
-		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout}
 	case errors.As(err, &exit):
 		return sandbox.CheckResult{Outcome: sandbox.CheckFailed}
 	default:
