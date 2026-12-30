@@ -73,6 +73,10 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	return snapshot, false, nil
 }
 
+func (s *SQLiteStore) AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
+	return s.AssignThreadAgentAs(id, key, actor, operator, agent, start)
+}
+
 func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
@@ -295,7 +299,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		if ticket.PlanGoal == "" || !ValidAgentName(ticket.PlanAgent) {
 			return ThreadSnapshot{}, false, ErrInvalidInput
 		}
-		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true, "", ""); err != nil {
+		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true, stepAssignment{}); err != nil {
 			return ThreadSnapshot{}, false, err
 		}
 	}
@@ -313,24 +317,33 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 }
 
 func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return s.assignAgent(id, idempotencyKey, actorID, operator, agent, start, "", "")
+	return s.assignAgent(id, idempotencyKey, actorID, operator, agent, start, stepAssignment{})
+}
+
+type stepAssignment struct {
+	ordinaryOnly    bool
+	checker, person string
+}
+
+func (s *PostgresStore) AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
+	return s.assignAgent(id, key, actor, operator, agent, start, stepAssignment{ordinaryOnly: true})
 }
 
 func (s *PostgresStore) AssignStepOwner(id, key, actor string, operator bool, person string) (AgentAssignment, error) {
 	if _, err := normalizePrincipalID(person); err != nil {
 		return AgentAssignment{}, err
 	}
-	return s.assignAgent(id, key, actor, operator, "", false, "", person)
+	return s.assignAgent(id, key, actor, operator, "", false, stepAssignment{person: person})
 }
 
 func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string) (AgentAssignment, error) {
 	if strings.TrimSpace(key) == "" || builder == "" || checker == "" || !ValidAgentName(builder) || !ValidAgentName(checker) || builder == checker || builder == AgentAutomatic || checker == AgentAutomatic {
 		return AgentAssignment{}, ErrInvalidInput
 	}
-	return s.assignAgent(id, key, actor, operator, builder, true, checker, "")
+	return s.assignAgent(id, key, actor, operator, builder, true, stepAssignment{checker: checker})
 }
 
-func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator bool, agent string, start bool, checker, person string) (AgentAssignment, error) {
+func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator bool, agent string, start bool, step stepAssignment) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -351,7 +364,7 @@ func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return AgentAssignment{}, errors.New("lock PostgreSQL admission")
 	}
-	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start, checker, person)
+	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start, step)
 	if err != nil {
 		return AgentAssignment{}, err
 	}
@@ -361,7 +374,8 @@ func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator
 	return result, nil
 }
 
-func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool, checker, person string) (AgentAssignment, error) {
+func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool, step stepAssignment) (AgentAssignment, error) {
+	checker, person := step.checker, step.person
 	var submitter, owner string
 	var completedAt sql.NullTime
 
@@ -408,6 +422,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	var jobID string
 	if n := len(current.Steps); n > 0 && !current.Steps[n-1].State.Terminal() {
+		if step.ordinaryOnly {
+			return AgentAssignment{}, ErrStepActive
+		}
 		if checker != "" {
 			return AgentAssignment{}, ErrInvalidTransition
 		}

@@ -233,11 +233,10 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		}
 	}
 	var result restjobs.AgentAssignment
-	if input.Owner != nil {
-		if _, byAgent := actingAgent(r); byAgent {
-			writeAgentRefusal(w, "Only a person can change ticket steps.")
-			return
-		}
+	_, byAgent := actingAgent(r)
+	if byAgent && (input.Owner != nil || input.Step != nil) {
+		err = restjobs.ErrStepActive
+	} else if input.Owner != nil {
 		current, readErr := h.viewer(r, caller).OwnThread(threadID)
 		if readErr != nil {
 			h.writeManagerError(w, readErr)
@@ -255,10 +254,6 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		}
 		result, err = threadStore.AssignStepOwner(threadID, key, caller.ID, caller.Role == "operator", owner)
 	} else if step := input.Step; step != nil {
-		if _, byAgent := actingAgent(r); byAgent {
-			writeAgentRefusal(w, "Only a person can change ticket steps.")
-			return
-		}
 		assign := step.Action == "assign"
 		if input.Checker != nil || input.Start != nil || key != "" || step.Job == "" || step.Kind != "build" && step.Kind != "check" || !assign && step.Action != "skip" && step.Action != "take" || assign != (agent != "") || agent == restjobs.AgentAutomatic {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Choose an agent, skip the step or take it yourself.")
@@ -271,7 +266,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		}
 		result, err = threadStore.ChangeTicketStep(r.Context(), threadID, caller.ID, caller.Role == "operator", step.Job, step.Kind, step.Previous, agent)
 	} else if input.Checker != nil {
-		if _, byAgent := actingAgent(r); byAgent {
+		if byAgent {
 			writeAgentRefusal(w, "Only a person can start ticket steps.")
 			return
 		}
@@ -290,9 +285,13 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	} else {
-		result, err = threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
+		// Older pages send start:false for Undo, without a job or expected agent.
+		result, err = threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, byAgent || !start)
 	}
 	switch {
+	case errors.Is(err, restjobs.ErrStepActive) && byAgent:
+		writeAgentRefusal(w, "Only a person can change ticket steps.")
+		return
 	case errors.Is(err, restjobs.ErrStepRunning):
 		writeError(w, http.StatusConflict, "step_running", err.Error())
 		return
@@ -302,7 +301,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	case errors.Is(err, restjobs.ErrStepNamed):
 		writeError(w, http.StatusConflict, "step_named", err.Error())
 		return
-	case errors.Is(err, restjobs.ErrInvalidTransition):
+	case errors.Is(err, restjobs.ErrStepActive), errors.Is(err, restjobs.ErrInvalidTransition):
 		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
 		return
 	case err != nil:

@@ -313,6 +313,8 @@ type ThreadStore interface {
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
+	// AssignOrdinaryAgentAs refuses to edit an active step, including one started concurrently.
+	AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty holder keeps

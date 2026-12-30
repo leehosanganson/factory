@@ -9,6 +9,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 func TestTicketStepAssignment(t *testing.T) {
@@ -45,7 +46,7 @@ func TestTicketStepWait(t *testing.T) {
 }
 
 func TestPostgresTicketStepBoard(t *testing.T) {
-	for _, action := range []string{"assign", "skip", "take", "partner", "running", "person", "clear", "automatic", "build"} {
+	for _, action := range []string{"assign", "skip", "take", "partner", "running", "person", "clear", "automatic", "build", "connected", "undo"} {
 		t.Run(action, func(t *testing.T) {
 			s, h := newPostgresRemoteWorkerHTTPFixture(t)
 			const other = "another-checker-offline"
@@ -82,7 +83,10 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				return c.Attempt
 			}
 			put("alice", `{"agent":"builder","checker":"tester"}`, "start", 200)
-			if action != "build" {
+			if action == "undo" {
+				put("alice", `{"agent":"another-checker-offline"}`, "replace", 200)
+				must(s.FinishRemoteAttempt(claim(other), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
+			} else if action != "build" {
 				must(s.FinishRemoteAttempt(claim("builder"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
 			}
 			if action == "running" {
@@ -93,6 +97,35 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 			body := `{"agent":"another-checker-offline"}`
 			put("bob", body, "denied", 404)
 			switch action {
+			case "connected", "undo":
+				if action == "connected" {
+					assign := func(body string) *httptest.ResponseRecorder {
+						r := httptest.NewRequest(http.MethodPut, "/v1/threads/"+id+"/agent", strings.NewReader(body))
+						r.Header.Set("Content-Type", "application/json")
+						res := httptest.NewRecorder()
+						h.ServeAgent(res, r, restserver.Principal{ID: "alice", Role: "submitter"}, testAgent)
+						return res
+					}
+					explicit := fmt.Sprintf(`{"agent":"","step":{"job_id":%q,"kind":"check","previous":"tester","action":"skip"}}`, before.Jobs[i].ID)
+					for _, choice := range []string{explicit, `{"agent":"","owner":"bob"}`, body, `{"agent":""}`} {
+						res := assign(choice)
+						if res.Code != 403 || !strings.Contains(res.Body.String(), "agent_not_allowed") || !strings.Contains(res.Body.String(), "Only a person can change ticket steps.") {
+							t.Errorf("connected agent: %s got %d", choice, res.Code)
+						}
+					}
+					pair := id
+					id = create("ordinary-agent")
+					if res := assign(body); res.Code != 200 || read().Thread.Agent != other {
+						t.Errorf("ordinary assignment got %d", res.Code)
+					}
+					id = pair
+				} else if !strings.Contains(put("alice", `{"agent":"builder","start":false}`, "undo", 409), "step_changed") {
+					t.Fatal("missing stale undo reason")
+				}
+				after := read()
+				if after.Thread.Agent != "tester" || after.Thread.Owner != before.Thread.Owner || after.Steps[i] != before.Steps[i] || len(after.Jobs) != i+1 || after.Jobs[i].Status != restjobs.StatusQueued || after.Jobs[i].Request.Agent != "tester" {
+					t.Fatal("refusal changed the queued check")
+				}
 			case "partner", "running", "automatic":
 				code := "step_running"
 				if action == "partner" {

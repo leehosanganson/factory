@@ -321,6 +321,8 @@ export function writeAgent(threadID: string, agent: string, csrf: string, start 
   }, agentRefusal);
 }
 
+const activeStep = (thread: Partial<Thread>) => !!thread.ticket_turn && thread.status === 'in_progress';
+
 const stopJob = (jobID: string, csrf: string) => send(`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/cancel`, csrf, { method: 'POST' },
   () => 'The work was not stopped. Open the ticket to stop it.');
 
@@ -351,7 +353,8 @@ export function assignThread({ thread, value, options, csrf, changed }: {
         changed({ ...answer.thread, assigned_agent: answer.thread?.assigned_agent ?? choice.name });
         return answer;
       },
-      // Taking back an assignment that started work stops that work; otherwise the earlier agent is set again.
+      // A queued step may already have passed to the next agent by the time Undo runs.
+      canUndo: (answer) => !!answer.job || !activeStep(answer.thread ?? thread),
       undo: async (answer) => {
         if (answer.job) return stopJob(answer.job.id, csrf);
         const back = await writeAgent(thread.id, previousAgent, csrf, false) ?? {};
@@ -366,7 +369,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
   const owner = choice.kind === 'person' ? choice.id : '';
   // Taking or skipping a queued step cancels its job. Never split that into
   // a clear and an owner write, or offer Undo that would start another job.
-  if (thread.ticket_turn && thread.status === 'in_progress') {
+  if (activeStep(thread)) {
     return runAction({
       label: owner ? `Assigned to ${name}.` : 'Step skipped.',
       run: async () => {

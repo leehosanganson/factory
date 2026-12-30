@@ -848,7 +848,7 @@ type threadWriter interface {
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadJobAs(threadID, idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, restjobs.Snapshot, bool, error)
-	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error)
+	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start, ordinaryOnly bool) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error)
 	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
@@ -980,9 +980,12 @@ func (t threadChanges) StartTicketSteps(id, key, actor string, operator bool, bu
 	return store.StartTicketSteps(id, key, actor, operator, builder, checker)
 }
 
-func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error) {
+func (t threadChanges) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start, ordinaryOnly bool) (restjobs.AgentAssignment, error) {
 	if err := t.check(id); err != nil {
 		return restjobs.AgentAssignment{}, err
+	}
+	if ordinaryOnly {
+		return t.store.AssignOrdinaryAgentAs(id, idempotencyKey, actorID, operator, agent, start)
 	}
 	return t.store.AssignThreadAgentAs(id, idempotencyKey, actorID, operator, agent, start)
 }

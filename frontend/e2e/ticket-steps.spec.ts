@@ -347,6 +347,29 @@ test('Board menu keeps the checker and explains a refused assignment', async ({ 
   }
 });
 
+test('Board offers Undo only for an ordinary assignment, not a replaced step', async ({ page }, info) => {
+  const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
+  const ordinary = todoRow('ordinary', 'Print labels', { status: 'in_progress', assigned_agent: 'tester' });
+  const state = await mockTickets(page, [ordinary, { ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', [...agents, { name: 'audit', label: 'Auditor', ready: true }]);
+  await signIn(page, info);
+  for (const id of ['ordinary', 'pair']) {
+    await card(page, id).getByRole('button', { name: /Assignee: Tester/ }).click();
+    await page.getByRole('menuitemradio', { name: 'Auditor', exact: true }).click();
+    const toast = page.locator('.action-toast');
+    await expect(toast).toContainText('Assigned to Auditor.');
+    const undo = toast.getByRole('button', { name: 'Undo' });
+    if (id === 'ordinary') {
+      await undo.click();
+      await expect.poll(() => state.agentPuts.at(-1)?.agent).toBe('tester');
+    } else {
+      await expect(undo).toHaveCount(0);
+      await page.keyboard.press('z');
+      await expect(toast).toContainText('Assigned to Auditor.');
+      expect(state.agentPuts.map(p => p.agent)).toEqual(['audit', 'tester', 'audit']);
+    }
+  }
+});
+
 test('one card names the turn without a decision', async ({ page }, info) => {
   const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
   await mockTickets(page, [{ ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', agents);

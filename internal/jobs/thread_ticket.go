@@ -242,6 +242,10 @@ func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
 	return snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
 }
 
+func (m *LocalManager) AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
+	return m.AssignThreadAgentAs(id, key, actor, operator, agent, start)
+}
+
 func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {

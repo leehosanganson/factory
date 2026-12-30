@@ -46,6 +46,14 @@ Feature: Build and check on one ticket
     And I try to assign "Write the recipe slowly" to Tester during the build
     Then the Board keeps Claude Code and says the step is running
 
+  Scenario: A connected agent cannot clear a step for me
+    When I connect my own agent "Writer"
+    And I open the project "kitchen"
+    And I give "Write the recipe slowly" to Claude Code and Tester
+    Then I see Build, Check and Approve in order
+    When I open the Board
+    Then my agent cannot clear the step on "Write the recipe slowly"
+
   Scenario: Skip the check on a short ticket
     When I ask "Claude Code" to "Write three ideas"
     Then the agent answers "I wrote a note with three ideas."
