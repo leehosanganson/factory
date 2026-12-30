@@ -752,7 +752,7 @@ func TestSQLiteStoreBackupRestoresProviderOutcomeHistoryAndIdempotency(t *testin
 	}
 	defer restored.CloseStore()
 	got, err := restored.Get(job.ID)
-	if err != nil || got.Status != StatusSucceeded || got.Provider == nil || *got.Provider != outcome {
+	if err != nil || got.Status != StatusSucceeded || got.Provider == nil || !got.Provider.Equal(outcome) {
 		t.Fatalf("restored job = (%+v, %v)", got, err)
 	}
 	history, err := restored.History(job.ID)
@@ -1564,7 +1564,7 @@ func TestSQLiteStorePersistsProviderOutcomeAcrossRestart(t *testing.T) {
 	}
 	defer reopened.CloseStore()
 	got, err := reopened.Get(job.ID)
-	if err != nil || got.Provider == nil || *got.Provider != want {
+	if err != nil || got.Provider == nil || !got.Provider.Equal(want) {
 		t.Fatalf("provider outcome = (%+v,%v)", got.Provider, err)
 	}
 }

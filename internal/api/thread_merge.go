@@ -117,8 +117,8 @@ func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot 
 
 // approvablePullRequest is the only pull request an otherwise redacted Job may expose.
 func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapshot) *ownerPullRequest {
-	pr := &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number, Commit: job.Provider.Commit}
-	h.loadReview(ctx, job, pr)
+	pr := &ownerPullRequest{branch: job.Provider.Branch, URL: job.Provider.URL, Number: job.Provider.Number, Commit: job.Provider.Commit}
+	h.loadReview(ctx, job, pr, false)
 	if !h.canMerge(job, pr) {
 		return nil
 	}
@@ -236,7 +236,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	defer cancel()
 	repository, number := job.Provider.Repository, job.Provider.Number
 	review := publisher.ReviewFresh(ctx, repository, number, job.ID)
-	if review == nil {
+	if !review.MatchesDelivery(repository, number, job.Provider.Branch) {
 		writeMergeError(w, restprovider.ErrMergeUnavailable)
 		return
 	}
@@ -244,7 +244,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, 409, "thread_closed", "This request is already done.")
 		return
 	}
-	if review.State != "merged" && !restprovider.ValidHeadSHA(job.Provider.Commit) {
+	if !restprovider.ValidHeadSHA(job.Provider.Commit) {
 		writeError(w, 422, "not_available", "Factory cannot check which change would merge. Review it on GitHub.")
 		return
 	}
@@ -279,7 +279,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			return restjobs.ErrNotFound
 		}
 		pr := h.mergeTarget(current)
-		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
+		if pr == nil || pr.ID != job.ID || !pr.Provider.Equal(*job.Provider) {
 			return restjobs.ErrNotFound
 		}
 		return checkBase(shownBase, base)
@@ -302,16 +302,59 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 
-	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID)
+	if result.AlreadyMerged {
+		// After an unclear PUT, MergeIf reports the destination SHA, not the source we showed.
+		if review.State != "merged" {
+			review = publisher.ReviewFresh(ctx, repository, number, job.ID)
+			if !review.MatchesDelivery(repository, number, job.Provider.Branch) || review.State != "merged" {
+				writeMergeError(w, restprovider.ErrMergeUnavailable)
+				return
+			}
+		}
+		if review.Head == "" {
+			writeError(w, 422, "not_available", "Factory couldn’t confirm which commit merged.")
+			return
+		}
+		if !strings.EqualFold(review.Head, head) {
+			writeMergeError(w, restprovider.ErrMergeHeadChanged)
+			return
+		}
+	} else {
+		// The pinned PUT confirms the source even if GitHub cannot return merge credit yet.
+		merged := publisher.ReviewFresh(ctx, repository, number, job.ID)
+		if merged.MatchesDelivery(repository, number, job.Provider.Branch) && merged.State == "merged" && strings.EqualFold(merged.Head, head) {
+			review = merged
+		} else {
+			review = &restprovider.PullRequestReview{State: "merged", Head: head, Base: review.Base}
+		}
+	}
+	approval := restjobs.ApprovedReview{JobID: job.ID, Number: number, Record: reviewRecord(review)}
+	others := deliveredReviews(job)[1:]
+	for i := range others {
+		h.loadReview(ctx, job, &others[i], false)
+	}
+	if mergeBlocker(others) != "" {
+		if err := store.SaveApprovedReview(r.Context(), threadID, approval); err != nil {
+			log.Printf("approve: could not save merged review of #%d: %v", number, err)
+		}
+		if !result.AlreadyMerged {
+			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
+				log.Printf("approve: could not record merge of #%d: %v", number, err)
+			}
+		}
+		writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, snapshot, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
+		return
+	}
+	completed, err := store.CompleteApprovedThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID, approval)
 	if err != nil {
-		// A newer run or owner arrived while GitHub merged. The merge cannot be undone, so say it happened.
+		// A concurrent change or failed save cannot undo the merge.
 		log.Printf("approve: merged pull request #%d of Thread %s but could not complete it: %v", number, threadID, err)
 		if !result.AlreadyMerged {
 			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
 				log.Printf("approve: could not record the merge of pull request #%d of Thread %s: %v", number, threadID, err)
 			}
 		}
-		writeError(w, http.StatusConflict, "merged_not_done", fmt.Sprintf("Pull request #%d was merged, but the request changed at the same moment and stays open. Refresh it.", number))
+		writeError(w, http.StatusConflict, "merged_not_done", fmt.Sprintf("Pull request #%d was merged, but Factory could not mark the ticket done. Refresh it.", number))
 		return
 	}
 	// Record the merge once: when this call merged the pull request, or when it

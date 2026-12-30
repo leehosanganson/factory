@@ -205,7 +205,7 @@ func TestRunConfiguredPostgresStoreIntegration(t *testing.T) {
 		released = true
 		<-providerDone
 		confirmed, found := lookupProvider()
-		if !found || confirmed != outcome {
+		if !found || !confirmed.Equal(outcome) {
 			t.Fatalf("injected provider lookup after simulated delay=(%+v,%t), want matching test outcome", confirmed, found)
 		}
 		for name, mutate := range map[string]func() error{
@@ -241,7 +241,7 @@ func TestRunConfiguredPostgresStoreIntegration(t *testing.T) {
 			t.Fatalf("provider observation changed job=(%+v,%v)", unresolved, err)
 		}
 		observation, err := recoveryStore.ProviderObservation(job.ID)
-		if err != nil || observation.Outcome != confirmed || observation.ObservedAt.IsZero() {
+		if err != nil || !observation.Outcome.Equal(confirmed) || observation.ObservedAt.IsZero() {
 			t.Fatalf("provider observation=(%+v,%v)", observation, err)
 		}
 		history, err := recoveryStore.History(job.ID)

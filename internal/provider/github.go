@@ -300,6 +300,7 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 		return 0, "", errors.New("GitHub request transport failed")
 	}
 	defer resp.Body.Close()
+	observeReviewLimit(ctx, resp)
 	status := resp.StatusCode
 	if method == http.MethodPatch && status == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
 		return status, "", ErrUncertain

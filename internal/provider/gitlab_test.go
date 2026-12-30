@@ -527,3 +527,45 @@ func TestGitLabPublisherRejectsOversizeResponse(t *testing.T) {
 		t.Fatal("Reconcile() accepted a response over the size limit")
 	}
 }
+
+func TestGitLabReview(t *testing.T) {
+	for _, tc := range []struct{ name, state, sha, user, legacy, wantState, wantHead, wantBy string }{
+		{"open", "opened", "abc1234", "", "", "waiting", "abc1234", ""},
+		{"merged", "merged", "abc1234", "Fern", "Older", "merged", "abc1234", "Fern"},
+		{"legacy", "merged", "abc1234", "", "Lee", "merged", "abc1234", "Lee"},
+		{"anonymous", "merged", "invalid", "", "", "merged", "", ""},
+		{"closed", "closed", "abc1234", "Fern", "", "closed", "abc1234", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeGitLab(t)
+			publisher := fake.publisher(t, noPush)
+			link := fake.server.URL + "/" + gitLabTestProject + "/-/merge_requests/3"
+			const mergedAt = "2026-02-01T10:00:00Z"
+			fake.override = func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, fake.mergeRequest(3, func(fields map[string]any) {
+					fields["state"], fields["sha"] = tc.state, tc.sha
+					fields["merge_commit_sha"] = "def5678"
+					fields["author"] = map[string]string{"username": "Author"}
+					fields["merged_at"] = mergedAt
+					if tc.user != "" {
+						fields["merge_user"] = map[string]string{"username": tc.user}
+					}
+					if tc.legacy != "" {
+						fields["merged_by"] = map[string]string{"username": tc.legacy}
+					}
+				}))
+			}
+			review := publisher.Review(t.Context(), gitLabTestProject, 3, link, "run-1")
+			if review == nil || review.State != tc.wantState || review.Head != tc.wantHead || review.By != tc.wantBy || review.Base != "main" {
+				t.Fatalf("unexpected review: %+v", review)
+			}
+			if tc.state == "merged" {
+				if review.At == nil || review.At.Format(time.RFC3339) != mergedAt {
+					t.Errorf("merge time = %v", review.At)
+				}
+			} else if review.At != nil {
+				t.Errorf("unexpected merge time: %v", review.At)
+			}
+		})
+	}
+}

@@ -199,7 +199,7 @@ func TestRESTServerProcessPublishesToGitLabThroughConfiguredProvider(t *testing.
 	job, body := getProcessJobResponse(t, client, baseURL, submitted.ID, apiKey)
 	branch := "factory/job/" + submitted.ID
 	want := restjobs.ProviderOutcome{Provider: "gitlab", Repository: runtimeGitLabProject, Number: 1, URL: fake.server.URL + "/group/sub/project/-/merge_requests/1", Branch: branch, Commit: job.Provider.Commit, State: "open"}
-	if *job.Provider != want {
+	if !job.Provider.Equal(want) {
 		t.Fatalf("stored provider outcome = %+v, want %+v", *job.Provider, want)
 	}
 	pushed, err := exec.Command("git", "--git-dir", fake.bare, "rev-parse", "refs/heads/"+branch).Output()

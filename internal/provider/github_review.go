@@ -12,12 +12,19 @@ import (
 // PullRequestReview contains the decision shown to the request owner and the
 // branch the pull request merges into.
 type PullRequestReview struct {
-	FactoryBy string     `json:"factory_by,omitempty"`
-	State     string     `json:"state"`
-	By        string     `json:"by,omitempty"`
-	At        *time.Time `json:"at,omitempty"`
-	Base      string     `json:"base,omitempty"`
-	Head      string     `json:"-"`
+	number                         int
+	project, sourceProject, branch string
+	FactoryBy                      string     `json:"factory_by,omitempty"`
+	State                          string     `json:"state"`
+	By                             string     `json:"by,omitempty"`
+	At                             *time.Time `json:"at,omitempty"`
+	Base                           string     `json:"base,omitempty"`
+	Head                           string     `json:"-"`
+}
+
+// MatchesDelivery binds a host response to the branch actually published, which may belong to an earlier run.
+func (r *PullRequestReview) MatchesDelivery(repository string, number int, branch string) bool {
+	return r != nil && r.number == number && r.project == repository && r.sourceProject == repository && branch != "" && r.branch == branch
 }
 
 type reviewCache struct {
@@ -62,6 +69,9 @@ func (g *GitHubPublisher) review(ctx context.Context, repository string, number 
 func (c *reviewCache) lookup(ctx context.Context, endpoint, run string, fresh bool, read func(context.Context, string) *PullRequestReview) *PullRequestReview {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
+	if reviewPoll(ctx) != nil {
+		return read(ctx, endpoint)
+	}
 	c.Lock()
 	entry := c.entries[endpoint]
 	if !fresh && entry != nil && entry.run == run && (entry.expires.IsZero() || time.Now().Before(entry.expires)) {
@@ -116,29 +126,47 @@ type reviewUser struct {
 }
 
 func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *PullRequestReview {
+	type repo struct {
+		FullName string `json:"full_name"`
+	}
 	var pr struct {
+		Number   int        `json:"number"`
 		State    string     `json:"state"`
 		Merged   *bool      `json:"merged"`
 		MergedAt *time.Time `json:"merged_at"`
 		MergedBy reviewUser `json:"merged_by"`
 		Head     struct {
-			SHA string `json:"sha"`
+			SHA  string `json:"sha"`
+			Ref  string `json:"ref"`
+			Repo repo   `json:"repo"`
 		} `json:"head"`
 		Base struct {
-			Ref string `json:"ref"`
+			Repo repo   `json:"repo"`
+			Ref  string `json:"ref"`
 		} `json:"base"`
 	}
 	if g.doJSON(ctx, http.MethodGet, endpoint, nil, &pr) != nil || pr.Merged == nil {
 		return nil
 	}
+	head := pr.Head.SHA
+	if !ValidHeadSHA(head) {
+		head = ""
+	}
+	result := &PullRequestReview{number: pr.Number, project: pr.Base.Repo.FullName, sourceProject: pr.Head.Repo.FullName, branch: pr.Head.Ref, Base: pr.Base.Ref, Head: head}
 	if *pr.Merged {
-		return &PullRequestReview{State: "merged", By: pr.MergedBy.Login, At: pr.MergedAt, Base: pr.Base.Ref}
+		result.State, result.By, result.At = "merged", pr.MergedBy.Login, pr.MergedAt
+		return result
 	}
 	if pr.State == "closed" {
-		return &PullRequestReview{State: "closed", Base: pr.Base.Ref}
+		result.State = "closed"
+		return result
 	}
 	if pr.State != "open" {
 		return nil
+	}
+	if reviewPoll(ctx) != nil {
+		result.State = "waiting"
+		return result
 	}
 	latest := make(map[string]PullRequestReview)
 	for page := 1; page <= 10; page++ {
@@ -165,11 +193,8 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		}
 		if len(reviews) < 100 {
 			review := overallReview(latest)
-			review.Base = pr.Base.Ref
-			if ValidHeadSHA(pr.Head.SHA) {
-				review.Head = pr.Head.SHA
-			}
-			return review
+			result.State, result.By, result.At = review.State, review.By, review.At
+			return result
 		}
 	}
 	return nil // Never report approval from a partial review history.
