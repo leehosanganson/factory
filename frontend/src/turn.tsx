@@ -19,6 +19,7 @@ export type Turn = { mine: boolean; owner: boolean; name?: string; tone: string 
 // someone else's failed run under Done (threadLane), where nobody has to act, so it waits for nobody here either.
 // The server says only what this viewer may do about undelivered work, so that waits for them or for nobody.
 export function personTurn(thread: RequestFields & Pick<Thread, 'mine' | 'owner' | 'owner_name' | 'owner_mine'>): Turn | undefined {
+  if (thread.backlog) return undefined;
   const { key, tone } = requestStatus(thread);
   if (key !== 'needs_you' && key !== 'review' && key !== 'failed' && !(key === 'todo' && thread.owner)) return undefined;
   if (key === 'failed' && thread.mine === false) return undefined;

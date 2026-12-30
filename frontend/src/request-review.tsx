@@ -373,7 +373,7 @@ function ChangesLink({ job, lands }: { job: Job; lands?: boolean }) {
   const pull = pullLink(job);
   if (!pull) return null;
   const name = cr.review(pull.number, lands ? pull.review?.base : undefined);
-  return <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>Review changes</a>;
+  return <a className="pr-link result-place" href={pull.url} target="_blank" rel="noreferrer noopener" aria-label={name} title={name}>Review {cr.gitlab ? 'MR !' : 'PR #'}{pull.number}</a>;
 }
 
 // ResultLinks says where one run's result is. While Approve is offered (lands), DecisionRow has the link and this names the branch.
@@ -1227,7 +1227,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
     decision={deciding ? ({ earlier, showResult, pending, sendBack }) => {
-      const back = canSendBack(thread, threadJobs, review.threadReadOnly) && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
+      const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}
       </button>;

@@ -128,7 +128,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(pageFields["threads"], &operatorSummaries); err != nil || len(operatorSummaries) != 1 {
 		t.Fatalf("decode operator summaries: count=%d err=%v", len(operatorSummaries), err)
 	}
-	assertJSONKeys("uncompleted operator summary", operatorSummaries[0], "id", "status", "state", "created_at", "updated_at", "position", "asset_id", "blocked_count", "start_pending")
+	assertJSONKeys("uncompleted operator summary", operatorSummaries[0], "id", "status", "state", "created_at", "updated_at", "position", "backlog", "asset_id", "blocked_count", "start_pending")
 	var snapshotSequence, nextSequence uint64
 	if err := json.Unmarshal(pageFields["snapshot_sequence"], &snapshotSequence); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode operator continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	assertJSONKeys("completed operator summary", olderSummaries[0], "id", "status", "state", "created_at", "updated_at", "position", "asset_id", "blocked_count", "start_pending", "completed_at")
+	assertJSONKeys("completed operator summary", olderSummaries[0], "id", "status", "state", "created_at", "updated_at", "position", "backlog", "asset_id", "blocked_count", "start_pending", "completed_at")
 	if olderPage.Threads[0].ID != completed.Thread.ID || olderPage.Threads[0].Status != restjobs.ThreadStatusInProgress || !olderPage.Threads[0].CreatedAt.Equal(completed.Thread.CreatedAt) || !olderPage.Threads[0].UpdatedAt.Equal(completed.Thread.UpdatedAt) || olderPage.Threads[0].Completed == nil || !olderPage.Threads[0].Completed.Equal(*completed.Thread.CompletedAt) {
 		t.Fatalf("completed operator summary=%+v, want ID %q, in_progress, original timestamps, and completion time %v", olderPage.Threads[0], completed.Thread.ID, completed.Thread.CompletedAt)
 	}
@@ -192,7 +192,7 @@ func TestThreadListPaginationAuthOwnershipAndRedaction(t *testing.T) {
 	if err := json.Unmarshal(terminalList.Body.Bytes(), &terminalSummaryFields); err != nil || len(terminalSummaryFields.Threads) != 1 {
 		t.Fatalf("decode terminal thread summaries: count=%d err=%v", len(terminalSummaryFields.Threads), err)
 	}
-	assertJSONKeys("terminal thread summary", terminalSummaryFields.Threads[0], "id", "status", "state", "created_at", "updated_at", "position", "asset_id", "blocked_count", "start_pending")
+	assertJSONKeys("terminal thread summary", terminalSummaryFields.Threads[0], "id", "status", "state", "created_at", "updated_at", "position", "backlog", "asset_id", "blocked_count", "start_pending")
 	owned := principalRequest(handler, http.MethodGet, "/v1/threads?limit=1", "", namedPrincipalToken("alice"))
 	var ownedPage struct {
 		Threads    []restjobs.ThreadSummary `json:"threads"`
@@ -785,7 +785,7 @@ func TestSubmitterThreadAndJobInspectionExposeVerificationOnlyAtTerminal(t *test
 			if err := json.Unmarshal(root["thread"], &thread); err != nil {
 				t.Fatalf("decode %s Thread: %v", label, err)
 			}
-			threadKeys := []string{"id", "status", "state", "created_at", "updated_at", "position", "asset_id", "blocked_count", "start_pending", "title", "owner", "owner_name", "owner_mine", "mine", "project"}
+			threadKeys := []string{"id", "status", "state", "created_at", "updated_at", "position", "backlog", "asset_id", "blocked_count", "start_pending", "title", "owner", "owner_name", "owner_mine", "mine", "project"}
 			if terminal {
 				// A finished Thread whose only check passed names that pass and its count, never the check itself.
 				threadKeys = append(threadKeys, "check", "check_count")
@@ -1235,12 +1235,12 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 			t.Errorf("dashboard Thread list exposed %q: %s", private, firstPage.Body.String())
 		}
 	}
-	pageFields := assertKeys("first page", firstPage.Body.Bytes(), "threads", "snapshot_sequence", "next_sequence", "has_more")
+	pageFields := assertKeys("first page", firstPage.Body.Bytes(), "threads", "supports_backlog", "snapshot_sequence", "next_sequence", "has_more")
 	var firstSummaries []json.RawMessage
 	if err := json.Unmarshal(pageFields["threads"], &firstSummaries); err != nil || len(firstSummaries) != 1 {
 		t.Fatalf("decode first-page summaries: count=%d err=%v", len(firstSummaries), err)
 	}
-	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "asset_id", "blocked_count", "start_pending", "owner_mine", "run_agent")
+	currentFields := assertKeys("current summary", firstSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "backlog", "asset_id", "blocked_count", "start_pending", "owner_mine", "run_agent")
 	if string(currentFields["run_agent"]) != `"Any agent"` {
 		t.Errorf("unknown working agent: %s", currentFields["run_agent"])
 	}
@@ -1280,12 +1280,12 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if olderPage.Code != http.StatusOK {
 		t.Fatalf("dashboard Thread continuation status=%d body=%s", olderPage.Code, olderPage.Body.String())
 	}
-	olderFields := assertKeys("continuation page", olderPage.Body.Bytes(), "threads", "snapshot_sequence", "has_more")
+	olderFields := assertKeys("continuation page", olderPage.Body.Bytes(), "threads", "supports_backlog", "snapshot_sequence", "has_more")
 	var olderSummaries []json.RawMessage
 	if err := json.Unmarshal(olderFields["threads"], &olderSummaries); err != nil || len(olderSummaries) != 1 {
 		t.Fatalf("decode continuation summaries: count=%d err=%v", len(olderSummaries), err)
 	}
-	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "asset_id", "blocked_count", "start_pending", "completed_at", "owner_mine", "run_agent")
+	completedFields := assertKeys("completed summary", olderSummaries[0], "id", "title", "status", "state", "created_at", "updated_at", "position", "backlog", "asset_id", "blocked_count", "start_pending", "completed_at", "owner_mine", "run_agent")
 	var completedID, completedStatus string
 	var completedCreatedAt, completedUpdatedAt, completedAt time.Time
 	for key, target := range map[string]*time.Time{

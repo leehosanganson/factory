@@ -384,7 +384,7 @@ test('a draft dropped on the Working heading is sent once, also when only what w
 for (const older of [true, false]) {
   test(`a search that finds nothing ${older ? 'says that older requests were not searched' : 'says only that when every request is loaded'}`, async ({ page }) => {
     await mockTickets(page, rows());
-    await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: rows(), has_more: older } }));
+    await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: rows(), has_more: older, next_cursor: older ? 'next' : undefined } }));
     await signIn(page, test.info());
     await expect(card(page, 'ask')).toBeVisible();
     await page.locator('.page-actions .filter-button').click();

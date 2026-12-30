@@ -410,6 +410,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
+			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
 			}
@@ -457,7 +458,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	// Folder names are read before any lock: they consult the GitHub and link registries.
 	var folders restjobs.FolderEligibility
 	if request.FolderProjects && h.folders != nil {
-		taken := h.folderTaken()
+		inDatabase, err := h.blockedFolders(r.Context())
+		if err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
+		inUse := h.folderTaken()
+		taken := func(name string) bool { return inUse(name) || inDatabase(name) }
 		folders = h.folders.workerFolders(request.WorkerID, request.BootID)
 		folders.Names = slices.DeleteFunc(folders.Names, taken)
 		folders.Notebooks = slices.DeleteFunc(folders.Notebooks, taken)
@@ -642,7 +649,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var agentPrompt string
 	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
-		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning)
+		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning, reply)
 	}
 	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
 	if !reply {
@@ -698,6 +705,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
+	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || job.ThreadID == "") {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if claim.Harness.Revision != 0 || claim.Harness.Agent != "" {
 		// A key goes only to an agent that reported it can use the key's provider.
 		h.harness.mu.Lock()

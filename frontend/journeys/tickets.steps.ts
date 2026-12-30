@@ -45,6 +45,14 @@ When('I add {string} to the ticket assets', async ({ page }, title: string) => {
   await ticket.getByRole('searchbox', { name: 'Find asset' }).fill(title);
   await ticket.getByRole('option').filter({ hasText: title }).click();
 });
+Then('the reply links to {string} and {string} under Made', async ({ page }, first: string, second: string) => {
+  const made = review(page).locator('[data-kind="agent_reply"]').getByText('Made:', { exact: true }).locator('+ ul');
+  for (const title of [first, second]) {
+    const changed = review(page).getByRole('region', { name: 'Changed' }).getByRole('link').filter({ hasText: title });
+    await expect(changed).toHaveAttribute('href', /^#request\/.+/);
+    await expect(made.getByRole('link', { name: title })).toHaveAttribute('href', (await changed.getAttribute('href'))!);
+  }
+});
 Then('I see {string} under Changed', async ({ page }, title: string) => {
   await expect(review(page).getByRole('region', { name: 'Changed' }).getByRole('link').filter({ hasText: title })).toBeVisible();
 });
@@ -488,6 +496,32 @@ async function carryCard(page: Page, title: string, above: string) {
   await expect(card(above)).toBeVisible();
   await carry(page, card(title), card(above));
 }
+When('I put {string} in the phone Backlog sheet', async ({ page }, title: string) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPage(page, 'Board');
+  await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
+  await expect(page.getByRole('dialog', { name: 'Backlog' }).getByRole('button', { name: title })).toBeVisible();
+});
+When('I undo the move from the sheet', async ({ page }) => {
+  await page.getByRole('dialog', { name: 'Backlog' }).getByRole('button', { name: 'Undo', exact: true }).click();
+  await page.keyboard.press('Escape');
+});
+When('I put {string} in Backlog with the keyboard', async ({ page }, title: string) => {
+  await openPage(page, 'Board');
+  await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
+  await expect(page.getByRole('complementary', { name: 'Backlog' }).getByText(title)).toBeVisible();
+});
+Then('I see when {string} last changed in Backlog', async ({ page }, title: string) => {
+  const ticket = page.getByRole('complementary', { name: 'Backlog' }).getByRole('article').filter({ hasText: title });
+  await expect(ticket.locator('time')).toHaveText('now');
+});
+Then('only {string} is in Todo', ({ page }, title: string) => expect(todoTitles(page)).toHaveText([title]));
+When('I drag {string} from Backlog above {string}', async ({ page }, title: string, above: string) => {
+  const source = page.getByRole('complementary', { name: 'Backlog' }).getByRole('button', { name: title });
+  const saved = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/position') && response.request().postDataJSON().backlog === false);
+  await source.dragTo(lane(page, 'Todo').filter({ hasText: above }), { targetPosition: { x: 40, y: 3 } });
+  expect((await saved).status()).toBe(200);
+});
 When('I drag {string} to Working', async ({ page }, title: string) => {
   await openPage(page, 'Board');
   const ticket = lane(page, 'Todo').filter({ hasText: title });

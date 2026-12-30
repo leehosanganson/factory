@@ -524,6 +524,10 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
+		if h.notes != nil && h.onlyInDatabase(r.Context(), person.NotebookNames()) {
+			writePageAnswer(w, nil, errNotebookNotAvailable)
+			return
+		}
 		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", person.pageSearch(q)); ok {
 			writeNotebookAnswer(w, h.withPageIDs("", person.OpenPages(data)))
 		}
@@ -545,6 +549,12 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 	if !projectsfolder.ValidName(route.name) || !person.CanOpen(route.name) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
+	}
+	if !route.inDatabase() {
+		if err := h.refuseInDatabase(r.Context(), route.name); err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
 	}
 	if route.result != "" {
 		h.serveNotebookResult(w, r, route, caller)
@@ -583,7 +593,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		if !ok {
 			return
 		}
-		data = withReviewField(data, "web_research", h.webResearchError(route.name) == "")
+		data = withReviewField(data, "web_research", h.webResearchError(r.Context(), route.name) == "")
 		// The folder is named as the launcher shows it, so the page can say where to put source files.
 		writeNotebookAnswer(w, withReviewField(data, "folder", path.Join(h.folders.display, route.name, projectsfolder.SourcesDir)))
 		return
@@ -937,7 +947,7 @@ type notebookSummary struct {
 	Title string `json:"title"`
 }
 
-// listNotebooks answers from the Worker's last folder report, so it needs no call.
+// listNotebooks answers from the Worker's last folder report and the database, so it needs no call.
 func listNotebooks(w http.ResponseWriter, person viewer) {
 	ready := person.Notebooks()
 	if ready == nil {
@@ -1127,7 +1137,21 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		})
 	}
-	op, err := p.h.notebooks.enqueue(kind, notebook, raw)
+	var op *notebookOp
+	enqueue := func() { op, err = p.h.notebooks.enqueue(kind, notebook, raw) }
+	if p.h.notes != nil && notebook != "" && !slices.Contains(notebookReadKinds, kind) {
+		limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+		guardErr := p.h.notes.GuardWorkerWrite(limited, notebook, enqueue)
+		cancel()
+		if errors.Is(guardErr, restjobs.ErrNotebookNotOnWorker) {
+			return nil, errNotebookMoving
+		}
+		if guardErr != nil {
+			return nil, locationFailure(ctx, guardErr)
+		}
+	} else {
+		enqueue()
+	}
 	switch {
 	case errors.Is(err, errNotebookBusy):
 		return nil, refuse("", func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) })

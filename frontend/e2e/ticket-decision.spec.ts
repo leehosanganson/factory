@@ -4,7 +4,7 @@ import { mockEvents } from './tickets-mock.js';
 import { oldContainers, openReview as openMock, requestID, result, review, runningJob } from './review-mock.js';
 import { awkwardReview, expectNothingBroken } from './awkward-samples.js';
 
-// The decision row: checks, "Review changes", Send back and Approve stay at the bottom of the reading column.
+// The decision row: checks, "Review PR #3", Send back and Approve stay at the bottom of the reading column.
 //
 // | Awkward case                                   | Test                                                         |
 // | ---------------------------------------------- | ------------------------------------------------------------ |
@@ -93,7 +93,7 @@ for (const [width, height] of sizes) test(`the decision stays while a long reply
       await scrollTo(page, part);
       for (const target of [row(page).locator('.check-mark'), link(page), button(page, 'Send back'), approve(page)]) expect(await inSight(page, target), `${place} ${part}`).toBe(true);
     }
-    await expect(link(page)).toHaveText('Review changes');
+    await expect(link(page)).toHaveText('Review PR #3');
     await expect(link(page)).toHaveAttribute('href', pull);
     await expect(link(page)).toHaveAttribute('target', '_blank');
     const area = await box(row(page));
@@ -133,7 +133,7 @@ test('without a pull request there is no link', async ({ page }) => {
 test('the link says what it does wherever else the change is named', async ({ page }) => {
   await openReview(page, { ...long, assets: [{ kind: 'pull_request', group: 'changed', title: 'Pull request #3', url: pull, href: pull, job_id: 'run-1', project: 'site', at }],
     jobs: [result({ reply, pull_request: { url: pull, number: 3, can_merge: true, review: { state: 'waiting', base: 'main' } } })] });
-  await expect(row(page).getByRole('link')).toHaveText(['Review changes']);
+  await expect(row(page).getByRole('link')).toHaveText(['Review PR #3']);
   await expect(row(page).getByRole('link')).toHaveAccessibleName('Review changes, pull request #3 into main');
   await expect(review(page).getByRole('link', { name: '#3', exact: true })).toHaveCount(0);
 });
@@ -730,7 +730,7 @@ for (const place of ['pop-up', 'page']) test(`no focused control hides behind th
     if (seen.row) inRow.push(seen.name);
     if (seen.name === 'Approve') break;
   }
-  expect(inRow).toEqual(['Project tests', 'Review changes', 'Send back', 'Approve']);
+  expect(inRow).toEqual(['Project tests', 'Review PR #3', 'Send back', 'Approve']);
 });
 
 test('only Tab moves a half covered field: a press or a closing dialog does not', async ({ page }) => {

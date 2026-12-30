@@ -22,8 +22,9 @@ import (
 
 // viewer is one person, and what they may open as of one read of the project access.
 type viewer struct {
-	h      *Handler
-	caller restserver.Principal
+	locations context.Context
+	h         *Handler
+	caller    restserver.Principal
 	// teammate is true for a submitter signed in to the dashboard, who also reads other people's tickets.
 	// A submitter with an API token opens only their own.
 	teammate bool
@@ -134,6 +135,7 @@ func (h *Handler) recentAccessReader() accessReader {
 // viewer is a person in a request: who asks, or another person the request names, such as a new assignee.
 func (h *Handler) viewer(r *http.Request, person restserver.Principal) viewer {
 	v := h.viewerOf(person)
+	v.locations = r.Context()
 	v.teammate = person.Role == "submitter" && isDashboardSubmitter(r)
 	if agent, ok := actingAgent(r); ok && agent.Project != "" {
 		v = v.within(agent.scope())
@@ -147,6 +149,13 @@ func (h *Handler) viewer(r *http.Request, person restserver.Principal) viewer {
 // viewerOf is a person outside a request.
 func (h *Handler) viewerOf(person restserver.Principal) viewer {
 	return viewer{h: h, caller: person, access: h.accessReader()}
+}
+
+func (v viewer) notebookContext() context.Context {
+	if v.locations != nil {
+		return v.locations
+	}
+	return context.Background()
 }
 
 // within holds the viewer to the project of an agent. Without a scope it changes nothing.
@@ -514,12 +523,13 @@ func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
 // may only while the project is available, and a project of the projects folder stays readable while its
 // Worker is away; an operator also reads what a removed project left behind.
 func (v viewer) ReadsProject(alias string) bool {
-	return v.CanOpen(alias) && (v.operator() || v.h.repositoryAllowed(alias) || slices.Contains(v.h.folderAliases(), alias))
+	return v.CanOpen(alias) && (v.operator() || v.CanStartIn(alias) || slices.Contains(v.h.folderAliases(v.notebookContext()), alias))
 }
 
 // CanStartIn reports whether the person may give a project new work now.
 func (v viewer) CanStartIn(alias string) bool {
-	return v.CanOpen(alias) && v.h.repositoryAllowed(alias)
+	allowed, _, _ := v.h.repositoryAdmission(v.notebookContext(), alias)
+	return v.CanOpen(alias) && allowed
 }
 
 // Projects lists the projects whose tickets a teammate reads.
@@ -537,7 +547,7 @@ func (v viewer) Projects() []string {
 	if h.gitLinkOffered() {
 		aliases = append(aliases, h.gitLinks.aliases()...)
 	}
-	return v.openNames(append(aliases, h.folderAliases()...))
+	return v.openNames(append(aliases, h.folderAliases(v.notebookContext())...))
 }
 
 func (v viewer) openNames(aliases []string) []string {
@@ -827,13 +837,13 @@ type threadWriter interface {
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (restjobs.AgentAssignment, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (restjobs.ThreadSnapshot, error)
 	SetThreadWorkingAs(id, actorID string, operator, working bool) (restjobs.ThreadSnapshot, error)
-	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error)
+	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (restjobs.ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error)
-	MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error)
+	MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (restjobs.ThreadSnapshot, error)
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (restjobs.ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (restjobs.ThreadSnapshot, error)
@@ -974,9 +984,9 @@ func (t threadChanges) SetThreadWorkingAs(id, actorID string, operator, working 
 	})
 }
 
-func (t threadChanges) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.AssignThreadOwnerAs(id, actorID, operator, newOwner)
+		return t.store.AssignThreadOwnerWithBacklogAs(id, actorID, operator, newOwner, backlog)
 	})
 }
 
@@ -1010,9 +1020,9 @@ func (t threadChanges) CompleteThreadAs(id, principalID string, operator bool) (
 	})
 }
 
-func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string) (restjobs.ThreadSnapshot, error) {
+func (t threadChanges) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (restjobs.ThreadSnapshot, error) {
 	return t.change(id, func() (restjobs.ThreadSnapshot, error) {
-		return t.store.MoveThreadAs(id, actorID, operator, above, below)
+		return t.store.MoveThreadAs(id, actorID, operator, above, below, backlog)
 	})
 }
 
@@ -1662,15 +1672,20 @@ func (s scheduleChanges) RunNow(id string) (restjobs.ScheduleRun, error) {
 	return s.store.RunScheduleNow(id, s.person.caller.ID, s.person.operator())
 }
 
-// Notebooks lists the ready notebooks the person may open, or returns nil when the folder report is stale.
+// Notebooks lists the ready notebooks the person may open. It returns nil when readyNotebooks does. It also does when the
+// folder report is stale and they may open none of the database's, so the answer does not tell that there are some.
 func (v viewer) Notebooks() []FolderProject {
-	return slices.DeleteFunc(v.h.readyNotebooks(), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
+	open := slices.DeleteFunc(v.h.readyNotebooks(v.notebookContext()), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
+	if len(open) == 0 && !v.h.folders.fresh() {
+		return nil
+	}
+	return open
 }
 
-// NotebookNames names what Notebooks lists, or returns nil when the folder report is stale.
+// NotebookNames names what Notebooks lists, or returns nil as it does.
 func (v viewer) NotebookNames() []string { return notebookNames(v.Notebooks()) }
 
-// AskNotebook asks the Worker about a notebook the person may open. The bool is false when it did not answer.
+// AskNotebook asks a notebook the person may open, wherever it is kept. The bool is false when it did not answer.
 func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMessage, bool) {
 	return v.askNotebook(ctx, kind, name, map[string]string{})
 }

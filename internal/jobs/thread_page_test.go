@@ -43,6 +43,9 @@ func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgre
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.Exec(`UPDATE factory_threads SET backlog=true WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
 	second := time.Now().UTC().Add(2 * time.Second).Truncate(time.Second)
 	answered := second.Add(500123 * time.Microsecond)
 	for agent, at := range map[string]time.Time{"pi": second, "codex": answered} {
@@ -71,6 +74,9 @@ func checkThreadPageUpgrade(t *testing.T, s discussionStore, db *sql.DB, postgre
 		t.Errorf("job_ids = %s, want []", fields["job_ids"])
 	}
 	row := page.Threads[0]
+	if !row.Backlog || !snapshot.Thread.Backlog {
+		t.Error("upgrade lost Backlog membership in the list or ticket")
+	}
 	if !row.UpdatedAt.Equal(answered) || row.UpdatedBy != (Changer{ChangerAgent, "codex"}) {
 		t.Errorf("last change = %s by %+v, want %s by codex", row.UpdatedAt, row.UpdatedBy, answered)
 	}

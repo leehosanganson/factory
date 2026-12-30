@@ -133,8 +133,23 @@ func checkAgentKeyLimit(t *testing.T, store AgentKeyStore) {
 func checkOldAgentKey(t *testing.T, store AgentKeyStore, db *sql.DB, ledger string, version int, migrate func(context.Context) error) {
 	t.Helper()
 	ctx := context.Background()
+	// Put the pre-Backlog trigger back before dropping the column it now watches.
+	files, name := migrationFiles, "migrations/0065_thread_started_at.sql"
+	if ledger == "factory_rest_schema_migrations" {
+		files, name = postgresMigrationFiles, "postgres_migrations/0073_thread_started_at.sql"
+	}
+	prior, err := files.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, trigger, ok := strings.Cut(string(prior), "DROP TRIGGER ")
+	if !ok {
+		t.Fatal("missing board trigger")
+	}
 	rewindBlockers(t, db, ledger == "factory_rest_schema_migrations")
 	for _, statement := range append(rewindLastUpdated(strings.Contains(ledger, "rest")),
+		"DROP TRIGGER "+trigger,
+		`ALTER TABLE factory_threads DROP COLUMN backlog`,
 		`ALTER TABLE factory_agent_keys DROP COLUMN access_mode`, `ALTER TABLE factory_agent_keys DROP COLUMN project_id`,
 		fmt.Sprintf(`DELETE FROM %s WHERE version>=%d`, ledger, version),
 		`INSERT INTO factory_agent_keys(id,name,key_hash,kind,principal_id,username,credential,created_at_ms,last_used_at_ms) VALUES('old','Claude','hash-old','password','olga','olga','',1790000000000,0)`,

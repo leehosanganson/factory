@@ -127,7 +127,7 @@ func runLastThreadChange(t *testing.T, store changeStore) string {
 	})
 	start := "2027-01-02"
 	field("the dates", bob, func() error { _, err := store.AssignThreadDatesAs(id, "bob", false, "2027-01-05", &start); return err })
-	same("a place on the board", func() error { _, err := store.MoveThreadAs(id, "alice", false, other, ""); return err })
+	same("a place on the board", func() error { _, err := store.MoveThreadAs(id, "alice", false, other, "", nil); return err })
 	goal, err := store.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Spring"})
 	if err != nil {
 		t.Fatal(err)

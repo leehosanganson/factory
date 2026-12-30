@@ -178,6 +178,18 @@ Feature: Tickets from the first idea to done
     And I comment "@Claude Code which shop is open?"
     Then the agent answers "The shop by the station."
 
+  Scenario: Ask for tickets without sending the result back
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I comment "@Claude Code Write the decision down and make the tickets."
+    Then the agent answers "I wrote it down and made two tickets."
+    And the reply links to "Find a table" and "Paint the sign" under Made
+    And I see "Find a table" under Changed
+    And I see "Paint the sign" under Changed
+    And the Board shows "Write three ideas" under "Ready to review"
+    And the Board shows "Find a table" under "Todo"
+    And the Board shows "Paint the sign" under "Todo"
+
   Scenario: An agent writes the decision down and makes the tickets
     Given the ticket "Sell our vegetables"
     When I name the agent "Product"
@@ -251,6 +263,21 @@ Feature: Tickets from the first idea to done
   Scenario: Follow a ticket from left to right
     Given the ticket "Water plants"
     Then the Board columns read "Todo, Working, Needs you, Ready to review, Done" from left to right
+
+  Scenario: Undo a move without closing Backlog on a phone
+    Given the ticket "Water plants"
+    When I put "Water plants" in the phone Backlog sheet
+    And I undo the move from the sheet
+    Then only "Water plants" is in Todo
+
+  Scenario: Keep an idea in Backlog until it is time to plan it
+    Given the tickets "Water plants" and "Buy seeds" in "Garden"
+    When I put "Water plants" in Backlog with the keyboard
+    Then I see when "Water plants" last changed in Backlog
+    Then only "Buy seeds" is in Todo
+    When I drag "Water plants" from Backlog above "Buy seeds"
+    Then "Water plants" is above "Buy seeds" in Todo
+    And that order survives a reload: "Water plants", then "Buy seeds"
 
   Scenario: Put the first job first without a mouse
     Given the ticket "Water plants"

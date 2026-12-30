@@ -201,7 +201,7 @@ func TestHandOffWithSourcesOnAStaleReportSaysTheNotebookIsUnreachable(t *testing
 	*clock = clock.Add(folderReportTTL + time.Second)
 	// Admission refuses a repository the stale report no longer lists before it reads the sources, so this
 	// is the report going stale between those two reads.
-	message := handler.notebookSourcesError(restjobs.Request{Repository: "plan", Task: "x", Sources: []string{"a.pdf"}})
+	message := handler.notebookSourcesError(t.Context(), restjobs.Request{Repository: "plan", Task: "x", Sources: []string{"a.pdf"}})
 	if !strings.Contains(message, "can't be reached right now") {
 		t.Fatalf("stale report message = %q", message)
 	}

@@ -23,6 +23,13 @@ import (
 // newPostgresAPIStore opens a store in a schema of its own, which goes away with the test.
 func newPostgresAPIStore(t *testing.T, connections int, jobs restjobs.Config) *restjobs.PostgresStore {
 	t.Helper()
+	store, _ := newPostgresAPIDatabase(t, connections, jobs)
+	return store
+}
+
+// newPostgresAPIDatabase also returns the connection of the store, for what no call of the store can do.
+func newPostgresAPIDatabase(t *testing.T, connections int, jobs restjobs.Config) (*restjobs.PostgresStore, *sql.DB) {
+	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
 		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
@@ -63,7 +70,7 @@ func newPostgresAPIStore(t *testing.T, connections int, jobs restjobs.Config) *r
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
-	return store
+	return store, db
 }
 
 func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, *Handler) {
@@ -71,6 +78,12 @@ func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, 
 	store := newPostgresAPIStore(t, 1, restjobs.Config{
 		QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024,
 	})
+	return store, newPostgresRemoteWorkerHandler(t, store)
+}
+
+// newPostgresRemoteWorkerHandler starts a server on the store. A second one is what the first is after a restart.
+func newPostgresRemoteWorkerHandler(t *testing.T, store *restjobs.PostgresStore) *Handler {
+	t.Helper()
 	principalHandler := newPrincipalTestHandler(t, store,
 		restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true},
 		restserver.PrincipalConfig{ID: "bob", Role: "submitter", Enabled: true},
@@ -87,8 +100,7 @@ func newPostgresRemoteWorkerHTTPFixture(t *testing.T) (*restjobs.PostgresStore, 
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	return store, handler
+	return handler
 }
 
 func claimFolderJob(handler *Handler, id string) *httptest.ResponseRecorder {

@@ -14,10 +14,29 @@ import (
 // RemotePublicationPolicy is Controller-selected, never derived from task text.
 // An empty policy records that publication is disabled for this attempt.
 type RemotePublicationPolicy struct {
-	BaseURL    string `json:"base_url,omitempty"`
-	Provider   string `json:"provider,omitempty"`
-	Repository string `json:"repository,omitempty"`
-	BaseBranch string `json:"base_branch,omitempty"`
+	BaseURL        string `json:"base_url,omitempty"`
+	Provider       string `json:"provider,omitempty"`
+	Repository     string `json:"repository,omitempty"`
+	BaseBranch     string `json:"base_branch,omitempty"`
+	Branch         string `json:"branch,omitempty"`
+	PullNumber     int    `json:"pull_number,omitempty"`
+	PreviousCommit string `json:"previous_commit,omitempty"`
+}
+
+func (p RemotePublicationPolicy) Destination() RemotePublicationPolicy {
+	p.Branch, p.PullNumber, p.PreviousCommit = "", 0, ""
+	return p
+}
+
+func (p RemotePublicationPolicy) TargetBranch(id string) string {
+	if p.Branch != "" {
+		return p.Branch
+	}
+	return "factory/job/" + id
+}
+
+func (p RemotePublicationPolicy) ValidContinuation() bool {
+	return p.Provider == ProviderGitHub && p.PullNumber > 0 && strings.HasPrefix(p.Branch, "factory/job/") && validJobID(strings.TrimPrefix(p.Branch, "factory/job/")) && (len(p.PreviousCommit) == 40 || len(p.PreviousCommit) == 64) && validCommitID(p.PreviousCommit)
 }
 
 type RemotePublicationResult struct {
@@ -84,6 +103,9 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 }
 
 func (p RemotePublicationPolicy) matchesOutcome(outcome ProviderOutcome) bool {
+	if p.PullNumber != 0 && (outcome.Number != p.PullNumber || outcome.Branch != p.Branch) {
+		return false
+	}
 	if outcome.Provider != p.Provider || outcome.Repository != p.Repository {
 		return false
 	}
@@ -95,6 +117,9 @@ var remotePublicationBranchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.
 func (p RemotePublicationPolicy) valid() bool {
 	if p == (RemotePublicationPolicy{}) {
 		return true
+	}
+	if p != p.Destination() && !p.ValidContinuation() {
+		return false
 	}
 	if p.Provider == ProviderGitLab {
 		if !ValidGitLabOrigin(p.BaseURL) {
@@ -118,7 +143,7 @@ func (s *PostgresStore) RecordRemotePublicationCommit(a AttemptHandle, commit st
 // BindRemotePublicationPolicy returns the original policy on claim retries,
 // even if the operator has since changed Controller configuration.
 func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy RemotePublicationPolicy) (RemotePublicationPolicy, error) {
-	if !policy.valid() {
+	if !policy.valid() || policy != policy.Destination() {
 		return RemotePublicationPolicy{}, ErrInvalidInput
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -152,6 +177,21 @@ func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy Remo
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return RemotePublicationPolicy{}, errors.New("read remote publication policy")
+	}
+	if policy.Provider == ProviderGitHub {
+		// Use the last confirmed result, even across failed and answer-only runs.
+		err = tx.QueryRowContext(ctx, `SELECT o.provider_json::json->>'branch', o.provider_json::json->>'number', o.provider_json::json->>'commit'
+		 FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
+		 JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
+		 JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id
+		 WHERE j.job_id=$1 AND o.provider_json::json->>'provider'='github' AND o.provider_json::json->>'repository'=$2 AND p.policy_json::json->>'base_branch'=$3
+		 ORDER BY prev.position DESC LIMIT 1`, a.JobID, policy.Repository, policy.BaseBranch).Scan(&policy.Branch, &policy.PullNumber, &policy.PreviousCommit)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return RemotePublicationPolicy{}, err
+		}
+		if !policy.valid() {
+			return RemotePublicationPolicy{}, ErrInvalidInput
+		}
 	}
 	encoded, _ := json.Marshal(policy)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_publication_policy(job_id,generation,policy_json) VALUES($1,$2,$3)`, a.JobID, a.Generation, string(encoded)); err != nil {

@@ -20,13 +20,14 @@ export const statusEntry = (key: StatusKey): Status => ({ key, ...statuses[key] 
 export type DeliveryFields = { state: string; can_retry?: boolean; can_check?: boolean; can_allow?: boolean; commit?: string; computer?: { online: boolean } };
 
 // RequestFields are the request fields that decide its status. A goal row or a notification carries only some of them.
-export type RequestFields = { delivery?: string | DeliveryFields; state?: string; started_at?: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
+export type RequestFields = { backlog?: boolean; delivery?: string | DeliveryFields; state?: string; started_at?: string; status: string; outcome?: string; queued?: boolean; stopping?: boolean; completed_at?: string };
 
 // A person and a running agent share a lane, but only the person has a start time on the ticket.
 export const personWorking = (request: RequestFields) => request.state === 'working' && !!request.started_at;
 
 // Older servers omit state. Keep this fallback in step with jobs.DeriveThreadState.
 export function requestStatus(request: RequestFields): Status {
+  if (request.backlog && !request.completed_at && (request.state ?? request.status) === 'todo') return { ...statusEntry('todo'), word: 'Backlog' };
   if (!request.completed_at && typeof request.delivery === 'object' && request.delivery) return statusEntry(request.delivery.state === 'sending' ? 'working' : 'needs_you');
   if (request.state && Object.hasOwn(statuses, request.state)) return statusEntry(request.state as StatusKey);
   if (request.completed_at) return statusEntry('done');

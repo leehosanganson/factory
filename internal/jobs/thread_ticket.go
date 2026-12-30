@@ -11,6 +11,7 @@ import (
 // Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
+	Backlog    bool     `json:"backlog,omitempty"`
 	Criteria   []string `json:"criteria,omitempty"`
 	Repository string   `json:"repository"`
 	Task       string   `json:"task"`
@@ -203,7 +204,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	thread := &threadRecord{criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
+	thread := &threadRecord{backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)
@@ -322,6 +323,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	thread.recordStarter(submitter, created.CreatedAt)
 	m.jobs[jobID].threadID = thread.id
 	if thread.initialJobID == "" {
+		thread.backlog = false
 		thread.startedAt = nil
 		thread.initialJobID = jobID
 	}
