@@ -21,6 +21,19 @@ type attemptSteps struct {
 	thinking time.Time
 }
 
+func (s *attemptSteps) review(code string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.code, s.at, s.thinking = code, time.Now(), time.Time{}
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
+}
+
 func (s *attemptSteps) record(code string) {
 	if s == nil || !harness.ValidStep(code) {
 		return

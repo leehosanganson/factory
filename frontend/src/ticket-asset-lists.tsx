@@ -49,8 +49,10 @@ function AssetSearch({ project, excluded, pick, close }: {
   </div>;
 }
 
-function AssetSection({ heading, id, open, expanded, result: { lines, more, total }, toggle, show, triggerButton, remove, busy }: {
-  heading: string; id: string; open: boolean; expanded: boolean; result: ReturnType<typeof assetLines>;
+type ReviewProgress = { url: string; text: string };
+
+function AssetSection({ heading, progress, id, open, expanded, result: { lines, more, total }, toggle, show, triggerButton, remove, busy }: {
+  heading: string; progress?: ReviewProgress; id: string; open: boolean; expanded: boolean; result: ReturnType<typeof assetLines>;
   toggle: () => void; show: () => void; triggerButton?: React.ReactNode; remove?: (row: TicketAsset) => void; busy?: boolean;
 }) {
   return !!lines.length && <section data-incoming={heading === 'Linked from' || undefined} className="ticket-asset-lists" aria-label={heading}>
@@ -60,13 +62,14 @@ function AssetSection({ heading, id, open, expanded, result: { lines, more, tota
       </button>
     </h3>{triggerButton}</div>
     <div id={id} hidden={!open}>
-      <ul>{lines.map(({ key, title, asset, href, icon, row, host, state }) => <li key={key}>
+      <ul>{lines.map(({ key, title, asset, href, icon, row, host, state }) => <li key={key} className={progress && progress.url === href ? 'updating-pull' : undefined}>
         <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
           target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
           {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={host ?? 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
           <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : state && state[0].toUpperCase() + state.slice(1)}</small>
           <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
         </a>
+        {progress && progress.url === href && <span className="muted">{progress.text}</span>}
         {remove && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => remove(row)}/>}
       </li>)}</ul>
       {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={show}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}
@@ -93,7 +96,7 @@ export function Incoming({ assets, incomplete }: { assets: LinkedAsset[]; incomp
   </>;
 }
 
-export function useTicketAssets(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>) {
+export function useTicketAssets(thread: Thread, project: string, editable: boolean, csrf: string, changed: (ticket: string) => Promise<boolean>, progress?: ReviewProgress) {
   const idPrefix = useId();
   const [folded, setFolded] = useState(() => ({ changed: assetFolded('changed'), mentioned: assetFolded('mentioned') }));
   const [showAll, setShowAll] = useState({ changed: false, mentioned: false });
@@ -168,7 +171,7 @@ export function useTicketAssets(thread: Thread, project: string, editable: boole
       const expanded = showAll[group];
       const id = idPrefix + group;
       const open = !folded[group];
-      return <AssetSection key={group} heading={heading} id={id} open={open} expanded={expanded} result={result}
+      return <AssetSection key={group} progress={group === 'changed' ? progress : undefined} heading={heading} id={id} open={open} expanded={expanded} result={result}
         toggle={() => { setFolded({ ...folded, [group]: open }); saveAssetFold(group, open); }}
         show={() => setShowAll({ ...showAll, [group]: !expanded })} triggerButton={group === 'mentioned' && triggerButton}
         busy={busy} remove={editable ? row => void change(row, false) : undefined}/>;

@@ -106,12 +106,12 @@ func (s *publicationScan) commit(id string) (commitObject, error) {
 	return c, nil
 }
 
-// ancestor proves that id was already published with base.
+// ancestor proves that id was already published with one of the bases.
 func (s *publicationScan) ancestor(id string) bool {
 	if s.sent[id] {
 		return true
 	}
-	path, err := s.git(secretscan.MaxTotal, "rev-list", "--topo-order", "--ancestry-path", s.base, "^"+id)
+	path, err := s.git(secretscan.MaxTotal, append([]string{"rev-list", "--topo-order", "--ancestry-path", "^" + id}, s.bases...)...)
 	if err != nil {
 		return false
 	}
@@ -148,7 +148,7 @@ func (s *publicationScan) contains(commit, path, blob string) bool {
 			if !ok || len(rest) < size {
 				return false
 			}
-			if _, name, _ := strings.Cut(entry, " "); name == part {
+			if mode, name, _ := strings.Cut(entry, " "); name == part && mode != "160000" {
 				next = hex.EncodeToString([]byte(rest[:size]))
 			}
 			tree = rest[size:]
@@ -158,19 +158,24 @@ func (s *publicationScan) contains(commit, path, blob string) bool {
 	return id == blob
 }
 
-// published reports whether base or one of its ancestors holds this blob.
-// Git finds a likely place, and the verified objects have to confirm it.
 func (s *publicationScan) published(blob string) bool {
-	files, err := s.git(secretscan.MaxTotal, "ls-tree", "-r", "-z", "--full-tree", s.base)
+	return slices.ContainsFunc(s.bases, func(base string) bool {
+		return s.publishedFrom(base, blob)
+	})
+}
+
+// Git finds a likely place, and the verified objects have to confirm it.
+func (s *publicationScan) publishedFrom(base, blob string) bool {
+	files, err := s.git(secretscan.MaxTotal, "ls-tree", "-r", "-z", "--full-tree", base)
 	if err != nil {
 		return false
 	}
 	for entry := range strings.SplitSeq(files, "\x00") {
 		if meta, name, _ := strings.Cut(entry, "\t"); strings.HasSuffix(meta, " "+blob) {
-			return s.contains(s.base, name, blob)
+			return s.contains(base, name, blob)
 		}
 	}
-	found, err := s.git(secretscan.MaxFile, "log", "-1", "-m", "--root", "--no-renames", "--raw", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-z", "--format=%H", "--find-object="+blob, s.base)
+	found, err := s.git(secretscan.MaxFile, "log", "-1", "-m", "--root", "--no-renames", "--raw", "--no-abbrev", "--no-ext-diff", "--no-textconv", "-z", "--format=%H", "--find-object="+blob, base)
 	fields := strings.Split(found, "\x00")
 	if err != nil || len(fields) < 3 || !s.ancestor(fields[0]) {
 		return false

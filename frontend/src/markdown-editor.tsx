@@ -344,7 +344,9 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly, label, id, describedBy]);
 
-  useEffect(() => {
+  // Sync before the next keystroke. A delayed echo of the previous value can otherwise replace
+  // newer typing as an external edit, leaving it out of undo history.
+  useLayoutEffect(() => {
     const editor = view.current;
     if (!editor || openLive.current) return;
     const current = editor.state.doc.toString();

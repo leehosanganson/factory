@@ -14,7 +14,7 @@ type Step struct {
 
 func (s Step) Valid() bool {
 	switch s.Code {
-	case "reading", "editing", "running", "testing", "searching", "planning", "helping", "working", "thinking":
+	case "updating", "checking", "reading", "editing", "running", "testing", "searching", "planning", "helping", "working", "thinking":
 		return !s.At.IsZero()
 	}
 	return false

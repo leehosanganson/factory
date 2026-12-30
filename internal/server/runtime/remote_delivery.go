@@ -78,12 +78,11 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 			return
 		}
 		worktree = ws.WorktreePath
-		head, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))
-		if err != nil || head != d.Commit {
-			return
-		}
 		var change restprovider.Change
 		change, ready = restoreDescription(&d, held)
+		if !deliveryCommitAvailable(ctx, worktree, d.Commit, change) {
+			return
+		}
 		if ready && !d.Allowed {
 			_, r := restworker.CheckPublication(ctx, worktree, sentBase(ctx, ws, d.Published), d.Commit, change, false)
 			if !r.Clean() {
@@ -134,6 +133,19 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 
 // heldDescription is the file that keeps the description on this computer, or
 // empty when the description came with the task.
+func deliveryCommitAvailable(ctx context.Context, worktree, commit string, change restprovider.Change) bool {
+	head, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+	if err != nil || head == commit {
+		return err == nil
+	}
+	// A clean update leaves HEAD at the ticket commit, not the checked merge.
+	if change.ReviewBase == "" || head != change.ReviewHead {
+		return false
+	}
+	parents, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "--no-replace-objects", "show", "-s", "--format=%P", commit))
+	return err == nil && parents == head+" "+change.ReviewBase
+}
+
 func heldDescription(d restjobs.DeliveryTask, worktree string) string {
 	var local struct {
 		Digest string `json:"digest"`
@@ -154,7 +166,7 @@ func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovi
 			if json.Unmarshal(d.Text, &metadata) != nil {
 				return change, false
 			}
-			change = restprovider.Change{JobID: d.JobID, ReviewHead: metadata.ReviewHead}
+			change = restprovider.Change{JobID: d.JobID, ReviewHead: metadata.ReviewHead, ReviewBase: metadata.ReviewBase}
 			d.Text, _ = json.Marshal(change)
 			return change, true
 		}

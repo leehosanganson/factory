@@ -34,6 +34,51 @@ Feature: Work on code in a folder
     When I send it back with "Use a period."
     Then I can review PR number 3 before approving
 
+
+  Scenario: Review a ticket after the project moves
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a review that needs the latest project files
+    Then I can update instead of approving
+    When I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
+    When the project checks start again
+    Then Changed says Checking instead of offering approval
+    When the update fails a required check
+    Then I can update instead of approving
+    When I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
+    When the new checks pass
+    Then I can review PR number 3 before approving
+    When the project moves again as I approve
+    Then I can update instead of approving
+
+  Scenario: The project touched the same file after a stopped correction
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a stopped correction with overlapping changes
+    Then approval still targets the earlier pull request
+
+  Scenario: An already current update leaves the pull request for review
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a review that needs the latest project files
+    And I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
+    When the Worker reports the ticket is already current
+    Then approval still targets the earlier pull request
+
+  Scenario: The project moves while the Worker publishes an update
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a review that needs the latest project files
+    And I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
+    When the project moves during publication
+    Then I can update instead of approving
+    When I choose Update on the ticket
+    Then Changed says Updating instead of offering approval
+
   Scenario: No tests match my change
     Given a Factory that is ready for work
     And I am signed in

@@ -56,7 +56,8 @@ type JobMode string
 const (
 	// ModeAgent runs the agent on the prompt, then the checks, and returns
 	// the changed files, the reply, and the agent's state.
-	ModeAgent JobMode = "agent"
+	ModeAgent  JobMode = "agent"
+	ModeChecks JobMode = "checks"
 	// ModeValidate only checks that the agent can reach its model.
 	ModeValidate JobMode = "validate"
 )
@@ -94,6 +95,8 @@ type JobSpec struct {
 	ReplyLimit    int         `json:"reply_limit,omitempty"`
 	Checks        []CheckSpec `json:"checks,omitempty"`
 	SkipUnchanged bool        `json:"skip_unchanged,omitempty"`
+	// MergePaths holds NUL-terminated paths relative to the project commit. Nil means unavailable.
+	MergePaths []byte `json:"merge_paths,omitzero"`
 	// LoginEnv names the operator's login variables the agent uses in place
 	// of the gateway's routes; see ValidateLogin. Only names travel here.
 	LoginEnv []string `json:"login_env,omitempty"`
@@ -146,6 +149,11 @@ func (s JobSpec) Validate() error {
 		}
 		if s.ReplyLimit < 1 || s.ReplyLimit > restjobs.MaxTaskReplyBytes {
 			return errors.New("invalid sandbox job reply limit")
+		}
+		return validChecks(s.Checks)
+	case ModeChecks:
+		if s.Prompt != "" || s.Resume || len(s.Checks) == 0 {
+			return errors.New("a checks-only job takes checks without a prompt")
 		}
 		return validChecks(s.Checks)
 	case ModeValidate:

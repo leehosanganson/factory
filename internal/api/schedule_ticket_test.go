@@ -105,7 +105,7 @@ func TestPostgresAndSQLiteScheduledNotesAreKeptOrSentBack(t *testing.T) {
 // The pull request of a scheduled run in a code project is approved on its ticket.
 func TestPostgresAndSQLiteScheduledPullRequestIsApproved(t *testing.T) {
 	eachScheduleTicketStore(t, func(t *testing.T, store scheduleTicketStore) {
-		fake := &fakeGitHub{}
+		fake := currentGitHubReview("abc1234")
 		github := httptest.NewServer(fake)
 		t.Cleanup(github.Close)
 		handler := newTestHandler(t, store, nil)

@@ -14,7 +14,7 @@ import (
 
 const mergeTestToken = "ghp_secretmergetoken"
 
-const openPR = `{"state":"open","merged":false,"mergeable_state":"%s"}`
+const openPR = `{"state":"open","merged":false,"mergeable_state":"%s","base":{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"head":{"sha":"0123456789abcdef"}}`
 
 type mergeCall struct {
 	Method, Path, Auth string
@@ -55,6 +55,8 @@ func (m *mergeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, pr)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/site/pulls/3/reviews":
 		fmt.Fprint(w, `[]`)
+	case r.URL.Path == "/repos/example/site/compare/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...0123456789abcdef":
+		fmt.Fprint(w, `{"behind_by":0}`)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/site":
 		fmt.Fprint(w, repo)
 	case r.Method == http.MethodPut && r.URL.Path == "/repos/example/site/pulls/3/merge" && puts <= len(m.merges):
@@ -178,7 +180,7 @@ func TestGitHubMergeFallbackChecksTheNewBase(t *testing.T) {
 		respond(405, `{"message":"Squash merges are not allowed on this repository."}`)(w)
 	}}
 	moved := errors.New("base changed")
-	_, err := newMergeTest(t, m).MergeIf(t.Context(), "example/site", 3, "", func(base string) error {
+	_, err := newMergeTest(t, m).MergeIf(t.Context(), "example/site", 3, "", func(base, _ string) error {
 		if base != "main" {
 			return moved
 		}
