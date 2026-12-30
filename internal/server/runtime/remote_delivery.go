@@ -101,7 +101,10 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		out, absent, failure = runDelivery(ctx, publisher, d, worktree)
 	}
 	result := map[string]any{"worker_id": c.workerID, "boot_id": c.bootID, "owner_token": d.OwnerToken, "job_id": d.JobID, "version": d.Version, "absent": absent}
-	if failure != "" {
+	workflowDenied := failure == restjobs.FailureWorkflowPermission
+	if workflowDenied {
+		result["workflow_denied"] = true
+	} else if failure.ReviewRefused() {
 		result["failure"] = failure
 	}
 	if report != nil && c.secretCheck.Load() {
@@ -116,7 +119,12 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 	}
 	// Retry only the acknowledgement. Never repeat a provider write after losing its answer.
 	for parent.Err() == nil {
-		_, err = c.do(parent, http.MethodPost, path, result, nil)
+		status, err := c.do(parent, http.MethodPost, path, result, nil)
+		if status == http.StatusBadRequest && workflowDenied {
+			delete(result, "workflow_denied")
+			workflowDenied = false
+			continue
+		}
 		var retry remoteWorkerRetryableError
 		if !errors.As(err, &retry) || !waitRemoteWorkerRetry(parent) {
 			return
@@ -176,11 +184,10 @@ func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.Deliv
 	} else {
 		out, err = p.Publish(ctx, request)
 		if err != nil {
-			var reason restprovider.ReviewRefusal
-			if errors.As(err, &reason) {
-				return nil, true, restjobs.Failure(reason)
+			if errors.Is(err, restprovider.ErrPushRefused) {
+				return nil, true, refusalReason(err)
 			}
-			return nil, errors.Is(err, restprovider.ErrPushRefused), ""
+			return nil, errors.Is(err, restprovider.ErrNotSent), ""
 		}
 	}
 	return &restjobs.ProviderOutcome{Provider: out.Provider, Repository: out.Repository, Branch: out.Branch, Commit: out.Commit, Number: out.Number, URL: out.URL, State: out.State}, false, ""

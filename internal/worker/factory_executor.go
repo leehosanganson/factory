@@ -338,7 +338,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if result.Err == nil || e.recordVerificationEvidence == nil {
 			return
 		}
-		if jobCtx.Err() == context.DeadlineExceeded && failure != restjobs.FailurePushRefused && failure != restjobs.FailureSecret {
+		if jobCtx.Err() == context.DeadlineExceeded && !failure.PushRefused() && failure != restjobs.FailureSecret {
 			failure = restjobs.FailureTimeout
 		}
 		if failure != "" {
@@ -564,6 +564,9 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if err != nil {
 			if errors.Is(err, restprovider.ErrPushRefused) {
 				failure = restjobs.FailurePushRefused
+				if errors.Is(err, restprovider.ErrWorkflowPermission) {
+					failure = restjobs.FailureWorkflowPermission
+				}
 				result.ProviderWriteMayHaveDispatched = false
 			} else if errors.Is(err, restprovider.ErrUncertain) && e.markProviderAttemptUncertain != nil {
 				_ = e.markProviderAttemptUncertain(attempt)
