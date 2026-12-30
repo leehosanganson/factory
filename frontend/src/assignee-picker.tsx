@@ -5,7 +5,7 @@ import { ToolsAndSkills, useAgentProfile } from './agent-tools';
 import { Sheet, useLayer, useMenuOpening } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './layout';
-import { runAction } from './actions';
+import { notify, runAction, sameSession } from './actions';
 import { Select } from './select';
 import { Face } from './face';
 import { threadLabel, type Thread } from './thread-card';
@@ -99,7 +99,7 @@ function AgentOption({ agent, option, checked, pick, start, inspecting, inspect 
       <strong>{agent.label}</strong><span className="muted">{agent.ready ? 'Ready' : 'Not ready'}</span>
     </div>
     <ToolsAndSkills compact report={report} failed={profileFailed || !report} loading={false}/>
-    <button type="button" className="main" disabled={option.disabled || checked} onClick={pick}>{start ? 'Start' : 'Assign'}</button>
+    <button type="button" className="main" disabled={option.disabled || (checked && !start)} onClick={pick}>{start ? 'Start' : 'Assign'}</button>
   </div>;
   return <div ref={row} className="assignee-agent">
     <PickOption start={start} option={option} checked={checked} pick={pick}/>
@@ -124,7 +124,8 @@ type PickerChoice = {
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space activates the focused control, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
+export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent, allowCheck }: {
+  allowCheck?: boolean;
   id: string;
   value: string;
   options: AssigneeOption[];
@@ -162,6 +163,10 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   const clickedAway = useRef(false);
   const selected = options.find((option) => option.value === value) ?? (placeholder ? { value: '', name: placeholder, agent: false } : options[0]);
   const close = useCallback(() => { dismiss(); setChecker(''); setFailure(''); setQuery(''); setInspected(''); }, [dismiss]);
+  useLayoutEffect(() => {
+    if (startAgent && !allowCheck) close();
+    else if (checker && !options.some(option => option.choice?.name === checker)) setChecker('');
+  }, [startAgent, allowCheck, close, checker, options]);
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
   // lie above the dialog, so it goes to the browser's top layer.
@@ -214,12 +219,18 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
     if (starting) return;
     recent.current = [option.value, ...recent.current.filter(value => value !== option.value)].slice(0, 3);
     if (option.agent && startAgent) {
+      const list = menu.current;
+      const currentSession = sameSession();
       const result = startAgent(option.value, checker);
       if (result) {
         setStarting(true);
         setFailure('');
         void result.then(message => {
           setStarting(false);
+          if (menu.current !== list) {
+            if (message && currentSession()) notify(message, 'error');
+            return;
+          }
           if (message) setFailure(option.name + ': ' + message);
           else close();
         });
@@ -336,6 +347,7 @@ function agentRefusal(status: number, code: string) {
   if (code === 'step_named') return 'Choose a named agent for this step.';
   if (code === 'step_changed') return 'The step changed. Refresh the ticket.';
   if (code === 'agent_not_ready') return 'This agent is not ready. Choose another agent.';
+  if (code === 'thread_blocked') return 'This ticket is waiting for another ticket. Complete or remove its blockers first.';
   if (code === 'thread_closed') return 'This ticket is already completed.';
   if (code === 'invalid_request') return 'That agent is not available. Choose another.';
   if (status === 404) return 'This ticket is not available.';
@@ -454,7 +466,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   ];
   const options = assigneeOptions(assign.people, assign.agents, { keep });
   const pick = (value: string) => void assignThread(thread, value, options, assign);
-  return <AssigneePicker key={allowCheck ? 'start' : 'assign'} id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
+  return <AssigneePicker allowCheck={allowCheck} id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
     onPick={pick}
     onOpen={() => {
       if (allowCheck && (assign.agents?.length ?? 0) > 1) return {

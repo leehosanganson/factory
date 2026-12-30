@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixture.js';
+import { expect, test, type Page, type Route } from './fixture.js';
 import { openReview, requestID, result, review, savedNotes } from './review-mock.js';
 import { card, mockEvents, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
@@ -588,4 +588,68 @@ test('a competing start shows the agent who got the ticket', async ({ page }) =>
   await review(page).getByRole('button', { name: /^Assignee:/ }).click();
   await page.getByRole('menuitemradio', { name: 'Builder Start' }).click();
   await expect(review(page).getByRole('button', { name: /^Assignee: Tester/ })).toHaveAttribute('aria-expanded', 'false');
+});
+
+async function openFirstStart(page: Page, choices = agents, assigned_agent?: string) {
+  await mockTickets(page, [todoRow(requestID, title, { assigned_agent })], 'alice', choices);
+  await openReview(page, { thread: { title, status: 'todo', mine: true, assigned_agent }, criteria, jobs: [] });
+  const trigger = review(page).getByRole('button', { name: /^Assignee:/ });
+  await trigger.click();
+  return { trigger, checker: page.getByRole('button', { name: 'Check', exact: true }), start: page.getByRole('menuitemradio', { name: 'Builder Start' }) };
+}
+
+test('first start keeps Check below search while its options are open', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { checker } = await openFirstStart(page, [...agents, ...Array.from({ length: 6 }, (_, index) => ({ name: 'agent' + index, label: 'Agent ' + index, ready: true }))]);
+  await page.locator('.assignee-picker > .assignee-menu').evaluate(menu => menu.scrollBy(0, 18));
+  await checker.click();
+  await expect(page.getByRole('option', { name: 'Tester' })).toBeVisible();
+  const search = await page.getByRole('searchbox', { name: 'Find people or agents' }).boundingBox();
+  expect((await checker.boundingBox())!.y).toBeGreaterThanOrEqual(search!.y + search!.height);
+});
+
+test('first start refused after closing the menu shows a toast only', async ({ page }) => {
+  const { trigger, start } = await openFirstStart(page);
+  const pending = new Promise<Route>(resolve => { void page.route('**/threads/*/agent', resolve); });
+  await start.click();
+  const route = await pending;
+  await page.keyboard.press('Escape');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await route.fulfill({ status: 409, json: { error: { code: 'agent_not_ready' } } });
+  await expect(page.locator('.action-toast')).toContainText('This agent is not ready.');
+  await trigger.click();
+  await expect(start).toBeEnabled();
+  await expect(page.locator('.assignee-menu .error')).toHaveCount(0);
+});
+
+test('first start forgets a checker removed during a refresh', async ({ page }) => {
+  const choices = [...agents, { name: 'audit', label: 'Auditor', ready: true }];
+  const { checker, start } = await openFirstStart(page, choices);
+  await checker.click();
+  await page.getByRole('option', { name: 'Tester' }).click();
+  choices.splice(1, 1);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(checker).toHaveText('Skip check');
+  const sent = page.waitForRequest('**/threads/*/agent');
+  await start.click();
+  expect((await sent).postDataJSON()).not.toHaveProperty('checker');
+});
+
+test('first start explains a blocking ticket', async ({ page }) => {
+  const { start } = await openFirstStart(page);
+  await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { error: { code: 'thread_blocked' } } }));
+  await start.click();
+  await expect(page.locator('.assignee-menu .error')).toContainText('This ticket is waiting for another ticket.');
+});
+
+test('first start works from Tools and skills for the assigned agent', async ({ page }) => {
+  await page.route('**/ui/api/v1/agents/builder', route => route.fulfill({ json: { capabilities: { items: [], stale: false } } }));
+  const { trigger } = await openFirstStart(page, agents, 'builder');
+  await page.getByRole('menuitem', { name: 'Tools and skills for Builder' }).click();
+  const start = page.locator('.assignee-details').getByRole('button', { name: 'Start', exact: true });
+  await expect(start).toBeEnabled();
+  const sent = page.waitForRequest('**/threads/*/agent');
+  await start.click();
+  expect((await sent).postDataJSON()).toMatchObject({ agent: 'builder' });
+  await expect(trigger).toBeFocused();
 });

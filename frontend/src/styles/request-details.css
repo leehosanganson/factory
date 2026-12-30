@@ -378,5 +378,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 
 .assignee-check { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; color: var(--muted); border-bottom: 1px solid var(--line); }
 .assignee-check .select-picker { width: 55%; }
+.assignee-picker > .assignee-menu:has(.assignee-check .select-list) { overflow-y: clip; }
+.assignee-check .select-picker.above > .select-list { top: calc(100% + 4px); bottom: auto; }
 .assignee-start { color: var(--accent); }
 .assignee-menu:has(.assignee-check) .assignee-agent:not(:has(.icon-action)) { grid-template-columns: minmax(0, 1fr); }
