@@ -300,7 +300,7 @@ func (g *GitLabPublisher) doJSON(ctx context.Context, method, endpoint string, b
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if method == http.MethodPut {
-			return descriptionError(resp.StatusCode)
+			return descriptionError(resp.StatusCode, nil)
 		}
 		return fmt.Errorf("GitLab API returned HTTP %d", resp.StatusCode)
 	}

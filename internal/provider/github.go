@@ -196,7 +196,7 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		var updated PullRequest
 		status, _, err := g.callJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), patch, &updated)
 		if err != nil {
-			return Outcome{}, descriptionError(status)
+			return Outcome{}, descriptionError(status, err)
 		}
 		if updated.Number != outcome.Number || !validPullRequest(updated, request, branch) {
 			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
@@ -301,6 +301,9 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 	}
 	defer resp.Body.Close()
 	status := resp.StatusCode
+	if method == http.MethodPatch && status == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
+		return status, "", ErrUncertain
+	}
 	if status < 200 || status >= 300 {
 		var failure struct {
 			Message string `json:"message"`

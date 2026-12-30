@@ -23,16 +23,18 @@ func (e ReviewRefusal) Unwrap() error {
 	return ErrPushRefused
 }
 
-func descriptionError(status int) error {
+func descriptionError(status int, err error) error {
+	if err == ErrUncertain || status < 400 || status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests {
+		return ErrUncertain
+	}
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return ReviewRefusal(restjobs.FailureDescriptionPermission)
 	case http.StatusNotFound, http.StatusGone:
 		return ReviewRefusal(restjobs.FailureDescriptionMissing)
-	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+	default:
 		return ReviewRefusal(restjobs.FailureDescriptionInvalid)
 	}
-	return ErrUncertain
 }
 
 const (
@@ -163,7 +165,7 @@ func (g *GitHubPublisher) patchContinuation(ctx context.Context, r PublishReques
 	var updated PullRequest
 	status, _, err := g.callJSON(ctx, http.MethodPatch, g.pullEndpoint(r.Repository, r.PullNumber), patch, &updated)
 	if err != nil {
-		return Outcome{}, descriptionError(status)
+		return Outcome{}, descriptionError(status, err)
 	}
 	if updated.Number != r.PullNumber || updated.Head.Repo.FullName != r.Repository || !validPullRequest(updated, r, r.Branch) {
 		return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)

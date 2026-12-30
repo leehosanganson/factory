@@ -144,9 +144,14 @@ func TestAutomaticDeliveryChecks(t *testing.T) {
 }
 
 func TestDeliveryDescriptionRefused(t *testing.T) {
+	for _, reason := range []Failure{FailureDescriptionPermission, FailureDescriptionMissing, FailureDescriptionInvalid} {
+		t.Run(string(reason), func(t *testing.T) { checkDescriptionRefused(t, reason) })
+	}
+}
+
+func checkDescriptionRefused(t *testing.T, reason Failure) {
 	s, a, _ := initialDelivery(t)
 	ctx, id := t.Context(), a.Job.ID
-	reason := Failure("description_permission")
 	must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: reason}, RemotePublicationResult{}))
 	for range 2 {
 		_, err := s.db.Exec("UPDATE factory_deliveries SET changed_at=now()-interval '5 minutes'")

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -123,19 +125,49 @@ func TestConfirmAfterHeadOutlastsDescriptionEdit(t *testing.T) {
 }
 
 func TestConfirmDescriptionResponse(t *testing.T) {
-	for code, reason := range map[int]string{401: "description_permission", 403: "description_permission", 404: "description_missing", 422: "description_invalid", 503: ""} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
-			http.Error(w, "private detail", code)
-		}))
-		g := newGitHubPublisher("test", srv.Client(), srv.URL, nil)
-		_, err := g.patchContinuation(t.Context(), PublishRequest{Repository: "acme/widget", PullNumber: 3}, []byte("{}"))
-		srv.Close()
-		if reason == "" {
-			if !errors.Is(err, ErrUncertain) {
-				t.Errorf("%d: %v", code, err)
+	for _, host := range []string{"github", "gitlab"} {
+		check := func(code int, header http.Header, want error) {
+			t.Run(fmt.Sprintf("%s/%d", host, code), func(t *testing.T) {
+				client := &http.Client{Transport: providerRoundTripperFunc(func(*http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: code, Header: header, Body: io.NopCloser(strings.NewReader("private detail"))}, nil
+				})}
+				var err error
+				if host == "github" {
+					g := newGitHubPublisher("test", client, "https://example.org", nil)
+					_, err = g.patchContinuation(t.Context(), PublishRequest{Repository: "acme/widget", PullNumber: 3}, []byte("{}"))
+				} else {
+					g := GitLabPublisher{client: client}
+					err = g.doJSON(t.Context(), http.MethodPut, "https://example.org", []byte("{}"), nil)
+				}
+				if !errors.Is(err, want) {
+					t.Fatalf("got %v, want %v", err, want)
+				}
+				if want != ErrUncertain && (!errors.Is(err, ErrDescriptionRefused) || errors.Is(err, ErrUncertain) || errors.Is(err, ErrPushRefused) || !strings.Contains(err.Error(), "The commit arrived")) {
+					t.Errorf("expected a final description refusal, not a check: %v", err)
+				}
+			})
+		}
+		for code := 400; code <= 451; code++ {
+			switch code {
+			case 401, 403:
+				check(code, nil, ReviewRefusal("description_permission"))
+			case 404, 410:
+				check(code, nil, ReviewRefusal("description_missing"))
+			case 408, 429:
+				check(code, nil, ErrUncertain)
+			default:
+				check(code, nil, ReviewRefusal("description_invalid"))
 			}
-		} else if err != ReviewRefusal(reason) || errors.Is(err, ErrPushRefused) || !strings.Contains(err.Error(), "The commit arrived") {
-			t.Errorf("%d: %v", code, err)
+		}
+		for code := 500; code <= 599; code++ {
+			check(code, nil, ErrUncertain)
+		}
+		for _, header := range []http.Header{{"Retry-After": {"60"}}, {"X-Ratelimit-Remaining": {"0"}}} {
+			if host == "github" {
+				check(403, header, ErrUncertain)
+			} else {
+				check(403, header, ReviewRefusal("description_permission"))
+			}
 		}
 	}
 }
