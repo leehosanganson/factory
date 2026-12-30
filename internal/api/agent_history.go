@@ -38,6 +38,12 @@ func (h *Handler) movedAgentHistory(ctx context.Context, claim restjobs.AttemptC
 	}
 	thread.Jobs = thread.Jobs[:claim.ThreadPosition-1]
 	entries := timeline(thread, claim.HistoryComments, claim.HistoryReplies, person.caller.ID)
+	if claim.Job.Request.ReviewedTask != "" {
+		// The current task already contains the reviewed report and every job instruction.
+		entries = slices.DeleteFunc(entries, func(e restjobs.ThreadEntry) bool {
+			return e.Kind == "request" || e.AuthorKind == "person" && e.JobID != ""
+		})
+	}
 	h.nameEntries(entries)
 	return ticketHistory(entries, claim.Job.ID), nil
 }

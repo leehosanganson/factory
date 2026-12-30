@@ -62,7 +62,7 @@ func (g *GitHub) ReadReport(ctx context.Context, repository string, number int) 
 	return entry.report(repository)
 }
 func (entry githubIssue) report(repository string) (restjobs.GitHubIssue, string, error) {
-	s, err := entry.snapshot(repository)
+	s, err := entry.snapshot(repository, false)
 	if err != nil {
 		return restjobs.GitHubIssue{}, "", err
 	}

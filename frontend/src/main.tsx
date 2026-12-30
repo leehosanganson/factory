@@ -1136,7 +1136,7 @@ function App() {
     void ticketChanged(id);
   }
   // Start again, Check and Stop and send are explicit Job actions, not comments.
-  async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string, updateOf?: string): Promise<boolean> {
+  async function sendFollowup(input: { repository: string; task?: string; agent?: string }, notice?: string, updateOf?: string): Promise<boolean> {
     if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
     const fingerprint = JSON.stringify({ ...input, update_of: updateOf });
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };

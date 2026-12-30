@@ -36,6 +36,23 @@ Then('I can read its report and queue work from the ticket', async ({ page }) =>
   expect(await (await assigned).json()).toMatchObject({ job: { status: 'queued' }, thread: { github_issue: { number: 42 } } });
 });
 
+When('the first run fails and the reporter corrects the month', async ({ page, factory }) => {
+  factory.failIssueRun();
+  factory.editIssue();
+  await page.reload();
+});
+Then('I can start again without sending the old report', async ({ page }) => {
+  const ticket = review(page);
+  await expect(ticket.locator('.issue-report')).toContainText('Use September', { timeout: 15000 });
+  const admission = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/jobs'));
+  await ticket.getByRole('button', { name: 'Start again', exact: true }).click();
+  const result = await admission;
+  expect(result.request().postDataJSON()).toEqual({ repository: 'gadgets' });
+  expect(result.request().headers()['factory-issue-version']).toBeTruthy();
+  expect(result.status()).toBe(202);
+  await expect(ticket.getByText('Queued', { exact: true }).first()).toBeVisible();
+});
+
 When('the agent asks about the date filter', async ({ page, factory }) => {
   factory.askAboutMonth();
   await page.reload();

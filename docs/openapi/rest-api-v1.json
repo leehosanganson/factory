@@ -7068,7 +7068,8 @@
       "AddThreadJobRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": [ "repository", "task" ],
+        "description": "Task is required except to restart an imported ticket with a prior run. To restart, omit task and update_of and send Factory-Issue-Version. The server freezes the reviewed report and carries forward the person's prior instructions in order. Send only new instructions as task, never the issue report.",
+        "required": [ "repository" ],
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },

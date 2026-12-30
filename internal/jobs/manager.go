@@ -2288,7 +2288,7 @@ func (m *LocalManager) removeOldestEventLocked(entry *job) {
 }
 
 func recordBytes(request Request, key, principalID string) uint64 {
-	size := uint64(recordOverheadBytes) + uint64(len(request.ReviewedTask)+len(request.ReviewedTitle)) + uint64(len(request.Task)) + uint64(len(request.Repository)) + uint64(len(key)) + uint64(len(principalID))
+	size := uint64(recordOverheadBytes) + uint64(len(request.ReviewedTask)+len(request.ReviewedTitle)+len(request.PriorInstructions)) + uint64(len(request.Task)) + uint64(len(request.Repository)) + uint64(len(key)) + uint64(len(principalID))
 	if request.IssueProvenance != nil {
 		provenance := request.IssueProvenance
 		size += uint64(len(provenance.Tracker) + len(provenance.SourceRepository) + len(provenance.Version) + len(provenance.URL) + len(provenance.Title) + 32)
@@ -2352,7 +2352,7 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 		return "", Request{}, err
 	}
 	request.InitialCriteria = criteria
-	request.ReviewedTask, request.ReviewedTitle = "", ""
+	request.reviewedIssue = reviewedIssue{}
 	if request.IssueProvenance == nil {
 		request.Task = strings.TrimSpace(request.Task)
 	}

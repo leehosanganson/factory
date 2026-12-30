@@ -102,8 +102,9 @@ func (i *GitHubIssue) checkStart(reviewed, alias, target string) error {
 }
 
 type reviewedIssue struct {
-	ReviewedTask  string `json:"_reviewed_task,omitempty"`
-	ReviewedTitle string `json:"_reviewed_title,omitempty"`
+	ReviewedTask      string `json:"_reviewed_task,omitempty"`
+	ReviewedTitle     string `json:"_reviewed_title,omitempty"`
+	PriorInstructions string `json:"_prior_instructions,omitempty"`
 }
 
 // Keep private prompt context in request_json, not public Job responses.
@@ -132,10 +133,22 @@ func checkIssueStartTx(ctx context.Context, tx *sql.Tx, id string, request *Requ
 	if err := json.Unmarshal([]byte(data), &issue); err != nil {
 		return err
 	}
-	return issue.freeze(request, reviewed, alias, task)
+	var previous Request
+	if request.Task != "" && request.Reply == nil {
+		var raw string
+		err := tx.QueryRowContext(ctx, `SELECT j.request_json FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1`, id).Scan(&raw)
+		if err == nil {
+			if err := previous.readStored(raw); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
+	return issue.freeze(request, reviewed, alias, task, previous)
 }
 
-func (i *GitHubIssue) freeze(request *Request, reviewed, alias, task string) error {
+func (i *GitHubIssue) freeze(request *Request, reviewed, alias, task string, previous Request) error {
 	if i == nil {
 		return nil
 	}
@@ -143,18 +156,29 @@ func (i *GitHubIssue) freeze(request *Request, reviewed, alias, task string) err
 		return err
 	}
 	request.ReviewedTitle, request.ReviewedTask = i.Title, task
+	if request.Reply == nil {
+		request.PriorInstructions = previous.issueInstructions()
+	}
 	if len(request.WorkerTask()) > maxTaskBytes {
 		return ErrInvalidInput
 	}
 	return nil
 }
 
+func (r Request) issueInstructions() string {
+	// Assignments and restarts use the reviewed report as their specification.
+	if r.ReviewedTask == "" || r.Task == r.ReviewedTask || r.Task == "" {
+		return r.PriorInstructions
+	}
+	return r.PriorInstructions + "\n\nFollow-up:\n" + r.Task
+}
+
 // WorkerTask includes the report even on a fresh computer with no earlier conversation.
 func (r Request) WorkerTask() string {
-	if r.ReviewedTask == "" || r.Task == r.ReviewedTask || r.Reply != nil {
+	if r.ReviewedTask == "" || r.Reply != nil {
 		return r.Task
 	}
-	return r.ReviewedTask + "\n\nFollow-up:\n" + r.Task
+	return r.ReviewedTask + r.issueInstructions()
 }
 
 func (t *threadRecord) checkIssueStart(target string) error {

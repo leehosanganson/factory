@@ -433,6 +433,13 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 			h.writeManagerError(w, err)
 			return
 		}
+		// Start again carries no task. Older pages copied the last specification.
+		if current.Thread.GitHub != nil && len(current.Jobs) > 0 && request.UpdateOf == "" {
+			last := current.Jobs[len(current.Jobs)-1]
+			if _, sent := fields["task"]; !sent || (last.Status == restjobs.StatusFailed || last.Status == restjobs.StatusCanceled) && request.Task == last.Request.Task {
+				request.Task = current.Thread.Task
+			}
+		}
 		request.IssueVersion, ok = h.issueReview(w, r, person, current, version)
 		if !ok {
 			return

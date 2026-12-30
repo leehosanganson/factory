@@ -21,6 +21,19 @@ func newTestGitHub(t *testing.T, token string, handler http.HandlerFunc) *GitHub
 	return newGitHub(token, server.URL, &http.Client{Timeout: 5 * time.Second, CheckRedirect: refuseRedirect})
 }
 
+func TestManualReportIgnoresCommentTime(t *testing.T) {
+	entry := githubIssue{ID: 1, Number: 3, Title: "Issue", State: "open", URL: "https://github.com/acme/repo/issues/3", UpdatedAt: time.Unix(1, 0)}
+	first, task, err := entry.report("acme/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.UpdatedAt = time.Unix(2, 0)
+	second, next, err := entry.report("acme/repo")
+	if err != nil || first.Version != second.Version || next != task {
+		t.Fatal("timestamp alone invalidated the review", err)
+	}
+}
+
 func TestNewGitHubUsesTheProviderAPIOrigin(t *testing.T) {
 	client, err := NewGitHub("token")
 	if err != nil || client.origin != restprovider.GitHubAPIOrigin {

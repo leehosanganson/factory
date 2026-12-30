@@ -73,7 +73,7 @@ func (g *GitHub) Candidates(ctx context.Context, repository, label string, limit
 		if hasPullRequest(entry.PullRequest) || !hasGitHubLabel(entry.Labels, label) {
 			continue
 		}
-		snapshot, err := entry.snapshot(repository)
+		snapshot, err := entry.snapshot(repository, true)
 		if err != nil {
 			return CandidatePage{}, errors.New("GitHub candidate identity is invalid")
 		}
@@ -97,7 +97,7 @@ func (g *GitHub) GetIssue(ctx context.Context, repository string, number int) (i
 	if hasPullRequest(entry.PullRequest) {
 		return issuepkg.IssueSnapshot{}, nil, true, nil
 	}
-	snapshot, err := entry.snapshot(repository)
+	snapshot, err := entry.snapshot(repository, true)
 	if err != nil {
 		return issuepkg.IssueSnapshot{}, nil, false, err
 	}
@@ -213,14 +213,18 @@ type githubIssue struct {
 	} `json:"labels"`
 }
 
-func (entry githubIssue) snapshot(repository string) (issuepkg.IssueSnapshot, error) {
+func (entry githubIssue) snapshot(repository string, includeTime bool) (issuepkg.IssueSnapshot, error) {
 	if entry.ID <= 0 || entry.Number <= 0 || entry.Title == "" || entry.UpdatedAt.IsZero() || (entry.State != "open" && entry.State != "closed") {
 		return issuepkg.IssueSnapshot{}, errors.New("GitHub issue identity or state is invalid")
 	}
 	if !validIssueURL(entry.URL, repository, entry.Number) {
 		return issuepkg.IssueSnapshot{}, errors.New("GitHub issue URL is invalid")
 	}
-	snapshot := issuepkg.IssueSnapshot{Repository: repository, Number: entry.Number, Title: entry.Title, Body: entry.Body, State: entry.State, URL: entry.URL, UpdatedAt: entry.UpdatedAt.UTC()}
+	snapshot := issuepkg.IssueSnapshot{Repository: repository, Number: entry.Number, Title: entry.Title, Body: entry.Body, State: entry.State, URL: entry.URL}
+	// The automatic poller tracks updates. A comment alone must not invalidate a manual review.
+	if includeTime {
+		snapshot.UpdatedAt = entry.UpdatedAt.UTC()
+	}
 	encoded, err := json.Marshal(snapshot)
 	if err != nil {
 		return issuepkg.IssueSnapshot{}, errors.New("fingerprint GitHub issue")

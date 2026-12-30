@@ -258,6 +258,11 @@ export class Factory {
   private report?: { body: string; updated_at: string };
 
   // Stand in for the remote Worker in this private GitHub fixture. The Controller handles the answer.
+  failIssueRun() {
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
+      "UPDATE factory_jobs SET status='failed', updated_at=clock_timestamp() WHERE status='queued'"]);
+  }
+
   askAboutMonth() {
     execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
       `WITH asked AS (UPDATE factory_jobs SET status='succeeded', updated_at=clock_timestamp() WHERE status='queued' RETURNING id)

@@ -356,7 +356,11 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 
 func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request, key ...string) (Snapshot, error) {
 	if thread.ticket != nil {
-		if err := thread.ticket.GitHub.freeze(&request, thread.issueReviewed, thread.repository, thread.task); err != nil {
+		var previous Request
+		if thread.ticket.GitHub != nil && len(thread.jobIDs) > 0 {
+			previous = m.jobs[thread.jobIDs[len(thread.jobIDs)-1]].snapshot.Request
+		}
+		if err := thread.ticket.GitHub.freeze(&request, thread.issueReviewed, thread.repository, thread.task, previous); err != nil {
 			return Snapshot{}, err
 		}
 	}

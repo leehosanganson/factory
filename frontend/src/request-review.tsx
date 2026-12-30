@@ -490,7 +490,7 @@ type ReviewProps = DiscussionProps & {
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
-  sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string, updateOf?: string) => Promise<boolean>;
+  sendFollowup: (input: { repository: string; task?: string; agent?: string }, notice?: string, updateOf?: string) => Promise<boolean>;
   completeThread: () => void;
   approveThread: (wanted: () => boolean) => Promise<ApproveOutcome>;
 };
@@ -1169,6 +1169,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
   const updateTarget = threadJobs.find(row => row.pull_request?.update);
+  const startAgain = () => sendFollowup({ repository: threadRepository, task: thread.github_issue ? undefined : job!.specification!.task });
   const canStartAgain = !updateTarget && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
@@ -1178,7 +1179,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // The row belongs to the notes, also to say that they were refused, unless Approve needs it.
   const notesRow = notesWait || (notesRefused && !approvable);
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} busy={threadPending} secondary={approvable || notesWait}
-    start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
+    start={startAgain}/>;
   const running = key === 'working' && job?.status === 'running' && !job.interrupted && !job.stopping;
   const step = running && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
@@ -1215,7 +1216,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // A choice in the menu puts focus back on its button first, so the form opens after that and takes it.
   const show = (name: 'save' | 'checks') => () => { requestAnimationFrame(() => setPanel(name)); };
   const more = [
-    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: job.specification!.task })}>Start again</button>,
+    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void startAgain()}>Start again</button>,
     finished && <button key="save" type="button" onClick={show('save')}>Save for reuse</button>,
     finished && operator && !isNotebookJob(finished) && (
       <button key="repeat" type="button" onClick={() => repeatOnSchedule(finished.specification!.repository, (threadJobs[0].specification ?? finished.specification!).task)}>Repeat on a schedule</button>

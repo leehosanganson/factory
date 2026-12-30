@@ -34,6 +34,17 @@ Feature: Choose GitHub issues for Backlog
     And I send the answer again
     Then the answer is queued with the reviewed September report
 
+  @githubIssues
+  Scenario: Start again with a corrected report
+    Given I am signed in
+    And I connect the private gadgets repository
+    When I open GitHub issues from Backlog
+    And I import issue 42 from gadgets
+    Then I can read its report and queue work from the ticket
+    When the first run fails and the reporter corrects the month
+    Given an agent ready to queue GitHub work
+    Then I can start again without sending the old report
+
   Scenario: Issue intake already made a ticket
     Given a Factory that is ready for work
     And Issue intake already made a ticket for issue 42
