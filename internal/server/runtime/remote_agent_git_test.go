@@ -1515,7 +1515,13 @@ func TestCorrectionDelivery(t *testing.T) {
 			run("push", bare, "HEAD:refs/heads/"+branch)
 			head := strings.TrimSpace(run("rev-parse", "HEAD"))
 			policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}
-			c := &agentGitController{delivery: true, review: &policy}
+			results := resolvedTempDir(t)
+			c := &agentGitController{delivery: true}
+			runScriptAttempt(t, c, 0, scriptAgent{script: "true"}, []string{"true"}, root, results, nil)
+			if c.finished.Status != restjobs.StatusSucceeded {
+				t.Fatalf("first run: %s", c.finished.Evidence.Failure)
+			}
+			c.review = &policy
 			client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
 					t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
@@ -1523,13 +1529,17 @@ func TestCorrectionDelivery(t *testing.T) {
 				fmt.Fprintf(w, `{"number":3,"state":"open","html_url":"https://github.com/acme/widget/pull/3","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, branch, head)
 			})}}
 			pushes := 0
-			p := restprovider.NewGitHubPublisherWithTokenPush("fake", client, func(_ context.Context, _, _, _, target, commit string) error {
+			refuse := mode == "workflow refusal"
+			p := restprovider.NewGitHubPublisherWithTokenPush("fake", client, func(ctx context.Context, token, repo, worktree, target, commit string) error {
 				pushes++
 				if target != branch {
 					t.Errorf("pushed to %s", target)
 				}
-				if mode == "workflow refusal" {
+				if refuse {
 					return restprovider.ErrWorkflowPermission
+				}
+				if err := restprovider.GitPushBranchWithToken(ctx, token, repo, worktree, target, commit); err != nil {
+					return err
 				}
 				head = commit
 				return nil
@@ -1541,7 +1551,7 @@ func TestCorrectionDelivery(t *testing.T) {
 				t.Cleanup(func() { remoteCheckTimeout = previous })
 				script += "; printf 'lint:\n\tsleep 30\n' >> Makefile"
 			}
-			id := runScriptAttempt(t, c, 1, scriptAgent{script: script}, nil, root, resolvedTempDir(t), p)
+			id := runScriptAttempt(t, c, 1, scriptAgent{script: script}, nil, root, results, p)
 			finish := c.finished
 			checks := finish.Evidence.Checks
 			if pushes != 1 || finish.Publication == nil || finish.Publication.Uncertain || len(checks) == 0 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "ok" {
@@ -1556,10 +1566,15 @@ func TestCorrectionDelivery(t *testing.T) {
 				if out, absent, reason := runDelivery(t.Context(), p, d, root); out != nil || !absent || reason != restjobs.FailureWorkflowPermission || pushes != 2 {
 					t.Fatalf("retry: pushes=%d absent=%t reason=%s", pushes, absent, reason)
 				}
-				return
-			}
-			if finish.Status != restjobs.StatusSucceeded || finish.Publication.Outcome == nil || finish.Publication.Outcome.Number != 3 || len(checks) != 2 || checks[1].Outcome != restjobs.VerificationNotCompleted {
+			} else if finish.Status != restjobs.StatusSucceeded || finish.Publication.Outcome == nil || finish.Publication.Outcome.Number != 3 || len(checks) != 2 || checks[1].Outcome != restjobs.VerificationNotCompleted {
 				t.Fatalf("correction: %s checks=%+v", finish.Status, checks)
+			}
+
+			policy.PreviousCommit = head
+			refuse = false
+			runScriptAttempt(t, c, 2, scriptAgent{script: "grep -qx change .github/workflows/test.yml; echo fixed > fix.txt"}, []string{"true"}, root, results, p)
+			if c.finished.Status != restjobs.StatusSucceeded {
+				t.Fatalf("next correction: %s", c.finished.Evidence.Failure)
 			}
 		})
 	}
