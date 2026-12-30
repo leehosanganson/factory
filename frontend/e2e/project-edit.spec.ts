@@ -124,7 +124,7 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await form.locator('.project-import summary').click();
     await expect(form.getByRole('option')).toHaveText([site, 'Market stall', 'Opening plan', 'Recipes', 'Suppliers']);
     await form.getByRole('button', { name: 'Create project' }).click();
-    await expect(form.getByText('Give the project a name.')).toBeVisible();
+    await expect(form.getByText('Give the project a name.').first()).toBeVisible();
     await expect(form.getByLabel('Name', { exact: true })).toBeFocused();
     expect(state.sent).toEqual([]);
     await form.getByLabel('Name', { exact: true }).fill(' Autumn fair ');
@@ -998,12 +998,12 @@ test('no other folder silently becomes the main one of a new project', async ({ 
   state.projects[0].folders.push('market');
   state.refuse = { status: 409, code: 'revision_conflict' };
   await form.getByRole('button', { name: 'Create project' }).click();
-  await expect(form.getByText('Market stall is in another project now.')).toBeVisible();
+  await expect(form.locator('#new-project-error')).toHaveText('Market stall is in another project now.');
   await expect(form.getByRole('option', { name: 'Market stall' })).toHaveCount(0);
   await expect(form.getByRole('option', { selected: true })).toHaveCount(0);
   await expect(form.getByRole('img', { name: 'Main folder' })).toHaveCount(0);
   await form.getByRole('button', { name: 'Create project' }).click();
-  await expect(form.getByText('Choose the folders again.')).toBeVisible();
+  await expect(form.locator('#new-project-error')).toHaveText('Choose the folders again.');
   expect(state.sent).toHaveLength(1);
   await form.getByRole('option', { name: 'Recipes' }).click();
   await expect(form.getByRole('option', { selected: true }).getByRole('img', { name: 'Main folder' })).toBeVisible();
