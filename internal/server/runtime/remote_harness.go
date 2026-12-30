@@ -582,7 +582,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var blocked bool
 	if err == nil && !unpublished && claim.Publication != nil && claim.Publication.Provider != "" {
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply, NoChecksReason: noChecksReason(plan.limitation), Files: evidence.Changes, FilesTruncated: evidence.ChangesTruncated}
-		change.ReviewHead, change.ReviewBase = reviewHead, reviewBase
+		change.ReviewHead = reviewHead
+		if merging {
+			change.ReviewBase = reviewBase
+		}
 		change.SetPullRequest(pullRequest)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
@@ -603,7 +606,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		commit, err = prepare(change)
 		if err == nil {
 			var report secretscan.Result
-			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, !continuing)
+			commit, report = restworker.CheckPublication(ctx, ws.WorktreePath, sentBase(ctx, ws, claim.Published), commit, change, true)
 			if !report.Clean() {
 				blocked = true
 				publication, err = client.holdChanges(ctx, claim, ws.WorktreePath, commit, change, report)

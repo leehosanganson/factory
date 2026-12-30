@@ -366,7 +366,7 @@ type reviewCheckoutCase struct {
 
 func TestReviewCheckout(t *testing.T) {
 	var cases []reviewCheckoutCase
-	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
+	for _, mode := range []string{"fresh", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
 		cases = append(cases, reviewCheckoutCase{mode: mode})
 	}
 	testReviewCheckouts(t, cases)
@@ -445,9 +445,18 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			script, check := "grep -qx human keep.txt", "true"
 			head := folderTestGit(t, bare, "rev-parse", branch)
+			if mode == "corrected" || mode == "corrected-merge" {
+				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
+				token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+				runScriptAttempt(t, c, 0, scriptAgent{script: "echo " + token + " > draft.txt"}, []string{"true"}, root, results, p)
+				if c.finished.Evidence.Failure != restjobs.FailureSecret || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("first correction not held", c.finished.Evidence.Failure)
+				}
+			}
 			clean := mode == "update" || mode == "failed-check" || mode == "git-failed"
 			c.update = clean || mode == "conflict"
-			if clean || mode == "conflict" || mode == "unresolved" || mode == "advanced" {
+			conflict := mode == "conflict" || mode == "unresolved"
+			if clean || conflict || mode == "advanced" || mode == "corrected-merge" {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
 				if mode == "update" {
@@ -458,14 +467,14 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				if mode == "failed-check" {
 					mustWrite(t, filepath.Join(root, ".gitignore"), "dist\noutput-link\n", 0600)
 				}
-				if !clean && mode != "advanced" {
+				if conflict {
 					mustWrite(t, filepath.Join(root, "keep.txt"), "project\n", 0600)
 				}
 				run("add", ".")
 				run("commit", "-qm", "project")
 				run("push", bare, "HEAD:refs/heads/main")
 				script = "grep -qx landed project.txt || exit 1"
-				if !clean && mode != "advanced" {
+				if conflict {
 					script += "; grep -q '^<<<<<<< ' keep.txt || exit 1"
 				}
 				if mode == "conflict" {
@@ -478,6 +487,9 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 					check = "echo failed; exit 1"
 				}
 			}
+			if mode == "corrected" || mode == "corrected-merge" {
+				script += "; echo safe > draft.txt"
+			}
 			var prompt string
 			commands := []string{"sh", "-c", check}
 			if mode == "update" {
@@ -488,6 +500,14 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				t.Fatal("started agent for clean update")
 			}
 			switch mode {
+			case "corrected", "corrected-merge":
+				parents := head
+				if mode == "corrected-merge" {
+					parents += " " + folderTestGit(t, bare, "rev-parse", "main")
+				}
+				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != parents || folderTestGit(t, bare, "show", branch+":draft.txt") != "safe" {
+					t.Fatal("correction failed or sent held history", c.finished.Evidence.Failure)
+				}
 			case "denied", "lookup", "fetch", "moved-again":
 				want := map[string]restjobs.Failure{"denied": restjobs.FailureReviewPermission, "lookup": restjobs.FailureReviewLookup, "fetch": restjobs.FailureReviewFetch, "moved-again": restjobs.FailureReviewMoved}[mode]
 				if prompt != "" || c.finished.Evidence.Failure != want || c.finished.Publication != nil || (mode == "moved-again" && reads != 2) {

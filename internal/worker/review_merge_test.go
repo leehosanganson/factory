@@ -26,7 +26,7 @@ func TestReviewMergeCommandFailure(t *testing.T) {
 	for _, tc := range []struct{ name, refuse, exit string }{
 		{"fatal", `""`, "2"},
 		{"no conflicts", `""`, "1"},
-		{"failed read", `*" diff --name-only "*`, "1"},
+		{"failed read", `*" merge-tree "*`, "1"},
 		{"abort refused", `*" merge --abort "*`, "2"},
 		{"cleanup refused", `*" merge --abort "*|*" reset --merge "*`, "2"},
 	} {
@@ -97,7 +97,8 @@ case " $* " in *" ls-files --others "*) %s;; esac
 }
 
 func TestReviewExposedOutput(t *testing.T) {
-	for _, mode := range []string{"clean", "resolution", "retry"} {
+	for _, mode := range []string{"clean", "resolution", "retry", "staged", "new-work"} {
+		resolve := mode == "resolution" || mode == "staged"
 		t.Run(mode, func(t *testing.T) {
 			source, dir := t.TempDir(), filepath.Join(t.TempDir(), "checkout")
 			git := func(args ...string) string { return nestedGit(t, source, args...) }
@@ -107,7 +108,7 @@ func TestReviewExposedOutput(t *testing.T) {
 			git("add", ".")
 			git("commit", "-m", "start")
 			git("clone", source, dir)
-			if mode == "resolution" {
+			if resolve {
 				nestedWrite(t, filepath.Join(dir, ".gitignore"), keep+"build/\nticket\n")
 				nestedGit(t, dir, "commit", "-am", "ticket")
 			}
@@ -122,7 +123,7 @@ func TestReviewExposedOutput(t *testing.T) {
 			}
 			for round := 0; ; round++ {
 				active, conflict, err := BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid")
-				if err != nil || !active || (mode == "resolution") != (conflict == ".gitignore") {
+				if err != nil || !active || resolve != (conflict == ".gitignore") {
 					t.Fatal(active, conflict, err)
 				}
 				if mode != "retry" || round > 0 {
@@ -132,14 +133,22 @@ func TestReviewExposedOutput(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if mode == "resolution" {
+			if resolve {
 				nestedWrite(t, filepath.Join(dir, ".gitignore"), keep)
+			}
+			want := ".gitignore\nagent\nbuild/checked"
+			if mode == "staged" {
+				nestedGit(t, dir, "add", "-A")
+			}
+			if mode == "new-work" {
+				nestedWrite(t, filepath.Join(dir, "build/source"), "new")
+				want += "\nbuild/source"
 			}
 			nestedWrite(t, filepath.Join(dir, "agent"), "new")
 			if _, err := FinishReviewMerge(t.Context(), dir, base, "Test", "test@example.invalid", "merge"); err != nil {
 				t.Fatal(err)
 			}
-			if got := nestedGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); got != ".gitignore\nagent\nbuild/checked" {
+			if got := nestedGit(t, dir, "ls-tree", "-r", "--name-only", "HEAD"); got != want {
 				t.Errorf("published %q", got)
 			}
 			kept, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*", report))
@@ -195,6 +204,10 @@ func TestReviewMerge(t *testing.T) {
 			if conflict {
 				if _, err := finish(); err == nil {
 					t.Fatal("published markers")
+				}
+				nestedGit(t, dir, "add", "-A")
+				if _, err := finish(); err == nil {
+					t.Fatal("published staged markers")
 				}
 				path := filepath.Join(dir, "map.ts")
 				partial := "progress\n<<<<<<< HEAD\nticket\n=======\nproject\n>>>>>>> main\n"

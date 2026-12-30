@@ -328,9 +328,15 @@ func CheckPublication(parent context.Context, worktree, base, tip string, change
 	if err != nil {
 		return tip, incomplete
 	}
-	// Write only a new commit, retaining the verified tree and trusted parent.
+	// Keep the verified tree, but parent it only on published commits, never a held local draft.
+	args := []string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", last.tree}
+	if change.ReviewBase != "" {
+		args = append(args, "-p", change.ReviewHead, "-p", change.ReviewBase)
+	} else {
+		args = append(args, "-p", base)
+	}
 	s.env = append(s.env, "GIT_OBJECT_DIRECTORY="+filepath.Join(common, "objects"))
-	joined, err := s.git(128, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", last.tree, "-p", base, "-m", "Factory work\n\nFactory-Job: "+change.JobID)
+	joined, err := s.git(128, append(args, "-m", "Factory work\n\nFactory-Job: "+change.JobID)...)
 	if err != nil {
 		return tip, incomplete
 	}

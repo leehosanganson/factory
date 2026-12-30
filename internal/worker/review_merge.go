@@ -53,7 +53,8 @@ func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error
 // SetReviewFilesAside keeps a copy of every changed file and stages it. Git can then replace the files of a step that
 // was stopped halfway, including new ones, without losing an edit that somebody made since.
 func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string) error {
-	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+	// The interrupted checkout can expose more files when it resumes. Keep its record until then.
+	if err := moveExposedFiles(ctx, dir, ""); err != nil {
 		return err
 	}
 	for _, commit := range []string{"HEAD", incoming} {
@@ -78,10 +79,25 @@ func RememberReviewFiles(ctx context.Context, dir string) error {
 	return os.WriteFile(filepath.Join(filepath.Dir(dir), "review-ignored"), ignored, 0600)
 }
 
-// KeepExposedReviewFiles checks individual visible paths: a folder may still contain ignored or tracked files.
+// KeepExposedReviewFiles moves newly visible files once, before checks or agent edits.
 func KeepExposedReviewFiles(ctx context.Context, dir string) error {
+	return keepExposedFiles(ctx, dir, "")
+}
+
+func keepExposedFiles(ctx context.Context, dir, base string) error {
+	if err := moveExposedFiles(ctx, dir, base); err != nil {
+		return err
+	}
+	err := os.Remove(filepath.Join(filepath.Dir(dir), "review-ignored"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+func moveExposedFiles(ctx context.Context, dir, base string) error {
 	data, err := os.ReadFile(filepath.Join(filepath.Dir(dir), "review-ignored"))
-	if errors.Is(err, os.ErrNotExist) { // A move started by an older Worker.
+	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil || len(data) == 0 {
@@ -91,12 +107,34 @@ func KeepExposedReviewFiles(ctx context.Context, dir string) error {
 	for _, file := range pathList(data) {
 		ignored[file] = true
 	}
-	visible, err := RemoteChangesGit(ctx, dir, nil, "ls-files", "--others", "--exclude-standard", "-z").Output()
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	var visible []byte
+	var addedToHead map[string]bool
+	if base == "" {
+		visible, err = git("ls-files", "--others", "--exclude-standard", "-z").Output()
+	} else {
+		// After a .gitignore conflict, only additions absent from both parents can be old output.
+		added := func(parent string) ([]byte, error) {
+			return git("diff", "--cached", "--no-renames", "--diff-filter=A", "--name-only", "-z", parent, "--").Output()
+		}
+		fromHead, readErr := added("HEAD")
+		if readErr != nil {
+			return readErr
+		}
+		addedToHead = map[string]bool{}
+		for _, file := range pathList(fromHead) {
+			addedToHead[file] = true
+		}
+		visible, err = added(base)
+	}
 	if err != nil {
 		return err
 	}
 	var exposed []string
 	for _, file := range pathList(visible) {
+		if addedToHead != nil && !addedToHead[file] {
+			continue
+		}
 		wasIgnored := ignored[file]
 		for folder := path.Dir(file); folder != "." && !wasIgnored; folder = path.Dir(folder) {
 			wasIgnored = ignored[folder+"/"]
@@ -105,7 +143,15 @@ func KeepExposedReviewFiles(ctx context.Context, dir string) error {
 			exposed = append(exposed, file)
 		}
 	}
-	return moveBesideCheckout(ctx, dir, exposed)
+	if err := moveBesideCheckout(ctx, dir, exposed); err != nil {
+		return err
+	}
+	if base != "" && len(exposed) > 0 {
+		if err := git("add", "--all").Run(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // moveIgnoredFiles moves ignored files beside the checkout when the commit has a file in their place. Git would
@@ -364,6 +410,20 @@ func moveBesideCheckout(ctx context.Context, dir string, files []string) error {
 	return nil
 }
 
+// Recreate the merge from its original inputs. A check can clear every conflict in the index with git add.
+func reviewConflicts(ctx context.Context, dir, draft, base string) ([]string, error) {
+	out, err := RemoteChangesGit(ctx, dir, nil, "merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", cmp.Or(draft, "HEAD"), base).Output()
+	if err == nil {
+		return nil, nil
+	}
+	var exit *exec.ExitError
+	fields := pathList(out)
+	if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(fields) < 2 {
+		return nil, err
+	}
+	return fields[1:], nil // The first field is the merged tree ID.
+}
+
 // BeginReviewMerge keeps MERGE_HEAD while the agent and checks run.
 func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string) (bool, string, error) {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
@@ -421,7 +481,7 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		}
 	}
 	mergeErr := git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
-	// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
+	// Git exits 1 for conflicts. Confirm that exit against the merge inputs below.
 	var exit *exec.ExitError
 	if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
 		return false, "", errors.Join(mergeErr, abortReviewMerge(ctx, dir, guard, name, email))
@@ -430,7 +490,7 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err != nil || pending != base {
 		return false, "", errors.Join(errors.New("could not start merge"), abortReviewMerge(ctx, dir, guard, name, email))
 	}
-	files, readErr := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
+	files, readErr := reviewConflicts(ctx, dir, draft, base)
 	if readErr != nil || (mergeErr != nil && len(files) == 0) {
 		return false, "", errors.Join(mergeErr, readErr, abortReviewMerge(ctx, dir, guard, name, email))
 	}
@@ -442,8 +502,10 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
 		}
 	}
-	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
-		return false, "", err
+	if !slices.ContainsFunc(files, func(file string) bool { return path.Base(file) == ".gitignore" }) {
+		if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+			return false, "", err
+		}
 	}
 	if err := os.Remove(guard); err != nil {
 		return false, "", err
@@ -455,12 +517,12 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		return true, "", nil
 	}
 	// Only text conflicts with both edits visible can be handed to the agent.
-	for _, file := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+	for _, file := range files {
 		if git("grep", "-I", "-q", "^<<<<<<< ", "--", ":(literal)"+file).Run() != nil {
 			return true, file, errors.New("manual conflict resolution needed")
 		}
 	}
-	return true, strings.SplitN(string(files), "\x00", 2)[0], nil
+	return true, files[0], nil
 }
 
 // FinishReviewMerge never switches branches: switching would lose Git's
@@ -471,18 +533,20 @@ func FinishReviewMerge(ctx context.Context, dir, base, name, email, message stri
 	if err != nil || pending != base || strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
 		return "", errors.New("invalid review merge")
 	}
-	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
-		return "", err
-	}
-	// Staging clears the unmerged index entries. Check those paths first,
-	// leaving the entries intact if a resolution still contains markers.
-	files, err := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
+	draft, err := reviewDraftCommit(ctx, dir)
 	if err != nil {
 		return "", err
 	}
+	files, err := reviewConflicts(ctx, dir, draft, base)
+	if err != nil {
+		return "", err
+	}
+	if err := git("add", "--all").Run(); err != nil {
+		return "", err
+	}
 	if len(files) > 0 {
-		args := []string{"grep", "-I", "-l", "-E", "^(<{7}|={7}|>{7}|[|]{7})( |$)", "--"}
-		for _, file := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {
+		args := []string{"grep", "--cached", "-I", "-l", "-E", "^(<{7}|={7}|>{7}|[|]{7})( |$)", "--"}
+		for _, file := range files {
 			args = append(args, ":(literal)"+file)
 		}
 		markers := git(args...)
@@ -490,7 +554,7 @@ func FinishReviewMerge(ctx context.Context, dir, base, name, email, message stri
 			return "", errors.New("unresolved conflict")
 		}
 	}
-	if err := git("add", "--all").Run(); err != nil {
+	if err := keepExposedFiles(ctx, dir, base); err != nil {
 		return "", err
 	}
 	if err := refuseStagedRepositories(ctx, dir); err != nil {
