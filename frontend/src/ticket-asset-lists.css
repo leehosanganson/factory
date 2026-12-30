@@ -5,6 +5,8 @@
 .ticket-asset-lists .rows-toggle > svg { margin-right: calc((var(--button-height) - 16px) / 2); }
 .ticket-asset-lists ul { margin: 0; list-style: none; padding: 0; }
 .ticket-asset-lists li, .ticket-undo { display: flex; align-items: center; }
+.ticket-asset-lists li.updating-pull { flex-wrap: wrap; }
+.updating-pull > .muted { flex-basis: 100%; overflow-wrap: anywhere; padding: 0 0 var(--space-2) var(--space-6); }
 .ticket-asset-lists li:has(+ li) { border-bottom: 1px solid var(--divider); }
 .ticket-asset-lists li:not(:has(.icon-action)) { padding-right: var(--button-height); }
 .ticket-asset-lists a { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--face-size); flex: 1; min-width: 0; align-items: center; gap: var(--space-2); min-height: var(--row-height); border-radius: var(--radius); color: var(--ink); font: var(--type-item); text-decoration: none; }

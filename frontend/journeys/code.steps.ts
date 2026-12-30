@@ -35,6 +35,50 @@ Then('I can review PR number 3 before approving', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
 });
 
+const changePath = '**/ui/api/v1/threads/review-correction';
+const changed = (page: Page) => review(page).getByRole('region', { name: 'Changed' });
+async function showUpdate(page: Page, phase: 'conflict' | 'checking' | 'behind' | 'ready', id: string) {
+  const at = new Date().toISOString();
+  const running = phase === 'conflict' || phase === 'checking';
+  const thread = { id: 'review-correction', title: 'Map labels', project: 'site', status: running ? 'in_progress' : 'done', created_at: at, updated_at: at };
+  const url = 'https://github.com/example/site/pull/3';
+  const assets = [{ kind: 'pull_request', number: 3, url, state: 'open', at }];
+  const result = { id, status: 'succeeded', created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title }, reply: 'Kept both labels.',
+    changes: [{ path: 'map.ts', added: 2, deleted: 1 }], verification: { checks: [{ name: 'tests', outcome: 'passed' }] },
+    pull_request: { number: 3, url, commit: checkedCommit, can_merge: phase === 'ready', update: phase === 'behind', review: { state: 'waiting' } } };
+  const job = { ...result, id: id + '-next', agent: 'Pip', status: 'running', reply: undefined, verification: undefined, changes: undefined, pull_request: undefined,
+    steps: [{ code: phase === 'checking' ? 'checking' : 'updating', conflict: phase === 'conflict' ? 'map.ts' : undefined, at }] };
+  await page.route(changePath, route => route.fulfill({ json: { thread, assets, jobs: running ? [result, job] : [result] } }));
+}
+When('the project changes the same file', async ({ page }) => {
+  await page.route(changePath + '/comments', async route => {
+    await showUpdate(page, 'conflict', 'run-1');
+    await route.fulfill({ json: { entry: {}, started_job_id: 'run-1-next' } });
+  });
+});
+Then('Changed says Pip is resolving a conflict in map.ts', ({ page }) => expect(changed(page)).toContainText('Pip is resolving a conflict in map.ts'));
+When('the agent keeps both labels', async ({ page }) => { await showUpdate(page, 'ready', 'run-2'); await page.reload(); });
+Then('the conflict notice is gone', ({ page }) => expect(changed(page)).not.toContainText('conflict'));
+When('I open a review that needs the latest project files', async ({ page }) => {
+  await showUpdate(page, 'behind', 'run-1');
+  await page.route(changePath + '/jobs', route => route.fulfill({ json: { job: { id: 'run-2' } } }));
+  await page.route(changePath + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(() => { location.hash = '#request/review-correction'; });
+});
+Then('Changed says {word} instead of offering approval', async ({ page }, status: string) => {
+  await expect(changed(page)).toContainText(status);
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+});
+When('the project checks start again', async ({ page }) => { await showUpdate(page, 'checking', 'run-1'); await page.reload(); });
+When('the new checks pass', async ({ page }) => { await showUpdate(page, 'ready', 'run-2'); await page.reload(); });
+When('the project moves again as I approve', async ({ page }) => {
+  await page.route(changePath + '/merge', async route => {
+    await showUpdate(page, 'behind', 'run-2');
+    await route.fulfill({ status: 409, json: { error: { code: 'behind', message: 'Project changed again.' } } });
+  });
+  await approve(page);
+});
+
 When('I open a ticket where the pull request changed after the checks', async ({ page }) => {
   const id = 'changed-pull';
   const at = new Date().toISOString();

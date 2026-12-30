@@ -1135,11 +1135,11 @@ function App() {
     void ticketChanged(id);
   }
   // Start again, Check and Stop and send are explicit Job actions, not comments.
-  async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string): Promise<boolean> {
+  async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string, updateOf?: string): Promise<boolean> {
     if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
     const fingerprint = JSON.stringify(input);
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
-    const id = thread.id; const key = appendAttempt.current.key; setThreadPending(true);
+    const id = thread.id; const key = updateOf ? 'update-' + updateOf : appendAttempt.current.key; setThreadPending(true);
     try {
       const outcome = await runAction({
         label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
@@ -1202,7 +1202,7 @@ function App() {
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
         // Not awaited, so the row has the refusal before it names the new destination.
-        if (error.code === 'base_changed' && activeThreadID.current === id && mounted.current) void inspectThread(id);
+        if ((error.code === 'base_changed' || error.code === 'behind') && activeThreadID.current === id && mounted.current) void inspectThread(id);
         return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {

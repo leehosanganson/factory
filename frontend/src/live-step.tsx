@@ -1,7 +1,7 @@
 import { useClockWords } from './card-clock';
 import { quietFor } from './quiet-time';
 
-export type AgentStep = { code: string; at: string };
+export type AgentStep = { code: string; at: string; conflict?: string };
 
 const words = new Map([
   ['reading', 'Reading the files'],

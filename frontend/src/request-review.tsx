@@ -78,6 +78,8 @@ type PullRequestReview = {
   by?: string;
   factory_by?: string;
   at?: string;
+  behind?: boolean;
+  unchecked?: boolean;
   // base is the branch the pull request goes into.
   base?: string;
 };
@@ -115,7 +117,7 @@ export type Job = RunDetails & {
   notes?: GivenNote[];
   notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
-  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; can_merge?: boolean };
+  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; update?: boolean; can_merge?: boolean };
   delivery?: Delivery;
   download?: boolean;
   download_left_out?: number;
@@ -479,7 +481,7 @@ type ReviewProps = DiscussionProps & {
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
-  sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string) => Promise<boolean>;
+  sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string, updateOf?: string) => Promise<boolean>;
   completeThread: () => void;
   approveThread: (wanted: () => boolean) => Promise<ApproveOutcome>;
 };
@@ -874,7 +876,23 @@ export function RequestReview(props: ReviewProps) {
   useLayoutEffect(() => {
     if (deciding && focusLost() && !ticket.current?.querySelector('.ticket-choice')) outcome.current?.focus();
   });
-  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged);
+  const updateTask = 'Update this pull request with the latest project files. Resolve conflicts only. Leave unrelated files alone and run the project checks.';
+  const updating = useRef<string | undefined>(undefined);
+  const movedDuringRun = latest?.delivery?.reason === 'review_moved' && latest.delivery.state === 'refused';
+  const stale = !threadReadOnly && !thread.completed_at && (movedDuringRun || latest?.pull_request?.update && status.key === 'review') ? latest : undefined;
+  const paused = stale?.specification?.task === updateTask && (movedDuringRun || threadJobs.at(-2)?.specification?.task === updateTask);
+  useEffect(() => {
+    if (!stale || paused || props.threadPending || !threadRepository || updating.current === stale.id) return;
+    updating.current = stale.id;
+    void props.sendFollowup({ repository: threadRepository, task: updateTask }, 'Updating', stale.id);
+  }, [stale, paused, props, threadRepository]);
+  const progress = working ? latest?.steps?.at(-1) : undefined;
+  const updateLine = paused ? 'Project changed again' : latest?.pull_request?.review?.unchecked ? 'Could not check pull request'
+    : progress?.conflict ? (agent || 'Agent') + ' is resolving a conflict in ' + progress.conflict
+    : progress?.code === 'checking' ? 'Checking' : progress?.code === 'updating' || stale ? 'Updating' : '';
+  useAnnounceChange(updateLine);
+  const pullURL = [...threadJobs].reverse().find(row => row.pull_request)?.pull_request?.url;
+  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine } : undefined);
   const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
@@ -1095,7 +1113,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
-  const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
+  const checks = useRunChecks(decided && !decided.pull_request?.review?.behind && !decided.pull_request?.review?.unchecked && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
   const earlierChange = target && target.id !== job?.id ? target : undefined;
