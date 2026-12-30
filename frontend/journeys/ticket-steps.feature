@@ -1,3 +1,4 @@
+@issue-1140
 Feature: Build and check on one ticket
   Background:
     Given a computer with the folder "kitchen" that Factory does not follow yet
