@@ -790,34 +790,34 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		source = cmp.Or(h.harness.compute[id].name, id)
 	}
 	h.harness.mu.Unlock()
-	if target == "" {
-		if pg, ok := store.(*restjobs.PostgresStore); ok {
-			if _, missing, err := pg.LocalFiles(job, false, h.reviewDestination(project)); err == nil && missing {
-				return restjobs.FailureNoFiles.Reason()
+	if pg, ok := store.(*restjobs.PostgresStore); ok {
+		files, err := pg.LocalFiles(job, false, h.reviewDestination(project))
+		if files.NeedsStart {
+			if worker, _, there := h.filesWorker(cmp.Or(target, id)); there && !worker.ticketStart {
+				return restjobs.FailureUpdateWorker.Reason()
 			}
 		}
-	}
-	if target != "" {
-		if pg, ok := store.(*restjobs.PostgresStore); ok {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer cancel()
-			local, missing, err := pg.LocalFiles(job, false, h.reviewDestination(project))
+		if target != "" {
 			if err == restjobs.ErrReviewChanged {
 				return restjobs.FailureReviewChanged.Reason()
 			}
-			if err == nil && local == "" && target != id {
+			if err == nil && files.Worker == "" && target != id {
 				if worker, _, there := h.filesWorker(target); there && !worker.movePR {
 					return restjobs.FailureUpdateWorker.Reason()
 				}
 				return ""
 			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
 			if fresh, err := pg.ConfirmedFreshCopy(ctx, job, target, agent, revision); err == nil && fresh {
 				return ""
 			}
-			if missing {
-				return restjobs.FailureNoFiles.Reason()
-			}
 		}
+		if files.Missing {
+			return restjobs.FailureNoFiles.Reason()
+		}
+	}
+	if target != "" {
 		if targetWorker, _, connected := h.filesWorker(target); target != id && (!connected || !slices.Contains(targetWorker.former, id)) {
 			return "Waiting for files on " + source
 		}

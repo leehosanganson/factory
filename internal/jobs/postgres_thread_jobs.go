@@ -155,6 +155,8 @@ func postgresFilesSource(notebook string) string {
 		AND NOT (move.started AND move.pending AND NOT move.blocked) AND (run.status='succeeded' OR NOT ` + notebook + `)
 		WINDOW latest AS (ORDER BY move.work DESC NULLS LAST)
 		ORDER BY earlier.position DESC LIMIT 1) files ON true
+		-- After a reported run the checkout is in use, not waiting for installation.
+		CROSS JOIN LATERAL (SELECT CASE WHEN files.ticket_start > COALESCE(files.last_work,0) THEN files.ticket_start ELSE 0 END AS resume_start) retry
 		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id `
 }
 
@@ -207,30 +209,35 @@ func (s *PostgresStore) FilesWorker(id string, notebook bool) (string, error) {
 
 // LocalFilesWorker excludes work the next Worker can fetch from the same review.
 func (s *PostgresStore) LocalFilesWorker(id string, notebook bool, destination RemotePublicationPolicy) (string, error) {
-	worker, _, err := s.LocalFiles(id, notebook, destination)
-	return worker, err
+	files, err := s.LocalFiles(id, notebook, destination)
+	return files.Worker, err
 }
 
-// LocalFiles also reports whether the last Worker found no checkout to resume.
-func (s *PostgresStore) LocalFiles(id string, notebook bool, destination RemotePublicationPolicy) (string, bool, error) {
+// TicketFiles describes the local copy needed by the waiting job.
+type TicketFiles struct {
+	Worker     string
+	Missing    bool
+	NeedsStart bool
+}
+
+func (s *PostgresStore) LocalFiles(id string, notebook bool, destination RemotePublicationPolicy) (TicketFiles, error) {
 	if err := s.checkOpen(); err != nil {
-		return "", false, err
+		return TicketFiles{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var worker string
-	var missing bool
+	var files TicketFiles
 	settings, _ := json.Marshal(destination)
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(files.worker_id,''), COALESCE(files.missing,false) FROM factory_jobs j
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(files.worker_id,''), COALESCE(files.missing,false), retry.resume_start<>0 FROM factory_jobs j
 		JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id `+postgresFilesSource("$2::boolean")+`
-        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresFreeFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&worker, &missing)
+        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresFreeFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&files.Worker, &files.Missing, &files.NeedsStart)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", false, errors.New("read PostgreSQL Thread files")
+		return TicketFiles{}, errors.New("read PostgreSQL Thread files")
 	}
-	if worker != "" && destination.Provider != "" {
+	if files.Worker != "" && destination.Provider != "" {
 		if _, err := projectReview(ctx, s.db, id, destination, true); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return "", false, err
+			return TicketFiles{}, err
 		}
 	}
-	return worker, missing, nil
+	return files, nil
 }

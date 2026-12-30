@@ -66,7 +66,8 @@ func (f *filesTicket) checkCorrectionOwner(mode string, claim func(string, strin
 
 func TestPostgresMovedReview(t *testing.T) {
 	ownership := []string{"ordinary", "agent moved", "files missing", "start confirmed", "owner offline", "older owner", "any agent", "owner retry", "older owner retry"}
-	for _, mode := range append(ownership, "both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "return after workspace", "onward", "after fetch", "agent failed", "different base", "gitlab") {
+	afterStart := []string{"older target", "downgraded owner", "interrupted start"}
+	for _, mode := range append(append(ownership, afterStart...), "both", "gone", "unsent", "uncertain", "unknown folder", "old", "queue", "restart", "retry", "return", "return after workspace", "onward", "after fetch", "agent failed", "different base", "gitlab") {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -90,7 +91,11 @@ func TestPostgresMovedReview(t *testing.T) {
 					req.Header.Set("Factory-Move-PR", "1")
 					req.Header.Set("Factory-Fresh-Copy", "1")
 				}
-				if (ownerCase || mode == "return after workspace") && !(olderOwner && worker == "one") {
+				supportsStart := (ownerCase || mode == "return after workspace") && !(olderOwner && worker == "one")
+				if slices.Contains(afterStart, mode) {
+					supportsStart = worker == "two" && (mode != "downgraded owner" || key == "move")
+				}
+				if supportsStart {
 					req.Header.Set("Factory-Ticket-Start", "1")
 				}
 				w := httptest.NewRecorder()
@@ -107,6 +112,15 @@ func TestPostgresMovedReview(t *testing.T) {
 				t.Helper()
 				a := c.Attempt
 				attempt := restjobs.AttemptHandle{JobID: a.JobID, WorkerID: a.WorkerID, BootID: a.BootID, Generation: a.Generation, OwnerToken: a.OwnerToken}
+				if how == "interrupted start" {
+					if _, err := s.Cancel(a.JobID); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.FinishRemoteAttempt(attempt, restjobs.StatusCanceled, restjobs.VerificationEvidence{}); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
 				if how == "agent failed" {
 					if err := s.FinishRemoteAttempt(attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureChecks, Run: &restjobs.RunSummary{Isolation: restjobs.IsolationProcess}}); err != nil {
 						t.Fatal(err)
@@ -248,6 +262,42 @@ func TestPostgresMovedReview(t *testing.T) {
 				if w.Code != 204 {
 					t.Fatal("fresh confirmation failed", w.Code)
 				}
+			}
+			if slices.Contains(afterStart, mode) {
+				move := claim("two", "move", 200)
+				if move.TicketStart == 0 {
+					t.Fatal("missing start record")
+				}
+				finish(move, mode)
+				next()
+				if mode != "interrupted start" {
+					claim("one", "other", 204)
+					c := claim("two", "owner", 200)
+					if c.Job.ID != f.next || c.TicketStart != 0 || c.FreshCopy {
+						t.Fatal("downgraded owner did not resume in place")
+					}
+					if mode == "downgraded owner" {
+						return
+					}
+					finish(c, "agent failed")
+					next()
+				}
+				a.created.worker = "three"
+				a.moved++
+				h.harness.isolation["three"] = workerIsolation{moveAgents: true, seen: f.now}
+				claim("three", "wait", 204)
+				body := detail()
+				if mode == "interrupted start" {
+					if strings.Contains(body, `"fresh":`) || !strings.Contains(body, restjobs.FailureUpdateWorker.Reason()) {
+						t.Fatal("expected update instead of unclaimable confirmation")
+					}
+					return
+				}
+				confirm(body)
+				if c := claim("three", "fresh", 200); c.Job.ID != f.next || !c.FreshCopy || c.TicketStart != 0 {
+					t.Fatal("older target did not receive the confirmed start")
+				}
+				return
 			}
 			switch mode {
 			case "different base":

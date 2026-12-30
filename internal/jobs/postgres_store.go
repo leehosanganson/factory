@@ -634,8 +634,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
                 COALESCE(files.worker_id,''), COALESCE(files.missing,false), j.request_json::jsonb->>'repository',
-                -- Once an agent has used the new copy, ordinary runs no longer need its installation marker.
-                CASE WHEN files.ticket_start > COALESCE(files.last_work,0) THEN files.ticket_start ELSE 0 END
+                retry.resume_start
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
@@ -654,7 +653,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND ($15 OR files.ticket_start IS NULL)
+				AND ($15 OR retry.resume_start=0)
                 AND ((COALESCE(files.worker_id=ANY($7::text[]),true) AND files.missing IS NOT TRUE)
                  OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id

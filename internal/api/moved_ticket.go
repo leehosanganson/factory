@@ -56,7 +56,8 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	if hasReview && dest.Provider != restjobs.ProviderGitHub {
 		return nil
 	}
-	source, missing, err := store.LocalFiles(job.ID, false, dest)
+	files, err := store.LocalFiles(job.ID, false, dest)
+	source, missing := files.Worker, files.Missing
 	if err != nil || source == "" {
 		return nil
 	}
@@ -77,7 +78,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 		if !missing && (id == source || slices.Contains(w.former, source)) || !h.workerThereLocked(id) || h.harness.compute[id].paused {
 			continue
 		}
-		if !w.ticketStart && (revision == 0 || !w.moveAgents) || hasReview && !w.movePR || limited && !w.sandboxed || w.offer == nil || !slices.Contains(w.offer.projects, project) {
+		if !w.ticketStart && (files.NeedsStart || revision == 0 || !w.moveAgents) || hasReview && !w.movePR || limited && !w.sandboxed || w.offer == nil || !slices.Contains(w.offer.projects, project) {
 			continue
 		}
 		if (target == "" || id < target) && slices.ContainsFunc(w.offer.agents, func(name string) bool {
