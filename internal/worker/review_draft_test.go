@@ -222,3 +222,48 @@ func TestStoppedGitRemovesItsLock(t *testing.T) {
 		t.Fatal("lock left behind", err)
 	}
 }
+
+// Git writes the files of a merge before it records the merge. A stop in between leaves files that nobody edited.
+func TestReviewMergeStoppedInside(t *testing.T) {
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := os.Getenv("PATH")
+	for _, edited := range []bool{false, true} {
+		source, dir, head, base := draftTicket(t, true)
+		want := "one\ntwo\nthree\nfour\nfive\nsix\nseven\n"
+		if edited {
+			want = draftText
+		} else {
+			nestedGit(t, dir, "reset", "--hard")
+			nestedGit(t, dir, "clean", "-fd")
+		}
+		bin := t.TempDir()
+		nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *' merge '*) printf half > list; printf 'output\\n' > .gitignore; printf half > output; kill -9 $$;; esac\nexec %q \"$@\"\n", real))
+		if err := os.Chmod(filepath.Join(bin, "git"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
+		if _, _, err := BeginReviewMerge(ctx, dir, source, base, "Test", "test@example.invalid"); err == nil {
+			t.Fatal("the merge was not stopped")
+		}
+		cancel()
+		t.Setenv("PATH", path)
+		for range 2 {
+			if err := SettleReviewMerge(t.Context(), dir, "Test", "test@example.invalid"); err != nil {
+				t.Fatal(edited, err)
+			}
+			if got := readText(t, filepath.Join(dir, "list")); got != want {
+				t.Fatalf("edited=%v: %q", edited, got)
+			}
+			if got := nestedGit(t, dir, "status", "--porcelain"); (got != "") != edited || strings.Contains(got, ".gitignore") || strings.Contains(got, "output") {
+				t.Fatalf("edited=%v: half a merge stayed: %q", edited, got)
+			}
+			if nestedGit(t, dir, "rev-parse", "HEAD") != head {
+				t.Fatal("wrong history")
+			}
+		}
+	}
+}

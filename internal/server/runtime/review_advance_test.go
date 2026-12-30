@@ -48,12 +48,13 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+path)
-	if advanceReview(t.Context(), dir, source, head) {
+	if advanceReview(t.Context(), dir, source, head, "Test", "test@example.invalid") {
 		t.Fatal("the move was not stopped")
 	}
 	t.Setenv("PATH", path)
+	write(dir, "mine", "mine\n") // Somebody can look into the folder before the next run.
 
-	if !advanceReview(t.Context(), dir, source, head) {
+	if !advanceReview(t.Context(), dir, source, head, "Test", "test@example.invalid") {
 		t.Fatal("the ticket is stuck")
 	}
 	if got := git(dir, "rev-parse", "HEAD"); got != head {
@@ -63,14 +64,18 @@ func TestReviewAdvanceStoppedHalfway(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	if got := git(dir, "show", git(dir, "for-each-ref", "--format=%(refname)", "refs/factory/review-copies")+":mine"); got != "mine" {
+		t.Fatal(got)
+	}
+
 	// Work that an agent left later is not part of a move, so it stays.
 	write(dir, "list", "draft\n")
-	if !advanceReview(t.Context(), dir, source, head) {
+	if !advanceReview(t.Context(), dir, source, head, "Test", "test@example.invalid") {
 		t.Fatal("an unchanged review refused the draft")
 	}
 	write(source, "added", "again\n")
 	git(source, "commit", "-am", "again")
-	if advanceReview(t.Context(), dir, source, git(source, "rev-parse", "HEAD")) {
+	if advanceReview(t.Context(), dir, source, git(source, "rev-parse", "HEAD"), "Test", "test@example.invalid") {
 		t.Fatal("moved over a draft")
 	}
 	if text, _ := os.ReadFile(filepath.Join(dir, "list")); string(text) != "draft\n" {

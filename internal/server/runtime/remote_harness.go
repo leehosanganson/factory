@@ -25,17 +25,17 @@ import (
 
 // Only move a retained checkout forward. A local draft on top of the
 // fetched commit can stay; divergent or dirty work must not be reset.
-func advanceReview(ctx context.Context, worktree, source, head string) bool {
+func advanceReview(ctx context.Context, worktree, source, head, name, email string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
 	clean := func() bool {
 		dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
 		return err == nil && dirty == ""
 	}
 	// This ref exists only while a clean checkout moves, before any agent starts. A stop halfway leaves files of the
-	// newer commit, which look like local work. Finish that move first.
+	// newer commit, which look like local work. Keep a copy of them and finish that move first.
 	const moving = "refs/factory/review-advance"
 	if git("show-ref", "--verify", "--quiet", moving) == nil {
-		if !clean() && git("checkout", "--force", "--detach", moving) != nil || git("update-ref", "--no-deref", "-d", moving) != nil {
+		if !clean() && (restworker.SetReviewFilesAside(ctx, worktree, name, email) != nil || git("checkout", "--force", "--detach", moving) != nil) || git("update-ref", "--no-deref", "-d", moving) != nil {
 			return false
 		}
 	}
@@ -189,7 +189,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		if continuing {
 			err = restworker.SettleReviewMerge(ctx, ws.WorktreePath, config.CommitName, config.CommitEmail)
-			if err != nil || !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+			if err != nil || !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead, config.CommitName, config.CommitEmail) {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 			}
 		}

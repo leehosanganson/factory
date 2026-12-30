@@ -1,6 +1,7 @@
 package restworker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,21 +17,23 @@ import (
 const reviewDraft = "refs/factory/review-draft"
 
 // abortReviewMerge puts back the checkout as it was before the merge. It can run again after a stop at any step.
-func abortReviewMerge(ctx context.Context, dir, guard string) error {
+func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
 	draft, err := reviewDraftCommit(ctx, dir)
 	if err != nil {
 		return err
 	}
+	if err := SetReviewFilesAside(ctx, dir, name, email); err != nil {
+		return err
+	}
+	if err := git("reset", "--hard", cmp.Or(draft, "HEAD")).Run(); err != nil {
+		return err
+	}
+	if err := keepReviewOutput(ctx, dir); err != nil {
+		return err
+	}
 	if draft != "" {
-		if err := git("reset", "--hard", draft).Run(); err != nil {
-			return err
-		}
 		if err := git("reset", "--soft", draft+"^").Run(); err != nil {
-			return err
-		}
-	} else if git("merge", "--abort").Run() != nil {
-		if err := git("reset", "--merge").Run(); err != nil {
 			return err
 		}
 	}
@@ -38,6 +41,16 @@ func abortReviewMerge(ctx context.Context, dir, guard string) error {
 		return err
 	}
 	return os.Remove(guard)
+}
+
+// SetReviewFilesAside keeps a copy of every changed file and stages it. Git can then replace the files of a step that
+// was stopped halfway, including new ones, without losing an edit that somebody made since.
+func SetReviewFilesAside(ctx context.Context, dir, name, email string) error {
+	copyID, err := saveReviewFiles(ctx, dir, name, email, "")
+	if err != nil || copyID == "" {
+		return err
+	}
+	return RemoteChangesGit(ctx, dir, nil, "update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run()
 }
 
 // forgetDraft takes the draft out of the reflogs. The cleanup of a finished ticket counts every commit there as work
@@ -129,7 +142,7 @@ func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
 	// A guarded merge never reached the agent. Finish any interrupted abort.
 	guard := filepath.Join(gitDir, "factory-merge-starting")
 	if _, err := os.Stat(guard); err == nil {
-		return abortReviewMerge(ctx, dir, guard)
+		return abortReviewMerge(ctx, dir, guard, name, email)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -279,29 +292,29 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	}
 	if draft != "" {
 		if err := git("reset", "--soft", draft).Run(); err != nil {
-			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
+			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
 		}
 	}
 	mergeErr := git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
 	// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
 	var exit *exec.ExitError
 	if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
-		return false, "", errors.Join(mergeErr, abortReviewMerge(ctx, dir, guard))
+		return false, "", errors.Join(mergeErr, abortReviewMerge(ctx, dir, guard, name, email))
 	}
 	pending, err := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
 	if err != nil || pending != base {
-		return false, "", errors.Join(errors.New("could not start merge"), abortReviewMerge(ctx, dir, guard))
+		return false, "", errors.Join(errors.New("could not start merge"), abortReviewMerge(ctx, dir, guard, name, email))
 	}
 	files, readErr := git("diff", "--name-only", "--diff-filter=U", "-z").Output()
 	if readErr != nil || (mergeErr != nil && len(files) == 0) {
-		return false, "", errors.Join(mergeErr, readErr, abortReviewMerge(ctx, dir, guard))
+		return false, "", errors.Join(mergeErr, readErr, abortReviewMerge(ctx, dir, guard, name, email))
 	}
 	if draft != "" {
 		if err := git("update-ref", "HEAD", head).Run(); err != nil {
-			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
+			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
 		}
 		if err := forgetDraft(ctx, dir, draft); err != nil {
-			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
+			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
 		}
 	}
 	if err := os.Remove(guard); err != nil {
