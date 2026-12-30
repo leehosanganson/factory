@@ -168,6 +168,24 @@ func TestPostgresMovedReview(t *testing.T) {
 				}
 				return w.Body.String()
 			}
+			confirm := func(body string) {
+				t.Helper()
+				var ticket struct {
+					Jobs []struct {
+						Fresh json.RawMessage `json:"fresh"`
+					}
+				}
+				if err := json.Unmarshal([]byte(body), &ticket); err != nil {
+					t.Fatal(err)
+				}
+				req := httptest.NewRequest("POST", "/v1/threads/"+f.thread+"/fresh", strings.NewReader(string(ticket.Jobs[len(ticket.Jobs)-1].Fresh)))
+				req.Header.Set("Content-Type", "application/json")
+				w := httptest.NewRecorder()
+				h.ServeAsDashboardSubmitter(w, req, restserver.Principal{ID: "alice", Role: "submitter"})
+				if w.Code != 204 {
+					t.Fatal("fresh confirmation failed", w.Code)
+				}
+			}
 			switch mode {
 			case "different base":
 				claim("two", "wait", 204)
@@ -190,7 +208,7 @@ func TestPostgresMovedReview(t *testing.T) {
 				return
 			case "retry", "return", "onward", "after fetch", "agent failed":
 				worker := "two"
-				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory, "review_fetch_timeout", "fresh_space"} {
+				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureFetchTimeout, restjobs.FailureReviewHistory, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission, restjobs.FailureReviewLocal, restjobs.FailureFreshSpace, restjobs.FailureWorkspace, restjobs.FailureSave} {
 					c := claim(worker, fmt.Sprint("try-", i), 200)
 					if worker == "one" {
 						if c.Publication == nil || c.Publication.Moved || c.Publication.PreviousCommit != out.Commit {
@@ -236,6 +254,15 @@ func TestPostgresMovedReview(t *testing.T) {
 					}
 					if owner, err := s.FilesWorker(f.next, false); err != nil || owner != "one" {
 						t.Errorf("after %s: owner %q, error %v", failure, owner, err)
+					}
+					switch failure {
+					case restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureFetchTimeout:
+						if ticket.Jobs[len(ticket.Jobs)-1].Fresh != nil {
+							t.Fatal("temporary failure required confirmation", failure)
+						}
+					default:
+						claim(worker, fmt.Sprint("wait-", i), 204)
+						confirm(bodyAfter)
 					}
 					if i == 0 && mode != "retry" {
 						worker = "one"
@@ -295,21 +322,7 @@ func TestPostgresMovedReview(t *testing.T) {
 					t.Fatal("missing wait or confirmation")
 				}
 
-				var ticket struct {
-					Jobs []struct {
-						Fresh json.RawMessage `json:"fresh"`
-					}
-				}
-				if err := json.Unmarshal([]byte(body), &ticket); err != nil {
-					t.Fatal(err)
-				}
-				req := httptest.NewRequest("POST", "/v1/threads/"+f.thread+"/fresh", strings.NewReader(string(ticket.Jobs[len(ticket.Jobs)-1].Fresh)))
-				req.Header.Set("Content-Type", "application/json")
-				w := httptest.NewRecorder()
-				h.ServeAsDashboardSubmitter(w, req, restserver.Principal{ID: "alice", Role: "submitter"})
-				if w.Code != 204 {
-					t.Fatal("fresh confirmation failed", w.Code)
-				}
+				confirm(body)
 				if mode == "gitlab" {
 					claim("two", "fresh", 204)
 					if run, err := s.Get(f.next); err != nil || run.Status != restjobs.StatusFailed {

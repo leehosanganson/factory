@@ -934,21 +934,24 @@ func TestMovedReviewCheckout(t *testing.T) {
 		t.Fatal("changed Birch or lost work")
 	}
 
-	t.Run("confirmed descendant", func(t *testing.T) {
-		policy := *c.review
-		policy.Moved, policy.PreviousCommit = true, first.Commit
-		retry := &agentGitController{review: &policy, freshHistory: "first task", start: 4}
-		runScriptAttempt(t, retry, 3, scriptAgent{script: "grep -qx third keep.txt"}, []string{"true"}, root, alder, publisher)
-		if retry.finished.Status != restjobs.StatusSucceeded {
-			t.Fatal("cannot start at the latest review commit", retry.finished.Evidence.Failure)
-		}
-		policy.PreviousCommit = strings.Repeat("d", len(first.Commit))
-		var prompt string
-		runScriptAttempt(t, retry, 3, scriptAgent{script: "exit 1", prompt: &prompt}, nil, root, alder, publisher)
-		if prompt != "" || retry.finished.Evidence.Failure != restjobs.FailureReviewHistory {
-			t.Fatal("expected a rewritten branch refusal", retry.finished.Evidence.Failure)
-		}
-	})
+	for mode, history := range map[string]string{"automatic descendant": "", "confirmed descendant": "first task"} {
+		t.Run(mode, func(t *testing.T) {
+			results := resolvedTempDir(t)
+			policy := *c.review
+			policy.Moved, policy.PreviousCommit = true, first.Commit
+			retry := &agentGitController{review: &policy, freshHistory: history, start: 4}
+			runScriptAttempt(t, retry, 3, scriptAgent{script: "grep -qx third keep.txt"}, []string{"true"}, root, results, publisher)
+			if retry.finished.Status != restjobs.StatusSucceeded {
+				t.Fatal("cannot start at the latest review commit", retry.finished.Evidence.Failure)
+			}
+			policy.PreviousCommit = strings.Repeat("d", len(first.Commit))
+			var prompt string
+			runScriptAttempt(t, retry, 3, scriptAgent{script: "exit 1", prompt: &prompt}, nil, root, resolvedTempDir(t), publisher)
+			if prompt != "" || retry.finished.Evidence.Failure != restjobs.FailureReviewHistory {
+				t.Fatal("expected a rewritten branch refusal", retry.finished.Evidence.Failure)
+			}
+		})
+	}
 
 	t.Run("held on return", func(t *testing.T) {
 		thread := strings.TrimPrefix(first.Branch, "factory/job/")
@@ -1178,7 +1181,10 @@ func TestPostgresStoppedMove(t *testing.T) {
 				pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = out.Branch, out.Commit, dest.Repository
 				pr.Base.Ref, pr.Base.Repo.FullName = "main", dest.Repository
 				switch report {
-				case "before start", "missing closed":
+				case "before start":
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				case "missing closed":
 					pr.State = "closed"
 				case "missing branch":
 					pr.Head.Ref = "changed"
@@ -1275,7 +1281,7 @@ func TestPostgresStoppedMove(t *testing.T) {
 			runScriptAttempt(t, c, 1, scriptAgent{script: "echo alder > keep.txt"}, []string{"false"}, root, alder, p)
 			holder, results := "alder", alder
 			if report == "before start" {
-				if c.finished.Evidence.Failure != restjobs.FailureReviewClosed {
+				if c.finished.Evidence.Failure != restjobs.FailureReviewLookup {
 					t.Fatal(c.finished.Evidence.Failure)
 				}
 				holder, results = "birch", birch
@@ -1429,7 +1435,7 @@ func TestPostgresResumeReview(t *testing.T) {
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "returning", "dirty", "dirty equal", "deleted", "tag", "rewritten"} {
+	for _, mode := range []string{"fresh", "returning", "linked temp", "dirty", "dirty equal", "deleted", "tag", "rewritten"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -1460,6 +1466,13 @@ func TestReviewCheckout(t *testing.T) {
 			}
 			if mode == "rewritten" {
 				previous = strings.Repeat("d", len(previous))
+			}
+			if mode == "linked temp" {
+				link := filepath.Join(resolvedTempDir(t), "tmp")
+				if err := os.Symlink(resolvedTempDir(t), link); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("TMPDIR", link)
 			}
 			if mode == "returning" {
 				previous = strings.TrimSpace(run("rev-parse", "HEAD"))

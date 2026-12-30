@@ -23,6 +23,17 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
+func checkedReviewHead(ctx context.Context, source, previous, checked string) (string, restjobs.Failure) {
+	head, err := remoteChangesOutput(remoteChangesGit(ctx, source, nil, "rev-parse", "--verify", "HEAD^{commit}"))
+	if err == nil && checked != "" && head != checked {
+		return "", restjobs.FailureReviewChanged
+	}
+	if err != nil || remoteChangesGit(ctx, source, nil, "merge-base", "--is-ancestor", previous, head).Run() != nil {
+		return "", restjobs.FailureReviewHistory
+	}
+	return head, ""
+}
+
 // A local draft on top of the fetched commit can stay. Never reset divergent or dirty work.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
@@ -135,6 +146,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		fetch := ctx
 		var checkedHead string
 		if prep == nil {
+			if root == "" {
+				root, err = prepareClaimedProject(ctx, config, claim)
+				if err != nil {
+					return preparationFailure(restjobs.FailureWorkspace, err)
+				}
+			}
 			reviewSource, err = os.MkdirTemp("", "factory-review-*")
 			if err != nil {
 				return preparationFailure(restjobs.FailureWorkspace, nil)
@@ -142,6 +159,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			defer os.RemoveAll(reviewSource)
 		} else {
 			reviewSource = filepath.Join(prep.Root, "review")
+			root = reviewSource
 			lookup, cancelLookup := context.WithTimeout(ctx, 5*time.Second)
 			var failure restjobs.Failure
 			checkedHead, failure = github.CheckMovedReview(lookup, *policy)
@@ -160,14 +178,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			return preparationFailure(restjobs.FailureReviewFetch, nil)
 		}
-		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
-		if prep != nil && err == nil && (reviewHead != checkedHead || policy.Moved && !claim.FreshCopy && reviewHead != policy.PreviousCommit) {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewChanged)
+		var failure restjobs.Failure
+		reviewHead, failure = checkedReviewHead(ctx, reviewSource, policy.PreviousCommit, checkedHead)
+		if failure != "" {
+			return preparationFailure(failure, nil)
 		}
-		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
-			return preparationFailure(restjobs.FailureReviewHistory, nil)
-		}
-		root = reviewSource
 	}
 	// From here on any failure preparing the retained folder needs a way out.
 	workspaceFailure := func(reason restjobs.Failure, err error) error {
