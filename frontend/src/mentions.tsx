@@ -1,17 +1,28 @@
 import { createContext, Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useAssetChoices } from './asset-data';
-import { AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
+import { assetPattern, AssetTitle, matchingAssets, type LinkedAsset } from './asset-links';
 import type { DraftLink } from './draft-storage';
 import { Icon } from './icons';
 import { useLayer } from './layer';
 
-import type { Mention } from './user-mentions';
+import { mentionMatcher, type Mention } from './user-mentions';
 export type { Mention } from './user-mentions';
 
 export const AgentRoles = createContext<ReadonlyMap<string, string>>(new Map());
 
 function MentionIcon({ kind }: Mention) {
   return <><Icon name={kind === 'person' ? 'person' : 'code'} /><span className="visually-hidden">{kind === 'person' ? 'Person' : 'Agent'} </span></>;
+}
+
+export function mentionsAgent(body: string, choices: Mention[]) {
+  if (!body.includes('@')) return false;
+  const people = new Set<string>();
+  for (const { item } of mentionMatcher(choices)(body.replace(assetPattern, ' '))) {
+    if (item.kind === 'agent') return true;
+    people.add(item.id);
+    if (people.size === 10) break;
+  }
+  return false;
 }
 
 // Anchor the unchanged suffix at the new caret, so repeated titles keep their own IDs.
