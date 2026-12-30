@@ -414,6 +414,36 @@ func TestEveryAdapterRunsItsAgentInTheHostSandbox(t *testing.T) {
 }
 
 // Checks may write their caches, so what one project's checks leave there must not reach another project's checks.
+func TestWorkerChangeList(t *testing.T) {
+	for _, mode := range []string{"process", "host"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			var host *hostsandbox.Sandbox
+			if mode == "host" {
+				host = requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})
+			}
+			dir := t.TempDir()
+			initE2ERepository(t, dir)
+			name := mode + " " + strings.Repeat("x", 150)
+			mustWrite(t, filepath.Join(dir, name), "new", 0600)
+			testGit(t, dir, "rm", "README.md")
+			script := `case "$FACTORY_CHANGED_FILES" in ""|"$PWD"/*) exit 1;; esac
+ printf 'README.md\0%s\0' "$1" | cmp - "$FACTORY_CHANGED_FILES"`
+			if host != nil {
+				script = "test ! -e .git/HEAD || exit 1\n" + script
+			}
+			for _, advisory := range []bool{false, true} {
+				plan := configuredCheckPlan([][]string{{"sh", "-c", script, "sh", name}})
+				plan.checks[0].Advisory = advisory
+				evidence, err := runRemoteCheckPlanIn(t.Context(), host, dir, plan, t.TempDir())
+				if err != nil || evidence.Checks[0].Outcome != restjobs.VerificationPassed {
+					t.Errorf("advisory %v: %+v %v", advisory, evidence.Checks, err)
+				}
+			}
+		})
+	}
+}
+
 func TestHostSandboxedChecksKeepTheirCachesPerProject(t *testing.T) {
 	w := newMarkerWorker(t, "pi")
 	host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir()})

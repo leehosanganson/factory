@@ -1,6 +1,45 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+classify_path() {
+  local path=$1
+  case $path in
+    # Documents that tests read. The classifier's own test finds a missing one.
+    docs/openapi/*)
+      build=true server=true web=true
+      consumers='internal/api/openapi_core_test.go internal/api/remote_worker_schema_test.go internal/api/project_groups_test.go' ;;
+    docs/roadmap/live-editing-fixtures/*)
+      build=true server=true web=true
+      consumers='internal/livepage/contract_test.go internal/api/livepages_test.go internal/api/livedelegations_test.go' ;;
+    docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true consumers=internal/localstack/prepare_test.go ;;
+    docs/ux/taste.md) build=true ;;
+
+    docs/* | README.md | AGENTS.md | CONTRIBUTING.md | LICENSE | .agents/* | .github/ISSUE_TEMPLATE/*) ;;
+
+    # Parts of the web app that Go tests read.
+    frontend/src/notebook-api.ts) build=true server=true web=true consumers=internal/jobs/notebook_limitation_test.go ;;
+    frontend/src/limitation-words.ts) build=true server=true web=true consumers=internal/jobs/sandbox_limitation_test.go ;;
+    frontend/src/* | frontend/e2e/* | frontend/unit/* | frontend/journeys/* | frontend/media/*) build=true web=true ;;
+
+    # Server files that the browser tests read, and the package that serves the web app.
+    internal/web/* | internal/projectsfolder/testdata/*) build=true server=true web=true ;;
+    internal/* | cmd/*) build=true server=true ;;
+
+    # Everything else can change any check: modules, images, Compose, the Makefile, workflows and new places.
+    *) build=true server=true web=true ;;
+  esac
+}
+
+# Local checks need the same decisions per file, without Git or GitHub.
+if [[ ${1:-} == local ]]; then
+  while IFS= read -r -d '' path; do
+    build=false server=false web=false consumers=
+    classify_path "$path"
+    printf 'build=%s server=%s web=%s\t%s\n' "$build" "$server" "$web" "$consumers"
+  done
+  exit 0
+fi
+
 output=${GITHUB_OUTPUT:?GITHUB_OUTPUT must name the workflow output file}
 event_name=${1:?usage: classify-ci-changes.sh <event-name> <base-sha> <head-sha>}
 base_sha=${2:-}
@@ -43,25 +82,7 @@ server=false
 web=false
 while IFS= read -r -d '' path; do
   has_changes=true
-  case $path in
-    # Documents that tests read. The classifier's own test finds a missing one.
-    docs/openapi/* | docs/roadmap/live-editing-fixtures/*) build=true server=true web=true ;;
-    docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true ;;
-    docs/ux/taste.md) build=true ;;
-
-    docs/* | README.md | AGENTS.md | CONTRIBUTING.md | LICENSE | .agents/* | .github/ISSUE_TEMPLATE/*) ;;
-
-    # Parts of the web app that Go tests read.
-    frontend/src/notebook-api.ts | frontend/src/limitation-words.ts) build=true server=true web=true ;;
-    frontend/src/* | frontend/e2e/* | frontend/unit/* | frontend/journeys/* | frontend/media/*) build=true web=true ;;
-
-    # Server files that the browser tests read, and the package that serves the web app.
-    internal/web/* | internal/projectsfolder/testdata/*) build=true server=true web=true ;;
-    internal/* | cmd/*) build=true server=true ;;
-
-    # Everything else can change any check: modules, images, Compose, the Makefile, workflows and new places.
-    *) build=true server=true web=true ;;
-  esac
+  classify_path "$path"
 done < "$changed_paths"
 
 # An empty diff is not evidence that the checks can be skipped.

@@ -45,6 +45,7 @@ type remoteCheck struct {
 // explains why, so the evidence never reports a missing check as a pass.
 type remoteCheckPlan struct {
 	checks     []remoteCheck
+	since      string // baseline for the unabridged list passed to checks
 	limitation string
 	// redact hides the run's secrets in what the checks print.
 	redact func(string) string
@@ -237,13 +238,14 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		return evidence, nil
 	}
 	var env []string
-	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: workdir}
+
+	scratch, err := os.MkdirTemp("", "factory-checks-")
+	if err != nil {
+		return evidence, nil
+	}
+	defer os.RemoveAll(scratch)
+	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: scratch}
 	if plan.checks[0].Advisory {
-		scratch, err := os.MkdirTemp("", "factory-checks-")
-		if err != nil {
-			return evidence, nil
-		}
-		defer os.RemoveAll(scratch)
 		caches, err := prepareCheckCaches(cacheRoot, workdir)
 		if err != nil {
 			return evidence, nil
@@ -263,11 +265,20 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 			}
 		}()
 		env = advisoryCheckEnvironment(workdir, scratch, caches)
-		runner.StateDir = scratch
 		runner.ReadWrite = []string{caches.xdg, caches.goBuild, caches.goModules, caches.npm}
 	} else {
 		env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
 	}
+	// Never substitute an empty list when Git could not read the workspace.
+	list := filepath.Join(scratch, "changed-files")
+	if data, err := checkChangedPaths(ctx, workdir, plan.since); err == nil {
+		if err := os.WriteFile(list, data, 0600); err != nil {
+			list = ""
+		}
+	} else {
+		list = ""
+	}
+	env = append(env, "FACTORY_CHANGED_FILES="+list)
 	budgetEnd := remoteCheckBudgetEnd(ctx, len(plan.checks))
 	for i, check := range plan.checks {
 		if len(check.Argv) == 0 {
@@ -289,6 +300,19 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		return evidence, errCheckNotPassed
 	}
 	return evidence, nil
+}
+
+// Use the same isolated index as downloads, not the capped evidence or the agent's index.
+func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, error) {
+	base, env, cleanup, err := remoteDownloadIndex(ctx, workdir)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	if since != "" {
+		base = since
+	}
+	return remoteChangesGit(ctx, workdir, env, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--").Output()
 }
 
 // runRemoteCheck runs one check under the per-check timeout and the remaining

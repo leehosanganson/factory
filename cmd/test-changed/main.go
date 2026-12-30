@@ -2,12 +2,14 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"log"
 	"maps"
 	"os"
@@ -22,73 +24,115 @@ func output(name string, args ...string) []byte {
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {
-		log.Fatalf("%s %v: %v", name, args, err)
+		log.Fatalf("No tests were run: %s %v: %v", name, args, err)
 	}
 	return out
 }
 
-func run(name string, args ...string) {
+// Stream verbose output and count actual test starts, not files or compile checks.
+func run(name string, args ...string) bool {
 	fmt.Println(name, strings.Join(args, " "))
 	cmd := exec.Command(name, args...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	cmd.Stderr = os.Stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
 		log.Fatal(err)
 	}
-}
-
-func baseCommit() string {
-	if exec.Command("git", "show-ref", "--verify", "--quiet", "refs/remotes/origin/main").Run() == nil {
-		return strings.TrimSpace(string(output("git", "merge-base", "origin/main", "HEAD")))
+	if err := cmd.Start(); err != nil {
+		log.Fatal(err)
 	}
-	// The oldest branch reflog entry records where the branch was created.
-	branch, _ := exec.Command("git", "symbolic-ref", "-q", "HEAD").Output()
-	if len(branch) > 0 {
-		entries := strings.Fields(string(output("git", "reflog", "show", "--format=%H", strings.TrimSpace(string(branch)))))
-		if len(entries) > 0 {
-			return entries[len(entries)-1]
+	out := bufio.NewReader(io.TeeReader(stdout, os.Stdout))
+	tested := false
+	for {
+		line, err := out.ReadString('\n')
+		if strings.HasPrefix(line, "=== RUN ") {
+			tested = true
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			log.Fatal(err)
 		}
 	}
-	fmt.Println("No origin/main or branch reflog; comparing with HEAD")
-	return "HEAD"
+	if err := cmd.Wait(); err != nil {
+		if name == "go" && args[0] == "vet" {
+			log.Fatalf("No tests were run: tagged compilation failed: %v", err)
+		}
+		log.Fatal(err)
+	}
+	return tested
+}
+
+func changedPaths() []byte {
+	if list, ok := os.LookupEnv("FACTORY_CHANGED_FILES"); ok {
+		data, err := os.ReadFile(list)
+		if err != nil || (len(data) > 0 && data[len(data)-1] != 0) {
+			log.Fatal("No tests were run: cannot read a complete list from FACTORY_CHANGED_FILES.")
+		}
+		return data
+	}
+	base, err := exec.Command("git", "merge-base", "refs/remotes/origin/main", "HEAD").Output()
+	if err != nil {
+		log.Fatal("No tests were run: fetch origin/main and its history to establish the starting point.")
+	}
+	paths := output("git", "diff", "--no-renames", "--name-only", "-z", strings.TrimSpace(string(base)), "--")
+	return append(paths, output("git", "ls-files", "--others", "--exclude-standard", "-z")...)
 }
 
 func main() {
 	log.SetFlags(0)
-	// Like classify-ci-changes.sh, keep both sides of renames and split only on NUL.
-	paths := output("git", "diff", "--no-renames", "--name-only", "-z", baseCommit(), "--")
-	paths = append(paths, output("git", "ls-files", "--others", "--exclude-standard", "-z")...)
+	paths := changedPaths()
+	if len(paths) == 0 {
+		fmt.Println("No tests were run: no files changed.")
+		return
+	}
+	classifier := exec.Command("bash", ".github/workflows/classify-ci-changes.sh", "local")
+	classifier.Stdin = bytes.NewReader(paths)
+	out, err := classifier.Output()
+	groups := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if err != nil || len(groups) != bytes.Count(paths, []byte{0}) {
+		log.Fatal("No tests were run: the CI classifier could not classify the changes.")
+	}
 	var files []string
 	var web, module bool
-	for _, file := range strings.Split(string(paths), "\x00") {
-		switch {
-		case strings.HasPrefix(file, "frontend/"):
+	for i, file := range strings.Split(strings.TrimSuffix(string(paths), "\x00"), "\x00") {
+		flags, consumers, _ := strings.Cut(groups[i], "\t")
+		if strings.Contains(flags, "web=true") && strings.HasPrefix(file, "frontend/") {
 			web = true
+		}
+		if !strings.Contains(flags, "server=true") {
+			continue
+		}
+		switch {
 		case file == "go.mod" || file == "go.sum":
 			module = true
-		case strings.HasSuffix(file, ".go"), strings.HasPrefix(file, "internal/"), strings.HasPrefix(file, "cmd/"):
+		case strings.HasPrefix(file, "internal/"), strings.HasPrefix(file, "cmd/"), strings.HasSuffix(file, ".go"):
 			files = append(files, file)
+		default:
+			files = append(files, strings.Fields(consumers)...)
 		}
 	}
-	var tested bool
+	tested := false
 	if module || len(files) > 0 {
 		tested = testGo(files, module)
 	}
 	if web {
 		run("npm", "--offline", "--prefix", "frontend", "run", "test:unit")
 	} else if !tested {
-		fmt.Println("No affected unit tests to run.")
+		fmt.Println("No tests were run: no matching local unit tests for these changes.")
 	}
 }
 
 type pkg struct {
-	ImportPath                         string
-	Module                             struct{ Path string }
-	Imports, TestImports, XTestImports []string
-	TestGoFiles, XTestGoFiles          []string
+	ImportPath                                string
+	Module                                    struct{ Path string }
+	Imports, TestImports, XTestImports        []string
+	TestGoFiles, XTestGoFiles, IgnoredGoFiles []string
 }
 
 func testGo(files []string, module bool) bool {
-	data := output("go", "list", "-json=ImportPath,Module,Imports,TestImports,XTestImports,TestGoFiles,XTestGoFiles", "./...")
+	data := output("go", "list", "-buildvcs=false", "-json=ImportPath,Module,Imports,TestImports,XTestImports,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
 	packages := make(map[string]pkg)
 	var modulePath string
 	for dec := json.NewDecoder(bytes.NewReader(data)); dec.More(); {
@@ -115,13 +159,19 @@ func testGo(files []string, module bool) bool {
 				dir = path.Dir(dir)
 			}
 		}
+		if !fixture && strings.HasSuffix(file, ".go") && (packages[dir].ImportPath == "" || slices.Contains(packages[dir].IgnoredGoFiles, path.Base(file))) {
+			if source, err := os.ReadFile(file); err == nil {
+				checkVariant(file, source)
+				continue
+			}
+		}
 		changed[dir] = append(changed[dir], file)
 		if !strings.HasSuffix(file, "_test.go") && !fixture {
 			production[path.Join(modulePath, dir)] = true
 		}
 	}
 	var regular, buildOnly []string
-	args := []string{"test", "-short", "-v", "-skip", "^TestDockerIntegration|^TestGarage$"}
+	args := []string{"test", "-buildvcs=false", "-short", "-v", "-skip", "^TestDockerIntegration|^TestGarage$"}
 	tested := false
 	for _, dir := range slices.Sorted(maps.Keys(packages)) {
 		p := packages[dir]
@@ -134,7 +184,6 @@ func testGo(files []string, module bool) bool {
 		if !affected {
 			continue
 		}
-		tested = true
 		// Even in short mode the CLI and server tests start many processes.
 		switch dir {
 		case "internal/api", "internal/jobs", "internal/server/runtime", "internal/web", "cmd/factory":
@@ -148,21 +197,42 @@ func testGo(files []string, module bool) bool {
 			buildOnly = append(buildOnly, p.ImportPath)
 			continue
 		}
-		run("go", append(args, "-run", "^("+strings.Join(names, "|")+")$", p.ImportPath)...)
+		tested = run("go", append(args, "-run", "^("+strings.Join(names, "|")+")$", p.ImportPath)...) || tested
 	}
 	if len(buildOnly) > 0 {
-		run("go", append([]string{"test", "-run", "^$"}, buildOnly...)...)
+		run("go", append([]string{"test", "-buildvcs=false", "-run", "^$"}, buildOnly...)...)
 	}
 	if len(regular) > 0 {
-		run("go", append(args, regular...)...)
+		tested = run("go", append(args, regular...)...) || tested
 	}
 	return tested
+}
+
+func checkVariant(file string, source []byte) {
+	for _, tag := range []string{"dashboard", "e2efake"} {
+		if !bytes.HasPrefix(source, []byte("//go:build "+tag+"\n")) {
+			continue
+		}
+		if tag == "dashboard" && bytes.Contains(source, []byte("//go:embed assets/")) {
+			for _, asset := range []string{"index.html", "dashboard.js", "dashboard.css"} {
+				if _, err := os.Stat(path.Join(path.Dir(file), "assets", asset)); err != nil {
+					fmt.Printf("%s: dashboard assets missing; checked only on GitHub.\n", file)
+					return
+				}
+			}
+		}
+		run("go", "vet", "-buildvcs=false", "-tags="+tag, "./"+path.Dir(file))
+		return
+	}
+	fmt.Printf("%s: excluded by local build constraints; checked only on GitHub.\n", file)
 }
 
 func nearbyTests(dir string, p pkg, files []string) []string {
 	var names []string
 	for _, test := range slices.Concat(p.TestGoFiles, p.XTestGoFiles) {
 		stem := strings.TrimSuffix(test, "_test.go")
+		match, migrationOnly := false, false
+		var source []byte
 		for _, file := range files {
 			base := strings.TrimSuffix(path.Base(file), path.Ext(file))
 			if strings.HasPrefix(file, "internal/jobs/migrations/") {
@@ -170,20 +240,39 @@ func nearbyTests(dir string, p pkg, files []string) []string {
 			} else if strings.HasPrefix(file, "internal/jobs/postgres_migrations/") {
 				base = "postgres_store"
 			}
-			if file != path.Join(dir, test) && base != stem && !strings.HasPrefix(stem, base+"_") {
-				continue
+			if file == path.Join(dir, test) || base == stem || strings.HasPrefix(stem, base+"_") {
+				match = true
+				break
 			}
-			f, err := parser.ParseFile(token.NewFileSet(), path.Join(dir, test), nil, parser.SkipObjectResolution)
-			if err != nil {
-				log.Fatal(err)
+			if (base == "sqlite_store" || base == "postgres_store") && strings.HasSuffix(file, ".sql") {
+				if source == nil {
+					var err error
+					source, err = os.ReadFile(path.Join(dir, test))
+					if err != nil {
+						log.Fatal(err)
+					}
+				}
+				if strings.Contains(stem, "migration") || bytes.Contains(source, []byte(path.Base(file))) {
+					match = true
+					break
+				}
+				migrationOnly = bytes.Contains(source, []byte("Migration"))
 			}
-			for _, decl := range f.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") && fn.Name.Name != "TestMain" {
+		}
+		if !match && !migrationOnly {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path.Join(dir, test), nil, parser.SkipObjectResolution)
+		if err != nil {
+			log.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && fn.Recv == nil && strings.HasPrefix(fn.Name.Name, "Test") && fn.Name.Name != "TestMain" {
+				if match || strings.Contains(fn.Name.Name, "Migration") {
 					names = append(names, fn.Name.Name)
 				}
 			}
-			break
 		}
 	}
 	return names

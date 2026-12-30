@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,11 @@ func TestChanged(t *testing.T) {
 		return
 	}
 	dir := t.TempDir()
+	classifier, err := os.ReadFile("../../.github/workflows/classify-ci-changes.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list string
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -34,11 +40,15 @@ func TestChanged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(fail bool, want ...string) {
+	checkWith := func(t *testing.T, fail bool, want ...string) {
 		t.Helper()
 		cmd := exec.Command(os.Args[0], "-test.run=^TestChanged$")
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "TEST_CHANGED_CHILD=1")
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(s string) bool { return strings.HasPrefix(s, "FACTORY_CHANGED_FILES=") })
+		if list != "" {
+			cmd.Env = append(cmd.Env, "FACTORY_CHANGED_FILES="+list)
+		}
 		out, err := cmd.CombinedOutput()
 		if (err != nil) != fail {
 			t.Fatalf("unexpected result: %v\n%s", err, out)
@@ -49,9 +59,49 @@ func TestChanged(t *testing.T) {
 			}
 		}
 	}
+	check := func(fail bool, want ...string) { t.Helper(); checkWith(t, fail, want...) }
 	const mod = "module example.org/m\n\ngo 1.24\n"
 	const test = "package p\nimport \"testing\"\nfunc TestNearby(t *testing.T) {}\n"
+	write("go.mod", mod)
+	write(".github/workflows/classify-ci-changes.sh", string(classifier))
+	write("internal/api/openapi_core_test.go", test)
+	write("internal/jobs/ticket_migration_test.go", test)
+	write("internal/jobs/other_test.go", strings.Replace(test, "TestNearby", "TestNamed", 1)+"// 0034_tickets.sql\n")
+	write("internal/jobs/mixed_test.go", strings.Replace(test, "TestNearby", "TestSomeMigration", 1)+"func TestUnrelated(t *testing.T){t.Fatal()}\n")
+	write("internal/empty/empty_test.go", "package p\n")
+	write("internal/web/a.go", "package p\n")
+	write("internal/web/dashboard_required.go", "//go:build dashboard\n\npackage p\nvar _ = missingTaggedName\n")
+	write("internal/web/other.go", "//go:build other\n\npackage p\n")
+	list = filepath.Join(t.TempDir(), "changes")
+	for _, tc := range []struct {
+		name, file string
+		fail       bool
+		want       []string
+	}{
+		{"empty", "", false, []string{"No tests were run"}},
+		{"openapi", "docs/openapi/rest-api-v1.json", false, []string{"TestNearby"}},
+		{"migration", "internal/jobs/migrations/0034_tickets.sql", false, []string{"TestNearby", "TestNamed", "TestSomeMigration"}},
+		{"empty test file", "internal/empty/empty_test.go", false, []string{"No tests were run"}},
+		{"tagged", "internal/web/dashboard_required.go", true, []string{"missingTaggedName", "No tests were run"}},
+		{"unsupported", "internal/web/other.go", false, []string{"other.go", "only on GitHub", "No tests were run"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := tc.file
+			if data != "" {
+				data += "\x00"
+			}
+			if err := os.WriteFile(list, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			checkWith(t, tc.fail, tc.want...)
+		})
+	}
+	list = dir
+	t.Run("unreadable", func(t *testing.T) { checkWith(t, true, "No tests were run", "FACTORY_CHANGED_FILES") })
+	list = ""
+	dir = t.TempDir()
 	git("init", "-b", "main")
+	write(".github/workflows/classify-ci-changes.sh", string(classifier))
 	write("go.mod", mod)
 	write("internal/api/a.go", "package p\n")
 	write("internal/api/a_test.go", test)
@@ -62,15 +112,19 @@ func TestChanged(t *testing.T) {
 	git("add", ".")
 	git("commit", "-m", "start")
 	git("switch", "-c", "work")
-	check(false, "No affected unit tests")
+	t.Run("unknown baseline", func(t *testing.T) {
+		checkWith(t, true, "No tests were run", "origin/main")
+	})
+	git("update-ref", "refs/remotes/origin/main", "HEAD")
+	check(false, "No tests were run")
 	write("docs/a.md", "text")
-	check(false, "No affected unit tests")
+	check(false, "No tests were run")
 	write("internal/old/testdata/a file.txt", "fixture")
 	check(false, "TestNearby", "internal/old")
 	git("rm", "internal/old/p_test.go")
 	git("mv", "internal/old", "internal/new")
 	git("commit", "-m", "move package and delete test")
-	check(false, "internal/new", "no test files")
+	check(false, "internal/new", "no test files", "No tests were run")
 	write("internal/api/a.go", "package p\nconst A = 1\n")
 	check(false, "TestNearby", "internal/caller", "internal/new", "left to GitHub")
 	git("update-ref", "refs/remotes/origin/main", "HEAD")

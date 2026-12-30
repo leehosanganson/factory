@@ -228,8 +228,12 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// the changes are taken. Advisory checks may leave build output behind;
 	// their effects are not returned, so they run after the changes are read.
 	advisory := len(r.spec.Checks) > 0 && r.spec.Checks[0].Advisory
-	if runErr == nil && !advisory && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
+	if runErr == nil && len(r.spec.Checks) > 0 && !advisory && ctx.Err() == nil {
+		before, err := changesSince(ctx, r.project, base)
+		if err != nil {
+			return err
+		}
+		results = runChecks(ctx, r.project, r.home, before, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -244,7 +248,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return err
 	}
 	if runErr == nil && advisory && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
+		results = runChecks(ctx, r.project, r.home, changes, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -635,9 +639,23 @@ func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
 }
 
 // runChecks runs the plan in the project. The checks get no model gateway
-// access: their environment has only PATH, HOME, and TMPDIR.
-func runChecks(ctx context.Context, project, home string, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
+// access. They get the same NUL-separated paths as host checks.
+func runChecks(ctx context.Context, project, home string, changes projectChanges, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.Getenv("TMPDIR"), "PWD=" + project}
+	list := ""
+	if f, err := os.CreateTemp(filepath.Dir(project), "changed-files-"); err == nil {
+		defer os.Remove(f.Name())
+		var data strings.Builder
+		for _, name := range slices.Concat(changes.changed, changes.deleted) {
+			data.WriteString(name)
+			data.WriteByte(0)
+		}
+		_, err = f.WriteString(data.String())
+		if f.Close() == nil && err == nil {
+			list = f.Name()
+		}
+	}
+	env = append(env, "FACTORY_CHANGED_FILES="+list)
 	results := make([]sandbox.CheckResult, len(checks))
 	stopped := false
 	for i, check := range checks {

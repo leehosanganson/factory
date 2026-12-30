@@ -172,10 +172,10 @@ func TestDetectChecksFromProjectFiles(t *testing.T) {
 }
 
 func TestDetectChecksAvoidsFullSuiteThroughCheck(t *testing.T) {
-	fakeToolPath(t, "make")
-	for _, rule := range []string{"check: test", "check:\n\t$(MAKE) test", "check:\n\tgo test ./...", "check: all\nall: test", "check:\n\ttrue\n\n\tnpm test"} {
+	fakeToolPath(t, "make", "npm", "node")
+	for _, rule := range []string{"check:\n\tnpm run lint", "check: test", "check:\n\t$(MAKE) test", "check:\n\tgo test ./...", "check: all\nall: test", "check:\n\ttrue\n\n\tnpm test"} {
 		dir := t.TempDir()
-		writeProjectFiles(t, dir, map[string]string{"Makefile": "test:\ntest-changed:\n" + rule + "\n"})
+		writeProjectFiles(t, dir, map[string]string{"Makefile": "test:\ntest-changed:\n" + rule + "\n", "package.json": `{"scripts":{"lint":"npm test"}}`, "node_modules/.keep": ""})
 		got := detectedIDs(detectChecks(dir))
 		if !reflect.DeepEqual(got, map[string][]string{restjobs.VerificationCheckTests: {"make", "test-changed"}}) {
 			t.Errorf("%q: got %v", rule, got)

@@ -35,12 +35,18 @@ var makefileCheckTargetPattern = regexp.MustCompile(`(?m)^(test-changed|test|che
 // encoded the intended commands, then go.mod, then package.json.
 func detectChecks(worktree string) []detectedCheck {
 	found := make(map[string][]string)
-	for _, source := range []func(string) map[string][]string{detectMakefileChecks, detectGoChecks, detectNodeChecks} {
-		for id, argv := range source(worktree) {
+	add := func(checks map[string][]string) {
+		for id, argv := range checks {
 			if _, ok := found[id]; !ok {
 				found[id] = argv
 			}
 		}
+	}
+	add(detectMakefileChecks(worktree))
+	add(detectGoChecks(worktree))
+	// Do not reintroduce an opaque script through the package.json fallback.
+	if strings.Join(found[restjobs.VerificationCheckTests], " ") != "make test-changed" {
+		add(detectNodeChecks(worktree))
 	}
 	var checks []detectedCheck
 	for _, id := range []string{restjobs.VerificationCheckTests, restjobs.VerificationCheckLint, restjobs.VerificationCheckVet} {
@@ -98,7 +104,7 @@ func quickMakeCheck(makefile string) bool {
 				return false
 			}
 			switch cmd {
-			case "true", ":", "go vet ./...", "npm run lint":
+			case "true", ":", "go vet ./...":
 			default:
 				if !strings.HasPrefix(cmd, "echo ") && !strings.HasPrefix(cmd, "gofmt ") {
 					return false
