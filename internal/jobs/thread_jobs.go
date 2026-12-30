@@ -42,6 +42,9 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		}
 		return m.threadSnapshotLocked(thread), cloneSnapshot(entry.snapshot), true, nil
 	}
+	if normalized.UpdateOf != "" && (len(thread.jobIDs) == 0 || thread.jobIDs[len(thread.jobIDs)-1] != normalized.UpdateOf) {
+		return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+	}
 	if thread.initialJobID == "" && normalized.Repository != thread.repository {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
@@ -148,6 +151,9 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("read SQLite Thread member idempotency record")
+	}
+	if err := checkUpdateTarget(ctx, tx, threadID, request.UpdateOf); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	var completedAt, initialJob sql.NullString
 	var repository string
@@ -262,6 +268,9 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("read PostgreSQL Thread member idempotency record: %w", err)
 	}
+	if err := checkUpdateTarget(ctx, tx, threadID, request.UpdateOf); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -335,6 +344,20 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 		return snapshot, member, replay, nil
 	}
 	return ThreadSnapshot{}, Snapshot{}, false, ErrNotFound
+}
+
+// Under the ticket's writer lock, a second reviewer cannot enqueue another
+// update of the same result, even with a different idempotency key.
+func checkUpdateTarget(ctx context.Context, tx *sql.Tx, threadID, expected string) error {
+	if expected == "" {
+		return nil
+	}
+	var latest string
+	err := tx.QueryRowContext(ctx, `SELECT job_id FROM factory_thread_jobs WHERE thread_id=$1 ORDER BY position DESC LIMIT 1`, threadID).Scan(&latest)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && expected != latest {
+		return ErrIdempotencyConflict
+	}
+	return err
 }
 
 func normalizeThreadJobAdmission(config Config, threadID, key, principalID string, request Request) (string, Request, error) {

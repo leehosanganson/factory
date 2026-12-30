@@ -228,6 +228,7 @@ type remoteGitLinkProjectDTO struct {
 }
 
 type remoteJobDTO struct {
+	Update         bool                     `json:"update,omitempty"`
 	Comments       *restjobs.TicketComments `json:"ticket_comments,omitempty"`
 	ThreadID       string                   `json:"thread_id,omitempty"`
 	ThreadPosition int                      `json:"thread_position,omitempty"`
@@ -705,7 +706,9 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	var harnessSettings *WorkerHarnessReply
-	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "2" || job.ThreadID == "") {
+	job.Update = claim.Job.Request.UpdateOf != ""
+	continuing := publication != nil && publication.PullNumber != 0
+	if job.Update && !continuing || continuing && (r.Header.Get("Factory-Continue-PR") != "2" || job.ThreadID == "") {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return

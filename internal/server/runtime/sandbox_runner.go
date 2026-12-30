@@ -470,6 +470,7 @@ const sandboxPausedSentence = "You were paused so that the notes above could rea
 // A turn that a steer note interrupts is stopped the way a person's stop is: its work and state are kept
 // and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
 type sandboxTurns struct {
+	checksOnly          bool
 	pullRequest, handIn bool
 	agent               sandboxAgent
 	jobID               string
@@ -502,6 +503,14 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	a := t.agent
 	t.checkResults = nil
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	if t.checksOnly {
+		spec.Mode = sandbox.ModeChecks
+		spec.Prompt = ""
+		spec.FreshHistory = ""
+		spec.Resume = false
+		spec.PullRequest = false
+		spec.HandIn = false
+	}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}

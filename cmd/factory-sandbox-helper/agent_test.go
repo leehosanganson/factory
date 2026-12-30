@@ -244,6 +244,20 @@ func environment(t *testing.T, path string) map[string]string {
 	return env
 }
 
+func TestReviewChecksOnly(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("pi", "anthropic")
+	spec.Mode, spec.Prompt = sandbox.ModeChecks, ""
+	spec.Checks = []sandbox.CheckSpec{{Name: "kept", Argv: []string{"grep", "-qx", "same", "keep.txt"}, TimeoutSeconds: 10}}
+	got := runAgent(t, spec, baseProject, nil)
+	if got.result.Status.Outcome != sandbox.OutcomeSucceeded || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed {
+		t.Fatal("missing check")
+	}
+	if _, err := os.Stat(filepath.Join(got.scratch, "pi.args")); !os.IsNotExist(err) {
+		t.Fatal("agent started")
+	}
+}
+
 func TestTextOnlyAgentFlagsAndReplyOnlyResult(t *testing.T) {
 	agentEnv(t)
 	for adapter, flags := range map[string][]string{"pi": {"--no-tools\n", "--no-context-files\n", "--no-session\n", "--no-mcp\n"}, "claude": {"--tools\n\n", "--no-session-persistence\n", "--strict-mcp-config\n"}} {

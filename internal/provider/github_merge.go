@@ -71,6 +71,7 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 			State          string  `json:"state"`
 			Merged         *bool   `json:"merged"`
 			MergeCommitSHA *string `json:"merge_commit_sha"`
+			Mergeable      *bool   `json:"mergeable"`
 			MergeableState string  `json:"mergeable_state"`
 			Base           struct {
 				SHA string `json:"sha"`
@@ -95,11 +96,7 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 			return MergeResult{}, ErrMergeClosed
 		}
 		if pr.Base.SHA != "" && expectedHeadSHA != "" {
-			behind, unchecked := g.behind(ctx, endpoint, pr.Base.SHA, expectedHeadSHA)
-			if unchecked {
-				return MergeResult{}, ErrMergeUnavailable
-			}
-			if behind {
+			if update, _ := g.needsUpdate(ctx, endpoint, pr.Base.SHA, expectedHeadSHA, pr.Mergeable); update {
 				g.forgetReview(repository, number)
 				return MergeResult{}, ErrMergeBehind
 			}

@@ -121,7 +121,7 @@ func prepareRun(scratch, snapshot string) (_ *agentRun, err error) {
 	if err := os.WriteFile(filepath.Join(run.home, ".gitconfig"), []byte("[user]\n\tname = Factory agent\n\temail = agent@factory.invalid\n"), 0o600); err != nil {
 		return nil, err
 	}
-	if spec.Mode == sandbox.ModeAgent && !spec.TextOnly {
+	if spec.Mode != sandbox.ModeValidate && !spec.TextOnly {
 		if err := baselineCommit(run.project, filepath.Join(scratch, "git")); err != nil {
 			return nil, fmt.Errorf("record the baseline: %w", err)
 		}
@@ -146,9 +146,13 @@ func baselineCommit(project, gitDir string) error {
 }
 
 func (r *agentRun) execute(ctx context.Context, resultDir string) error {
-	agent, err := r.agent()
-	if err != nil {
-		return err
+	var agent agentChoice
+	var err error
+	if r.spec.Mode != sandbox.ModeChecks {
+		agent, err = r.agent()
+		if err != nil {
+			return err
+		}
 	}
 	if err := becomeSubreaper(); err != nil {
 		return err
@@ -189,7 +193,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	// A runner names a new session before its agent starts, so a job stopped by
 	// now must not reach it: the next job would resume a session that never was.
 	reply, runErr := harness.Reply{}, ctx.Err()
-	if runErr == nil {
+	if runErr == nil && r.spec.Mode != sandbox.ModeChecks {
 		reply, runErr = harness.RunCounted(ctx, agent.runner, task)
 	}
 	if task.Resume && errors.Is(runErr, harness.ErrSessionUnavailable) {

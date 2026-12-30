@@ -37,9 +37,9 @@ Then('I can review PR number 3 before approving', async ({ page }) => {
 
 const changePath = '**/ui/api/v1/threads/review-correction';
 const changed = (page: Page) => review(page).getByRole('region', { name: 'Changed' });
-async function showUpdate(page: Page, phase: 'conflict' | 'checking' | 'behind' | 'ready', id: string) {
+async function showUpdate(page: Page, phase: 'conflict' | 'updating' | 'checking' | 'behind' | 'ready', id: string) {
   const at = new Date().toISOString();
-  const running = phase === 'conflict' || phase === 'checking';
+  const running = phase === 'updating' || phase === 'conflict' || phase === 'checking';
   const thread = { id: 'review-correction', title: 'Map labels', project: 'site', status: running ? 'in_progress' : 'done', created_at: at, updated_at: at };
   const url = 'https://github.com/example/site/pull/3';
   const assets = [{ kind: 'pull_request', number: 3, url, state: 'open', at }];
@@ -61,10 +61,18 @@ When('the agent keeps both labels', async ({ page }) => { await showUpdate(page,
 Then('the conflict notice is gone', ({ page }) => expect(changed(page)).not.toContainText('conflict'));
 When('I open a review that needs the latest project files', async ({ page }) => {
   await showUpdate(page, 'behind', 'run-1');
-  await page.route(changePath + '/jobs', route => route.fulfill({ json: { job: { id: 'run-2' } } }));
+  await page.route(changePath + '/jobs', async route => {
+    await showUpdate(page, 'updating', 'run-1');
+    await route.fulfill({ json: { job: { id: 'run-2' } } });
+  });
   await page.route(changePath + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(() => { location.hash = '#request/review-correction'; });
 });
+Then('I can update instead of approving', async ({ page }) => {
+  await expect(review(page).getByRole('button', { name: 'Update', exact: true })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+});
+When('I choose Update on the ticket', async ({ page }) => { await review(page).getByRole('button', { name: 'Update', exact: true }).click(); });
 Then('Changed says {word} instead of offering approval', async ({ page }, status: string) => {
   await expect(changed(page)).toContainText(status);
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);

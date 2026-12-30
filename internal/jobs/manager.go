@@ -135,6 +135,8 @@ type Request struct {
 	Task            string           `json:"task"`
 	Issue           *int             `json:"issue,omitempty"`
 	IssueProvenance *IssueProvenance `json:"issue_provenance,omitempty"`
+	// UpdateOf pins an explicit pull request update to the reviewed job.
+	UpdateOf string `json:"update_of,omitempty"`
 	// Agent names the Worker agent that must run the Job. Empty means the
 	// Controller picks the first ready agent in its default order.
 	Agent string `json:"agent,omitempty"`
@@ -2415,7 +2417,7 @@ func normalizeSources(sources []string) ([]string, bool) {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
+	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {

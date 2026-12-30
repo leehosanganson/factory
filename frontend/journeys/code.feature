@@ -49,13 +49,15 @@ Feature: Work on code in a folder
     Given a Factory that is ready for work
     And I am signed in
     When I open a review that needs the latest project files
+    Then I can update instead of approving
+    When I choose Update on the ticket
     Then Changed says Updating instead of offering approval
     When the project checks start again
     Then Changed says Checking instead of offering approval
     When the new checks pass
     Then I can review PR number 3 before approving
     When the project moves again as I approve
-    Then Changed says Updating instead of offering approval
+    Then I can update instead of approving
 
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work

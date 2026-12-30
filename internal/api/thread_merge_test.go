@@ -51,9 +51,11 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"state":"closed","merged":false}`)
 			return
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q,"sha":%q},"head":{"sha":%q}}`, f.merged, f.base, f.baseSHA, f.head)
+		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable":true,"mergeable_state":"clean","base":{"ref":%q,"sha":%q},"head":{"sha":%q}}`, f.merged, f.base, f.baseSHA, f.head)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/compare/"+f.baseSHA+"..."+f.head:
 		fmt.Fprint(w, f.comparison)
+	case r.URL.Path == "/repos/example/widget/compare/"+f.head+"..."+f.baseSHA:
+		fmt.Fprint(w, `{"files":[{"filename":"map.ts"}]}`)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -232,11 +234,55 @@ func (f *mergeFixture) wantOffer(t *testing.T, want bool) {
 	}
 }
 
+func TestReviewExplicitUpdate(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
+	f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, `{"behind_by":1,"files":[{"filename":"map.ts"}]}`
+	path := "/v1/threads/" + f.threadID
+	for _, user := range []restserver.Principal{alice, bob} {
+		res := teammateGet(t, f.handler, path, user)
+		if !strings.Contains(res.Body.String(), `"update":true`) || strings.Contains(res.Body.String(), `"can_merge":true`) {
+			t.Fatal("missing Update", res.Body.String())
+		}
+	}
+	snapshot, err := f.manager.GetThread(f.threadID)
+	if err != nil || len(snapshot.Jobs) != 1 {
+		t.Fatal("started on open", err)
+	}
+	id := snapshot.Jobs[0].ID
+	press := func(user restserver.Principal, want int) {
+		req := httptest.NewRequest(http.MethodPost, path+"/jobs", strings.NewReader(fmt.Sprintf(`{"repository":"widget","task":"Update","update_of":%q}`, id)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", "update-"+id)
+		res := httptest.NewRecorder()
+		f.handler.ServeAsDashboardSubmitter(res, req, user)
+		if res.Code != want {
+			t.Fatalf("got %d, want %d: %s", res.Code, want, res.Body.String())
+		}
+	}
+	press(alice, 202)
+	press(alice, 202)
+	press(bob, 409)
+	snapshot, err = f.manager.GetThread(f.threadID)
+	if err != nil || len(snapshot.Jobs) != 2 || snapshot.Jobs[1].Request.UpdateOf != id {
+		t.Fatal("expected one update", err)
+	}
+}
+
+func TestMergeReviewUnrelated(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
+	f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, `{"behind_by":1,"files":[{"filename":"other.ts"}]}`
+	if res := f.merge(t, alice, true); res.Code != 200 || f.github.puts.Load() != 1 || f.github.shas[0] != head {
+		t.Fatal(res.Code, res.Body.String())
+	}
+}
+
 func TestMergeReviewMoved(t *testing.T) {
 	for _, tc := range []struct {
 		comparison, code string
 		status           int
-	}{{`{"behind_by":1}`, "behind", 409}, {`{}`, "review_lookup", 502}} {
+	}{{`{"behind_by":1,"files":[{"filename":"map.ts"}]}`, "behind", 409}, {`{}`, "behind", 409}} {
 		head := strings.Repeat("a", 40)
 		f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
 		f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, tc.comparison

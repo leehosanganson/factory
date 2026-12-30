@@ -8,6 +8,33 @@ import (
 	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
+func TestPostgresReviewUpdate(t *testing.T) {
+	s, first, thread := initialDelivery(t)
+	out := ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 3, URL: "https://github.com/acme/widget/pull/3", Branch: "factory/job/" + first.Job.ID, Commit: strings.Repeat("a", 40), State: "open"}
+	must(t, s.FinishRemotePublicationAttempt(first.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}))
+	_, err := s.AssignThreadOwnerAs(thread, "alice", false, "bob")
+	must(t, err)
+	request := Request{Repository: "widget", Task: "Update", UpdateOf: first.Job.ID}
+	if _, _, _, err := s.AdmitThreadJobAs(thread, "key", "mallory", request); err != ErrNotFound {
+		t.Fatal(err)
+	}
+	_, job, _, err := s.AdmitThreadJobAs(thread, "update", "alice", request)
+	must(t, err)
+	if _, same, replay, err := s.AdmitThreadJobAs(thread, "update", "alice", request); err != nil || !replay || same.ID != job.ID {
+		t.Fatal("not replayed", err)
+	}
+	if _, _, _, err := s.AdmitThreadJobAs(thread, "second", "bob", request); err != ErrIdempotencyConflict {
+		t.Fatal("accepted duplicate", err)
+	}
+	if job.Status != StatusQueued {
+		t.Fatal("not queued while offline")
+	}
+	next, err := s.ClaimRemoteAttempt(t.Context(), "update-claim", "remote-worker", "remote-boot", []string{"widget"}, false)
+	if err != nil || next.Job.Request.UpdateOf != first.Job.ID {
+		t.Fatal("lost update", err)
+	}
+}
+
 func TestTicketContinuesGitHubReview(t *testing.T) {
 	s, first, thread := initialDelivery(t)
 	out := ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 3, URL: "https://github.com/acme/widget/pull/3", Branch: "factory/job/" + first.Job.ID, Commit: strings.Repeat("a", 40), State: "open"}

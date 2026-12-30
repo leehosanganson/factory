@@ -876,20 +876,11 @@ export function RequestReview(props: ReviewProps) {
   useLayoutEffect(() => {
     if (deciding && focusLost() && !ticket.current?.querySelector('.ticket-choice')) outcome.current?.focus();
   });
-  const updateTask = 'Update this pull request with the latest project files. Resolve conflicts only. Leave unrelated files alone and run the project checks.';
-  const updating = useRef<string | undefined>(undefined);
   const movedDuringRun = latest?.delivery?.reason === 'review_moved' && latest.delivery.state === 'refused';
-  const stale = !threadReadOnly && !thread.completed_at && (movedDuringRun || latest?.pull_request?.update && status.key === 'review') ? latest : undefined;
-  const paused = stale?.specification?.task === updateTask && (movedDuringRun || threadJobs.at(-2)?.specification?.task === updateTask);
-  useEffect(() => {
-    if (!stale || paused || props.threadPending || !threadRepository || updating.current === stale.id) return;
-    updating.current = stale.id;
-    void props.sendFollowup({ repository: threadRepository, task: updateTask }, 'Updating', stale.id);
-  }, [stale, paused, props, threadRepository]);
   const progress = working ? latest?.steps?.at(-1) : undefined;
-  const updateLine = paused ? 'Project changed again' : latest?.pull_request?.review?.unchecked ? 'Could not check pull request'
+  const updateLine = movedDuringRun ? 'Project changed again' : latest?.pull_request?.review?.unchecked ? 'Could not compare all files.'
     : progress?.conflict ? (agent || 'Agent') + ' is resolving a conflict in ' + progress.conflict
-    : progress?.code === 'checking' ? 'Checking' : progress?.code === 'updating' || stale ? 'Updating' : '';
+    : progress?.code === 'checking' ? 'Checking' : progress?.code === 'updating' ? 'Updating' : '';
   useAnnounceChange(updateLine);
   const pullURL = [...threadJobs].reverse().find(row => row.pull_request)?.pull_request?.url;
   const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine } : undefined);
@@ -1170,7 +1161,9 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     {!copy && !reasonFirst && said}
   </>;
   // Something waits for this person's decision, so the row is there.
-  const deciding = approvable || notesRow || (held && open) || !!moved;
+  const update = key === 'review' && job?.pull_request?.update && threadRepository && <button type="button" className="approve-button" disabled={threadPending}
+    onClick={() => void sendFollowup({ repository: threadRepository, task: 'Update this pull request. Resolve only the conflicts and keep both edits where possible.' }, 'Updating', job.id)}>Update</button>;
+  const deciding = !!update || approvable || notesRow || (held && open) || !!moved;
   // Only the newest successful change can still need a merge after a follow-up.
   const result = !target && !pendingAnswer && !threadStopping && !cr.gitlab && (key === 'review' || key === 'failed' || key === 'stopped')
     ? [...threadJobs].reverse().find(row => row.status === 'succeeded' && (row.pull_request || row.changes?.length || row.folder_result)) : undefined;
@@ -1235,7 +1228,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     </section>
   );
   return <Discussion {...review} {...frame} agent={agent} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
-    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? missingCommit ?? (canStop || (held && open) ? job : undefined)}
+    actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? (update ? job : undefined) ?? missingCommit ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
@@ -1260,6 +1253,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
         {!(approvable && approval.question) && <>
           {held && open && deliveryAction}
           {back}
+          {update}
         </>}
       </DecisionRow>;
     } : undefined} />;

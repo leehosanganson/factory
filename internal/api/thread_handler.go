@@ -372,7 +372,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" {
+		if name != "repository" && name != "task" && name != "agent" && name != "update_of" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -402,6 +402,24 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	principalID := caller.ID
+	if _, update := fields["update_of"]; update {
+		snapshot, err := person.OwnThread(threadID)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		var valid bool
+		for _, source := range snapshot.Jobs {
+			if source.ID == request.UpdateOf && source.Worker != nil && source.Request.Repository == request.Repository && source.Provider != nil && source.Provider.Provider == restjobs.ProviderGitHub && source.Status == restjobs.StatusSucceeded {
+				valid = true
+				break
+			}
+		}
+		if !valid || request.Agent != "" {
+			writeError(w, 400, "invalid_request", "This result cannot be updated.")
+			return
+		}
+	}
 	if _, named := fields["agent"]; !named {
 		request.Agent = h.inheritedAgent(threadID, person)
 	}

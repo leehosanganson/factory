@@ -100,6 +100,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
+	if job.Update && !continuing {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
+	}
 	var reviewHead, reviewSource, reviewBase, conflict string
 	var merging bool
 	if continuing {
@@ -294,6 +297,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
 	live := liveNotesFor(client, claim, thread && !notebook)
+	checksOnly := job.Update && conflict == ""
+	if checksOnly {
+		claim.Attempt.steps.review("checking", "")
+	}
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
 		// planned from the project as it was before the agent ran.
@@ -309,12 +316,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}}
 		}
 		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
-		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
+		if checksOnly {
+			if commandChecks(plan) {
+				turns.checksOnly = true
+				reply, err = turns.Run(ctx, harnessTask)
+			}
+		} else {
+			reply, err = runLiveTurns(ctx, turns, harnessTask, live)
+		}
 		sandboxChecks = turns.checkResults
-	} else {
+	} else if !checksOnly {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
-	if continuing && err == nil {
+	if continuing && !checksOnly && err == nil {
 		claim.Attempt.steps.review("checking", "")
 	}
 	// The checks and the result never see the notes, which are outside the worktree.

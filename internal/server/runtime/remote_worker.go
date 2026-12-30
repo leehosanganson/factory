@@ -142,6 +142,7 @@ func (c *remoteWorkerClient) useSandbox(executor *sandboxExecutor) {
 }
 
 type remoteWorkerJob struct {
+	Update         bool                     `json:"update,omitempty"`
 	Comments       *restjobs.TicketComments `json:"ticket_comments,omitempty"`
 	ThreadID       string                   `json:"thread_id,omitempty"`
 	ThreadPosition int                      `json:"thread_position,omitempty"`

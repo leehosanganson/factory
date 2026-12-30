@@ -215,6 +215,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	update                     bool
 	review                     *restjobs.RemotePublicationPolicy
 	gitlab                     bool
 	secretCheck                bool
@@ -327,6 +328,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
+	claim.Job.Update = controller.update
 	claim.Published = controller.published
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
@@ -356,7 +358,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced"} {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -393,28 +395,40 @@ func TestReviewCheckout(t *testing.T) {
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			script, check := "grep -qx human keep.txt", "true"
 			head := folderTestGit(t, bare, "rev-parse", branch)
-			if mode == "conflict" || mode == "unresolved" || mode == "advanced" {
+			clean := mode == "update" || mode == "failed-check"
+			c.update = clean || mode == "conflict"
+			if clean || mode == "conflict" || mode == "unresolved" || mode == "advanced" {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
-				if mode != "advanced" {
+				if !clean && mode != "advanced" {
 					mustWrite(t, filepath.Join(root, "keep.txt"), "project\n", 0600)
 				}
 				run("add", ".")
 				run("commit", "-qm", "project")
 				run("push", bare, "HEAD:refs/heads/main")
 				script = "grep -qx landed project.txt || exit 1"
-				if mode != "advanced" {
+				if !clean && mode != "advanced" {
 					script += "; grep -q '^<<<<<<< ' keep.txt || exit 1"
 				}
 				if mode == "conflict" {
 					script += "; printf 'human\\nproject\\n' > keep.txt"
 				}
-				check = "grep -qx landed project.txt"
+				check = "grep -qx landed project.txt && grep -qx human keep.txt"
+				if mode == "failed-check" {
+					check = "exit 1"
+				}
 			}
 			var prompt string
 			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, []string{"sh", "-c", check}, root, results, p)
+			if clean && prompt != "" {
+				t.Fatal("started agent for clean update")
+			}
 			switch mode {
-			case "conflict", "advanced":
+			case "failed-check":
+				if c.finished.Status != restjobs.StatusFailed || c.finished.Evidence.Failure != restjobs.FailureChecks || folderTestGit(t, bare, "rev-parse", branch) != head {
+					t.Fatal("published after failing check")
+				}
+			case "conflict", "advanced", "update":
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
 					t.Fatalf("merge failed: %s", c.finished.Evidence.Failure)
 				}

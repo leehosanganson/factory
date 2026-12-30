@@ -6,17 +6,27 @@ const at = new Date().toISOString();
 const assets = [{ kind: 'pull_request', number: 3, url, state: 'open', at }];
 const stale = result({ pull_request: { number: 3, url, update: true, commit: 'a'.repeat(40), review: { state: 'waiting', behind: true } } });
 
-test('opening an outdated review starts one update, not an approval', async ({ page }) => {
+test('only an explicit press updates a stale review', async ({ page }) => {
   const updates: string[] = [];
   await page.route('**/threads/*/jobs', route => {
+    expect(route.request().postDataJSON().update_of).toBe('run-1');
     updates.push(route.request().headers()['idempotency-key']);
     return route.fulfill({ json: { job: { id: 'run-2' } } });
   });
   const mock = await openReview(page, { assets, jobs: [stale] });
-  await expect(review(page).getByRole('region', { name: 'Changed' })).toContainText('Updating');
+  const button = review(page).getByRole('button', { name: 'Update', exact: true });
+  await expect(button).toBeVisible();
+  expect(updates).toEqual([]);
+  await button.press('Enter');
   await expect(review(page).getByRole('button', { name: /^Approve/ })).toHaveCount(0);
   await expect.poll(() => updates).toEqual(['update-run-1']);
   expect(mock.merges).toBe(0);
+});
+
+test('an incomplete comparison explains why Update is needed', async ({ page }) => {
+  await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, update: true, review: { state: 'waiting', behind: true, unchecked: true } } })] });
+  await expect(review(page).getByText('Could not compare all files.')).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Update', exact: true })).toBeVisible();
 });
 
 for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
@@ -31,7 +41,10 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
     expect(await changed.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     if (info.repeatEachIndex === 0 && process.env.FACTORY_REVIEW_PICTURES) {
       await changed.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `../bin/pictures/review-${width}.png` });
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: `../bin/pictures/review-${width}-${colorScheme}.png` });
+      }
     }
   });
 }

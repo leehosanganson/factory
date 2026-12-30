@@ -119,11 +119,12 @@ type reviewUser struct {
 
 func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *PullRequestReview {
 	var pr struct {
-		State    string     `json:"state"`
-		Merged   *bool      `json:"merged"`
-		MergedAt *time.Time `json:"merged_at"`
-		MergedBy reviewUser `json:"merged_by"`
-		Head     struct {
+		Mergeable *bool      `json:"mergeable"`
+		State     string     `json:"state"`
+		Merged    *bool      `json:"merged"`
+		MergedAt  *time.Time `json:"merged_at"`
+		MergedBy  reviewUser `json:"merged_by"`
+		Head      struct {
 			SHA string `json:"sha"`
 		} `json:"head"`
 		Base struct {
@@ -173,7 +174,7 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 				review.Head = pr.Head.SHA
 			}
 			if pr.Base.SHA != "" {
-				review.Behind, review.Unchecked = g.behind(ctx, endpoint, pr.Base.SHA, pr.Head.SHA)
+				review.Behind, review.Unchecked = g.needsUpdate(ctx, endpoint, pr.Base.SHA, pr.Head.SHA, pr.Mergeable)
 			}
 			return review
 		}
@@ -181,23 +182,61 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 	return nil // Never report approval from a partial review history.
 }
 
-// Compare immutable commits. GitHub's mergeable_state alone does not
-// report a stale target when branch protection permits stale checks.
-func (g *GitHubPublisher) behind(ctx context.Context, endpoint, base, head string) (behind, unchecked bool) {
-	if !isGitObjectID(base) || !isGitObjectID(head) {
-		return false, true
-	}
+type comparisonFile struct {
+	Name     string `json:"filename"`
+	Previous string `json:"previous_filename"`
+	Status   string `json:"status"`
+}
+
+// Each direction of GitHub's three-dot comparison lists changes from the
+// common ancestor. Only page one includes files, capped at 300 without a total.
+func (g *GitHubPublisher) needsUpdate(ctx context.Context, endpoint, base, head string, mergeable *bool) (update, unchecked bool) {
 	repo, _, ok := strings.Cut(endpoint, "/pulls/")
-	if !ok {
-		return false, true
+	if !ok || !isGitObjectID(base) || !isGitObjectID(head) {
+		return true, true
 	}
-	var comparison struct {
-		Behind *int `json:"behind_by"`
+	type comparison struct {
+		Behind *int             `json:"behind_by"`
+		Files  []comparisonFile `json:"files"`
 	}
-	if g.doJSON(ctx, http.MethodGet, repo+"/compare/"+base+"..."+head+"?per_page=1", nil, &comparison) != nil || comparison.Behind == nil || *comparison.Behind < 0 {
-		return false, true
+	read := func(from, to string, result *comparison) bool {
+		return g.doJSON(ctx, http.MethodGet, repo+"/compare/"+from+"..."+to+"?per_page=1", nil, result) == nil
 	}
-	return *comparison.Behind > 0, false
+	var ticket, project comparison
+	if !read(base, head, &ticket) || ticket.Behind == nil || *ticket.Behind < 0 {
+		return true, true
+	}
+	if *ticket.Behind == 0 {
+		return false, false
+	}
+	if mergeable == nil || !*mergeable {
+		return true, mergeable == nil
+	}
+	if !read(head, base, &project) {
+		return true, true
+	}
+	paths := make(map[string]bool)
+	for side, files := range [][]comparisonFile{ticket.Files, project.Files} {
+		if files == nil || len(files) >= 300 {
+			return true, true
+		}
+		for _, file := range files {
+			if file.Name == "" || (file.Status == "renamed" && file.Previous == "") {
+				return true, true
+			}
+			for _, name := range []string{file.Name, file.Previous} {
+				if name == "" {
+					continue
+				}
+				if side == 0 {
+					paths[name] = true
+				} else if paths[name] {
+					return true, false
+				}
+			}
+		}
+	}
+	return false, false
 }
 
 // One outstanding request for changes takes precedence over other approvals.

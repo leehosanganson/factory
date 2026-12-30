@@ -55,6 +55,13 @@ func TestRemoteClaimPersistsTrustedPublicationPolicyBeforeReturning(t *testing.T
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"publication":{"provider":"github","repository":"acme/widget","base_branch":"main"}`) || store.policy.Repository != "acme/widget" {
 		t.Fatalf("missing durable policy: %d %s", response.Code, response.Body.String())
 	}
+	store.claim.Job.Request.UpdateOf = remoteTestJobID
+	store.policy.PullNumber = 3
+	handler.config.RemoteWorkerAPI.PublicationPolicies["widget"] = store.policy
+	response = remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
+	if response.Code != 204 || store.finishEvidence.Failure != restjobs.FailureUpdateWorker {
+		t.Fatal("older Worker took update", response.Code)
+	}
 	store.bindErr = restjobs.ErrStaleAttempt
 	response = remoteRequest(handler, "/v1/worker/claims", body, remoteTestSecret)
 	if response.Code == http.StatusOK || strings.Contains(response.Body.String(), remoteTestToken) {

@@ -5,10 +5,55 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestReviewOverlap(t *testing.T) {
+	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	file := `{"filename":"map.ts","status":"modified"}`
+	rename := `{"filename":"new.ts","previous_filename":"map.ts","status":"renamed"}`
+	for _, tc := range []struct {
+		name, ticket, project, fit string
+		update, unknown            bool
+	}{
+		{"empty", "", "", "true", false, false},
+		{"other", file, `{"filename":"other.ts"}`, "true", false, false},
+		{"shared", file, file, "true", true, false},
+		{"rename ticket", rename, file, "true", true, false},
+		{"rename project", file, rename, "true", true, false},
+		{"deleted", file, `{"filename":"map.ts","status":"removed"}`, "true", true, false},
+		{"conflict", file, "", "false", true, false},
+		{"unknown fit", file, "", "null", true, true},
+		{"failed", file, "error", "true", true, true},
+		{"limit", strings.Repeat(file+",", 299) + file, "", "true", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/example/site/pulls/3":
+					fmt.Fprintf(w, `{"state":"open","merged":false,"mergeable":%s,"base":{"sha":%q},"head":{"sha":%q}}`, tc.fit, base, head)
+				case "/repos/example/site/pulls/3/reviews":
+					fmt.Fprint(w, "[]")
+				case "/repos/example/site/compare/" + base + "..." + head:
+					fmt.Fprintf(w, `{"behind_by":1,"files":[%s]}`, tc.ticket)
+				case "/repos/example/site/compare/" + head + "..." + base:
+					fmt.Fprintf(w, `{"behind_by":1,"files":[%s]}`, tc.project)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
+			got := p.Review(t.Context(), "example/site", 3, "run")
+			if got == nil || got.Behind != tc.update || got.Unchecked != tc.unknown {
+				t.Fatalf("review: %+v", got)
+			}
+		})
+	}
+}
 
 func TestGitHubReview(t *testing.T) {
 	const open = `{"state":"open","merged":false,"base":{"ref":"main"}}`
