@@ -40,7 +40,8 @@
 .comment-retry { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; font: var(--type-small); }
 .comment-retry span { margin-right: auto; }
 .thread-block .discussion-text { margin: 0; }
-.workbench .thread-result .markdown { grid-template-columns: minmax(0, 1fr); max-width: none; gap: var(--space-3); font: var(--type-read); overflow-wrap: anywhere; }
+.workbench .thread-result .markdown { grid-template-columns: minmax(0, 1fr); max-width: none; gap: var(--space-3); font: inherit; overflow-wrap: anywhere; }
+.workbench .thread-result .task-reply > .markdown { gap: var(--space-2); line-height: 1.6; }
 .workbench .thread-result .markdown :is(h3, h4, h5, h6) { margin: var(--space-2) 0 0; font-weight: 600; font-size: 1.0625rem; }
 .workbench .thread-result .markdown h4 { font-size: 1.1875rem; }
 .workbench .thread-result .markdown > :first-child { margin-top: 0; }
@@ -65,7 +66,7 @@
 .answer-block .comment-composer { background: transparent; padding-bottom: 0; }
 .answer-block .ticket-typing { background: transparent; }
 .workbench .answer-button { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; }
-a.mention { text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
+a.mention { display: inline-block; max-width: 100%; text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
 .mention-list { position: absolute; z-index: 3; left: 0; width: min(100%, 300px); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
 .mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
 .mention-list [role=option] > svg { flex: none; color: var(--muted); }

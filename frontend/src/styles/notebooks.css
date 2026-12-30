@@ -165,7 +165,7 @@
 .markdown blockquote { margin: 0; padding-left: 12px; border-left: 2px solid var(--line); color: var(--ink-soft); }
 .markdown pre { max-width: 100%; overflow-x: auto; margin: 0; padding: 12px; border-radius: var(--radius-sm); background: var(--sunk); }
 .markdown-code { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; align-items: start; border-radius: var(--radius-sm); background: var(--sunk); }
-.markdown-code pre { white-space: pre; tab-size: 4; line-height: 1.55; }
+.markdown-code pre { white-space: pre; tab-size: 4; }
 .markdown-code > button { margin: var(--space-1); }
 .markdown-code .code-comment { color: var(--muted); }
 .markdown-code .code-string { color: var(--ok); }

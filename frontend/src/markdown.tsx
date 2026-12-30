@@ -192,7 +192,7 @@ function highlighted(text: string, language: string) {
   return <>{parts}{text.slice(start)}</>;
 }
 
-function CodeBlock({ text, language }: { text: string; language: string }) {
+function CodeBlock({ text, language, start, end }: Extract<Block, { kind: 'code' }>) {
   const code = useRef<HTMLElement>(null);
   async function copy() {
     try {
@@ -203,10 +203,10 @@ function CodeBlock({ text, language }: { text: string; language: string }) {
       announce('Could not copy. The code is selected.', 'assertive');
     }
   }
-  return <>
-    <pre tabIndex={0} dir="ltr"><code ref={code}>{highlighted(text, language)}</code></pre>
+  return <div className="markdown-code">
+    <pre tabIndex={0} dir="ltr" data-line-start={start} data-line-end={end}><code ref={code}>{highlighted(text, language)}</code></pre>
     <IconButton icon="copy" label="Copy code" onClick={() => void copy()} />
-  </>;
+  </div>;
 }
 
 const headingTags = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
@@ -256,7 +256,7 @@ function renderBlock(block: Block, index: number, shift: number, tables?: TableT
     case 'quote':
       return <blockquote key={key} {...lines}>{block.blocks.map((inner, innerIndex) => renderBlock(inner, innerIndex, shift, tables))}</blockquote>;
     case 'code':
-      return <div key={key} {...lines} className="markdown-code"><CodeBlock text={block.text} language={block.language} /></div>;
+      return <CodeBlock key={key} {...block} />;
     case 'table': {
       // A wide table scrolls inside its own frame, which a keyboard can focus, so the page never scrolls sideways.
       let download: TableDownloadButton | undefined;

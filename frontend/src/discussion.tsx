@@ -13,7 +13,7 @@ import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';
 import { ReplyNotes } from './reply-notes';
 import { Markdown } from './markdown';
-import { IssueBase, SavedMentions } from './reply-text';
+import { SavedMentions, TicketLinks } from './reply-text';
 import type { Job } from './request-review';
 import { CommentField, mentionsAgent, type Mention } from './mentions';
 import { announce, useAnnounce } from './announcer';
@@ -484,7 +484,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     ?? /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? '')?.[1];
   const orderLabel = oldest ? 'Oldest first. Switch to newest first' : 'Newest first. Switch to oldest first';
   const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
-  return <AssetLinks value={assets}><IssueBase value={repo}><ReplyNotes project={project} replies={noteReplies}><div className="ticket-body">
+  return <AssetLinks value={assets}><TicketLinks value={{ repo }}><ReplyNotes project={project} replies={noteReplies}><div className="ticket-body">
     {heading}
     {(showRequest || todo) && <ol className="ticket-story">
       {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
@@ -514,5 +514,5 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
       </div>}
       {details}
     </div>
-  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack: canStart ? sendBack : undefined })}</ReplyNotes></IssueBase></AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack: canStart ? sendBack : undefined })}</ReplyNotes></TicketLinks></AssetLinks>;
 }

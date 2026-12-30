@@ -4,7 +4,7 @@ import { userHref } from './route';
 import { mentionMatcher, type Mention } from './user-mentions';
 
 export const SavedMentions = createContext<Mention[] | undefined>(undefined);
-export const IssueBase = createContext<string | undefined>(undefined);
+export const TicketLinks = createContext<{ repo?: string } | null>(null);
 
 // Only match the identities saved on this comment, never the current directory.
 function mentionText(body: string, mentions?: Mention[]) {
@@ -32,7 +32,9 @@ const boundary = /^(?:$|[\s)\]}'"”’,;:!?]|\.(?:\s|$))/u;
 export function ReplyText({ text, fallback, prose = false }: { text: string; fallback?: ReactNode; prose?: boolean }) {
   const notes = useContext(NoteLinks);
   const mentions = useContext(SavedMentions);
-  const repo = useContext(IssueBase);
+  const ticket = useContext(TicketLinks);
+  if (!ticket) return fallback ?? text;
+  const { repo } = ticket;
   if (fallback !== undefined) return notes?.get(text) ?? fallback;
   const parts: ReactNode[] = [];
   let start = 0;
