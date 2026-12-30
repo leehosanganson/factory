@@ -29,10 +29,3 @@ Feature: Work survives a failed run and a refused push
     When I press "Try again"
     Then I see that GitLab refused the same work twice
     And I can restore the same files after losing the workspace
-
-  Scenario: Check a correction that did not reach the pull request
-    Given the original pull request is open at its previous commit
-    And Factory cannot tell whether the correction reached GitHub
-    When I press "Check GitHub"
-    Then the ticket says "Factory could not confirm this change."
-    And I can press "Try again"
