@@ -86,7 +86,7 @@ func ownerRestore(earlier OwnerChoice, revision int64, shown []*ShownAssignment)
 // check refuses to take back a change that something else was built on. A person's start renews the
 // revision, so it counts even after they stopped again.
 func (c ownerChange) check(current ThreadSnapshot) error {
-	if !c.shown.matches(current) {
+	if !c.shown.matchesOwnerChange(current) {
 		return ErrOwnerConflict
 	}
 	if c.revision == 0 {

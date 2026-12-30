@@ -216,7 +216,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [priorityFilter, setPriorityFilter] = useState('any');
   // labelFilter is any, none, or is:<label>.
   const [labelFilter, setLabelFilter] = useState('any');
-  const [cardMenu, setCardMenu] = useState<{ id: string; view: CardMenuView } | null>(null);
+  const [cardMenu, setCardMenu] = useState<{ thread: Thread; view: CardMenuView } | null>(null);
   const quick = useQuickTickets();
   const quickButton = useRef<HTMLButtonElement>(null);
   const wide = useNarrowScreen(dockedReview);
@@ -482,27 +482,22 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     void saved.then(({ ok }) => { if (!ok) reveal(); });
     return true;
   }
-  const openingForWork = useRef(false);
-  function asks(id: string) {
-    return !(rowOf(id)?.owner_mine && assign?.work);
-  }
-  function assignCard(id: string, ask = asks(id)) {
-    const thread = rowOf(id);
+  const openingForWork = useRef<Thread | undefined>(undefined);
+  function assignCard(id: string, thread = rowOf(id)) {
     if (!thread || !editable(thread) || threadLane(thread) !== 'todo') return;
-    if (!ask) {
-      if (thread.owner_mine) void assign?.work?.(thread, true);
+    if (thread.owner_mine && assign?.work) {
+      void assign.work(thread, true);
       return;
     }
     const trigger = document.getElementById(`assignee-${id}`);
     trigger?.focus();
-    openingForWork.current = true;
+    openingForWork.current = thread;
     trigger?.click();
-    openingForWork.current = false;
+    openingForWork.current = undefined;
   }
-  function moveCard(id: string, move: Move) {
-    const thread = rowOf(id);
-    if (!thread) return;
-    if (move === 'working') return assignCard(id);
+  function moveCard(thread: Thread, move: Move) {
+    const { id } = thread;
+    if (move === 'working') return assignCard(id, thread);
     if (move === 'todo') return void assign?.work?.(thread, false);
     const group = threadLane(thread);
     const [first, last] = spots(id, group);
@@ -533,7 +528,6 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     onEnd: () => setHeld(null),
     onReorder: place,
     onAssign: assignCard,
-    asks,
     onTodo: (id) => {
       const thread = rowOf(id);
       if (!thread || !personWorking(thread) || !assign?.work) return false;
@@ -544,23 +538,26 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       const at = laneRows(group).findIndex((row) => row.id === id);
       if (!place(id, group, step < 0 ? at - 1 : at + 2)) announce(step < 0 ? 'Already at the top' : 'Already at the bottom');
     },
-    onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ id, view: 'menu' }); },
+    onMenu: (id) => { const thread = rowOf(id); if (thread && (editable(thread) || thread.mine !== false || thread.owner_mine)) setCardMenu({ thread, view: 'menu' }); },
   });
   // P and L act on the card with focus, then the one under the pointer, then the open request.
   function openMarks(view: 'priority' | 'labels') {
     const card = document.activeElement?.closest('.request-card') ?? document.querySelector('.request-card:hover');
     const id = card?.querySelector<HTMLElement>('.ticket-open')?.dataset.threadId;
     const thread = id ? rowOf(id) : undefined;
-    if (thread && editable(thread)) setCardMenu({ id: thread.id, view });
+    if (thread && editable(thread)) setCardMenu({ thread, view });
     else if (!card) document.querySelector<HTMLElement>(`.ticket-marks [data-mark="${view}"]`)?.click();
   }
   useShortcut('p', () => openMarks('priority'));
   useShortcut('l', () => openMarks('labels'));
-  const menuThread = cardMenu ? rowOf(cardMenu.id) : undefined;
+  const menuThread = cardMenu ? rowOf(cardMenu.thread.id) : undefined;
   // A card draws again only when something it shows changed, so what it gets here stays the same between renders.
   const selectCard = useLatestCallback(onSelect);
   const checkCard = useLatestCallback((id: string) => { void askCheck(id); });
-  const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
+  const openMenu = useLatestCallback((id: string) => {
+    const thread = rowOf(id);
+    if (thread) setCardMenu({ thread, view: 'menu' });
+  });
   const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
   const refresh = useLatestCallback((id: string) => assign?.refresh?.(id));
   const canAssign = !!assign;
@@ -761,8 +758,8 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
         {loading ? <>{draftsTray}{emptyState(false)}</> : threads.length || draftsTray || quick.failed.length || quick.open ? board : morePages ? null : emptyState(noMatches)}
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
-        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ id: menuThread.id, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
-        onMove={(move) => moveCard(menuThread.id, move)} assign={assign} returnFocus={() => openButton(cardMenu.id)} onClose={() => setCardMenu(null)}/>}
+        tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ ...cardMenu, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
+        onMove={(move) => moveCard(cardMenu.thread, move)} assign={assign} returnFocus={() => openButton(menuThread.id)} onClose={() => setCardMenu(null)}/>}
       {footer}
     </div>
     {children}

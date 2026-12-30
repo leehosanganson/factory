@@ -136,7 +136,7 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
   const step = thread.steps!.at(-1)!;
   const [builder, setBuilder] = useState(step.builder);
   const [checker, setChecker] = useState(step.checker);
-  const [key, setKey] = useState(() => crypto.randomUUID());
+  const [retry, setRetry] = useState<{ key: string; from?: Thread }>(() => ({ key: crypto.randomUUID() }));
   const failed = step.state === 'failed';
   const known = (name: string) => assign.agents?.some(agent => agent.name === name);
   const missing = failed && (!known(builder) || !known(checker));
@@ -146,7 +146,7 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
     return <AssigneePicker placeholder="Choose agent" id={check ? 'retry-check' : 'retry-build'} label={check ? 'Check' : 'Build'} quiet disabled={!options.length || pending || !!busy} options={options} value={agentValue(name)} onPick={value => {
       const pick = parseAssignee(value);
       if (pick.kind !== 'agent') return;
-      setKey(crypto.randomUUID());
+      setRetry({ key: crypto.randomUUID(), from: thread });
       if (check) setChecker(pick.name);
       else setBuilder(pick.name);
     }}/>;
@@ -165,12 +165,13 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
         if (assign.self && !thread.owner_mine) await writeOwner(thread, assign.self, assign.csrf);
         announce('You own this ticket.');
       } else {
-        await startPair(thread.id, builder, checker, key, assign.csrf, thread);
+        await startPair(thread.id, builder, checker, retry.key, assign.csrf, retry.from ?? thread);
         announce('Sent back to the builder.');
       }
       if (!await refresh(thread.id)) setError('Reload to see the latest turn.');
       if (action === 'Take over') document.getElementById('thread-comment')?.focus();
     } catch (cause) {
+      if (cause instanceof Error && 'status' in cause && cause.status === 409) setRetry({ key: crypto.randomUUID() });
       void refresh(thread.id);
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : 'Could not reach Factory. Try again.');
     } finally { setBusy(''); }

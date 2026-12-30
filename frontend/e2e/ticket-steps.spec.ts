@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './fixture.js';
 import { openReview, requestID, result, review, savedNotes } from './review-mock.js';
-import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
+import { card, mockEvents, mockTickets, signIn, todoRow } from './tickets-mock.js';
 
 const title = 'Keep drafts after a reload';
 const agents = [{ name: 'builder', label: 'Builder', ready: true }, { name: 'tester', label: 'Tester', ready: true }];
@@ -151,6 +151,22 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
     }
   });
 }
+
+test('replacement keeps the assignment from before a refresh through Send back', async ({ page }) => {
+  await mockTickets(page, [], 'alice', [...agents, { name: 'auditor', label: 'Auditor', ready: true }]);
+  const events = await mockEvents(page);
+  const mock = await open(page, [{ ...build, builder: 'builder' }, { ...check, builder: 'builder', checker: 'tester', state: 'failed' }], 'done');
+  await choice(page).getByRole('button', { name: 'Check: Tester' }).click();
+  Object.assign(mock.thread, { owner: 'bob', owner_name: 'Bob Lee', owner_revision: 7, updated_at: new Date().toISOString() });
+  await events.send([requestID]);
+  await expect(review(page).getByRole('list', { name: 'Ticket steps' })).toContainText('Bob Lee');
+  await page.getByRole('menuitemradio', { name: 'Auditor' }).click();
+  await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { error: { code: 'step_changed', message: 'The step changed.' } } }));
+  const put = page.waitForRequest('**/threads/*/agent');
+  await choice(page).getByRole('button', { name: 'Send back' }).click();
+  expect((await put).postDataJSON().shown).toEqual({ owner: '', agent: '', step: '', revision: 0 });
+  await expect(choice(page)).toContainText('The step changed.');
+});
 
 test('replace deleted agent before sending a failed check back', async ({ page }) => {
   await mockTickets(page, [], 'alice', [agents[0], { name: 'auditor', label: 'Auditor', ready: true }]);

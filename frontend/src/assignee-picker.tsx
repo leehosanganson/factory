@@ -113,6 +113,8 @@ function AgentOption({ agent, option, checked, pick, inspecting, inspect }: Opti
 export const AdminInvites = createContext(false);
 const adminInvites = 'Only the admin can invite';
 
+type PickerChoice = { value: string; onPick: (value: string) => void };
+
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space activates the focused control, and Escape closes it and returns to the button.
@@ -122,7 +124,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   options: AssigneeOption[];
   placeholder?: string;
   onPick: (value: string) => void;
-  onOpen?: () => void;
+  onOpen?: () => PickerChoice | undefined;
   disabled?: boolean;
   busy?: boolean;
   // compact shows the face only, or a dashed place for one when there is no one, as on a board card; the name stays in the button's accessible name.
@@ -136,7 +138,10 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
 }) {
   const phone = useNarrowScreen(phoneLayout);
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
-  const [open, setOpen] = useState(false);
+  // Keep the handler and its ticket from when the choice began, even across live refreshes.
+  const [choice, setChoice] = useState<PickerChoice>();
+  const open = !!choice;
+  const begin = () => setChoice(onOpen?.() ?? { value, onPick });
   const [inspected, setInspected] = useState('');
   const [query, setQuery] = useState('');
   const recent = useRef<string[]>([]);
@@ -146,7 +151,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   const menu = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
   const selected = options.find((option) => option.value === value) ?? (placeholder ? { value: '', name: placeholder, agent: false } : options[0]);
-  const close = () => { setOpen(false); setQuery(''); setInspected(''); };
+  const close = () => { setChoice(undefined); setQuery(''); setInspected(''); };
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
   // lie above the dialog, so it goes to the browser's top layer.
@@ -199,7 +204,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
     recent.current = [option.value, ...recent.current.filter(value => value !== option.value)].slice(0, 3);
     close();
     trigger.current?.focus({ preventScroll: true });
-    if (option.value !== value) onPick(option.value);
+    if (choice && option.value !== choice.value) choice.onPick(option.value);
   }
   function move(event: ReactKeyboardEvent) {
     const root = menu.current;
@@ -253,10 +258,10 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
     {groups.map((group) => <div role={inspecting ? undefined : 'group'} aria-label={inspecting ? undefined : group.name} aria-description={group.note} key={group.name} className="assignee-group">
       {!inspecting && <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>}
       {group.rows.map((option) => option.choice ? <AgentOption key={option.value} option={option} agent={option.choice}
-        checked={option.value === selected.value} pick={() => pick(option)} inspecting={inspecting} inspect={show => {
+        checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)} inspecting={inspecting} inspect={show => {
           menu.current?.focus({ preventScroll: true });
           setInspected(show ? option.value : '');
-        }}/> : <PickOption key={option.value} option={option} checked={option.value === selected.value} pick={() => pick(option)}/>)}
+        }}/> : <PickOption key={option.value} option={option} checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)}/>)}
     </div>)}
     </div>
   </div>;
@@ -268,12 +273,11 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
     onPointerDown={(event) => event.stopPropagation()}>
     <button ref={trigger} id={id} type="button" className="assignee-trigger" aria-haspopup={phone ? 'dialog' : 'menu'} aria-expanded={open}
       aria-label={named} title={named} disabled={disabled} aria-busy={busy} aria-disabled={busy || undefined}
-      onClick={() => { if (busy) return; if (open) close(); else { onOpen?.(); setOpen(true); } }}
+      onClick={() => { if (busy) return; if (open) close(); else begin(); }}
       onKeyDown={(event) => {
         if (busy || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
         event.preventDefault();
-        onOpen?.();
-        setOpen(true);
+        if (!open) begin();
       }}>
       {shown.value ? <AssigneeFace option={shown}/> : compact && <Icon name="assign"/>}
       {!compact && <><span className="assignee-name">{shown.name.replace(notReady, '')}</span>{notReady.test(shown.name) && <small className="assignee-ready">(not ready)</small>}<span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
@@ -386,7 +390,7 @@ export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: str
   refresh?: (id: string) => void;
   pending?: ReadonlySet<string>;
   self?: string;
-  movingToWork?: () => boolean;
+  movingToWork?: () => Thread | undefined;
   // saved shows a saved priority, label list or place; labels are the names already used on the board.
   saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[];
   // refused reads the board again after a change to one of those was not saved.
@@ -403,17 +407,20 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   assign: ThreadAssign;
   compact?: boolean;
 }) {
-  const moving = useRef(false);
   const keep = [
     ...(thread.assigned_agent ? [{ value: agentValue(thread.assigned_agent), name: assignedAgentLabel(assign.agents, thread)!, agent: true }] : []),
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { keep });
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
-    onOpen={() => { moving.current = !!assign.movingToWork?.(); }}
-    onPick={(value) => {
-      if (moving.current && !thread.ticket_turn && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true);
-      else void assignThread(thread, value, options, assign);
+    onPick={value => void assignThread(thread, value, options, assign)}
+    onOpen={() => {
+      const started = assign.movingToWork?.();
+      if (!started) return;
+      return { value: threadAssignee(started), onPick(value) {
+        if (!started.ticket_turn && !started.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(started, true);
+        else void assignThread(started, value, options, assign);
+      } };
     }}/>;
 }
 

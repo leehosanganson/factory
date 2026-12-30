@@ -102,6 +102,46 @@ for (const sort of ['Priority, highest first', 'Due date, soonest first']) test(
   expect(state.fieldPuts).toEqual([]);
 });
 
+for (const method of ['More', 'keyboard', 'drag', 'face']) test('assignment across a refresh: ' + method, async ({ page }, info) => {
+  await page.setViewportSize(laptop);
+  const rows = boardRows();
+  const face = method === 'face';
+  const row = rows[face ? 3 : 0];
+  if (face) Object.assign(row, { active_step: 'build', ticket_turn: 'build', owner: 'bob', owner_revision: 1 });
+  const state = await mockTickets(page, rows, self);
+  const events = await mockEvents(page);
+  state.refuse = () => ({ status: 409, code: 'step_changed' });
+  await signIn(page, info);
+  const ticket = card(page, row.id);
+  await expect(ticket).toBeVisible();
+  if (face) await ticket.getByRole('button', { name: /Assignee: Codex/ }).click();
+  if (method === 'More') {
+    await ticket.hover();
+    await ticket.getByRole('button', { name: 'More' }).click();
+  }
+  if (method === 'keyboard') await ticket.locator('.ticket-open').press('Shift+ArrowRight');
+  if (method === 'drag') await lift(page, row.id);
+  Object.assign(row, { assigned_agent: 'claude', owner_revision: 2, title: 'Updated', updated_at: new Date().toISOString() });
+  if (face) Object.assign(row, { active_step: 'check', ticket_turn: 'check', owner: self, owner_mine: true });
+  const read = page.waitForResponse('**/ui/api/v1/threads?limit=50');
+  await events.send([row.id]);
+  await read;
+  if (method === 'drag') {
+    const target = await middle(card(page, 'w'));
+    await page.mouse.move(target.x, target.y);
+    await page.mouse.up();
+  }
+  await expect(ticket).toContainText('Updated');
+  if (method === 'More') await page.getByRole('menuitem', { name: 'Move to Working' }).click();
+  const put = page.waitForRequest('**/ui/api/v1/threads/*/agent');
+  await page.getByRole('menuitemradio', { name: face ? 'No one' : 'Codex', exact: true }).click();
+  await expect(page.locator('.action-toast')).toContainText('The step changed.');
+  expect((await put).postDataJSON().shown).toEqual(face
+    ? { agent: 'codex', owner: 'bob', step: 'build', revision: 1 }
+    : { agent: '', owner: '', step: '', revision: 0 });
+  await expect(ticket.getByRole('button', { name: /Assignee: Claude Code/ })).toBeVisible();
+});
+
 test('drags a card into a gap its own size, and Z puts it back', async ({ page }, info) => {
   const state = await open(page, info);
   expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);

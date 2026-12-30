@@ -269,6 +269,11 @@ func (v *ShownAssignment) matches(s ThreadSnapshot) bool {
 	return v == nil || v.Agent == s.Thread.Agent && v.Owner == s.Thread.Owner && v.Step == s.activeStep() && v.Revision == s.Thread.OwnerRevision()
 }
 
+// Older callers may omit the assignment only outside an active build or check.
+func (v *ShownAssignment) matchesOwnerChange(s ThreadSnapshot) bool {
+	return (v != nil || s.activeStep() == "") && v.matches(s)
+}
+
 type AssignmentChange struct {
 	Shown   *ShownAssignment
 	Owner   *OwnerChoice
@@ -296,7 +301,7 @@ func (c AssignmentChange) check(s ThreadSnapshot) error {
 		return ErrStepActive
 	}
 	if c.Owner != nil && c.Shown != nil && c.Shown.Owner != c.Owner.Owner && c.Shown.Revision > 0 && c.Restore {
-		if err := (ownerChange{revision: c.Shown.Revision}).check(s); err != nil {
+		if err := (ownerChange{shown: c.Shown, revision: c.Shown.Revision}).check(s); err != nil {
 			return ErrInvalidTransition
 		}
 	}

@@ -93,7 +93,10 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			must(t, err)
 			ctx := t.Context()
 			change := func(actor, kind, old, agent string) error {
-				_, err := s.ChangeTicketStep(ctx, id, actor, false, start.Job.ID, kind, old, agent)
+				current, err := s.GetThread(id)
+				must(t, err)
+				shown := &ShownAssignment{Agent: current.Thread.Agent, Owner: current.Thread.Owner, Step: start.Job.ID, Revision: current.Thread.OwnerRevision()}
+				_, err = s.ChangeTicketStep(ctx, id, actor, false, start.Job.ID, kind, old, agent, shown)
 				return err
 			}
 			if !errors.Is(change("bob", "check", "tester", next), ErrNotFound) {

@@ -54,7 +54,7 @@ func shownAssignment(s restjobs.ThreadSnapshot) string {
 }
 
 func TestPostgresTicketStepAssignmentGuard(t *testing.T) {
-	for _, action := range []string{"person", "clear", "undoPair", "undoOwner", "agentUndo", "race", "legacy", "replay", "staleOwner", "staleStep"} {
+	for _, action := range []string{"person", "clear", "undoPair", "undoOwner", "agentUndo", "race", "legacy", "owner", "runningOwner", "take", "connectedOwner", "replay", "staleOwner", "staleStep"} {
 		t.Run(action, func(t *testing.T) {
 			s, h := newPostgresRemoteWorkerHTTPFixture(t)
 			setup := func() {
@@ -152,6 +152,35 @@ func TestPostgresTicketStepAssignmentGuard(t *testing.T) {
 				t.Fatal("missing assignment state")
 			}
 			switch action {
+			case "owner", "runningOwner":
+				if action == "runningOwner" {
+					_, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "claim", "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []restjobs.HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+					if err != nil {
+						t.Fatal(err)
+					}
+					before = read()
+				}
+				put("owner", `{"owner":"bob"}`, "", 409)
+				put("owner", `{"owner":"",`+old+"}", "", 409)
+				put("working", `{"working":true}`, "", 409)
+				put("agent", `{"agent":"","owner":"bob"}`, "move", 409)
+				put("owner", `{"owner":"bob",`+shownAssignment(before)+"}", "", 200)
+				if after := read(); after.Thread.Owner != "bob" || after.Steps[0] != before.Steps[0] || after.Jobs[0].Status != before.Jobs[0].Status {
+					t.Fatal("reviewer change disturbed the step")
+				}
+				return
+			case "connectedOwner":
+				r := httptest.NewRequest(http.MethodPut, url+"owner", strings.NewReader(`{"owner":""}`))
+				r.Header.Set("Content-Type", "application/json")
+				res := httptest.NewRecorder()
+				h.ServeAgent(res, r, restserver.Principal{ID: "alice", Role: "submitter"}, testAgent)
+				if res.Code != 409 {
+					t.Fatalf("connected agent clearing reviewer: %d", res.Code)
+				}
+			case "take":
+				put("owner", `{"owner":"bob",`+shownAssignment(before)+"}", "", 200)
+				before = read()
+				put("agent", fmt.Sprintf(`{"agent":"","step":{"job_id":%q,"kind":"build","previous":"builder","action":"take"}}`, before.Jobs[0].ID), "", 409)
 			case "staleStep":
 				wrongJob := strings.Replace(shownAssignment(before), before.Steps[0].JobID, "old", 1)
 				put("agent", `{"agent":"other",`+wrongJob+"}", "stale", 409)
@@ -300,7 +329,7 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				if action == "assign" {
 					next = "tester"
 				}
-				put("alice", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":"check","previous":%q,"action":%q}}`, next, after.Jobs[i].ID, other, action), "", 200)
+				put("alice", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":"check","previous":%q,"action":%q},%s}`, next, after.Jobs[i].ID, other, action, shownAssignment(after)), "", 200)
 				end := read()
 				if end.Thread.Agent != next || (action == "assign" && end.Jobs[i].Request.Agent != next) || (action != "assign" && end.Jobs[i].Status != restjobs.StatusCanceled) || (action == "take" && end.Thread.Owner != "alice") {
 					t.Fatal("step edit not saved")

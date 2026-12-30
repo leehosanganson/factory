@@ -110,7 +110,11 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if !expectedAssignment(shown).matches(snap) || snap.Thread.CompletedAt != nil || len(snap.Steps) == 0 || snap.Jobs[len(snap.Jobs)-1].ID != job {
+	expected := expectedAssignment(shown)
+	if next == OwnerStep && !expected.matchesOwnerChange(snap) {
+		return AgentAssignment{}, ErrInvalidTransition
+	}
+	if !expected.matches(snap) || snap.Thread.CompletedAt != nil || len(snap.Steps) == 0 || snap.Jobs[len(snap.Jobs)-1].ID != job {
 		return AgentAssignment{}, ErrInvalidTransition
 	}
 	step := snap.Steps[len(snap.Steps)-1]
