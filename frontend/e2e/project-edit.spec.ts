@@ -184,7 +184,9 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await form.getByRole('option', { name: 'Recipes' }).click();
     state.refuse = { status, code };
     await form.getByRole('button', { name: 'Create project' }).click();
-    await expect(form.getByText(words)).toBeVisible();
+    const problem = form.locator('#new-project-error');
+    await expect(problem).toBeVisible();
+    await expect(problem).toHaveText(words);
     await expect(form.getByLabel('Name', { exact: true })).toHaveValue('Fair');
     await expect(form.getByRole('option', { selected: true })).toHaveText(['Recipes']);
     await form.getByRole('button', { name: 'Create project' }).click();
