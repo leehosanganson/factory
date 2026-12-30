@@ -1150,7 +1150,11 @@ func TestMergeThreadBehindAndClosed(t *testing.T) {
 	}))
 	defer srv.Close()
 	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(srv.URL, mergeToken, srv.Client(), nil)
-	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "behind")
+	res := f.merge(t, alice, false)
+	wantMergeError(t, res, http.StatusConflict, "behind")
+	if !strings.Contains(res.Body.String(), `"message":"This change is behind the project. Refresh the ticket and choose Update. If it is not offered, update on GitHub."`) {
+		t.Fatalf("unexpected update guidance: %s", res.Body.String())
+	}
 
 	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"number":21,"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch"},"base":{"repo":{"full_name":"example/widget"}},"state":"closed","merged":false}`)
