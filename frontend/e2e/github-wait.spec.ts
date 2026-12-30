@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixture.js';
+import { expectGap, expectSizes } from './sizes.js';
 import { openReview, result, review } from './review-mock.js';
 
 test.beforeEach(async ({ page }) => {
@@ -60,6 +61,8 @@ test('GitHub wait clears on its own; optional failure does not block approval', 
   mock.jobs = ticket('passed').jobs;
   await expect(line).toContainText('GitHub passed', { timeout: 15000 });
   await expect(line).toContainText('Not required');
+  // The ring shows whose turn it is.
+  await expect(line.locator('[aria-current=step] [data-face]')).toHaveCSS('outline-style', 'solid');
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
   await picture(page, 'ready');
 });
@@ -87,4 +90,17 @@ test('Board names the GitHub wait', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#workbench'; });
   await expect(page.getByRole('article').filter({ hasText: 'Export orders as CSV' })).toContainText('Waiting for GitHub');
   await picture(page, 'board');
+});
+
+test('GitHub wait keeps the sizes of its drawing on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openReview(page, ticket('waiting'));
+  const line = review(page).locator('.ticket-steps');
+  const state = line.getByText('Waiting for GitHub', { exact: true });
+  const count = line.getByText('5 of 5 met', { exact: true });
+  await expectSizes(line.locator('[data-face]').first(), { width: 20, height: 20, radius: 5 });
+  await expectSizes(line.locator('li').first(), { gap: 4 });
+  await expectSizes(state, { text: 15 });
+  await expectSizes(count, { text: 14 });
+  await expectGap(state, count, 8);
 });

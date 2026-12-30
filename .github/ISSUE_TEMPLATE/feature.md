@@ -43,6 +43,14 @@ A small change needs one picture only. No screen? Show the command and its outpu
 
 Design file: <!-- link to the .fig file on the mock-ups branch; name the commit of main that its screens were copied from -->
 
+**Sizes**
+
+<!-- One row for each new or changed part, in pixels with the name from base.css. Width: a number only when it is fixed, otherwise the rule. A small change or an unchanged part needs no row. CONTRIBUTING.md, "Issues", has the command that prints this from the design file. -->
+
+| Part | Window | Width x height | Inside | Corner | Text | Space to the next part |
+| --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | |
+
 **What changes from today**
 
 - New: <!-- parts, colours and sizes the app does not have yet, or "none" -->
@@ -66,4 +74,5 @@ Design file: <!-- link to the .fig file on the mock-ups branch; name the commit 
 - [ ] Every check above is true in the running app.
 - [ ] Each check has an automated test that stays: a user journey marked with this issue's number, or a browser test. This issue says why when a check cannot have one.
 - [ ] For a screen, mock-up and running app are shown side by side with the same sample data, size and theme, and every difference is repaired or explained.
+- [ ] A browser test measures each row of **Sizes** in the running app.
 - [ ] The documentation says what works now.
