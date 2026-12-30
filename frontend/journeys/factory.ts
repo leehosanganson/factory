@@ -26,8 +26,24 @@ if asked '^Count the stars'; then
   echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}'
   exec sleep 40
 fi
+if asked 'Check the work read-only' && asked 'The note names bread'; then
+  line=$(printf '%s' "$prompt" | awk -F: '/: "The note names bread"$/ {print $1;exit}')
+  answer=needs_changes; passed=false; proof='Bread missing'
+  if grep -q 'Bread' recipe.md && asked 'I wrote the recipe'; then
+    answer=good; passed=true; proof='Bread in recipe.md'
+  fi
+  printf '{"type":"result","subtype":"success","result":"{\\\\"answer\\\\":\\\\"%s\\\\",\\\\"results\\\\":[{\\\\"id\\\\":\\\\"%s\\\\",\\\\"passed\\\\":%s,\\\\"proof\\\\":\\\\"%s\\\\"}]}"}\\n' "$answer" "$line" "$passed" "$proof"
+  exit
+fi
 answer=$(
-if asked '^Count the ideas'; then
+if asked 'Write the recipe'; then
+  if asked 'Bread missing'; then
+    if asked 'without bread'; then write recipe 'More toast'; else write recipe 'Bread'; fi
+  else
+    write recipe 'Toast'
+  fi
+  echo 'I wrote the recipe.'
+elif asked '^Count the ideas'; then
   if [ "\${0##*/}" = reviewer ] && asked 'Write three ideas' && asked 'I wrote a note with three ideas.' && grep -q 'Bake bread' hello.md; then
     echo 'I found three ideas in the same file.'
   else

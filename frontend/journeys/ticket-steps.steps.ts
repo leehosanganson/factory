@@ -1,0 +1,33 @@
+import { expect } from '@playwright/test';
+import { review, sheet, startTicket, Then, When } from './shared.js';
+
+When('I give {string} to Claude Code and Tester', async ({ page }, title: string) => {
+  await startTicket(page);
+  const form = sheet(page, 'New ticket');
+  await form.getByLabel('Ticket title', { exact: true }).fill(title);
+  await form.getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Claude Code', exact: true }).click();
+  await form.getByRole('button', { name: 'Check: Skip check' }).click();
+  await page.getByRole('menuitemradio', { name: 'Tester', exact: true }).click();
+  await form.getByLabel('Success criteria', { exact: true }).fill('The note names bread');
+  await form.getByRole('button', { name: 'Start now', exact: true }).click();
+  await expect(review(page)).toBeVisible();
+});
+Then('I see Build, Check and Approve in order', async ({ page }) => {
+  await expect(review(page).getByRole('list', { name: 'Ticket steps' }).getByRole('listitem')).toHaveText([/Build:.*Claude Code/, /Check:.*Tester/, /Approve:.*You/]);
+  await review(page).getByRole('button', { name: 'Close', exact: true }).click();
+});
+Then('one card for {string} names the agent working on it', async ({ page }, title: string) => {
+  const card = page.getByRole('article').filter({ hasText: title });
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText(/Claude Code is |Tester is /);
+});
+Then('the proof for the recipe says {string}', async ({ page }, words: string) => {
+  await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText(words, { timeout: 45_000 });
+});
+Then('I can send the recipe back or take over', async ({ page }) => {
+  const decision = review(page).getByRole('region', { name: 'Decision' });
+  await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();
+  await expect(decision.getByRole('button', { name: 'Take over' })).toBeVisible();
+});
+Then('there is no line of ticket steps', ({ page }) => expect(review(page).getByRole('list', { name: 'Ticket steps' })).toHaveCount(0));

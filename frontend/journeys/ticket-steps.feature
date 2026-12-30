@@ -1,0 +1,32 @@
+Feature: Build and check on one ticket
+  Background:
+    Given a computer with the folder "kitchen" that Factory does not follow yet
+    And a computer with two agent setups
+    And I am signed in
+    When I set up the folder "kitchen" in the settings
+    And I open Users
+    And I add the agent "Tester"
+    Then the agent "Tester" is ready
+    When I open the project "kitchen"
+
+  Scenario: Start once, see the turn, read a failed check and approve after the fix
+    When I give "Write the recipe" to Claude Code and Tester
+    Then I see Build, Check and Approve in order
+    When I open the Board
+    Then one card for "Write the recipe" names the agent working on it
+    When I open the ticket "Write the recipe"
+    Then the proof for the recipe says "Bread missing"
+    And the proof for the recipe says "Bread in recipe.md"
+    When I approve the result
+    Then the ticket is done
+    And the folder "kitchen" has no note "recipe" yet
+
+  Scenario: Two failed checks leave the next move to me
+    When I give "Write the recipe without bread" to Claude Code and Tester
+    Then the proof for the recipe says "Round 2"
+    And I can send the recipe back or take over
+
+  Scenario: Skip the check on a short ticket
+    When I ask "Claude Code" to "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    And there is no line of ticket steps

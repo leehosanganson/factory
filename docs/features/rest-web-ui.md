@@ -333,6 +333,14 @@ Select a card to open **Ticket review** in a sheet over the board at `#request/<
 
 The **Open full page** button (diagonal arrows) shows the same review without the board at `#request/<id>/page`. Use the back arrow (**← Board**) to return to the board. Reload either address to read the request again. If Factory cannot read it, the review says **This ticket is not available.** and links back to the Board.
 
+### Build and check one ticket
+
+On a PostgreSQL server with ticket sessions, choose a named agent in **New ticket**. With two or more agents, **Check** lets you choose a different one. Leave **Skip check** selected for the usual single-agent ticket. For a pair, write at least one success criterion and press **Start now**. Factory saves the ticket first, then starts the pair. This browser tab remembers the last pair sent for that project until you start a single-agent ticket or sign out. If the second answer is lost, use **Send** on the same draft to retry with the same keys. **Add unassigned** saves neither agent.
+
+The Board names the current agent. Open the ticket to see the order and whose turn it is. A queued step can wait for an agent or a Worker that supports steps. The checker reports proof beside each criterion. These results are separate from the checkboxes you can tick yourself. **Needs changes** returns the findings to the builder. After another check you can compare the two reports. If the second check still asks for changes, work pauses. **Send back** starts a new pair on this ticket; **Take over** makes you the owner and leaves the decision with you.
+
+After a good check, **Approve** on a paired ticket records your decision and closes the ticket. It does not merge a pull request or apply changes to a project folder. Unlike the single-agent approval described above, the dashboard uses `POST /v1/threads/{id}/approve-steps`. Changed criteria or a different published commit require a fresh check. The pair does not plan separate pull requests or guarantee reuse of the original branch.
+
 ## Saved requests
 
 - A saved request, which the pages call a template, is reusable wording for one project: a name (1 to 80 characters), the task (the same limit as a request task), and an agent. An empty agent means **Any agent**. Anyone who can submit to a project, and any operator, can see and use every saved request for that project. There is no per-project permission beyond that.
