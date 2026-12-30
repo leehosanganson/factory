@@ -987,7 +987,7 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		return
 	}
 	if snapshot.Thread.GitHub != nil {
-		lines = issueCriteria(snapshot.Thread.GitHub)
+		lines = snapshot.Thread.GitHub.Criteria()
 	}
 	criteria := h.criteriaFields(lines)
 	goal := threadGoalRef(person, snapshot.Thread.ID)
@@ -1778,6 +1778,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing schedule request.")
 	case errors.Is(err, restjobs.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+	case errors.Is(err, restjobs.ErrIssueChanged):
+		writeError(w, 409, "issue_changed", "Issue changed. Open the ticket again.")
 	case errors.Is(err, restjobs.ErrIdempotencyConflict):
 		writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing request.")
 	case errors.Is(err, restjobs.ErrProvenanceConflict):

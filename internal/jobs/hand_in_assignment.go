@@ -86,6 +86,8 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		return "the ticket is not available", nil
 	}
 	switch {
+	case t.GitHub != nil && a.Agent != "":
+		return "a person must start a GitHub issue", nil
 	case t.CompletedAt != nil:
 		return "the ticket is complete", nil
 	case t.Status == ThreadStatusNeedsAnswer:

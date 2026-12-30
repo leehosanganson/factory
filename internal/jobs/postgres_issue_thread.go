@@ -57,6 +57,13 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	}
 
 	p := request.IssueProvenance
+	// Manual imports are idle by design. Quarantine the label instead of starting another ticket.
+	issue := GitHubIssue{Repository: p.SourceRepository, Number: p.IssueNumber}
+	if id, err := githubTicket(ctx, tx, request.Repository, issue.Key()); err != nil {
+		return ThreadSnapshot{}, false, err
+	} else if id != "" {
+		return ThreadSnapshot{}, false, ErrProvenanceConflict
+	}
 	var jobID, raw, submitter string
 	err = tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.submitter
 		FROM factory_job_issue_provenance p JOIN factory_jobs j ON j.id=p.job_id

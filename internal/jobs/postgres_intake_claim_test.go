@@ -39,6 +39,34 @@ func TestPostgresIssueIntakeThreadIsClaimableBySessionWorker(t *testing.T) {
 	if err != nil || len(thread.Jobs) != 1 {
 		t.Fatalf("admit intake thread=(%+v,%v), want one job", thread, err)
 	}
+	report := GitHubIssue{Repository: "acme/issues", Number: number, State: "open", Version: "manual"}
+	if id, err := store.GitHubTicket(ctx, "widget", report.Key()); err != nil || id != thread.Thread.ID {
+		t.Errorf("picker missed intake ticket: %q %v", id, err)
+	}
+	existing, replay, err := store.CreateTicketAs("manual", "operator", Ticket{Repository: "widget", Task: "quoted", GitHub: &report})
+	if err != nil || !replay || existing.Thread.ID != thread.Thread.ID {
+		t.Errorf("manual import duplicated intake: %v", err)
+	}
+	report.Number = 10
+	manual, _, err := store.CreateTicketAs("next", "operator", Ticket{Repository: "widget", Task: "quoted", GitHub: &report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	number = 10
+	request.IssueProvenance.IssueNumber = 10
+	request.IssueProvenance.URL = "https://github.com/acme/issues/issues/10"
+	if _, _, err := store.AdmitIssuePollerThread(ctx, "manual-first", "operator", request, "factory", IntakeOwner{SourceRepository: "acme/issues", TriggerLabel: "factory", Kind: IntakeOwnerPoller, Generation: 1}); !errors.Is(err, ErrProvenanceConflict) {
+		t.Errorf("intake did not refuse manual ticket: %v", err)
+	}
+	tx, err := store.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason, err := store.giveTicketTx(ctx, tx, HandInAssignment{ThreadID: manual.Thread.ID, Actor: "operator", Repository: "widget", Agent: "codex"}, 0)
+	_ = tx.Rollback()
+	if err != nil || reason == "" {
+		t.Errorf("agent handoff: %q %v", reason, err)
+	}
 	if _, err := store.ClaimRemoteAttempt(ctx, "intake-plain-claim", "worker-plain", "boot-plain", []string{"widget"}, false); !errors.Is(err, ErrNoQueuedJobs) {
 		t.Fatalf("plain worker claim err=%v, want no claim for a session Thread", err)
 	}

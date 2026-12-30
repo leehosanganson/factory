@@ -150,6 +150,35 @@ func (g *GitHub) do(ctx context.Context, method, endpoint string, query url.Valu
 	return data, nil
 }
 
+type rateLimit struct {
+	error
+	until time.Time
+}
+
+func (e rateLimit) Unwrap() error { return e.error }
+
+// RetryAt respects both the secondary delay and the primary reset time.
+func RetryAt(err error, now time.Time) time.Time {
+	var limit rateLimit
+	if errors.As(err, &limit) && limit.until.After(now) {
+		return limit.until
+	}
+	return now.Add(5 * time.Minute)
+}
+func githubRateLimit(headers http.Header) error {
+	var until time.Time
+	retry := headers.Get("Retry-After")
+	if seconds, err := strconv.ParseInt(retry, 10, 32); err == nil && seconds > 0 {
+		until = time.Now().Add(time.Duration(seconds) * time.Second)
+	} else {
+		until, _ = http.ParseTime(retry)
+	}
+	if reset, err := strconv.ParseInt(headers.Get("X-RateLimit-Reset"), 10, 64); err == nil && time.Unix(reset, 0).After(until) {
+		until = time.Unix(reset, 0)
+	}
+	return rateLimit{ErrGitHubRateLimited, until}
+}
+
 // githubStatusError keeps only the permission and rate-limit classes. A rate-limited 403 is not a permission failure.
 func githubStatusError(resp *http.Response) error {
 	switch {
@@ -157,10 +186,8 @@ func githubStatusError(resp *http.Response) error {
 		return ErrIssueUnavailable
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrGitHubUnauthorized
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return ErrGitHubRateLimited
-	case resp.StatusCode == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"):
-		return ErrGitHubRateLimited
+	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"):
+		return githubRateLimit(resp.Header)
 	case resp.StatusCode == http.StatusForbidden:
 		return ErrIssuesForbidden
 	default:

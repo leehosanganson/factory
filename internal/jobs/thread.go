@@ -348,7 +348,7 @@ type ThreadStore interface {
 	// RemoveThreadAssetAs takes an asset off a Thread. The asset itself stays.
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
-	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
+	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty holder keeps
@@ -525,7 +525,9 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	changes := m.threadChangesLocked(entries)
 	for _, entry := range entries {
 		summary := threadSummary(m.threadWithChangeLocked(entry, changes[entry.id]))
-		summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
+		if summary.GitHub == nil {
+			summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
+		}
 		page.Threads = append(page.Threads, summary)
 		page.NextSequence = uint64(entry.position)
 	}
@@ -574,7 +576,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
-		GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
+		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
@@ -684,6 +686,9 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	open := 0
 	if summary := SummarizeCriteria(thread.criteria); summary != nil {
 		open = summary.Open
+	}
+	if thread.ticket != nil && thread.ticket.GitHub != nil {
+		open = thread.ticket.GitHub.openCriteria()
 	}
 	if merged && (thread.reopened || open != 0 || !readyForMerge(m.threadSnapshotLocked(thread), jobID)) {
 		return ThreadSnapshot{}, ErrNotFound

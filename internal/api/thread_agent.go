@@ -249,7 +249,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			}
 		}
 	}
-	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
+	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, input.IssueVersion)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

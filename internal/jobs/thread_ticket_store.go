@@ -86,7 +86,7 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	return snapshot, false, nil
 }
 
-func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -132,6 +132,9 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	if err != nil {
 		return AgentAssignment{}, err
 	}
+	if !validIssueStart(current.Thread.GitHub, agent, start, issueVersion) {
+		return AgentAssignment{}, ErrIssueChanged
+	}
 	jobID := ""
 	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=? WHERE id=?`, agent, id); err != nil {
@@ -148,6 +151,11 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	if jobID != "" || current.Thread.Agent != agent {
 		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if i := current.Thread.GitHub; jobID != "" && i != nil && i.Changed {
+		if err := attachIssue(ctx, tx, id, i.accepted()); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -275,7 +283,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	}
 	var threadID, raw string
 	if ticket.GitHub != nil {
-		id, err := githubTicket(ctx, tx, ticket.Repository, ticket.GitHub.Key())
+		id, err := postgresGitHubTicket(ctx, tx, ticket.Repository, ticket.GitHub.Key())
 		if err != nil {
 			return ThreadSnapshot{}, false, err
 		}
@@ -343,7 +351,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	return snapshot, false, nil
 }
 
-func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -364,7 +372,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return AgentAssignment{}, errors.New("lock PostgreSQL admission")
 	}
-	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start)
+	result, err := s.assignThreadAgentTx(ctx, tx, id, key, actorID, operator, agent, start, issueVersion...)
 	if err != nil {
 		return AgentAssignment{}, err
 	}
@@ -374,7 +382,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 	return result, nil
 }
 
-func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
 	var submitter, owner string
 	var completedAt sql.NullTime
 
@@ -413,6 +421,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if err != nil {
 		return AgentAssignment{}, err
 	}
+	if !validIssueStart(current.Thread.GitHub, agent, start, issueVersion) {
+		return AgentAssignment{}, ErrIssueChanged
+	}
 	jobID := ""
 	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
@@ -429,6 +440,11 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	if jobID != "" || current.Thread.Agent != agent {
 		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if i := current.Thread.GitHub; jobID != "" && i != nil && i.Changed {
+		if err := attachIssue(ctx, tx, id, i.accepted()); err != nil {
 			return AgentAssignment{}, err
 		}
 	}

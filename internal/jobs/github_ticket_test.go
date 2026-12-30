@@ -48,6 +48,30 @@ func checkGitHubTicket(t *testing.T, store ThreadStore, id string) {
 		t.Fatalf("missing update: %v", err)
 	}
 }
+func TestGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		initial := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}
+		ticket, _, err := store.CreateTicketAs("issue", "alice", Ticket{Repository: "widget", Task: "quoted", GitHub: &initial})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := ticket.Thread.ID
+		updated := initial
+		updated.Version = "v2"
+		updated.Changed = true
+		if err := store.(GitHubTicketStore).RefreshGitHubTicket(t.Context(), id, initial, updated, "updated"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true, initial.Version); err != ErrIssueChanged {
+			t.Fatalf("stale start: %v", err)
+		}
+		assignment, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true, updated.Version)
+		if err != nil || assignment.Job == nil || assignment.Job.Request.Task != "updated" || assignment.Thread.Thread.GitHub.Changed || len(assignment.Thread.Jobs) != 1 {
+			t.Fatalf("current start: %v", err)
+		}
+	})
+}
+
 func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		ctx := t.Context()
@@ -64,7 +88,7 @@ func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, true); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true); err != nil {
+		if _, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true, report.Version); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, false); err != nil {
@@ -74,6 +98,27 @@ func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 		if err != nil || len(ready) != 1 {
 			t.Fatalf("waiting starts: %v, %v", ready, err)
 		}
+		if err := store.ReleaseStart(ready[0], ""); err != nil {
+			t.Fatal(err)
+		}
+		if s, err := store.GetThread(id); err != nil || len(s.Jobs) != 0 {
+			t.Fatal("cached report started without release check")
+		}
+		// Reassign so the close/reopen check starts from a live waiting request.
+		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.AssignThreadAgentAs(id, "reassign", "alice", false, "codex", true, report.Version); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, false); err != nil {
+			t.Fatal(err)
+		}
+		ready, err = store.ReadyStarts(ctx)
+		if err != nil || len(ready) != 1 {
+			t.Fatal("missing reassignment")
+		}
+		ready[0].IssueVersion = report.Version
 		closed := report
 		closed.State = "closed"
 		github := store.(GitHubTicketStore)

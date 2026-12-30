@@ -328,7 +328,7 @@ func (h *Handler) drainStarts(ctx context.Context) {
 		} else {
 			person := h.viewerOf(caller)
 			person.locations = operation
-			_, err := person.OwnThread(p.ThreadID)
+			ticket, err := person.OwnThread(p.ThreadID)
 			switch {
 			case errors.Is(err, restjobs.ErrNotFound):
 				reason = restjobs.CannotStart
@@ -339,6 +339,12 @@ func (h *Handler) drainStarts(ctx context.Context) {
 				reason = restjobs.CannotStart
 			case agent.Removed:
 				reason = restjobs.NeedsAssignment
+			case ticket.Thread.GitHub != nil:
+				if !h.refreshIssue(ctx, ticket, true) {
+					reason = restjobs.CannotStart
+				} else {
+					p.IssueVersion = ticket.Thread.GitHub.Version
+				}
 			}
 		}
 		if err := store.ReleaseStart(p, reason); errors.Is(err, restjobs.ErrQueueFull) || errors.Is(err, restjobs.ErrManagerClosed) {

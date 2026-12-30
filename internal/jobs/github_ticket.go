@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -28,11 +29,77 @@ func (i GitHubIssue) Key() string {
 	return strings.ToLower(i.Repository) + "#" + strconv.Itoa(i.Number)
 }
 
+var issueBox = regexp.MustCompile(`^[-*+]\s+\[([ xX])\]\s+(.+)$`)
+
+func (report *GitHubIssue) Criteria() []Criterion {
+	if report == nil {
+		return nil
+	}
+	var lines []Criterion
+	fence := ""
+	for index, line := range strings.Split(report.Body, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			if fence == "" {
+				fence = line[:3]
+			} else if strings.HasPrefix(line, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if fence != "" {
+			continue
+		}
+		if m := issueBox.FindStringSubmatch(line); m != nil {
+			lines = append(lines, Criterion{ID: "github-" + strconv.Itoa(index), Revision: 1, Text: m[2], Checked: m[1] != " "})
+		}
+	}
+	return lines
+}
+
+func (i *GitHubIssue) openCriteria() int {
+	if s := SummarizeCriteria(i.Criteria()); s != nil {
+		return s.Open
+	}
+	return 0
+}
+
+var ErrIssueChanged = errors.New("GitHub issue changed")
+
+func (i *GitHubIssue) accepts(version string) bool {
+	return i == nil || version != "" && i.State == "open" && i.Version == version
+}
+
+func (i *GitHubIssue) accepted() *GitHubIssue {
+	accepted := *i
+	accepted.Changed = false
+	return &accepted
+}
+
 type GitHubTicketStore interface {
 	ClaimReview(context.Context, string, string, time.Time, time.Time) (bool, error)
+	ReleaseIssueRead(context.Context, string, time.Time)
 	GitHubTicket(context.Context, string, string) (string, error)
 	DueGitHubTickets(context.Context, time.Time) ([]string, error)
 	RefreshGitHubTicket(context.Context, string, GitHubIssue, GitHubIssue, string) error
+}
+
+// Release only our claim: an expired lease may already belong to another Controller.
+func (m *LocalManager) ReleaseIssueRead(_ context.Context, key string, until time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reviewClaims[key].Equal(until) {
+		delete(m.reviewClaims, key)
+	}
+}
+func (s *SQLiteStore) ReleaseIssueRead(ctx context.Context, key string, until time.Time) {
+	releaseIssueRead(ctx, s.db, key, until)
+}
+func (s *PostgresStore) ReleaseIssueRead(ctx context.Context, key string, until time.Time) {
+	releaseIssueRead(ctx, s.db, key, until)
+}
+func releaseIssueRead(ctx context.Context, db *sql.DB, key string, until time.Time) {
+	_, _ = db.ExecContext(ctx, `DELETE FROM factory_review_claims WHERE scope=$1 AND until_ms=$2`, key, until.UnixMilli())
 }
 
 type issueLookup interface {
@@ -51,7 +118,24 @@ func (s *SQLiteStore) GitHubTicket(ctx context.Context, alias, key string) (stri
 	return githubTicket(ctx, s.db, alias, key)
 }
 func (s *PostgresStore) GitHubTicket(ctx context.Context, alias, key string) (string, error) {
-	return githubTicket(ctx, s.db, alias, key)
+	return postgresGitHubTicket(ctx, s.db, alias, key)
+}
+
+// Older intake tickets store their source on the job rather than the thread.
+func postgresGitHubTicket(ctx context.Context, db issueLookup, alias, key string) (string, error) {
+	id, err := githubTicket(ctx, db, alias, key)
+	if err != nil || id != "" {
+		return id, err
+	}
+	source, number, _ := strings.Cut(key, "#")
+	err = db.QueryRowContext(ctx, `SELECT m.thread_id FROM factory_job_issue_provenance p
+ JOIN factory_jobs j ON j.id=p.job_id JOIN factory_thread_jobs m ON m.job_id=j.id
+ WHERE p.tracker='github' AND lower(p.source_repository)=$1 AND p.issue_number=$2
+ AND j.request_json::jsonb->>'repository'=$3 ORDER BY j.created_at,m.thread_id LIMIT 1`, source, number, alias).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 func (m *LocalManager) GitHubTicket(_ context.Context, alias, key string) (string, error) {
 	m.mu.Lock()
@@ -157,7 +241,7 @@ func (m *LocalManager) RefreshGitHubTicket(_ context.Context, id string, old, ne
 	if t == nil || t.ticket == nil || t.ticket.GitHub == nil {
 		return ErrNotFound
 	}
-	if t.ticket.GitHub.Version == old.Version && t.ticket.GitHub.State == old.State {
+	if t.ticket.GitHub.Version == old.Version && t.ticket.GitHub.State == old.State && t.ticket.GitHub.Changed == old.Changed {
 		if next.State != "open" || old.Version != next.Version {
 			t.pending, t.reason = nil, ""
 		}

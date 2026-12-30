@@ -1250,9 +1250,9 @@ function App() {
   useAnnounce(route === 'inbox' && !inboxError && !notifications && 'Loading Inbox', 'polite', 1000);
   useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading tickets', 'polite', 1000);
 
+  const [imported, setImported] = useState(false);
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
-  const [imported, setImported] = useState(false);
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
   if (!session.authenticated) return secondStep ? <SignInCode<Session>
     onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); claimUnsentText(signedIn); setSession({ ...signedIn, password_login: session.password_login }); }}

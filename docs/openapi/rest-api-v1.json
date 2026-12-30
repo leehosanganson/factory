@@ -598,14 +598,14 @@
       "parameters": [{"name":"alias","in":"path","required":true,"schema":{"type":"string"}}],
       "get": {
         "operationId": "browseGitHubIssues",
-        "summary": "List open issues in a connected project where this person can create tickets",
+        "summary": "List open issues in a connected public repository where this person can create tickets",
         "security": [{"dashboardSession":[]}],
         "parameters": [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}}],
         "responses": {
           "200": {"description":"One GitHub page excluding pull requests. Even an empty page can have a next page.","content":{"application/json":{"schema":{"type":"object","required":["repository","issues","has_more"],"properties":{"repository":{"type":"string"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/GitHubIssue"}},"has_more":{"type":"boolean"}}}}}},
           "400": {"$ref":"#/components/responses/BadInput"},
           "401": {"$ref":"#/components/responses/AuthenticationRequired"},
-          "403": {"description":"Issues permission missing"},
+          "403": {"description":"Repository not confirmed public or Issues permission missing"},
           "404": {"$ref":"#/components/responses/HiddenOrMissing"},
           "405": {"description":"Method not allowed"},
           "409": {"description":"Connection needed or repository unavailable"},
@@ -615,14 +615,14 @@
       },
       "post": {
         "operationId": "importGitHubIssue",
-        "summary": "Recheck one selected issue and return its existing or new idle Backlog ticket",
+        "summary": "Recheck a public issue and return its existing ticket (including Issue intake) or a new idle Backlog ticket",
         "security": [{"dashboardSession":[]}],
         "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["repository","number","id"],"properties":{"repository":{"type":"string"},"number":{"type":"integer","minimum":1},"id":{"type":"integer","format":"int64","minimum":1}}}}}},
         "responses": {
           "200": {"description":"Ticket identity. A replay leaves the ticket in its current state.","content":{"application/json":{"schema":{"type":"object","required":["ticket","replayed"],"properties":{"ticket":{"type":"string"},"replayed":{"type":"boolean"}}}}}},
           "400": {"$ref":"#/components/responses/BadInput"},
           "401": {"$ref":"#/components/responses/AuthenticationRequired"},
-          "403": {"description":"Issues permission missing or invalid dashboard request"},
+          "403": {"description":"Repository not confirmed public, Issues permission missing or invalid dashboard request"},
           "404": {"$ref":"#/components/responses/HiddenOrMissing"},
           "405": {"description":"Method not allowed"},
           "409": {"description":"Connection needed, issue unavailable, changed or closed"},
@@ -5436,7 +5436,7 @@
           "repository":{"type":"string"}, "id":{"type":"integer","format":"int64"}, "number":{"type":"integer"},
           "title":{"type":"string"}, "body":{"type":"string"}, "url":{"type":"string","format":"uri"}, "version":{"type":"string"},
           "state":{"enum":["open","closed","unavailable"]}, "labels":{"type":"array","items":{"type":"string"}},
-          "ticket":{"type":"string"}, "changed":{"type":"boolean"}
+          "ticket":{"type":"string"}, "changed":{"type":"boolean","description":"The report changed during work. Cleared when a person starts another run with the current version."}
         }
       },
       "IntakeSourceView": {
@@ -7455,7 +7455,7 @@
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
-          "issue_version": { "type": "string", "description": "For a GitHub ticket, send the version from the open report to start work. A stale report returns 409 issue_changed. A failed check returns 409 issue_unavailable." },
+          "issue_version": { "type": "string", "description": "For a GitHub ticket, a person must send the version from the open report to start work. The server checks the public issue again and verifies the version under the admission lock. A stale report returns 409 issue_changed. A failed check returns 409 issue_unavailable. A blocked start also needs a fresh check when its last blocker clears." },
           "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
         }

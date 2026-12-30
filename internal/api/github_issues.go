@@ -5,10 +5,8 @@ import (
 	"crypto/rand"
 	"errors"
 	"net/http"
-	"regexp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/issue/poller"
@@ -52,7 +50,8 @@ func (h *Handler) githubIssues(c routeCall) {
 	store := h.issueStore()
 	if store != nil {
 		now := h.now()
-		allowed, err := store.ClaimReview(ctx, "github", "issue-picker", now, now)
+		key, until := "issue-picker:"+project.Repository, now.Add(45*time.Second)
+		allowed, err := store.ClaimReview(ctx, "github", key, now, until)
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
@@ -61,6 +60,7 @@ func (h *Handler) githubIssues(c routeCall) {
 			writeError(w, 429, "github_rate_limit", "GitHub is busy. Try again later.")
 			return
 		}
+		defer store.ReleaseIssueRead(ctx, key, until)
 	}
 	if r.Method == http.MethodPost {
 		var input struct {
@@ -142,10 +142,10 @@ func (h *Handler) githubIssues(c routeCall) {
 	writeJSON(w, 200, map[string]any{"repository": project.Repository, "issues": choices, "has_more": more})
 }
 
-func (h *Handler) pauseIssueReads() {
+func (h *Handler) pauseIssueReads(err error) {
 	if store := h.issueStore(); store != nil {
 		now := h.now()
-		_, _ = store.ClaimReview(context.Background(), "github", "", now, now.Add(5*time.Minute))
+		_, _ = store.ClaimReview(context.Background(), "github", "", now, poller.RetryAt(err, now))
 	}
 }
 
@@ -158,7 +158,7 @@ func (h *Handler) issueError(w http.ResponseWriter, err error) {
 	case errors.Is(err, poller.ErrIssueUnavailable):
 		writeError(w, 409, "issue_unavailable", "Unavailable")
 	case errors.Is(err, poller.ErrGitHubRateLimited):
-		h.pauseIssueReads()
+		h.pauseIssueReads(err)
 		writeError(w, 429, "github_rate_limit", "GitHub is busy. Try again later.")
 	default:
 		writeError(w, 502, "github_unreachable", "Could not reach GitHub.")
@@ -172,7 +172,7 @@ func (h *Handler) checkGitHubIssues(ctx context.Context, threads restjobs.Thread
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	ids, err := store.DueGitHubTickets(ctx, time.Now().Add(-5*time.Minute))
+	ids, err := store.DueGitHubTickets(ctx, h.now().Add(-5*time.Minute))
 	if err != nil {
 		return
 	}
@@ -205,10 +205,13 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 	// but still observes the provider's pause.
 	link, until := old.URL, now.Add(30*time.Second)
 	if force {
-		link, until = "issue-start:"+s.Thread.ID, now
+		link, until = "issue-start:"+s.Thread.ID, now.Add(10*time.Second)
 	}
 	if ok, err := store.ClaimReview(ctx, "github", link, now, until); err != nil || !ok {
 		return false
+	}
+	if force {
+		defer store.ReleaseIssueRead(ctx, link, until)
 	}
 	client, err := poller.NewGitHubAt(h.github.apiBase, token)
 	if err != nil {
@@ -219,7 +222,7 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 	next, task, err := client.ReadReport(ctx, old.Repository, old.Number)
 	switch {
 	case errors.Is(err, poller.ErrGitHubRateLimited):
-		h.pauseIssueReads()
+		h.pauseIssueReads(err)
 		return false
 	case errors.Is(err, poller.ErrIssueUnavailable) || err == nil && old.ID != next.ID:
 		next = *old
@@ -230,29 +233,4 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 	}
 	next.Changed = old.Changed || s.Thread.Status == restjobs.ThreadStatusInProgress && (old.Title != next.Title || old.Body != next.Body || old.State != next.State || !slices.Equal(old.Labels, next.Labels))
 	return store.RefreshGitHubTicket(ctx, s.Thread.ID, *old, next, task) == nil
-}
-
-var issueBox = regexp.MustCompile(`^[-*+]\s+\[([ xX])\]\s+(.+)$`)
-
-func issueCriteria(report *restjobs.GitHubIssue) []restjobs.Criterion {
-	var lines []restjobs.Criterion
-	fence := ""
-	for index, line := range strings.Split(report.Body, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			if fence == "" {
-				fence = line[:3]
-			} else if strings.HasPrefix(line, fence) {
-				fence = ""
-			}
-			continue
-		}
-		if fence != "" {
-			continue
-		}
-		if m := issueBox.FindStringSubmatch(line); m != nil {
-			lines = append(lines, restjobs.Criterion{ID: "github-" + strconv.Itoa(index), Revision: 1, Text: m[2], Checked: m[1] != " "})
-		}
-	}
-	return lines
 }

@@ -257,7 +257,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
   return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="settings-title">
     {!status && !loadError && <p data-message="note">Loading GitHub settings...</p>}
     {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
-    {status && !status.connected && <>
+    {status && (!status.connected || window.location.hash === '#settings/code/github-token' && !note) && <>
       {!rejected && <>
         <ConnectPicture/>
         <div className="actions github-new-token"><NewTokenLink label="Create a GitHub token"/><span className="muted">Pick your repositories. Shown only once.</span></div>

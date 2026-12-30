@@ -25,6 +25,29 @@ test('The project picker distinguishes setup, refusal and an empty list', async 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('Retry keeps a missing issue visible until explicitly deselected', async ({ page }) => {
+  await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery'])], address: '#project/p1', role: 'operator' });
+  let closed = false;
+  await page.route('**/projects/bakery/github-issues*', route => {
+    if (route.request().method() === 'POST') {
+      closed = true;
+      return route.fulfill({ status: 409, json: { error: { code: 'issue_changed', message: 'Issue closed or unavailable' } } });
+    }
+    const issues = (closed ? [2] : [1, 2]).map(id => ({ repository: 'octo/bakery', number: id, title: 'Report ' + id, id }));
+    return route.fulfill({ json: { repository: 'octo/bakery', issues, has_more: false } });
+  });
+  await page.getByRole('button', { name: 'GitHub issues' }).click();
+  const picker = page.getByRole('dialog', { name: 'GitHub issues' });
+  await picker.getByLabel('Select #1').check();
+  await picker.getByLabel('Select #2').check();
+  await picker.getByText('Add to Backlog').click();
+  await picker.getByText('Try again').click();
+  await expect(picker.getByText('Try again')).toHaveCount(0);
+  await expect(picker.getByLabel('Select #1')).toBeChecked();
+  await picker.getByLabel('Select #1').uncheck();
+  await expect(picker.locator('footer').getByText('1 selected')).toBeVisible();
+});
+
 for (const width of [390, 820, 1024, 1440]) test(`Choose GitHub issues across pages at ${width}`, async ({ page }, info) => {
   await page.setViewportSize({ width, height: width === 1024 ? 768 : 844 });
   const state = await mockTickets(page, [todoRow('todo', 'Local ticket', { backlog: false })]);
@@ -47,6 +70,11 @@ for (const width of [390, 820, 1024, 1440]) test(`Choose GitHub issues across pa
     return route.fulfill({ json: { ticket } });
   });
   await page.route('**/threads/id-*/entries?*', route => route.fulfill({ json: { entries: [] } }));
+  await page.route('**/threads/id-42', async route => {
+    const thread = state.rows.find(row => row.id === 'id-42');
+    const criteria = ['Keep filters', 'Check on phone'].map((text, index) => ({ id: 'github-' + index, revision: 1, checked: !index, text }));
+    return route.fulfill({ json: { thread, criteria, jobs: [] } });
+  });
   await signIn(page, info);
   await page.getByRole('button', { name: 'Backlog 0' }).click();
   await page.getByRole('button', { name: 'Bring from GitHub' }).click();
@@ -60,9 +88,12 @@ for (const width of [390, 820, 1024, 1440]) test(`Choose GitHub issues across pa
   await picker.getByLabel('Select #42').check();
   await picker.getByRole('button', { name: 'Load more' }).click();
   await picker.getByLabel('Select #41').check();
-  await expect(picker.getByText('2 selected')).toBeVisible();
+  await expect(picker.locator('footer').getByText('2 selected')).toBeVisible();
   expect(await picker.locator('.issue-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const picture = async (name: string) => { if (process.env.FACTORY_ISSUE_PICTURES && info.repeatEachIndex === 0) await page.screenshot({ path: `../bin/pictures/${name}${width}.png`, animations: 'disabled' }); };
+  const picture = async (name: string) => { if (process.env.FACTORY_ISSUE_PICTURES && info.repeatEachIndex === 0) for (const colorScheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.screenshot({ path: `../bin/pictures/${colorScheme === 'dark' ? 'dark-' : ''}${name}${width}.png`, animations: 'disabled' });
+  } };
   await picture('pick');
   await picker.getByRole('button', { name: 'Add to Backlog' }).click();
   const list = page.locator('[data-lane="backlog"]');
@@ -78,5 +109,7 @@ for (const width of [390, 820, 1024, 1440]) test(`Choose GitHub issues across pa
   await expect(page.getByRole('link', { name: 'Edit on GitHub' })).toHaveAttribute('href', issues[0].url);
   await expect(page.getByRole('link', { name: 'GitHub #42' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Backlog', exact: true })).toHaveCount(0);
+  await expect(page.getByText('Check on phone')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Edit on GitHub' })).toHaveCSS('text-decoration-line', 'none');
   await picture('read');
 });

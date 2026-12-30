@@ -222,6 +222,10 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	return m.threadSnapshotLocked(thread), false, nil
 }
 
+func validIssueStart(i *GitHubIssue, agent string, start bool, versions []string) bool {
+	return !start || agent == "" || i == nil || len(versions) == 1 && i.accepts(versions[0])
+}
+
 // Assignment starts idle work. During a run or a question it only selects the agent for the next run.
 func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	if agent == "" || snapshot.Thread.CompletedAt != nil {
@@ -253,7 +257,7 @@ func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
 	return snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
 }
 
-func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -286,6 +290,9 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	var started *Snapshot
 	current := m.threadSnapshotLocked(thread)
+	if !validIssueStart(current.Thread.GitHub, agent, start, issueVersion) {
+		return AgentAssignment{}, ErrIssueChanged
+	}
 	var pending *PendingStart
 	if agent != "" && start && m.blocked(thread) {
 		assignmentID, err := newJobID()
@@ -299,6 +306,9 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 			return AgentAssignment{}, err
 		}
 		started = &job
+		if i := current.Thread.GitHub; i != nil && i.Changed {
+			thread.ticket.GitHub = i.accepted()
+		}
 	}
 	if thread.agent != agent || started != nil || thread.pending != pending {
 		thread.mark(Changer{ChangerPerson, actorID})

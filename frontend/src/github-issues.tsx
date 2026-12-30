@@ -67,10 +67,13 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
     call<IssuePage>(alias, page, request.signal).then(result => {
       if (request.signal.aborted) return;
       if (!Array.isArray(result.issues)) throw failed;
+      setSelected(ids => ids.filter(id => !result.issues.some(item => item.id === id && item.ticket)));
       setData(previous => {
-        if (!previous || page === 1 || previous.repository !== result.repository) return result;
-        const seen = new Set(previous.issues.map(item => item.id));
-        return { ...result, issues: [...previous.issues, ...result.issues.filter(item => !seen.has(item.id))] };
+        if (!previous || previous.repository !== result.repository) return result;
+        // A retry may return a different page. Keep earlier rows until the person clears them.
+        const rows = new Map(previous.issues.map(item => [item.id, item]));
+        for (const item of result.issues) rows.set(item.id, item);
+        return { ...result, issues: [...rows.values()] };
       });
     }).catch(error => { if (request.signal.aborted) return;
       if (['not_found', 'issues_forbidden', 'github_not_connected'].includes(error.code)) {
@@ -88,7 +91,9 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
     setSaving(true);
     setProblem(undefined);
     try {
-      for (const issue of data.issues.filter(issue => selected.includes(issue.id))) {
+      for (const id of selected) {
+        const issue = data.issues.find(item => item.id === id);
+        if (!issue) throw failed;
         const { ticket } = await call<{ ticket: string }>(alias, page, signal, { csrf, issue });
         if (!ticket) throw failed;
         setData(previous => previous && { ...previous, issues: previous.issues.map(item => item.id === issue.id ? { ...item, ticket } : item) });
@@ -97,7 +102,12 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
       if (!signal.aborted) added();
     } catch (error) {
       const refusal = error as Failure;
-      if (!signal.aborted) setProblem(refusal.code && refusal.message ? refusal : { message: 'Could not add tickets.' });
+      if (signal.aborted) return;
+      if (['not_found', 'issues_forbidden'].includes(refusal.code ?? '')) {
+        setData(undefined);
+        setSelected([]);
+      }
+      setProblem(refusal.code && refusal.message ? refusal : { message: 'Could not add tickets.' });
     } finally { setSaving(false); }
   }
   const repair = operator && (problem?.code === 'github_token_refused' || problem?.code === 'github_not_connected');
@@ -123,7 +133,7 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
       {!problem && !loading && data && !data.has_more && !data.issues.length && <div className="issue-empty"><p>No open issues</p><button className="secondary" onClick={() => retry(attempt + 1)}>Refresh</button></div>}
     </div>
     {problem && <div className="issue-empty"><p data-message="error">{problem.message}</p>
-      {repair ? <button onClick={() => window.open(replace ? '#settings/code/github-new-token' : '#github', '_blank', 'noopener')}>{replace ? 'Replace token' : 'Connect GitHub'}</button> : null}
+      {repair ? <button onClick={() => window.open(replace ? '#settings/code/github-token' : '#github', '_blank', 'noopener')}>{replace ? 'Replace token' : 'Connect GitHub'}</button> : null}
       <button className="secondary" onClick={() => retry(attempt + 1)}>Try again</button>
     </div>}
     {!!data?.issues.length && <footer><span className="muted">{selected.length} selected</span>

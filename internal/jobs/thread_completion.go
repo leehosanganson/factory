@@ -19,7 +19,7 @@ func completionPrincipal(principalID string, merged bool) (string, error) {
 
 func readyForMerge(snapshot ThreadSnapshot, jobID string) bool {
 	summary := SummarizeThread(snapshot)
-	return jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
+	return (summary.CriteriaSummary == nil || summary.CriteriaSummary.Open == 0) && jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
 }
 
 func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
@@ -110,6 +110,9 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
 		return ThreadSnapshot{}, errCriteria
+	}
+	if snapshot.Thread.GitHub != nil {
+		snapshot.OpenCriteria = snapshot.Thread.GitHub.openCriteria()
 	}
 	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
@@ -214,6 +217,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
 		return ThreadSnapshot{}, errCriteria
+	}
+	if snapshot.Thread.GitHub != nil {
+		snapshot.OpenCriteria = snapshot.Thread.GitHub.openCriteria()
 	}
 	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
