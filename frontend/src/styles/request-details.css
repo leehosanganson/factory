@@ -318,6 +318,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
   .workbench .thread-review .decision-actions:has(> .ask-check) > :is(.check-mark, .file-total, a.result-place) { padding-inline: 0; min-width: 44px; gap: var(--space-1); }
   .workbench .thread-review .decision-actions > .ask-check { padding-inline: var(--space-2); font: var(--type-small); }
   .workbench .thread-result .ticket-facts button { min-width: 44px; min-height: 44px; }
+  .workbench .thread-result .ticket-facts .assignee-trigger { gap: var(--space-1); padding-inline: 2px; }
+  .workbench .thread-result .ticket-facts .ticket-state { gap: var(--space-1); padding-right: 0; }
 }
 /* A ticket grows out of its card (thread-card.tsx sets the place); on a phone it is a sheet. */
 .workbench .request-peek {

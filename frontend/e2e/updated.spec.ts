@@ -146,6 +146,12 @@ async function openShop(page: Page, info: TestInfo, picture = false) {
     if (path === '/shop/pages/plan.md/history' && !state.noHistory) return route.fulfill({ json: { versions: [state.version], truncated: false } });
     return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'Not found.' } } });
   });
+  // Keep both the member's own tickets and shared projects in the same shop as the notebook.
+  await page.route(/\/v1\/threads\?limit=100/, route => {
+    const shared = new URL(route.request().url()).searchParams.has('scope');
+    const threads = shared ? [] : [todoRow('sign', 'Hang the shop sign', { project: 'shop' })];
+    return route.fulfill({ json: { threads } });
+  });
   const live = new LiveMock(content);
   await live.attach(page, 'shop', 'plan.md');
   await signIn(page, info);
@@ -356,6 +362,7 @@ test('the same picture opens with its time from Assets, a note and a project', a
     ['#project/folder/shop', page.locator('.project-pictures .page-picture')],
   ] as const) {
     await go(page, address);
+    if (address === '#everything') await expect(row(page, 'Hang the shop sign')).toBeVisible();
     await link.click();
     const viewer = page.locator('.picture-view');
     await expect(viewer.locator('time')).toHaveAttribute('datetime', state.picture!);
