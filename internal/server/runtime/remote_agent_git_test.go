@@ -529,6 +529,30 @@ func TestHeldWorkStaysOffRemote(t *testing.T) {
 	}
 }
 
+func TestHeldWorkKeepsAdvisoryTimeout(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		t.Run(map[bool]string{false: "per check", true: "shared budget"}[shared], func(t *testing.T) {
+			want := checkBudgetLimit
+			if !shared {
+				previous := remoteCheckTimeout
+				remoteCheckTimeout = 250 * time.Millisecond
+				t.Cleanup(func() { remoteCheckTimeout = previous })
+				want = checkTimeLimit()
+			}
+			root, results := resolvedTempDir(t), resolvedTempDir(t)
+			initE2ERepository(t, root)
+			c := &agentGitController{delivery: true, secretCheck: true, shortDeadline: true}
+			token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+			script := "echo " + token + " > draft.txt; printf 'test:\n\t@echo private-output\n\tsleep 30\n' > Makefile"
+			runScriptAttempt(t, c, 0, scriptAgent{script: script}, nil, root, results, &remotePublisherFake{})
+			checks := c.finished.Evidence.Checks
+			if c.finished.Evidence.Failure != restjobs.FailureSecret || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationNotCompleted || checks[0].Detail != want || checks[0].Output != "" {
+				t.Fatalf("failure=%s checks=%+v, want %q without output", c.finished.Evidence.Failure, checks, want)
+			}
+		})
+	}
+}
+
 func TestAllowOnlyHeldCommit(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", resolvedTempDir(t))
 	results, err := serverResultsBase()
