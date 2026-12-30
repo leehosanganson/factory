@@ -4,11 +4,12 @@ import { updatedAgo } from './dates';
 import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
+import { ticketWrites } from './ticket-writes';
 import { TicketMarks } from './ticket-marks';
 import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
 import { useTicketAssets } from './ticket-asset-lists';
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
@@ -460,6 +461,7 @@ function WebsiteSteps() {
 const date = (value: string) => new Date(value).toLocaleString();
 
 type ReviewProps = DiscussionProps & {
+  sendInstruction: (text: string, key: string, job: string) => Promise<boolean>;
   detailChanged: (id: string, change?: CriterionChange) => Promise<boolean>;
   limitationWords: Record<string, string>;
   thread: Thread;
@@ -1090,8 +1092,10 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // The run on the page: the one Approve is about, or else the latest.
   const decided = target ?? (pendingAnswer ? undefined : job);
   const notes = useLineNotes(thread.id);
+  const writes = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
+  const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !!decided && canAskForCheck(review, decided);
-  const approval = useApprove(review, waiting ?? saved, job?.id, notes.length, askCheck ? <AskForCheck review={review} /> : undefined);
+  const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
@@ -1170,7 +1174,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
         busy={threadPending}
         cancel={cancel}
         readStatus={readStatus}
-        sendInstruction={(text, key) => review.sendComment(text, key, job.id, true)}
+        sendInstruction={(text, key) => review.sendInstruction(text, key, job.id)}
         refresh={() => inspectThread(thread.id)}
       />
     )}
