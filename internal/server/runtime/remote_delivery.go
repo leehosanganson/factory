@@ -166,7 +166,7 @@ func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovi
 			if json.Unmarshal(d.Text, &metadata) != nil {
 				return change, false
 			}
-			change = restprovider.Change{JobID: d.JobID, ReviewHead: metadata.ReviewHead}
+			change = restprovider.Change{JobID: d.JobID, ReviewHead: metadata.ReviewHead, ReviewBase: metadata.ReviewBase}
 			d.Text, _ = json.Marshal(change)
 			return change, true
 		}

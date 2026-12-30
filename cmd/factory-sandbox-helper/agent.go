@@ -242,7 +242,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		if err != nil {
 			return err
 		}
-		results = runChecks(ctx, r.project, r.home, before, r.spec.Checks, checkLog, r.secrets.redact)
+		results = runChecks(ctx, r.project, r.home, before, r.spec, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -260,7 +260,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	skip := runErr == nil && checkStart != "" && len(changes.changed) == 0 && len(changes.deleted) == 0 && len(changes.skipped) == 0 &&
 		restworker.CleanProjectCommit(ctx, r.project, checkStart) != ""
 	if runErr == nil && advisory && !skip && ctx.Err() == nil {
-		results = runChecks(ctx, r.project, r.home, changes, r.spec.Checks, checkLog, r.secrets.redact)
+		results = runChecks(ctx, r.project, r.home, changes, r.spec, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
 		}
@@ -652,12 +652,20 @@ func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
 
 // runChecks runs the plan in the project. The checks get no model gateway
 // access. They get the same NUL-separated paths as host checks.
-func runChecks(ctx context.Context, project, home string, changes projectChanges, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
+func runChecks(ctx context.Context, project, home string, changes projectChanges, spec sandbox.JobSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.Getenv("TMPDIR"), "PWD=" + project}
-	var data bytes.Buffer
-	for _, name := range slices.Concat(changes.changed, changes.deleted) {
-		data.WriteString(name)
-		data.WriteByte(0)
+	checks, paths := spec.Checks, spec.MergePaths
+	var readErr error
+	if spec.Mode == sandbox.ModeChecks {
+		if paths == nil {
+			readErr = errors.New("merge paths unavailable")
+		}
+	} else {
+		paths = nil
+		for _, name := range slices.Concat(changes.changed, changes.deleted) {
+			paths = append(paths, name...)
+			paths = append(paths, 0)
+		}
 	}
 	results := make([]sandbox.CheckResult, len(checks))
 	// Only check processes use this child context. A check timeout must not
@@ -684,7 +692,7 @@ func runChecks(ctx context.Context, project, home string, changes projectChanges
 		}
 		fmt.Fprintf(log, "== %s\n", check.Name)
 		var printed checkoutput.Recorder
-		checkEnv, marker, cleanup := checkoutput.Environment(env, filepath.Dir(project), data.Bytes(), nil)
+		checkEnv, marker, cleanup := checkoutput.Environment(env, filepath.Dir(project), paths, readErr)
 		results[i] = runCheck(checkCtx, project, checkEnv, marker, check, io.MultiWriter(log, &printed), &printed)
 		cleanup()
 		if results[i].Reason == sandbox.CheckTimeout && checkCtx.Err() != nil {

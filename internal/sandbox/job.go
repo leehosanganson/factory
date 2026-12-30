@@ -95,6 +95,8 @@ type JobSpec struct {
 	ReplyLimit    int         `json:"reply_limit,omitempty"`
 	Checks        []CheckSpec `json:"checks,omitempty"`
 	SkipUnchanged bool        `json:"skip_unchanged,omitempty"`
+	// MergePaths holds NUL-terminated paths relative to the project commit. Nil means unavailable.
+	MergePaths []byte `json:"merge_paths,omitzero"`
 	// LoginEnv names the operator's login variables the agent uses in place
 	// of the gateway's routes; see ValidateLogin. Only names travel here.
 	LoginEnv []string `json:"login_env,omitempty"`

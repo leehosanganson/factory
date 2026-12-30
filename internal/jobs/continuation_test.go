@@ -86,12 +86,12 @@ func TestTicketContinuesGitHubReview(t *testing.T) {
 		}
 		if step == "held" {
 			ctx, id := t.Context(), next.Job.ID
-			h := HeldPublication{Commit: strings.Repeat("d", 40), Digest: strings.Repeat("e", 64), ReviewHead: strings.Repeat("b", 40), Result: secretscan.Incomplete()}
+			h := HeldPublication{Commit: strings.Repeat("d", 40), Digest: strings.Repeat("e", 64), ReviewHead: strings.Repeat("b", 40), ReviewBase: strings.Repeat("c", 40), Result: secretscan.Incomplete()}
 			must(t, s.FinishRemotePublicationAttempt(next.Attempt, StatusFailed, VerificationEvidence{Failure: FailureSecret}, RemotePublicationResult{Held: &h}))
 			must(t, s.AllowDelivery(ctx, id, h.Commit, "alice"))
 			task, err := s.TakeDelivery(ctx, "remote-worker", "remote-boot")
 			var metadata HeldPublication
-			if err != nil || task == nil || !task.Allowed || json.Unmarshal(task.Text, &metadata) != nil || metadata.ReviewHead != h.ReviewHead || metadata.Digest != h.Digest {
+			if err != nil || task == nil || !task.Allowed || json.Unmarshal(task.Text, &metadata) != nil || metadata.ReviewHead != h.ReviewHead || metadata.ReviewBase != h.ReviewBase || metadata.Digest != h.Digest {
 				t.Fatalf("approved correction lost its checkout: %v", err)
 			}
 			must(t, s.ResolveCheckedDelivery(ctx, id, "remote-worker", "remote-boot", task.OwnerToken, task.Version, nil, true, nil, FailureReviewChanged))

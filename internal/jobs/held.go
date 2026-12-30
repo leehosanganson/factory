@@ -16,6 +16,7 @@ type HeldPublication struct {
 	Commit     string `json:"commit"`
 	Digest     string `json:"digest"`
 	ReviewHead string `json:"review_head,omitempty"`
+	ReviewBase string `json:"review_base,omitempty"`
 	secretscan.Result
 }
 
@@ -36,6 +37,9 @@ func holdPublication(ctx context.Context, tx *sql.Tx, a AttemptHandle, h HeldPub
 	if h.ReviewHead != "" && (p.PullNumber == 0 || len(h.ReviewHead) != len(p.PreviousCommit) || !validCommitID(h.ReviewHead)) {
 		return ErrInvalidInput
 	}
+	if h.ReviewBase != "" && (len(h.ReviewBase) != len(h.ReviewHead) || !validCommitID(h.ReviewBase)) {
+		return ErrInvalidInput
+	}
 	attempt, _ := json.Marshal(ProviderAttempt{Provider: p.Provider, Repository: p.Repository, Generation: a.Generation, Commit: h.Commit, Branch: p.TargetBranch(a.JobID)})
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_provider_attempts(job_id,attempt_json,updated_at) VALUES($1,$2,clock_timestamp())`, a.JobID, string(attempt)); err != nil {
 		return err
@@ -43,6 +47,9 @@ func holdPublication(ctx context.Context, tx *sql.Tx, a AttemptHandle, h HeldPub
 	metadata := map[string]string{"digest": h.Digest}
 	if h.ReviewHead != "" {
 		metadata["review_head"] = h.ReviewHead
+	}
+	if h.ReviewBase != "" {
+		metadata["review_base"] = h.ReviewBase
 	}
 	description, _ := json.Marshal(metadata)
 	report, _ := json.Marshal(h.Result)

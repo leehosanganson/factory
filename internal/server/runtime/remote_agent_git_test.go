@@ -521,6 +521,9 @@ func TestReviewCheckout(t *testing.T) {
 				runScriptAttempt(t, c, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
 			}
 			switch mode {
+			case "update", "sandbox":
+				run("rm", "gone.txt")
+				mustWrite(t, filepath.Join(root, "keep.txt"), "human\n", 0600)
 			case "ticket-deleted":
 				run("rm", "keep.txt")
 			case "binary":
@@ -559,7 +562,7 @@ func TestReviewCheckout(t *testing.T) {
 				if mode == "update" {
 					staleHead = head
 					mustWrite(t, filepath.Join(root, "large"), strings.Repeat("x", 5<<20), 0600)
-					mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\t@grep -qx landed project.txt && grep -qx human keep.txt && echo merged\n", 0600)
+					mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\t@grep -qx landed project.txt && grep -qx human keep.txt && printf 'gone.txt\\0keep.txt\\0' | cmp - \"$$FACTORY_CHANGED_FILES\" && echo merged\n", 0600)
 				}
 				switch {
 				case mode == "project-deleted":
@@ -617,6 +620,9 @@ func TestReviewCheckout(t *testing.T) {
 					}
 					r := succeeded("done")
 					if spec.Mode == sandbox.ModeChecks && len(spec.Checks) == 1 {
+						if string(spec.MergePaths) != "gone.txt\x00keep.txt\x00" {
+							return fmt.Errorf("merge paths = %q", spec.MergePaths)
+						}
 						if got, err := os.ReadFile(filepath.Join(work, "project.txt")); err != nil || string(got) != "landed\n" {
 							return errors.New("checks did not get the merge")
 						}

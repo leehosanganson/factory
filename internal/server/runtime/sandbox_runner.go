@@ -474,6 +474,7 @@ const sandboxPausedSentence = "You were paused so that the notes above could rea
 // and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
 type sandboxTurns struct {
 	checksOnly          bool
+	mergePaths          []byte
 	pullRequest, handIn bool
 	agent               sandboxAgent
 	jobID               string
@@ -509,6 +510,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if t.checksOnly {
 		spec.Mode = sandbox.ModeChecks
+		spec.MergePaths = t.mergePaths
 		spec.Prompt = ""
 		spec.FreshHistory = ""
 		spec.Resume = false

@@ -256,6 +256,31 @@ func environment(t *testing.T, path string) map[string]string {
 	return env
 }
 
+func TestReviewCheckPaths(t *testing.T) {
+	agentEnv(t)
+	for _, tc := range []struct {
+		name  string
+		paths []byte
+		check string
+	}{
+		{"missing", nil, `test -z "$FACTORY_CHANGED_FILES"`},
+		{"empty", []byte{}, `test -f "$FACTORY_CHANGED_FILES" && test ! -s "$FACTORY_CHANGED_FILES"`},
+		{"long", []byte(strings.Repeat("x", 240) + "\x00"), `test "$(wc -c < "$FACTORY_CHANGED_FILES")" -eq 241`},
+		{"deleted", []byte("deleted.txt\x00"), `printf 'deleted.txt\0' | cmp - "$FACTORY_CHANGED_FILES"`},
+		{"advisory", []byte("README.md\x00deleted file\x00"), `printf 'README.md\0deleted file\0' | cmp - "$FACTORY_CHANGED_FILES"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := agentJob("pi", "anthropic")
+			spec.Mode, spec.Prompt, spec.MergePaths = sandbox.ModeChecks, "", tc.paths
+			spec.Checks = []sandbox.CheckSpec{{Name: "list", Argv: []string{"sh", "-c", tc.check}, TimeoutSeconds: 10, Advisory: tc.name == "advisory"}}
+			got := runAgent(t, spec, baseProject, nil)
+			if len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed {
+				t.Fatalf("wrong change list: %+v", got.result.Checks)
+			}
+		})
+	}
+}
+
 func TestReviewChecksOnly(t *testing.T) {
 	agentEnv(t)
 	spec := agentJob("pi", "anthropic")

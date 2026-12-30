@@ -356,6 +356,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if !merging {
 			reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		} else if commandChecks(plan) {
+			paths, readErr := checkChangedPaths(ctx, checkDir, checkBase)
+			if readErr == nil {
+				// Git returns nil for an empty diff. Reserve nil for a failed read.
+				turns.mergePaths = append([]byte{}, paths...)
+			}
 			harnessTask.NotesDir = ""
 			_, err = turns.Run(ctx, harnessTask)
 		}
