@@ -1,0 +1,89 @@
+package restjobs
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestCompleteMergedThread(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
+		store := threads.(requestStatusStore)
+		admit := func(key string, criteria ...string) (string, string) {
+			t.Helper()
+			thread, _, err := store.AdmitThreadAs(key, "alice", Request{Repository: "widget", Task: key, InitialCriteria: criteria})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return thread.Thread.ID, thread.Jobs[0].ID
+		}
+		finish := func(status Status, question bool) {
+			t.Helper()
+			claim, err := store.ClaimNextAttempt()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if question {
+				evidence := VerificationEvidence{Checks: []VerificationCheck{}, Limitations: []string{LimitationAgentNotVerdict}, AwaitingAnswer: &AwaitingAnswer{Question: "Keep it?"}}
+				if err := store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.FinishAttempt(claim.Attempt, status); err != nil {
+				t.Fatal(err)
+			}
+		}
+		stale := func(id, job string) {
+			t.Helper()
+			if _, err := store.CompleteMergedThread(id, job); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("stale merge: %v", err)
+			}
+			if current, err := store.GetThread(id); err != nil || current.Thread.CompletedAt != nil {
+				t.Fatalf("expected open thread: %v, %v", current.Thread.CompletedAt, err)
+			}
+		}
+		id, first := admit("review", "Check it")
+		stale(id, first)
+		finish(StatusSucceeded, false)
+		stale(id, first)
+		lines, err := store.ThreadCriteria(t.Context(), id)
+		if err != nil || len(lines) != 1 {
+			t.Fatalf("criteria: %v, %v", lines, err)
+		}
+		checked := true
+		if _, err := store.ChangeCriterionAs(id, "alice", false, CriterionChange{ID: lines[0].ID, Revision: lines[0].Revision, Checked: &checked}); err != nil {
+			t.Fatal(err)
+		}
+		_, latest, _, err := store.AdmitThreadJobAs(id, "again", "alice", Request{Repository: "widget", Task: "again"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		finish(StatusSucceeded, false)
+		stale(id, first)
+		stale(id, "")
+		closed, err := store.CompleteMergedThread(id, latest.ID)
+		if err != nil || closed.Thread.CompletedAt == nil || closed.Thread.CompletedBy != "" || closed.Thread.KeptJobID != "" {
+			t.Fatalf("merge: %+v, %v", closed.Thread, err)
+		}
+		if _, err := store.CompleteMergedThread(id, latest.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("duplicate merge: %v", err)
+		}
+		id, job := admit("question")
+		finish(StatusSucceeded, true)
+		stale(id, job)
+		id, job = admit("failed")
+		finish(StatusFailed, false)
+		stale(id, job)
+		id, job = admit("reopen")
+		finish(StatusSucceeded, false)
+		if _, err := store.FinishKeptThreadAs(id, "alice", false, job, job); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.CompleteMergedThread(id, job); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("already kept: %v", err)
+		}
+		if _, err := store.ReopenKeptThreadAs(id, "alice", false, job); err != nil {
+			t.Fatal(err)
+		}
+		stale(id, job)
+	})
+}

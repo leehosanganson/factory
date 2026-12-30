@@ -279,7 +279,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			return restjobs.ErrNotFound
 		}
 		pr := h.mergeTarget(current)
-		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
+		if pr == nil || pr.ID != job.ID || !pr.Provider.Equal(*job.Provider) {
 			return restjobs.ErrNotFound
 		}
 		return checkBase(shownBase, base)

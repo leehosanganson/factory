@@ -214,11 +214,11 @@ func TestProviderReconciliationUsesExactGenerationAndLegacyWorkspace(t *testing.
 	})
 	ineligible := job
 	ineligible.Status = restjobs.StatusRunning
-	if outcome, err := executor.ReconcileProvider(context.Background(), ineligible, attempt, reconciler); err == nil || outcome != (restjobs.ProviderOutcome{}) || calls != 0 {
+	if outcome, err := executor.ReconcileProvider(context.Background(), ineligible, attempt, reconciler); err == nil || !outcome.Equal(restjobs.ProviderOutcome{}) || calls != 0 {
 		t.Fatalf("ineligible reconciliation = %+v, %v, calls=%d; want rejection without provider lookup", outcome, err, calls)
 	}
 	wantOutcome := restjobs.ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: attempt.Branch, Commit: commit, State: "open"}
-	if outcome, err := executor.ReconcileProvider(context.Background(), job, attempt, reconciler); err != nil || outcome != wantOutcome || calls != 1 {
+	if outcome, err := executor.ReconcileProvider(context.Background(), job, attempt, reconciler); err != nil || !outcome.Equal(wantOutcome) || calls != 1 {
 		t.Fatalf("eligible reconciliation = %+v, %v, calls=%d; want %+v and one provider lookup", outcome, err, calls, wantOutcome)
 	}
 	if _, err := executor.ReconcileInterruptedProvider(context.Background(), job, attempt, reconciler); err != nil || calls != 2 {
@@ -257,7 +257,7 @@ func TestProviderReconciliationUsesExactGenerationAndLegacyWorkspace(t *testing.
 		}
 		return restprovider.Outcome{Provider: gitLabOutcome.Provider, Repository: gitLabOutcome.Repository, Number: gitLabOutcome.Number, URL: gitLabOutcome.URL, Branch: gitLabOutcome.Branch, Commit: gitLabOutcome.Commit, State: gitLabOutcome.State}, nil
 	}))
-	if err != nil || outcome != gitLabOutcome {
+	if err != nil || !outcome.Equal(gitLabOutcome) {
 		t.Fatalf("GitLab reconciliation = %+v, %v", outcome, err)
 	}
 }
@@ -467,7 +467,7 @@ func TestFactoryExecutorAndWorkerPersistSuccessfulProviderOutcomeBeforeCompletio
 			t.Fatalf("job before Executor.Complete = %+v; want running with provider outcome", beforeComplete)
 		}
 		want := restjobs.ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: restprovider.JobBranch(job.ID), Commit: publishAttempt.Commit, State: "open"}
-		if beforeComplete.Provider.Commit == "" || beforeComplete.Provider.Commit != publishAttempt.Commit || *beforeComplete.Provider != want {
+		if beforeComplete.Provider.Commit == "" || beforeComplete.Provider.Commit != publishAttempt.Commit || !beforeComplete.Provider.Equal(want) {
 			t.Fatalf("persisted provider outcome before Complete = %+v, want %+v", beforeComplete.Provider, want)
 		}
 	case <-time.After(time.Second):
@@ -477,7 +477,7 @@ func TestFactoryExecutorAndWorkerPersistSuccessfulProviderOutcomeBeforeCompletio
 		t.Fatalf("final succeeded snapshot has no provider outcome: %+v", final)
 	}
 	wantFinal := restjobs.ProviderOutcome{Provider: "github", Repository: "acme/widget", Number: 7, URL: "https://github.com/acme/widget/pull/7", Branch: restprovider.JobBranch(job.ID), Commit: publishAttempt.Commit, State: "open"}
-	if final.Provider.Commit == "" || final.Provider.Commit != publishAttempt.Commit || *final.Provider != wantFinal {
+	if final.Provider.Commit == "" || final.Provider.Commit != publishAttempt.Commit || !final.Provider.Equal(wantFinal) {
 		t.Fatalf("final provider outcome = %+v, want %+v", final.Provider, wantFinal)
 	}
 }

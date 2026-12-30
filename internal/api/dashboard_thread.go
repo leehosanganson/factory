@@ -211,11 +211,13 @@ func agentLabel(name string, statuses map[string]agentStatus) string {
 
 // ownerPullRequest is the published pull request a Job's owner can open.
 type ownerPullRequest struct {
-	Commit string                          `json:"commit,omitempty"`
-	Head   string                          `json:"head,omitempty"`
-	URL    string                          `json:"url"`
-	Number int                             `json:"number"`
-	Review *restprovider.PullRequestReview `json:"review,omitempty"`
+	MergeBlocked string `json:"merge_blocked,omitempty"`
+	additional   []ownerPullRequest
+	Commit       string                          `json:"commit,omitempty"`
+	Head         string                          `json:"head,omitempty"`
+	URL          string                          `json:"url"`
+	Number       int                             `json:"number"`
+	Review       *restprovider.PullRequestReview `json:"review,omitempty"`
 	// CanMerge is true when the viewer may approve, which merges the pull request.
 	CanMerge bool `json:"can_merge,omitempty"`
 }
@@ -225,14 +227,9 @@ func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *own
 	if pr == nil || job.Provider == nil {
 		return
 	}
-	switch job.Provider.Provider {
-	case restjobs.ProviderGitHub:
-		pr.Review = h.githubPublisherFor(job).Review(ctx, job.Provider.Repository, pr.Number, job.ID)
-		if pr.Review != nil {
-			pr.Head = pr.Review.Head
-		}
-	case restjobs.ProviderGitLab:
-		pr.Head = h.config.GitLabReviewer.MergeRequestHead(ctx, job.Provider.Repository, pr.Number, pr.URL, job.ID)
+	pr.Review = h.savedReview(ctx, job, pr)
+	if pr.Review != nil {
+		pr.Head = pr.Review.Head
 	}
 }
 
@@ -512,7 +509,14 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			pullRequest.Commit = job.Provider.Commit
 		}
 		if pullRequest != nil && (latest || selected || gitLabID == job.ID) {
-			h.loadReview(ctx, job, pullRequest)
+			requests := h.resultReviews(ctx, job)
+			*pullRequest = requests[0]
+			pullRequest.additional = requests[1:]
+			if pullRequest.MergeBlocked == "pending" && len(requests) == 1 || !latest || snapshot.Thread.CompletedAt != nil {
+				pullRequest.MergeBlocked = ""
+			} else if pullRequest.MergeBlocked == "" && snapshot.OpenCriteria > 0 {
+				pullRequest.MergeBlocked = "criteria"
+			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
 		}

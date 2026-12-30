@@ -7128,7 +7128,7 @@
       },
       "ThreadPullRequestAsset": {
         "type": "object",
-        "description": "The current pull request of a request.",
+        "description": "One of the pull or merge requests delivered with the current result.",
         "required": [ "kind", "title", "number", "url", "at", "group", "removable" ],
         "additionalProperties": false,
         "properties": {
@@ -8432,6 +8432,20 @@
         "properties": {
           "provider": { "type": "string", "enum": [ "github", "gitlab" ] },
           "repository": { "type": "string", "description": "Provider repository name, not a host filesystem path." },
+          "additional": {
+            "type": "array",
+            "description": "Other requests delivered in the same repository with this result. Each number is distinct and each commit identifies its source version.",
+            "maxItems": 9,
+            "items": {
+              "type": "object",
+              "required": [ "number", "url", "commit" ],
+              "properties": {
+                "number": { "type": "integer", "minimum": 1 },
+                "url": { "type": "string", "format": "uri" },
+                "commit": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
           "number": { "type": "integer", "format": "int64", "minimum": 1 },
           "url": { "type": "string", "format": "uri" },
           "branch": { "type": "string" },

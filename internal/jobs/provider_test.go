@@ -223,7 +223,7 @@ func TestLocalManagerRecordsProviderOutcomeBeforeTerminalSuccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := store.Get(job.ID)
-	if err != nil || got.Provider == nil || *got.Provider != want {
+	if err != nil || got.Provider == nil || !got.Provider.Equal(want) {
 		t.Fatalf("persisted outcome = %+v, %v", got.Provider, err)
 	}
 }
@@ -283,7 +283,7 @@ func TestSQLiteProviderRecoveryReadReturnsOneStoreView(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := store.ReadProviderRecovery(job.ID)
-	if err != nil || got.Snapshot.Status != StatusFailed || got.Snapshot.Provider != nil || got.Attempt != attempt || got.Observation == nil || got.Observation.Outcome != outcome || got.Observation.ObservedAt.IsZero() {
+	if err != nil || got.Snapshot.Status != StatusFailed || got.Snapshot.Provider != nil || got.Attempt != attempt || got.Observation == nil || !got.Observation.Outcome.Equal(outcome) || got.Observation.ObservedAt.IsZero() {
 		t.Fatalf("combined SQLite recovery read=(%+v,%v), want unresolved failed snapshot and matching attempt/observation", got, err)
 	}
 }
@@ -336,7 +336,7 @@ func TestSQLiteProviderObservationIsAtomicAndIdempotent(t *testing.T) {
 		t.Fatalf("provider observation resolved job = %+v, %v", got, err)
 	}
 	observation, err := store.ProviderObservation(job.ID)
-	if err != nil || observation.Outcome != outcome || observation.ObservedAt.IsZero() {
+	if err != nil || !observation.Outcome.Equal(outcome) || observation.ObservedAt.IsZero() {
 		t.Fatalf("persisted provider observation = (%+v,%v)", observation, err)
 	}
 	history, err := store.History(job.ID)
@@ -400,7 +400,7 @@ func TestSQLiteProviderObservationRetainsInterruptedRunningClassification(t *tes
 		t.Fatalf("recovery after observation = (%+v, %v)", report, err)
 	}
 	observation, err := store.ProviderObservation(job.ID)
-	if err != nil || observation.Outcome != outcome || observation.ObservedAt.IsZero() {
+	if err != nil || !observation.Outcome.Equal(outcome) || observation.ObservedAt.IsZero() {
 		t.Fatalf("persisted provider observation = (%+v,%v)", observation, err)
 	}
 	history, err := store.History(job.ID)
@@ -448,7 +448,7 @@ func TestSQLiteProviderObservationRejectsExistingProviderOutcome(t *testing.T) {
 		t.Fatalf("persisted provider outcome is not an unresolved attempt: %v", err)
 	}
 	got, err := store.Get(job.ID)
-	if err != nil || got.Status != StatusRunning || got.Provider == nil || *got.Provider != outcome {
+	if err != nil || got.Status != StatusRunning || got.Provider == nil || !got.Provider.Equal(outcome) {
 		t.Fatalf("provider observation changed the already-persisted provider outcome=(%+v,%v)", got, err)
 	}
 }
@@ -503,7 +503,7 @@ func TestSQLiteConcurrentInterruptedProviderObservationIsIdempotent(t *testing.T
 		t.Fatalf("concurrent provider observations changed job=(%+v,%v)", got, err)
 	}
 	observation, err := first.ProviderObservation(job.ID)
-	if err != nil || observation.Outcome != outcome {
+	if err != nil || !observation.Outcome.Equal(outcome) {
 		t.Fatalf("concurrent provider observation=(%+v,%v)", observation, err)
 	}
 	history, err := first.History(job.ID)
@@ -587,7 +587,7 @@ func TestSQLiteInterruptedProviderObservationIsAtomicAndConflictsWithDisposition
 		t.Fatalf("provider observation resolved job: (%+v, %v)", got, err)
 	}
 	observation, err := store.ProviderObservation(job.ID)
-	if err != nil || observation.Outcome != outcome {
+	if err != nil || !observation.Outcome.Equal(outcome) {
 		t.Fatalf("observation did not survive successful retry=(%+v,%v)", observation, err)
 	}
 }
@@ -622,7 +622,7 @@ func TestSQLiteProviderObservationRequiresAttemptAndRetainsFailedState(t *testin
 		t.Fatalf("provider observation resolved failed job = %+v, %v", got, err)
 	}
 	observation, err := store.ProviderObservation(job.ID)
-	if err != nil || observation.Outcome != outcome {
+	if err != nil || !observation.Outcome.Equal(outcome) {
 		t.Fatalf("observation was not retained = (%+v,%v)", observation, err)
 	}
 	history, err := store.History(job.ID)
@@ -722,7 +722,7 @@ func TestSQLiteProviderObservationIsSeparateAtomicAndIdempotent(t *testing.T) {
 		t.Fatalf("repeat identical observation: %v", err)
 	}
 	observed, err := store.ProviderObservation(job.ID)
-	if err != nil || observed.Outcome != outcome || observed.ObservedAt.IsZero() {
+	if err != nil || !observed.Outcome.Equal(outcome) || observed.ObservedAt.IsZero() {
 		t.Fatalf("persisted provider observation=(%+v,%v)", observed, err)
 	}
 	got, err := store.Get(job.ID)

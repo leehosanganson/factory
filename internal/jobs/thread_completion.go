@@ -10,27 +10,43 @@ import (
 // NoRun is the latest run of a Thread that has none.
 const NoRun = "none"
 
+func completionPrincipal(principalID string, merged bool) (string, error) {
+	if merged {
+		return "", nil
+	}
+	return normalizePrincipalID(principalID)
+}
+
+func readyForMerge(snapshot ThreadSnapshot, jobID string) bool {
+	summary := SummarizeThread(snapshot)
+	return jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
+}
+
 func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
 	return s.CompleteLatestThreadAs(id, principalID, operator, "")
 }
 
 func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "")
+	return s.completeThread(id, principalID, operator, jobID, "", false)
+}
+
+func (s *SQLiteStore) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
+	return s.completeThread(id, "", true, jobID, "", true)
 }
 
 func (s *SQLiteStore) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, latestID, keptID)
+	return s.completeThread(id, principalID, operator, latestID, keptID, false)
 }
 
 func (s *SQLiteStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
 	return s.changeThreadAs(id, principalID, operator, reopenKeptThread(keptID, false))
 }
 
-func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
+func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
-	principalID, err := normalizePrincipalID(principalID)
+	principalID, err := completionPrincipal(principalID, merged)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -48,10 +64,23 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	}
 	var submitter, owner string
 	var completedAt sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=?`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
+	var hasCompletionHistory bool
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,completed_by IS NOT NULL FROM factory_threads WHERE id=?`, id).Scan(&submitter, &owner, &completedAt, &hasCompletionHistory); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("read SQLite Thread completion")
+	}
+	if merged {
+		if completedAt.Valid || hasCompletionHistory {
+			return ThreadSnapshot{}, ErrNotFound
+		}
+		current, err := s.threadSnapshotTx(ctx, tx, id, "")
+		if err != nil {
+			return ThreadSnapshot{}, err
+		}
+		if !readyForMerge(current, jobID) {
+			return ThreadSnapshot{}, ErrNotFound
+		}
 	}
 	if !completedAt.Valid {
 		if err := checkStart(ctx, tx, id); err != nil {
@@ -78,7 +107,7 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
 		return ThreadSnapshot{}, errCriteria
 	}
-	if jobID != "" && jobID != latest {
+	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if err := tx.Commit(); err != nil {
@@ -92,11 +121,15 @@ func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) 
 }
 
 func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "")
+	return s.completeThread(id, principalID, operator, jobID, "", false)
+}
+
+func (s *PostgresStore) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
+	return s.completeThread(id, "", true, jobID, "", true)
 }
 
 func (s *PostgresStore) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, latestID, keptID)
+	return s.completeThread(id, principalID, operator, latestID, keptID, false)
 }
 
 func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
@@ -104,11 +137,11 @@ func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool
 	return s.changeThreadAs(id, principalID, operator, true, reopenKeptThread(keptID, true))
 }
 
-func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
+func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
-	principalID, err := normalizePrincipalID(principalID)
+	principalID, err := completionPrincipal(principalID, merged)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -124,10 +157,23 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	}
 	var submitter, owner string
 	var completedAt sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner, &completedAt); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
+	var hasCompletionHistory bool
+	if err := tx.QueryRowContext(ctx, `SELECT submitter,COALESCE(owner,''),completed_at,completed_by IS NOT NULL FROM factory_threads WHERE id=$1 FOR UPDATE`, id).Scan(&submitter, &owner, &completedAt, &hasCompletionHistory); errors.Is(err, sql.ErrNoRows) || err == nil && !threadOwnerMayChange(principalID, operator, submitter, owner) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread completion")
+	}
+	if merged {
+		if completedAt.Valid || hasCompletionHistory {
+			return ThreadSnapshot{}, ErrNotFound
+		}
+		current, err := s.threadSnapshotTx(ctx, tx, id, "")
+		if err != nil {
+			return ThreadSnapshot{}, err
+		}
+		if !readyForMerge(current, jobID) {
+			return ThreadSnapshot{}, ErrNotFound
+		}
 	}
 	if err := cancelQueuedDelivery(ctx, tx, id); err != nil {
 		return ThreadSnapshot{}, err
@@ -156,7 +202,7 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
 		return ThreadSnapshot{}, errCriteria
 	}
-	if jobID != "" && jobID != latest {
+	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if err := tx.Commit(); err != nil {
@@ -187,7 +233,8 @@ func reopenKeptThread(keptID string, postgres bool) func(context.Context, *sql.T
 				return ErrPlanRunning
 			}
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=NULL,completed_by=NULL,kept_job_id='' WHERE id=$1 AND kept_job_id=$2 AND kept_job_id<>''`, id, keptID)
+		// On open threads, an empty actor distinguishes a deliberate reopen from a never-completed thread (NULL).
+		result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=NULL,completed_by='',kept_job_id='' WHERE id=$1 AND kept_job_id=$2 AND kept_job_id<>''`, id, keptID)
 		if err != nil {
 			return errors.New("reopen Thread")
 		}

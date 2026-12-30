@@ -712,6 +712,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	go apiHandler.RunIssueIntake(scheduleCtx, intakeDone, logger)
 	startsDone := make(chan struct{})
 	go apiHandler.RunPendingStarts(scheduleCtx, startsDone)
+	reviewsDone := make(chan struct{})
+	go apiHandler.RunMergedReviews(scheduleCtx, reviewsDone)
 	deliveriesDone := make(chan struct{})
 	go recoverDeliveries(scheduleCtx, deliveriesDone, store, logger)
 	filesDone := make(chan struct{})
@@ -758,6 +760,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	cancelSweep()
 	sweepErr := waitForSweep(shutdownCtx, sweepDone)
 	scheduleErr := waitForSweep(shutdownCtx, scheduleDone)
+	if reviewsErr := waitForSweep(shutdownCtx, reviewsDone); scheduleErr == nil {
+		scheduleErr = reviewsErr
+	}
 	if startsErr := waitForSweep(shutdownCtx, startsDone); scheduleErr == nil {
 		scheduleErr = startsErr
 	}

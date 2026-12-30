@@ -1468,7 +1468,7 @@ func (s *SQLiteStore) ObserveProviderOutcome(id string, outcome ProviderOutcome)
 		if json.Unmarshal([]byte(existingJSON), &existing) != nil || validateProviderOutcome(existing.Outcome) != nil || existing.ObservedAt.IsZero() {
 			return errors.New("SQLite provider observation is invalid")
 		}
-		if existing.Outcome != outcome {
+		if !existing.Outcome.Equal(outcome) {
 			return ErrInvalidTransition
 		}
 		return tx.Commit()

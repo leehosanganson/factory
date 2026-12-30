@@ -500,7 +500,7 @@ func TestPostgresProviderRecoveryReadUsesOneConsistentSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := store.ReadProviderRecovery(job.ID)
-	if err != nil || got.Snapshot.Status != StatusFailed || got.Snapshot.Provider != nil || got.Attempt != attempt || got.Observation == nil || got.Observation.Outcome != outcome || got.Observation.ObservedAt.IsZero() {
+	if err != nil || got.Snapshot.Status != StatusFailed || got.Snapshot.Provider != nil || got.Attempt != attempt || got.Observation == nil || !got.Observation.Outcome.Equal(outcome) || got.Observation.ObservedAt.IsZero() {
 		t.Fatalf("combined PostgreSQL recovery read=(%+v,%v), want unresolved failed snapshot and matching attempt/observation", got, err)
 	}
 }
@@ -1009,7 +1009,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 			t.Fatalf("provider observation changed job=(%+v,%v)", got, err)
 		}
 		observed, err := reopened.ProviderObservation(providerJob.ID)
-		if err != nil || observed.Outcome != outcome || observed.ObservedAt.IsZero() {
+		if err != nil || !observed.Outcome.Equal(outcome) || observed.ObservedAt.IsZero() {
 			t.Fatalf("persisted provider observation=(%+v,%v)", observed, err)
 		}
 		history, err := reopened.History(providerJob.ID)

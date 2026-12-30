@@ -382,7 +382,7 @@ func (s *PostgresStore) ObserveProviderOutcome(id string, outcome ProviderOutcom
 		if json.Unmarshal([]byte(existingJSON), &existing) != nil || validateProviderOutcome(existing.Outcome) != nil || existing.ObservedAt.IsZero() {
 			return errors.New("PostgreSQL provider observation is invalid")
 		}
-		if existing.Outcome != outcome {
+		if !existing.Outcome.Equal(outcome) {
 			return ErrInvalidTransition
 		}
 		return tx.Commit()

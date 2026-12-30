@@ -1,0 +1,217 @@
+package restapi
+
+import (
+	"context"
+	"crypto/x509"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
+)
+
+func TestPendingMergeAfterControllerRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.db")
+	store := sqliteLiveStore(t, path)
+	created, _, err := store.AdmitThreadAs("pending", "alice", restjobs.Request{Repository: "widget", Task: "Check the map"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, err := store.ClaimNextAttempt()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordProviderOutcomeForAttempt(claim.Attempt, githubOutcome("abc1234")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }))
+	handler := newTestHandler(t, store, nil)
+	handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
+	handler.checkMergedReviews(t.Context(), store)
+	host.Close()
+	if current, err := store.GetThread(created.Thread.ID); err != nil || current.Thread.CompletedAt != nil {
+		t.Fatal("outage finished ticket")
+	}
+	if err := store.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	store = sqliteLiveStore(t, path)
+	host = httptest.NewServer(&fakeGitHub{head: "abc1234", merged: true})
+	defer host.Close()
+	handler = newTestHandler(t, store, nil)
+	handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go handler.RunMergedReviews(ctx, done)
+	defer func() { cancel(); <-done }()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		current, err := store.GetThread(created.Thread.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if current.Thread.CompletedAt != nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("pending review did not finish on restart")
+}
+
+func TestCurrentResultNeedsBothMerges(t *testing.T) {
+	outcome := githubOutcome("abc1234")
+	outcome.Additional = []restjobs.DeliveredRequest{{Number: 22, URL: "https://github.com/example/widget/pull/22", Commit: "def5678"}}
+	fixture := newMergeFixture(t, outcome, restjobs.StatusSucceeded)
+	fixture.github.head, fixture.github.merged = "abc1234", true
+	second := &fakeGitHub{head: "def5678"}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/22") {
+			r.URL.Path = strings.Replace(r.URL.Path, "/22", "/21", 1)
+			second.ServeHTTP(w, r)
+			return
+		}
+		fixture.github.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	check := func(done bool) {
+		t.Helper()
+		fixture.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
+		fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+		response := teammateGet(t, fixture.handler, "/v1/threads/"+fixture.threadID, alice)
+		lines := threadLines(t, response.Body.Bytes())
+		if len(lines) != 2 || lines[0].State != "merged" || (lines[1].State == "merged") != done || strings.Contains(response.Body.String(), `"merge_blocked":"pending"`) == done {
+			t.Fatalf("request states: %+v", lines)
+		}
+		snapshot, err := fixture.manager.GetThread(fixture.threadID)
+		if err != nil || (snapshot.Thread.CompletedAt != nil) != done {
+			t.Fatalf("completion %v, %v", snapshot.Thread.CompletedAt, err)
+		}
+	}
+	check(false)
+	second.merged = true
+	check(true)
+	second.merged = false
+	check(true)
+}
+
+func TestMergeWaitsForCriteriaAndKeepsCreditDuringOutage(t *testing.T) {
+	fixture := newGitHubMergeFixture(t)
+	fixture.github.head, fixture.github.merged = "abc1234", true
+	text := "Check the map"
+	line, err := fixture.manager.ChangeCriterionAs(fixture.threadID, "alice", false, restjobs.CriterionChange{Text: &text})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+	path := "/v1/threads/" + fixture.threadID
+	if body := teammateGet(t, fixture.handler, path, alice).Body.String(); !strings.Contains(body, `"merge_blocked":"criteria"`) || !strings.Contains(body, `"open":1`) {
+		t.Fatal("missing open criterion")
+	}
+	fixture.server.Close()
+	fixture.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(fixture.server.URL, mergeToken, fixture.server.Client(), nil)
+	request := httptest.NewRequest(http.MethodPut, path+"/criteria/"+line.ID, strings.NewReader(`{"checked":true}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("If-Match", fmt.Sprintf(`"%d"`, line.Revision))
+	response := httptest.NewRecorder()
+	fixture.handler.ServeAsDashboardSubmitter(response, request, alice)
+	if response.Code != http.StatusOK {
+		t.Fatalf("check criterion: %d %s", response.Code, response.Body)
+	}
+	select {
+	case id := <-fixture.handler.reviewWake:
+		current, err := fixture.manager.GetThread(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixture.handler.checkMergedResult(t.Context(), fixture.manager, restjobs.SummarizeThread(current))
+	default:
+		t.Fatal("no recheck after last tick")
+	}
+	if body := teammateGet(t, fixture.handler, path, alice).Body.String(); !strings.Contains(body, `"completed_at":`) || !strings.Contains(body, `"by":"hosting-login"`) {
+		t.Fatal("missing completion or merge credit")
+	}
+}
+
+func TestOldMergeCannotFinishCorrection(t *testing.T) {
+	fixture := newGitHubMergeFixture(t)
+	fixture.github.head, fixture.github.merged = "abc1234", true
+	attempt := fixture.followUp(t, "correction")
+	check := func() {
+		fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+		current, err := fixture.manager.GetThread(fixture.threadID)
+		if err != nil || current.Thread.CompletedAt != nil {
+			t.Fatal("old result closed correction")
+		}
+	}
+	check()
+	fixture.finish(t, attempt, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "No further changes"})
+	check()
+}
+
+func TestGitLabMergedReview(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"state":"merged","sha":"abc1234","author":{"username":"author"},"merge_user":{"username":"fern"}}`, r.Host)
+	}))
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	publisher, err := restprovider.NewGitLabPublisher(restprovider.GitLabConfig{BaseURL: server.URL, RootCAs: roots, Token: mergeToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := newMergeFixture(t, restjobs.ProviderOutcome{Provider: "gitlab", Repository: "group/widget", Number: 7, URL: server.URL + "/group/widget/-/merge_requests/7", Branch: "factory/branch", Commit: "abc1234", State: "open"}, restjobs.StatusSucceeded)
+	fixture.handler.config.GitLabReviewer = publisher
+	fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+	path := "/v1/threads/" + fixture.threadID
+	if body := teammateGet(t, fixture.handler, path, alice).Body.String(); !strings.Contains(body, `"completed_at":`) || !strings.Contains(body, `"by":"fern"`) || strings.Contains(body, `"can_merge":true`) {
+		t.Fatal("missing GitLab completion or credit")
+	}
+	if body := teammateGet(t, fixture.handler, path, mallory).Body.String(); strings.Contains(body, "fern") {
+		t.Fatal("teammate saw merge account")
+	}
+}
+
+func TestMergedReviewSweep(t *testing.T) {
+	for _, test := range []struct {
+		name, head, reason string
+		closed             bool
+	}{
+		{"matching source", "abc1234", "", false},
+		{"later commits", "def5678", "changed", false},
+		{"missing source", "", "unknown", false},
+		{"closed", "abc1234", "closed", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			fixture := newGitHubMergeFixture(t)
+			fixture.github.head, fixture.github.merged, fixture.github.closed = test.head, !test.closed, test.closed
+			fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+			page, err := fixture.manager.ListThreads(t.Context(), 0, 0, 10)
+			if err != nil || len(page.Threads) != 1 {
+				t.Fatal(err)
+			}
+			row := page.Threads[0]
+			if (restjobs.DeriveThreadState(row) == restjobs.ThreadStateDone) != (test.reason == "") || fixture.github.puts.Load() != 0 {
+				t.Fatalf("unexpected board state: %s", restjobs.DeriveThreadState(row))
+			}
+			snapshot, err := fixture.manager.GetThread(fixture.threadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reviews := fixture.handler.resultReviews(t.Context(), snapshot.Jobs[0])
+			if reviews[0].MergeBlocked != test.reason {
+				t.Fatalf("blocked: %q", reviews[0].MergeBlocked)
+			}
+			if !test.closed && reviews[0].Review.By != "hosting-login" {
+				t.Fatal("missing host credit")
+			}
+		})
+	}
+}

@@ -1736,7 +1736,7 @@ func TestProviderRecoveryViewObservationAndUnsupportedState(t *testing.T) {
 		t.Fatalf("observed view exposed URL or task: %s", observed.Body.String())
 	}
 	afterObservation, err := manager.ProviderObservation(withObservation.ID)
-	if err != nil || afterObservation != storedObservation {
+	if err != nil || !reflect.DeepEqual(afterObservation, storedObservation) {
 		t.Fatalf("recovery view mutated observation: before=%+v after=%+v err=%v", storedObservation, afterObservation, err)
 	}
 	afterObservedHistory, err := manager.History(withObservation.ID)

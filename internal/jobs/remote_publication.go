@@ -84,6 +84,11 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 }
 
 func (p RemotePublicationPolicy) matchesOutcome(outcome ProviderOutcome) bool {
+	for _, request := range outcome.Additional {
+		if p.Provider == ProviderGitLab && request.URL != p.BaseURL+"/"+p.Repository+"/-/merge_requests/"+strconv.Itoa(request.Number) {
+			return false
+		}
+	}
 	if outcome.Provider != p.Provider || outcome.Repository != p.Repository {
 		return false
 	}

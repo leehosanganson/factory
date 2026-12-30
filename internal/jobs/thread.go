@@ -287,6 +287,7 @@ type ThreadStore interface {
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
+	CompleteMergedThread(id, jobID string) (ThreadSnapshot, error)
 	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
@@ -369,6 +370,7 @@ type threadRecord struct {
 	jobIDs          []string
 	completedAt     *time.Time
 	completedBy     string
+	reopened        bool
 	keptJobID       string
 	owner           string
 	ownerBy         string
@@ -588,15 +590,19 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (
 }
 
 func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, jobID, "")
+	return m.completeThread(id, principalID, operator, jobID, "", false)
+}
+
+func (m *LocalManager) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
+	return m.completeThread(id, "", true, jobID, "", true)
 }
 
 func (m *LocalManager) FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, latestID, keptID)
+	return m.completeThread(id, principalID, operator, latestID, keptID, false)
 }
 
-func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
-	principalID, err := normalizePrincipalID(principalID)
+func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool) (ThreadSnapshot, error) {
+	principalID, err := completionPrincipal(principalID, merged)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -614,6 +620,13 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 		latest = thread.jobIDs[len(thread.jobIDs)-1]
 	}
 	if jobID != "" && jobID != latest {
+		return ThreadSnapshot{}, ErrNotFound
+	}
+	open := 0
+	if summary := SummarizeCriteria(thread.criteria); summary != nil {
+		open = summary.Open
+	}
+	if merged && (thread.reopened || open != 0 || !readyForMerge(m.threadSnapshotLocked(thread), jobID)) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if m.blocked(thread) {
@@ -635,9 +648,7 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 		}
 	}
 	snapshot := m.threadSnapshotLocked(thread)
-	if summary := SummarizeCriteria(thread.criteria); summary != nil {
-		snapshot.OpenCriteria = summary.Open
-	}
+	snapshot.OpenCriteria = open
 	return snapshot, nil
 }
 
@@ -660,6 +671,7 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 			return ThreadSnapshot{}, ErrPlanRunning
 		}
 		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
+		thread.reopened = true
 		m.touchThreadLocked(id)
 		// Tickets that have not started wait for this one again.
 		for dependent := range thread.dependents {
@@ -981,7 +993,7 @@ const (
 	ThreadStateWorking  ThreadState = "working"
 )
 
-// DeriveThreadState uses the status visible to the viewer. Only a person can mark work done.
+// DeriveThreadState uses the status visible to the viewer.
 func DeriveThreadState(s ThreadSummary) ThreadState {
 	switch {
 	case s.CompletedAt != nil:

@@ -1,0 +1,10 @@
+CREATE TABLE factory_job_reviews (
+    job_id TEXT NOT NULL REFERENCES factory_jobs(id) ON DELETE CASCADE,
+    number BIGINT NOT NULL,
+    state TEXT NOT NULL,
+    head TEXT NOT NULL,
+    reviewer TEXT NOT NULL,
+    base TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL,
+    PRIMARY KEY (job_id, number)
+);

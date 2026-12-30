@@ -81,24 +81,53 @@ func newGitLabPublisher(baseURL, token string, client *http.Client, push func(co
 	return &GitLabPublisher{baseURL: baseURL, host: host, token: token, client: &clientCopy, push: push}
 }
 
-// MergeRequestHead reads only the published project on this server, never a
+type gitLabReviewUser struct {
+	Username string `json:"username"`
+}
+
+// Review reads only the published project on this server, never a
 // fork or the address in a link. GitLab approval stays on GitLab.
-func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link, run string) string {
+func (g *GitLabPublisher) Review(ctx context.Context, repository string, number int, link, run string) *PullRequestReview {
 	if !g.configured() || !restjobs.ValidGitLabProjectPath(repository) || number < 1 || link != g.baseURL+"/"+repository+"/-/merge_requests/"+fmt.Sprint(number) {
-		return ""
+		return nil
 	}
 	endpoint := g.projectEndpoint(repository, "merge_requests", fmt.Sprint(number))
-	review := g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
-		var mr gitLabMergeRequest
+	return g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
+		var mr struct {
+			gitLabMergeRequest
+			MergeUser gitLabReviewUser `json:"merge_user"`
+			MergedBy  gitLabReviewUser `json:"merged_by"`
+			MergedAt  *time.Time       `json:"merged_at"`
+		}
 		if g.doJSON(ctx, http.MethodGet, endpoint, nil, &mr) != nil || mr.IID != number || mr.WebURL != link || mr.ProjectID <= 0 || mr.ProjectID != mr.TargetProjectID || mr.SourceProjectID != mr.ProjectID {
 			return nil
 		}
-		if mr.State != "opened" || !ValidHeadSHA(mr.SHA) {
-			return &PullRequestReview{}
+		review := &PullRequestReview{Base: mr.TargetBranch}
+		if ValidHeadSHA(mr.SHA) {
+			review.Head = mr.SHA
 		}
-		return &PullRequestReview{Head: mr.SHA}
+		switch mr.State {
+		case "opened":
+			review.State = "waiting"
+		case "closed":
+			review.State = "closed"
+		case "merged":
+			review.State = "merged"
+			review.At = mr.MergedAt
+			review.By = mr.MergeUser.Username
+			if review.By == "" {
+				review.By = mr.MergedBy.Username
+			}
+		default:
+			return nil
+		}
+		return review
 	})
-	if review == nil {
+}
+
+func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link, run string) string {
+	review := g.Review(ctx, repository, number, link, run)
+	if review == nil || review.State != "waiting" {
 		return ""
 	}
 	return review.Head
