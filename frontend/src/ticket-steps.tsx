@@ -15,9 +15,9 @@ export type TicketStep = {
   report?: { answer: 'good' | 'needs_changes'; stale?: boolean; results: { id: string; revision: number; passed: boolean; proof: string }[] };
 };
 
-export function startPair(id: string, agent: string, checker: string, key: string, csrf: string, thread?: Thread) {
+export function startPair(id: string, agent: string, checker: string, key: string, csrf: string, thread?: Thread, feedback?: string) {
   return api(`/v1/threads/${encodeURIComponent(id)}/agent`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ agent, checker, issue_version: thread?.github_issue?.version, shown: thread ? shownAssignment(thread) : { agent: '', owner: '', step: '', revision: 0 } }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ agent, checker, feedback: feedback || undefined, issue_version: thread?.github_issue?.version, shown: thread ? shownAssignment(thread) : { agent: '', owner: '', step: '', revision: 0 } }),
   }, csrf);
 }
 
@@ -131,7 +131,8 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   </div>;
 }
 
-export function PairActions({ thread, assign, refresh, approval, restart, pending }: {
+export function PairActions({ thread, assign, refresh, approval, restart, pending, feedback }: {
+  feedback: { body: string; sent: () => void };
   restart: ReactNode;
   thread: Thread; assign: ThreadAssign; refresh: (id: string) => Promise<boolean>; pending: boolean;
   approval: { button: ReactNode; question: ReactNode; error: ReactNode };
@@ -142,7 +143,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   const [retry, setRetry] = useState<{ key: string; from?: Thread }>(() => ({ key: crypto.randomUUID() }));
   const failed = step.state === 'failed';
   const known = (name: string) => assign.agents?.some(agent => agent.name === name);
-  const missing = failed && (!known(builder) || !known(checker));
+  const missing = !!assign.agents && (!known(builder) || !known(checker));
   function replacement(check: boolean) {
     const name = check ? checker : builder;
     const options = assigneeOptions([], assign.agents).filter(item => item.choice && item.choice.name !== (check ? builder : checker));
@@ -160,7 +161,18 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   const good = !!thread.review?.job_id;
   const dispute = thread.review?.take_over;
   async function decide(action: string) {
-    if (busy || pending || assign.reviewIssue?.() === false) return;
+    if (busy || pending) return;
+    if (action === 'Send back') {
+      if (!feedback.body && step.report?.answer === 'good') {
+        document.getElementById('thread-comment')?.focus();
+        return;
+      }
+      if ([...feedback.body].length > 4000) {
+        setError('Shorten the message to 4,000 characters.');
+        return;
+      }
+    }
+    if (assign.reviewIssue?.() === false) return;
     setBusy(action);
     setError('');
     try {
@@ -168,7 +180,8 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
         if (assign.self && !thread.owner_mine) await writeOwner(thread, assign.self, assign.csrf);
         announce('You own this ticket.');
       } else {
-        await startPair(thread.id, builder, checker, retry.key, assign.csrf, retry.from ?? thread);
+        await startPair(thread.id, builder, checker, retry.key, assign.csrf, retry.from ?? thread, feedback.body);
+        feedback.sent();
         announce('Sent back to the builder.');
       }
       if (!await refresh(thread.id)) setError('Reload to see the latest turn.');
@@ -183,7 +196,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   return <section className="ticket-choice" aria-label="Decision">
     {error && <p className="approve-error" data-message="error">{error}</p>}
     {good && approval.error}
-    {failed && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
+    {(failed || missing) && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
     {good && approval.question ? approval.question : <div className="decision-actions">{(!restart || dispute) && <span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>}
       <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute || !!restart)}{restart}{good ? approval.button : dispute && assign.self && button('Take over', !!restart)}</div>
     </div>}

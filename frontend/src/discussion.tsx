@@ -46,7 +46,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; feedback: { body: string; sent: () => void }; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -197,6 +197,14 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   const notes = useLineNotes(thread.id);
   const going = canStart ? notes : [];
   const message = messageWithNotes(linked, going, noteJobs);
+  const feedback = {
+    body: thread.review?.send_back ? messageWithNotes(linked, notes, noteJobs) : '',
+    sent() {
+      clearSentNotes(thread.id, notes);
+      if (loadFollowup(thread.id).text === text) change('');
+      if (selected === 'Results') { setSelected('All'); setBoundary(undefined); }
+    },
+  };
   const tooLong = [...message].length > 4000;
   const tooLarge = steerJob && new TextEncoder().encode(message).length > 8192;
   const ready = !threadPending && !(ordinary && !entries && linked.includes('@')) && !!message && !tooLong && !tooLarge;
@@ -483,7 +491,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     </div>}
     {running && !canReadNow && !fallback && <p className="muted read-choice-note">The agent reads this later</p>}
     {fallback && readNow === 'next' && <p className="muted read-choice-note">{fallback}</p>}
-    {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length} closed={requestStatus(thread).key === 'done'} length={[...message].length} />}
+    {!threadReadOnly && <NotesToSend threadID={thread.id} notes={notes} jobs={noteJobs} going={!!going.length || !!thread.review?.send_back} closed={requestStatus(thread).key === 'done'} length={[...feedback.body || message].length} />}
     {(tooLong && !going.length) || tooLarge ? <p className="error">{tooLong && !going.length ? 'Use 4,000 characters or fewer.' : 'This note is too long. Shorten it.'}</p> : kept && text && <p className="draft-kept" role="note">Draft kept</p>}
   </form>;
 
@@ -535,5 +543,5 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
       </div>}
       {details}
     </div>
-  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, sendBack: canStart ? sendBack : undefined })}</ReplyNotes></TicketLinks></AssetLinks>;
+  </div>{decision?.({ earlier: earlierResult ? showResult : undefined, showResult, pending, feedback, sendBack: canStart ? sendBack : undefined })}</ReplyNotes></TicketLinks></AssetLinks>;
 }

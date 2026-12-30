@@ -383,10 +383,21 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 }
 
 func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string, expected ...*ShownAssignment) (AgentAssignment, error) {
+	return s.StartTicketStepsWithFeedback(id, key, actor, operator, builder, checker, "", expectedAssignment(expected))
+}
+
+func (s *PostgresStore) StartTicketStepsWithFeedback(id, key, actor string, operator bool, builder, checker, feedback string, shown *ShownAssignment) (AgentAssignment, error) {
 	if strings.TrimSpace(key) == "" || builder == "" || checker == "" || !ValidAgentName(builder) || !ValidAgentName(checker) || builder == checker || builder == AgentAutomatic || checker == AgentAutomatic {
 		return AgentAssignment{}, ErrInvalidInput
 	}
-	return s.AssignTicketAs(id, key, actor, operator, builder, true, AssignmentChange{checker: checker, Shown: expectedAssignment(expected)})
+	if feedback != "" {
+		comment := Comment{Key: key, Author: actor, Body: feedback, Agent: builder}
+		if err := comment.normalize(); err != nil || len(comment.Body) > s.config.MaxTaskBytes {
+			return AgentAssignment{}, ErrInvalidInput
+		}
+		feedback = comment.Body
+	}
+	return s.AssignTicketAs(id, key, actor, operator, builder, true, AssignmentChange{checker: checker, feedback: feedback, Shown: shown})
 }
 
 func (s *PostgresStore) AssignTicketAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, step AssignmentChange) (AgentAssignment, error) {
@@ -505,6 +516,9 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			request, ok = ticketRequest(ThreadRepository(current), current.assignmentTask(), agent), true
 		}
 		if checker != "" {
+			if step.feedback != "" {
+				request.Task = step.feedback
+			}
 			lines, err := stepCriteria(ctx, tx, current.Thread)
 			if err != nil {
 				return AgentAssignment{}, err

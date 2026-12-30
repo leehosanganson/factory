@@ -116,6 +116,7 @@ type threadAgentInput struct {
 	} `json:"step"`
 	Owner        json.RawMessage `json:"owner"`
 	Checker      json.RawMessage `json:"checker"`
+	Feedback     string          `json:"feedback"`
 	Agent        *string         `json:"agent"`
 	Start        json.RawMessage `json:"start"`
 	IssueVersion string          `json:"issue_version,omitempty"`
@@ -202,7 +203,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	var input threadAgentInput
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.Agent == nil || input.Chosen != nil && (input.Owner == nil || input.Shown == nil || string(input.Start) != "false") {
+	if err := decoder.Decode(&input); err != nil || input.Agent == nil || input.Feedback != "" && input.Checker == nil || input.Chosen != nil && (input.Owner == nil || input.Shown == nil || string(input.Start) != "false") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -306,7 +307,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeError(w, http.StatusBadRequest, "invalid_request", "Choose two different agents.")
 			return
 		}
-		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker, input.Shown)
+		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker, input.Feedback, input.Shown)
 		if errors.Is(err, restjobs.ErrCheckCriteria) {
 			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return

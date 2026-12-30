@@ -1335,19 +1335,19 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       {threadStopping && <p className="muted">You can add more once the agent has stopped.</p>}
     </section>
   );
-  return <Discussion {...review} {...frame} agent={agent} noteJobs={waiting && waiting !== job ? [job, waiting] : [job]}
+  return <Discussion {...review} {...frame} agent={agent} noteJobs={offered && offered !== job ? [job, offered] : [job]}
     actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? (update ? job : undefined) ?? missingCommit ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
       if (item === previousCheck) return <RunLine job={{ ...item, pull_request: undefined, download: false }} />;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
-      if (pair && item === offered && item.pull_request) return <ResultLinks job={item} secondary />;
+      if (pair && item === offered) return <><ChangedFiles job={item} notes={noteScope(review, item)} />{item.pull_request && <ResultLinks job={item} secondary />}</>;
       if (item !== job) return null;
       if (lastStep && (running || job.status === 'queued') && !canStop && !step && !job.steps?.length && !job.notes?.length && !threadStopping) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={pair ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={update ? { ...pairApproval, button: update } : pairApproval} restart={restart} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
+    decision={pair ? ({ feedback }) => <PairActions feedback={feedback} key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={update ? { ...pairApproval, button: update } : pairApproval} restart={restart} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
       const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}
@@ -1411,7 +1411,7 @@ function canAskForCheck({ thread, threadJobs, threadRepository, session }: Owner
   );
 }
 const noteScope = ({ thread, threadJobs, threadReadOnly }: OwnerProps, job: Job): NoteScope =>
-  ({ threadID: thread.id, jobID: job.id, canAdd: canSendBack(thread, threadJobs, threadReadOnly) });
+  ({ threadID: thread.id, jobID: job.id, canAdd: canSendBack(thread, threadJobs, threadReadOnly) || (!threadReadOnly && thread.mine !== false && !!thread.review?.send_back) });
 const CompleteButton = ({ review: { threadPending, completeThread } }: { review: OwnerProps }) =>
   <button type="button" disabled={threadPending} onClick={() => void completeThread()}>Complete</button>;
 // KeptAction finishes a ticket that stayed open after its result was kept.

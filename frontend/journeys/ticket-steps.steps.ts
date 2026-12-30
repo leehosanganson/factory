@@ -65,6 +65,30 @@ When('I send the recipe back for one more check', async ({ page }) => {
   await review(page).getByRole('region', { name: 'Decision' }).getByRole('button', { name: 'Send back' }).click();
   await expect(review(page).getByText('Checking again', { exact: true })).toBeVisible({ timeout: 45_000 });
 });
+Then('the empty comment field has focus and no work started', async ({ page }) => {
+  await expect(review(page).locator('#thread-comment')).toBeFocused();
+  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
+});
+
+When('I note {string} on the bread line', async ({ page }, words: string) => {
+  const button = review(page).getByRole('button', { name: /Add a note to .*Bread/ });
+  if (await page.evaluate(() => matchMedia('(hover: none)').matches)) await button.locator('..').tap();
+  else await button.click();
+  await page.getByLabel(/Note on .*Bread/).fill(words);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+});
+
+When('I write {string} and send the ticket back', async ({ page }, words: string) => {
+  const ticket = review(page);
+  await ticket.locator('#thread-comment').fill(words);
+  await ticket.getByRole('region', { name: 'Decision' }).getByRole('button', { name: 'Send back' }).click();
+});
+
+Then('I see {string} in the discussion', async ({ page }, words: string) => {
+  await expect(review(page).locator('.thread-block').filter({ hasText: words })).toBeVisible();
+  await expect(review(page).locator('#thread-comment')).toHaveValue('');
+});
+
 Then('the decision comes back to me after three checks', async ({ page }) => {
   await expect(review(page)).toContainText('Three checks asked for changes.', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Take over' })).toBeVisible({ timeout: 45_000 });

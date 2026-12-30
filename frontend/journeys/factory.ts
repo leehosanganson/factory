@@ -34,6 +34,8 @@ if asked 'Check the work read-only' && asked 'names bread'; then
   elif [ -d pages ] && grep -q Bread pages/recipe.md && asked 'I wrote the recipe'; then
     answer=good; passed=true; proof='Bread in the proposed note'
     printf 'Checker edit' > pages/recipe.md
+  elif grep -q 'Rye bread' recipe.md && asked 'I wrote the recipe'; then
+    answer=good; passed=true; proof='Rye bread in recipe.md'
   elif grep -q 'Bread' recipe.md && asked 'I wrote the recipe'; then
     answer=good; passed=true; proof='Bread in recipe.md'
   fi
@@ -41,7 +43,10 @@ if asked 'Check the work read-only' && asked 'names bread'; then
   exit
 fi
 answer=$(
-if asked 'Write the recipe'; then
+if asked 'Add rye to the recipe'; then
+  write recipe 'Rye bread'
+  echo 'I wrote the recipe.'
+elif asked 'Write the recipe'; then
   if asked 'slowly'; then sleep 8; fi
   if [ -d pages ]; then
     write recipe 'Bread'
@@ -301,9 +306,9 @@ export class Factory {
       `SELECT request_json::jsonb->>'_reviewed_task' FROM factory_jobs WHERE status='queued' AND request_json::jsonb->>'task'='Use the month in the report.'`], { encoding: 'utf8' });
   }
 
-  editIssue() {
+  editIssue(keepCriterion = false) {
     if (!this.report) throw new Error('No GitHub report');
-    this.report.body = 'Use September for the date filter.';
+    this.report.body = 'Use September for the date filter.' + (keepCriterion ? '\n\n- [ ] Restore it on reload' : '');
     this.report.updated_at = '2026-01-03T03:04:05Z';
     // Expire the read cooldown instead of waiting 30 seconds.
     execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c', 'DELETE FROM factory_review_claims']);

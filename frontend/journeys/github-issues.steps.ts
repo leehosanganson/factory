@@ -58,6 +58,26 @@ When('the agent asks about the date filter', async ({ page, factory }) => {
   await page.reload();
 });
 const draft = 'Use the month in the report.';
+When('the paired issue run fails', async ({ page, factory }) => {
+  factory.failIssueRun();
+  await page.reload();
+  await expect(review(page).getByRole('region', { name: 'Decision' })).toBeVisible();
+});
+When('the reporter changes issue 42 while I write feedback', async ({ page, factory }) => {
+  await review(page).locator('#thread-comment').fill(draft);
+  factory.editIssue(true);
+  await expect(review(page).locator('.issue-report')).toContainText('Use September');
+});
+Then('Send back shows the new report and keeps my feedback', async ({ page }) => {
+  const ticket = review(page);
+  await ticket.getByRole('button', { name: 'Send back', exact: true }).click();
+  await expect(ticket.locator('.issue-report')).toBeFocused();
+  await expect(ticket.locator('#thread-comment')).toHaveValue(draft);
+});
+When('I send the reviewed feedback back to the pair', async ({ page, factory }) => {
+  await review(page).getByRole('button', { name: 'Send back', exact: true }).click();
+  await expect.poll(() => factory.queuedIssueReport()).toContain('Use September');
+});
 When('the reporter changes issue 42 while I type my answer', async ({ page, factory }) => {
   const answer = review(page).getByLabel('Your answer', { exact: true });
   await answer.fill(draft);

@@ -20,6 +20,20 @@ Feature: Choose who checks an existing ticket
     And I open the ticket "Write the recipe"
     Then I can start Claude Code alone with Skip check
 
+  @githubIssues @issue-1214
+  Scenario: Review a changed GitHub issue before sending a draft back to the pair
+    When I pause the compute
+    And I connect the private gadgets repository
+    And I open the Board
+    And I open GitHub issues from Backlog
+    And I import issue 42 from gadgets
+    And I choose Tester to check and start Claude Code
+    And the paired issue run fails
+    And the reporter changes issue 42 while I write feedback
+    Then Send back shows the new report and keeps my feedback
+    When I send the reviewed feedback back to the pair
+    Then I see "Use the month in the report." in the discussion
+
   @githubIssues
   Scenario: Start an imported issue with a checker from Backlog
     When I connect the private gadgets repository
