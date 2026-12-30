@@ -4,7 +4,7 @@ description: >-
   Use when designing, changing, or reviewing any Factory dashboard screen
   (frontend/src). Makes pages calm and focused: one job per view, few words,
   meaning carried by icons, colour, size, and space. Not for backend-only work.
-version: 1.2.0
+version: 1.3.0
 author: Anson Lee
 license: MIT
 ---
@@ -71,13 +71,16 @@ Use `Select` (`frontend/src/select.tsx`, with `listboxLabel`), native dates and 
 
 ## 7. Process
 
-For a feature, first show the value to the user with alternative mock-ups and agree on one. Its [issue](../../../CONTRIBUTING.md#issues) holds the user stories and the picked mock-up (pictures, a film when something moves, and the design file) before anyone builds; if one is missing, make it first. Next build the screens with sample data and write the [user journeys](../../../frontend/journeys) as executable scenarios. Specify the data and actions each screen needs. Then build the server and connect the screens. Finally [run the journeys](../../../CONTRIBUTING.md#making-a-feature) against the real app to prove the user can reach the intended outcome.
+**Stop first.** Do not change `frontend/src` for something people see or do until its design is written down: an [issue](../../../CONTRIBUTING.md#issues) that is ready to build, or for a small change one picture and one check in the plan. If it is missing, write it before the code. If the build shows that the design does not work, change the issue or plan first.
 
-1. Write the screen's one job and what the user must see to do it. Everything else is a candidate to cut, hide or move.
+For a feature, first show the value to the user with alternative mock-ups and agree on one. Its issue holds the user stories, how it feels to use, and the picked mock-up (pictures, a film when something moves, and the design file). Next build the screens with sample data and write the [user journeys](../../../frontend/journeys) as executable scenarios. Specify the data and actions each screen needs. Then build the server and connect the screens. Finally [run the journeys](../../../CONTRIBUTING.md#making-a-feature) against the real app to prove the user can reach the intended outcome.
+
+1. Write the screen's one job and what the user must see to do it. Everything else is a candidate to cut, hide or move. Then walk the way there: how the person finds the screen, each press, what answers at once, the way back after a failure, and the likely next step. Cut a step before you style it.
 2. Check the four layouts and both themes (taste.md), including a short Safari window (1133x665) and a turn with the keyboard open. For a visual direction change, show mockups first and let the owner choose.
 3. Build with existing tokens, components and icons.
 4. Run the checklist on screenshots, count the words on the first phone screen, and fix before review. Keep the final pictures and a short video of each step that moves: the pull request needs them as [evidence for each requirement](../../../CONTRIBUTING.md#pull-requests).
-5. Search `docs/`, this skill and nearby comments for words that describe the old look or behaviour, and update them in the same pull request. Keep Playwright expectations in step; prefer role and label selectors so icon swaps do not break tests.
+5. Give each check of the issue or plan a test that stays, or the reason why no test can, by [Every requirement keeps a test](../../../CONTRIBUTING.md#every-requirement-keeps-a-test), and see a new test fail without the change.
+6. Search `docs/`, this skill and nearby comments for words that describe the old look or behaviour, and update them in the same pull request. Keep Playwright expectations in step; prefer role and label selectors so icon swaps do not break tests.
 
 ## 8. Announcements
 

@@ -20,6 +20,16 @@ assignees: ''
 
 - [ ] Given …, when …, then ….
 
+## How it feels to use
+
+<!-- Follow one person from the start to the result, before any code. Remove every step that is not needed. A small change needs one line. No screen? Describe the same for the person who runs the command or reads the answer. -->
+
+1. **Starts:** <!-- where they are, and how they find it without help -->
+2. **Does:** <!-- each step, in order -->
+3. **Sees at once:** <!-- what changes right after the press, before the server answers -->
+4. **If it fails:** <!-- what it says, what is kept, and how to try again -->
+5. **Ends:** <!-- how they know it is done, and what they most likely do next -->
+
 ## Mock-up
 
 <!-- What Factory looks like when this issue is done, with believable sample data. Draw it in an open design tool on a copy of the real screen; CONTRIBUTING.md, "Issues", says how. Show the phone and the computer, and the iPad when its layout differs. Show light and dark when colour matters. Add the state that is hardest to get right: empty, crowded, waiting or failed. Say in one line why this form was picked.
@@ -48,6 +58,6 @@ Design file: <!-- link to the .fig file on the mock-ups branch -->
 ## Done when
 
 - [ ] Every check above is true in the running app.
-- [ ] A user journey in `frontend/journeys` covers each story, or this issue says why none is needed.
+- [ ] Each check has an automated test that stays: a user journey marked with this issue's number, or a browser test. This issue says why when a check cannot have one.
 - [ ] The result looks like the mock-up, or this issue says what changed and why.
 - [ ] The documentation says what works now.
