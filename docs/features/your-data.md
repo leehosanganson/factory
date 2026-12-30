@@ -8,24 +8,34 @@ For a copy, a correction or a removal request, contact your admin outside Factor
 
 ## On this server
 
+**Ask how the server stores work.** SQLite and PostgreSQL databases keep records across restarts. A server using memory loses the records it holds there on restart. That includes planning data, calendar events, Inbox notifications, ticket mentions, live edits and page comments. Account files, alert settings on disk and notebook history in Git are separate.
+
 - **Your account.** Factory keeps your username, name, email if supplied and sign-in details to identify you and control access. A sign-in lasts up to 8 hours. To limit password guessing, Factory logs failed attempts with a network address or prefix and a coded account identifier. The operator decides how long to keep logs.
 - **Your work.** Factory saves tickets, comments, notes, files and run results so the team can work together and see who did what. There is no general expiry for this history on a database-backed server.
-- **Planning.** Schedules save what to run and when. Removing one stops future runs but keeps the record. Request templates save tasks for reuse, goals group tickets around an outcome, and success criteria say when a ticket is done. These records have no timed expiry. Templates, goals and criteria stay until deleted.
+- **Planning.** Schedules save what to run and when. Removing one stops future runs but keeps the record. Request templates save tasks for reuse, goals group tickets around an outcome, and success criteria say when a ticket is done. In a database, these records have no timed expiry. Templates, goals and criteria stay until deleted.
 - **Project memberships.** These lists control who can open a restricted project. They have no timed expiry. Removing a member's account blocks access but can leave their ID on the list until someone changes project access.
 - **Working files.** Workers keep files to run agents. Cleanup of eligible finished ticket folders on remote Workers defaults to 24 hours after completion. The server's separate work copies of code changes default to 7 days after completion. Operators can change both periods. Cleanup can happen later.
 - **Backups.** Operators choose when to make and retire copies for recovery. A [Compose backup](compose-backup-restore.md) can include both accounts and work. Removing a member does not rewrite earlier backups.
 
 When an admin [removes a member](rest-web-ui.md#user-accounts), Factory permanently blocks sign-in, ends sessions, cancels their open invites and clears the account email field. It keeps the account record, including the username, name and sign-in details. A linked sign-in can still contain an email address. The person's contributions and attribution stay. Removal sets no expiry for them.
 
-Account removal also leaves these records in place. They have no fixed expiry.
+- **Used invitations.** The account file keeps who made each invitation and who accepted it. Used links count toward invitation limits. Their records stay until the links expire and Factory next clears expired invitations.
+- **Connected agents.** Factory stores a fingerprint of each key, the account and agent names, permissions, creation time and last use to manage access. Removing the account stops the keys working immediately. Factory tries to delete the key records, but they can remain if that fails.
+
+The following records also survive account removal. The table describes servers that use a database. Unless noted, there is no set expiry.
 
 | Record | Where it stays and why |
 | --- | --- |
 | Calendar events | The server database keeps the event details and creator ID so the team can see what is planned. Events stay until deleted. |
 | Inbox notifications | The server database keeps ticket notices and recipient IDs for each person's Inbox. New notices can replace earlier ones. |
 | Ticket mentions | The server database keeps the names and IDs of people and agents mentioned in each comment so readers can tell who was addressed. |
+| Schedule history | The database records who created, changed, paused, resumed or removed a schedule. Each action adds a record without replacing earlier ones. |
+| Canvas positions | The database saves each card's position to restore the layout. It records who last moved it and when. A new move replaces those details. Older positions can be dropped to make room. |
 | Note versions | PostgreSQL keeps earlier text and contributor details for review and restoration. For notebooks stored in folders, this history lives in the notebook's Git repository. |
+| Live editing | To resume editing, SQLite and PostgreSQL keep the saved page state and up to 1,000 earlier editing steps per page. Steps include the change, author, editing client ID and time. |
+| Agent requests on pages | The database keeps instructions and who requested them so the team can follow the work. Factory tries to remove the oldest finished requests once there are more than 1,000. |
 | Comments on pages | The server database keeps comments, replies and author details with a reference to the passage so readers can follow the discussion. |
+| Phone alerts | The server keeps the operator's destination URL, account ID, time zone and reminder progress in the encrypted file `phone-alerts.json` in the setup directory. It uses these to send alerts and avoid repeat reminders. They stay until changed or removed. |
 | Browser alert subscriptions | To deliver alerts, the server saves the account ID, browser delivery address and encryption details in `browser-push.json`, an encrypted file in the setup directory. A subscription can be removed separately, for example when the delivery service reports it is gone. |
 
 ## Other services
