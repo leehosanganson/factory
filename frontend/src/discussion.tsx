@@ -316,7 +316,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   }
   function send() {
     if (!ready) return;
-    const starting = !ordinary || canStart || replyOnly || (!!thread.github_issue && submitter && (!!threadJobs.length || !!thread.assigned_agent));
+    const starting = !ordinary || canStart || replyOnly || (!!thread.github_issue && submitter && thread.step_turn !== 'person' && thread.step_turn !== 'nobody' && (!!threadJobs.length || !!thread.assigned_agent));
     if (!sendComment({ body: message, starting, replyOnly, steerJob, noteCount: going.length })) return;
     if (selected === 'Results') { setSelected('All'); setBoundary(undefined); }
     setReadNow('next');

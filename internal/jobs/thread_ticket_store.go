@@ -575,8 +575,11 @@ func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threa
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return "", err
 	}
-	if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
-		return "", err
+	// An update of the pull request is not a new turn.
+	if request.UpdateOf == "" {
+		if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
+			return "", err
+		}
 	}
 	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return "", err

@@ -123,7 +123,15 @@ func (c Comment) ReachesAgent(s ThreadSnapshot) bool {
 			return job.ID == c.SteerJobID && (job.Status == StatusRunning || c.Stop && c.CanStart)
 		})
 	}
-	return c.CanStart && (len(s.Jobs) != 0 || s.Thread.Agent != "")
+	return c.CanStart && (len(s.Jobs) != 0 || s.Thread.Agent != "") && !s.commentStaysWithPeople()
+}
+
+// commentStaysWithPeople says that a plain comment starts no work, because a
+// person has the turn or nobody does. A comment that sends a result back does.
+func (s ThreadSnapshot) commentStaysWithPeople() bool {
+	turn := s.turn()
+	return !s.ReviewDecision().CommentBack &&
+		(turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "")
 }
 
 func (c Comment) review(s ThreadSnapshot) []string {
@@ -193,7 +201,7 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 	}
 	turn := s.turn()
 	back := s.ReviewDecision().CommentBack
-	if !back && (turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "") {
+	if s.commentStaysWithPeople() {
 		return nil, "none", nil
 	}
 	for _, job := range s.stepHistory() {

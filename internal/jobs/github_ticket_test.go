@@ -144,6 +144,50 @@ func TestPostgresGitHubIssueSteps(t *testing.T) {
 	}
 }
 
+// A plain comment starts nothing while a person has the check, so neither a
+// changed nor a closed issue may hold it back.
+func TestPostgresGitHubIssueCommentOnPersonsTurn(t *testing.T) {
+	s := postgresTicketStore(t)
+	ctx := t.Context()
+	issue := GitHubIssue{ID: 123, Number: 42, Repository: "octo/widget", Title: "Fix", Body: "- [ ] old", State: "open", Version: "v1"}
+	ticket, _, err := s.CreateTicketAs("import", "alice", Ticket{Repository: "widget", Task: "quoted", GitHub: &issue, Sessions: true})
+	must(t, err)
+	id := ticket.Thread.ID
+	_, err = s.StartTicketSteps(id, "pair", "alice", false, "builder", "tester", (&ShownAssignment{}).WithIssueReview(issue.Version))
+	must(t, err)
+	snap, err := s.GetThread(id)
+	must(t, err)
+	shown := (&ShownAssignment{Agent: snap.Thread.Agent, Owner: snap.Thread.Owner, Step: snap.activeStep(), Revision: snap.Thread.OwnerRevision()}).WithIssueReview(issue.Version)
+	_, err = s.ChangeTicketStep(ctx, id, "alice", false, shown.Step, "check", "tester", OwnerStep, shown)
+	must(t, err)
+	comment := func(key string) Comment {
+		return Comment{ThreadID: id, Key: key, Author: "alice", Body: "Looks close.", Agent: "builder", CanStart: true, IssueVersion: issue.Version}
+	}
+	snap, err = s.GetThread(id)
+	must(t, err)
+	if !comment("").ReachesAgent(snap) {
+		t.Fatal("a comment during the build is read by the next run")
+	}
+	build, err := s.ClaimRemoteAttemptWithFolders(ctx, "claim", "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	must(t, err)
+	must(t, s.FinishRemoteAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built", Changes: []ChangedFile{{Path: "note.md", Added: 1}}}))
+	closed := issue
+	closed.Version, closed.State, closed.Changed = "v2", "closed", true
+	must(t, s.RefreshGitHubTicket(ctx, id, issue, closed, "quoted"))
+	snap, err = s.GetThread(id)
+	must(t, err)
+	if snap.StepTurn() != PersonTurn || comment("").ReachesAgent(snap) {
+		t.Fatalf("turn %q, comment reaches an agent: %v", snap.StepTurn(), comment("").ReachesAgent(snap))
+	}
+	entry, err := s.AddComment(ctx, comment("plain"))
+	must(t, err)
+	after, err := s.GetThread(id)
+	must(t, err)
+	if entry.Delivery != "none" || len(after.Jobs) != len(snap.Jobs) {
+		t.Fatalf("delivery %q, jobs %d then %d", entry.Delivery, len(snap.Jobs), len(after.Jobs))
+	}
+}
+
 func TestGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		initial := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}

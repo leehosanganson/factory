@@ -456,6 +456,19 @@ for (const previous of ['succeeded', 'canceled']) test(`take a queued check afte
   await expect(review(page).locator('.ticket-state')).toHaveText('Done');
 });
 
+test('a comment on a closed issue goes through while a person checks', async ({ page }) => {
+  const mock = await open(page, [build, { ...check, checker: '@owner', agent: '@owner', state: 'running' }]);
+  const issue = { title, body: 'Keep drafts.', number: 42, state: 'closed', version: 'v2', url: 'https://github.com/octo/site/issues/42' };
+  Object.assign(mock.thread, { github_issue: issue, github_number: 42, step_turn: 'person', state: 'working', status: 'todo', owner_mine: true });
+  await page.reload();
+  const sent = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/comments'));
+  await review(page).getByRole('textbox', { name: /comment/i }).fill('Looks close.');
+  await review(page).getByRole('button', { name: 'Comment', exact: true }).click();
+  const body = (await sent).postDataJSON();
+  expect(body).toMatchObject({ body: 'Looks close.', start: false });
+  expect(body.issue_version).toBeUndefined();
+});
+
 test('a moved checker waits for the builder’s computer without a fresh start', async ({ page }) => {
   const waiting = 'Waiting for files on Birch';
   const steps = [build, { ...check, state: 'queued', wait_reason: 'worker_unavailable' }];
