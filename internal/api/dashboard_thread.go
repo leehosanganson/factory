@@ -15,7 +15,8 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
-	Steps []restjobs.TicketStep `json:"steps,omitempty"`
+	TicketTurn string                `json:"ticket_turn,omitempty"`
+	Steps      []restjobs.TicketStep `json:"steps,omitempty"`
 	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
@@ -300,6 +301,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Agent = thread.LatestAgent
 	}
 	if holds {
+		row.TicketTurn = thread.TicketTurn
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {

@@ -177,6 +177,15 @@ func (h *Handler) acceptOnly(job restjobs.Snapshot) bool {
 }
 
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
+	h.decideThread(w, r, threadID, caller, false)
+}
+
+// A separate route fails closed on older Controllers: a header on /merge could be ignored.
+func (h *Handler) approveSteps(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
+	h.decideThread(w, r, threadID, caller, true)
+}
+
+func (h *Handler) decideThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal, stepsOnly bool) {
 	if !bodyless(r) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
@@ -203,6 +212,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 	if match := r.Header.Get("If-Match"); match != "" && match != `"`+latest.ID+`"` {
 		writeError(w, 409, "newer_run", "A newer run is available. Review it before approving.")
+		return
+	}
+	if stepsOnly && (r.Header.Get("If-Match") == "" || len(snapshot.Steps) == 0 || snapshot.Thread.CompletedAt != nil) {
+		writeMergeError(w, errStaleCheck)
 		return
 	}
 	job := latest
@@ -248,6 +261,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	defer release()
 
 	if job.Provider == nil {
+		if stepsOnly {
+			h.acceptResult(w, r, store, caller, threadID, latest.ID)
+			return
+		}
 		if change != nil {
 			h.approveFolder(w, r, snapshot, *change, person, store)
 			return
@@ -297,6 +314,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			writeMergeError(w, err)
 			return
 		}
+	}
+	if stepsOnly {
+		h.acceptResult(w, r, store, caller, threadID, latest.ID)
+		return
 	}
 	// Pin every PUT, including retries after a lost response. The branch can
 	// move between the fresh review and GitHub applying the merge.

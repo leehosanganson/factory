@@ -115,6 +115,7 @@ type ThreadSummary struct {
 	LatestAgent  string `json:"-"`
 	Step         *Step  `json:"-"`
 	LatestJob    string `json:"-"`
+	TicketTurn   string `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
@@ -523,6 +524,17 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	if len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 		summary.LatestJob = latest.ID
+		if n := len(snapshot.Steps); n > 0 && snapshot.Steps[n-1].JobID == latest.ID {
+			step := snapshot.Steps[n-1]
+			summary.TicketTurn = step.Kind
+			if step.Round == 2 {
+				if step.Kind == "build" {
+					summary.TicketTurn = "fix"
+				} else {
+					summary.TicketTurn = "recheck"
+				}
+			}
+		}
 		if latest.Status == StatusRunning && len(latest.Steps) > 0 {
 			summary.Step = &latest.Steps[len(latest.Steps)-1]
 		}

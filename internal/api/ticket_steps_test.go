@@ -45,7 +45,7 @@ func TestTicketStepWait(t *testing.T) {
 }
 
 func TestPostgresTicketStepApproval(t *testing.T) {
-	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "valid"} {
+	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "approve only", "valid"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, h := newPostgresRemoteWorkerHTTPFixture(t)
 			must := func(err error) {
@@ -96,9 +96,27 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			defer server.Close()
 			h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
 			f := mergeFixture{handler: h, threadID: id}
-			res := f.merge(t, alice, false)
+			res := httptest.NewRecorder()
+			if scenario == "valid" {
+				res = f.merge(t, alice, false)
+			} else {
+				snap, err := s.GetThread(id)
+				must(err)
+				if restjobs.SummarizeThread(snap).TicketTurn != "check" {
+					t.Fatal("missing check on card")
+				}
+				req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+id+"/approve-steps", nil)
+				req.Header.Set("If-Match", `"`+snap.Jobs[1].ID+`"`)
+				h.ServeAsDashboardSubmitter(res, req, alice)
+			}
 			snap, err := s.GetThread(id)
 			must(err)
+			if scenario == "approve only" {
+				if res.Code != 200 || snap.Thread.CompletedAt == nil || github.puts.Load() != 0 {
+					t.Fatalf("approval: status %d, merges %d", res.Code, github.puts.Load())
+				}
+				return
+			}
 			if scenario == "valid" {
 				if res.Code != 200 || snap.Thread.CompletedAt == nil || github.puts.Load() != 1 || github.shas[0] != out.Commit {
 					t.Fatalf("expected one merge of the checked commit and completion: %d %s", res.Code, res.Body.String())

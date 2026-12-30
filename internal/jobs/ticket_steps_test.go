@@ -227,6 +227,25 @@ func TestPostgresTicketSteps(t *testing.T) {
 					}
 				}
 				snap := get()
+				if scenario == "good" || scenario == "dispute" || scenario == "question" {
+					page, err := s.ListNotificationsForPrincipal(ctx, "alice", OpenProjects{All: true}, 0, 10)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want := 0
+					if len(snap.Jobs) == i+1 {
+						want = 1
+					}
+					turnNotices := 0
+					for _, notice := range page.Notifications {
+						if notice.Status != NotificationComment {
+							turnNotices++
+						}
+					}
+					if turnNotices != want {
+						t.Fatalf("after turn %d: got %d turn notices, want %d", i, turnNotices, want)
+					}
+				}
 				if len(snap.Jobs) == i+1 {
 					break
 				}

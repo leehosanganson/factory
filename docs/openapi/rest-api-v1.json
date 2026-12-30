@@ -4358,6 +4358,20 @@
         }
       }
     },
+    "/v1/threads/{id}/approve-steps": {
+      "post": {
+        "operationId": "approveSteps",
+        "summary": "Accept a checked ticket without merging or applying code",
+        "x-allowed-roles": [ "submitter (Threads they submitted or own)", "operator" ],
+        "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "in": "header", "name": "If-Match", "required": true, "description": "Quoted latest check Job ID.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "Completed with a current good check. merged and already_merged are false." },
+          "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "The run, criteria or commit changed or no passing check is available." },
+          "default": { "description": "The caller cannot approve or the result cannot be verified.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/threads/{id}/merge": {
       "post": {
         "operationId": "mergeThread",
@@ -7617,6 +7631,7 @@
         "type": "object",
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
+          "ticket_turn": {"type":"string", "enum":["build","check","fix","recheck"], "description":"Latest paired job on the holder’s dashboard card or detail."},
           "steps": {"type":"array","description":"Dashboard ticket detail for the submitter or owner, in admission order.","items":{"$ref":"#/components/schemas/TicketStep"}},
           "blocked_count": {"type":"integer","minimum":0},
           "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
