@@ -240,6 +240,7 @@ type remoteWorkerEvidence struct {
 	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
 }
 type remoteWorkerFinish struct {
+	legacyNotSent bool
 	remoteWorkerAttemptRequest
 	Publication *restjobs.RemotePublicationResult `json:"publication,omitempty"`
 	Status      restjobs.Status                   `json:"status"`
@@ -799,6 +800,18 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && outcome.Publication != nil && outcome.Publication.NotSent {
+		// Without a saved intent, an older Controller accepts the original stop or failure.
+		outcome.legacyNotSent = true
+		outcome.Publication = &restjobs.RemotePublicationResult{}
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
+	if err != nil && status == http.StatusConflict && outcome.legacyNotSent && outcome.Evidence.Failure != restjobs.FailurePushRefused {
+		// With intent, the old protocol requires a failed refusal for a known non-write.
+		outcome.Status = restjobs.StatusFailed
+		outcome.Evidence.Failure = restjobs.FailurePushRefused
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.Evidence.Usage != nil {
 		// Older Controllers reject unknown fields. Keep the rest of the result intact.
 		outcome.Evidence.Usage = nil
@@ -808,7 +821,7 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Failure = restjobs.FailurePushRefused
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
-	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailurePushRefused {
+	if err != nil && status == http.StatusBadRequest && !outcome.legacyNotSent && outcome.Evidence.Failure == restjobs.FailurePushRefused {
 		// Older Controllers require uncertainty for every failed publication with intent.
 		outcome.Evidence.Failure = restjobs.FailurePublish
 		outcome.Publication = &restjobs.RemotePublicationResult{Uncertain: true}

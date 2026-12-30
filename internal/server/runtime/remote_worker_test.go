@@ -355,6 +355,46 @@ func TestRemoteWorkerCanceledResultDoesNotRetryWhenCancellationIsNotRequested(t 
 	}
 }
 
+func TestNotSentFinishesOnOlderController(t *testing.T) {
+	for _, saved := range []bool{false, true} {
+		t.Run(fmt.Sprintf("intent=%t", saved), func(t *testing.T) {
+			result := remoteWorkerFinish{Status: restjobs.StatusCanceled, Publication: &restjobs.RemotePublicationResult{NotSent: true}, Evidence: remoteWorkerEvidence{Usage: &restjobs.ModelUsage{Model: "actual"}}}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var value struct {
+					remoteWorkerAttemptRequest
+					Status      restjobs.Status
+					Evidence    remoteWorkerEvidence
+					Publication *struct{ Uncertain bool }
+				}
+				decoder := json.NewDecoder(r.Body)
+				decoder.DisallowUnknownFields()
+				if decoder.Decode(&value) != nil {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				if saved && value.Evidence.Failure == "" {
+					w.WriteHeader(http.StatusConflict)
+					return
+				}
+				if value.Publication == nil || value.Publication.Uncertain || value.Evidence.Usage == nil {
+					t.Error("expected a known non-write with usage")
+				}
+				if saved && (value.Status != restjobs.StatusFailed || value.Evidence.Failure != restjobs.FailurePushRefused) || !saved && value.Status != restjobs.StatusCanceled {
+					t.Errorf("unexpected finish: %s %s", value.Status, value.Evidence.Failure)
+				}
+				_, _ = w.Write([]byte(`{"status":"finished"}`))
+			}))
+			defer server.Close()
+			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+			for range 2 {
+				if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestRefusedPushFinishesOnOlderController(t *testing.T) {
 	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Publication: &restjobs.RemotePublicationResult{}, Evidence: remoteWorkerEvidence{Failure: "push_refused"}}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

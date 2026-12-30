@@ -43,7 +43,7 @@ var failureReasons = map[Failure]string{
 	FailureReviewLocal:        "This computer has work that could be lost. Check its saved copy.",
 	FailureReviewFetch:        "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
 	FailureUpdateWorker:       "This computer needs an update.",
-	FailureNotFound:           "Factory could not find the request on the provider.",
+	FailureNotFound:           "Factory could not find this change on the provider.",
 	FailureWorkflowPermission: "GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.",
 	FailureNoChanges:          "The agent finished without changing any files, so there is no pull request.",
 	FailureTimeout:            "The run reached its time limit.",

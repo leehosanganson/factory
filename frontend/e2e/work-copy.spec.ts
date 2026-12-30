@@ -26,6 +26,7 @@ for (const [name, delivery, words, action] of [
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
   ['missing', { ...refused, reason: 'missing' }, 'No pull request found on GitHub', 'Try again'],
+  ['missing correction', { ...refused, reason: 'change_missing' }, 'The pull request does not include this change.', 'Try again'],
   ['workflows', { ...refused, reason: 'workflows' }, 'GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.', 'Try again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
   ['older computer', { ...sending, queued: true, message: 'This computer needs an update.' }, 'This computer needs an update.', ''],

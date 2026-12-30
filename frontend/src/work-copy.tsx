@@ -2,6 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { notify, sameSession } from './actions';
 import { api, type ApiError } from './api';
 import type { DeliveryFields } from './status';
+import { changeRequest } from './change-request';
 import { confirmLayer } from './layer';
 import { Icon } from './icons';
 import './work-copy.css';
@@ -11,7 +12,7 @@ export type Delivery = {
   can_allow?: boolean; commit?: string; checked?: boolean; findings_total?: number;
   findings?: { kind: string; path: string; line: number }[];
   message?: string;
-  reason: 'update_worker' | `review_${string}` | 'secret' | 'workflows' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'behind' | 'other';
+  reason: 'update_worker' | `review_${string}` | 'secret' | 'workflows' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'change_missing' | 'behind' | 'other';
   tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean; queued?: boolean;
   computer?: { name?: string; online: boolean; last_seen?: string };
 };
@@ -29,7 +30,7 @@ export function deliveryWords(delivery: Delivery) {
   if (delivery.state === 'uncertain') return `May be on ${host} already`;
   if (delivery.state === 'held') return delivery.checked === false && !delivery.findings_total ? 'Check incomplete' : 'Possible secret';
   if (offline(delivery)) return `${delivery.computer?.name || 'Computer'} is offline`;
-  if (delivery.reason === 'missing') return delivery.provider === 'github' ? 'No pull request found on GitHub' : 'No merge request found on GitLab';
+  if (delivery.reason === 'missing' || delivery.reason === 'change_missing') return changeRequest(delivery.provider).missing(delivery.reason);
   const count = delivery.tries;
   return `${host} refused it` + (count > 2 ? ` ${count} times` : count === 2 ? ' twice' : '');
 }

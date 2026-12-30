@@ -59,6 +59,9 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 		v.Reason = "workflows"
 	} else if d.State == "refused" && d.Failure == restjobs.FailureNotFound {
 		v.Reason = "missing"
+		if d.Continuation {
+			v.Reason = "change_missing"
+		}
 	}
 	v.CanRetry = v.Computer.Online && d.State == "refused"
 	v.CanCheck = v.Computer.Online && d.State == "uncertain"

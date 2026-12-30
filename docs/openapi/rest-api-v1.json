@@ -6705,7 +6705,7 @@
         "properties": {
           "outcome": { "$ref": "#/components/schemas/ProviderOutcome" },
           "held": { "description": "Failure secret only. No provider intent or write.", "allOf": [ { "$ref": "#/components/schemas/SecretCheck" }, { "type": "object", "required": ["commit", "digest"], "properties": { "commit": { "type": "string" }, "digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" }, "review_head": { "type": "string", "pattern": "^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$", "description": "Commit checked out for a GitHub correction." } } } ] },
-          "not_sent": { "type": "boolean", "description": "Failed or canceled before dispatch. Exclusive with uncertain, outcome and held." },
+          "not_sent": { "type": "boolean", "description": "Failed or canceled before dispatch. Exclusive with uncertain, outcome and held. On HTTP 400 from an older Controller, the Worker retries with an empty publication object. On conflict with a saved intent it reports failed with push_refused, not uncertain." },
           "uncertain": { "type": "boolean" }
         }
       },
@@ -7174,7 +7174,7 @@
           "queued": { "type": "boolean", "description": "True until a Worker takes the send or check. Starting work or completing the ticket cancels it without counting a try." },
           "checking": { "type": "boolean", "description": "True for a queued or running read-only check. State is sending until it finishes." },
           "state": { "type": "string", "enum": ["refused", "sending", "uncertain", "held"] }, "job_id": { "type": "string" },
-          "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string", "description": "workflows when GitHub explicitly refused a workflow file change; missing after a complete lookup found no request; review_* for a stopped correction; update_worker when the Worker cannot continue the pull request." },
+          "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string", "description": "workflows when GitHub explicitly refused a workflow file change; missing after a complete lookup found no request; change_missing when the original pull request exists without the correction (retry allowed); review_* for a stopped correction; update_worker when the Worker cannot continue the pull request." },
           "message": { "type": "string", "description": "Fixed Controller explanation for a stopped correction or a computer that needs an update." },
           "tries": { "type": "integer" }, "at": { "type": "string", "format": "date-time" },
           "findings": { "type": "array", "maxItems": 20, "items": { "$ref": "#/components/schemas/SecretFinding" } },

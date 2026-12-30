@@ -316,6 +316,19 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 	}
 }
 
+func TestMissingDeliveryAfterCheck(t *testing.T) {
+	h := &Handler{now: time.Now}
+	h.harness.isolation = map[string]workerIsolation{"worker": {seen: time.Now(), deliveryBoot: "boot", continuePR: true}}
+	d := restjobs.Delivery{Worker: "worker", Provider: restjobs.ProviderGitHub, State: "refused", Failure: restjobs.FailureNotFound}
+	for _, reason := range []string{"missing", "change_missing"} {
+		view := h.deliveryView("job", d, false)
+		if view.Reason != reason || !view.CanRetry || view.CanCheck {
+			t.Errorf("want %s with retry, got %+v", reason, view)
+		}
+		d.Continuation = true
+	}
+}
+
 func TestCompletedDeliveryProjection(t *testing.T) {
 	m := newTestManager(t, managerConfig(4, 8, 8))
 	h := newPrincipalTestHandler(t, m, restserver.PrincipalConfig{ID: "alice", Role: "submitter", Enabled: true})
