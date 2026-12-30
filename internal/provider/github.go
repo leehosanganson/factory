@@ -84,7 +84,7 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 			return Outcome{}, err
 		}
 		// A delayed head can exhaust the read budget before the description
-		// edit. The pinned review and exact new commit prove the push even
+		// edit. The pinned review and exact new commit prove arrival even
 		// then. An unchanged commit still needs the managed run marker.
 		if pr.Head.SHA != request.Commit || (request.PreviousCommit == request.Commit && managedReview(pr.Body) && !strings.Contains(pr.Body, jobMarker(request.JobID))) {
 			return Outcome{}, ErrPublicationAbsent
@@ -188,15 +188,17 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 	}
 	outcome := outcomeFor(created, request, branch)
-	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
 	if found || request.needsNumber() {
 		patch := request.reviewPatch(created)
 		if patch == nil {
 			return outcome, nil
 		}
 		var updated PullRequest
-		err := g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), patch, &updated)
-		if err == nil && (updated.Number != outcome.Number || !validPullRequest(updated, request, branch)) {
+		status, _, err := g.callJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), patch, &updated)
+		if err != nil {
+			return Outcome{}, descriptionError(status)
+		}
+		if updated.Number != outcome.Number || !validPullRequest(updated, request, branch) {
 			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
 		}
 	}

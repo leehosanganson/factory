@@ -122,6 +122,24 @@ func TestConfirmAfterHeadOutlastsDescriptionEdit(t *testing.T) {
 	}
 }
 
+func TestConfirmDescriptionResponse(t *testing.T) {
+	for code, reason := range map[int]string{401: "description_permission", 403: "description_permission", 404: "description_missing", 422: "description_invalid", 503: ""} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+			http.Error(w, "private detail", code)
+		}))
+		g := newGitHubPublisher("test", srv.Client(), srv.URL, nil)
+		_, err := g.patchContinuation(t.Context(), PublishRequest{Repository: "acme/widget", PullNumber: 3}, []byte("{}"))
+		srv.Close()
+		if reason == "" {
+			if !errors.Is(err, ErrUncertain) {
+				t.Errorf("%d: %v", code, err)
+			}
+		} else if err != ReviewRefusal(reason) || errors.Is(err, ErrPushRefused) || !strings.Contains(err.Error(), "The commit arrived") {
+			t.Errorf("%d: %v", code, err)
+		}
+	}
+}
+
 func TestConfirmFastForwardHead(t *testing.T) {
 	worktree, first := gitLabPushWorktree(t)
 	bare := t.TempDir()
@@ -139,7 +157,30 @@ func TestConfirmFastForwardHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	push(strings.TrimSpace(second), first)
+	second = strings.TrimSpace(second)
+	push(second, first)
+	r := PublishRequest{JobID: testJobID, Repository: "acme/widget", Branch: JobBranch(testJobID), PreviousCommit: strings.Repeat("a", 40), Commit: first, Worktree: worktree, BaseBranch: "main", Title: "Fix", PullNumber: 3}
+	pr := PullRequest{Number: 3, URL: "https://github.com/acme/widget/pull/3", State: "open", Body: reviewBody("", "old", "earlier")}
+	pr.Head.Ref, pr.Head.Repo.FullName = r.Branch, r.Repository
+	pr.Base.Ref, pr.Base.Repo.FullName = r.BaseBranch, r.Repository
+	for _, head := range []string{second, strings.Repeat("d", 40)} {
+		pr.Head.SHA = head
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) { json.NewEncoder(w).Encode(pr) }))
+		g := newGitHubPublisher("test", srv.Client(), srv.URL, nil)
+		_, err := g.Reconcile(t.Context(), r)
+		srv.Close()
+		if !errors.Is(err, ErrPublicationAbsent) {
+			t.Fatalf("expected a missing correction for another head, got %v", err)
+		}
+		f := newFakeGitLab(t)
+		mr := f.mergeRequest(3, func(m map[string]any) { m["sha"] = head })
+		f.list = func(string) string { return "[" + mr + "]" }
+		req := gitLabTestRequest()
+		req.Commit = first
+		if _, err := f.publisher(t, noPush).Reconcile(t.Context(), req); err == nil || len(f.seen()) != 1 {
+			t.Fatal("GitLab failed to check and reject a descendant or unrelated head")
+		}
+	}
 }
 
 func TestConfirmGitLabStopsAtChangedIdentity(t *testing.T) {

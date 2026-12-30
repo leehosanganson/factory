@@ -166,11 +166,13 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 	if !g.validMergeRequest(result, request) {
 		return Outcome{}, fmt.Errorf("%w: GitLab merge request identity mismatch", ErrUncertain)
 	}
-	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
 	if found || request.needsNumber() {
 		var updated gitLabMergeRequest
 		err := g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(result.IID)), request.updateText(result.IID, "description"), &updated)
-		if err == nil && (updated.IID != result.IID || !g.validMergeRequest(updated, request)) {
+		if errors.Is(err, ErrDescriptionRefused) {
+			return Outcome{}, err
+		}
+		if err != nil || updated.IID != result.IID || !g.validMergeRequest(updated, request) {
 			return Outcome{}, fmt.Errorf("%w: GitLab merge request update identity mismatch", ErrUncertain)
 		}
 	}
@@ -297,6 +299,9 @@ func (g *GitLabPublisher) doJSON(ctx context.Context, method, endpoint string, b
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if method == http.MethodPut {
+			return descriptionError(resp.StatusCode)
+		}
 		return fmt.Errorf("GitLab API returned HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGitLabResponseBytes+1))

@@ -47,7 +47,7 @@ func (s *PostgresStore) RecordDeliveryIntent(a AttemptHandle, commit string, tex
 
 // The delivery row is the durable timer. An automatic check is the same task
 // as a manual check; only the Controller needs to know which wait comes next.
-const autoQueued = `('check1','check2','check3')`
+const autoQueued = `('check1','check2','check3','now1','now2','now3')`
 const autoTaken = `('checking1','checking2','checking3')`
 const nextCheck = `CASE state WHEN 'checking1' THEN 'check2' WHEN 'checking2' THEN 'check3' ELSE 'uncertain' END`
 
@@ -121,7 +121,7 @@ const deliveryState = `CASE
  WHEN d.state IN ('checking','sending') AND d.changed_at < now()-interval '2 minutes' THEN 'uncertain'
  ELSE d.state END`
 
-const deliveryDue = `(d.state IN ('send','check') OR (d.state IN ` + autoQueued + ` AND d.changed_at <= now() -
+const deliveryDue = `(d.state IN ('send','check','now1','now2','now3') OR (d.state IN ` + autoQueued + ` AND d.changed_at <= now() -
  CASE d.state WHEN 'check1' THEN interval '5 seconds' WHEN 'check2' THEN interval '15 seconds' ELSE interval '45 seconds' END))`
 
 func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[string]Delivery, error) {
@@ -177,7 +177,9 @@ func (s *PostgresStore) queueDelivery(ctx context.Context, id string, check bool
 	} else if err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET state=$2,allowed=$4<>'',version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND (`+deliveryState+`=$3 OR ($2='check' AND d.state IN `+autoQueued+`)) AND ($4='' OR commit_id=$4) AND `+latestDelivery, id, to, from, commit)
+	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET
+ state=CASE WHEN d.state IN `+autoQueued+` THEN 'now'||right(d.state,1) ELSE $2 END,
+ allowed=$4<>'',version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND (`+deliveryState+`=$3 OR ($2='check' AND d.state IN `+autoQueued+`)) AND ($4='' OR commit_id=$4) AND `+latestDelivery, id, to, from, commit)
 	if err != nil {
 		return err
 	}
@@ -220,7 +222,7 @@ func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot str
 	}
 	err = tx.QueryRowContext(ctx, `UPDATE factory_deliveries AS d SET boot_id=$2,owner_hash=$3,tries=d.tries+CASE WHEN d.state='send' THEN 1 ELSE 0 END,
  version=d.version+CASE WHEN d.state IN `+autoQueued+` THEN 1 ELSE 0 END,
- state=CASE d.state WHEN 'send' THEN 'sending' WHEN 'check1' THEN 'checking1' WHEN 'check2' THEN 'checking2' WHEN 'check3' THEN 'checking3' ELSE 'checking' END,changed_at=clock_timestamp()
+ state=CASE WHEN d.state='send' THEN 'sending' WHEN d.state IN `+autoQueued+` THEN 'checking'||right(d.state,1) ELSE 'checking' END,changed_at=clock_timestamp()
  FROM factory_rest_remote_publication_policy p WHERE p.job_id=d.job_id AND p.generation=d.generation AND d.job_id=$1 AND `+deliveryDue+`
  RETURNING d.job_id,d.version,d.state<>'sending',d.commit_id,d.description,p.policy_json,d.allowed`, d.JobID, boot, hash[:]).Scan(&d.JobID, &d.Version, &d.Check, &d.Commit, &description, &policy, &d.Allowed)
 	if errors.Is(err, sql.ErrNoRows) {

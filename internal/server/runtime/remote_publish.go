@@ -97,7 +97,7 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 	if errors.Is(err, restprovider.ErrWorkflowPermission) {
 		return restjobs.RemotePublicationResult{}, restprovider.ErrWorkflowPermission
 	}
-	if errors.Is(err, restprovider.ErrPushRefused) {
+	if errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrDescriptionRefused) {
 		var reason restprovider.ReviewRefusal
 		if errors.As(err, &reason) {
 			return restjobs.RemotePublicationResult{}, reason

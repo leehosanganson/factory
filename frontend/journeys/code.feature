@@ -56,6 +56,18 @@ Feature: Work on code in a folder
       | GitHub |
       | GitLab |
 
+  @phone
+  Scenario Outline: The service refuses the description update on <host>
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where "<host>" denied the description update
+    Then I see why the text did not change even though the commit arrived
+
+    Examples:
+      | host   |
+      | GitHub |
+      | GitLab |
+
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work
     And I am signed in

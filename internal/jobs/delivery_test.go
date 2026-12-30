@@ -64,7 +64,7 @@ func TestAutomaticCorrectionCheck(t *testing.T) {
 }
 
 func TestAutomaticDeliveryChecks(t *testing.T) {
-	for _, end := range []string{"confirmed", "no answer", "lost acknowledgement", "absent"} {
+	for _, end := range []string{"confirmed", "no answer", "lost acknowledgement", "absent", "manual"} {
 		t.Run(end, func(t *testing.T) {
 			s, a, _ := initialDelivery(t)
 			ctx, id, worker := t.Context(), a.Job.ID, a.Attempt.WorkerID
@@ -95,7 +95,13 @@ func TestAutomaticDeliveryChecks(t *testing.T) {
 				}
 				age(seconds - 2)
 				take(false)
-				age(seconds + 1)
+				if end == "manual" && i == 0 {
+					for range 2 {
+						must(t, s.QueueDelivery(ctx, id, true))
+					}
+				} else {
+					age(seconds + 1)
+				}
 				if i == 1 {
 					var err error
 					s, err = NewPostgresStore(s.db, testConfig())
@@ -122,11 +128,11 @@ func TestAutomaticDeliveryChecks(t *testing.T) {
 					take(false)
 					return
 				}
-				must(t, s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, end == "absent"))
+				must(t, s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, end == "absent" || end == "manual"))
 			}
 			age(300)
 			take(false)
-			if end == "absent" {
+			if end == "absent" || end == "manual" {
 				state("refused")
 				return
 			}
@@ -134,6 +140,29 @@ func TestAutomaticDeliveryChecks(t *testing.T) {
 			must(t, s.QueueDelivery(ctx, id, true))
 			take(true)
 		})
+	}
+}
+
+func TestDeliveryDescriptionRefused(t *testing.T) {
+	s, a, _ := initialDelivery(t)
+	ctx, id := t.Context(), a.Job.ID
+	reason := Failure("description_permission")
+	must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: reason}, RemotePublicationResult{}))
+	for range 2 {
+		_, err := s.db.Exec("UPDATE factory_deliveries SET changed_at=now()-interval '5 minutes'")
+		must(t, err)
+		rows, err := s.Deliveries(ctx, []string{id})
+		must(t, err)
+		if rows[id].State != "refused" || rows[id].Failure != reason || s.QueueDelivery(ctx, id, true) == nil {
+			t.Fatal("description refusal became checkable")
+		}
+		if d, err := s.TakeDelivery(ctx, a.Attempt.WorkerID, "boot"); err != nil || d != nil {
+			t.Fatal("unexpected automatic check", err)
+		}
+		must(t, s.QueueDelivery(ctx, id, false))
+		d, err := s.TakeDelivery(ctx, a.Attempt.WorkerID, "boot")
+		must(t, err)
+		must(t, s.ResolveCheckedDelivery(ctx, id, a.Attempt.WorkerID, "boot", d.OwnerToken, d.Version, nil, true, nil, reason))
 	}
 }
 

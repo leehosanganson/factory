@@ -198,20 +198,6 @@ func TestPostgresMissingCorrectionHTTP(t *testing.T) {
 	}
 	detail := "/v1/threads/" + ticket.Thread.ID
 	path := "/v1/jobs/" + job
-	person("GET", detail, 200, `"state":"uncertain"`)
-	person("POST", path+"/publish", 409, "delivery_uncertain")
-	person("POST", path+"/publication-check", 202, `"checking":true`)
-	const poll = "/v1/worker/delivery"
-	w := remoteRequest(h, poll, `{"worker_id":"http-worker","boot_id":"http-boot"}`, remoteTestSecret)
-	var check struct{ Task restjobs.DeliveryTask }
-	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &check) != nil {
-		t.Fatal("claim check", w.Code)
-	}
-	task := check.Task
-	if !task.Check || task.JobID != job || task.Commit != next || task.Policy.PreviousCommit != commit {
-		t.Fatal("missing correction check")
-	}
-
 	github := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/7" {
 			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
@@ -222,19 +208,45 @@ func TestPostgresMissingCorrectionHTTP(t *testing.T) {
 	}))
 	defer github.Close()
 	reader := restprovider.NewGitHubPublisherWithTokenPushAt(github.URL, "test", github.Client(), nil)
-	p := task.Policy
-	_, err = reader.Reconcile(t.Context(), restprovider.PublishRequest{JobID: job, Worktree: t.TempDir(), Title: "Correction", Commit: task.Commit, Repository: p.Repository, BaseBranch: p.BaseBranch, Branch: p.Branch, PullNumber: p.PullNumber, PreviousCommit: p.PreviousCommit})
-	if err != restprovider.ErrPublicationAbsent {
-		t.Fatalf("expected missing correction, got %v", err)
-	}
-	body := fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"http-boot","owner_token":%q,"job_id":%q,"version":%d,"absent":true}`, task.OwnerToken, job, task.Version)
-	if w := remoteRequest(h, poll, body, remoteTestSecret); w.Code != 204 {
-		t.Fatal("report missing correction", w.Code)
+	const poll = "/v1/worker/delivery"
+	for range 3 {
+		person("GET", detail, 200, `"checking":true`)
+		person("POST", path+"/publish", 409, "delivery_uncertain")
+		person("POST", path+"/publication-check", 202, `"checking":true`)
+		w := remoteRequest(h, poll, `{"worker_id":"http-worker","boot_id":"http-boot"}`, remoteTestSecret)
+		var check struct{ Task restjobs.DeliveryTask }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &check) != nil {
+			t.Fatal("claim check", w.Code)
+		}
+		task := check.Task
+		if !task.Check || task.JobID != job || task.Commit != next || task.Policy.PreviousCommit != commit {
+			t.Fatal("missing correction check")
+		}
+		p := task.Policy
+		_, err = reader.Reconcile(t.Context(), restprovider.PublishRequest{JobID: job, Worktree: t.TempDir(), Title: "Correction", Commit: task.Commit, Repository: p.Repository, BaseBranch: p.BaseBranch, Branch: p.Branch, PullNumber: p.PullNumber, PreviousCommit: p.PreviousCommit})
+		if err != restprovider.ErrPublicationAbsent {
+			t.Fatalf("expected missing correction, got %v", err)
+		}
+		body := fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"http-boot","owner_token":%q,"job_id":%q,"version":%d,"absent":true}`, task.OwnerToken, job, task.Version)
+		if w := remoteRequest(h, poll, body, remoteTestSecret); w.Code != 204 {
+			t.Fatal("report missing correction", w.Code)
+		}
 	}
 	person("GET", detail, 200, `"state":"refused"`)
 	person("GET", detail, 200, `"reason":"change_missing"`)
 	person("GET", detail, 200, `"can_retry":true`)
 	person("POST", path+"/publish", 202, `"state":"sending"`)
+	w := remoteRequest(h, poll, `{"worker_id":"http-worker","boot_id":"http-boot"}`, remoteTestSecret)
+	var check struct{ Task restjobs.DeliveryTask }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &check) != nil || check.Task.Check {
+		t.Fatal("missing retry", w.Code)
+	}
+	body := fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"http-boot","owner_token":%q,"job_id":%q,"version":%d,"absent":true,"failure":"description_permission"}`, check.Task.OwnerToken, job, check.Task.Version)
+	if w := remoteRequest(h, poll, body, remoteTestSecret); w.Code != 204 {
+		t.Fatal("report refused description", w.Code)
+	}
+	person("GET", detail, 200, "The commit arrived, but the description was not updated. Access was denied. Check permissions.")
+	person("POST", path+"/publication-check", 409, "delivery_uncertain")
 }
 
 func TestPostgresHeldDelivery(t *testing.T) {

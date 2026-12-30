@@ -184,7 +184,7 @@ func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.Deliv
 	} else {
 		out, err = p.Publish(ctx, request)
 		if err != nil {
-			if errors.Is(err, restprovider.ErrPushRefused) {
+			if errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrDescriptionRefused) {
 				return nil, true, refusalReason(err)
 			}
 			return nil, errors.Is(err, restprovider.ErrNotSent), ""
