@@ -29,6 +29,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 const (
@@ -164,6 +165,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 		return out.write(resultDir)
 	}
+	var checkStart string
+	if r.spec.SkipUnchanged {
+		checkStart = restworker.CleanProjectCommit(ctx, r.project, "HEAD")
+	}
 	var base map[string]fileState
 	if !r.spec.TextOnly {
 		base, err = manifest(r.project)
@@ -247,7 +252,9 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
-	skip := advisory && r.spec.SkipUnchanged && len(changes.changed) == 0 && len(changes.deleted) == 0 && len(changes.skipped) == 0
+	// A patch does not capture local commits or staged edits.
+	skip := runErr == nil && checkStart != "" && len(changes.changed) == 0 && len(changes.deleted) == 0 && len(changes.skipped) == 0 &&
+		restworker.CleanProjectCommit(ctx, r.project, checkStart) != ""
 	if runErr == nil && advisory && !skip && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, changes, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
@@ -285,7 +292,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 	} else {
 		out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
-		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != "", ProjectUnchanged: skip}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	}
 	out.status.Usage = task.Usage.Report()

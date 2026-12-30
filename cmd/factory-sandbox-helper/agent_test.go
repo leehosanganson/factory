@@ -43,6 +43,12 @@ case "$prompt" in *"Earlier ticket history"*) echo history > history.txt ;; esac
 key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$GEMINI_API_KEY"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
+case "$prompt" in
+  *"empty commit"*) git commit -q --allow-empty -m empty || exit 1 ;;
+  *"staged edit"*) echo staged > README.md && git add README.md && git show HEAD:README.md > README.md || exit 1 ;;
+  *"status error"*) git config status.showUntrackedFiles invalid || exit 1 ;;
+  *"status warning"*) ln -s rules ../rules && git config core.excludesFile "$PWD/../rules" || exit 1 ;;
+esac
 case "$prompt" in *"answer only"*) echo '{"type":"result","subtype":"success","result":"answered"}'; exit 0 ;; esac
 case "$prompt" in *fail*) echo draft > draft.txt; exit 3 ;; esac
 case "$prompt" in *"many files"*) mkdir many; i=0; while [ $i -le 10000 ]; do : > "many/$i"; i=$((i+1)); done ;; esac
@@ -561,13 +567,34 @@ func TestSandboxAdvisoryBudgetPreservesAgentWork(t *testing.T) {
 
 func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	fakeAgentEnv(t)
+	for _, change := range []string{"empty commit", "staged edit", "status error", "status warning"} {
+		t.Run(change, func(t *testing.T) {
+			spec := agentJob("claude", "anthropic")
+			spec.Prompt = change + ", answer only"
+			spec.SkipUnchanged = true
+			spec.Checks = []sandbox.CheckSpec{{Name: "tests", Argv: []string{"sh", "-c", "touch ../started"}, Advisory: true, TimeoutSeconds: 30}}
+			got := runAgent(t, spec, baseProject, nil)
+			if _, err := os.Stat(filepath.Join(got.scratch, "started")); err != nil || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed || got.result.Reply != "answered" {
+				t.Fatalf("marker: %v, result: %+v", err, got.result)
+			}
+		})
+	}
+	t.Run("website check on host", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Prompt = "answer only"
+		spec.SkipUnchanged = true
+		got := runAgent(t, spec, baseProject, nil)
+		if got.result.Reply != "answered" || !got.result.Status.ProjectUnchanged {
+			t.Fatal("missing confirmation for host check")
+		}
+	})
 	t.Run("answer only", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Prompt = "answer only"
 		spec.SkipUnchanged = true
 		spec.Checks = []sandbox.CheckSpec{{Name: "tests", Argv: []string{"sh", "-c", "touch ../started"}, Advisory: true, TimeoutSeconds: 30}}
 		got := runAgent(t, spec, baseProject, nil)
-		if _, err := os.Stat(filepath.Join(got.scratch, "started")); !os.IsNotExist(err) || len(got.result.Checks) != 0 || got.result.Reply != "answered" {
+		if _, err := os.Stat(filepath.Join(got.scratch, "started")); !os.IsNotExist(err) || len(got.result.Checks) != 0 || !got.result.Status.ProjectUnchanged || got.result.Reply != "answered" {
 			t.Fatalf("marker: %v, result: %+v", err, got.result)
 		}
 		spec.SkipUnchanged = false

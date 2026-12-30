@@ -133,7 +133,7 @@ func (s JobSpec) Validate() error {
 	if s.FreshHistory != "" && (!s.Resume || len(s.Prompt)+len(s.FreshHistory) > MaxPromptBytes || !utf8.ValidString(s.FreshHistory)) {
 		return errors.New("invalid fresh session history")
 	}
-	if s.SkipUnchanged && (len(s.Checks) == 0 || !s.Checks[0].Advisory) {
+	if s.SkipUnchanged && (s.Mode != ModeAgent || s.TextOnly || len(s.Checks) > 0 && !s.Checks[0].Advisory) {
 		return errors.New("only advisory checks can be skipped on an unchanged project")
 	}
 	if s.TextOnly && (s.Mode != ModeAgent || !harness.SupportsTextOnly(s.Adapter) || s.Resume || len(s.Checks) != 0) {

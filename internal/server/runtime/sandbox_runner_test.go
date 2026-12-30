@@ -677,9 +677,21 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	grants.allRevoked(t)
 }
 
+func TestSandboxedAnswerNeedsConfirmationToSkipChecks(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		return succeeded("Answered.").write(t, resultDir)
+	}
+	finish, _, _, err, host := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, t.Context(), agent)
+	checks := finish.Evidence.Checks
+	if err != nil || host || finish.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationNotCompleted || containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("sandbox answer: %+v error=%v", finish, err)
+	}
+}
+
 func TestSandboxedAnswerSkipsAutomaticChecks(t *testing.T) {
 	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
 		result := succeeded("The links work.")
+		result.status.ProjectUnchanged = true
 		return result.write(t, resultDir)
 	}
 	finished, _, _, err, ranOnHost := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, t.Context(), agent)
@@ -729,6 +741,7 @@ exec "`+git+`" "$@"
 				}
 				result := succeeded("Answered.")
 				if tc.late {
+					result.status.ProjectUnchanged = true
 					mustWrite(t, flag, "", 0600)
 				} else {
 					if err := os.Remove(flag); err != nil {

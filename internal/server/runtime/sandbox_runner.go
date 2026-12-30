@@ -467,8 +467,8 @@ func (a sandboxAgent) runAttempt(ctx context.Context, jobID string, generation i
 const sandboxPausedSentence = "You were paused so that the notes above could reach you. Your work so far is in the working folder, so continue from there."
 
 // sandboxTurns runs the turns of one sandboxed attempt. Each turn is a new container with its own
-// network and gateway grant, on the attempt's worktree and state. Every turn runs the attempt's planned
-// checks.
+// network and gateway grant, on the attempt's worktree and state. A turn can skip advisory checks
+// only if the host and every turn so far confirmed a clean project.
 //
 // A turn that a steer note interrupts is stopped the way a person's stop is: its work and state are kept
 // and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
@@ -506,7 +506,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	a := t.agent
 	t.checkResults = nil
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
-	spec.SkipUnchanged = t.skipUnchanged && len(t.checks) > 0 && t.checks[0].Advisory
+	spec.SkipUnchanged = t.skipUnchanged && !turn.TextOnly && (len(t.checks) == 0 || t.checks[0].Advisory)
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}
@@ -556,13 +556,16 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 		turn.Usage.Add(*result.Status.Usage)
 	}
 	expected := t.checks
-	if spec.SkipUnchanged {
-		// A later turn may only answer while handing back this turn's edits.
-		t.skipUnchanged = !slices.ContainsFunc(bundle.Files, func(file sandbox.File) bool {
+	t.skipUnchanged = false
+	if spec.SkipUnchanged && len(result.Checks) == 0 {
+		hasPatch := slices.ContainsFunc(bundle.Files, func(file sandbox.File) bool {
 			return file.Path == sandbox.PatchDeleted || strings.HasPrefix(file.Path, sandbox.PatchFilesDir+"/")
 		})
-		if t.skipUnchanged && len(result.Checks) == 0 {
+		if !hasPatch {
+			// An older helper may omit results based on the patch alone.
+			// Keep the reply, but report unfinished checks without confirmation.
 			expected = nil
+			t.skipUnchanged = result.Status.ProjectUnchanged
 		}
 	}
 	if ctx.Err() != nil {
