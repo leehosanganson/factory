@@ -231,7 +231,7 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 	}
 	path := os.Getenv("PATH")
 	for _, edited := range []bool{false, true} {
-		source, dir, head, base := draftTicket(t, true)
+		source, dir, head, _ := draftTicket(t, true)
 		want := "one\ntwo\nthree\nfour\nfive\nsix\nseven\n"
 		if edited {
 			want = draftText
@@ -245,7 +245,7 @@ func TestReviewMergeStoppedInside(t *testing.T) {
 		nestedWrite(t, filepath.Join(source, "hidden"), "project")
 		nestedGit(t, source, "add", ".")
 		nestedGit(t, source, "commit", "-m", "track")
-		base = nestedGit(t, source, "rev-parse", "HEAD")
+		base := nestedGit(t, source, "rev-parse", "HEAD")
 		bin := t.TempDir()
 		nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf("#!/bin/sh\ncase \" $* \" in *' merge '*) printf half > list; printf 'output\\n' > .gitignore; printf half > output; printf half > hidden; kill -9 $$;; esac\nexec %q \"$@\"\n", real))
 		if err := os.Chmod(filepath.Join(bin, "git"), 0700); err != nil {
