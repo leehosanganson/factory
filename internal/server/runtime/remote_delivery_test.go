@@ -70,16 +70,19 @@ func TestDeliveryWorker(t *testing.T) {
 	c.SetPullRequest("# My change\n\nMy explanation")
 	d.Text, _ = json.Marshal(c)
 	d.Check = true
-	if _, absent, _ := runDelivery(t.Context(), p, d, "worktree"); !absent || p.calls != 0 {
+	if _, absent, reason := runDelivery(t.Context(), p, d, "worktree"); !absent || reason != "" || p.calls != 0 {
 		t.Fatal("check wrote or missed absence")
 	}
 	d.Text = json.RawMessage(`{"digest":"missing"}`)
 	p.last = restprovider.PublishRequest{}
-	if _, absent, _ := runDelivery(t.Context(), p, d, "worktree"); !absent || p.calls != 0 || p.last.Commit != d.Commit || p.last.JobID != d.JobID || p.last.Title == "" {
+	if _, absent, reason := runDelivery(t.Context(), p, d, "worktree"); !absent || reason != "" || p.calls != 0 || p.last.Commit != d.Commit || p.last.JobID != d.JobID || p.last.Title == "" {
 		t.Error("did not check by identity without a description")
 	}
 	d.Text, _ = json.Marshal(c)
 	d.Check = false
+	if _, absent, denied := runDelivery(t.Context(), &remotePublisherFake{err: restprovider.ErrWorkflowPermission}, d, "worktree"); !absent || denied != restjobs.FailureWorkflowPermission {
+		t.Fatal("retry lost workflow refusal")
+	}
 	runDelivery(t.Context(), p, d, "worktree")
 	if p.calls != 1 || p.last.Commit != d.Commit || !strings.Contains(p.last.Summary, "My explanation") || p.last.Title != "My change" {
 		t.Fatal(p.last)

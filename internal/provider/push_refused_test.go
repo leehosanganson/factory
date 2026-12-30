@@ -11,14 +11,33 @@ import (
 	"testing"
 )
 
+func TestWorkflowPushRefused(t *testing.T) {
+	ref := "abc:refs/heads/factory/job/test"
+	output := "To https://github.com/a/b.git\n!\t" + ref + "\t[remote rejected] (refusing to allow a GitHub App to create or update workflow `.github/workflows/build.yml` without `workflows` permission)\nDone\n"
+	if pushRefusal(1, output, "", "https://github.com/a/b.git", ref) != ErrWorkflowPermission {
+		t.Fatal("workflow rejection treated as possible write")
+	}
+	for _, other := range []string{output + "extra\n", strings.Replace(output, ref, "wrong", 1), strings.Replace(output, "[remote rejected]", "[remote failure]", 1)} {
+		if pushRefusal(1, other, output, "https://github.com/a/b.git", ref) != nil {
+			t.Fatal("ambiguous response treated as proof of refusal")
+		}
+	}
+}
+
 func TestPublishPushRefusal(t *testing.T) {
-	for _, name := range []string{"hook", "missing", "non-fast-forward", "locked", "killed", "unknown"} {
+	for _, name := range []string{"local", "workflow", "hook", "missing", "non-fast-forward", "locked", "killed", "unknown"} {
 		t.Run(name, func(t *testing.T) {
 			worktree, commit := gitLabPushWorktree(t)
 			bare := t.TempDir()
 			runGit(t, bare, "init", "--bare", "-q")
 			want := ErrPushRefused
 			switch name {
+			case "local":
+				commit = strings.Repeat("a", 40)
+				want = ErrNotSent
+			case "workflow":
+				want = ErrWorkflowPermission
+				recordGitArgv(t, `case " $* " in *' push --porcelain '*) for ref do :; done; printf 'To github\n!\t%s\t[remote rejected] (refusing to allow a GitHub App to create or update workflow \140.github/workflows/sensitive-message.yml\140 without \140workflows\140 permission)\nDone\n' "$ref"; exit 1 ;; esac`)
 			case "hook":
 				if err := os.WriteFile(filepath.Join(bare, "hooks", "pre-receive"), []byte("#!/bin/sh\necho sensitive-message >&2\nexit 1\n"), 0o700); err != nil {
 					t.Fatal(err)

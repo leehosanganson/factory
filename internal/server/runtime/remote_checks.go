@@ -277,15 +277,11 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		}
 		printed = checkoutput.Recorder{}
 		checkEnv, marker, cleanup := checkoutput.Environment(env, scratch, paths, readErr)
-		outcome, skipped := runRemoteCheck(ctx, runner, workdir, check.Argv, checkEnv, marker, budgetEnd, &printed)
+		outcome, detail := runRemoteCheck(ctx, runner, workdir, check.Argv, checkEnv, marker, budgetEnd, &printed)
 		cleanup()
-		evidence.Checks[i].Outcome = outcome
+		evidence.Checks[i].Outcome, evidence.Checks[i].Detail = outcome, detail
 		printed.Record(&evidence.Checks[i], plan.redact)
-		if skipped {
-			evidence.Checks[i].Detail = restjobs.VerificationSkippedDetail
-			continue
-		}
-		if outcome == restjobs.VerificationPassed {
+		if outcome == restjobs.VerificationPassed || detail == restjobs.VerificationSkippedDetail {
 			continue
 		}
 		if outcome == restjobs.VerificationCanceled {
@@ -315,31 +311,45 @@ func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, erro
 	return remoteChangesGit(ctx, workdir, env, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--").Output()
 }
 
+func checkTimeLimit() string {
+	limit := remoteCheckTimeout.String()
+	if remoteCheckTimeout%time.Minute == 0 {
+		limit = fmt.Sprintf("%d minutes", remoteCheckTimeout/time.Minute)
+	}
+	return "Time ran out (" + limit + " per check)."
+}
+
+const checkBudgetLimit = "Time ran out (checks share 40% of the remaining run time)."
+
 // runRemoteCheck runs one check under the per-check timeout and the remaining
 // budget. The process group is killed on timeout or cancellation.
-func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, marker string, budgetEnd time.Time, printed *checkoutput.Recorder) (outcome string, skipped bool) {
+func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, marker string, budgetEnd time.Time, printed *checkoutput.Recorder) (string, string) {
 	if ctx.Err() != nil {
-		return restjobs.VerificationCanceled, false
+		return restjobs.VerificationCanceled, ""
 	}
-	limit := min(remoteCheckTimeout, time.Until(budgetEnd))
-	if limit <= 0 {
-		return restjobs.VerificationNotCompleted, false
+	remaining := time.Until(budgetEnd)
+	if remaining <= 0 {
+		return restjobs.VerificationNotCompleted, checkBudgetLimit
 	}
+	limit := min(remoteCheckTimeout, remaining)
 	checkCtx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
 	printed.Start()
 	code, err := runner.Run(checkCtx, workdir, argv, printed, env)
 	switch {
 	case ctx.Err() != nil:
-		return restjobs.VerificationCanceled, false
+		return restjobs.VerificationCanceled, ""
 	case checkCtx.Err() != nil:
-		return restjobs.VerificationNotCompleted, false
-	case checkoutput.Skipped(code, marker):
-		return restjobs.VerificationNotCompleted, true
+		if remaining < remoteCheckTimeout {
+			return restjobs.VerificationNotCompleted, checkBudgetLimit
+		}
+		return restjobs.VerificationNotCompleted, checkTimeLimit()
+	case err == nil && checkoutput.Skipped(code, marker):
+		return restjobs.VerificationNotCompleted, restjobs.VerificationSkippedDetail
 	case err == nil:
-		return restjobs.VerificationPassed, false
+		return restjobs.VerificationPassed, ""
 	default:
-		return restjobs.VerificationFailed, false
+		return restjobs.VerificationFailed, ""
 	}
 }
 

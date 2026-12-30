@@ -32,16 +32,19 @@ const (
 func GitPushBranchToGitLab(ctx context.Context, remote GitLabRemote, token, repository, worktree, branch, commit string) error {
 	host, err := gitLabHost(remote.BaseURL)
 	if ctx == nil || ctx.Err() != nil || err != nil || token == "" || !restjobs.ValidGitLabProjectPath(repository) || !filepath.IsAbs(worktree) || !IsJobBranch(branch) || (remote.CAFile != "" && !filepath.IsAbs(remote.CAFile)) {
-		return errors.New("invalid GitLab branch push request")
+		return ErrNotSent
 	}
 	pushURL := remote.BaseURL + "/" + repository + ".git"
 	_, err = resolvePublicationRemote(ctx, worktree, pushURL, func(raw string) bool {
 		return MatchesGitLabRepository(raw, remote.BaseURL, repository)
 	})
 	if err != nil {
-		return err
+		return ErrNotSent
 	}
 	if err := pushIsolatedCommit(ctx, worktree, commit, branch, pushURL, gitLabCredentialArgs(), gitLabEnvironment(host, token, remote.CAFile)); err != nil {
+		if errors.Is(err, ErrNotSent) {
+			return ErrNotSent
+		}
 		if errors.Is(err, ErrPushRefused) {
 			return ErrPushRefused
 		}

@@ -143,16 +143,19 @@ func validateGitLabRequest(request PublishRequest) error {
 
 func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (Outcome, error) {
 	if ctx == nil || ctx.Err() != nil {
-		return Outcome{}, errors.New("provider request canceled")
+		return Outcome{}, ErrNotSent
 	}
 	if err := validateGitLabRequest(request); err != nil {
-		return Outcome{}, err
+		return Outcome{}, errors.Join(ErrNotSent, err)
 	}
 	if !g.configured() || g.push == nil {
-		return Outcome{}, errors.New("GitLab provider is not configured")
+		return Outcome{}, ErrNotSent
 	}
 	branch := JobBranch(request.JobID)
 	if err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit); err != nil {
+		if errors.Is(err, ErrNotSent) {
+			return Outcome{}, ErrNotSent
+		}
 		if errors.Is(err, ErrPushRefused) {
 			return Outcome{}, ErrPushRefused
 		}

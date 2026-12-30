@@ -1640,6 +1640,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	refused := held || evidence.Failure.PublicationRefused()
+	if publication != nil && publication.NotSent && (refused || publication.Uncertain || publication.Outcome != nil || status != StatusFailed && status != StatusCanceled) {
+		return ErrInvalidInput
+	}
 	if refused && (publication == nil || publication.Uncertain || publication.Outcome != nil) {
 		return ErrInvalidInput
 	}

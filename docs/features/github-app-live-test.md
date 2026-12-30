@@ -4,7 +4,7 @@ This is an **opt-in validation harness**, not a production credential feature. I
 
 ## Provisioning gate
 
-Do not run this before the sandbox is set up. An operator must first create/install a dedicated GitHub App against exactly one disposable repository named with the `-factory-live-sandbox` suffix, and configure the repository environment `github-app-live-sandbox` with required reviewers/branch protection as appropriate. The App must not be installed on production or shared repositories. Use the narrowest permissions compatible with the test: **Contents: write** for branch push/delete and **Pull requests: write** for create/read/close. No PAT fallback is supported.
+Do not run this before the sandbox is set up. An operator must first create/install a dedicated GitHub App against exactly one disposable repository named with the `-factory-live-sandbox` suffix, and configure the repository environment `github-app-live-sandbox` with required reviewers/branch protection as appropriate. The App must not be installed on production or shared repositories. Use the narrowest permissions compatible with the test: **Contents: write** for branch push/delete and **Pull requests: write** for create/read/close. No PAT fallback is supported. This test does not edit `.github/workflows/`. Keep its token restricted. For real projects, [Workflows access](rest-worker.md#github-projects) is a separate choice for the App owner.
 
 Configure these environment-scoped secrets:
 

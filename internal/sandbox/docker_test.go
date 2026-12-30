@@ -509,7 +509,9 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 	cfg.Runtime, cfg.WorkerID = "runsc", "worker-a"
 	project := t.TempDir()
 	mustWrite(t, filepath.Join(project, "src", "main.go"), "package main\n", 0o644)
-	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), testJob, treeFiles(t, project), t.TempDir())
+	job := testJob
+	job.CheckDeadline = time.Unix(1, 0)
+	bundle, err := sandbox.Run(context.Background(), newDocker(t, cfg), job, treeFiles(t, project), t.TempDir())
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -546,6 +548,7 @@ func TestDockerRunsLockedDownContainerAndReturnsResult(t *testing.T) {
 		"--cap-drop=ALL",
 		"--security-opt=no-new-privileges",
 		"--network=none",
+		"--env=FACTORY_CHECK_DEADLINE=1970-01-01T00:00:01Z",
 		"--sysctl=net.ipv6.conf.all.disable_ipv6=1",
 		"--ipc=private",
 		"--pids-limit=256",
