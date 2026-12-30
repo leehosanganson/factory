@@ -34,6 +34,14 @@ Feature: Work on code in a folder
     When I send it back with "Use a period."
     Then I can review PR number 3 before approving
 
+  Scenario: No tests match my change
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where no tests matched
+    Then the check says "1 not finished"
+    When I approve the result
+    Then Factory asks me to confirm approval
+
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work
     And I am signed in

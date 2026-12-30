@@ -72,9 +72,9 @@ func detectMakefileChecks(worktree string) map[string][]string {
 	} else if targets["test"] {
 		checks[restjobs.VerificationCheckTests] = []string{"make", "test"}
 	}
-	if targets[restjobs.VerificationCheckLint] {
+	if targets[restjobs.VerificationCheckLint] && (!targets["test-changed"] || quickMakeCheck(string(data), "lint")) {
 		checks[restjobs.VerificationCheckLint] = []string{"make", restjobs.VerificationCheckLint}
-	} else if targets["check"] && (!targets["test-changed"] || quickMakeCheck(string(data))) {
+	} else if targets["check"] && (!targets["test-changed"] || quickMakeCheck(string(data), "check")) {
 		checks[restjobs.VerificationCheckLint] = []string{"make", "check"}
 	}
 	return checks
@@ -82,7 +82,8 @@ func detectMakefileChecks(worktree string) map[string][]string {
 
 // Do not follow arbitrary prerequisites or shell scripts back into a full test
 // run. Only keep a standalone check with simple, known quick commands.
-func quickMakeCheck(makefile string) bool {
+func quickMakeCheck(makefile, name string) bool {
+	found := false
 	inCheck := false
 	for line := range strings.SplitSeq(makefile, "\n") {
 		code, _, _ := strings.Cut(line, "#")
@@ -92,7 +93,11 @@ func quickMakeCheck(makefile string) bool {
 		}
 		if !strings.HasPrefix(line, "\t") {
 			target, rest, ok := strings.Cut(code, ":")
-			inCheck = ok && strings.TrimSpace(target) == "check"
+			if !ok || strings.ContainsAny(target, " \t$=\\") || strings.HasSuffix(code, "\\") {
+				return false
+			}
+			inCheck = target == name
+			found = found || inCheck
 			if inCheck && strings.TrimSpace(rest) != "" {
 				return false
 			}
@@ -112,7 +117,7 @@ func quickMakeCheck(makefile string) bool {
 			}
 		}
 	}
-	return true
+	return found
 }
 
 func detectGoChecks(worktree string) map[string][]string {

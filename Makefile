@@ -470,8 +470,12 @@ TEST_TMPDIR ?= $(shell test -w /dev/shm && test "$$(df -Pk /dev/shm | awk 'NR ==
 IN_MEMORY = $(if $(TEST_TMPDIR),GOTMPDIR="$${GOTMPDIR:-$${TMPDIR:-/tmp}}" TMPDIR="$(TEST_TMPDIR)")
 
 test-changed:
-	@$(IN_MEMORY) GOPROXY=off GONOPROXY=none GOTOOLCHAIN=local GIT_NO_LAZY_FETCH=1 \
-	  FACTORY_TEST_POSTGRES_URL= FACTORY_REQUIRE_POSTGRES_TEST= go run -buildvcs=false ./cmd/test-changed
+	@set -e; export $(IN_MEMORY) GOPROXY=off GONOPROXY=none GOTOOLCHAIN=local GIT_NO_LAZY_FETCH=1 \
+	  FACTORY_TEST_POSTGRES_URL= FACTORY_REQUIRE_POSTGRES_TEST=; \
+	  tmp=$$(mktemp -d "$${GOTMPDIR:-$${TMPDIR:-/tmp}}/test-changed.XXXXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	  go build -buildvcs=false -o "$$tmp/tests" ./cmd/test-changed; \
+	  "$$tmp/tests" || { code=$$?; \
+	    if [ "$$code" = 77 ] && [ -n "$$FACTORY_CHECK_SKIPPED" ]; then mkdir "$$FACTORY_CHECK_SKIPPED"; else exit "$$code"; fi; }
 
 test: $(DASHBOARD)
 	$(IN_MEMORY) go test $(GO_DASHBOARD) $(PKG)

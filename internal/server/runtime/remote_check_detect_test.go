@@ -173,7 +173,13 @@ func TestDetectChecksFromProjectFiles(t *testing.T) {
 
 func TestDetectChecksAvoidsFullSuiteThroughCheck(t *testing.T) {
 	fakeToolPath(t, "make", "npm", "node")
-	for _, rule := range []string{"check:\n\tnpm run lint", "check: test", "check:\n\t$(MAKE) test", "check:\n\tgo test ./...", "check: all\nall: test", "check:\n\ttrue\n\n\tnpm test"} {
+	for _, rule := range []string{
+		"check:\nifeq (1,1)\n\tnpm test\nendif",
+		"check:\ninclude checks.mk",
+		"define suite\ncheck:\n\ttrue\nendef",
+		"check:\n\t$(RUN)",
+		"lint:\n\t$(RUN)",
+		"check:\n\tnpm run lint", "check: test", "check:\n\t$(MAKE) test", "check:\n\tgo test ./...", "check: all\nall: test", "check:\n\ttrue\n\n\tnpm test"} {
 		dir := t.TempDir()
 		writeProjectFiles(t, dir, map[string]string{"Makefile": "test:\ntest-changed:\n" + rule + "\n", "package.json": `{"scripts":{"lint":"npm test"}}`, "node_modules/.keep": ""})
 		got := detectedIDs(detectChecks(dir))

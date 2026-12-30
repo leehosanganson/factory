@@ -642,20 +642,11 @@ func capSkipped(skipped []sandbox.Skipped) ([]sandbox.Skipped, bool) {
 // access. They get the same NUL-separated paths as host checks.
 func runChecks(ctx context.Context, project, home string, changes projectChanges, checks []sandbox.CheckSpec, log io.Writer, redact func(string) string) []sandbox.CheckResult {
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + os.Getenv("TMPDIR"), "PWD=" + project}
-	list := ""
-	if f, err := os.CreateTemp(filepath.Dir(project), "changed-files-"); err == nil {
-		defer os.Remove(f.Name())
-		var data strings.Builder
-		for _, name := range slices.Concat(changes.changed, changes.deleted) {
-			data.WriteString(name)
-			data.WriteByte(0)
-		}
-		_, err = f.WriteString(data.String())
-		if f.Close() == nil && err == nil {
-			list = f.Name()
-		}
+	var data bytes.Buffer
+	for _, name := range slices.Concat(changes.changed, changes.deleted) {
+		data.WriteString(name)
+		data.WriteByte(0)
 	}
-	env = append(env, "FACTORY_CHANGED_FILES="+list)
 	results := make([]sandbox.CheckResult, len(checks))
 	stopped := false
 	for i, check := range checks {
@@ -665,19 +656,21 @@ func runChecks(ctx context.Context, project, home string, changes projectChanges
 		}
 		fmt.Fprintf(log, "== %s\n", check.Name)
 		var printed checkoutput.Recorder
-		results[i] = runCheck(ctx, project, env, check, io.MultiWriter(log, &printed), &printed)
+		checkEnv, marker, cleanup := checkoutput.Environment(env, filepath.Dir(project), data.Bytes(), nil)
+		results[i] = runCheck(ctx, project, checkEnv, marker, check, io.MultiWriter(log, &printed), &printed)
+		cleanup()
 		results[i].Name = check.Name
 		kept := restjobs.VerificationCheck{Outcome: string(results[i].Outcome)}
 		printed.Record(&kept, redact)
 		results[i].CheckOutput = sandbox.CheckOutput{Output: kept.Output, OutputTruncated: kept.OutputTruncated, DurationMS: kept.DurationMS}
-		if results[i].Outcome != sandbox.CheckPassed && !check.Advisory {
+		if results[i].Outcome != sandbox.CheckPassed && results[i].Reason != sandbox.CheckNotRun && !check.Advisory {
 			stopped = true
 		}
 	}
 	return results
 }
 
-func runCheck(ctx context.Context, project string, env []string, check sandbox.CheckSpec, log io.Writer, printed *checkoutput.Recorder) sandbox.CheckResult {
+func runCheck(ctx context.Context, project string, env []string, marker string, check sandbox.CheckSpec, log io.Writer, printed *checkoutput.Recorder) sandbox.CheckResult {
 	program := check.Argv[0]
 	if strings.Contains(program, "/") {
 		if !filepath.IsAbs(program) {
@@ -702,6 +695,8 @@ func runCheck(ctx context.Context, project string, env []string, check sandbox.C
 	err := cmd.Run()
 	var exit *exec.ExitError
 	switch {
+	case checkCtx.Err() == nil && cmd.ProcessState != nil && checkoutput.Skipped(cmd.ProcessState.ExitCode(), marker):
+		return sandbox.CheckResult{Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
 	case err == nil:
 		return sandbox.CheckResult{Outcome: sandbox.CheckPassed}
 	case checkCtx.Err() != nil:

@@ -85,7 +85,7 @@ func main() {
 	paths := changedPaths()
 	if len(paths) == 0 {
 		fmt.Println("No tests were run: no files changed.")
-		return
+		os.Exit(77)
 	}
 	classifier := exec.Command("bash", ".github/workflows/classify-ci-changes.sh", "local")
 	classifier.Stdin = bytes.NewReader(paths)
@@ -121,6 +121,7 @@ func main() {
 		run("npm", "--offline", "--prefix", "frontend", "run", "test:unit")
 	} else if !tested {
 		fmt.Println("No tests were run: no matching local unit tests for these changes.")
+		os.Exit(77)
 	}
 }
 

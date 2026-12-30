@@ -145,7 +145,7 @@ const (
 
 // ThreadCheck names the check state of a finished Thread from its latest Job. It is
 // ThreadCheckNotChecked when that Job ran no checks, ThreadCheckFailed when a check
-// did not pass, and ThreadCheckPassed with the number of checks when every check passed.
+// failed or was interrupted, and ThreadCheckPassed with the number of checks when every check passed.
 // It is empty for a deliberate choice to check it yourself, a notebook, and a Thread
 // that is not finished. The count is zero unless the state is ThreadCheckPassed.
 func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
@@ -165,10 +165,16 @@ func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
 		}
 		return ThreadCheckNotChecked, 0
 	}
+	skipped := false
 	for _, check := range evidence.Checks {
-		if check.Outcome != VerificationPassed {
+		if check.Outcome == VerificationNotCompleted && check.Detail == VerificationSkippedDetail {
+			skipped = true
+		} else if check.Outcome != VerificationPassed {
 			return ThreadCheckFailed, 0
 		}
+	}
+	if skipped {
+		return ThreadCheckNotChecked, 0
 	}
 	return ThreadCheckPassed, len(evidence.Checks)
 }

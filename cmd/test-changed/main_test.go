@@ -50,7 +50,11 @@ func TestChanged(t *testing.T) {
 			cmd.Env = append(cmd.Env, "FACTORY_CHANGED_FILES="+list)
 		}
 		out, err := cmd.CombinedOutput()
-		if (err != nil) != fail {
+		if !fail && slices.Contains(want, "No tests were run") {
+			if cmd.ProcessState.ExitCode() != 77 {
+				t.Fatalf("want skip exit 77: %v\n%s", err, out)
+			}
+		} else if (err != nil) != fail || cmd.ProcessState.ExitCode() == 77 {
 			t.Fatalf("unexpected result: %v\n%s", err, out)
 		}
 		for _, s := range want {
@@ -130,7 +134,7 @@ func TestChanged(t *testing.T) {
 	git("update-ref", "refs/remotes/origin/main", "HEAD")
 	write("internal/api/a.go", "package p\n")
 	write("go.mod", mod+"\n")
-	check(false, "internal/caller", "internal/api", "0 nearby tests")
+	check(false, "internal/caller", "internal/api", "0 nearby tests", "No tests were run")
 	write("go.mod", mod)
 	write("internal/new/fail_test.go", "package p\nimport \"testing\"\nfunc TestSelected(t *testing.T) { t.Fatal() }\n")
 	check(true, "FAIL: TestSelected")

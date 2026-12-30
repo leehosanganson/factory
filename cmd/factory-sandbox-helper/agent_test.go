@@ -538,10 +538,12 @@ func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	agentEnv(t)
 	for _, advisory := range []bool{false, true} {
 		spec := agentJob("claude", "anthropic")
-		spec.Checks = []sandbox.CheckSpec{{Name: "list", Argv: []string{"sh", "-c", `case "$FACTORY_CHANGED_FILES" in ""|"$PWD"/*) exit 1;; esac
+		spec.Checks = []sandbox.CheckSpec{
+			{Name: "skip", Argv: []string{"sh", "-c", `: > "$FACTORY_CHANGED_FILES"; echo Nothing; exit 77`}, Advisory: advisory, TimeoutSeconds: 10},
+			{Name: "list", Argv: []string{"sh", "-c", `case "$FACTORY_CHANGED_FILES" in ""|"$PWD"/*) exit 1;; esac
  printf 'README.md\0new.txt\0old.txt\0' | cmp - "$FACTORY_CHANGED_FILES"`}, Advisory: advisory, TimeoutSeconds: 10}}
 		got := runAgent(t, spec, baseProject, nil)
-		if len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed {
+		if len(got.result.Checks) != 2 || got.result.Checks[0].Reason != sandbox.CheckNotRun || got.result.Checks[0].Output != "Nothing" || got.result.Checks[1].Outcome != sandbox.CheckPassed {
 			t.Errorf("advisory %v: %+v", advisory, got.result.Checks)
 		}
 	}

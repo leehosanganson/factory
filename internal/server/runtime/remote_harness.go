@@ -636,6 +636,10 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
 		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
 		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated
+		if result.Reason == sandbox.CheckNotRun && result.DurationMS > 0 {
+			check.Detail = restjobs.VerificationSkippedDetail
+			continue
+		}
 		if result.Reason == sandbox.CheckMissingTool {
 			evidence.Checks[i].Detail = sandboxMissingToolDetail
 		}
