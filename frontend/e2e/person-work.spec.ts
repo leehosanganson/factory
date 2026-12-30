@@ -26,7 +26,7 @@ async function open(page: Page, info: TestInfo, row = ticket(), rest: Row[] = []
     const request = route.request();
     expect(request.method()).toBe('PUT');
     const { working } = request.postDataJSON();
-    expect(request.postDataJSON()).toEqual({ working: expect.any(Boolean) });
+    expect(request.postDataJSON()).toEqual({ working: expect.any(Boolean), shown: expect.objectContaining({ step: '', agent: '' }) });
     writes.push(working);
     if (intercept) return intercept(route);
     if (working) Object.assign(row, me, started);

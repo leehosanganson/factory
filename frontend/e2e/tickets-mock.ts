@@ -102,14 +102,15 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string, c
   });
   await page.route('**/ui/api/v1/threads/*/agent', async (route) => {
     const id = idOf(route);
-    const { agent, start } = route.request().postDataJSON() as { agent: string; start?: boolean };
+    const { agent, start, owner } = route.request().postDataJSON();
     state.agentPuts.push({ id, agent, start, key: route.request().headers()['idempotency-key'] });
     if (await refused(route, state.refuse?.('agent', agent))) return;
     const row = find(id)!;
+    if (owner !== undefined) Object.assign(row, owned(owner));
     row.assigned_agent = agent || undefined;
     row.updated_at = new Date().toISOString();
     let job: Job | null = null;
-    if (row.status === 'todo' && agent) {
+    if (row.status === 'todo' && agent && start !== false) {
       if (row.state) { delete row.started_at; row.state = 'working'; }
       job = { id: `job-${id}`, status: 'running', created_at: row.updated_at, updated_at: row.updated_at, specification: { repository: row.project ?? 'fixture', task: row.task ?? '' }, agent_name: agent, requested_agent: agent };
       jobs.set(id, [job]);

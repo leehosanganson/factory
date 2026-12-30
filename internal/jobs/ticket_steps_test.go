@@ -282,7 +282,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 					case "question", "comment", "answer":
 						e.AwaitingAnswer = &AwaitingAnswer{Question: "Which note?"}
 					case "reassigned":
-						if _, err := s.AssignThreadAgentAs(id, "move", "alice", false, "other", false); !errors.Is(err, ErrStepRunning) {
+						if _, err := s.AssignThreadAgentAs(id, "move", "alice", false, "other", false); !errors.Is(err, ErrStepActive) {
 							t.Fatal(err)
 						}
 					case "stop":

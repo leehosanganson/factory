@@ -45,6 +45,134 @@ func TestTicketStepWait(t *testing.T) {
 	}
 }
 
+func shownAssignment(s restjobs.ThreadSnapshot) string {
+	step := ""
+	if n := len(s.Steps); n > 0 && !s.Steps[n-1].State.Terminal() {
+		step = s.Steps[n-1].JobID
+	}
+	return fmt.Sprintf(`"shown":{"agent":%q,"owner":%q,"step":%q,"revision":%d}`, s.Thread.Agent, s.Thread.Owner, step, s.Thread.OwnerRevision())
+}
+
+func TestPostgresTicketStepAssignmentGuard(t *testing.T) {
+	for _, action := range []string{"person", "clear", "undoPair", "undoOwner", "agentUndo", "race", "legacy", "replay", "staleOwner", "staleStep"} {
+		t.Run(action, func(t *testing.T) {
+			s, h := newPostgresRemoteWorkerHTTPFixture(t)
+			setup := func() {
+				testChoosableAgents(h, "builder", "tester", "other")
+				h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}, {ID: "bob", Role: "submitter", Enabled: true}}
+			}
+			setup()
+			initial, _, err := s.CreateTicketAs("new", "alice", restjobs.Ticket{Repository: "widget", Task: "Build", Sessions: true, Criteria: []string{"Works"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := initial.Thread.ID
+			url := "/v1/threads/" + id + "/"
+			read := func() restjobs.ThreadSnapshot {
+				v, e := s.GetThread(id)
+				if e != nil {
+					t.Fatal(e)
+				}
+				return v
+			}
+			put := func(route, body, key string, want int) string {
+				t.Helper()
+				r := keyedRequest(h, http.MethodPut, url+route, body, namedPrincipalToken("alice"), key)
+				if r.Code != want {
+					t.Fatalf("%s: got %d want %d: %s", body, r.Code, want, r.Body.String())
+				}
+				return r.Body.String()
+			}
+			put("agent", `{"agent":"builder","start":false}`, "pin", 200)
+			old := shownAssignment(read())
+			person := `{"agent":"","owner":"bob",` + old + "}"
+			undo := ""
+			switch action {
+			case "staleOwner":
+				put("agent", `{"agent":"other","start":false}`, "move", 200)
+				put("owner", `{"owner":"bob",`+old+"}", "", 409)
+				put("working", `{"working":true,`+old+"}", "", 409)
+				if v := read(); v.Thread.Owner != "" || v.Thread.StartedAt != nil || v.Thread.Agent != "other" {
+					t.Fatal("stale owner or move was applied")
+				}
+				return
+			case "agentUndo":
+				put("agent", `{"agent":"other","start":false,`+old+"}", "move", 200)
+				shown := shownAssignment(read())
+				put("owner", `{"owner":"bob"}`, "", 200)
+				put("agent", `{"agent":"builder","start":false,`+shown+"}", "undo", 409)
+				if v := read(); v.Thread.Owner != "bob" || v.Thread.Agent != "other" {
+					t.Fatal("stale agent undo was applied")
+				}
+				return
+			case "race":
+				results := make(chan int, 2)
+				for actor, agent := range map[string]string{"alice": "other", "admin": "tester"} {
+					go func() {
+						results <- keyedRequest(h, http.MethodPut, url+"agent", fmt.Sprintf(`{"agent":%q,"start":false,%s}`, agent, old), namedPrincipalToken(actor), actor).Code
+					}()
+				}
+				a, b := <-results, <-results
+				if !(a == 200 && b == 409 || a == 409 && b == 200) {
+					t.Fatalf("concurrent assignments: %d %d", a, b)
+				}
+				return
+			case "undoPair", "undoOwner", "replay":
+				put("agent", person, "person", 200)
+				saved := read()
+				if saved.Thread.Owner != "bob" || saved.Thread.Agent != "" {
+					t.Fatal("split assignment")
+				}
+				undo = `{"agent":"builder","owner":"","chosen":false,"start":false,` + shownAssignment(saved) + "}"
+				if action == "replay" {
+					h = newPostgresRemoteWorkerHandler(t, s)
+					setup()
+					if !strings.Contains(put("agent", person, "person", 200), `"replayed":true`) {
+						t.Fatal("not replayed")
+					}
+					put("agent", undo, "undo", 200)
+					back := read()
+					if back.Thread.OwnerRevision() != 0 || back.Thread.Agent != "builder" || len(back.Jobs) != 0 {
+						t.Fatal("undo did not restore unchosen owner and pin")
+					}
+					return
+				}
+				if action == "undoOwner" {
+					put("owner", `{"owner":""}`, "", 200)
+					put("agent", undo, "undo", 409)
+					if v := read(); v.Thread.Owner != "" || v.Thread.Agent != "" || v.Thread.OwnerRevision() == 0 {
+						t.Fatal("undo overwrote owner change")
+					}
+					return
+				}
+			}
+			response := put("agent", `{"agent":"builder","checker":"tester"}`, "pair", 200)
+			before := read()
+			if !strings.Contains(response, fmt.Sprintf(`"active_step":%q`, before.Steps[0].JobID)) || !strings.Contains(response, fmt.Sprintf(`"owner_revision":%d`, before.Thread.OwnerRevision())) {
+				t.Fatal("missing assignment state")
+			}
+			switch action {
+			case "staleStep":
+				wrongJob := strings.Replace(shownAssignment(before), before.Steps[0].JobID, "old", 1)
+				put("agent", `{"agent":"other",`+wrongJob+"}", "stale", 409)
+			case "legacy":
+				put("agent", `{"agent":""}`, "clear", 409)
+				put("agent", `{"agent":"other"}`, "replace", 409)
+			case "undoPair":
+				put("agent", undo, "undo", 409)
+			case "clear":
+				put("agent", `{"agent":"","owner":"",`+old+"}", "clear", 409)
+			default:
+				put("agent", person, "move", 409)
+			}
+			after := read()
+			if after.Thread.Owner != before.Thread.Owner || after.Thread.Agent != "builder" || after.Steps[0] != before.Steps[0] || after.Jobs[0].Status != restjobs.StatusQueued {
+				t.Fatal("refusal changed assignment")
+			}
+		})
+	}
+}
+
 func TestPostgresTicketStepBoard(t *testing.T) {
 	for _, action := range []string{"assign", "skip", "take", "partner", "running", "person", "clear", "automatic", "build", "connected", "undo"} {
 		t.Run(action, func(t *testing.T) {
@@ -84,7 +212,7 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 			}
 			put("alice", `{"agent":"builder","checker":"tester"}`, "start", 200)
 			if action == "undo" {
-				put("alice", `{"agent":"another-checker-offline"}`, "replace", 200)
+				put("alice", `{"agent":"another-checker-offline",`+shownAssignment(read())+"}", "replace", 200)
 				must(s.FinishRemoteAttempt(claim(other), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
 			} else if action != "build" {
 				must(s.FinishRemoteAttempt(claim("builder"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
@@ -95,7 +223,8 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 			before := read()
 			i := len(before.Jobs) - 1
 			body := `{"agent":"another-checker-offline"}`
-			put("bob", body, "denied", 404)
+			guard := func(body string) string { return strings.TrimSuffix(body, "}") + "," + shownAssignment(before) + "}" }
+			put("bob", guard(body), "denied", 404)
 			switch action {
 			case "connected", "undo":
 				if action == "connected" {
@@ -107,7 +236,7 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 						return res
 					}
 					explicit := fmt.Sprintf(`{"agent":"","step":{"job_id":%q,"kind":"check","previous":"tester","action":"skip"}}`, before.Jobs[i].ID)
-					for _, choice := range []string{explicit, `{"agent":"","owner":"bob"}`, body, `{"agent":""}`} {
+					for _, choice := range []string{explicit, `{"agent":"","owner":"bob"}`, guard(body), body, `{"agent":""}`} {
 						res := assign(choice)
 						if res.Code != 403 || !strings.Contains(res.Body.String(), "agent_not_allowed") || !strings.Contains(res.Body.String(), "Only a person can change ticket steps.") {
 							t.Errorf("connected agent: %s got %d", choice, res.Code)
@@ -134,7 +263,7 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				if action == "automatic" {
 					body, code = `{"agent":"automatic"}`, "step_named"
 				}
-				if !strings.Contains(put("alice", body, "board", 409), code) {
+				if !strings.Contains(put("alice", guard(body), "board", 409), code) {
 					t.Fatal("missing reason")
 				}
 				after := read()
@@ -148,12 +277,13 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 					put("alice", `{"agent":"","owner":"missing"}`, "missing", 400)
 					body, role, owner = `{"agent":"","owner":"bob"}`, restjobs.OwnerStep, "bob"
 				}
-				put("alice", body, "board", 200)
+				put("alice", guard(body), "board", 200)
 				after := read()
 				if after.Thread.Agent != "" || after.Thread.Owner != owner || after.Steps[i].Checker != role || after.Jobs[i].Status != restjobs.StatusCanceled {
 					t.Fatal("queued check not handed off")
 				}
 			default:
+				body = guard(body)
 				put("alice", body, "board", 200)
 				if !strings.Contains(put("alice", body, "board", 200), `"replayed":true`) {
 					t.Fatal("assignment not replayed")

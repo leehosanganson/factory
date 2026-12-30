@@ -111,11 +111,13 @@ type ThreadSummary struct {
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
-	LatestStatus Status `json:"-"`
-	LatestAgent  string `json:"-"`
-	Step         *Step  `json:"-"`
-	LatestJob    string `json:"-"`
-	TicketTurn   string `json:"-"`
+	LatestStatus  Status `json:"-"`
+	LatestAgent   string `json:"-"`
+	Step          *Step  `json:"-"`
+	LatestJob     string `json:"-"`
+	ActiveStep    string `json:"-"`
+	OwnerRevision int64  `json:"-"`
+	TicketTurn    string `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
@@ -293,9 +295,9 @@ type ThreadStore interface {
 	// only that: a Thread finished in any other way, or by keeping another run, stays as it is.
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (ThreadSnapshot, error)
 	ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error)
-	SetThreadWorkingAs(id, actorID string, operator, working bool) (ThreadSnapshot, error)
-	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error)
-	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error)
+	SetThreadWorkingAs(id, actorID string, operator, working bool, shown ...*ShownAssignment) (ThreadSnapshot, error)
+	AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string, shown ...*ShownAssignment) (ThreadSnapshot, error)
+	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64, shown ...*ShownAssignment) (ThreadSnapshot, error)
 	AssignThreadDatesAs(id, actorID string, operator bool, dueDate string, startDate *string) (ThreadSnapshot, error)
 	SetThreadPriorityAs(id, actorID string, operator bool, priority string) (ThreadSnapshot, error)
 	SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error)
@@ -313,8 +315,8 @@ type ThreadStore interface {
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
 	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
-	// AssignOrdinaryAgentAs refuses to edit an active step, including one started concurrently.
-	AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error)
+	// AssignTicketAs checks the displayed assignment under the ticket lock.
+	AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error)
 }
 
 // threadFilter narrows a Thread listing or lookup. A non-empty holder keeps
@@ -519,6 +521,7 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
+		ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
@@ -692,8 +695,8 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 // submitter, the current owner, or an operator; anyone else, or a missing Thread,
 // gets ErrNotFound. Assigning the current owner again changes nothing. The
 // caller validates that newOwner is an enabled submitter or operator.
-func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string) (ThreadSnapshot, error) {
-	change, err := newOwnerChange(newOwner)
+func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, newOwner string, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	change, err := newOwnerChange(newOwner, shown)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -703,8 +706,8 @@ func (m *LocalManager) AssignThreadOwnerAs(id, actorID string, operator bool, ne
 // RestoreThreadOwnerAs takes back the owner change that revision names, with the actor rules of AssignThreadOwnerAs.
 // It puts back the earlier choice, or that nobody had chosen yet. It returns ErrOwnerConflict when the owner
 // changed or work started since.
-func (m *LocalManager) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64) (ThreadSnapshot, error) {
-	change, err := ownerRestore(earlier, revision)
+func (m *LocalManager) RestoreThreadOwnerAs(id, actorID string, operator bool, earlier OwnerChoice, revision int64, shown ...*ShownAssignment) (ThreadSnapshot, error) {
+	change, err := ownerRestore(earlier, revision, shown)
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -729,22 +732,26 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 	if err := change.check(current); err != nil {
 		return ThreadSnapshot{}, err
 	}
-	if change.changes(current.Thread) {
+	m.applyOwnerLocked(thread, actorID, change, current.Thread)
+	result := m.threadSnapshotLocked(thread)
+	result.EarlierOwner = current.Thread.ownerChoice()
+	return result, nil
+}
+
+func (m *LocalManager) applyOwnerLocked(thread *threadRecord, actorID string, change ownerChange, current Thread) {
+	if change.changes(current) {
 		if thread.owner != change.Owner {
 			thread.pending, thread.reason = nil, ""
 		}
 		now := nextOwnerChange(thread.ownerAt)
-		m.notifyAssignedLocked(id, actorID, change.Owner, now)
+		m.notifyAssignedLocked(thread.id, actorID, change.Owner, now)
 		thread.startedAt = nil
 		thread.owner, thread.ownerBy, thread.ownerAt = change.Owner, actorID, &now
 		if !change.Chosen {
 			thread.ownerBy, thread.ownerAt = "", nil
 		}
-		m.touchThreadLocked(id)
+		m.touchThreadLocked(thread.id)
 	}
-	result := m.threadSnapshotLocked(thread)
-	result.EarlierOwner = current.Thread.ownerChoice()
-	return result, nil
 }
 
 // AssignThreadDatesAs sets or clears a Thread's due date and, when startDate is not nil, its start date. Each is a

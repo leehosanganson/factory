@@ -82,7 +82,7 @@ func (step TicketStep) save(ctx context.Context, tx *sql.Tx, id string) error {
 
 // ChangeTicketStep edits only an unclaimed turn. The next check can also
 // change while the builder works. Lock in claim order: job, then ticket.
-func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, operator bool, job, kind, previous, next string) (AgentAssignment, error) {
+func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, operator bool, job, kind, previous, next string, shown ...*ShownAssignment) (AgentAssignment, error) {
 	if kind != "build" && kind != "check" || next == AgentAutomatic || next == "" || next != OwnerStep && next != SkipStep && !ValidAgentName(next) {
 		return AgentAssignment{}, ErrInvalidInput
 	}
@@ -110,7 +110,7 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if snap.Thread.CompletedAt != nil || len(snap.Steps) == 0 || snap.Jobs[len(snap.Jobs)-1].ID != job {
+	if !expectedAssignment(shown).matches(snap) || snap.Thread.CompletedAt != nil || len(snap.Steps) == 0 || snap.Jobs[len(snap.Jobs)-1].ID != job {
 		return AgentAssignment{}, ErrInvalidTransition
 	}
 	step := snap.Steps[len(snap.Steps)-1]

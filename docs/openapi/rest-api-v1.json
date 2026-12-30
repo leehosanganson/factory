@@ -3208,7 +3208,7 @@
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
         "description": "Only a person can start work. The owner starts it, or an enabled person allowed to assign an unowned ticket takes it in the same call. The owner, submitter or an operator may stop it without removing the owner. Repeating the call changes nothing. A change of owner, completion or the first run clears started_at.",
         "security": [{ "bearerAuth": [] }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["working"], "additionalProperties": false, "properties": { "working": { "type": "boolean" } } } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["working"], "additionalProperties": false, "properties": { "shown": { "$ref": "#/components/schemas/ShownAssignment" }, "working": { "type": "boolean" } } } } } },
         "responses": {
           "200": { "description": "The request ID and its owner label; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
           "400": { "description": "Supply only working as true or false.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -3301,7 +3301,7 @@
         "operationId": "setThreadAgent",
         "summary": "Assign the agent for a request",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own or owned Threads only)" ],
-        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On a blocked ticket a non-empty agent returns job null and start_pending true unless start is false. Clearing the agent ends a waiting start and returns start_pending false. On an idle unblocked open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During an ordinary run or an unanswered question this only selects the agent for later follow-ups. Only a person may change a queued or running pair. Assigning a named agent replaces the queued agent on the same Job. Clearing skips that queued step unless owner is supplied. Neither action changes a running step. The Idempotency-Key header is required with checker and optional otherwise. The same key, agent, checker and start choice replay with replayed true even after the pair ends. Changing any choice conflicts.",
+        "description": "Sets the Thread's agent: a configured agent name, automatic, or an empty string to clear it. Starting a run makes the caller the owner unless an owner was already chosen or cleared. The submitter, the current owner, or an operator may set it. On a blocked ticket a non-empty agent returns job null and start_pending true unless start is false. Clearing the agent ends a waiting start and returns start_pending false. On an idle unblocked open Thread a non-empty agent queues a Job with the original task as the person who assigned it. Without an Idempotency-Key, repeating the current assignment when it matches the last run queues no other Job. A named agent need not be ready yet. A known ready folder may be offline. Only a person may supply start. With start false, the assignment changes without starting work. During an ordinary run or an unanswered question this only selects the agent for later follow-ups. Only a person may change a pair. Without shown or an explicit step, assignments cannot change an active step. With matching shown, assigning a named agent replaces the queued agent on the same Job. Clearing skips that queued step unless owner is supplied. Neither action changes a running step. The Idempotency-Key header is required with checker and optional otherwise. The same key and assignment body replay with replayed true even after the pair ends. Changing any choice conflicts.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "name": "Idempotency-Key", "in": "header", "required": false, "schema": { "type": "string", "minLength": 1, "maxLength": 256 } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadAgentInput" } } } },
@@ -7398,6 +7398,15 @@
           }
         }
       },
+      "ShownAssignment": {
+        "type": "object", "additionalProperties": false,
+        "description": "Compare this assignment under the ticket lock. A mismatch returns 409 without a change. Copy assigned_agent, owner, active_step and owner_revision from the dashboard. Missing strings mean empty and missing revision means zero.",
+        "properties": {
+          "agent": { "type": "string" }, "owner": { "type": "string" },
+          "step": { "type": "string", "description": "The active step's job ID, or empty for no active step." },
+          "revision": { "type": "integer", "format": "int64" }
+        }
+      },
       "ThreadAgentInput": {
         "type": "object",
         "required": [ "agent" ],
@@ -7413,7 +7422,9 @@
               "action": {"type":"string", "enum":["assign","skip","take"]}
             }
           },
-          "owner": { "type": "string", "minLength": 1, "description": "Only a person. Give the queued step and ownership to this enabled person with access to the ticket, canceling the queued Job. Send an empty agent and omit step, checker and start." },
+          "shown": { "$ref": "#/components/schemas/ShownAssignment" },
+          "owner": { "type": "string", "description": "Only a person, with shown. Set an enabled owner or clear with an empty string in the same transaction. Omit step and checker. Use an empty agent unless start is false. On a queued step a named owner takes the step; empty skips it and keeps the reviewer." },
+          "chosen": { "type": "boolean", "description": "Only with shown, owner and start false. Restore whether anyone had chosen an owner; false requires an empty owner." },
           "checker": { "type": "string", "minLength": 1, "maxLength": 64, "description": "Only a person on an idle session ticket. Start a build followed by a check with two distinct named agents and at least one success criterion. Requires Idempotency-Key and start=true or omitted. A closed goal stops automatic handover. Removing the last criterion prevents a passing check. To retry after failure, supply the desired agents and a new key." },
           "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an ordinary assignment without starting work. While a step is queued or running, false returns 409 step_changed." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
@@ -7424,7 +7435,7 @@
         "required": [ "thread", "job", "replayed" ],
         "properties": {
           "start_pending": {"type":"boolean"},
-          "thread": { "type": "object", "properties":{"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
+          "thread": { "type": "object", "properties":{"active_step":{"type":"string"},"owner_revision":{"type":"integer","format":"int64"},"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
           "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
           "replayed": { "type": "boolean" }
         }
@@ -7434,6 +7445,7 @@
         "required": [ "owner" ],
         "additionalProperties": false,
         "properties": {
+          "shown": { "$ref": "#/components/schemas/ShownAssignment" },
           "owner": { "type": "string", "description": "Principal ID of an enabled submitter or operator on this server, or an empty string to clear the owner. Required." },
           "chosen": { "type": "boolean", "description": "Send it only to take a change back; it needs If-Match. True puts back this owner, or a cleared one. False puts back that nobody has chosen yet, so the person who starts an agent becomes the owner, and needs an empty owner." }
         }

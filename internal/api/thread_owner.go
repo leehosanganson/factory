@@ -134,8 +134,9 @@ func (h *Handler) listPeople(w http.ResponseWriter, r *http.Request) {
 // the request then takes back the change that If-Match names, and false says that nobody had chosen yet, which is not
 // the same as a cleared owner.
 type threadOwnerInput struct {
-	Owner  *string `json:"owner"`
-	Chosen *bool   `json:"chosen"`
+	Shown  *restjobs.ShownAssignment `json:"shown"`
+	Owner  *string                   `json:"owner"`
+	Chosen *bool                     `json:"chosen"`
 }
 
 // threadOwnerChange is what taking the change back needs: earlier is the body and revision the If-Match.
@@ -152,9 +153,10 @@ type threadOwnerResponse struct {
 
 func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	var input struct {
-		Working *bool `json:"working"`
+		Working *bool                     `json:"working"`
+		Shown   *restjobs.ShownAssignment `json:"shown"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working", "shown"}, &input) {
 		return
 	}
 	if input.Working == nil {
@@ -183,7 +185,7 @@ func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id st
 	case *input.Working && !h.assignableOwner(r, caller.ID, restjobs.ThreadRepository(thread)):
 		err = restjobs.ErrNotFound
 	default:
-		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working)
+		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working, input.Shown)
 	}
 	switch {
 	case errors.Is(err, restjobs.ErrNotPlain):
@@ -262,9 +264,9 @@ func (h *Handler) assignThreadOwner(w http.ResponseWriter, r *http.Request, thre
 	}
 	var snapshot restjobs.ThreadSnapshot
 	if restore {
-		snapshot, err = threadStore.RestoreThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", restjobs.OwnerChoice{Owner: owner, Chosen: *input.Chosen}, revision)
+		snapshot, err = threadStore.RestoreThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", restjobs.OwnerChoice{Owner: owner, Chosen: *input.Chosen}, revision, input.Shown)
 	} else {
-		snapshot, err = threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner)
+		snapshot, err = threadStore.AssignThreadOwnerAs(threadID, caller.ID, caller.Role == "operator", owner, input.Shown)
 	}
 	if errors.Is(err, restjobs.ErrOwnerConflict) {
 		writeError(w, http.StatusConflict, "revision_conflict", "This ticket changed. Read it again.")

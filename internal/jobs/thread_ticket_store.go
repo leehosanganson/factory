@@ -73,11 +73,10 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	return snapshot, false, nil
 }
 
-func (s *SQLiteStore) AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return s.AssignThreadAgentAs(id, key, actor, operator, agent, start)
+func (s *SQLiteStore) AssignThreadAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
+	return s.AssignTicketAs(id, key, actor, operator, agent, start, AssignmentChange{})
 }
-
-func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
+func (s *SQLiteStore) AssignTicketAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -110,7 +109,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		var storedJob sql.NullString
 		err := tx.QueryRowContext(ctx, `SELECT agent,job_id FROM factory_thread_agent_idempotency WHERE principal_id=? AND thread_id=? AND key=?`, actorID, id, key).Scan(&storedAgent, &storedJob)
 		if err == nil {
-			return s.replayAgentAssignment(ctx, tx, id, storedAgent, storedJob.String, assignmentIdentity(agent, start), "")
+			return s.replayAgentAssignment(ctx, tx, id, storedAgent, storedJob.String, change.identity(agent, start), "")
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return AgentAssignment{}, errors.New("read SQLite Thread agent idempotency record")
@@ -122,6 +121,14 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	current, err := s.threadMembersTx(ctx, tx, id, "")
 	if err != nil {
 		return AgentAssignment{}, err
+	}
+	if err := change.check(current); err != nil {
+		return AgentAssignment{}, err
+	}
+	if change.Owner != nil {
+		if err := s.applyOwnerTx(ctx, tx, current.Thread, actorID, ownerChange{OwnerChoice: *change.Owner}); err != nil {
+			return AgentAssignment{}, err
+		}
 	}
 	jobID := ""
 	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
@@ -138,7 +145,7 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 		}
 	}
 	if key != "" {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, assignmentIdentity(agent, start), nullableText(jobID)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_agent_idempotency(principal_id,thread_id,key,agent,job_id) VALUES(?,?,?,?,?)`, actorID, id, key, change.identity(agent, start), nullableText(jobID)); err != nil {
 			return AgentAssignment{}, errors.New("persist SQLite Thread agent idempotency key")
 		}
 	}
@@ -299,7 +306,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		if ticket.PlanGoal == "" || !ValidAgentName(ticket.PlanAgent) {
 			return ThreadSnapshot{}, false, ErrInvalidInput
 		}
-		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true, stepAssignment{}); err != nil {
+		if _, err := s.assignThreadAgentTx(ctx, tx, threadID, key, principalID, ticket.GoalOperator, ticket.PlanAgent, true, AssignmentChange{}); err != nil {
 			return ThreadSnapshot{}, false, err
 		}
 	}
@@ -317,33 +324,17 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 }
 
 func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return s.assignAgent(id, idempotencyKey, actorID, operator, agent, start, stepAssignment{})
+	return s.AssignTicketAs(id, idempotencyKey, actorID, operator, agent, start, AssignmentChange{})
 }
 
-type stepAssignment struct {
-	ordinaryOnly    bool
-	checker, person string
-}
-
-func (s *PostgresStore) AssignOrdinaryAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return s.assignAgent(id, key, actor, operator, agent, start, stepAssignment{ordinaryOnly: true})
-}
-
-func (s *PostgresStore) AssignStepOwner(id, key, actor string, operator bool, person string) (AgentAssignment, error) {
-	if _, err := normalizePrincipalID(person); err != nil {
-		return AgentAssignment{}, err
-	}
-	return s.assignAgent(id, key, actor, operator, "", false, stepAssignment{person: person})
-}
-
-func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string) (AgentAssignment, error) {
+func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string, expected ...*ShownAssignment) (AgentAssignment, error) {
 	if strings.TrimSpace(key) == "" || builder == "" || checker == "" || !ValidAgentName(builder) || !ValidAgentName(checker) || builder == checker || builder == AgentAutomatic || checker == AgentAutomatic {
 		return AgentAssignment{}, ErrInvalidInput
 	}
-	return s.assignAgent(id, key, actor, operator, builder, true, stepAssignment{checker: checker})
+	return s.AssignTicketAs(id, key, actor, operator, builder, true, AssignmentChange{checker: checker, Shown: expectedAssignment(expected)})
 }
 
-func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator bool, agent string, start bool, step stepAssignment) (AgentAssignment, error) {
+func (s *PostgresStore) AssignTicketAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, step AssignmentChange) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
 	if err != nil {
 		return AgentAssignment{}, err
@@ -374,8 +365,8 @@ func (s *PostgresStore) assignAgent(id, idempotencyKey, actorID string, operator
 	return result, nil
 }
 
-func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool, step stepAssignment) (AgentAssignment, error) {
-	checker, person := step.checker, step.person
+func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id, key, actorID string, operator bool, agent string, start bool, step AssignmentChange) (AgentAssignment, error) {
+	checker := step.checker
 	var submitter, owner string
 	var completedAt sql.NullTime
 
@@ -387,12 +378,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if !threadOwnerMayChange(actorID, operator, submitter, owner) {
 		return AgentAssignment{}, ErrNotFound
 	}
-	identity := assignmentIdentity(agent, start)
-	if checker != "" {
-		identity += "/check/" + checker
-	} else if person != "" {
-		identity += "/owner/" + person
-	}
+	identity := step.identity(agent, start)
 	if key != "" {
 		var storedAgent string
 		var storedJob sql.NullString
@@ -420,20 +406,27 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if err != nil {
 		return AgentAssignment{}, err
 	}
+	if err := step.check(current); err != nil {
+		return AgentAssignment{}, err
+	}
 	var jobID string
-	if n := len(current.Steps); n > 0 && !current.Steps[n-1].State.Terminal() {
-		if step.ordinaryOnly {
-			return AgentAssignment{}, ErrStepActive
-		}
-		if checker != "" {
+	if current.activeStep() != "" {
+		if !start {
 			return AgentAssignment{}, ErrInvalidTransition
+		}
+		person := ""
+		if step.Owner != nil {
+			person = step.Owner.Owner
 		}
 		if err := s.assignStepTx(ctx, tx, current, actorID, agent, person); err != nil {
 			return AgentAssignment{}, err
 		}
-	} else if person != "" {
-		return AgentAssignment{}, ErrInvalidTransition
 	} else {
+		if step.Owner != nil {
+			if err := s.applyOwnerTx(ctx, tx, current.Thread, actorID, ownerChange{OwnerChoice: *step.Owner}); err != nil {
+				return AgentAssignment{}, err
+			}
+		}
 		// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
 			return AgentAssignment{}, errors.New("persist PostgreSQL Thread agent")

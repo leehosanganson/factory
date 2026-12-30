@@ -562,6 +562,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const checkCard = useLatestCallback((id: string) => { void askCheck(id); });
   const openMenu = useCallback((id: string) => setCardMenu({ id, view: 'menu' }), []);
   const assigned = useLatestCallback((id: string, fields: Partial<Thread>) => assign?.changed(id, fields));
+  const refresh = useLatestCallback((id: string) => assign?.refresh?.(id));
   const canAssign = !!assign;
   const assignPeople = assign?.people;
   const assignAgents = assign?.agents;
@@ -569,7 +570,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const self = assign?.self;
   const work = useLatestCallback((thread: Thread, working: boolean) => assign?.work?.(thread, working) ?? Promise.resolve());
   const canWork = !!assign?.work;
-  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned, self, work: canWork ? work : undefined, movingToWork: () => openingForWork.current } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned, self, work, canWork]);
+  const cardAssign = useMemo<ThreadAssign | undefined>(() => canAssign ? { people: assignPeople ?? [], agents: assignAgents, csrf: assignCSRF ?? '', changed: assigned, refresh, self, work: canWork ? work : undefined, movingToWork: () => openingForWork.current } : undefined, [canAssign, assignPeople, assignAgents, assignCSRF, assigned, refresh, self, work, canWork]);
   // Each lane or row group names its status, so its cards leave out that chip.
   const cards = (rows: Thread[], group: BoardLane, row = false) => rows.map((thread) => <ThreadCard key={thread.id} thread={thread} selected={selectedID === thread.id}
     registerTicket={registerTicket} row={row} onSelect={selectCard} onCheck={onAskCheck && checkCard} asking={asking}

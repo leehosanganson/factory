@@ -21,7 +21,7 @@ import { type CardAction, type Thread } from './thread-card';
 import { answerPending, personWorking, requestStatus } from './status';
 import { threadAgentLabel } from './agent-field';
 import { AdminInvites } from './assignee-picker';
-import { usePeople, type OwnerFields } from './thread-owner';
+import { shownAssignment, usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels } from './ticket-fields';
 import { clearComments, commentFailure, nextSequence, removeStoredComment, restoreWrites, storeComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
@@ -882,7 +882,7 @@ function App() {
     try {
       // Like /owner, the reply only contains the owner. Read the actual state and start time back.
       const owner = await api<OwnerFields>('/v1/threads/' + encodeURIComponent(id) + '/working', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working }), signal: AbortSignal.timeout(15000),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working, shown: shownAssignment(before) }), signal: AbortSignal.timeout(15000),
       }, session.csrf);
       if (generation !== loginGeneration.current) return;
       // Keep the confirmed move if a list refresh is busy or this ticket is on an older page.
@@ -914,7 +914,7 @@ function App() {
     if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
     void ticketChanged(id);
   }
-  const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
+  const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, refresh: ticketChanged, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
     setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));

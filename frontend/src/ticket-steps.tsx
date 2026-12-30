@@ -4,7 +4,7 @@ import { announce, useAnnounce } from './announcer';
 import { agentLabel, type AgentChoice } from './agent-field';
 import { agentValue, assigneeOptions, AssigneePicker, parseAssignee, type ThreadAssign } from './assignee-picker';
 import { Face } from './face';
-import { writeOwner } from './thread-owner';
+import { shownAssignment, writeOwner } from './thread-owner';
 import type { Thread } from './thread-card';
 import type { Criterion } from './ticket-criteria';
 import './ticket-steps.css';
@@ -15,9 +15,9 @@ export type TicketStep = {
   report?: { answer: 'good' | 'needs_changes'; stale?: boolean; results: { id: string; revision: number; passed: boolean; proof: string }[] };
 };
 
-export function startPair(id: string, agent: string, checker: string, key: string, csrf: string) {
+export function startPair(id: string, agent: string, checker: string, key: string, csrf: string, thread?: Thread) {
   return api(`/v1/threads/${encodeURIComponent(id)}/agent`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ agent, checker }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ agent, checker, shown: thread ? shownAssignment(thread) : { agent: '', owner: '', step: '', revision: 0 } }),
   }, csrf);
 }
 
@@ -95,11 +95,12 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
     try {
       await api(`/v1/threads/${encodeURIComponent(thread.id)}/agent`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agent: pick.kind === 'agent' ? pick.name : '', step: { kind, job_id: turn.job_id, previous, action } }),
+        body: JSON.stringify({ agent: pick.kind === 'agent' ? pick.name : '', shown: shownAssignment(thread), step: { kind, job_id: turn.job_id, previous, action } }),
       }, assign.csrf);
       if (await refresh(thread.id)) announce('Step changed.');
       else setError('Reload to see the latest turn.');
     } catch (cause) {
+      void refresh(thread.id);
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : 'Could not reach Factory. Reload the ticket.');
     } finally { setBusy(false); }
   }
@@ -161,15 +162,16 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
     setError('');
     try {
       if (action === 'Take over') {
-        if (assign.self && !thread.owner_mine) await writeOwner(thread.id, assign.self, thread.owner ?? '', assign.csrf);
+        if (assign.self && !thread.owner_mine) await writeOwner(thread, assign.self, assign.csrf);
         announce('You own this ticket.');
       } else {
-        await startPair(thread.id, builder, checker, key, assign.csrf);
+        await startPair(thread.id, builder, checker, key, assign.csrf, thread);
         announce('Sent back to the builder.');
       }
       if (!await refresh(thread.id)) setError('Reload to see the latest turn.');
       if (action === 'Take over') document.getElementById('thread-comment')?.focus();
     } catch (cause) {
+      void refresh(thread.id);
       setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : 'Could not reach Factory. Try again.');
     } finally { setBusy(''); }
   }

@@ -88,21 +88,8 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	switch {
 	case t.CompletedAt != nil:
 		return "the ticket is complete", nil
-	case len(current.Steps) > 0 && !current.Steps[len(current.Steps)-1].State.Terminal():
-		if a.Agent != "" && steps >= 5 {
-			return "the ticket needs a person to start it", nil
-		}
-		err := s.assignStepTx(ctx, tx, current, a.Actor, a.Agent, a.Owner)
-		switch err {
-		case ErrStepRunning, ErrStepPartner, ErrStepNamed:
-			return err.Error(), nil
-		case ErrInvalidTransition:
-			return "the step changed", nil
-		case nil:
-			return "", a.assignmentCommentTx(ctx, tx, a.Agent != "")
-		default:
-			return "", err
-		}
+	case current.activeStep() != "":
+		return "only a person can change ticket steps", nil
 	case t.Status == ThreadStatusNeedsAnswer:
 		return "the ticket waits for an answer", nil
 	case t.Status != ThreadStatusTodo && t.Status != ThreadStatusDone:

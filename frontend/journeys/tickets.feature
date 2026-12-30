@@ -70,6 +70,16 @@ Feature: Tickets from the first idea to done
     And I give it to "Claude Code"
     Then I am the reviewer on the ticket and the Board
 
+  Scenario: Undo cannot replace the person chosen in another tab
+    Given "Sam" is on the team
+    When I write the ticket "Count the herbs" for "No one"
+    And I open the ticket "Count the herbs"
+    And I give it to "Sam"
+    Then the ticket is with "Sam"
+    When I give "Count the herbs" to "Admin" in another tab
+    And I try to undo the earlier assignment
+    Then the ticket is with "Admin"
+
   Scenario: Write a ticket for later, then give it to an agent
     When I write the ticket "Write three ideas" for tomorrow
     Then the Board shows "Write three ideas" under "Todo", due tomorrow

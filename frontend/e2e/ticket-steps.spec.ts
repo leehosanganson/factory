@@ -52,7 +52,7 @@ test('choose a different checker, require criteria and start both once', async (
   const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
   await start.click();
   const sent = await put;
-  expect(sent.postDataJSON()).toEqual({ agent: 'builder', checker: 'tester' });
+  expect(sent.postDataJSON()).toEqual({ agent: 'builder', checker: 'tester', shown: { agent: '', owner: '', step: '', revision: 0 } });
   expect(sent.headers()['idempotency-key']).toBeTruthy();
   expect(state.created).toHaveLength(1);
   await expect.poll(() => state.agentPuts.length).toBe(1);
@@ -177,7 +177,7 @@ test('replace deleted agent before sending a failed check back', async ({ page }
   await page.route('**/threads/*/agent', route => route.fulfill({ json: {} }));
   const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
   await send.click();
-  expect((await put).postDataJSON()).toEqual({ agent: 'builder', checker: 'auditor' });
+  expect((await put).postDataJSON()).toEqual({ agent: 'builder', checker: 'auditor', shown: expect.objectContaining({ step: '' }) });
 });
 
 test('proof survives reload; merge the checked run once', async ({ page }) => {
@@ -317,7 +317,7 @@ test('refused merge keeps the decision and shows the reason', async ({ page }) =
 test('the checker starts before the change arrives', async ({ page }) => {
   await open(page, [{ ...build, state: 'running' }]);
   await page.route('**/threads/*/agent', route => {
-    expect(route.request().postDataJSON()).toEqual({ agent: '', step: { job_id: 'one', previous: 'Tester', kind: 'check', action: 'skip' } });
+    expect(route.request().postDataJSON()).toEqual({ agent: '', shown: expect.any(Object), step: { job_id: 'one', previous: 'Tester', kind: 'check', action: 'skip' } });
     return route.fulfill({ status: 409, json: { error: { code: 'step_changed', message: 'The step changed. Refresh the ticket.' } } });
   });
   const next = review(page).getByRole('button', { name: 'Check: Tester' });
@@ -350,7 +350,7 @@ test('Board menu keeps the checker and explains a refused assignment', async ({ 
 test('Board offers Undo only for an ordinary assignment, not a replaced step', async ({ page }, info) => {
   const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
   const ordinary = todoRow('ordinary', 'Print labels', { status: 'in_progress', assigned_agent: 'tester' });
-  const state = await mockTickets(page, [ordinary, { ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', [...agents, { name: 'audit', label: 'Auditor', ready: true }]);
+  const state = await mockTickets(page, [ordinary, { ...row, ...{ active_step: 'two', ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', [...agents, { name: 'audit', label: 'Auditor', ready: true }]);
   await signIn(page, info);
   for (const id of ['ordinary', 'pair']) {
     await card(page, id).getByRole('button', { name: /Assignee: Tester/ }).click();

@@ -197,6 +197,19 @@ When('I give it to {string}', async ({ page }, name: string) => {
   await review(page).getByRole('button', { name: /^Assignee/ }).click();
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 });
+When('I give {string} to {string} in another tab', async ({ page, factory }, title: string, name: string) => {
+  const tab = await page.context().newPage();
+  await tab.goto(factory.url);
+  await openTicket(tab, title);
+  await review(tab).getByRole('button', { name: /^Assignee/ }).click();
+  await tab.getByRole('menuitemradio', { name, exact: true }).click();
+  await expect(review(tab).getByRole('button', { name: 'Assignee: ' + name })).toBeVisible();
+  await tab.close();
+});
+When('I try to undo the earlier assignment', async ({ page }) => {
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByText('Not undone. This ticket has changed.', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+});
 When('I undo the assignee', async ({ page }) => {
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(review(page).getByRole('button', { name: 'Assignee: No one', exact: true })).toBeVisible();

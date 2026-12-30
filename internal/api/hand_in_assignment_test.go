@@ -403,8 +403,8 @@ func TestPostgresHandInAssignTicketStep(t *testing.T) {
 	}
 	answer := test.finished(claim, give(test.h.ticketAssetID(id), "Product", "Use the new title"))
 	after, err := test.store.GetThread(id)
-	if err != nil || len(after.Jobs) != 1 || after.Jobs[0].ID != pair.Job.ID || after.Thread.Agent != "pi" || after.Steps[0].Builder != "pi" || after.Jobs[0].Request.Agent != "pi" {
-		t.Fatalf("queued build not replaced: %s (%v)", answer, err)
+	if err != nil || len(after.Jobs) != 1 || after.Jobs[0].ID != pair.Job.ID || after.Thread.Agent != "builder" || after.Steps[0].Builder != "builder" || after.Jobs[0].Request.Agent != "builder" || !strings.Contains(answer, "only a person") {
+		t.Fatalf("unconfirmed hand-in changed the queued build: %s (%v)", answer, err)
 	}
 }
 

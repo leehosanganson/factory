@@ -61,10 +61,11 @@ func nextOwnerChange(previous *time.Time) time.Time {
 type ownerChange struct {
 	OwnerChoice
 	revision int64
+	shown    *ShownAssignment
 }
 
-func newOwnerChange(owner string) (ownerChange, error) {
-	change := ownerChange{OwnerChoice: OwnerChoice{Owner: owner, Chosen: true}}
+func newOwnerChange(owner string, shown []*ShownAssignment) (ownerChange, error) {
+	change := ownerChange{shown: expectedAssignment(shown), OwnerChoice: OwnerChoice{Owner: owner, Chosen: true}}
 	if owner == "" {
 		return change, nil
 	}
@@ -73,11 +74,11 @@ func newOwnerChange(owner string) (ownerChange, error) {
 	return change, err
 }
 
-func ownerRestore(earlier OwnerChoice, revision int64) (ownerChange, error) {
+func ownerRestore(earlier OwnerChoice, revision int64, shown []*ShownAssignment) (ownerChange, error) {
 	if revision < 1 || !earlier.Chosen && earlier.Owner != "" {
 		return ownerChange{}, ErrInvalidInput
 	}
-	change, err := newOwnerChange(earlier.Owner)
+	change, err := newOwnerChange(earlier.Owner, shown)
 	change.Chosen, change.revision = earlier.Chosen, revision
 	return change, err
 }
@@ -85,6 +86,9 @@ func ownerRestore(earlier OwnerChoice, revision int64) (ownerChange, error) {
 // check refuses to take back a change that something else was built on. A person's start renews the
 // revision, so it counts even after they stopped again.
 func (c ownerChange) check(current ThreadSnapshot) error {
+	if !c.shown.matches(current) {
+		return ErrOwnerConflict
+	}
 	if c.revision == 0 {
 		return nil
 	}

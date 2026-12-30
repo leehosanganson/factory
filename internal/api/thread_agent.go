@@ -100,7 +100,9 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
-	Step *struct {
+	Shown  *restjobs.ShownAssignment `json:"shown"`
+	Chosen *bool                     `json:"chosen"`
+	Step   *struct {
 		Job      string `json:"job_id"`
 		Kind     string `json:"kind"`
 		Previous string `json:"previous"`
@@ -151,8 +153,8 @@ func (h *Handler) assignmentIn(ctx context.Context, alias string) (allowed, cert
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to
 // clear it. The submitter, the current owner, or an operator may set it; anyone else gets 404.
 // Unless start is false, on an idle open Thread setting an agent starts work as the caller with the original task.
-// Ordinary assignments select the next agent. On an active pair the choice
-// changes the queued turn itself; a running turn cannot change.
+// A person may replace or skip a queued turn only by identifying it. Ordinary
+// choices can set the agent and owner together without starting a run.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
@@ -193,7 +195,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	var input threadAgentInput
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil || input.Agent == nil {
+	if err := decoder.Decode(&input); err != nil || input.Agent == nil || input.Chosen != nil && (input.Owner == nil || input.Shown == nil || string(input.Start) != "false") {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
@@ -234,7 +236,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	}
 	var result restjobs.AgentAssignment
 	_, byAgent := actingAgent(r)
-	if byAgent && (input.Owner != nil || input.Step != nil) {
+	if byAgent && (input.Owner != nil || input.Step != nil || input.Shown != nil && input.Shown.Step != "") {
 		err = restjobs.ErrStepActive
 	} else if input.Owner != nil {
 		current, readErr := h.viewer(r, caller).OwnThread(threadID)
@@ -243,16 +245,23 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 		var owner string
-		if agent != "" || input.Start != nil || input.Checker != nil || input.Step != nil || json.Unmarshal(input.Owner, &owner) != nil || owner == "" {
-			writeError(w, http.StatusBadRequest, "invalid_request", "Choose a person for this step.")
+		if input.Checker != nil || input.Step != nil || string(input.Owner) == "null" || json.Unmarshal(input.Owner, &owner) != nil || agent != "" && start || input.Chosen != nil && !*input.Chosen && owner != "" {
+			writeError(w, 400, "invalid_request", "Choose a person for this ticket.")
 			return
 		}
-		person, enabled := h.enabledPerson(owner)
-		if !enabled || !h.viewer(r, person).opensThread(current) {
-			writeError(w, http.StatusBadRequest, "invalid_request", "Choose a person who can open this ticket.")
-			return
+		if owner != "" {
+			person, enabled := h.enabledPerson(owner)
+			if !enabled || !h.viewer(r, person).opensThread(current) {
+				writeError(w, 400, "invalid_request", "Choose a person who can open this ticket.")
+				return
+			}
 		}
-		result, err = threadStore.AssignStepOwner(threadID, key, caller.ID, caller.Role == "operator", owner)
+		if input.Shown == nil {
+			err = restjobs.ErrInvalidTransition
+		} else {
+			choice := restjobs.OwnerChoice{Owner: owner, Chosen: input.Chosen == nil || *input.Chosen}
+			result, err = threadStore.AssignTicketAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, restjobs.AssignmentChange{Shown: input.Shown, Owner: &choice, Restore: input.Chosen != nil})
+		}
 	} else if step := input.Step; step != nil {
 		assign := step.Action == "assign"
 		if input.Checker != nil || input.Start != nil || key != "" || step.Job == "" || step.Kind != "build" && step.Kind != "check" || !assign && step.Action != "skip" && step.Action != "take" || assign != (agent != "") || agent == restjobs.AgentAutomatic {
@@ -264,7 +273,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		} else if step.Action == "skip" {
 			agent = restjobs.SkipStep
 		}
-		result, err = threadStore.ChangeTicketStep(r.Context(), threadID, caller.ID, caller.Role == "operator", step.Job, step.Kind, step.Previous, agent)
+		result, err = threadStore.ChangeTicketStep(r.Context(), threadID, caller.ID, caller.Role == "operator", step.Job, step.Kind, step.Previous, agent, input.Shown)
 	} else if input.Checker != nil {
 		if byAgent {
 			writeAgentRefusal(w, "Only a person can start ticket steps.")
@@ -279,14 +288,13 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeError(w, http.StatusBadRequest, "invalid_request", "Choose two different agents.")
 			return
 		}
-		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker)
+		result, err = threadStore.StartTicketSteps(threadID, key, caller.ID, caller.Role == "operator", agent, checker, input.Shown)
 		if errors.Is(err, restjobs.ErrCheckCriteria) {
 			writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 	} else {
-		// Older pages send start:false for Undo, without a job or expected agent.
-		result, err = threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, byAgent || !start)
+		result, err = threadStore.AssignTicketAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, restjobs.AssignmentChange{Shown: input.Shown})
 	}
 	switch {
 	case errors.Is(err, restjobs.ErrStepActive) && byAgent:
