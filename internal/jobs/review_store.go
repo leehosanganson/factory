@@ -12,6 +12,7 @@ const ReviewSweep = "sweep"
 type ReviewStore interface {
 	ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error)
 	ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error)
+	MarkReviewChecked(ctx context.Context, jobID string, number int, now time.Time) error
 	SavedReview(ctx context.Context, jobID string, number int) (ReviewRecord, error)
 	SaveReview(ctx context.Context, jobID string, number int, record ReviewRecord) error
 }
@@ -86,7 +87,42 @@ func claimReview(ctx context.Context, db *sql.DB, provider, link string, now, un
 	return count == 1, err
 }
 
+// MarkReviewChecked records even unsuccessful polls without changing the last
+// confirmed host state. Claim expiry must not erase the polling order.
+func (m *LocalManager) MarkReviewChecked(ctx context.Context, jobID string, number int, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	entry := m.jobs[jobID]
+	if entry == nil {
+		return ErrNotFound
+	}
+	if entry.reviews == nil {
+		entry.reviews = make(map[int]ReviewRecord)
+	}
+	record := entry.reviews[number]
+	record.CheckedMS = max(record.CheckedMS, now.UnixMilli())
+	entry.reviews[number] = record
+	return nil
+}
+
+func (s *SQLiteStore) MarkReviewChecked(ctx context.Context, jobID string, number int, now time.Time) error {
+	return markReviewChecked(ctx, s.db, jobID, number, now)
+}
+
+func (s *PostgresStore) MarkReviewChecked(ctx context.Context, jobID string, number int, now time.Time) error {
+	return markReviewChecked(ctx, s.db, jobID, number, now)
+}
+
+func markReviewChecked(ctx context.Context, db *sql.DB, jobID string, number int, now time.Time) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO factory_job_reviews(job_id,number,state,head,reviewer,base,reviewed_at,checked_ms)
+		VALUES ($1,$2,'','','','','',$3)
+		ON CONFLICT(job_id,number) DO UPDATE SET checked_ms=excluded.checked_ms
+		WHERE factory_job_reviews.checked_ms<excluded.checked_ms`, jobID, number, now.UnixMilli())
+	return err
+}
+
 type ReviewRecord struct {
+	CheckedMS             int64
 	State, Head, By, Base string
 	At                    *time.Time
 }
@@ -132,6 +168,7 @@ func (m *LocalManager) SaveReview(ctx context.Context, jobID string, number int,
 		}
 		return nil
 	}
+	record.CheckedMS = entry.reviews[number].CheckedMS
 	entry.reviews[number] = record.clone()
 	return nil
 }
@@ -147,8 +184,8 @@ func (s *PostgresStore) SavedReview(ctx context.Context, jobID string, number in
 func savedReview(ctx context.Context, db *sql.DB, jobID string, number int) (ReviewRecord, error) {
 	var record ReviewRecord
 	var at string
-	err := db.QueryRowContext(ctx, `SELECT state, head, reviewer, base, reviewed_at FROM factory_job_reviews
-		WHERE job_id=$1 AND number=$2`, jobID, number).Scan(&record.State, &record.Head, &record.By, &record.Base, &at)
+	err := db.QueryRowContext(ctx, `SELECT state, head, reviewer, base, reviewed_at, checked_ms FROM factory_job_reviews
+		WHERE job_id=$1 AND number=$2`, jobID, number).Scan(&record.State, &record.Head, &record.By, &record.Base, &at, &record.CheckedMS)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ReviewRecord{}, nil
 	}

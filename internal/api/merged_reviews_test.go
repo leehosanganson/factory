@@ -108,6 +108,109 @@ func TestReviewPollControllersShareLimits(t *testing.T) {
 	}
 }
 
+func TestReviewPollProgress(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		for _, scenario := range []string{"reopened", "limited"} {
+			t.Run(backend+"/"+scenario, func(t *testing.T) {
+				checkReviewPollProgress(t, backend, scenario)
+			})
+		}
+	}
+}
+
+func checkReviewPollProgress(t *testing.T, backend, scenario string) {
+	type pollStore interface {
+		restjobs.Store
+		restjobs.ThreadStore
+	}
+	var store pollStore
+	path := filepath.Join(t.TempDir(), "jobs.db")
+	if backend == "sqlite" {
+		if err := os.Chmod(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		store = sqliteLiveStore(t, path)
+	} else {
+		store = newPostgresAPIStore(t, 2, managerConfig(4, 16, 20))
+	}
+	var oldest string
+	for n := 21; n <= 23; n++ {
+		outcome := githubOutcome("abc1234")
+		outcome.Number = n
+		outcome.URL = fmt.Sprintf("https://github.com/example/widget/pull/%d", n)
+		created, _, err := store.AdmitThreadAs(fmt.Sprint(n), "alice", restjobs.Request{Repository: "widget", Task: "Check the map"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		claim, err := store.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RecordProviderOutcomeForAttempt(claim.Attempt, outcome); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+		if n == 21 {
+			oldest = created.Thread.ID
+		}
+		if scenario == "reopened" {
+			break
+		}
+	}
+	start := time.Now().Truncate(time.Second)
+	run := func(minutes int, done bool, want ...int) {
+		t.Helper()
+		now := start.Add(time.Duration(minutes) * time.Minute)
+		var reads atomic.Int32
+		host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var n int
+			fmt.Sscanf(r.URL.Path, "/repos/example/widget/pulls/%d", &n)
+			read := int(reads.Add(1))
+			if read > len(want) || want[read-1] != n {
+				t.Errorf("minute %d: read #%d was %d, want sequence %v", minutes, read, n, want)
+			}
+			if read == 2 && scenario == "limited" {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", fmt.Sprint(now.Add(10*time.Minute).Unix()))
+			}
+			closed := scenario == "reopened" && minutes == 0
+			fake := &fakeGitHub{number: n, head: "abc1234", closed: closed, merged: !closed && n == 21}
+			r.URL.Path = "/repos/example/widget/pulls/21"
+			fake.ServeHTTP(w, r)
+		}))
+		defer host.Close()
+		h := newTestHandler(t, store, nil)
+		h.now = func() time.Time { return now }
+		h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
+		h.checkMergedReviews(t.Context(), store)
+		current, err := store.GetThread(oldest)
+		if err != nil || int(reads.Load()) != len(want) || (current.Thread.CompletedAt != nil) != done {
+			t.Fatalf("minute %d: %d reads, completion %v, error %v; want %d reads, done=%v", minutes, reads.Load(), current.Thread.CompletedAt, err, len(want), done)
+		}
+	}
+	if scenario == "reopened" {
+		run(0, false, 21)
+	} else {
+		run(0, false, 23, 22)
+	}
+	if db, ok := store.(*restjobs.SQLiteStore); ok {
+		if err := db.CloseStore(); err != nil {
+			t.Fatal(err)
+		}
+		store = sqliteLiveStore(t, path)
+	}
+	run(5, false)
+	if scenario == "reopened" {
+		run(29, false)
+		run(30, true, 21)
+	} else {
+		run(10, true, 21, 23)
+		run(20, true, 22, 23)
+	}
+}
+
 func TestPendingMergeAfterControllerRestart(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
