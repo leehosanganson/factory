@@ -45,12 +45,13 @@ test('choose a different checker, require criteria and start both once', async (
   await page.getByLabel('Ticket title', { exact: true }).fill(title);
   await page.getByRole('button', { name: /^Assignee:/ }).click();
   await page.getByRole('menuitemradio', { name: 'Builder' }).click();
+  await expect(page.getByRole('button', { name: 'Check: Skip check' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add success criteria' }).click();
+  await page.getByLabel('Success criteria', { exact: true }).fill(criteria.map(row => row.text).join('\n'));
   await page.getByRole('button', { name: 'Check: Skip check' }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Builder' })).toHaveCount(0);
   await page.getByRole('menuitemradio', { name: 'Tester' }).click();
   const start = page.getByRole('button', { name: 'Start now', exact: true });
-  await expect(start).toBeDisabled();
-  await page.getByLabel('Success criteria', { exact: true }).fill(criteria.map(row => row.text).join('\n'));
   await picture(page, '01-new');
   const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
   await start.click();
@@ -309,11 +310,11 @@ test('take over a disagreement without queuing another agent', async ({ page }) 
 for (const mode of ['paired', 'standalone', 'empty']) test('recheck stale proof: ' + mode, async ({ page }) => {
   const stale = { ...check, report: { ...report(true), stale: true } };
   const steps = mode === 'standalone' ? [{ ...stale, builder: '@skip' }] : [build, stale];
-  const jobs = steps.map(step => result({ id: step.job_id, agent: step.agent, pull_request: undefined, changes: undefined }));
+  const jobs = steps.map(step => result({ id: step.job_id, agent: step.agent, specification: undefined, pull_request: undefined, changes: undefined }));
   const paired = mode === 'paired';
-  const mock = await openReview(page, { jobs, criteria: mode === 'empty' ? [] : criteria, thread: { steps, title, status: 'done', mine: true, step_turn: 'nobody', review: { restart: true, paired, send_back: paired, comment_back: mode === 'empty' } } });
+  const mock = await openReview(page, { jobs, criteria: mode === 'empty' ? [] : criteria, thread: { steps, title, status: 'done', mine: true, owner_mine: true, step_turn: 'nobody', review: { restart: true, paired, send_back: paired, comment_back: mode === 'empty' } } });
   const ticket = review(page);
-  await expect(ticket.getByRole('button', { name: 'Check again' })).toBeVisible();
+  await expect(ticket.getByRole('button', { name: 'Check again' })).toHaveCount(mode === 'empty' ? 0 : 1);
   await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
   await expect(choice(page).getByRole('button', { name: 'Send back' })).toHaveCount(paired ? 1 : 0);
   if (mode === 'empty') {
@@ -356,9 +357,10 @@ test('a lost start answer retries the same ticket and pair', async ({ page }, in
   await page.getByLabel('Ticket title', { exact: true }).fill(title);
   await page.getByRole('button', { name: /^Assignee:/ }).click();
   await page.getByRole('menuitemradio', { name: 'Builder' }).click();
+  await page.getByRole('button', { name: 'Add success criteria' }).click();
+  await page.getByLabel('Success criteria', { exact: true }).fill('Works');
   await page.getByRole('button', { name: 'Check: Skip check' }).click();
   await page.getByRole('menuitemradio', { name: 'Tester' }).click();
-  await page.getByLabel('Success criteria', { exact: true }).fill('Works');
   await page.getByRole('button', { name: 'Start now', exact: true }).click();
   await expect(page.getByText(/Ticket saved. Could not confirm/).first()).toBeVisible();
   await page.getByRole('button', { name: 'Send', exact: true }).click();

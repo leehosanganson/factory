@@ -1098,9 +1098,10 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
   const lastStep = thread.steps?.at(-1);
   const pair = thread.review?.paired ? lastStep : undefined;
-  const retryableRun = lastStep ? !!thread.review?.restart : !!stoppedHere;
+  const retryableRun = lastStep ? !!thread.review?.restart && (lastStep.kind !== 'check' || !!thread.criteria?.length) : !!stoppedHere;
+  const restartTask = lastStep ? thread.task || thread.title || 'Resume this ticket.' : job?.specification?.task;
   const recheck = !!lastStep?.report && retryableRun;
-  const canStartAgain = !!job && (delivery && !thread.step_turn ? delivery.state === 'refused' || !!delivery.queued : retryableRun) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && (!pendingAnswer || recheck) && !!threadRepository && !!job.specification?.task;
+  const canStartAgain = !!job && (delivery && !thread.step_turn ? delivery.state === 'refused' || !!delivery.queued : retryableRun) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && (!pendingAnswer || recheck) && !!threadRepository && !!restartTask;
   const approvable = !!waiting;
   // The newest result is decided first.
   const notesResult = review.notes?.shown ? review.notes : undefined;
@@ -1109,7 +1110,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // The row belongs to the notes, also to say that they were refused, unless Approve needs it.
   const notesRow = notesWait || (notesRefused && !approvable);
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} check={recheck} busy={threadPending} secondary={approvable || notesWait}
-    start={() => sendFollowup({ repository: threadRepository, task: job.specification!.task })}/>;
+    start={() => sendFollowup({ repository: threadRepository, task: restartTask })}/>;
   const running = key === 'working' && job?.status === 'running' && !job.interrupted && !job.stopping;
   const step = running && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
@@ -1147,7 +1148,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // A choice in the menu puts focus back on its button first, so the form opens after that and takes it.
   const show = (name: 'save' | 'checks') => () => { requestAnimationFrame(() => setPanel(name)); };
   const more = [
-    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: job.specification!.task })}>Start again</button>,
+    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: restartTask })}>Start again</button>,
     finished && <button key="save" type="button" onClick={show('save')}>Save for reuse</button>,
     finished && operator && !isNotebookJob(finished) && (
       <button key="repeat" type="button" onClick={() => repeatOnSchedule(finished.specification!.repository, (threadJobs[0].specification ?? finished.specification!).task)}>Repeat on a schedule</button>

@@ -122,7 +122,7 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   return <div className="ticket-steps">
     <ol aria-label="Ticket steps">{names.map((name, i) => <li key={i} aria-current={i === current ? 'step' : undefined}>
       <span className="visually-hidden">{['Build', 'Check', 'Approve'][i]}: </span>
-      {live && (i === 0 && building && step.state === 'queued' || i === 1 && (building || step.state === 'queued'))
+      {live && (i === 0 && building && step.state === 'queued' || i === 1 && !!thread.criteria?.length && (building || step.state === 'queued'))
         ? picker(step, i === 0 ? 'build' : 'check')
         : <>{name !== 'Skipped' && <Face name={name} agent={i !== 2 && !manualStep(i ? step.checker : step.builder)} captioned/>}{name}</>}
     </li>)}</ol>

@@ -504,7 +504,10 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	assertActive(StatusQueued)
 	check := claim("second", "tester")
 	assertActive(StatusRunning)
-	if check.Review == nil || check.Review.Commit != out.Commit || check.Review.Branch != out.Branch {
+	head := strings.Repeat("c", 40)
+	must(t, s.PinCheck(t.Context(), &check, func(context.Context, Snapshot) string { return head }))
+	check = claim("second", "tester")
+	if check.Review == nil || check.Review.PendingBuild != "" || check.Review.Commit != head || check.Review.Branch != out.Branch {
 		t.Fatal("wrong review")
 	}
 	lines, err := s.ThreadCriteria(t.Context(), ticket.Thread.ID)
@@ -512,6 +515,9 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
 	snap, err := s.GetThread(ticket.Thread.ID)
 	must(t, err)
+	if r := snap.Steps[1].Report; r == nil || r.Commit != head {
+		t.Fatal("report lost the claimed head")
+	}
 	if worker, err := s.FilesWorker(snap.Jobs[2].ID, false); err != nil || worker != "first" {
 		t.Fatalf("return worker: %q %v", worker, err)
 	}
@@ -540,7 +546,7 @@ func rejection(id string) string {
 }
 
 func TestPostgresTicketSteps(t *testing.T) {
-	for _, scenario := range []string{"good", "unclear", "dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "empty", "comment", "answer", "concurrent"} {
+	for _, scenario := range []string{"good", "unclear", "dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "removed during check", "empty", "comment", "answer", "concurrent"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := postgresTicketStore(t)
 			ctx := t.Context()
@@ -661,8 +667,11 @@ func TestPostgresTicketSteps(t *testing.T) {
 							t.Fatal("missing criterion", err)
 						}
 						e.Reply = fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw note"}]}`, lines[0].ID)
-					case "removed":
-						e.Reply = `{"answer":"good","results":[]}`
+					case "removed during check":
+						_, err = s.ChangeCriterionAs(id, "alice", false, CriterionChange{ID: lines[0].ID, Revision: lines[0].Revision, Delete: true})
+						must(t, err)
+						e.AwaitingAnswer = &AwaitingAnswer{Question: "Which title?"}
+						e.Reply = ""
 					case "unclear":
 						e.Reply = `{"answer":"needs_changes","answer":"good","results":[]}`
 					case "failed":
@@ -729,13 +738,19 @@ func TestPostgresTicketSteps(t *testing.T) {
 				}
 			}
 			snap := get()
-			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
+			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 1, "removed during check": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
 			if len(snap.Steps) != want {
 				t.Fatalf("steps: %+v", snap.Steps)
 			}
-			question := scenario == "answer" || scenario == "comment" || scenario == "removed" || scenario == "closed goal" || scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
+			question := scenario == "answer" || scenario == "comment" || scenario == "closed goal" || scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
 			if snap.Jobs[want-1].AwaitingAnswer() != question {
 				t.Fatalf("question: %+v", snap.Jobs[want-1].Verification)
+			}
+			if scenario == "removed during check" {
+				d := snap.ReviewDecision()
+				if d.Restart || !d.CommentBack || d.JobID != snap.Jobs[0].ID {
+					t.Fatalf("no ordinary review: %+v", d)
+				}
 			}
 			if scenario == "good" || scenario == "dispute" {
 				if again := start(); !again.Replayed || again.Job.ID != first.Job.ID || len(get().Jobs) != want {

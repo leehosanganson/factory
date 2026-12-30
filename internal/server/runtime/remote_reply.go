@@ -116,6 +116,9 @@ func publishedCheckRoot(ctx context.Context, config restserver.RemoteWorkerConfi
 func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner) (harness.Reply, *restjobs.HandIn, error) {
 	var root string
 	var err error
+	if r := claim.Review; r != nil && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
+		return harness.Reply{}, nil, errCheckCommit
+	}
 	published := claim.Review != nil && claim.Review.Commit != ""
 	if published {
 		root, err = publishedCheckRoot(ctx, config, client, claim)

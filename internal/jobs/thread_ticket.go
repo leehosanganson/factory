@@ -225,11 +225,14 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	if status != ThreadStatusTodo && status != ThreadStatusDone {
 		return Request{}, false
 	}
-	task := snapshot.Thread.Task
-	if len(snapshot.Jobs) > 0 {
-		task = snapshot.Jobs[0].Request.Task
+	return ticketRequest(ThreadRepository(snapshot), snapshot.assignmentTask(), agent), true
+}
+
+func (s ThreadSnapshot) assignmentTask() string {
+	if s.Thread.Task != "" || len(s.Jobs) == 0 {
+		return s.Thread.Task
 	}
-	return ticketRequest(ThreadRepository(snapshot), task, agent), true
+	return s.Jobs[0].Request.Task
 }
 
 // repeatsAssignment reports whether a request without a key names the agent that the ticket already has and that already

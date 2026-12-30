@@ -112,10 +112,11 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
   const [saved] = useState(loadComposeFor);
   const [details, setDetails] = useState<TicketDetails>(saved.details ?? {});
-  const [checker, setChecker] = useState(saved.checker ?? '');
+  const [chosenChecker, setChecker] = useState(saved.checker ?? '');
   const [criteriaText, setCriteriaText] = useState(saved.criteria ?? '');
   const [showCriteria, setShowCriteria] = useState(!!criteriaText);
   const criteria = criterionLines(criteriaText);
+  const checker = criteria.length ? chosenChecker : '';
   const invalid = criteriaError(criteria);
   useAnnounce(invalid, 'assertive');
   const task = body ? title + '\n' + body : title;
@@ -180,7 +181,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const agentPicked = choice.kind === 'agent';
   // Any agent, or the only agent, leaves the choice to Factory, so the request names none.
   const agent = choice.kind === 'agent' && choice.name !== anyAgent && agents?.length !== 1 ? choice.name : '';
-  const checkIssue = checker && (!agent || checker === agent ? 'Choose two different agents.' : !criteria.length ? 'Add success criteria for the check.' : !agents?.some(item => item.name === checker && item.ready) ? 'Choose an available checker.' : '');
+  const checkIssue = checker && (!agent || checker === agent ? 'Choose two different agents.' : !agents?.some(item => item.name === checker && item.ready) ? 'Choose an available checker.' : '');
   const reason = checkIssue || assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending || waiting && !adding ? 'Wait for the previous ticket to finish sending.' : '');
   const projectMissing = !repository.trim();
   // No ticket can be made without a project, by an agent or in Todo.
@@ -347,10 +348,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
             setAssignee(value);
             if (!options.find(option => option.value === value)?.choice || value === agentValue(checker)) setChecker('');
           }}/></div>
-          <div><small>Check</small><CheckPicker agents={agents} builder={agent} checker={checker} change={value => {
-            setChecker(value);
-            if (value) setShowCriteria(true);
-          }}/></div>
+          {!!criteria.length && <div><small>Check</small><CheckPicker agents={agents} builder={agent} checker={checker} change={setChecker}/></div>}
           {checker && <div><small>Approve</small><span><Face name="You" captioned/>You</span></div>}
         </div>}
         {verifyingPerson && peopleError && <ListError message={loadFailure} {...peopleError}/>}

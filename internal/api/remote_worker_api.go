@@ -584,6 +584,21 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
+	if claim.Review != nil && claim.Review.PendingBuild != "" {
+		pg, ok := store.(*restjobs.PostgresStore)
+		if !ok || pg.PinCheck(r.Context(), &claim, h.checkHead) != nil {
+			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Cannot save the commit to check.")
+			return
+		}
+	}
+	if review := claim.Review; review != nil && review.Branch != "" && review.Commit == "" {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureCheckCommit}); err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	_, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]
 	sources := 0
 	for _, present := range []bool{configured, project != nil, gitProject != nil, folderProject != nil} {

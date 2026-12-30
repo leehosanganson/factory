@@ -33,6 +33,13 @@ type viewer struct {
 	scope *agentScope
 }
 
+// Only record head changes for checks on a ticket already opened by the caller.
+func (h *Handler) markCheckedHead(ctx context.Context, step restjobs.TicketStep, head string) {
+	if store, ok := h.manager.(*restjobs.PostgresStore); ok {
+		store.MarkCheckedHead(ctx, step, head)
+	}
+}
+
 // filesOwner is only for a queued run the caller has already opened.
 func (h *Handler) filesOwner(job, project string) (string, error) {
 	store, ok := h.manager.(interface {

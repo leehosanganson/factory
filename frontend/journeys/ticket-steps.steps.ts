@@ -7,9 +7,11 @@ When('I give {string} to Claude Code and Tester', async ({ page }, title: string
   await form.getByLabel('Ticket title', { exact: true }).fill(title);
   await form.getByRole('button', { name: /^Assignee:/ }).click();
   await page.getByRole('menuitemradio', { name: 'Claude Code', exact: true }).click();
+  await expect(form.getByRole('button', { name: 'Check: Skip check' })).toHaveCount(0);
+  await form.getByRole('button', { name: 'Add success criteria' }).click();
+  await form.getByLabel('Success criteria', { exact: true }).fill('The note names bread');
   await form.getByRole('button', { name: 'Check: Skip check' }).click();
   await page.getByRole('menuitemradio', { name: 'Tester', exact: true }).click();
-  await form.getByLabel('Success criteria', { exact: true }).fill('The note names bread');
   await form.getByRole('button', { name: 'Start now', exact: true }).click();
   await expect(review(page)).toBeVisible();
 });
@@ -85,6 +87,9 @@ When('I stop the queued agent', async ({ page }) => {
   await review(page).getByRole('group', { name: 'Confirm stop' }).getByRole('button', { name: 'Stop', exact: true }).click();
 });
 When('I start the stopped agent again', ({ page }) => review(page).getByRole('button', { name: 'Start again' }).click());
+Then('Tester gets the answer as ordinary work', async ({ page }) => {
+  await expect(review(page).getByRole('button', { name: 'Assignee: Tester' })).toBeVisible();
+});
 Then('Tester has the next turn', async ({ page }) => {
   await expect(review(page).locator('[aria-current=step]')).toContainText('Tester', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Start again' })).toHaveCount(0);

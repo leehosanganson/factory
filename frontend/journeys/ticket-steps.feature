@@ -9,7 +9,7 @@ Feature: Build and check on one ticket
     Then the agent "Tester" is ready
     When I open the project "kitchen"
 
-  Scenario: Start once, see the turn, read a failed check and approve after the fix
+  Scenario: Add a criterion to choose Check, start once and approve after the fix
     When I give "Write the recipe" to Claude Code and Tester
     Then I see Build, Check and Approve in order
     When I open the Board
@@ -43,7 +43,8 @@ Feature: Build and check on one ticket
     And I pause the compute
     And I open the ticket "Write the recipe without bread"
     And I answer "Check the title instead"
-    Then Tester has the next turn
+    Then Tester gets the answer as ordinary work
+    And there is no line of ticket steps
 
   Scenario: Change the check before the builder finishes
     When I open Users

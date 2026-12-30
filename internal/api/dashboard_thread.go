@@ -276,6 +276,25 @@ func (h *Handler) githubPublisherFor(job restjobs.Snapshot) *restprovider.GitHub
 	return publisher
 }
 
+func (h *Handler) checkHead(ctx context.Context, job restjobs.Snapshot) string {
+	p := job.Provider
+	if p == nil {
+		return ""
+	}
+	// Do not prime the dashboard cache before the checker has run.
+	const run = "check"
+	var review *restprovider.PullRequestReview
+	if p.Provider == restjobs.ProviderGitLab {
+		review = h.config.GitLabReviewer.ReviewFresh(ctx, p.Repository, p.Number, p.URL, run)
+	} else {
+		review = h.githubPublisherFor(job).ReviewFresh(ctx, p.Repository, p.Number, run)
+	}
+	if !review.MatchesDelivery(p.Repository, p.Number, p.Branch) || !restprovider.ValidHeadSHA(review.Head) {
+		return ""
+	}
+	return review.Head
+}
+
 type ownerSpecification struct {
 	Repository string `json:"repository"`
 	Task       string `json:"task"`
@@ -525,6 +544,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
 		selected := decision.merge && job.ID == pr.ID
+		if selected {
+			job = *pr
+		}
 		var pullRequest *ownerPullRequest
 		var projected any
 		var folder *FolderResult
@@ -588,10 +610,8 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			requests := h.resultReviews(ctx, job)
 			*pullRequest = requests[0]
 			pullRequest.additional = requests[1:]
-			if store, ok := h.manager.(*restjobs.PostgresStore); ok {
-				for _, step := range checks[job.ID] {
-					store.MarkCheckedHead(ctx, step, pullRequest.Head)
-				}
+			for _, step := range checks[job.ID] {
+				h.markCheckedHead(ctx, step, pullRequest.Head)
 			}
 			if pullRequest.MergeBlocked == "pending" && len(requests) == 1 || !latest || snapshot.Thread.CompletedAt != nil {
 				pullRequest.MergeBlocked = ""

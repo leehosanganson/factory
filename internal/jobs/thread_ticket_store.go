@@ -459,7 +459,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			admit = s.admitStepMemberTx
 		}
 		if checker != "" && len(current.Steps) > 0 && current.threadStatus(nil) == ThreadStatusNeedsAnswer {
-			request = ticketRequest(ThreadRepository(current), current.Jobs[0].Request.Task, agent)
+			request = ticketRequest(ThreadRepository(current), current.assignmentTask(), agent)
 			ok = true
 		}
 		if ok && start && !deferred && !repeatsAssignment(current, key, agent) {

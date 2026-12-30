@@ -1682,6 +1682,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	// Preserve exact retry identity without saving the private block.
 	retry := evidence
+	if r := settings.Review; r != nil && status == StatusSucceeded && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
+		return ErrInvalidTransition
+	}
 	if settings.Review != nil && (publication != nil || plan != nil || len(evidence.Changes) > 0 || evidence.ChangesTruncated) {
 		return ErrInvalidInput
 	}

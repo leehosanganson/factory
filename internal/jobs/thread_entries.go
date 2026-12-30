@@ -176,7 +176,11 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 		return nil, "", ErrCannotStart
 	}
 	if back {
-		c.Agent = s.Steps[len(s.Steps)-1].Builder
+		step := s.Steps[len(s.Steps)-1]
+		c.Agent = step.Builder
+		if c.Agent == SkipStep {
+			c.Agent = step.Checker
+		}
 	}
 	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
 	return &req, "none", err

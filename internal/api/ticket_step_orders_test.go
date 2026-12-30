@@ -43,6 +43,15 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		change := func(action string, delta int) {
 			next := v
 			next.criteria += delta
+			if next.criteria == 0 {
+				if v.turn == "tester" && !v.stopped && !v.question {
+					next = state{turn: v.check, result: v.result}
+				}
+				if v.check == "tester" {
+					next.check = "todo"
+					next.paired = false
+				}
+			}
 			// Deleting an appended line can restore the exact original list.
 			if action != "add" && v.criteria <= v.proofLines {
 				next.proofLines = -1
@@ -56,7 +65,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			change("mark", 0)
 			change("delete", -1)
 		}
-		if v.stale {
+		if v.stale && v.criteria > 0 {
 			check := "todo"
 			if v.paired {
 				check = "review"
@@ -64,6 +73,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			move("recheck", state{turn: "tester", check: check, paired: v.paired, second: v.second, result: v.result})
 		}
 		if v.stopped || v.question {
+			if v.turn == "tester" && v.criteria == 0 {
+				return
+			}
 			action := "restart"
 			if v.question {
 				action = "answer"
@@ -103,12 +115,6 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			} else {
 				move("skip-check", state{turn: v.check, result: v.result})
 				move("take-check", state{turn: "person"})
-				if v.criteria == 0 {
-					// A report with no proof is a question, not a pass.
-					move("pass", question)
-					move("changes", question)
-					return
-				}
 				move("pass", state{turn: "review", result: v.result, paired: v.paired, second: v.second, report: true, proofLines: v.criteria})
 				if !v.paired || v.second {
 					question.report, question.proofLines = true, v.criteria
@@ -121,7 +127,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		}
 		if v.turn == "builder" || v.turn == "person" && v.check != "" {
 			for _, change := range []struct{ action, check string }{{"skip-check", "todo"}, {"take-check", "person"}} {
-				if v.check != change.check {
+				if v.check != change.check && (v.criteria > 0 || change.check == "person") {
 					after := v
 					after.check = change.check
 					after.paired = false
@@ -142,14 +148,21 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 	orders = append(orders,
 		order{state{turn: "review", result: "publish", paired: true, report: true, stale: true, criteria: 1}, []string{"publish", "pass", "new-commit"}},
 		order{state{turn: "review", result: "publish", paired: true, report: true, stale: true, criteria: 1}, []string{"publish", "ask", "answer", "pass", "new-commit"}},
-		order{state{turn: "tester", paired: true, second: true}, []string{"publish", "changes", "publish", "changes", "delete", "reply"}},
+		order{state{turn: "review", result: "publish", paired: true, report: true, criteria: 1}, []string{"publish", "outside", "pass"}},
+		order{state{turn: "review", result: "publish", paired: true, report: true, criteria: 1}, []string{"publish", "pass", "new-commit", "recheck", "pass"}},
+		order{state{turn: "review", report: true, criteria: 1, stale: true}, []string{"skip-build", "pass", "owner", "edit"}},
+		order{state{turn: "review", report: true, criteria: 1}, []string{"skip-build", "pass", "owner", "edit", "recheck", "pass"}},
+		order{state{turn: "review", report: true, criteria: 0, stale: true}, []string{"skip-build", "pass", "owner", "delete"}},
+		order{state{turn: "review", result: "publish", paired: true, report: true, criteria: 0, stale: true}, []string{"publish", "pass", "owner", "delete"}},
+		order{state{turn: "tester", paired: true, second: true, question: true, dispute: true, report: true, stale: true}, []string{"publish", "changes", "publish", "changes", "delete"}},
 	)
 	for _, v := range orders {
 		pairedDecision := v.paired && (v.report || v.stopped)
 		wantBack := pairedDecision && v.criteria > 0
-		wantComment := pairedDecision && v.criteria == 0 && !v.question
+		wantComment := v.criteria == 0 && !v.question && (v.turn == "review" || v.stopped && v.turn == "tester")
+		retry := v.criteria > 0 && v.stale || v.stopped && !v.paired && (v.turn != "tester" || v.criteria > 0)
 		for _, back := range []bool{false, true} {
-			if back && !(pairedDecision && (v.turn == "review" || v.stale)) {
+			if back && !((wantBack || wantComment) && (v.turn == "review" || v.stale)) {
 				continue
 			}
 			path := v.path
@@ -162,7 +175,8 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				h := newPostgresRemoteWorkerHandler(t, s)
-				h.config.People = []Person{{ID: alice.ID, Role: alice.Role, Enabled: true}}
+				owner := alice
+				h.config.People = []Person{{ID: alice.ID, Role: alice.Role, Enabled: true}, {ID: "bob", Role: alice.Role, Enabled: true}}
 				testChoosableAgents(h, "builder", "tester")
 				folder := folderSyncRequest{BranchChecks: true, WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "widget", State: "ready", Versioned: true}}}
 				if slices.Contains(path, "folder") {
@@ -189,7 +203,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				}()
 				call := func(method, resource, body, key string) {
 					t.Helper()
-					res := keyedRequest(h, method, "/v1/threads/"+id+"/"+resource, body, namedPrincipalToken("alice"), key)
+					res := keyedRequest(h, method, "/v1/threads/"+id+"/"+resource, body, namedPrincipalToken(owner.ID), key)
 					if res.Code/100 != 2 {
 						t.Fatalf("%s %s: %d %s", resource, body, res.Code, res.Body.String())
 					}
@@ -198,7 +212,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				var published *fakeGitHub
 				for i, action := range path {
 					before := read()
-					row := h.projectDashboardThread(before, "alice")
+					row := h.projectDashboardThread(before, owner.ID)
 					step := row.Steps[len(row.Steps)-1]
 					key := fmt.Sprintf("%s-%d", name, i)
 					switch action {
@@ -217,33 +231,42 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 								change.Text, change.Checked = nil, &checked
 							}
 						}
-						_, err = s.ChangeCriterionAs(id, "alice", false, change)
+						_, err = s.ChangeCriterionAs(id, owner.ID, false, change)
 						must(err)
 					case "stop":
 						if !row.CanStop {
 							t.Fatal("missing stop")
 						}
-						res := keyedRequest(h, http.MethodPost, "/v1/jobs/"+step.JobID+"/cancel", "", namedPrincipalToken("alice"), "")
+						res := keyedRequest(h, http.MethodPost, "/v1/jobs/"+step.JobID+"/cancel", "", namedPrincipalToken(owner.ID), "")
 						if res.Code != http.StatusOK {
 							t.Fatalf("stop: %d %s", res.Code, res.Body.String())
 						}
+					case "owner":
+						_, err := s.AssignThreadOwnerAs(id, "alice", false, "bob")
+						must(err)
+						owner.ID = "bob"
+						if _, ok := h.projectThreadJobs(t.Context(), read(), owner)[0].(teammateThreadJobResponse); !ok {
+							t.Fatal("new owner can see the old task")
+						}
+					case "outside":
+						published.head = strings.Repeat("c", 40)
 					case "new-commit":
 						published.head = strings.Repeat("b", 40)
 						h.projectThreadJobs(t.Context(), before, alice)
 						if !h.projectDashboardThread(before, alice.ID).Review.Restart {
 							t.Fatal("no Check again on changed commit")
 						}
-					case "reply":
-						call(http.MethodPost, "comments", `{"body":"Check the title"}`, key)
-						after := read()
-						if len(after.Steps) != len(before.Steps)+1 || after.Jobs[len(after.Jobs)-1].Request.Agent != step.Agent || row.Review.CommentBack {
-							t.Fatal("answer did not resume the waiting step")
-						}
 					case "restart", "answer", "recheck":
-						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Build"}`, key)
+						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Continue"}`, key)
 					case "finish", "ask", "folder", "publish", "pass", "changes":
 						c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{step.Agent}, []restjobs.HarnessSelection{{Agent: step.Agent, Revision: 1, Provider: "local", Model: "test"}})
 						must(err)
+						if c.Review != nil && c.Review.PendingBuild != "" {
+							must(s.PinCheck(t.Context(), &c, h.checkHead))
+							if c.Review.Commit != published.head {
+								t.Fatalf("checking %s instead of %s", c.Review.Commit, published.head)
+							}
+						}
 						e := restjobs.VerificationEvidence{Reply: "Built"}
 						switch action {
 						case "ask":
@@ -286,7 +309,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					}
 				}
 				snap := read()
-				row := h.projectDashboardThread(snap, "alice")
+				row := h.projectDashboardThread(snap, owner.ID)
 				want := map[string]restjobs.ThreadState{"person": restjobs.ThreadStateWorking, "todo": restjobs.ThreadStateTodo, "review": restjobs.ThreadStateReview, "builder": restjobs.ThreadStateQueued, "tester": restjobs.ThreadStateQueued}[v.turn]
 				if v.stopped {
 					want = restjobs.ThreadStateStopped
@@ -320,8 +343,12 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					}
 				}
 				offer := ""
-				for _, raw := range h.projectThreadJobs(t.Context(), snap, alice) {
-					job := raw.(submitterThreadJobResponse)
+				for _, raw := range h.projectThreadJobs(t.Context(), snap, owner) {
+					job, full := raw.(submitterThreadJobResponse)
+					if !full {
+						other := raw.(teammateThreadJobResponse)
+						job.CanAccept, job.PullRequest, job.FolderResult = other.CanAccept, other.PullRequest, other.FolderResult
+					}
 					if job.CanAccept {
 						offer += "finish"
 					}
@@ -333,7 +360,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					}
 				}
 				wantOffer := ""
-				if v.turn == "review" && !v.stale {
+				if v.turn == "review" && (!v.stale || v.criteria == 0) {
 					wantOffer = v.result
 					if wantOffer == "" {
 						wantOffer = "finish"
@@ -342,21 +369,24 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				if offer != wantOffer {
 					t.Errorf("offered %q, want %q", offer, wantOffer)
 				}
-				if row.Review == nil || row.Review.Paired != wantBack || row.Review.SendBack != wantBack || row.Review.CommentBack != wantComment || row.Review.TakeOver != (v.dispute && wantBack) || row.Review.Restart != (v.stale || v.stopped && !v.paired) {
+				if row.Review == nil || row.Review.Paired != wantBack || row.Review.SendBack != wantBack || row.Review.CommentBack != wantComment || row.Review.TakeOver != (v.dispute && wantBack) || row.Review.Restart != retry {
 					t.Fatalf("unexpected review: %+v", row.Review)
 				}
-				if v.report && !v.stale && !v.question {
-					res := keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/jobs", `{"repository":"widget","task":"Build"}`, namedPrincipalToken("alice"), name+"-again")
+				if v.report && !retry && !v.question {
+					res := keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/jobs", `{"repository":"widget","task":"Continue"}`, namedPrincipalToken(owner.ID), name+"-again")
 					if res.Code != http.StatusConflict {
 						t.Fatalf("restart of a current check: %d", res.Code)
 					}
 				}
 				if !back {
-					merge := keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/merge", "", namedPrincipalToken("alice"), "")
+					merge := keyedRequest(h, http.MethodPost, "/v1/threads/"+id+"/merge", "", namedPrincipalToken(owner.ID), "")
 					if (merge.Code/100 == 2) != (offer != "") {
 						t.Fatalf("offer %q: merge %d %s", offer, merge.Code, merge.Body)
 					}
 
+					if offer == "publish" && (len(published.shas) != 1 || published.shas[0] != published.head) {
+						t.Fatal("did not merge the checked head")
+					}
 					if offer == "folder" {
 						if merge.Code != http.StatusAccepted {
 							t.Fatal("folder not queued")
@@ -369,8 +399,8 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						h.folders.sync(folder)
 					}
 				}
-				if v.stale && !back {
-					call(http.MethodPost, "jobs", `{"repository":"widget","task":"Build"}`, name+"-again")
+				if v.stale && retry && !back {
+					call(http.MethodPost, "jobs", `{"repository":"widget","task":"Continue"}`, name+"-again")
 					after := read()
 					last := after.Steps[len(after.Steps)-1]
 					if len(after.Jobs) != len(snap.Jobs)+1 || last.JobID != after.Jobs[len(snap.Jobs)].ID || last.Agent != "tester" || last.Kind != "check" || last.State != restjobs.StatusQueued {
@@ -379,7 +409,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					return
 				}
 				if back || offer == "" {
-					res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", `{"agent":"builder","checker":"tester"}`, namedPrincipalToken("alice"), name+"-send")
+					res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", `{"agent":"builder","checker":"tester"}`, namedPrincipalToken(owner.ID), name+"-send")
 					if (res.Code/100 == 2) != wantBack {
 						t.Fatalf("send back: %d %s", res.Code, res.Body)
 					}
@@ -391,12 +421,14 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						if wantComment && len(after.Steps) != 0 {
 							t.Fatal("comment started another pair")
 						}
-						if len(after.Jobs) != len(snap.Jobs)+1 || after.Jobs[len(snap.Jobs)].Request.Agent != "builder" {
+						agent := "builder"
+						if snap.Steps[len(snap.Steps)-1].Builder == restjobs.SkipStep {
+							agent = "tester"
+						}
+						if len(after.Jobs) != len(snap.Jobs)+1 || after.Jobs[len(snap.Jobs)].Request.Agent != agent {
 							t.Fatal("send back did not start Build")
 						}
-						if back {
-							return
-						}
+						return
 					}
 				}
 				if queued || v.stopped || v.question {
@@ -406,9 +438,23 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					if row.Agent != v.turn || row.StepTurn != restjobs.AgentTurn {
 						t.Fatalf("expected %s, got %s", v.turn, row.Agent)
 					}
+					if queued {
+						res := keyedRequest(h, http.MethodPost, "/v1/jobs/"+row.ActiveStep+"/cancel", "", namedPrincipalToken(owner.ID), "")
+						if res.Code != 200 {
+							t.Fatalf("owner cannot stop: %d", res.Code)
+						}
+					} else if v.question || retry {
+						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Continue"}`, name+"-continue")
+						after := read()
+						if len(after.Jobs) != len(snap.Jobs)+1 || v.criteria == 0 && len(after.Steps) > 0 && after.Steps[len(after.Steps)-1].Kind == "check" {
+							t.Fatal("owner could not continue")
+						}
+					} else {
+						t.Fatal("no owner action")
+					}
 					return
 				}
-				if row.Agent != "" || row.AssignedAgent != "" || snap.Thread.Owner != "alice" {
+				if row.Agent != "" || row.AssignedAgent != "" || snap.Thread.Owner != owner.ID {
 					t.Errorf("not personal: %q %q %q", row.Agent, row.AssignedAgent, snap.Thread.Owner)
 				}
 				if v.turn != "review" {

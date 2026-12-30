@@ -251,6 +251,9 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 		}
 		step.Checker = next
 	}
+	if !snap.hasCriteria && step.Checker != SkipStep && step.Checker != OwnerStep {
+		return ErrCheckCriteria
+	}
 	if step.sameAgent() {
 		return ErrStepPartner
 	}
@@ -454,7 +457,17 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 	step := snapshot.Steps[len(snapshot.Steps)-1]
 	decision := snapshot.ReviewDecision()
 	// A comment without criteria goes to the builder as ordinary work.
-	if !direct && decision.CommentBack && request.Agent == step.Builder {
+	if !direct && decision.CommentBack {
+		return nil, nil
+	}
+	if step.Kind == "check" && !snapshot.hasCriteria {
+		if snapshot.Jobs[len(snapshot.Jobs)-1].AwaitingAnswer() {
+			request.Agent = step.Checker
+			return nil, nil
+		}
+		if direct {
+			return nil, ErrInvalidTransition
+		}
 		return nil, nil
 	}
 	if snapshot.StepTurn() != AgentTurn && !decision.Restart {
@@ -468,6 +481,9 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 		role = &step.Checker
 	}
 	last := snapshot.Jobs[len(snapshot.Jobs)-1]
+	if decision.Restart && !last.AwaitingAnswer() && snapshot.Thread.Task != "" {
+		request.Task = snapshot.Thread.Task
+	}
 	if last.AwaitingAnswer() || request.Agent == "" || decision.Restart && step.Report != nil {
 		request.Agent = *role
 	}
@@ -481,9 +497,10 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 
 // StepReview asks a capable Worker to check a disposable copy.
 type StepReview struct {
-	Branch string `json:"branch,omitempty"`
-	Commit string `json:"commit,omitempty"`
-	Files  bool   `json:"files,omitempty"`
+	PendingBuild string `json:"pending_build,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	Commit       string `json:"commit,omitempty"`
+	Files        bool   `json:"files,omitempty"`
 }
 
 func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *AttemptClaim, settings *claimSettings) error {
@@ -536,7 +553,7 @@ func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *Atte
 			prev := thread.Jobs[build]
 			review.Files = prev.Verification != nil && (len(prev.Verification.Changes) > 0 || prev.Verification.ChangesTruncated)
 			if p := prev.Provider; p != nil {
-				review.Commit, review.Branch = p.Commit, p.Branch
+				review.PendingBuild, review.Branch = prev.ID, p.Branch
 			}
 		}
 		settings.Review = review
@@ -552,6 +569,47 @@ func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *Atte
 	}
 	settings.StepPrompt = b.String()
 	return nil
+}
+
+// PinCheck resolves the head after releasing the Worker registry locks. A
+// concurrent claim replay waits on this claim alone and uses the same decision.
+func (s *PostgresStore) PinCheck(ctx context.Context, claim *AttemptClaim, head func(context.Context, Snapshot) string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	a := claim.Attempt
+	var data []byte
+	err = tx.QueryRowContext(ctx, `SELECT harness_json FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND owner_token=$3 FOR UPDATE`, a.JobID, a.Generation, a.OwnerToken).Scan(&data)
+	if err != nil {
+		return err
+	}
+	var settings claimSettings
+	if err = json.Unmarshal(data, &settings); err != nil {
+		return err
+	}
+	review := settings.Review
+	if review == nil {
+		return ErrInvalidTransition
+	}
+	if review.PendingBuild != "" {
+		job, err := scanPostgresSnapshot(tx.QueryRowContext(ctx, pgSnapshotQuery()+`WHERE j.id=$1`, review.PendingBuild))
+		if err != nil {
+			return err
+		}
+		review.Commit = head(ctx, job)
+		review.PendingBuild = ""
+		data, err = json.Marshal(settings)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_remote_claims SET harness_json=$1 WHERE job_id=$2 AND generation=$3`, string(data), a.JobID, a.Generation); err != nil {
+			return err
+		}
+	}
+	claim.Review = review
+	return tx.Commit()
 }
 
 func changeQuestion(count int) string {
@@ -580,7 +638,17 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		return nil
 	}
 	next := ""
-	if !stopped && status == StatusSucceeded && e.AwaitingAnswer == nil {
+	if step.Kind == "check" && !current.hasCriteria {
+		if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET finished=true WHERE job_id=$1`, job); err != nil {
+			return err
+		}
+		if e.AwaitingAnswer != nil {
+			e.AwaitingAnswer = nil
+			if _, err = tx.ExecContext(ctx, `UPDATE factory_job_verification_evidence SET evidence_json=(evidence_json::jsonb-'awaiting_answer')::text WHERE job_id=$1`, job); err != nil {
+				return err
+			}
+		}
+	} else if !stopped && status == StatusSucceeded && e.AwaitingAnswer == nil {
 		switch step.Kind {
 		case "build":
 			// The claim predates any edits made while this build ran.
@@ -651,7 +719,7 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		}
 	}
 	if next != "" {
-		request := ticketRequest(ThreadRepository(current), current.Jobs[0].Request.Task, next)
+		request := ticketRequest(ThreadRepository(current), current.assignmentTask(), next)
 		id, err := s.admitStepMemberTx(ctx, tx, thread, last.Submitter, last.Submitter, request, n+1)
 		if err != nil {
 			return err

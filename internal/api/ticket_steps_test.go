@@ -486,6 +486,9 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				claimNumber++
 				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), fmt.Sprintf("%s-%d", agent, claimNumber), "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 				must(err)
+				if c.Review != nil {
+					must(s.PinCheck(t.Context(), &c, h.checkHead))
+				}
 				return c.Attempt
 			}
 			build := claim("builder")
@@ -498,6 +501,10 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			lines, err := s.ThreadCriteria(t.Context(), id)
 			must(err)
 			reply := fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw title"}]}`, lines[0].ID)
+			github := &fakeGitHub{head: out.Commit, branch: out.Branch}
+			server := httptest.NewServer(github)
+			defer server.Close()
+			h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
 			if scenario == "checker question" {
 				must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{AwaitingAnswer: &restjobs.AwaitingAnswer{Question: "Which title?"}}))
 				_, _, _, err = s.AdmitThreadJobAs(id, "answer", "alice", restjobs.Request{Repository: "widget", Task: "The main title"})
@@ -505,7 +512,6 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			}
 			must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
 
-			github := &fakeGitHub{head: out.Commit, branch: out.Branch}
 			switch scenario {
 			case "edited", "added":
 				text := "Show subtitle"
@@ -523,9 +529,6 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			case "missing head":
 				github.head = ""
 			}
-			server := httptest.NewServer(github)
-			defer server.Close()
-			h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
 			f := mergeFixture{handler: h, threadID: id}
 			res := f.merge(t, alice, false)
 			snap, err := s.GetThread(id)

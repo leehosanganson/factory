@@ -415,14 +415,14 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
           const criteria = criterionLines(editCriteria);
           if (editIssue) return;
           const changed = editChecker !== (draft.request.checker ?? '') || criteria.join('\n') !== (draft.request.criteria ?? []).join('\n') || editTask !== draft.request.task || editRepository.trim() !== draft.request.repository || editAgent !== (draft.request.agent ?? '');
-          const request: ThreadRequest = { checker: editChecker || undefined, ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
+          const request: ThreadRequest = { checker: criteria.length && editChecker || undefined, ...(criteria.length ? { criteria } : {}), details: draft.request.details, repository: editRepository.trim(), task: editTask, ...(editAgent ? { agent: editAgent } : {}) };
           const requestKey = changed ? ticketRequestKey() : draft.requestKey;
           setDrafts((rows) => rows.map((row) => row.key === draft.key ? { key: row.key, requestKey, request, goalID: request.repository === row.request.repository ? row.goalID : undefined, error: changed ? undefined : row.error } : row));
           setEditing(null);
         }}>
           <RepositoryField id={`edit-repo-${draft.key}`} label="Edit project" repositories={repositories} value={editRepository} onChange={setEditRepository}/>
           <AgentField id={`edit-agent-${draft.key}`} agents={agents} value={editAgent} onChange={setEditAgent}/>
-          {(editChecker || editAgent && (agents?.length ?? 0) > 1) && <CheckPicker agents={agents} builder={editAgent} checker={editChecker} change={setEditChecker}/>}
+          {!!criterionLines(editCriteria).length && (editChecker || editAgent && (agents?.length ?? 0) > 1) && <CheckPicker agents={agents} builder={editAgent} checker={editChecker} change={setEditChecker}/>}
           <label htmlFor={`edit-task-${draft.key}`}>Edit specification</label>
           <textarea ref={editField} id={`edit-task-${draft.key}`} value={editTask} rows={8} maxLength={262144} required onChange={(event) => setEditTask(event.target.value)}/>
           <label htmlFor={`edit-criteria-${draft.key}`}>Success criteria</label>

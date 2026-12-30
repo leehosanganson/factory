@@ -1,7 +1,5 @@
 package restjobs
 
-import "strings"
-
 // TicketReview identifies the result separately from the last admitted job.
 // A withdrawn Check can leave its earlier attempts in the history.
 type TicketReview struct {
@@ -38,9 +36,15 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 		pairDecision := paired && (stopped || step.Report != nil)
 		d.Paired = pairDecision && s.hasCriteria
 		d.SendBack = d.Paired
-		d.CommentBack = pairDecision && !s.hasCriteria && !latest.AwaitingAnswer()
+		d.CommentBack = !s.hasCriteria && stopped && step.Kind == "check"
 		d.TakeOver = d.Paired && step.Round == 2 && step.Report != nil && step.Report.Answer == "needs_changes" && latest.AwaitingAnswer()
-		d.Restart = !paired && stopped || step.Report != nil && step.Report.Stale
+		d.Restart = !paired && stopped
+		if step.Kind == "check" {
+			d.Restart = s.hasCriteria && (d.Restart || step.finished && step.Report == nil || step.Report != nil && step.Report.Stale)
+		}
+	}
+	if !s.hasCriteria && s.Thread.CompletedAt == nil && s.StepTurn() == NobodyTurn {
+		d.CommentBack = true
 	}
 	if step.Checker == SkipStep && s.StepTurn() != NobodyTurn {
 		return d
@@ -69,14 +73,22 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	if result == nil || result.Status != StatusSucceeded || result.AwaitingAnswer() {
 		return d
 	}
-	if step.Checker != SkipStep {
+	if step.Checker != SkipStep && (s.hasCriteria || !step.finished) {
 		r := step.Report
 		if step.Kind != "check" || step.JobID != latest.ID || latest.Status != StatusSucceeded || latest.AwaitingAnswer() || r == nil || r.Stale || r.Answer != "good" || len(r.Results) == 0 {
 			return d
 		}
-		if result.Provider == nil && r.Commit != "" || result.Provider != nil && (r.Commit == "" || !strings.EqualFold(r.Commit, result.Provider.Commit)) {
+		if (result.Provider == nil) != (r.Commit == "") {
 			return d
 		}
+	}
+	// The original publication remains immutable. Only approval targets the
+	// commit pinned to this Check, even if the branch moved since Build.
+	if r := step.Report; r != nil && r.Commit != "" && result.Provider != nil && step.Checker != SkipStep {
+		checked, delivery := *result, *result.Provider
+		delivery.Commit = r.Commit
+		checked.Provider = &delivery
+		result = &checked
 	}
 	d.Result = result
 	d.JobID = result.ID

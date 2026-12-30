@@ -77,6 +77,10 @@ func TestTicketStepMissingCommit(t *testing.T) {
 	if finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != "check_commit" {
 		t.Fatalf("missing commit: %s %s", finished.Status, finished.Evidence.Failure)
 	}
+	claim.Review.Commit = ""
+	if got := p.run(codexReply+`say 'wrong files'`, claim); got.Evidence.Failure != "check_commit" {
+		t.Fatal("checked local files without a published commit")
+	}
 }
 
 func TestTicketStepPublishedCopy(t *testing.T) {
@@ -86,6 +90,8 @@ func TestTicketStepPublishedCopy(t *testing.T) {
 	mustWrite(t, filepath.Join(builder, "page.txt"), "published", 0600)
 	projectGit(t, builder, "add", "page.txt")
 	projectGit(t, builder, "commit", "-qm", "built")
+	mustWrite(t, filepath.Join(builder, "page.txt"), "outside edit", 0600)
+	projectGit(t, builder, "commit", "-qam", "outside edit")
 	sha := projectGit(t, builder, "rev-parse", "HEAD")
 	projectGit(t, builder, "commit", "--allow-empty", "-qm", "newer")
 	projectGit(t, builder, "push", "-q", filepath.Join(remotes, "octo", "widget.git"), branch)
@@ -98,7 +104,7 @@ func TestTicketStepPublishedCopy(t *testing.T) {
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: "00000009-0000-4000-8000-000000000011", ThreadID: "00000007-0000-4000-8000-000000000011", ThreadPosition: 2}, GitHubProject: &project, Review: &restjobs.StepReview{Commit: sha, Branch: branch}}
 	claim.Job.Request.Task = "Check published page"
 	finished := p.run(codexReply+`say "$(git branch --show-current) $(git rev-parse HEAD) $(cat page.txt)"`, claim)
-	if finished.Status != restjobs.StatusSucceeded || finished.Evidence.Reply != branch+" "+sha+" published" {
+	if finished.Status != restjobs.StatusSucceeded || finished.Evidence.Reply != branch+" "+sha+" outside edit" {
 		t.Fatalf("published copy: %s %s %q", finished.Status, finished.Evidence.Failure, finished.Evidence.Reply)
 	}
 	claim.Review.Commit = strings.Repeat("0", 40)

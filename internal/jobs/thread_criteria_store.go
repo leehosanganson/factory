@@ -146,6 +146,29 @@ func (s *SQLiteStore) ChangeCriterionAs(id, actor string, operator bool, change 
 }
 func (s *PostgresStore) ChangeCriterionAs(id, actor string, operator bool, change CriterionChange) (Criterion, error) {
 	var line Criterion
-	_, err := s.changeThreadAs(id, actor, operator, false, changeCriterion(actor, change, &line))
+	_, err := s.changeThreadAs(id, actor, operator, false, func(ctx context.Context, tx *sql.Tx, id string) error {
+		if err := changeCriterion(actor, change, &line)(ctx, tx, id); err != nil || !change.Delete {
+			return err
+		}
+		snap, err := s.threadMembersTx(ctx, tx, id, "")
+		if err != nil || snap.hasCriteria || len(snap.Steps) == 0 {
+			return err
+		}
+		step := snap.Steps[len(snap.Steps)-1]
+		if step.Checker == SkipStep || step.Checker == OwnerStep || step.finished {
+			return nil
+		}
+		if step.Kind == "check" {
+			if step.State != StatusQueued {
+				return nil
+			}
+			// Claims lock the job first. Never withdraw a running Check.
+			var status Status
+			if err := tx.QueryRowContext(ctx, `SELECT status FROM factory_jobs WHERE id=$1 FOR UPDATE NOWAIT`, step.JobID).Scan(&status); err != nil || status != StatusQueued {
+				return err
+			}
+		}
+		return s.editStepTx(ctx, tx, snap, actor, actor, "check", step.Checker, SkipStep)
+	})
 	return line, err
 }
