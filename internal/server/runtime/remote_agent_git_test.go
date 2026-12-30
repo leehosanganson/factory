@@ -381,7 +381,7 @@ func TestShallowLinkWarnsAgent(t *testing.T) {
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten"} {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "history refused"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -391,7 +391,7 @@ func TestReviewCheckout(t *testing.T) {
 			base := previous
 			c := &agentGitController{delivery: true}
 			p := restprovider.NewGitHubPublisher("fake", nil, nil)
-			if mode == "returning" || mode == "dirty" {
+			if mode == "returning" || mode == "dirty" || mode == "history refused" {
 				script := "echo ok"
 				if mode == "dirty" {
 					script = "echo draft > keep.txt; exit 1"
@@ -419,8 +419,16 @@ func TestReviewCheckout(t *testing.T) {
 				test "$(git rev-parse origin/main)" = %s
 				test "$(git merge-base origin/main HEAD)" = %s
 				test "$(git diff --no-renames --name-only %s --)" = keep.txt`, main, base, base)
+			if mode == "history refused" {
+				rejectHistoryFilter(t)
+				script = `grep -qx human keep.txt && ! git rev-parse --verify origin/main`
+			}
 			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, []string{"true"}, root, results, p)
 			switch mode {
+			case "history refused":
+				if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(prompt, "history is unavailable") {
+					t.Fatalf("returned ticket: %s, failure %s, prompt %q", c.finished.Status, c.finished.Evidence.Failure, prompt)
+				}
 			case "dirty", "rewritten":
 				want := "review_history"
 				if mode == "dirty" {

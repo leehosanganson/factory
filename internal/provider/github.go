@@ -254,7 +254,12 @@ func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, d
 	if !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
 		return errors.New("invalid review source")
 	}
-	return GitCloneBranch(ctx, g.token, GitHubWebOrigin+"/"+repository+".git", branch, directory, false)
+	origin := GitHubWebOrigin + "/" + repository + ".git"
+	if err := GitCloneBranch(ctx, g.token, origin, branch, directory, false); err == nil {
+		return nil
+	}
+	// A review still needs ancestry to reject a rewritten pull request.
+	return cloneGitBranch(ctx, g.token, origin, branch, directory)
 }
 
 func (g *GitHubPublisher) Ping(ctx context.Context) error {

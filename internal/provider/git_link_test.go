@@ -2,7 +2,9 @@ package restprovider
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"log"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -93,7 +95,7 @@ func TestGitLinkCloneArgsAreHardened(t *testing.T) {
 	for _, want := range []string{
 		"protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false",
 		"core.hooksPath=/dev/null", "credential.helper=", "submodule.recurse=false",
-		"--no-checkout", "--depth=1", "--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules",
+		"--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("clone args %q lack %q", joined, want)
@@ -214,6 +216,67 @@ exec "`+realGit+`" -c "url.file://`+source+`.insteadOf=`+link+`" "$@"`)
 			}
 			if err := exec.Command(realGit, "-C", dest, "--no-lazy-fetch", "cat-file", "-e", strings.TrimSpace(string(oldBlob))).Run(); err == nil {
 				t.Error("downloaded historical blob")
+			}
+		})
+	}
+}
+
+func TestGitLinkKeepsShallowCheckout(t *testing.T) {
+	publicResolver(t)
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, _ := gitLabPushWorktree(t)
+	runGit(t, source, "branch", "-M", "main")
+	runGit(t, source, "config", "uploadpack.allowFilter", "true")
+	message := filepath.Join(t.TempDir(), "message")
+	var history strings.Builder
+	for history.Len() < 256<<10 {
+		history.WriteString(rand.Text())
+	}
+	if err := os.WriteFile(message, []byte(history.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"-F", message}, {"-m", "tip"}} {
+		runGit(t, source, append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-q"}, args...)...)
+	}
+	const link = "https://gitlab.example.com/group/project"
+	for _, mode := range []string{"size", "refused", "timeout"} {
+		t.Run(mode, func(t *testing.T) {
+			var warning strings.Builder
+			previous := log.Writer()
+			log.SetOutput(&warning)
+			t.Cleanup(func() { log.SetOutput(previous) })
+			var before string
+			switch mode {
+			case "size":
+				limit := gitLinkMaxBytes
+				gitLinkMaxBytes = 96 << 10
+				t.Cleanup(func() { gitLinkMaxBytes = limit })
+			case "refused":
+				before = `case " $* " in *' --filter=blob:none '*) exit 128;; esac`
+			case "timeout":
+				limit := gitLinkCloneTimeout
+				gitLinkCloneTimeout = time.Second
+				t.Cleanup(func() { gitLinkCloneTimeout = limit })
+				before = `case " $* " in *' --unshallow '*) exec sleep 10;; esac`
+			}
+			fakeGit(t, before+`
+export GIT_ALLOW_PROTOCOL=file
+exec "`+git+`" -c "url.file://`+source+`.insteadOf=`+link+`" "$@"`)
+			dest := filepath.Join(t.TempDir(), "repository")
+			if err := CloneGitLink(t.Context(), link, dest); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dest, "file")); err != nil || string(data) != "change" {
+				t.Fatalf("checkout = %q, %v", data, err)
+			}
+			if size, err := directorySize(dest); err != nil || size > gitLinkMaxBytes || string(gitOutputForTest(t, dest, "rev-parse", "--is-shallow-repository")) != "true\n" {
+				t.Fatalf("expected only a shallow checkout, size %d, %v", size, err)
+			}
+			if !strings.Contains(warning.String(), "history is unavailable") || strings.Contains(warning.String(), link) {
+				t.Fatalf("unexpected warning: %q", warning.String())
 			}
 		})
 	}

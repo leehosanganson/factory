@@ -141,6 +141,41 @@ func TestRemoteProjectClonesFetchesAndRecoversBrokenCheckout(t *testing.T) {
 	assertNoSentinel(t, remotes)
 }
 
+func TestRemoteProjectRefusedFilter(t *testing.T) {
+	remotes, seed := projectRemote(t)
+	useProjectGitHub(t, "file://"+remotes, "http://127.0.0.1:1")
+	rejectHistoryFilter(t)
+	project := testProject("widget-shallow")
+	for _, text := range []string{"first\n", "second\n"} {
+		if text == "second\n" {
+			mustWrite(t, filepath.Join(seed, "README.md"), text, 0600)
+			projectGit(t, seed, "commit", "-qam", "update")
+			projectGit(t, seed, "push", filepath.Join(remotes, "octo/widget.git"), "main")
+		}
+		path, err := prepareRemoteProject(t.Context(), project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, err := os.ReadFile(filepath.Join(path, "README.md")); err != nil || string(data) != text {
+			t.Fatalf("checkout = %q, %v", data, err)
+		}
+	}
+}
+
+func rejectHistoryFilter(t *testing.T) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "git"), `#!/bin/sh
+case " $* " in *' --filter=blob:none '*) exit 128;; esac
+exec '`+git+`' "$@"
+`, 0700)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
 func TestRemoteProjectIsolatesCloneAndFetch(t *testing.T) {
 	remotes, seed := projectRemote(t)
 	projectGit(t, filepath.Join(remotes, "octo/widget.git"), "config", "uploadpack.allowFilter", "true")

@@ -6,10 +6,32 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
+
+// Leave time for a usable checkout if optional history stalls.
+func historyContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	limit := 2 * time.Minute
+	if deadline, ok := ctx.Deadline(); ok {
+		limit = min(limit, time.Until(deadline)/2)
+	}
+	return context.WithTimeout(ctx, limit)
+}
 
 // GitCloneBranch clones from the Worker-selected URL, outside the projects directory.
 func GitCloneBranch(ctx context.Context, token, origin, branch, destination string, shallow bool) error {
+	if ctx == nil {
+		return errors.New("invalid Git clone request")
+	}
+	if shallow {
+		return cloneGitBranch(ctx, token, origin, branch, destination, "--depth=1")
+	}
+	ctx, cancel := historyContext(ctx)
+	defer cancel()
+	return cloneGitBranch(ctx, token, origin, branch, destination, "--filter=blob:none")
+}
+
+func cloneGitBranch(ctx context.Context, token, origin, branch, destination string, extra ...string) error {
 	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(destination) {
 		return errors.New("invalid Git clone request")
 	}
@@ -20,11 +42,7 @@ func GitCloneBranch(ctx context.Context, token, origin, branch, destination stri
 	defer os.RemoveAll(dir)
 	options, env := githubGitOptions(token)
 	args := append(options, "clone", "--template=", "--single-branch", "--no-tags", "--branch", branch)
-	if shallow {
-		args = append(args, "--depth=1")
-	} else {
-		args = append(args, "--filter=blob:none")
-	}
+	args = append(args, extra...)
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }
 
@@ -34,6 +52,8 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 	if err := VerifyCloneOrigin(ctx, path, origin); err != nil {
 		return err
 	}
+	ctx, cancel := historyContext(ctx)
+	defer cancel()
 	dir, err := os.MkdirTemp("", "factory-fetch-*")
 	if err != nil {
 		return err

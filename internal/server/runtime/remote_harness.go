@@ -30,6 +30,11 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	if git("merge-base", "--is-ancestor", head, "HEAD") == nil {
 		return true
 	}
+	if git("cat-file", "-e", head+"^{commit}") != nil {
+		if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-tags", "--no-recurse-submodules", source, "HEAD") != nil {
+			return false
+		}
+	}
 	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
 		return false
 	}
@@ -137,12 +142,18 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	var baseBranch string
 	if err == nil && claim.GitProject != nil {
-		baseBranch, err = remoteChangesOutput(remoteChangesGit(ctx, root, nil, "symbolic-ref", "--short", "HEAD"))
+		baseBranch, _ = remoteChangesOutput(remoteChangesGit(ctx, root, nil, "symbolic-ref", "--short", "HEAD"))
 	} else if claim.Publication != nil && claim.Publication.Provider == "github" {
 		baseBranch = claim.Publication.BaseBranch
 	}
 	if err == nil && baseBranch != "" {
-		err = ws.PrepareHistory(ctx, root, reviewSource, baseBranch)
+		historyCtx, cancelHistory := context.WithTimeout(ctx, min(timeout/2, 2*time.Minute))
+		historyErr := ws.PrepareHistory(historyCtx, root, reviewSource, baseBranch)
+		cancelHistory()
+		if historyErr != nil {
+			log.Printf("job %s: comparison history is unavailable", job.ID)
+			_ = remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", "-d", "refs/remotes/origin/"+baseBranch).Run()
+		}
 	}
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)

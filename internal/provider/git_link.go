@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log"
 	"net"
 	"net/netip"
 	"net/url"
@@ -113,12 +114,12 @@ func checkGitLinkHost(ctx context.Context, normalized string) error {
 	return nil
 }
 
-// GitLinkCloneArgs returns the git arguments and extra environment for a filtered,
+// GitLinkCloneArgs returns the git arguments and extra environment for a shallow,
 // hook-free, credential-free, HTTPS-only clone. Redirects are off, submodules
 // are not fetched, and no tags are read. The URL follows "--" so it cannot be
 // read as an option.
 func GitLinkCloneArgs(normalized, dest string) ([]string, []string) {
-	return gitLinkArgs("clone", "--quiet", "--no-checkout", "--depth=1", "--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules", "--", normalized, dest)
+	return gitLinkArgs("clone", "--quiet", "--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules", "--", normalized, dest)
 }
 
 func gitLinkArgs(command ...string) ([]string, []string) {
@@ -177,53 +178,70 @@ func CloneGitLink(ctx context.Context, link, dest string) error {
 	}
 	cloneCtx, cancel := context.WithTimeout(ctx, gitLinkCloneTimeout)
 	defer cancel()
-	args, env := GitLinkCloneArgs(normalized, dest)
-	cmd := gitLinkCommand(cloneCtx, filepath.Dir(dest), args, env)
-	if err := cmd.Start(); err != nil {
+	stage, err := os.MkdirTemp(filepath.Dir(dest), ".git-link-*")
+	if err != nil {
 		return ErrGitLinkRefused
 	}
-	tooLarge := make(chan struct{})
+	defer os.RemoveAll(stage)
 	stop := make(chan struct{})
-	go watchGitLinkSize(dest, cancel, tooLarge, stop)
+	go watchGitLinkSize(stage, cancel, stop)
 	defer close(stop)
-	waitErr := cmd.Wait()
-	// Before checkout, missing blobs prove the server honored the filter.
-	// Otherwise keep the shallow copy rather than fetching every file version.
-	var missing missingGitLinkObjects
-	if waitErr == nil {
-		args, env := gitLinkArgs("rev-list", "--objects", "--no-object-names", "--missing=print", "HEAD")
-		inspect := gitLinkCommand(cloneCtx, dest, args, env)
-		inspect.Stdout = &missing
-		waitErr = inspect.Run()
-	}
-	if waitErr == nil && missing {
-		args, env := gitLinkArgs("fetch", "--quiet", "--unshallow", "--filter=blob:none", "--no-tags", "--no-recurse-submodules", "--", "origin")
-		waitErr = gitLinkCommand(cloneCtx, dest, args, env).Run()
-	}
-	if waitErr == nil {
-		args, env := gitLinkArgs("checkout", "--quiet", "--force", "--no-recurse-submodules")
-		waitErr = gitLinkCommand(cloneCtx, dest, args, env).Run()
-	}
-	select {
-	case <-tooLarge:
-		_ = os.RemoveAll(dest)
-		return ErrGitLinkRefused
-	default:
-	}
-	if waitErr != nil {
-		_ = os.RemoveAll(dest)
+	shallow := filepath.Join(stage, "shallow")
+	args, env := GitLinkCloneArgs(normalized, shallow)
+	if gitLinkCommand(cloneCtx, stage, args, env).Run() != nil || !gitLinkFits(shallow) || cloneCtx.Err() != nil {
 		return ErrGitLinkRefused
 	}
-	if size, err := directorySize(dest); err != nil || size > gitLinkMaxBytes {
-		_ = os.RemoveAll(dest)
+	// Keep the usable checkout untouched until the optional copy is complete.
+	history := filepath.Join(stage, "history")
+	chosen := shallow
+	historyCtx, stopHistory := historyContext(cloneCtx)
+	defer stopHistory()
+	if gitLinkHistory(historyCtx, normalized, shallow, history) && gitLinkFits(stage) && historyCtx.Err() == nil {
+		chosen = history
+	} else {
+		log.Print("Git link comparison history is unavailable; using the shallow checkout")
+	}
+	if ctx.Err() != nil || os.Rename(chosen, dest) != nil {
 		return ErrGitLinkRefused
 	}
 	return nil
 }
 
-// watchGitLinkSize cancels the clone and signals tooLarge when the destination
+func gitLinkFits(dir string) bool {
+	size, err := directorySize(dir)
+	return err == nil && size <= gitLinkMaxBytes
+}
+
+func gitLinkHistory(ctx context.Context, link, shallow, history string) bool {
+	args, env := gitLinkArgs("clone", "--quiet", "--no-checkout", "--depth=1", "--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules", "--", link, history)
+	if gitLinkCommand(ctx, filepath.Dir(history), args, env).Run() != nil {
+		return false
+	}
+	// Probe at depth one: a host that ignores filtering must not send old blobs.
+	var missing missingGitLinkObjects
+	args, env = gitLinkArgs("rev-list", "--objects", "--no-object-names", "--missing=print", "HEAD")
+	inspect := gitLinkCommand(ctx, history, args, env)
+	inspect.Stdout = &missing
+	if inspect.Run() != nil || !missing {
+		return false
+	}
+	args, env = gitLinkArgs("rev-parse", "HEAD")
+	tip, err := gitLinkCommand(ctx, shallow, args, env).Output()
+	other, otherErr := gitLinkCommand(ctx, history, args, env).Output()
+	if err != nil || otherErr != nil || !bytes.Equal(tip, other) {
+		return false
+	}
+	args, env = gitLinkArgs("fetch", "--quiet", "--unshallow", "--filter=blob:none", "--no-tags", "--no-recurse-submodules", "--", "origin")
+	if gitLinkCommand(ctx, history, args, env).Run() != nil || !gitLinkFits(filepath.Dir(history)) {
+		return false
+	}
+	args, env = gitLinkArgs("checkout", "--quiet", "--force", "--no-recurse-submodules")
+	return gitLinkCommand(ctx, history, args, env).Run() == nil
+}
+
+// watchGitLinkSize cancels the active step when the staging directory
 // grows past the byte cap.
-func watchGitLinkSize(dest string, cancel context.CancelFunc, tooLarge chan<- struct{}, stop <-chan struct{}) {
+func watchGitLinkSize(dest string, cancel context.CancelFunc, stop <-chan struct{}) {
 	ticker := time.NewTicker(gitLinkPollInterval)
 	defer ticker.Stop()
 	for {
@@ -232,7 +250,6 @@ func watchGitLinkSize(dest string, cancel context.CancelFunc, tooLarge chan<- st
 			return
 		case <-ticker.C:
 			if size, err := directorySize(dest); err == nil && size > gitLinkMaxBytes {
-				close(tooLarge)
 				cancel()
 				return
 			}
