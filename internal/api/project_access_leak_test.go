@@ -38,6 +38,7 @@ const (
 
 // leakDatabase is what the API uses of a store, so the same tests read SQLite and PostgreSQL.
 type leakDatabase interface {
+	restjobs.ProofStore
 	restjobs.Manager
 	restjobs.ThreadStore
 	restjobs.BlockerStore
@@ -162,6 +163,7 @@ type leakWorld struct {
 // leakTarget is what one call names, by ID. filled puts an ID that does not exist where a target has none.
 // The second line is of a notebook: work on a passage, and a page open for live editing.
 type leakTarget struct {
+	proof                                                  string
 	criterion, neighbor, removable                         string
 	name, thread, job, goal, template, schedule, group     string
 	event                                                  string
@@ -174,7 +176,7 @@ func (target leakTarget) filled() leakTarget {
 		*id = cmp.Or(*id, unknownID)
 	}
 	for id, unknown := range map[*string]string{
-		&target.asset: "A-999999", &target.codeAsset: "A-999999", &target.pageAsset: "A-999999",
+		&target.proof: "missing", &target.asset: "A-999999", &target.codeAsset: "A-999999", &target.pageAsset: "A-999999",
 		&target.work: "d-unknown", &target.client: "c-unknown", &target.epoch: "e-unknown",
 		&target.suggestion: "s-unknown", &target.comment: "pc-unknown", &target.commentReply: "m-unknown",
 	} {
@@ -334,7 +336,7 @@ func (w *leakWorld) run(person, project, text string) (thread, job string) {
 }
 
 // finish ends the oldest queued run with text in every field a run can hold.
-func (w *leakWorld) finish(status restjobs.Status, text string) {
+func (w *leakWorld) finish(status restjobs.Status, text string) restjobs.AttemptHandle {
 	claim, err := w.store.ClaimNextAttempt()
 	w.check(err)
 	w.check(w.store.RecordProviderOutcomeForAttempt(claim.Attempt, restjobs.ProviderOutcome{
@@ -352,6 +354,7 @@ func (w *leakWorld) finish(status restjobs.Status, text string) {
 	w.check(w.store.RecordVerificationEvidenceForAttempt(claim.Attempt, evidence))
 	w.check(w.store.FinishAttempt(claim.Attempt, status))
 	w.check(w.handler.downloads.save(w.t.Context(), claim.Job.ID, testChangeFilesZip(w.t, map[string][]byte{text + ".txt": []byte(text)})))
+	return claim.Attempt
 }
 
 // created is the ID in the answer to a create, such as {"goal": {"id": ...}}.
@@ -426,8 +429,11 @@ func leakCron(offset int) string {
 func (w *leakWorld) addLimitedWork() {
 	bob, alice, admin := leakCaller{"bob", true}, leakCaller{"alice", true}, leakCaller{"admin", false}
 	created, job := w.run("bob", limitedProject, leakMarker+" created")
-	w.finish(restjobs.StatusSucceeded, leakMarker)
-	w.targets = append(w.targets, leakTarget{name: "a ticket bob created", thread: created, job: job, asset: w.assetID(restjobs.AssetTicket, created)})
+	attempt := w.finish(restjobs.StatusSucceeded, leakMarker)
+	w.check(w.store.SaveProof(w.t.Context(), attempt, []restjobs.ProofFile{{Proof: restjobs.Proof{Name: leakMarker, MediaType: "image/gif"}, Data: []byte("GIF89a" + leakMarker)}}))
+	proofs, err := w.store.Proofs(w.t.Context(), job)
+	w.check(err)
+	w.targets = append(w.targets, leakTarget{proof: proofs[job][0].Key, name: "a ticket bob created", thread: created, job: job, asset: w.assetID(restjobs.AssetTicket, created)})
 
 	assigned, _ := w.run("alice", limitedProject, leakMarker+" assigned")
 	w.finish(restjobs.StatusFailed, leakMarker)
@@ -669,6 +675,7 @@ var leakExamples = map[string][]leakCall{
 	"POST " + notebookSyncPath:                              {{body: `{"worker_id":"mine","boot_id":"mine"}`}},
 	"POST /v1/worker/attempts/{attempt}/heartbeat":          {{path: "/v1/worker/attempts/{job}/heartbeat"}},
 	"POST /v1/worker/attempts/{attempt}/provider-intent":    {{path: "/v1/worker/attempts/{job}/provider-intent"}},
+	"POST /v1/worker/attempts/{attempt}/proof":              {{path: "/v1/worker/attempts/{job}/proof"}},
 	"POST /v1/worker/attempts/{attempt}/download":           {{path: "/v1/worker/attempts/{job}/download"}},
 	"POST /v1/worker/attempts/{attempt}/finish":             {{path: "/v1/worker/attempts/{job}/finish", body: `{"status":"failed"}`}},
 	"POST /v1/worker/attempts/{attempt}/live-notes/{call?}": {{path: "/v1/worker/attempts/{job}/live-notes/read"}},
@@ -829,8 +836,9 @@ var leakExamples = map[string][]leakCall{
 		{body: `{"repository":"{notebook}","task":"Paint","web_research":true}`},
 		{body: `{"repository":"{notebook}","task":"Paint","sources":["a.md"]}`},
 	},
-	"GET /v1/threads/{id}":         {{path: "/v1/threads/{thread}"}},
-	"GET /v1/threads/{id}/entries": {{path: "/v1/threads/{thread}/entries"}, {path: "/v1/threads/{thread}/entries?after=none"}, {path: "/v1/threads/{thread}/entries?limit=1"}},
+	"GET /v1/threads/{id}/proof/{key}": {{path: "/v1/threads/{thread}/proof/{proof}"}},
+	"GET /v1/threads/{id}":             {{path: "/v1/threads/{thread}"}},
+	"GET /v1/threads/{id}/entries":     {{path: "/v1/threads/{thread}/entries"}, {path: "/v1/threads/{thread}/entries?after=none"}, {path: "/v1/threads/{thread}/entries?limit=1"}},
 	"POST /v1/threads/{id}/comments": {
 		{"/v1/threads/{thread}/comments", `{"body":"Hello"}`},
 		{"/v1/threads/{thread}/comments", `{"body":"@codex hello @Alice"}`},
@@ -1209,7 +1217,7 @@ func (w *leakWorld) answer(caller leakCaller, method, path, body string, target 
 	w.t.Helper()
 	open, key := w.open[caller.id], w.key()
 	fill := strings.NewReplacer("{key}", key,
-		"{criterion}", target.criterion, "{neighbor}", target.neighbor, "{removable}", target.removable, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
+		"{proof}", target.proof, "{criterion}", target.criterion, "{neighbor}", target.neighbor, "{removable}", target.removable, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
 		"{suggestion}", target.suggestion, "{comment}", target.comment, "{reply}", target.commentReply, "{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule, "{group}", target.group, "{openGroup}", open.group,
 		"{event}", target.event, "{asset}", target.asset, "{codeAsset}", target.codeAsset, "{pageAsset}", target.pageAsset, "{openEvent}", open.event,
 		"{project}", project, "{notebook}", notebook, "{open}", open.thread, "{openTemplate}", open.template, "{openSchedule}", open.schedule)

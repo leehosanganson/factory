@@ -50,6 +50,7 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 	for route, wantID := range map[string]string{
 		"/v1/worker/cleanup":                 "workerCleanup",
 		"/v1/worker/delivery":                "workerDelivery",
+		"/v1/worker/attempts/{id}/proof":     "recordWorkerProof",
 		"/v1/worker/attempts/{id}/download":  "recordWorkerDownload",
 		"/v1/worker/probe":                   "probeWorker",
 		"/v1/worker/claims":                  "claimWorkerJob",

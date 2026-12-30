@@ -188,7 +188,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	if !task.TextOnly {
 		// The Worker says in the prompt whether the agent may use it. The empty folders do not travel.
-		for _, kind := range handInKinds {
+		for _, kind := range append(handInKinds, "evidence") {
 			if err := os.MkdirAll(filepath.Join(r.state, sandbox.HandInDir, kind), 0o700); err != nil {
 				return err
 			}
@@ -230,6 +230,23 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	var requestText []byte
 	if r.spec.PullRequest {
 		requestText = readPullRequest(r.state)
+	}
+	var proof []resultFile
+	if runErr == nil && !task.TextOnly && !r.spec.NoProof {
+		if root, err := os.OpenRoot(r.state); err == nil {
+			for _, file := range sandbox.ProofReport(ctx, root, sandbox.HandInDir, string(requestText)+"\n"+reply.Text) {
+				if file.Reason == "invalid file name" || out.holdsSecret([]byte(file.Name)) || out.holdsSecret(file.Data) {
+					continue
+				}
+				name := "evidence/" + file.Name
+				if file.Reason != "" {
+					name = sandbox.HandInLinks + "/" + name
+					file.Data = []byte(file.Reason)
+				}
+				proof = append(proof, resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + name, data: file.Data})
+			}
+			root.Close()
+		}
 	}
 	checkLog := &harness.BoundedCapture{Max: maxCheckLogBytes}
 	var results []sandbox.CheckResult
@@ -305,6 +322,21 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if len(requestText) > 0 && !out.status.StateDropped {
 		file := resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + sandbox.PullRequestFile, data: []byte(r.secrets.redact(string(requestText)))}
 		if out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+			out.files = append(out.files, file)
+		}
+	}
+	if !out.status.StateDropped {
+		for _, file := range proof {
+			if !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+				if strings.Contains(file.name, "/"+sandbox.HandInLinks+"/") {
+					continue
+				}
+				file.name = strings.Replace(file.name, "/evidence/", "/"+sandbox.HandInLinks+"/evidence/", 1)
+				file.data = []byte("too large for the sandbox result")
+				if !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+					continue
+				}
+			}
 			out.files = append(out.files, file)
 		}
 	}
@@ -997,7 +1029,7 @@ func (r *result) handIn(root *os.Root) []resultFile {
 		return entries[:min(len(entries), maxHandInEntries)]
 	}
 	for _, entry := range list(sandbox.HandInDir) {
-		if entry.Name() != sandbox.PullRequestFile && entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
+		if entry.Name() != "evidence" && entry.Name() != sandbox.PullRequestFile && entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
 			add(entry.Name(), nil)
 		}
 	}

@@ -999,6 +999,10 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	goal := threadGoalRef(person, snapshot.Thread.ID)
 	if teammateView {
 		response := h.projectTeammateThreadDetail(snapshot, caller.ID)
+		proof := h.ticketProof(r.Context(), snapshot, caller.ID)
+		for i, job := range response.Jobs {
+			response.Jobs[i].Proof = proof[job.ID]
+		}
 		response.criteriaFields = criteria
 		response.Goal = goal
 		if response.Assets, err = h.threadAssets(r.Context(), person, snapshot, anySlice(response.Jobs)); err != nil {

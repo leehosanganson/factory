@@ -744,6 +744,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_worker_ownership(job_id,generation,owner_token,worker_id,boot_id,lease_until) VALUES($1,$2,$3,$4,$5,clock_timestamp()+interval '1 minute') ON CONFLICT(job_id) DO UPDATE SET generation=EXCLUDED.generation,owner_token=EXCLUDED.owner_token,worker_id=EXCLUDED.worker_id,boot_id=EXCLUDED.boot_id,lease_until=EXCLUDED.lease_until`, id, generation, token, workerID, bootID); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL worker ownership")
 		}
+		if generation > 1 {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM factory_job_proof WHERE job_id=$1`, id); err != nil {
+				return AttemptClaim{}, err
+			}
+		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_attempt_history(job_id,generation,worker_id,boot_id) VALUES($1,$2,$3,$4)`, id, generation, workerID, bootID); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL attempt history")
 		}

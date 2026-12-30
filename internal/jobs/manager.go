@@ -976,7 +976,8 @@ const legacySharedPrincipalID = "legacy-shared"
 type LocalManager struct {
 	reviewClaims map[string]time.Time
 	projectAdmin
-	files map[string]JobFile
+	files  map[string]JobFile
+	proofs map[string][]ProofFile
 	// assetRefs holds the asset numbered n at n-1; assetNumbers is the way back.
 	assetRefs    []AssetRef
 	assetNumbers map[AssetRef]int64
@@ -1345,6 +1346,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 		return AttemptClaim{}, ErrInvalidTransition
 	}
 	entry.generation++
+	delete(m.proofs, id)
 	entry.ownerToken = token
 	entry.leaseUntil = time.Now().UTC().Add(attemptLeaseDuration)
 	if !m.appendEventLocked(entry, "running", "Job started") {

@@ -443,6 +443,7 @@ func validationReason(reason sandbox.Reason) string {
 // a native harness.Runner does, but runRemoteHarnessAttempt sends it and the
 // checks into the sandbox together through runAttempt.
 type sandboxAgent struct {
+	noProof                          bool
 	executor                         *sandboxExecutor
 	adapter, provider, model, apiKey string
 	// keep is set for a run whose workspace the ticket's next run continues in.
@@ -507,7 +508,7 @@ func (t *sandboxTurns) pausedPrompt(original string, notes []restjobs.PromptComm
 func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Reply, error) {
 	a := t.agent
 	t.checkResults = nil
-	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, NoProof: a.noProof, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
 	if t.checksOnly {
 		spec.Mode = sandbox.ModeChecks
 		spec.MergePaths = t.mergePaths

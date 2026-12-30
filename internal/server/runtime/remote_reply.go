@@ -15,6 +15,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
@@ -191,6 +192,7 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	}
 	var reply harness.Reply
 	if sandboxed {
+		agent.noProof = true
 		reply, _, err = agent.runAttempt(ctx, claim.Job.ID, claim.Attempt.Generation, task, nil, ws.OutputPath)
 	} else {
 		reply, err = runner.Run(ctx, task)
@@ -282,7 +284,7 @@ func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWork
 
 // threadReply makes what the agent said fit in a comment.
 func threadReply(reply harness.Reply) (harness.Reply, error) {
-	reply.Text = strings.TrimSpace(reply.Text)
+	reply.Text = strings.TrimSpace(sandbox.ProofText(reply.Text, false))
 	if reply.Text == "" {
 		return harness.Reply{}, errors.New("agent returned an empty reply")
 	}

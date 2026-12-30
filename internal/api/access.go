@@ -1411,6 +1411,42 @@ func (v viewer) DownloadJob(id string) (restjobs.Snapshot, error) {
 	return v.openedJob(job, err)
 }
 
+// ticketProof only takes jobs from a ticket already opened by the viewer.
+func (h *Handler) ticketProof(ctx context.Context, snapshot restjobs.ThreadSnapshot, callerID string) map[string][]restjobs.Proof {
+	store, ok := h.manager.(restjobs.ProofStore)
+	if !ok {
+		return nil
+	}
+	var ids []string
+	for _, job := range snapshot.Jobs {
+		if canReadReply(snapshot.Thread, job, callerID) && !job.AwaitingAnswer() {
+			ids = append(ids, job.ID)
+		}
+	}
+	files, _ := store.Proofs(ctx, ids...)
+	return files
+}
+
+func (v viewer) ticketProofData(ctx context.Context, id, key string) (restjobs.Proof, []byte, error) {
+	snapshot, _, err := v.Thread(id)
+	if err != nil {
+		return restjobs.Proof{}, nil, err
+	}
+	for job, files := range v.h.ticketProof(ctx, snapshot, v.caller.ID) {
+		for _, f := range files {
+			if f.Key != key || f.Reason != "" {
+				continue
+			}
+			data, err := v.h.manager.(restjobs.ProofStore).ProofData(ctx, job, key)
+			if err != nil || f.MediaType == "" || restjobs.ProofType(data) != f.MediaType {
+				return restjobs.Proof{}, nil, restjobs.ErrNotFound
+			}
+			return f, data, nil
+		}
+	}
+	return restjobs.Proof{}, nil, restjobs.ErrNotFound
+}
+
 // jobWriter admits and stops runs without reading them. Who may stop one is decided by Job first.
 type jobWriter interface {
 	AdmitAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.Snapshot, bool, error)

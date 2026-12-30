@@ -1,6 +1,14 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { addTicket, choose, Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
+Then('I enlarge the picture {string} and see why {string} was left out', async ({ page }, caption: string, file: string) => {
+  const image = page.getByRole('button', { name: caption, exact: true });
+  await expect(page.getByText(file + ': unsupported file type')).toBeVisible();
+  await image.click();
+  await expect(page.getByRole('dialog', { name: caption })).toBeVisible();
+  await expect.poll(() => page.getByRole('dialog', { name: caption }).locator('img').evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(192);
+});
+
 When('I start a new ticket', ({ page }) => startTicket(page));
 Then('the new ticket is for {string}', ({ page }, project: string) => expect(sheet(page, 'New ticket').getByRole('button', { name: 'Project', exact: true })).toHaveText(project));
 When('I leave the new ticket {string} for {string} unsent', async ({ page }, title: string, name: string) => {

@@ -29,6 +29,8 @@ func rewindTicketSteps(postgres bool) []string {
 		ledger = "factory_rest_schema_migrations"
 	}
 	stmts := []string{
+		`DROP TABLE factory_job_proof`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%job_proof.sql'`,
 		`DROP TABLE IF EXISTS factory_github_connections`,
 		`DROP INDEX factory_github_ticket`,
 		`DROP INDEX factory_github_due`,

@@ -71,6 +71,7 @@ func TestRoutesOpenToAgents(t *testing.T) {
 		"/v1/schedules/{id}/run":                   "POST",
 		"/v1/threads":                              "GET, POST",
 		"/v1/threads/{id}":                         "GET",
+		"/v1/threads/{id}/proof/{key}":             "GET",
 		"/v1/threads/{id}/entries":                 "GET",
 		"/v1/threads/{id}/comments":                "POST",
 		"/v1/threads/{id}/complete":                "POST",

@@ -127,12 +127,13 @@ type submitterThreadPage struct {
 }
 
 type dashboardThreadJobResponse struct {
-	CanAccept    bool            `json:"can_accept,omitempty"`
-	FolderResult *FolderResult   `json:"folder_result,omitempty"`
-	ID           string          `json:"id"`
-	Status       restjobs.Status `json:"status"`
-	CreatedAt    time.Time       `json:"created_at"`
-	UpdatedAt    time.Time       `json:"updated_at"`
+	Proof        []restjobs.Proof `json:"proof,omitempty"`
+	CanAccept    bool             `json:"can_accept,omitempty"`
+	FolderResult *FolderResult    `json:"folder_result,omitempty"`
+	ID           string           `json:"id"`
+	Status       restjobs.Status  `json:"status"`
+	CreatedAt    time.Time        `json:"created_at"`
+	UpdatedAt    time.Time        `json:"updated_at"`
 	// PullRequest is set only on an operator's Thread detail, and only while that
 	// operator may approve that pull request; see approvablePullRequest.
 	PullRequest *ownerPullRequest `json:"pull_request,omitempty"`
@@ -304,9 +305,10 @@ type ownerSpecification struct {
 }
 
 type submitterThreadJobResponse struct {
-	Computer  string       `json:"computer,omitempty"`
-	Fresh     *freshChoice `json:"fresh,omitempty"`
-	CanAccept bool         `json:"can_accept,omitempty"`
+	Proof     []restjobs.Proof `json:"proof,omitempty"`
+	Computer  string           `json:"computer,omitempty"`
+	Fresh     *freshChoice     `json:"fresh,omitempty"`
+	CanAccept bool             `json:"can_accept,omitempty"`
 	submitterDashboardJobResponse
 	Specification ownerSpecification `json:"specification"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
@@ -530,6 +532,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			ids = append(ids, job.ID)
 		}
 	}
+	proof := h.ticketProof(ctx, snapshot, caller.ID)
 	downloads := h.downloads.available(ctx, ids)
 	copies := h.visibleCopies(ctx, ids)
 	jobs := make([]any, 0, len(snapshot.Jobs))
@@ -571,6 +574,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
+			full.Proof = proof[job.ID]
 			if latest && job.Worker != nil && index > 0 && job.Request.Agent != "" {
 				h.harness.mu.Lock()
 				if a := h.harness.agents[job.Request.Agent]; a != nil && a.moved != 0 {
@@ -601,6 +605,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			projected, pullRequest = full, full.PullRequest
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
+			outcome.Proof = proof[job.ID]
 			outcome.Interrupted = h.interrupted(job)
 			if delivery != nil {
 				delivery.Result = nil
@@ -614,6 +619,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			projected, pullRequest = outcome, outcome.PullRequest
 		default:
 			redacted := projectDashboardThreadJob(job)
+			redacted.Proof = proof[job.ID]
 			if selected {
 				redacted.PullRequest = h.approvablePullRequest(ctx, job)
 			}

@@ -88,6 +88,7 @@ type JobSpec struct {
 	Model         string      `json:"model"`
 	PullRequest   bool        `json:"pull_request,omitempty"`
 	HandIn        bool        `json:"hand_in,omitempty"`
+	NoProof       bool        `json:"no_proof,omitempty"`
 	Prompt        string      `json:"prompt,omitempty"`
 	FreshHistory  string      `json:"fresh_history,omitempty"`
 	Resume        bool        `json:"resume,omitempty"`

@@ -235,6 +235,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	proof                      func(*http.Request)
 	update                     bool
 	reviewBase                 string
 	start                      int
@@ -273,6 +274,12 @@ func (c *agentGitController) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	w.Header().Set("Content-Type", "application/json")
 	switch filepath.Base(r.URL.Path) {
+	case "proof":
+		if c.proof != nil {
+			c.proof(r)
+		}
+		w.WriteHeader(503)
+		return
 	case "heartbeat":
 		_, _ = w.Write([]byte(`{"cancellation_requested":false}`))
 		return
@@ -2401,6 +2408,55 @@ func TestDownloadAfterFailedDraft(t *testing.T) {
 	runScriptAttempt(t, c, 1, scriptAgent{script: "true"}, []string{"true"}, root, results, nil)
 	if c.finished.Status != restjobs.StatusSucceeded || changedPaths(c.finished.Evidence.Changes) != "draft.txt" || !strings.Contains(unzipText(c.zip), "draft.txt") {
 		t.Fatal("ordinary download lost the draft")
+	}
+}
+
+func proofAttempt(t *testing.T, c *agentGitController) string {
+	t.Helper()
+	root := resolvedTempDir(t)
+	initE2ERepository(t, root)
+	agent := runnerFunc(func(task harness.Task) error {
+		mustWrite(t, filepath.Join(task.WorkDir, "result"), "changed", 0600)
+		mustWrite(t, filepath.Join(task.HandInDir, "evidence/phone.gif"), "GIF89a", 0600)
+		return os.WriteFile(filepath.Join(task.HandInDir, sandbox.PullRequestFile), []byte("fix(ticket): proof #{number}\n## What changed\n## Why\n## GitHub Issue\nPart of #1216\n## How to verify\n## End-to-end test evidence\n| Phone | ![Open](evidence/phone.gif) |\n| Both | ![Open](evidence/phone.gif) ![Web](https://example.org/web.png) |"), 0600)
+	})
+	p := &remotePublisherFake{}
+	runScriptAttempt(t, c, 0, agent, []string{"true"}, root, resolvedTempDir(t), p)
+	if p.calls != 1 {
+		t.Fatalf("publication failed: %s", c.finished.Evidence.Failure)
+	}
+	return p.last.Summary
+}
+
+func TestProofDelivery(t *testing.T) {
+	c := &agentGitController{delivery: true}
+	calls := 0
+	c.proof = func(r *http.Request) {
+		calls++
+		if c.finished.Status != restjobs.StatusSucceeded || c.finished.Publication == nil || c.finished.Evidence.Reply != "done" {
+			t.Error("proof before finish, publication or reply")
+		}
+		if deadline, ok := r.Context().Deadline(); !ok || time.Until(deadline) > 15*time.Second {
+			t.Error("no short deadline")
+		}
+	}
+	proofAttempt(t, c)
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+}
+
+func TestProofPublication(t *testing.T) {
+	body := proofAttempt(t, &agentGitController{delivery: true})
+	if strings.Contains(body, "evidence/") || !strings.Contains(body, "Open") || !strings.Contains(body, "![Web](https://example.org/web.png)") || !strings.Contains(body, "No picture: the picture is on the Factory ticket") {
+		t.Fatal(body)
+	}
+	// A public image in the next row must not mask a missing standalone reason.
+	body = strings.ReplaceAll(body, "![Web](https://example.org/web.png)", "")
+	cmd := exec.Command("bash", "../../../.github/workflows/check-pr-format.sh")
+	cmd.Env = append(os.Environ(), "PR_TITLE=fix(ticket): proof #7", "PR_NUMBER=7", "PR_BODY="+body, "PR_AUTHOR=fixture")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
 	}
 }
 

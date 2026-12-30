@@ -115,6 +115,7 @@ export type Job = RunDetails & {
   recorded_progress?: { stage: string; state: string };
   specification?: { repository: string; task: string };
   recovery_state?: 'needs_operator' | 'not_needed' | 'unavailable';
+  proof?: { key: string; name: string; caption?: string; requirement?: string; media_type?: string; reason?: string }[];
   reply?: string;
   reply_truncated?: boolean;
   changes?: ChangedFile[];

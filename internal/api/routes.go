@@ -157,6 +157,7 @@ var routes = append([]route{
 		}
 	}},
 	{path: threadEventsPath, methods: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.streamThreadEvents(c.w, c.r, c.caller) }},
+	{path: "/v1/threads/{id}/proof/{key}", methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: (*Handler).serveProof},
 	{path: "/v1/threads/{id}", methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).getThread)},
 	{path: threadEntriesPath, methods: "GET", agents: "GET", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "entries", c.caller, "") }},
 	// Only a browser has a ticket open; a token does not.
@@ -256,6 +257,7 @@ var routes = append([]route{
 	{path: notebookSyncPath, methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteNotebookSync(c.w, c.r) }},
 	{path: "/v1/worker/attempts/{attempt}/heartbeat", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteHeartbeat)},
 	{path: "/v1/worker/attempts/{attempt}/provider-intent", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteProviderIntent)},
+	{path: "/v1/worker/attempts/{attempt}/proof", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteProof)},
 	{path: "/v1/worker/attempts/{attempt}/download", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteDownload)},
 	{path: "/v1/worker/attempts/{attempt}/finish", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteFinish)},
 	{path: "/v1/worker/attempts/{attempt}/live-notes/{call?}", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) {

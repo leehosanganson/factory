@@ -261,6 +261,10 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 // Only echo the dashboard's random identifier to its author. Never publish arbitrary admission keys.
 var commentClientID = regexp.MustCompile(`^comment:([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`)
 
+func canReadReply(thread restjobs.Thread, job restjobs.Snapshot, callerID string) bool {
+	return job.Status == restjobs.StatusSucceeded || job.Status == restjobs.StatusFailed && seesWholeJob(thread, job, callerID)
+}
+
 // timeline is the Thread's discussion for callerID. Only holders see the first request's text, and only whoever sees
 // a whole Job sees its agent's name. ThreadLinks in the stores follows the same rules for its texts.
 func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry, replies []restjobs.ThreadReply, callerID string) []restjobs.ThreadEntry {
@@ -325,7 +329,7 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			continue
 		}
 		if job.Status.Terminal() && job.Verification != nil {
-			if reply := shownReply(job.Verification); reply != "" && (job.Status == restjobs.StatusSucceeded || job.Status == restjobs.StatusFailed && seesWholeJob(snapshot.Thread, job, callerID)) {
+			if reply := shownReply(job.Verification); reply != "" && canReadReply(snapshot.Thread, job, callerID) {
 				add("result", reply, job.UpdatedAt)
 			}
 			if job.AwaitingAnswer() {

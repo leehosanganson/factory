@@ -63,6 +63,10 @@ case "$prompt" in *"lock the notes"*) chmod -R a-w "$PWD/../job/notes" && chmod 
 case "$prompt" in *"delete the job folder"*) rm -rf "$PWD/../job" ;; esac
 case "$prompt" in *"swap the job folder"*) mv "$PWD/../job" "$PWD/../kept" && ln -s "$PWD" "$PWD/../job" ;; esac
 case "$prompt" in *"request text"*) printf 'Title\n%s' "$key" > "$PWD/../job/state/hand-in/pull-request.md" ;; esac
+case "$prompt" in *"return proof"*)
+  in="$PWD/../job/state/hand-in"
+  printf 'Title\n| Phone | ![Open](evidence/phone.gif) | [Video](evidence/clip.mp4) |' > "$in/pull-request.md"
+  printf 'GIF89a' > "$in/evidence/phone.gif"; echo bad > "$in/evidence/clip.mp4"; echo hidden > "$in/evidence/other" ;; esac
 case "$prompt" in *"hand in"*)
   in="$PWD/../job/state/hand-in"
   echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
@@ -85,6 +89,10 @@ claude)
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
   case "$prompt" in *"key in state"*) printf '{"key":"%s"}\n' "$key" > "$CLAUDE_CONFIG_DIR/settings.json" ;; esac
   case "$prompt" in *"big state"*) head -c 17000000 /dev/zero > "$CLAUDE_CONFIG_DIR/cache.bin" ;; esac
+  case "$prompt" in *"tight budget"*)
+    for n in 1 2 3 4; do head -c 15727616 /dev/zero > "$CLAUDE_CONFIG_DIR/$n"; done
+    head -c 3400 /dev/zero >> "$in/evidence/phone.gif"
+    printf '%03500d' 0 >> "$in/pull-request.md" ;; esac
   text="claude replied"
   case "$prompt" in *"say the key"*) text="the key is $key\\nclaude replied" ;; esac
   case "$*" in *stream-json*) printf '{"type":"result","subtype":"success","result":"%s"}\n' "$text" ;; *) echo "$text" ;; esac ;;
@@ -1361,6 +1369,37 @@ func TestAgentModeReturnsPullRequestText(t *testing.T) {
 		if (text == "Title\n[gateway token]") != publish {
 			t.Errorf("wrong text for publication %v", publish)
 		}
+	}
+}
+
+func TestProofSandboxBudget(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "return proof tight budget"
+	spec.PullRequest = true
+	got := runAgent(t, spec, baseProject, nil)
+	for _, name := range []string{"pull-request.md", ".links/evidence/phone.gif"} {
+		data, err := os.ReadFile(filepath.Join(got.bundle.Dir, "state/hand-in", name))
+		if err != nil || !strings.Contains(string(data), map[string]string{"pull-request.md": "Title", ".links/evidence/phone.gif": "result"}[name]) {
+			t.Errorf("missing %s: %v", name, err)
+		}
+	}
+}
+
+func TestProofSandbox(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("gemini", "google")
+	spec.Prompt = "return proof"
+	spec.PullRequest = true
+	got := runAgent(t, spec, baseProject, nil)
+	files := map[string]string{}
+	for _, file := range got.bundle.Files {
+		if strings.Contains(file.Path, "/evidence/") {
+			files[file.Path] = readText(t, filepath.Join(got.bundle.Dir, filepath.FromSlash(file.Path)))
+		}
+	}
+	if !maps.Equal(files, map[string]string{"state/hand-in/evidence/phone.gif": "GIF89a", "state/hand-in/.links/evidence/clip.mp4": "unsupported file type"}) {
+		t.Errorf("proof = %q", files)
 	}
 }
 

@@ -41,7 +41,7 @@ export function PictureViewer({ src, alt, updated, notebook, file, close }: Pict
   </Sheet>, document.body);
 }
 
-function PagePicture(props: PictureProps) {
+export function PagePicture(props: PictureProps) {
   const { src, alt, original } = props;
   const [loaded, setLoaded] = useState<'waiting' | 'missing' | 'ready'>('waiting');
   const [open, setOpen] = useState(false);

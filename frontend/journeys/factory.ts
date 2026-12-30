@@ -64,6 +64,12 @@ elif asked '^Count the ideas'; then
   else
     echo 'I lost the ticket history or file.'
   fi
+elif asked 'Show the Factory icon on a phone'; then
+  folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
+  cp "${resolve(import.meta.dirname, '../public/icon-192.png')}" "$folder/evidence/icon.png"
+  echo '<svg/>' > "$folder/evidence/empty.png"
+  write icons 'Use the Factory icon.'
+  printf '%s' 'I checked the icon.\\n\\n| Screen | Picture | Film |\\n| --- | --- | --- |\\n| Phone | ![Factory icon](evidence/icon.png) | [Clip](evidence/empty.png) |'
 elif asked 'Write the decision down'; then
   folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
   printf '%s\\n' '---' 'type: decision' '---' '# Start with one stall' '' 'One stall on Saturdays.' > "$folder/notes/decision.md"

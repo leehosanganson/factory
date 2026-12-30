@@ -516,10 +516,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	dropNotes()
 	var left *restjobs.HandIn
 	var pullRequest string
+	var proof []restjobs.ProofFile
 	if err == nil {
 		// Before the checks, which run the project's own programs.
 		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 		pullRequest = handIn.pullRequest(redact)
+		proof = readProof(ctx, handIn, &pullRequest, &reply.Text, redact)
 		left = handIn.read(redact)
 	}
 	if combine != nil {
@@ -699,7 +701,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	_, format := restjobs.CriteriaInstructions(claim.AgentPrompt)
 	clean := func(text string) string { return redact(workflow.TerminalSafeText(text)) }
 	report := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean)
-	publicReply := report.Text
+	publicReply := sandbox.PublicationProof(report.Text, false)
+	reply.Text = sandbox.ProofText(reply.Text, false)
 	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply}
@@ -813,6 +816,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence.AwaitingAnswer = awaitingAnswer
 	}
 	finishErr := finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, publication, left)
+	if finishErr == nil && parent.Err() == nil && len(proof) > 0 && awaitingAnswer == nil && !blocked {
+		if warning := client.sendProof(parent, claim, proof); warning != "" {
+			log.Printf("job %s: %s", job.ID, warning)
+		}
+	}
 	// A stopped Worker can return nil without sending finish. Keep that folder result for the next run.
 	if finishErr == nil && parent.Err() == nil && err == nil && since == saved && claim.FolderProject != nil && published != "" {
 		return advance(published)
