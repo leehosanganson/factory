@@ -213,6 +213,15 @@ func postgresFilesWorker(notebook string) string {
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
+		-- Checks discard their copies; a return still belongs to the builder's Worker.
+		AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=run.id AND kind='check')
+		-- A published check fetches its own copy, even on another Worker.
+		AND NOT EXISTS (
+			SELECT 1 FROM factory_ticket_steps step
+			JOIN factory_thread_jobs prev ON prev.thread_id=m.thread_id AND prev.position=m.position-1
+			JOIN factory_job_provider_outcomes outcome ON outcome.job_id=prev.job_id
+			WHERE step.job_id=j.id AND step.kind='check' AND outcome.provider_json::jsonb->>'commit'<>''
+		)
 		AND (run.status='succeeded' OR NOT ` + notebook + `)
 		ORDER BY run.status='succeeded' DESC, CASE WHEN run.status='succeeded' THEN -earlier.position ELSE earlier.position END LIMIT 1)`
 }

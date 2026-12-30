@@ -75,7 +75,7 @@ type remoteWorkerClient struct {
 	client                  *http.Client
 	requireCredentials      bool
 	publisher               restprovider.Publisher
-	// providerToken is the publisher's token, kept only to hide it in text a run leaves behind.
+	// providerToken authenticates published checks and is redacted from agent output.
 	providerToken     string
 	publicationConfig restserver.ProviderConfig
 	// githubProjects advertises that this Worker clones connected projects.
@@ -344,7 +344,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Criteria", "2")
-		if c.host != nil && c.sandbox == nil {
+		if c.sandbox == nil {
 			req.Header.Set("Factory-Ticket-Steps", "1")
 		}
 		req.Header.Set("Factory-Delivery", "1")
@@ -656,7 +656,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if claim.Job.Request.Reply && claim.Publication != nil && claim.Publication.Provider != "" {
 		return nil, errors.New("remote Worker reply claim must not publish")
 	}
-	if claim.Review != nil && (c.host == nil || c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 2) {
+	if claim.Review != nil && (c.sandbox != nil || claim.HandIn || claim.Publication != nil || claim.Job.Request.Reply || !remoteWorkerJobIDPattern.MatchString(claim.Job.ThreadID) || claim.Job.ThreadPosition < 2) {
 		return nil, errors.New("invalid read-only check")
 	}
 	if (claim.Job.Request.Reply || claim.Review != nil) && claim.GitHubProject != nil {
@@ -1371,7 +1371,7 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 		settings, apiKey = claim.Harness.HarnessSettings, claim.Harness.APIKey
 	}
 	native := nativeHarness{adapter: profile.Adapter, executable: profile.Executable, sandbox: c.sandbox, host: c.host}
-	if claim.Review != nil {
+	if claim.Review != nil && c.host != nil {
 		native.host = c.host.ReadOnlyWorktree()
 	}
 	return native.runner(settings, keyForNative(native, settings.Provider, apiKey))
@@ -1533,9 +1533,9 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if heartbeatResult.cancellationRequested && status != restjobs.StatusCanceled && !failedPublication {
 		return errors.New("remote Worker execution did not confirm cooperative cancellation; assigned job remains inspectable")
 	}
-	if claim.Job.Request.Reply {
-		// The finish protocol requires arrays, but a reply has no check plan.
-		evidence = restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
+	if claim.Job.Request.Reply || claim.Review != nil {
+		// Neither comments nor check reports run the project's verification plan.
+		evidence = restjobs.VerificationEvidence{Failure: evidence.Failure, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
 	} else if len(evidence.Limitations) == 0 {
 		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut}
 		if len(evidence.Checks) == 0 {

@@ -766,13 +766,7 @@ func (h *Handler) filesWorker(id string) (found workerIsolation, paused, there b
 // It is empty when any computer can take the run, and when the one with the files can. Ask it only about a run that is
 // already open to the person who reads the answer.
 func (h *Handler) filesWait(job, agent, project string) string {
-	store, ok := h.manager.(interface {
-		FilesWorker(id string, notebook bool) (string, error)
-	})
-	if !ok {
-		return ""
-	}
-	id, err := store.FilesWorker(job, h.folders.isNotebook(project))
+	id, err := h.filesOwner(job, project)
 	if err != nil || id == "" {
 		return ""
 	}

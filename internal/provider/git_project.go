@@ -26,6 +26,43 @@ func GitCloneBranch(ctx context.Context, token, origin, branch, destination stri
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }
 
+// GitFetchCheck creates a temporary source for a check. Fetch with the same
+// credentials as the project but never in a repository the agent has touched.
+func GitFetchCheck(ctx context.Context, token, origin string, gitlab *GitLabRemote, commit string) (string, error) {
+	if !isGitObjectID(commit) || origin == "" {
+		return "", errors.New("invalid published commit")
+	}
+	options, env := githubGitOptions(token)
+	if gitlab != nil {
+		host, err := gitLabHost(gitlab.BaseURL)
+		if err != nil || !strings.HasPrefix(origin, gitlab.BaseURL+"/") {
+			return "", errors.New("invalid GitLab check remote")
+		}
+		options, env = gitLabCredentialArgs(), gitLabEnvironment(host, token, gitlab.CAFile)
+	}
+	dir, err := os.MkdirTemp("", "factory-check-*")
+	if err != nil {
+		return "", err
+	}
+	format := "sha1"
+	if len(commit) == 64 {
+		format = "sha256"
+	}
+	// Set HEAD without checking out files. The workspace manager validates the tree first.
+	if _, err = gitOutput(ctx, dir, "init", "--template=", "--object-format="+format); err == nil {
+		args := append(options, "fetch", "--no-tags", "--depth=1", "--no-recurse-submodules", "--", origin, commit)
+		err = runPrivateGit(ctx, dir, env, args...)
+	}
+	if err == nil {
+		_, err = gitOutput(ctx, dir, "update-ref", "HEAD", commit)
+	}
+	if err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return dir, nil
+}
+
 // GitUpdateBranch fetches into a fresh bare repository. Only the token-free
 // local transfer and checkout commands read the project's Git configuration.
 func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) error {

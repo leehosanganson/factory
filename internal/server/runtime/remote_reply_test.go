@@ -239,7 +239,9 @@ func (p replyProject) run(script string, claim remoteWorkerClaim) remoteWorkerFi
 	}))
 	defer server.Close()
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", folderProjects: true}
-	claim.FolderProject = &remoteWorkerFolderProject{Alias: "site"}
+	if claim.GitHubProject == nil {
+		claim.FolderProject = &remoteWorkerFolderProject{Alias: "site"}
+	}
 	claim.Job.Request.Repository = "site"
 	claim.Attempt = remoteWorkerAttempt{JobID: claim.Job.ID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}
 	claim.Harness = &restapi.WorkerHarnessReply{Agent: "writer", APIKey: "made-up", HarnessSettings: restapi.HarnessSettings{Provider: "openai", Model: "gpt-6.1-terra"}}

@@ -414,7 +414,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 		row.Steps = snapshot.Steps
 		if n := len(row.Steps); n > 0 && row.Steps[n-1].State == restjobs.StatusQueued {
 			step := &row.Steps[n-1]
-			step.WaitReason = h.ticketStepWait(step.Agent)
+			step.WaitReason = h.ticketStepWait(*step, summary.LatestRepository)
 		}
 		row.Mine = true
 		row.CanStop = canStopLatest(summary, callerID)
@@ -423,12 +423,24 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	return row
 }
 
-func (h *Handler) ticketStepWait(agent string) string {
+func (h *Handler) ticketStepWait(step restjobs.TicketStep, project string) string {
+	owner, err := h.filesOwner(step.JobID, project)
+	if err != nil {
+		return "worker_unavailable"
+	}
+	limited := h.limitedProject(project)
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	reason := "agent_unavailable"
-	for _, worker := range h.harness.isolation {
-		if worker.offer == nil || worker.silent(h.now()) || !slices.Contains(worker.offer.agents, agent) {
+	for id, worker := range h.harness.isolation {
+		if worker.offer == nil || !h.workerThereLocked(id) || !slices.Contains(worker.offer.agents, step.Agent) {
+			continue
+		}
+		if h.harness.compute[id].paused || limited && !worker.sandboxed || !slices.Contains(worker.offer.projects, project) ||
+			owner != "" && owner != id && (h.workerThereLocked(owner) || !slices.Contains(worker.former, owner)) {
+			if reason == "agent_unavailable" {
+				reason = "worker_unavailable"
+			}
 			continue
 		}
 		if worker.ticketSteps {

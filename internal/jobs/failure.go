@@ -15,6 +15,7 @@ const (
 	FailurePublish     Failure = "publish"
 	FailureSecret      Failure = "secret"
 	FailurePushRefused Failure = "push_refused"
+	FailureCheckCommit Failure = "check_commit"
 	FailureWorkspace   Failure = "workspace"
 	FailureWorker      Failure = "worker_lost"
 	FailureSandbox     Failure = "sandbox"
@@ -32,6 +33,7 @@ var failureReasons = map[Failure]string{
 	FailurePublish:     "Factory could not confirm that the changes were published.",
 	FailureSecret:      "Factory found a possible secret and did not send the work.",
 	FailurePushRefused: "The provider refused the push.",
+	FailureCheckCommit: "The checker could not fetch the published commit. Check the Worker’s repository access and whether the commit is still available.",
 	FailureWorkspace:   "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
 	FailureWorker:      "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:     "The sandbox or AI service was unavailable.",

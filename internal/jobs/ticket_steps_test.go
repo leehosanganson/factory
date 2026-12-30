@@ -24,11 +24,59 @@ func TestTicketStepProof(t *testing.T) {
 	}
 }
 
+func TestTicketStepDuplicateFields(t *testing.T) {
+	for _, reply := range []string{
+		`{"answer":"needs_changes","answer":"good","results":[]}`,
+		`{"answer":"needs_changes","Answer":"good","results":[]}`,
+		`{"answer":"good","results":[null],"results":[]}`,
+	} {
+		if parseCheck(VerificationEvidence{Reply: reply}, nil) != nil {
+			t.Errorf("accepted %s", reply)
+		}
+	}
+	criteria := &criteriaRun{Lines: []criterionAtClaim{{ID: "one"}}}
+	if parseCheck(VerificationEvidence{Reply: `{"answer":"good","results":[{"id":"one","passed":false,"p\u0061ssed":true,"proof":"yes"}]}`}, criteria) != nil {
+		t.Error("accepted conflicting passes")
+	}
+}
+
+func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
+	s := postgresTicketStore(t)
+	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
+	must(t, err)
+	_, err = s.StartTicketSteps(ticket.Thread.ID, "start", "alice", false, "builder", "tester")
+	must(t, err)
+	claim := func(worker, agent string) AttemptClaim {
+		c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), worker+agent, worker, "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+		must(t, err)
+		return c
+	}
+	build := claim("first", "builder")
+	out := testDelivery(build.Job.ID)
+	_, err = s.BindRemotePublicationPolicy(build.Attempt, RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+	must(t, err)
+	must(t, s.RecordRemotePublicationCommit(build.Attempt, out.Commit))
+	must(t, s.FinishRemotePublicationAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built"}, RemotePublicationResult{Outcome: &out}))
+	check := claim("second", "tester")
+	if check.Review == nil || check.Review.Commit != out.Commit || check.Review.Branch != out.Branch {
+		t.Fatal("wrong review")
+	}
+	must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: `{"answer":"needs_changes","results":[]}`}))
+	snap, err := s.GetThread(ticket.Thread.ID)
+	must(t, err)
+	if worker, err := s.FilesWorker(snap.Jobs[2].ID, false); err != nil || worker != "first" {
+		t.Fatalf("return worker: %q %v", worker, err)
+	}
+}
+
 func TestPostgresTicketStepClosedBeforeClaim(t *testing.T) {
 	s := postgresTicketStore(t)
 	ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build", Repository: "widget", Sessions: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := s.StartTicketSteps(ticket.Thread.ID, "", "alice", false, "builder", "tester"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("keyless pair: %v", err)
 	}
 	if _, err := s.StartTicketSteps(ticket.Thread.ID, "start", "alice", false, "builder", "tester"); err != nil {
 		t.Fatal(err)
@@ -153,7 +201,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 					case "good", "closed goal":
 						e.Reply = `{"answer":"good","results":[]}`
 					case "unclear":
-						e.Reply = "I don't know"
+						e.Reply = `{"answer":"needs_changes","answer":"good","results":[]}`
 					case "failed":
 						status = StatusFailed
 						e.Reply = ""
@@ -194,6 +242,11 @@ func TestPostgresTicketSteps(t *testing.T) {
 			question := scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
 			if snap.Jobs[want-1].AwaitingAnswer() != question {
 				t.Fatalf("question: %+v", snap.Jobs[want-1].Verification)
+			}
+			if scenario == "good" || scenario == "dispute" {
+				if again := start(); !again.Replayed || again.Job.ID != first.Job.ID || len(get().Jobs) != want {
+					t.Fatal("delayed retry restarted pair")
+				}
 			}
 			if scenario == "dispute" {
 				a, err := s.StartTicketSteps(id, "human-retry", "alice", false, "builder", "tester")

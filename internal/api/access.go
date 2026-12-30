@@ -32,6 +32,17 @@ type viewer struct {
 	scope *agentScope
 }
 
+// filesOwner is only for a queued run the caller has already opened.
+func (h *Handler) filesOwner(job, project string) (string, error) {
+	store, ok := h.manager.(interface {
+		FilesWorker(id string, notebook bool) (string, error)
+	})
+	if !ok {
+		return "", nil
+	}
+	return store.FilesWorker(job, h.folders.isNotebook(project))
+}
+
 // accessReader returns who may open which project. It asks the store at the first call only.
 type accessReader func() (restjobs.ProjectAccessState, error)
 

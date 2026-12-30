@@ -110,9 +110,43 @@ func (r CheckReport) matches(lines []Criterion) bool {
 	return true
 }
 
+// encoding/json accepts duplicate names (including case variants) and keeps
+// the last value. A check must have just one reading at every level.
+func uniqueCheckFields(d *json.Decoder) bool {
+	token, err := d.Token()
+	if err != nil {
+		return false
+	}
+	if token != json.Delim('{') && token != json.Delim('[') {
+		return true
+	}
+	seen := make(map[string]bool)
+	for d.More() {
+		if token == json.Delim('{') {
+			name, err := d.Token()
+			key, ok := name.(string)
+			key = strings.ToUpper(key)
+			if err != nil || !ok || seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
+		if !uniqueCheckFields(d) {
+			return false
+		}
+	}
+	_, err = d.Token()
+	return err == nil
+}
+
+const MaxCheckReportBytes = 8192
+
 func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 	var r CheckReport
-	if e.ReplyTruncated || json.Unmarshal([]byte(e.Reply), &r) != nil || r.Results == nil || r.Answer != "good" && r.Answer != "needs_changes" {
+	if e.ReplyTruncated || len(e.Reply) > MaxCheckReportBytes || !uniqueCheckFields(json.NewDecoder(strings.NewReader(e.Reply))) {
+		return nil
+	}
+	if json.Unmarshal([]byte(e.Reply), &r) != nil || r.Results == nil || r.Answer != "good" && r.Answer != "needs_changes" {
 		return nil
 	}
 	left := map[string]int64{}
@@ -137,7 +171,7 @@ func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 	return &r
 }
 
-// StepReview travels only on claims from Workers that offer a read-only project.
+// StepReview asks a capable Worker to check a disposable copy.
 type StepReview struct {
 	Branch string `json:"branch,omitempty"`
 	Commit string `json:"commit,omitempty"`

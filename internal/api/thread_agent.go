@@ -219,6 +219,10 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			writeAgentRefusal(w, "Only a person can start ticket steps.")
 			return
 		}
+		if key == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Starting a pair requires an Idempotency-Key header.")
+			return
+		}
 		var checker string
 		if !start || json.Unmarshal(input.Checker, &checker) != nil || checker == "" || !restjobs.ValidAgentName(checker) || checker == agent || agent == "" || checker == restjobs.AgentAutomatic || agent == restjobs.AgentAutomatic || h.agentChoiceError(checker) != "" {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Choose two different agents.")

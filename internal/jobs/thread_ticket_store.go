@@ -317,7 +317,7 @@ func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, 
 }
 
 func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string) (AgentAssignment, error) {
-	if builder == "" || checker == "" || !ValidAgentName(builder) || !ValidAgentName(checker) || builder == checker || builder == AgentAutomatic || checker == AgentAutomatic {
+	if strings.TrimSpace(key) == "" || builder == "" || checker == "" || !ValidAgentName(builder) || !ValidAgentName(checker) || builder == checker || builder == AgentAutomatic || checker == AgentAutomatic {
 		return AgentAssignment{}, ErrInvalidInput
 	}
 	return s.assignAgent(id, key, actor, operator, builder, true, checker)

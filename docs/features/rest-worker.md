@@ -241,9 +241,11 @@ An admin can write down what an agent is for: a `role`, its responsibility in on
 
 #### Checking another agent's work
 
-A native Worker with the host sandbox offers `Factory-Ticket-Steps: 1` on claims. The Controller queues [ticket steps](thread-model.md#build-and-check-on-one-ticket) only for named agents and leaves them for capable Workers. The checker receives `review` with the published branch and commit when present, plus the ticket context and criteria. The Worker makes a private copy from the ticket workspace. A published commit must match the retained head. If required files cannot be copied, the check fails instead of checking the default branch. The sandbox mounts the copy read-only and keeps agent state writable. The checker cannot hand in files or publish a change.
+A native Worker with or without the host sandbox offers `Factory-Ticket-Steps: 1` on claims. The Controller queues [ticket steps](thread-model.md#build-and-check-on-one-ticket) only for named agents and leaves them for capable Workers. The checker receives `review` with the published branch and commit when present, plus the ticket context and criteria. For a published change the Worker fetches the exact commit using its usual repository access. It needs no shared folder with the builder. If it cannot get that commit, the ticket reports `check_commit` instead of checking the default branch. Unpublished changes are copied from the ticket workspace on the builder’s computer.
 
-The checker replies with JSON, for example `{"answer":"good","results":[{"id":"criterion-id","passed":true,"proof":"The login form labels the email field."}]}`. A failed criterion needs `needs_changes`. Proof is limited to 2048 bytes per criterion and the whole answer must fit the ordinary reply limit. Missing or truncated results ask the person for a decision.
+The Worker discards the copy after the check. Factory gives the checker no publication or write hand-in. The host sandbox mounts the copy read-only and keeps agent state writable. **Without a sandbox the system does not enforce read-only access.** Only run checks this way if you already trust agents to run on that computer without a sandbox.
+
+The checker replies with JSON, for example `{"answer":"good","results":[{"id":"criterion-id","passed":true,"proof":"The login form labels the email field."}]}`. A failed criterion needs `needs_changes`. Proof is limited to 2048 bytes per criterion. The Worker tells the checker the total JSON budget (8192 bytes or the smaller configured harness output limit). Missing or truncated results, duplicate fields and contradictory answers ask the person for a decision.
 
 #### Pull request text
 
