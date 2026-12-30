@@ -66,6 +66,9 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		}
 		if readErr != nil {
 			if len(names) > 0 {
+				if more := len(names) - 10; more > 0 {
+					names = append(names[:10], fmt.Sprintf("and %d more", more))
+				}
 				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, strings.Join(names, ", "))
 			}
 			if readErr == io.EOF {
@@ -247,7 +250,7 @@ func testGo(files []string, module bool) bool {
 		tested = run("go", append(args, "-run", "^("+strings.Join(names, "|")+")$", p.ImportPath)...) || tested
 	}
 	if len(buildOnly) > 0 {
-		run("go", append([]string{"test", "-buildvcs=false", "-run", "^$"}, buildOnly...)...)
+		run("go", append([]string{"test", "-buildvcs=false", "-json", "-run", "^$"}, buildOnly...)...)
 	}
 	if len(regular) > 0 {
 		tested = run("go", append(args, regular...)...) || tested

@@ -154,6 +154,7 @@ func TestReport(t *testing.T) {
 		{"fails before others pass", "func TestBad(t *testing.T) { t.Run(`part`, func(t *testing.T) { t.Fatal(`wrong colour`) }) }\nfunc TestGood(t *testing.T) { t.Log(`noise`) }\n", "wrong colour", "--- FAIL: TestBad", true},
 		{"panics", "func TestBad(t *testing.T) { panic(`wrong colour`) }\n", "panic: wrong colour", "--- FAIL: TestBad", true},
 		{"stops without a result", "import \"os\"\nfunc TestBad(t *testing.T) { println(`wrong colour`); os.Exit(3) }\n", "wrong colour", "wrong colour", true},
+		{"many fail", "import \"fmt\"\nfunc TestBad(t *testing.T) { for i := range 30 { t.Run(fmt.Sprint(i), func(t *testing.T) { t.Fatal(`wrong colour`) }) } }\nfunc TestLast(t *testing.T) { t.Fatal() }\n", "wrong colour", "and 23 more\n", true},
 		{"does not compile", "var _ = missingName\n", "undefined: missingName", "undefined: missingName", false},
 		{"has no tests", "", "no tests to run", "", false},
 	} {
