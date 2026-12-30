@@ -265,9 +265,9 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 				return w
 			}
 			detail := "/v1/threads/" + ticket.Thread.ID
-			allowed := map[string]string{"refused": "can_retry", "uncertain": "can_check", "held": "can_allow"}[state]
+			allowed := map[string]string{"refused": "can_retry", "held": "can_allow"}[state]
 			// read checks who gets the delivery, and which of its actions are on.
-			read := func(action string) {
+			read := func(want, action string) {
 				t.Helper()
 				for _, who := range []string{"alice", "bob"} {
 					w := call(who, "GET", detail, "")
@@ -276,7 +276,7 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 							Delivery map[string]any `json:"delivery"`
 						} `json:"jobs"`
 					}
-					if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Jobs) != 1 || got.Jobs[0].Delivery["state"] != state {
+					if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Jobs) != 1 || got.Jobs[0].Delivery["state"] != want {
 						t.Fatalf("%s: %d %s", who, w.Code, w.Body.String())
 					}
 					for _, flag := range []string{"can_retry", "can_check", "can_allow"} {
@@ -297,11 +297,15 @@ func TestPostgresCompletedDelivery(t *testing.T) {
 					t.Fatalf("another person: %d %s", w.Code, w.Body.String())
 				}
 			}
-			read(allowed)
+			if state == "uncertain" {
+				read("sending", "")
+			} else {
+				read(state, allowed)
+			}
 			if w := call("alice", "POST", detail+"/complete", ""); w.Code != 200 {
 				t.Fatalf("complete: %d %s", w.Code, w.Body.String())
 			}
-			read("")
+			read(state, "")
 			if w := call("alice", "GET", "/v1/threads", ""); w.Code != 200 || strings.Contains(w.Body.String(), `"delivery"`) || !strings.Contains(w.Body.String(), `"state":"done"`) {
 				t.Fatalf("list: %d %s", w.Code, w.Body.String())
 			}

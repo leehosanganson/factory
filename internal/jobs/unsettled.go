@@ -15,7 +15,7 @@ import (
 // Only PostgreSQL sends again, so only it can have a later send whose answer is missing.
 const (
 	unsettledRuns      = `SELECT p.attempt_json,COALESCE(e.evidence_json,''),%s FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position JOIN factory_job_provider_attempts p ON p.job_id=prev.job_id LEFT JOIN factory_job_verification_evidence e ON e.job_id=prev.job_id WHERE j.job_id=$1 AND NOT EXISTS(SELECT 1 FROM factory_job_provider_outcomes o WHERE o.job_id=prev.job_id)`
-	postgresSentAgain  = `EXISTS(SELECT 1 FROM factory_deliveries d WHERE d.job_id=prev.job_id AND d.state IN ('send','check','sending','checking','uncertain'))`
+	postgresSentAgain  = `EXISTS(SELECT 1 FROM factory_deliveries d WHERE d.job_id=prev.job_id AND ` + deliveryState + ` IN ('send','check','sending','checking','uncertain'))`
 	sqliteNeverResends = `FALSE`
 )
 

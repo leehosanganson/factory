@@ -44,12 +44,13 @@ export function requestStatus(request: RequestFields): Status {
 export const answerPending = (request: RequestFields) => requestStatus(request).key === 'needs_you' && request.status === 'needs_answer';
 
 // JobFields are the fields of one run (a Job) that decide its status.
-export type JobFields = { status: string; interrupted?: boolean; stopping?: boolean; awaiting_answer?: unknown; request_status?: string; request_closed?: boolean };
+export type JobFields = { status: string; delivery?: DeliveryFields; interrupted?: boolean; stopping?: boolean; awaiting_answer?: unknown; request_status?: string; request_closed?: boolean };
 
 // jobStatus names one run's status in the same words. A run that a restart cut off failed; a finished run is Done.
 // The operator's run list marks the newest run of a request with the request's own state, so a finished run that
 // waits for an answer or a review reads as it does on the board.
 export function jobStatus(job: JobFields): Status {
+  if (job.delivery?.state === 'sending') return statusEntry('working');
   if (job.status === 'succeeded' && job.request_status) return requestStatus({ status: job.request_status, completed_at: job.request_closed ? 'closed' : undefined });
   if (job.status === 'running' && job.request_status === 'need_attention') return statusEntry('needs_you');
   if (job.interrupted || job.status === 'failed') return statusEntry('failed');

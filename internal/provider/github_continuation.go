@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -84,14 +85,14 @@ func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest
 	return pr, nil
 }
 
-func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest, pr PullRequest) (Outcome, error) {
+func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest, pr PullRequest, deadline time.Time) (Outcome, error) {
 	g.forgetReview(r.Repository, r.PullNumber)
 	if r.reviewPatch(pr) == nil {
 		return outcomeFor(pr, r, r.Branch), nil
 	}
 	// GitHub replaces the entire body. Base the edit on a fresh snapshot.
-	pr, err := g.readContinuation(ctx, r)
-	if err != nil || pr.Head.SHA != r.Commit {
+	pr, err := g.confirmedContinuation(ctx, r, deadline)
+	if err != nil {
 		return Outcome{}, ErrUncertain
 	}
 	patch := r.reviewPatch(pr)
@@ -101,8 +102,8 @@ func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishReque
 	if _, err := g.patchContinuation(ctx, r, patch); err != nil {
 		return Outcome{}, err
 	}
-	current, err := g.readContinuation(ctx, r)
-	if err != nil || current.Head.SHA != r.Commit {
+	current, err := g.confirmedContinuation(ctx, r, deadline)
+	if err != nil {
 		return Outcome{}, ErrUncertain
 	}
 	// Repair at most once, without reverting newer text or touching the title.

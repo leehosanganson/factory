@@ -3952,7 +3952,7 @@
         "security": [ { "remoteWorkerBearer": [] } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryRequest" } } } },
         "responses": {
-          "200": { "description": "One task for this Worker boot. Report its result within two minutes. After that the result is uncertain and a check is needed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryResponse" } } } },
+          "200": { "description": "One task for this Worker boot. Report its result within two minutes. An uncertain send report queues up to three read-only checks on this Worker after waits of 5, 15 and 45 seconds. A timed-out automatic check counts toward that limit. No push is repeated automatically.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerDeliveryResponse" } } } },
           "204": { "description": "No task or result recorded." },
           "409": { "description": "Stale attempt or incorrect ownership token." },
           "405": { "description": "POST only." }
@@ -7175,7 +7175,7 @@
         "description": "Finished work that was not sent. The detail of a completed ticket still carries it, with can_allow, can_retry and can_check false. Lists leave it out for a completed ticket.",
         "properties": {
           "queued": { "type": "boolean", "description": "True until a Worker takes the send or check. Starting work or completing the ticket cancels it without counting a try." },
-          "checking": { "type": "boolean", "description": "True for a queued or running read-only check. State is sending until it finishes." },
+          "checking": { "type": "boolean", "description": "True for a queued or running read-only check, manual or automatic. State is sending until the checks finish, including waits between automatic checks." },
           "state": { "type": "string", "enum": ["refused", "sending", "uncertain", "held"] }, "job_id": { "type": "string" },
           "provider": { "enum": ["github", "gitlab"] }, "reason": { "type": "string" },
           "message": { "type": "string", "description": "Fixed Controller explanation for a stopped correction or a computer that needs an update." },

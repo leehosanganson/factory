@@ -1724,7 +1724,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 				return err
 			}
 		} else if refused || publication.Uncertain {
-			state := "uncertain"
+			state := "check1"
 			if refused {
 				state = "refused"
 			}

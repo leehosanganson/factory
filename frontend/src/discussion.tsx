@@ -93,7 +93,7 @@ function RunMessage({ job, agent, publicOnly, entries }: { job: Job; agent?: str
   return <>
     <div className="discussion-byline">
       {publicOnly && !author?.author_name ? <><Face name="Run" agent captioned/>Run</> : <AgentChip link={!publicOnly} id={author?.author || job.agent_name} name={author?.author_name || job.agent || agent || 'Any agent'} />}
-      {reply && job.status === 'failed' && <span className="muted">Reply from a failed run</span>}
+      {reply && job.status === 'failed' && job.delivery?.state !== 'sending' && <span className="muted">Reply from a failed run</span>}
       <EntryTime created={author?.created_at ?? job.updated_at} />
     </div>
     {reply && <div className="task-reply"><Markdown source={reply} shift={3} breaks />{!publicOnly && job.reply_truncated && <p className="muted">Reply truncated.</p>}</div>}
@@ -398,7 +398,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
       <div className="discussion-byline">
         {entry.via ? <ViaByline agent={entry.via} person={person}/> : filed(entry) ? <ViaByline agent={thread.via!} person={thread.via_for}/> :
           entry.author && entry.author !== 'automatic' && entry.id !== 'origin' ? <a href={userHref(entry.author_kind, entry.author)}>{byline}</a> : byline}
-        {entry.kind === 'result' && job?.status === 'failed' && <span className="muted">Reply from a failed run</span>}{time}
+        {entry.kind === 'result' && job?.status === 'failed' && job.delivery?.state !== 'sending' && <span className="muted">Reply from a failed run</span>}{time}
         {mark && <span className={'delivery-mark' + steer} role="img" aria-label={delivery} title={delivery}><Icon name={mark}/></span>}
       </div>
       {reply && <small className="discussion-delivery reply-to"><Icon name="reply"/><span className="visually-hidden">Reply to </span>{entry.requested_by_name || entry.requested_by}</small>}

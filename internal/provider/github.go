@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type GitHubPublisher struct {
@@ -82,7 +83,10 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 		if err != nil {
 			return Outcome{}, err
 		}
-		if pr.Head.SHA != request.Commit || (managedReview(pr.Body) && !strings.Contains(pr.Body, jobMarker(request.JobID))) {
+		// A delayed head can exhaust the read budget before the description
+		// edit. The pinned review and exact new commit prove the push even
+		// then. An unchanged commit still needs the managed run marker.
+		if pr.Head.SHA != request.Commit || (request.PreviousCommit == request.Commit && managedReview(pr.Body) && !strings.Contains(pr.Body, jobMarker(request.JobID))) {
 			return Outcome{}, ErrPublicationAbsent
 		}
 		return outcomeFor(pr, request, request.Branch), nil
@@ -115,7 +119,7 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 			return Outcome{}, err
 		}
 		if pr.Head.SHA == request.Commit {
-			return g.updateContinuation(ctx, request, pr)
+			return g.updateContinuation(ctx, request, pr, time.Now().Add(confirmWindow))
 		}
 		if pr.Head.SHA != request.PreviousCommit {
 			return Outcome{}, reviewChanged
@@ -145,11 +149,12 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	}
 	if request.PullNumber > 0 {
 		// Read again after the push so edits made during it survive.
-		pr, err := g.readContinuation(ctx, request)
-		if err != nil || pr.Head.SHA != request.Commit {
+		deadline := time.Now().Add(confirmWindow)
+		pr, err := g.confirmedContinuation(ctx, request, deadline)
+		if err != nil {
 			return Outcome{}, ErrUncertain
 		}
-		return g.updateContinuation(ctx, request, pr)
+		return g.updateContinuation(ctx, request, pr, deadline)
 	}
 	endpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls")
 	if err != nil {

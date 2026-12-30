@@ -32,6 +32,111 @@ func initialDelivery(t *testing.T) (*PostgresStore, AttemptClaim, string) {
 	return s, a, ticket.Thread.ID
 }
 
+func TestAutomaticCorrectionCheck(t *testing.T) {
+	s, first, thread := initialDelivery(t)
+	ctx := t.Context()
+	out := testDelivery(first.Job.ID)
+	must(t, s.FinishRemotePublicationAttempt(first.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}))
+	_, _, _, err := s.AdmitThreadJobAs(thread, "correct", "alice", Request{Repository: "widget", Task: "correct"})
+	must(t, err)
+	worker := first.Attempt.WorkerID
+	a, err := s.ClaimRemoteAttempt(ctx, "correction", worker, "boot", []string{"widget"}, false)
+	must(t, err)
+	_, err = s.BindRemotePublicationPolicy(a.Attempt, RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+	must(t, err)
+	out.Commit = strings.Repeat("b", 40)
+	must(t, s.RecordDeliveryIntent(a.Attempt, out.Commit, []byte(`{}`)))
+	must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}))
+	_, err = s.db.Exec(`UPDATE factory_deliveries SET changed_at=now()-interval '6 seconds'`)
+	must(t, err)
+	if d, err := s.TakeWorkerDelivery(ctx, worker, "old", true, false); err != nil || d != nil {
+		t.Fatal("older worker took the correction", err)
+	}
+	d, err := s.TakeDelivery(ctx, worker, "new")
+	if err != nil || d == nil || !d.Check || d.Policy.Branch != out.Branch || d.Policy.PullNumber != out.Number || d.Commit != out.Commit {
+		t.Fatal("did not check the same pull request and new commit", err)
+	}
+	must(t, s.ResolveDelivery(ctx, d.JobID, worker, "new", d.OwnerToken, d.Version, &out, false))
+	updated, err := s.GetThread(thread)
+	if err != nil || updated.Jobs[1].Status != StatusSucceeded || updated.Thread.CompletedAt != nil {
+		t.Fatal("expected a confirmed correction on an open ticket", err)
+	}
+}
+
+func TestAutomaticDeliveryChecks(t *testing.T) {
+	for _, end := range []string{"confirmed", "no answer", "lost acknowledgement", "absent"} {
+		t.Run(end, func(t *testing.T) {
+			s, a, _ := initialDelivery(t)
+			ctx, id, worker := t.Context(), a.Job.ID, a.Attempt.WorkerID
+			must(t, s.FinishRemotePublicationAttempt(a.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}))
+			state := func(want string) {
+				t.Helper()
+				rows, err := s.Deliveries(ctx, []string{id})
+				if err != nil || rows[id].State != want || rows[id].Tries != 1 {
+					t.Fatalf("want %s, got %+v %v", want, rows[id], err)
+				}
+			}
+			age := func(seconds int) {
+				_, err := s.db.Exec(`UPDATE factory_deliveries SET changed_at=now()-$1*interval '1 second' WHERE job_id=$2`, seconds, id)
+				must(t, err)
+			}
+			take := func(want bool) *DeliveryTask {
+				t.Helper()
+				d, err := s.TakeDelivery(ctx, worker, "boot")
+				if err != nil || (d != nil) != want || d != nil && (!d.Check || d.JobID != id || d.Allowed) {
+					t.Fatalf("wanted check=%t, got task=%t %v", want, d != nil, err)
+				}
+				return d
+			}
+			for i, seconds := range []int{5, 15, 45} {
+				state("check")
+				if s.QueueDelivery(ctx, id, false) == nil {
+					t.Fatal("automatic check allowed send")
+				}
+				age(seconds - 2)
+				take(false)
+				age(seconds + 1)
+				if i == 1 {
+					var err error
+					s, err = NewPostgresStore(s.db, testConfig())
+					must(t, err)
+				}
+				d := take(true)
+				state("checking")
+				take(false)
+				if end == "lost acknowledgement" && i == 0 {
+					age(130)
+					if s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, true) == nil {
+						t.Fatal("accepted late answer")
+					}
+					must(t, s.RecoverDeliveries(ctx))
+					continue
+				}
+				if end == "confirmed" && i == 1 {
+					out := testDelivery(id)
+					must(t, s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, &out, false))
+					job, err := s.Get(id)
+					if err != nil || job.Status != StatusSucceeded || job.Provider == nil || job.Provider.Number != out.Number {
+						t.Fatal("not confirmed", err)
+					}
+					take(false)
+					return
+				}
+				must(t, s.ResolveDelivery(ctx, id, worker, "boot", d.OwnerToken, d.Version, nil, end == "absent"))
+			}
+			age(300)
+			take(false)
+			if end == "absent" {
+				state("refused")
+				return
+			}
+			state("uncertain")
+			must(t, s.QueueDelivery(ctx, id, true))
+			take(true)
+		})
+	}
+}
+
 func TestExpiredInitialDelivery(t *testing.T) {
 	s, a, thread := initialDelivery(t)
 	id, ctx := a.Job.ID, t.Context()

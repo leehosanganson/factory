@@ -40,7 +40,7 @@ type GitLabPublisher struct {
 	host    string
 	token   string
 	client  *http.Client
-	push    func(ctx context.Context, token, repository, worktree, branch, commit string) error
+	push    func(ctx context.Context, token, repository, worktree, branch, commit string) (string, error)
 }
 
 type gitLabMergeRequest struct {
@@ -65,13 +65,13 @@ func NewGitLabPublisher(config GitLabConfig) (*GitLabPublisher, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.RootCAs}
 	remote := GitLabRemote{BaseURL: config.BaseURL, CAFile: config.CAFile}
-	push := func(ctx context.Context, token, repository, worktree, branch, commit string) error {
-		return GitPushBranchToGitLab(ctx, remote, token, repository, worktree, branch, commit)
+	push := func(ctx context.Context, token, repository, worktree, branch, commit string) (string, error) {
+		return pushGitLabBranch(ctx, remote, token, repository, worktree, branch, commit)
 	}
 	return newGitLabPublisher(config.BaseURL, config.Token, &http.Client{Timeout: config.Timeout, Transport: transport}, push), nil
 }
 
-func newGitLabPublisher(baseURL, token string, client *http.Client, push func(context.Context, string, string, string, string, string) error) *GitLabPublisher {
+func newGitLabPublisher(baseURL, token string, client *http.Client, push func(context.Context, string, string, string, string, string) (string, error)) *GitLabPublisher {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -123,14 +123,28 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		return Outcome{}, errors.New("GitLab provider is not configured")
 	}
 	branch := JobBranch(request.JobID)
-	if err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit); err != nil {
+	previous, err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit)
+	if err != nil {
 		if errors.Is(err, ErrPushRefused) {
 			return Outcome{}, ErrPushRefused
 		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
 	// Until the request is confirmed, a failure after the push is uncertain.
-	existing, found, err := g.findJobMergeRequest(ctx, request)
+	var existing gitLabMergeRequest
+	var found bool
+	request.PreviousCommit = previous
+	var pinned int
+	err = confirmPush(ctx, time.Now().Add(confirmWindow), func(ctx context.Context) error {
+		var lookupErr error
+		existing, found, lookupErr = g.findJobMergeRequest(ctx, request)
+		// Once seen, a disappearing or replaced request is not a reason to create another.
+		if pinned != 0 && existing.IID != pinned {
+			return ErrUncertain
+		}
+		pinned = existing.IID
+		return lookupErr
+	})
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitLab merge request", ErrUncertain)
 	}
@@ -209,7 +223,11 @@ func (g *GitLabPublisher) findJobMergeRequest(ctx context.Context, request Publi
 			if mr.SourceBranch != branch {
 				continue
 			}
-			if match != nil || !g.validMergeRequest(mr, request) {
+			expected := request
+			if isGitObjectID(request.PreviousCommit) && mr.SHA == request.PreviousCommit {
+				expected.Commit = request.PreviousCommit
+			}
+			if match != nil || !g.validMergeRequest(mr, expected) {
 				return gitLabMergeRequest{}, false, errors.New("existing GitLab merge request is ambiguous or does not match job identity")
 			}
 			match = &mr
@@ -223,6 +241,9 @@ func (g *GitLabPublisher) findJobMergeRequest(ctx context.Context, request Publi
 	}
 	if match == nil {
 		return gitLabMergeRequest{}, false, nil
+	}
+	if match.SHA != request.Commit {
+		return *match, false, errPreviousHead
 	}
 	return *match, true, nil
 }
