@@ -1,3 +1,4 @@
+/* global Image, document */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
@@ -43,6 +44,42 @@ test('the gallery exports each checked-in key once', async () => {
   assert.deepEqual(actual.sort(), expected.sort());
 });
 
+test('screen measurements follow Chromium paint, lines and clipping', async t => {
+  const { chromium } = await import('@playwright/test');
+  const { measure } = await import('./library-screens.mjs');
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent(`<style>
+    body { font: 500 16px/20px monospace }
+    span { display:inline-block }
+    .tab { position:relative; width:50px; height:50px; border-radius:28% 0 6px 0 }
+    .tab::after { content:''; position:absolute; inset:auto 0 0; height:3px; background:red; border-radius:2px }
+    .tab::before { content:'5' }
+  </style><div class="tab"></div><a style="position:absolute;top:-80px">Hidden</a>
+  <div><span>Buy</span> <span>tape</span></div><div style="width:70px">First second</div>
+  <div style="width:4ch;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">asking</div>
+  <div style="display:flex"><b style="display:contents">Loose words</b></div>
+  <svg width="12" height="12" style="transform:rotate(180deg)"><g><rect width="5" height="5"/></g></svg>`);
+  const layout = await page.evaluate(measure, {});
+  const layers = node => [node, ...(node.children ?? []).flatMap(layers)];
+  const all = layers(layout);
+  const tab = all.find(n => n.name === 'tab');
+  assert.deepEqual([tab.topLeftRadius, tab.topRightRadius, tab.bottomRightRadius, tab.bottomLeftRadius], [14, 0, 6, 0]);
+  assert.ok(tab.children.some(n => n.y === 47 && n.width === 50 && n.cornerRadius === 2 && n.fills[0].color.r === 1));
+  assert.deepEqual(all.filter(n => n.text).map(n => n.text), ['5', 'Buy tape', 'First\nsecond', 'ask…', 'Loose words']);
+  assert.equal(all.find(n => n.text?.includes('First')).width, 70);
+  const pixels = await page.evaluate(async png => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + png;
+    await img.decode();
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    return [img.width, ...[2, 21].map(x => ctx.getImageData(x, x, 1, 1).data[3])];
+  }, all.find(n => n.png)?.png);
+  assert.deepEqual(pixels, [24, 0, 255]);
+});
+
 const tool = process.env.OPENPENCIL_DIR;
 test('the saved library has repeatable editable screens and survives capture failure', { skip: !tool && 'Set OPENPENCIL_DIR to test .fig export' }, async t => {
   const dir = mkdtempSync(resolve(tmpdir(), 'library-'));
@@ -65,7 +102,15 @@ test('the saved library has repeatable editable screens and survives capture fai
   const walk = n => [n, ...graph.getChildren(n.id).flatMap(walk)];
   for (const frame of frames) {
     const layers = walk(frame);
-    if (frame.name.startsWith('Ticket')) assert.ok(layers.some(n => n.text === 'Complete'), frame.name);
+    if (frame.name.startsWith('Ticket')) for (const word of ['Send back', 'Approve', 'Check passed', 'Changed', 'Mentioned', 'Print the signs', '1 of 2', 'Use the new prices.', 'The list is ready.', 'I prepared five signs for the market.']) {
+      assert.ok(layers.some(n => n.text === word), frame.name + ': ' + word);
+    }
+    if (frame.name === 'Board 1440 light') {
+      assert.ok(layers.some(n => n.text === 'Buy tape' && n.fontWeight === 500));
+      assert.ok(layers.some(n => n.text === 'New ticket' && n.fontWeight === 600));
+      assert.ok(layers.some(n => n.text?.includes('\n') && n.text.endsWith('ask…')));
+      assert.ok(layers.some(n => n.strokes.some(s => s.dashPattern?.length)));
+    }
     assert.ok(!layers.some(n => n.text === 'River walk' || n.text === 'Cancel'), frame.name);
     if (frame.name.startsWith('Board 390')) assert.ok(layers.some(n => n.name === 'Window ends'));
     if (frame.name.startsWith('New ticket')) assert.ok(layers.some(n => n.text === 'Start now'), frame.name);

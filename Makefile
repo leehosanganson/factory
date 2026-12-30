@@ -51,6 +51,8 @@ frontend-check:
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
 	node --test frontend/e2e/changed-tests.test.mjs
+	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
+	cd frontend && node --test library.test.mjs
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; export FACTORY_ASSET_OUT_DIR="$$output"; npm run build --prefix frontend; \
 	node --test frontend/inter-assets.test.mjs; \
 	test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16
