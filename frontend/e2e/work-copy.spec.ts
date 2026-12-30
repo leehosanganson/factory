@@ -80,6 +80,23 @@ test('a pending check waits for an answer', async ({ page }) => {
   await expect(page.getByText('No answer from GitHub.', { exact: true }).filter({ visible: true }).first()).toBeVisible({ timeout: 15000 });
 });
 
+test('checking an unconfirmed correction enables another try', async ({ page }) => {
+  const mock = await open(page, uncertain);
+  const ticket = review(page);
+  await page.route('**/jobs/run-1/publication-check', route => {
+    expect(route.request().method()).toBe('POST');
+    const delivery = { ...sending, checking: true };
+    mock.thread.delivery = mock.jobs[0].delivery = delivery;
+    return route.fulfill({ status: 202, json: { delivery } });
+  });
+  await expect(ticket.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await ticket.getByRole('button', { name: 'Check GitHub' }).click();
+  await expect(ticket.getByText('Checking GitHub')).toBeVisible();
+  mock.thread.delivery = mock.jobs[0].delivery = { ...refused, reason: 'change_missing', at: '2026-12-21T14:06:00Z' };
+  await expect(ticket.getByText('Factory could not confirm this change.', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(ticket.getByRole('button', { name: 'Try again' })).toBeEnabled();
+});
+
 test('a check with no answer does not enable a send', async ({ page }) => {
   await open(page, { ...uncertain, provider: 'gitlab' });
   await page.route('**/jobs/run-1/publication-check', route => route.fulfill({ status: 202, json: { delivery: { ...uncertain, provider: 'gitlab' } } }));
