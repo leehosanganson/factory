@@ -650,7 +650,11 @@ func runChecks(ctx context.Context, project, home string, checks []sandbox.Check
 	stopped := false
 	for i, check := range checks {
 		results[i] = sandbox.CheckResult{Name: check.Name, Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun}
-		if stopped || ctx.Err() != nil {
+		if ctx.Err() != nil {
+			results[i].Reason = sandbox.CheckInterrupted
+			continue
+		}
+		if stopped {
 			continue
 		}
 		if checkCtx.Err() != nil {
@@ -660,8 +664,12 @@ func runChecks(ctx context.Context, project, home string, checks []sandbox.Check
 		fmt.Fprintf(log, "== %s\n", check.Name)
 		var printed checkoutput.Recorder
 		results[i] = runCheck(checkCtx, project, env, check, io.MultiWriter(log, &printed), &printed)
-		if results[i].Reason == sandbox.CheckTimeout && checkCtx.Err() != nil && ctx.Err() == nil {
-			results[i].Reason = sandbox.CheckBudget
+		if results[i].Reason == sandbox.CheckTimeout && checkCtx.Err() != nil {
+			if ctx.Err() != nil {
+				results[i].Reason = sandbox.CheckInterrupted
+			} else {
+				results[i].Reason = sandbox.CheckBudget
+			}
 		}
 		results[i].Name = check.Name
 		kept := restjobs.VerificationCheck{Outcome: string(results[i].Outcome)}

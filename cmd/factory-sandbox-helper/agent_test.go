@@ -1208,17 +1208,25 @@ func TestAStopKeepsWhatTheChecksPrinted(t *testing.T) {
 		for i, script := range []string{"echo finished", "echo halfway; : > ../ready; exec sleep 60", "echo late"} {
 			spec.Checks = append(spec.Checks, sandbox.CheckSpec{Name: fmt.Sprintf("check-%02d", i+1), Argv: []string{"sh", "-c", script}, TimeoutSeconds: 60, Advisory: advisory})
 		}
+		if advisory {
+			spec.Checks[0].Argv = []string{"sh", "-c", "exec sleep 60"}
+			spec.Checks[0].TimeoutSeconds = 1
+		}
 		got := runAgent(t, spec, baseProject, nil).result
 		if got.Status.Reason != sandbox.ReasonStopped || len(got.Checks) != 3 {
 			t.Fatalf("advisory %v: result = %+v, want stopped with every check", advisory, got)
 		}
-		if check := got.Checks[0]; check.Outcome != sandbox.CheckPassed || check.Output != "finished" || check.DurationMS < 1 {
+		if check := got.Checks[0]; advisory {
+			if check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckTimeout {
+				t.Errorf("earlier advisory timeout = %+v", check)
+			}
+		} else if check.Outcome != sandbox.CheckPassed || check.Output != "finished" || check.DurationMS < 1 {
 			t.Errorf("advisory %v: finished check = %+v", advisory, check)
 		}
-		if check := got.Checks[1]; check.Outcome != sandbox.CheckNotCompleted || check.Output != "halfway" || check.DurationMS < 1 {
+		if check := got.Checks[1]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckInterrupted || check.Output != "halfway" || check.DurationMS < 1 {
 			t.Errorf("advisory %v: running check = %+v", advisory, check)
 		}
-		if check := got.Checks[2]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckNotRun || check.CheckOutput != (sandbox.CheckOutput{}) {
+		if check := got.Checks[2]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != sandbox.CheckInterrupted || check.CheckOutput != (sandbox.CheckOutput{}) {
 			t.Errorf("advisory %v: later check = %+v, want not run", advisory, check)
 		}
 	}

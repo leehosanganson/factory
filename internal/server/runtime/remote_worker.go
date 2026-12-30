@@ -1543,17 +1543,19 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 			continue
 		}
 		switch {
+		case check.Detail != "":
+			// A later stop does not change why this check ended.
 		case status == restjobs.StatusCanceled:
 			check.Outcome, check.Detail = restjobs.VerificationCanceled, "Run stopped by request."
 		case evidence.Failure == restjobs.FailureTimeout && errors.Is(executionErr, sandbox.ErrTimeout):
 			check.Detail = "Sandbox run time limit reached."
 		case evidence.Failure == restjobs.FailureTimeout:
 			check.Detail = "Job time limit reached."
-		case check.Detail == "" && evidence.Failure == restjobs.FailureChecks:
+		case evidence.Failure == restjobs.FailureChecks:
 			check.Detail = "An earlier check stopped the run."
-		case check.Detail == "" && status == restjobs.StatusFailed:
+		case status == restjobs.StatusFailed:
 			check.Detail = "Run stopped before this check finished."
-		case check.Detail == "":
+		default:
 			check.Detail = "Could not prepare the check."
 		}
 		// Website findings may contain private project paths.

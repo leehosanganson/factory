@@ -503,11 +503,12 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 			if name == "container limit" {
 				ticket.executor.runTimeout = time.Second
 			}
-			ticket.checks = [][]string{{"make", "lint"}, {"make", "test"}}
+			ticket.checks = [][]string{{"make", "lint"}, {"make", "test"}, {"make", "build"}}
 			result := stopped(map[string]string{"draft.txt": "draft\n"}, nil)
 			result.checks = []sandbox.CheckResult{
 				{Name: "check-01", Outcome: sandbox.CheckPassed, CheckOutput: sandbox.CheckOutput{Output: "clean test-secret", DurationMS: 5}},
-				{Name: "check-02", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout, CheckOutput: sandbox.CheckOutput{Output: "halfway", DurationMS: 7}},
+				{Name: "check-02", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckTimeout},
+				{Name: "check-03", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckInterrupted, CheckOutput: sandbox.CheckOutput{Output: "halfway", DurationMS: 7}},
 			}
 			finished, err := ticket.run(context.Background(), func(ctx context.Context, _ sandbox.Job, _, resultDir string) error {
 				if tc.timeout == "" {
@@ -516,19 +517,20 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 				<-ctx.Done()
 				return result.write(t, resultDir)
 			})
-			if err != nil || finished == nil || finished.Status != tc.status || len(finished.Evidence.Checks) != 2 {
+			if err != nil || finished == nil || finished.Status != tc.status || len(finished.Evidence.Checks) != 3 {
 				t.Fatalf("finished %+v, %v", finished, err)
 			}
 			want := []restjobs.VerificationCheck{
 				{Name: "check-01", Outcome: restjobs.VerificationPassed, Description: "make lint", Output: "clean [redacted]", DurationMS: 5},
-				{Name: "check-02", Outcome: tc.outcome, Description: "make test", Output: "halfway", DurationMS: 7},
+				{Name: "check-02", Outcome: restjobs.VerificationNotCompleted, Description: "make test", Detail: "Time ran out (15 minutes per check)."},
+				{Name: "check-03", Outcome: tc.outcome, Description: "make build", Output: "halfway", DurationMS: 7},
 			}
-			want[1].Detail = "Run stopped by request."
+			want[2].Detail = "Run stopped by request."
 			if tc.timeout != "" {
-				want[1].Detail = "Job time limit reached."
+				want[2].Detail = "Job time limit reached."
 			}
 			if name == "container limit" {
-				want[1].Detail = "Sandbox run time limit reached."
+				want[2].Detail = "Sandbox run time limit reached."
 			}
 			if !slices.Equal(finished.Evidence.Checks, want) {
 				t.Errorf("checks = %+v, want %+v", finished.Evidence.Checks, want)

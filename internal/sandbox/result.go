@@ -117,11 +117,13 @@ const (
 	CheckCannotRun CheckReason = "cannot_run"
 	CheckTimeout   CheckReason = "timeout"
 	CheckBudget    CheckReason = "budget"
+	// CheckInterrupted leaves the reason for the stop to the Worker.
+	CheckInterrupted CheckReason = "interrupted"
 	// CheckNotRun: an earlier configured check failed, so this one did not run.
 	CheckNotRun CheckReason = "not_run"
 )
 
-var checkReasons = map[CheckReason]bool{CheckMissingTool: true, CheckCannotRun: true, CheckTimeout: true, CheckBudget: true, CheckNotRun: true}
+var checkReasons = map[CheckReason]bool{CheckMissingTool: true, CheckCannotRun: true, CheckTimeout: true, CheckBudget: true, CheckInterrupted: true, CheckNotRun: true}
 
 // CheckResult is one entry of EvidenceChecks, in plan order.
 type CheckResult struct {
