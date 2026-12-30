@@ -2834,3 +2834,139 @@ func TestFolderTicketIsSafeFromGitStateAnAgentLeaves(t *testing.T) {
 		})
 	}
 }
+
+func TestReviewTextCorrection(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		patches int
+		failure restjobs.Failure
+	}{
+		{"body", 1, ""}, {"title", 1, ""}, {"human", 1, ""}, {"answer", 0, ""}, {"identical", 0, ""},
+		{"merged", 0, restjobs.FailureReviewMerged}, {"closed", 0, restjobs.FailureReviewClosed},
+		{"moved", 0, restjobs.FailureReviewChanged}, {"advanced", 0, restjobs.FailureReviewChanged}, {"late", 0, restjobs.FailureReviewChanged},
+		{"refused", 1, restjobs.FailureDescriptionPermission}, {"secret", 0, restjobs.FailureSecret},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, git := newDownloadTestRepo(t)
+			bare, results := localPush(t, root), resolvedTempDir(t)
+			controller := &agentGitController{delivery: true, secretCheck: true}
+			pr := restprovider.PullRequest{Number: 7, State: "open", URL: "https://github.com/acme/widget/pull/7"}
+			pr.Base.Ref, pr.Base.Repo.FullName = "main", "acme/widget"
+			open := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					io.WriteString(w, "[]")
+					return
+				}
+				var create struct{ Title, Body, Head string }
+				if r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&create) != nil {
+					t.Fatal("expected pull request creation")
+				}
+				pr.Title, pr.Body = create.Title, "intro\n"+create.Body+"\nnotes"
+				pr.Head.Ref, pr.Head.Repo.FullName = create.Head, "acme/widget"
+				pr.Head.SHA = folderTestGit(t, bare, "rev-parse", create.Head)
+				json.NewEncoder(w).Encode(pr)
+			})
+			initial := restprovider.NewGitHubPublisherWithTokenPush("fake", &http.Client{Transport: handlerTransport{open}}, restprovider.GitPushBranchWithToken)
+			work := runnerFunc(func(task harness.Task) error {
+				mustWrite(t, filepath.Join(task.WorkDir, "result"), "work", 0600)
+				return os.WriteFile(filepath.Join(task.HandInDir, sandbox.PullRequestFile), []byte("Fix #7\nCloses #12"), 0600)
+			})
+			runScriptAttempt(t, controller, 0, work, []string{"true"}, root, results, initial)
+			prior := controller.finished
+			if prior.Publication == nil || prior.Publication.Outcome == nil {
+				t.Fatalf("initial review: %s", prior.Evidence.Failure)
+			}
+			out := prior.Publication.Outcome
+			controller.published = out.Commit
+			controller.review = &restjobs.RemotePublicationPolicy{Provider: out.Provider, Repository: out.Repository, BaseBranch: "main", Branch: out.Branch, PullNumber: out.Number, PreviousCommit: out.Commit}
+			text := "Fix #{number}\nPart of #12"
+			wantTitle, wantBody := pr.Title, "Part of #12"
+			switch tc.name {
+			case "identical":
+				text = "Fix #{number}\nCloses #12"
+			case "title":
+				text, wantTitle, wantBody = "Corrected #{number}\nCloses #12", "Corrected #7", "Closes #12"
+			case "human":
+				pr.Title, wantTitle = "Personal", "Personal"
+				pr.Body = strings.Replace(pr.Body, "Closes #12", "edited", 1)
+			case "advanced":
+				git("fetch", bare, out.Branch)
+				git("checkout", "--detach", "FETCH_HEAD")
+				git("commit", "--allow-empty", "-m", "human")
+				git("push", bare, "HEAD:refs/heads/"+out.Branch)
+				pr.Head.SHA = strings.TrimSpace(git("rev-parse", "HEAD"))
+			case "secret":
+				text += "\nghp_" + "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"
+			}
+			patches, reads := 0, 0
+			github := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/repos/acme/widget/pulls/7" {
+					t.Fatalf("unexpected endpoint %s", r.URL.Path)
+				}
+				switch r.Method {
+				case http.MethodPatch:
+					patches++
+					if tc.name == "refused" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					if err := json.NewDecoder(r.Body).Decode(&pr); err != nil {
+						t.Fatal(err)
+					}
+				case http.MethodGet:
+					reads++
+					if tc.name == "late" && reads == 2 {
+						pr.Head.SHA = strings.Repeat("b", 40)
+					}
+				default:
+					t.Fatalf("unexpected method %s", r.Method)
+				}
+				json.NewEncoder(w).Encode(pr)
+			})
+			publisher := restprovider.NewGitHubPublisher("fake", &http.Client{Transport: handlerTransport{github}}, func(context.Context, string, string, string) error {
+				t.Fatal("unexpected push")
+				return nil
+			})
+			agent := runnerFunc(func(task harness.Task) error {
+				switch tc.name {
+				case "merged":
+					pr.Merged = true
+				case "closed":
+					pr.State = "closed"
+				case "moved":
+					pr.Head.SHA = strings.Repeat("a", 40)
+				case "answer":
+					return nil
+				}
+				return os.WriteFile(filepath.Join(task.HandInDir, sandbox.PullRequestFile), []byte(text), 0600)
+			})
+			runScriptAttempt(t, controller, 1, agent, nil, root, results, publisher)
+			finish := controller.finished
+			if patches != tc.patches || finish.Evidence.Failure != tc.failure || len(finish.Evidence.Checks) != 0 {
+				t.Fatalf("patches=%d failure=%s checks=%v", patches, finish.Evidence.Failure, finish.Evidence.Checks)
+			}
+			if tc.name == "answer" && (finish.Publication != nil || reads != 0) {
+				t.Fatal("published an answer")
+			}
+			if tc.failure != "" || patches == 0 {
+				return
+			}
+			if pr.Title != wantTitle || !strings.Contains(pr.Body, wantBody) || !strings.HasPrefix(pr.Body, "intro\n") || !strings.HasSuffix(pr.Body, "\nnotes") || !strings.Contains(pr.Body, "`true` passed") {
+				t.Fatalf("title %q body %q", pr.Title, pr.Body)
+			}
+			if finish.Publication == nil || finish.Publication.Outcome == nil || finish.Publication.Outcome.Commit != out.Commit || finish.Publication.Outcome.URL != out.URL {
+				t.Fatal("review or commit changed")
+			}
+			jobs := []restjobs.Snapshot{{Status: prior.Status, Verification: &restjobs.VerificationEvidence{Checks: prior.Evidence.Checks}}, {Status: finish.Status, Verification: &restjobs.VerificationEvidence{Limitations: finish.Evidence.Limitations}}}
+			if result, count := restjobs.ThreadCheck(jobs, restjobs.ThreadStatusDone); result != restjobs.ThreadCheckPassed || count != 1 {
+				t.Fatalf("lost prior check: %s %d", result, count)
+			}
+			if tc.name == "body" {
+				runScriptAttempt(t, controller, 2, agent, nil, root, results, publisher)
+				if patches != 1 || controller.finished.Status != restjobs.StatusSucceeded {
+					t.Fatal("replay did not converge")
+				}
+			}
+		})
+	}
+}

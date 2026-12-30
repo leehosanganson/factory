@@ -690,6 +690,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if errors.Is(err, restworker.ErrNoProviderChanges) && since == saved && len(evidence.Changes) > 0 {
 			return remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 		}
+		if errors.Is(err, restworker.ErrNoProviderChanges) && continuing && change.AgentTitle != "" && !change.FilesTruncated && awaitingAnswer == nil {
+			if reviewHead != claim.Publication.PreviousCommit {
+				return "", restprovider.ReviewRefusal(restjobs.FailureReviewChanged)
+			}
+			return reviewHead, nil
+		}
 		return commit, err
 	}
 	advance := func(commit string) error {

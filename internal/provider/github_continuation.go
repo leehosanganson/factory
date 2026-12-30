@@ -78,6 +78,19 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 		fields["title"] = title
 		marker = title
 	}
+	if r.PullNumber > 0 && r.Commit == r.PreviousCommit && r.agentText != nil {
+		// Keep the checked commit's header. A new job marker alone is not an edit.
+		previous, _, _ := strings.Cut(strings.TrimPrefix(old, "\n"), "\n\n<!-- factory-job:")
+		const separator = "\n\n---"
+		header, _, managed := strings.Cut(previous, separator)
+		_, body, supplied := strings.Cut(summary, separator)
+		if managed && supplied && strings.Contains(header, "\nOpened by Factory job `") {
+			summary = header + separator + body
+		}
+		if (marker == "" || marker == pr.Title) && previous == strings.ReplaceAll(summary, "<!-- factory:", "&lt;!-- factory:") {
+			return nil
+		}
+	}
 	fields["body"] = before + reviewBody(marker, summary, r.JobID) + after
 	if fields["body"] == pr.Body {
 		return nil
@@ -136,9 +149,20 @@ func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishReque
 		return outcomeFor(pr, r, r.Branch), nil
 	}
 	// GitHub replaces the entire body. Base the edit on a fresh snapshot.
-	pr, err := g.confirmedContinuation(ctx, r, deadline)
-	if err != nil {
-		return Outcome{}, ErrUncertain
+	var err error
+	if r.Commit == r.PreviousCommit {
+		pr, err = g.readContinuation(ctx, r)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if pr.Head.SHA != r.Commit {
+			return Outcome{}, reviewChanged
+		}
+	} else {
+		pr, err = g.confirmedContinuation(ctx, r, deadline)
+		if err != nil {
+			return Outcome{}, ErrUncertain
+		}
 	}
 	patch := r.reviewPatch(pr)
 	if patch == nil {
