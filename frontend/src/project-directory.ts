@@ -10,7 +10,7 @@ import type { Mark } from './project-pictures';
 import { previewLoad, type PreviewCache } from './project-preview';
 
 // A folder is one notebook or code folder. there is false while no Worker reports it.
-export type Folder = { alias: string; title: string; notebook: boolean; there: boolean; updated?: string };
+export type Folder = { alias: string; title: string; notebook: boolean; there: boolean; updated?: string; updatedBy?: string };
 // A project is one a person made (stored), or a folder that stands alone and is its own main folder.
 export type Project = { main: string; folders: string[]; name: string; href: string; mark: Mark; stored?: StoredProject };
 export type ProjectLink = Pick<Project, 'href' | 'name' | 'mark'>;
@@ -116,7 +116,8 @@ export function useProjects(names: string[], folders: string[], session: string,
   const folderOf = useCallback((alias: string): Folder => {
     const notebook = list?.find(item => item.name === alias);
     // Without the notebook list, a folder of the projects folder is tried as a notebook.
-    return { alias, updated: groups?.code?.find(item => item.folder === alias)?.updated_at, title: notebook?.title || alias, notebook: !!notebook || (!list && folders.includes(alias)), there: names.includes(alias) };
+    const code = groups?.code?.find(item => item.folder === alias);
+    return { alias, updated: code?.updated_at, updatedBy: code?.updated_by, title: notebook?.title || alias, notebook: !!notebook || (!list && folders.includes(alias)), there: names.includes(alias) };
   }, [list, names, folders, groups?.code]);
   // A folder is listed in the project that holds it, or on its own, never twice. Until the first answer nothing is.
   const projects = useMemo((): Project[] => {

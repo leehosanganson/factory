@@ -140,3 +140,16 @@ Then('the time on {string} matches the time when I open it', async ({ page }, na
   await expect(opened).toHaveText(/^Updated /);
   expect(Date.parse((await opened.getAttribute('datetime'))!)).toBe(Date.parse(stamp!));
 });
+When('I commit a change in {string} while the page stays open', async ({ page, factory }, name: string) => {
+  const opened = page.locator('.project-page .updated-line time');
+  const before = Date.parse((await opened.getAttribute('datetime'))!);
+  await expect.poll(() => Date.now() - before).toBeGreaterThan(1000);
+  const stamp = factory.commitCode(name);
+  expect(Date.parse(stamp)).toBeGreaterThan(before);
+  await opened.evaluate((element, stamp) => element.setAttribute('data-expected', stamp), stamp);
+});
+Then('I see the new commit time without reloading', async ({ page }) => {
+  const opened = page.locator('.project-page .updated-line time[data-expected]');
+  const stamp = await opened.getAttribute('data-expected');
+  await expect.poll(async () => Date.parse((await opened.getAttribute('datetime'))!), { timeout: 70_000 }).toBe(Date.parse(stamp!));
+});

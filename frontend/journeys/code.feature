@@ -124,3 +124,5 @@ Feature: Work on code in a folder
     And I am signed in
     When I open the code list in Assets
     Then the time on "shed" matches the time when I open it
+    When I commit a change in "shed" while the page stays open
+    Then I see the new commit time without reloading

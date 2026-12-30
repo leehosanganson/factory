@@ -466,9 +466,14 @@ func TestMergeRecoversMissingTime(t *testing.T) {
 	f.handler.config.GitHubReviewer = nil
 	check(true)
 	f.handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
-	code := f.handler.viewerOf(alice).CodeFolders(t.Context())
-	if len(code) != 1 || !code[0].UpdatedAt.Equal(at) {
-		t.Fatalf("code after recovering the merge time = %+v, want %v", code, at)
+	for _, test := range []struct {
+		caller restserver.Principal
+		want   string
+	}{{alice, "you"}, {bob, "Alice Ray"}, {mallory, ""}, {ops, ""}} {
+		code := f.handler.viewerOf(test.caller).CodeFolders(t.Context())
+		if len(code) != 1 || !code[0].UpdatedAt.Equal(at) || code[0].UpdatedBy != test.want {
+			t.Fatalf("code for %s = %+v, want %v by %q", test.caller.ID, code, at, test.want)
+		}
 	}
 }
 
@@ -477,6 +482,8 @@ func TestMergeHeaderUsesRecordedActor(t *testing.T) {
 		f := newGitHubMergeFixture(t)
 		f.handler.config.People = []Person{{ID: "alice", Name: "Alice Ray", Role: "submitter"}}
 		f.github.merged = mode != "factory"
+		at := time.Date(2026, 1, 2, 11, 0, 0, 0, time.UTC)
+		f.github.mergedAt = &at
 		if mode == "mark done" {
 			if _, err := f.manager.CompleteThreadAs(f.threadID, "alice", false); err != nil {
 				t.Fatal(err)
@@ -486,6 +493,13 @@ func TestMergeHeaderUsesRecordedActor(t *testing.T) {
 				t.Fatal(res.Code)
 			}
 			f.handler.config.GitHubReviewer = nil
+		}
+		if mode == "external" {
+			f.handler.config.RepositoryAliases = map[string]struct{}{"widget": {}}
+			code := f.handler.viewerOf(alice).CodeFolders(t.Context())
+			if len(code) != 1 || code[0].UpdatedBy != "hosting-login" || !code[0].UpdatedAt.Equal(at) {
+				t.Fatalf("external merge credit = %+v", code)
+			}
 		}
 		snapshot, err := f.manager.GetThread(f.threadID)
 		if err != nil {

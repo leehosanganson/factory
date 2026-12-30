@@ -930,7 +930,7 @@ test('code times reorder Assets and refresh on the open project without guessing
   const site = minutes(3);
   let shop: string | undefined;
   await page.route('**/ui/api/v1/project-groups', route => route.fulfill({ json: { projects: [], code: [
-    { folder: 'site', updated_at: site }, { folder: 'shop', updated_at: shop },
+    { folder: 'site', updated_at: site }, { folder: 'shop', updated_at: shop, updated_by: shop && 'Lin' },
   ] } }));
   await signIn(page, { notebooks: [renovation[0]] });
   await openEverything(page, '?kind=code');
@@ -940,7 +940,9 @@ test('code times reorder Assets and refresh on the open project without guessing
   shop = minutes(1);
   await page.clock.fastForward(31_000);
   await expect(page.locator('.every-link')).toHaveText(['shop', 'site']);
+  await expect(rows(page).first().locator('time')).toHaveAttribute('title', / by Lin$/);
   await page.locator('.every-link').first().click();
+  await expect(page.locator('.project-page .updated-line button')).toContainText('by Lin');
   const line = page.locator('.project-page .updated-line time');
   await expect(line).toHaveText('Updated 1 min ago');
   await page.clock.fastForward(60_000);

@@ -29,6 +29,7 @@ type assetResponse struct {
 
 // codeFolder is the code of one project.
 type codeFolder struct {
+	UpdatedBy string    `json:"updated_by,omitempty"`
 	UpdatedAt time.Time `json:"updated_at,omitzero"`
 	Folder    string    `json:"folder"`
 	AssetID   string    `json:"asset_id,omitempty"`

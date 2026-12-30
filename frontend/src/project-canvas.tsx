@@ -43,7 +43,7 @@ type Lists = ReturnType<typeof useProjectPages>;
 // at names the card on the server, which keeps its place.
 type Card = CanvasItem & { title: string; type: string; at: string } & (
   { kind: 'page'; folder: string; page: PageInfo } | { kind: 'picture'; folder: string; file: string; updated?: string }
-  | { kind: 'request'; thread: Thread } | { kind: 'code' | 'away'; folder: string; updated?: string });
+  | { kind: 'request'; thread: Thread } | { kind: 'code' | 'away'; folder: string; updated?: string; updatedBy?: string });
 
 const types: { type: string; icon: IconName; label: string }[] = [
   ...pageTypes.map(({ value, icon, many }) => ({ type: value, icon, label: many })),
@@ -59,10 +59,10 @@ const cardID = (folder: string, file = '') => JSON.stringify([folder, file]);
 
 function cardsOf(folders: Folder[], notes: Lists['books'], requests: Thread[]): Card[] {
   const cards: Card[] = [];
-  for (const { alias, title, notebook, there, updated } of folders) {
+  for (const { alias, title, notebook, there, updated, updatedBy } of folders) {
     const found = notes.get(alias);
     if (!there) cards.push({ kind: 'away', type: '', id: cardID(alias), at: placeKey(alias), title, folder: alias, w: 220, h: 48, links: [] });
-    else if (!notebook) cards.push({ kind: 'code', type: 'code', updated, id: cardID(alias), at: placeKey(alias), title, folder: alias, w: 220, h: 48, links: [] });
+    else if (!notebook) cards.push({ kind: 'code', type: 'code', updated, updatedBy, id: cardID(alias), at: placeKey(alias), title, folder: alias, w: 220, h: 48, links: [] });
     for (const page of found?.pages ?? []) cards.push({
       kind: 'page', type: typeOf(page.type).value, id: cardID(alias, page.file), at: placeKey(alias, 'page:' + page.file), title: page.title || page.file, folder: alias, page,
       w: 240, h: tall(page.size), links: (page.links ?? []).map((file) => cardID(alias, file)),
@@ -90,7 +90,7 @@ const CardBody = memo(function CardBody({ card, close, cache }: { card: Card; cl
   </> : kind === 'picture' ? <><Picture address={card.file} alt={title} notebook={card.folder} updated={card.updated}/><Updated time={card.updated}/></>
     : kind === 'request' ? <RequestRow thread={card.thread}/>
     : <div className="canvas-caption"><span className="row-mark"><Icon name={kind === 'code' ? 'code' : 'folder'}/></span>
-      {kind === 'code' ? <a href={'#everything?' + new URLSearchParams({ project: card.folder })}><span>{title}</span></a> : <><span>{title}</span><span className="canvas-away">Not available</span></>}<Updated time={card.updated}/></div>;
+      {kind === 'code' ? <a href={'#everything?' + new URLSearchParams({ project: card.folder })}><span>{title}</span></a> : <><span>{title}</span><span className="canvas-away">Not available</span></>}<Updated time={card.updated} by={card.updatedBy}/></div>;
 });
 
 const steps: Record<string, [number, number]> = { ArrowUp: [0, -24], ArrowDown: [0, 24], ArrowLeft: [-24, 0], ArrowRight: [24, 0] };

@@ -443,13 +443,16 @@ func TestFolderSyncFallbackKeepsRefusal(t *testing.T) {
 
 func TestCodeFolderCommitTime(t *testing.T) {
 	root, dir := folderTestRoot(t)
-	want := folderTestGit(t, dir, "show", "-s", "--format=%cI", "HEAD")
+	want, err := time.Parse(time.RFC3339, folderTestGit(t, dir, "show", "-s", "--format=%cI", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(root, "unversioned"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	reports, _ := scanProjectsFolder(t.Context(), root)
 	body, err := json.Marshal(reports)
-	if err != nil || len(reports) != 2 || !strings.Contains(string(body), `"updated_at":"`+want+`"`) || strings.Count(string(body), `"updated_at"`) != 1 {
+	if err != nil || len(reports) != 2 || reports[0].Name != "site" || !reports[0].UpdatedAt.Equal(want) || strings.Count(string(body), `"updated_at"`) != 1 {
 		t.Fatalf("reports = %s, want only site dated %s: %v", body, want, err)
 	}
 }
@@ -464,7 +467,13 @@ func TestOlderControllerStillGetsBranchChecksWithoutCodeTimes(t *testing.T) {
 			w.WriteHeader(500)
 			return
 		}
-		if !request.Projects[0].UpdatedAt.IsZero() {
+		if calls == 3 && !request.Projects[0].UpdatedAt.IsZero() {
+			t.Error("retried commit times during the pause")
+		}
+		if calls == 4 && request.Projects[0].UpdatedAt.IsZero() {
+			t.Error("updated Controller did not receive a commit time")
+		}
+		if calls == 1 && !request.Projects[0].UpdatedAt.IsZero() {
 			w.WriteHeader(400)
 			return
 		}
@@ -479,7 +488,11 @@ func TestOlderControllerStillGetsBranchChecksWithoutCodeTimes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if calls != 3 || request.Projects[0].UpdatedAt.IsZero() {
+	client.codeTimesRejected.Store(time.Now().Add(-createdAgentsPause).Unix())
+	if _, err := client.folderSync(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 4 || request.Projects[0].UpdatedAt.IsZero() {
 		t.Fatalf("expected one retry and unchanged source report, got %d calls and %+v", calls, request)
 	}
 }

@@ -235,13 +235,13 @@ func TestLatestCodeMerges(t *testing.T) {
 		}
 		latest := time.Now().UTC()
 		older, later := latest.Add(-time.Hour), latest.Add(time.Hour)
-		for number, record := range []ReviewRecord{{State: "merged", At: &latest}, {State: "merged", At: &older}, {State: "open", At: &later}, {State: "merged"}} {
+		for number, record := range []ReviewRecord{{State: "merged", At: &latest, By: "Lin"}, {State: "merged", At: &older, By: "Jo"}, {State: "open", At: &later}, {State: "merged"}} {
 			if err := store.SaveReview(t.Context(), job.ID, number+1, record); err != nil {
 				t.Fatal(err)
 			}
 		}
 		got, err := store.LatestCodeMerges(t.Context())
-		if err != nil || len(got) != 1 || !got["widget"].Equal(latest) {
+		if err != nil || len(got) != 1 || !got["widget"].At.Equal(latest) || got["widget"].By != "Lin" {
 			t.Fatalf("latest merges = %v, want widget at %v: %v", got, latest, err)
 		}
 	})

@@ -69,7 +69,7 @@ type remoteWorkerClient struct {
 	checksPresetsRejected atomic.Bool
 	// notebookSourcesRejected records that the Controller rejected notebook_sources, so later claims and syncs omit it.
 	notebookSourcesRejected atomic.Bool
-	codeTimesRejected       atomic.Bool
+	codeTimesRejected       atomic.Int64
 	repositories            []string
 	threadSessions          bool
 	secret                  string

@@ -522,10 +522,10 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
         const link = source?.linkURLs[alias];
         let host = source?.githubAliases.includes(alias) ? 'GitHub' : '';
         if (link) { try { host = new URL(link).hostname; } catch { /* Unknown host. */ } }
-        const { asset_id: id, updated_at } = codeFolders.get(alias) ?? {};
+        const { asset_id: id, updated_at, updated_by } = codeFolders.get(alias) ?? {};
         if (!host && !updated_at && ((address.kind !== 'code' && (!id || id !== wantedID)) || !notebooks.list || folderOf(alias).notebook || !folderOf(alias).there)) continue;
         items.push({ key: 'code:' + alias, assetID: id, kind: 'code', project: alias, label: nameOf(alias), title: alias,
-          preview: host, href: project.href, updated: Date.parse(updated_at ?? '') || 0, rank: 2, textMatch: false });
+          preview: host, href: project.href, updatedBy: updated_by, updated: Date.parse(updated_at ?? '') || 0, rank: 2, textMatch: false });
       }
     }
     return items;

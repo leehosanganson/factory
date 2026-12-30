@@ -266,7 +266,7 @@ func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncR
 			request.Projects[i].UpdatedAt = time.Time{}
 		}
 	}
-	if c.codeTimesRejected.Load() {
+	if time.Since(time.Unix(c.codeTimesRejected.Load(), 0)) < createdAgentsPause {
 		omitTimes()
 	}
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
@@ -275,7 +275,7 @@ func (c *remoteWorkerClient) folderSync(ctx context.Context, request folderSyncR
 		response = folderSyncResponse{}
 		status, err = c.do(ctx, http.MethodPost, "/v1/worker/folder/sync", request, &response)
 		if err == nil {
-			c.codeTimesRejected.Store(true)
+			c.codeTimesRejected.Store(time.Now().Unix())
 		}
 	}
 	if err != nil && status == http.StatusBadRequest {
