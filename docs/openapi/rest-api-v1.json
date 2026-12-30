@@ -2535,6 +2535,7 @@
       "post": {
         "operationId": "planGoal",
         "summary": "Create and assign a planning ticket",
+        "description": "The ticket includes the goal, any description and date, and public titles of open work. As space permits, it asks for one plan note (edits in the reply on revision) and ordered ticket suggestions ending with 2–5 observable checks under 'Done when:'. These instructions do not enforce a hand-in format or start the suggested work.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
@@ -2577,6 +2578,7 @@
       "post": {
         "operationId": "acceptGoalProposals",
         "summary": "Make Todo tickets owned by the person accepting the proposals",
+        "description": "A single 'Done when:' line followed by 2–5 consecutive '- ' items at the end of a proposal or immediately before 'Result:' becomes the ticket's initial unchecked success criteria. Each item must contain 1–500 characters of valid criterion text. The list leaves the ticket text. Missing or invalid lists leave the text intact. Retries return the same ticket without adding checks again.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [
           { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } },
