@@ -171,10 +171,10 @@ func (s *PostgresStore) queueDelivery(ctx context.Context, id string, check bool
 	return tx.Commit()
 }
 func (s *PostgresStore) TakeDelivery(ctx context.Context, worker, boot string) (*DeliveryTask, error) {
-	return s.TakeWorkerDelivery(ctx, worker, boot, true)
+	return s.TakeWorkerDelivery(ctx, worker, boot, true, true)
 }
 
-func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot string, secretCheck bool) (*DeliveryTask, error) {
+func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot string, secretCheck, continuePR bool) (*DeliveryTask, error) {
 	var d DeliveryTask
 	var policy, description string
 	token, err := newOwnerToken()
@@ -187,7 +187,9 @@ func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot str
 		return nil, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `SELECT d.job_id FROM factory_deliveries d JOIN factory_thread_jobs j USING(job_id) JOIN factory_threads t ON t.id=j.thread_id WHERE d.worker_id=$1 AND ($2 OR d.secret_check IS NULL) AND d.state IN ('send','check') AND t.completed_at IS NULL AND `+latestDelivery+` ORDER BY d.changed_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, worker, secretCheck).Scan(&d.JobID)
+	err = tx.QueryRowContext(ctx, `SELECT d.job_id FROM factory_deliveries d JOIN factory_thread_jobs j USING(job_id) JOIN factory_threads t ON t.id=j.thread_id WHERE d.worker_id=$1 AND ($2 OR d.secret_check IS NULL) AND ($3 OR NOT EXISTS (
+		SELECT 1 FROM factory_rest_remote_publication_policy p WHERE p.job_id=d.job_id AND p.generation=d.generation AND p.policy_json::json->>'pull_number' IS NOT NULL
+	)) AND d.state IN ('send','check') AND t.completed_at IS NULL AND `+latestDelivery+` ORDER BY d.changed_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, worker, secretCheck, continuePR).Scan(&d.JobID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

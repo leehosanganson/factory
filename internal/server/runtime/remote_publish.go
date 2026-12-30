@@ -75,14 +75,14 @@ func publishRemoteChanges(ctx context.Context, publisher restprovider.Publisher,
 		return result, err
 	}
 	// The publisher may push before its PR request fails. Never retry this call.
-	outcome, err := publisher.Publish(ctx, change.Describe(restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: restprovider.JobBranch(claim.Job.ID), Commit: commit}))
+	outcome, err := publisher.Publish(ctx, change.Describe(restprovider.PublishRequest{JobID: claim.Job.ID, Repository: policy.Repository, BaseBranch: policy.BaseBranch, Worktree: worktree, Branch: policy.TargetBranch(claim.Job.ID), PullNumber: policy.PullNumber, PreviousCommit: policy.PreviousCommit, Commit: commit}))
 	if errors.Is(err, restprovider.ErrPushRefused) {
 		return restjobs.RemotePublicationResult{}, restprovider.ErrPushRefused
 	}
 	if err != nil {
 		return result, errors.New("remote publication failed after possible write")
 	}
-	if outcome.Provider != policy.Provider || outcome.Repository != policy.Repository || outcome.Branch != restprovider.JobBranch(claim.Job.ID) || outcome.Commit != commit || outcome.State != "open" || outcome.Number < 1 {
+	if outcome.Provider != policy.Provider || outcome.Repository != policy.Repository || outcome.Branch != policy.TargetBranch(claim.Job.ID) || policy.PullNumber != 0 && outcome.Number != policy.PullNumber || outcome.Commit != commit || outcome.State != "open" || outcome.Number < 1 {
 		return result, errors.New("remote publication outcome did not match intent")
 	}
 	result.Uncertain = false

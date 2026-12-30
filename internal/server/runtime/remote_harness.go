@@ -82,6 +82,30 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			before, startErr = folder.ProjectHead(ctx, claim.FolderProject.Alias)
 		}
 	}
+	continuing := claim.Publication != nil && claim.Publication.PullNumber > 0
+	if continuing {
+		if _, statErr := os.Lstat(filepath.Join(copies, id)); errors.Is(statErr, os.ErrNotExist) {
+			// A different Worker has no session or files. Capture the PR as the source
+			// revision, not today's base (which may no longer be its ancestor).
+			github, ok := publisher.(*restprovider.GitHubPublisher)
+			if !ok {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			}
+			tmp, cloneErr := os.MkdirTemp("", "factory-review-*")
+			if cloneErr != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			}
+			defer os.RemoveAll(tmp)
+			if github.CloneReview(ctx, claim.Publication.Repository, claim.Publication.Branch, tmp) != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			}
+			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: tmp, ResultsRoot: copies})
+			if err != nil {
+				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			}
+			resume, removed = false, true
+		}
+	}
 	switch {
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
@@ -91,6 +115,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	default:
 		ws, err = manager.CreateContext(ctx, id)
+	}
+	if err == nil && continuing {
+		previous := claim.Publication.PreviousCommit
+		if !resume && ws.SourceRevision.Commit != previous {
+			err = errors.New("pull request changed")
+		} else {
+			err = remoteChangesGit(ctx, ws.WorktreePath, nil, "merge-base", "--is-ancestor", previous, "HEAD").Run()
+		}
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)

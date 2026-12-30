@@ -53,7 +53,7 @@ func (c *remoteWorkerClient) takeDelivery(parent context.Context, config restser
 		}
 		root = filepath.Join(projects, reply.Alias)
 		publisher = projectPublisher(remoteWorkerGitHubProject{Alias: reply.Alias, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch, Token: reply.Token})
-	} else if publisher == nil || c.publicationConfig.RemotePublicationPolicy(reply.Alias) != d.Policy {
+	} else if publisher == nil || c.publicationConfig.RemotePublicationPolicy(reply.Alias) != d.Policy.Destination() {
 		return
 	}
 	base, err := serverResultsBase()
@@ -152,7 +152,7 @@ func runDelivery(ctx context.Context, p restprovider.Publisher, d restjobs.Deliv
 	if !d.Check && (json.Unmarshal(d.Text, &change) != nil || change.JobID != d.JobID) {
 		return nil, false
 	}
-	request := change.Describe(restprovider.PublishRequest{JobID: d.JobID, Worktree: worktree, Branch: restprovider.JobBranch(d.JobID), Commit: d.Commit, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch})
+	request := change.Describe(restprovider.PublishRequest{JobID: d.JobID, Worktree: worktree, Branch: d.Policy.TargetBranch(d.JobID), PullNumber: d.Policy.PullNumber, PreviousCommit: d.Policy.PreviousCommit, Commit: d.Commit, Repository: d.Policy.Repository, BaseBranch: d.Policy.BaseBranch})
 	var out restprovider.Outcome
 	var err error
 	if d.Check {

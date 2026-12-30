@@ -150,7 +150,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 		c.w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	task, err := store.TakeWorkerDelivery(ctx, req.Worker, req.Boot, worker.secretCheck)
+	task, err := store.TakeWorkerDelivery(ctx, req.Worker, req.Boot, worker.secretCheck, worker.continuePR)
 	h.harness.mu.Unlock()
 	if err != nil {
 		writeRemoteWorkerStoreError(c.w, err)

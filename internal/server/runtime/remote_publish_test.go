@@ -225,6 +225,24 @@ func (p *remotePublisherFake) Publish(_ context.Context, request restprovider.Pu
 	return restprovider.Outcome{Provider: "github", Repository: request.Repository, Branch: request.Branch, Commit: request.Commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}, nil
 }
 
+func TestRemoteCorrectionAndRetryUseOriginalBranch(t *testing.T) {
+	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: "factory/job/00000000-0000-4000-8000-000000000001", PullNumber: 7, PreviousCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	publisher := &remotePublisherFake{}
+	const commit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	change := restprovider.Change{JobID: claim.Job.ID, Task: "fix the widget"}
+	result, err := publishRemoteChanges(t.Context(), publisher, claim, "/worktree", commit, change, func(context.Context, string) error { return nil })
+	if err != nil || result.Outcome == nil || result.Outcome.Branch != policy.Branch || publisher.last.PullNumber != 7 || publisher.last.PreviousCommit != policy.PreviousCommit {
+		t.Fatalf("publish: %+v %v", result, err)
+	}
+	first := publisher.last
+	body, _ := json.Marshal(change)
+	out, _ := runDelivery(t.Context(), publisher, restjobs.DeliveryTask{Policy: policy, JobID: claim.Job.ID, Commit: commit, Text: body}, "/worktree")
+	if out == nil || publisher.last != first {
+		t.Fatal("retry changed publication target")
+	}
+}
+
 func TestRemotePublicationRequiresIntentAcknowledgement(t *testing.T) {
 	publisher := &remotePublisherFake{}
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}

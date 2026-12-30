@@ -21,15 +21,17 @@ var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 var branchPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$`)
 
 type PublishRequest struct {
-	JobID      string
-	Repository string
-	Worktree   string
-	Branch     string
-	Commit     string
-	Title      string
-	Summary    string
-	agentText  *Change
-	BaseBranch string
+	JobID          string
+	Repository     string
+	Worktree       string
+	Branch         string
+	Commit         string
+	Title          string
+	Summary        string
+	PullNumber     int
+	PreviousCommit string
+	agentText      *Change
+	BaseBranch     string
 }
 
 func (r PublishRequest) needsNumber() bool {
@@ -39,7 +41,11 @@ func (r PublishRequest) needsNumber() bool {
 // A retry without agent text keeps any edits a person made to the description.
 func (r PublishRequest) updateText(number int, field string) []byte {
 	if r.agentText == nil {
-		payload, _ := json.Marshal(map[string]string{"title": r.Title})
+		values := map[string]string{"title": r.Title}
+		if r.PullNumber > 0 {
+			values[field] = r.Summary + "\n\n" + jobMarker(r.JobID)
+		}
+		payload, _ := json.Marshal(values)
 		return payload
 	}
 	c := *r.agentText
@@ -80,6 +86,12 @@ func JobBranch(jobID string) string { return "factory/job/" + jobID }
 func JobIDValid(jobID string) bool  { return jobIDPattern.MatchString(jobID) }
 
 func validateRequest(request PublishRequest) error {
+	if request.PullNumber != 0 || request.PreviousCommit != "" {
+		if request.PullNumber < 1 || !IsJobBranch(request.Branch) || !isGitObjectID(request.PreviousCommit) || !isGitObjectID(request.Commit) {
+			return errors.New("invalid pull request continuation")
+		}
+		request.Branch = ""
+	}
 	return validateRequestFor(request, ValidRepository(request.Repository))
 }
 

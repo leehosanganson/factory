@@ -27,8 +27,11 @@ type PullRequest struct {
 	Body   string `json:"body"`
 	URL    string `json:"html_url"`
 	Head   struct {
-		Ref string `json:"ref"`
-		SHA string `json:"sha"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+		Repo struct {
+			FullName string `json:"full_name"`
+		} `json:"repo"`
 	} `json:"head"`
 	Base struct {
 		Ref  string `json:"ref"`
@@ -72,6 +75,16 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 	if err != nil {
 		return Outcome{}, errors.New("provider reconciliation is unavailable")
 	}
+	if request.PullNumber > 0 {
+		pr, err := g.readContinuation(ctx, request)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if !validPullRequest(pr, request, request.Branch) {
+			return Outcome{}, ErrPublicationAbsent
+		}
+		return outcomeFor(pr, request, request.Branch), nil
+	}
 	outcome, found, err := g.findJobPR(ctx, endpoint, request)
 	if err != nil {
 		return Outcome{}, errors.New("provider reconciliation is unavailable")
@@ -93,6 +106,16 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		return Outcome{}, errors.New("GitHub provider is not configured")
 	}
 	branch := JobBranch(request.JobID)
+	if request.PullNumber > 0 {
+		branch = request.Branch
+		pr, err := g.readContinuation(ctx, request)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if pr.Head.SHA == request.Commit {
+			return g.updateContinuation(ctx, request)
+		}
+	}
 	var pushErr error
 	if g.pushWithToken != nil {
 		pushErr = g.pushWithToken(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit)
@@ -104,6 +127,9 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 			return Outcome{}, ErrPushRefused
 		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
+	}
+	if request.PullNumber > 0 {
+		return g.updateContinuation(ctx, request)
 	}
 	endpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls")
 	if err != nil {
@@ -141,6 +167,27 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 	}
 	return outcome, nil
+}
+
+// Only the confirmed head and this run's own push are safe retry points.
+func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest) (PullRequest, error) {
+	var pr PullRequest
+	err := g.doJSON(ctx, http.MethodGet, g.pullEndpoint(r.Repository, r.PullNumber), nil, &pr)
+	if err != nil || pr.Number != r.PullNumber || pr.State != "open" || pr.URL != fmt.Sprintf("https://github.com/%s/pull/%d", r.Repository, r.PullNumber) || pr.Head.Repo.FullName != r.Repository || pr.Head.Ref != r.Branch || pr.Base.Repo.FullName != r.Repository || pr.Base.Ref != r.BaseBranch || (pr.Head.SHA != r.PreviousCommit && pr.Head.SHA != r.Commit) {
+		return PullRequest{}, errors.New("cannot confirm the original pull request and head")
+	}
+	return pr, nil
+}
+
+func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest) (Outcome, error) {
+	var updated PullRequest
+	endpoint := g.pullEndpoint(r.Repository, r.PullNumber)
+	err := g.doJSON(ctx, http.MethodPatch, endpoint, r.updateText(r.PullNumber, "body"), &updated)
+	g.forgetReview(r.Repository, r.PullNumber)
+	if err != nil || updated.Number != r.PullNumber || updated.Head.Repo.FullName != r.Repository || !validPullRequest(updated, r, r.Branch) {
+		return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)
+	}
+	return outcomeFor(updated, r, r.Branch), nil
 }
 
 func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, request PublishRequest) (Outcome, bool, error) {
@@ -185,6 +232,14 @@ func validPullRequest(pr PullRequest, request PublishRequest, branch string) boo
 
 func outcomeFor(pr PullRequest, request PublishRequest, branch string) Outcome {
 	return Outcome{Provider: "github", Repository: request.Repository, Number: pr.Number, URL: pr.URL, Branch: branch, Commit: request.Commit, State: pr.State}
+}
+
+// CloneReview starts an absent ticket copy without exposing credentials to the workspace.
+func (g *GitHubPublisher) CloneReview(ctx context.Context, repository, branch, directory string) error {
+	if !ValidRepository(repository) || !IsJobBranch(branch) || g == nil || g.token == "" {
+		return errors.New("invalid review source")
+	}
+	return GitCloneBranch(ctx, g.token, GitHubWebOrigin+"/"+repository+".git", branch, directory, false)
 }
 
 func (g *GitHubPublisher) Ping(ctx context.Context) error {
