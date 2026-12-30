@@ -29,7 +29,7 @@ func freshAttempt(t *testing.T, m *Manager) (Workspace, error) {
 	if err != nil {
 		return Workspace{}, err
 	}
-	return p.Publish(t.Context(), ws)
+	return p.Publish(t.Context(), ws, 0)
 }
 
 func TestFreshHidden(t *testing.T) {
@@ -119,17 +119,17 @@ func TestFreshRecovery(t *testing.T) {
 						if err := os.Chmod(p.Root, 0500); err != nil {
 							t.Fatal(err)
 						}
-						if _, err := p.Publish(t.Context(), ws); !errors.Is(err, os.ErrPermission) {
+						if _, err := p.Publish(t.Context(), ws, 0); !errors.Is(err, os.ErrPermission) {
 							t.Fatal("rename did not fail", err)
 						}
 						err = os.Chmod(p.Root, 0700)
 					case "low after":
 						freshStatfs = low
-						if _, err := p.Publish(t.Context(), ws); !errors.Is(err, ErrFreshSpace) {
+						if _, err := p.Publish(t.Context(), ws, 0); !errors.Is(err, ErrFreshSpace) {
 							t.Fatal("accepted full disk", err)
 						}
 					case "installed":
-						_, err = p.Publish(t.Context(), ws)
+						_, err = p.Publish(t.Context(), ws, 0)
 						wantDraft = kept
 					}
 					if err != nil {

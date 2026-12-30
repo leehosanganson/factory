@@ -17,8 +17,10 @@ import (
 // Keep them alongside the frozen brief, never in the job or public harness settings.
 type claimSettings struct {
 	HarnessSelection
-	Criteria *criteriaRun     `json:"criteria,omitempty"`
-	History  *historyBoundary `json:"history,omitempty"`
+	Criteria    *criteriaRun     `json:"criteria,omitempty"`
+	History     *historyBoundary `json:"history,omitempty"`
+	TicketStart int              `json:"ticket_start,omitempty"`
+	MayRecreate bool             `json:"may_recreate,omitempty"`
 }
 
 type criteriaRun struct {

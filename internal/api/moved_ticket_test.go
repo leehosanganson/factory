@@ -18,12 +18,24 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 }
 
 func TestPostgresMissingFilesChoice(t *testing.T) {
+	for _, agent := range []string{"moved", "named", "any"} {
+		t.Run(agent, func(t *testing.T) { missingFilesChoice(t, agent) })
+	}
+}
+
+func missingFilesChoice(t *testing.T, mode string) {
 	f := newFilesTicket(t)
-	f.follow("widget", "codex")
+	name := "codex"
+	if mode == "any" {
+		name = ""
+	}
+	f.follow("widget", name)
 	h := f.h
 	a := h.harness.agents["codex"]
 	a.created = createdAgent{worker: "one", harness: "codex"}
-	a.moved = 2
+	if mode == "moved" {
+		a.moved = 2
+	}
 	h.harness.isolation["one"] = workerIsolation{moveAgents: true, seen: f.now}
 	claim := func(key string, status int) remoteClaimResponse {
 		t.Helper()
@@ -32,6 +44,7 @@ func TestPostgresMissingFilesChoice(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 		req.Header.Set("Factory-Agent-Sessions", "1")
 		req.Header.Set("Factory-Fresh-Copy", "1")
+		req.Header.Set("Factory-Ticket-Start", "1")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
 		var got remoteClaimResponse
@@ -45,9 +58,9 @@ func TestPostgresMissingFilesChoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.claims++
-	f.follow("widget", "codex")
+	f.follow("widget", name)
 	claim("before", 204)
-	if got := h.filesWait(f.next, "codex", "widget"); got != restjobs.FailureNoFiles.Reason() {
+	if got := h.filesWait(f.next, name, "widget"); got != restjobs.FailureNoFiles.Reason() {
 		t.Fatalf("wrong reason for waiting: %q", got)
 	}
 	ticket, err := f.store.GetThread(f.thread)
@@ -58,7 +71,7 @@ func TestPostgresMissingFilesChoice(t *testing.T) {
 	if choice == nil || choice.Destination != "one" || h.freshChoice(t.Context(), ticket, "alice", choice) == nil {
 		t.Fatal("cannot confirm on the computer that reported no files")
 	}
-	if c := claim("confirmed", 200); !c.FreshCopy || c.Job.ID != f.next {
+	if c := claim("confirmed", 200); !c.FreshCopy || c.Job.ID != f.next || c.TicketStart != 3 || claim("confirmed", 200).TicketStart != 3 {
 		t.Fatal("missing approved checkout")
 	}
 }

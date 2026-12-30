@@ -125,6 +125,8 @@ type remoteClaimResponse struct {
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
 	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
+	TicketStart   int                               `json:"ticket_start,omitempty"`
+	MayRecreate   bool                              `json:"may_recreate,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
@@ -414,6 +416,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.secretCheck = false
 			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "1"
 			worker.movePR = canMoveReview
+			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
 			}
@@ -480,6 +483,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
 	h.harness.mu.Lock()
+	folders.TicketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
 	selections := h.claimableHarnessSelectionsLocked(request.WorkerID, workerReady)
@@ -810,7 +814,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
 	var history string
-	if !reply && job.ThreadPosition > 1 && claim.Harness.SessionRevision != 0 {
+	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0 || claim.MayRecreate) {
 		history, err = h.movedAgentHistory(r.Context(), claim)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -825,6 +829,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		TicketHistory:    history,
 		FreshCopy:        fresh && r.Header.Get("Factory-Fresh-Copy") == "1",
+		TicketStart:      claim.TicketStart,
+		MayRecreate:      claim.MayRecreate,
 		Published:        published,
 		Harness:          harnessSettings,
 		Publication:      publication,

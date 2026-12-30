@@ -46,7 +46,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 		return nil
 	}
 	agent, project := job.Request.Agent, job.Request.Repository
-	if job.Status != restjobs.StatusQueued || job.CancellationRequested || agent == "" || h.folders.isNotebook(project) {
+	if job.Status != restjobs.StatusQueued || job.CancellationRequested || h.folders.isNotebook(project) {
 		return nil
 	}
 	dest := h.reviewDestination(project)
@@ -66,23 +66,38 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	limited := h.limitedProject(project)
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	a := h.harness.agents[agent]
-	if a == nil || a.moved == 0 {
+	var target string
+	var revision uint64
+	if a := h.harness.agents[agent]; a != nil {
+		revision = a.moved
+	}
+	if !missing && revision == 0 {
 		return nil
 	}
-	target := a.created.worker
-	w := h.harness.isolation[target]
-	if target == "" || !missing && (target == source || slices.Contains(w.former, source)) || !w.moveAgents || hasReview && !w.movePR || !h.workerThereLocked(target) || h.harness.compute[target].paused {
+	// An unassigned ticket can use any ready offer. Keep the choice stable
+	// when several computers are ready at the same time.
+	for id, w := range h.harness.isolation {
+		if !missing && (id == source || slices.Contains(w.former, source)) || !h.workerThereLocked(id) || h.harness.compute[id].paused {
+			continue
+		}
+		if !w.ticketStart && (revision == 0 || !w.moveAgents) || hasReview && !w.movePR || limited && !w.sandboxed || w.offer == nil || !slices.Contains(w.offer.projects, project) {
+			continue
+		}
+		if (target == "" || id < target) && slices.ContainsFunc(w.offer.agents, func(name string) bool {
+			a := h.harness.agents[name]
+			return (agent == "" || agent == name) && a != nil && (a.moved == 0 || a.created.worker == id) && h.readyOnLocked(id, a.current())
+		}) {
+			target = id
+		}
+	}
+	if target == "" {
 		return nil
 	}
-	if w.offer == nil || !slices.Contains(w.offer.projects, project) || !slices.Contains(w.offer.agents, agent) || limited && !w.sandboxed || !h.readyOnLocked(target, a.current()) {
-		return nil
-	}
-	choice := freshChoice{Job: job.ID, Source: cmp.Or(h.harness.compute[source].name, source), Destination: cmp.Or(h.harness.compute[target].name, target), Revision: a.moved}
+	choice := freshChoice{Job: job.ID, Source: cmp.Or(h.harness.compute[source].name, source), Destination: cmp.Or(h.harness.compute[target].name, target), Revision: revision}
 	if confirm != nil && *confirm != choice {
 		return nil
 	}
-	allowed, err := store.FreshCopy(ctx, ticket.Thread.ID, job.ID, person, target, agent, a.moved, confirm != nil)
+	allowed, err := store.FreshCopy(ctx, ticket.Thread.ID, job.ID, person, target, agent, revision, confirm != nil)
 	if err != nil || !allowed {
 		return nil
 	}

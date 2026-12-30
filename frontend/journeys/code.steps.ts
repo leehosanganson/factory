@@ -9,17 +9,21 @@ When('I set up the folder {string} in the settings', async ({ page }, name: stri
   await expect(page.getByRole('heading', { name: `Check ${name} before its first ticket` })).toBeVisible();
 });
 
-When('I open a correction after the agent moved from Birch to Alder', async ({ page }) => {
+When('I open a correction after the agent moved from Birch to Alder', ({ page }) => openMovedReview(page, false));
+When('I open an unassigned correction after Birch reported no files', ({ page }) => openMovedReview(page, true));
+
+async function openMovedReview(page: Page, missing: boolean) {
   const id = 'moved-review';
   const at = new Date().toISOString();
   const thread = { id, mine: true, status: 'in_progress', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
   const run = { created_at: at, updated_at: at, specification: { repository: 'site', task: thread.title } };
   const jobs = [{ ...run, id: 'first', status: 'succeeded', computer: 'Birch', pull_request: { number: 3, url: 'https://github.com/example/site/pull/3', commit: 'a'.repeat(40) } },
+    ...(missing ? [{ ...run, id: 'missing', status: 'failed', computer: 'Birch', failure: 'no_files' }] : []),
     { ...run, id: 'next', status: 'running', computer: 'Alder' }];
   await page.route('**/ui/api/v1/threads/' + id, route => route.fulfill({ json: { thread, jobs } }));
   await page.route('**/ui/api/v1/threads/' + id + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
   await page.evaluate(id => { location.hash = '#request/' + id; }, id);
-});
+}
 Then('I see the agent working on Alder with the original pull request', async ({ page }) => {
   await expect(page.getByText('On Alder', { exact: true })).toBeVisible();
   await expect(page.locator('.fresh-start a')).toHaveAttribute('href', 'https://github.com/example/site/pull/3');

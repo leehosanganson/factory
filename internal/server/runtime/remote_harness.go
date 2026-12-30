@@ -73,7 +73,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		id = job.ThreadID
 		lock := ticketLock(id)
-		if continuing || claim.FreshCopy {
+		if continuing || claim.FreshCopy || claim.TicketStart > 0 || claim.MayRecreate {
 			// Replacing the ticket copy must exclude deliveries and replies too.
 			lock.Lock()
 			defer lock.Unlock()
@@ -92,15 +92,21 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	replace := claim.FreshCopy || continuing && claim.Publication.Moved
 	resume := thread && job.ThreadPosition > 1 && !followup && !replace
 	removed := false
-	// The last holder may have stopped before installing the checkout.
-	if resume && restworkspace.TicketCheckoutMissing(copies, id) {
-		resume = false
-		if !continuing {
-			// Only deliberate cleanup of a finished ticket permits an unconfirmed restart.
+	if resume {
+		installed, err := restworkspace.TicketStart(copies, id)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
 			removed = restworkspace.TicketRemoved(copies, id)
-			if !removed {
+			if !removed && !claim.MayRecreate {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureNoFiles)
 			}
+			resume = false
+		case err != nil && !errors.Is(err, restworkspace.ErrTicketIdentity):
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		case claim.TicketStart > installed:
+			resume = false
+		case err != nil:
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureTicketIdentity)
 		}
 	}
 	var folder *projectsfolder.Folder
@@ -122,7 +128,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, reason)
 	}
-	if thread && !resume && (continuing || claim.FreshCopy) {
+	if thread && !resume && (continuing || claim.FreshCopy || claim.TicketStart > 0 || claim.MayRecreate) {
 		prep, err = restworkspace.BeginFreshTicket(copies, id, job.ID)
 		if err != nil {
 			return preparationFailure(restjobs.FailureWorkspace, err)
@@ -185,7 +191,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	switch {
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
-	case removed:
+	case removed && prep == nil:
 		if ws, err = manager.CreateAgain(ctx, id); err == nil {
 			restworkspace.ForgetRemoval(copies, id)
 		}
@@ -302,7 +308,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	if prep != nil {
-		installed, err := prep.Publish(ctx, ws)
+		installed, err := prep.Publish(ctx, ws, claim.TicketStart)
 		if err != nil {
 			return preparationFailure(restjobs.FailureWorkspace, err)
 		}

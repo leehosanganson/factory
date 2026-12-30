@@ -25,6 +25,12 @@ Feature: Change an agent's setup
     When I open a correction after the agent moved from Birch to Alder
     Then I see the agent working on Alder with the original pull request
 
+  Scenario: A missing checkout does not block a published correction for any agent
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open an unassigned correction after Birch reported no files
+    Then I see the agent working on Alder with the original pull request
+
   Scenario: Wait for local changes with two corrections queued after moving the agent
     Given a Factory that is ready for work
     And I am signed in

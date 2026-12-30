@@ -27,7 +27,7 @@ func (s *PostgresStore) FreshCopy(ctx context.Context, thread, job, person, work
 	const eligible = ` factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id
  WHERE j.id=m.job_id AND m.thread_id=$1 AND j.id=$2 AND t.thread_sessions AND t.completed_at IS NULL
  AND (t.submitter=$3 OR t.owner=$3) AND j.status='queued' AND NOT j.cancellation_requested
- AND j.request_json::jsonb->>'agent'=$4 AND COALESCE(j.request_json::jsonb->>'_fresh','')<>$5
+ AND COALESCE(j.request_json::jsonb->>'agent','')=$4 AND COALESCE(j.request_json::jsonb->>'_fresh','')<>$5
  AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs other JOIN factory_jobs run ON run.id=other.job_id
  WHERE other.thread_id=t.id AND other.position<m.position AND run.status IN ('queued','running'))`
 	args := []any{thread, job, person, agent, target}

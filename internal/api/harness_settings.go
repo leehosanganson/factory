@@ -239,6 +239,7 @@ type workerIsolation struct {
 	secretCheck  bool
 	continuePR   bool
 	movePR       bool
+	ticketStart  bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -789,6 +790,13 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		source = cmp.Or(h.harness.compute[id].name, id)
 	}
 	h.harness.mu.Unlock()
+	if target == "" {
+		if pg, ok := store.(*restjobs.PostgresStore); ok {
+			if _, missing, err := pg.LocalFiles(job, false, h.reviewDestination(project)); err == nil && missing {
+				return restjobs.FailureNoFiles.Reason()
+			}
+		}
+	}
 	if target != "" {
 		if pg, ok := store.(*restjobs.PostgresStore); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

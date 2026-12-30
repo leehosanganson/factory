@@ -538,6 +538,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				return AttemptClaim{}, ErrInvalidInput
 			}
 			claim.Harness, claim.Attempt.criteria = settings.HarnessSelection, settings.Criteria
+			claim.TicketStart, claim.MayRecreate = settings.TicketStart, settings.MayRecreate
 			if threadSessions {
 				if err := loadClaimThread(ctx, tx, &claim); err != nil {
 					return AttemptClaim{}, err
@@ -576,10 +577,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		return AttemptClaim{}, ErrNoQueuedJobs
 	}
 	var destinations []string
+	if threadSessions && folders.TicketStart {
+		destinations = append(destinations, freshDestination(workerID, "", 0))
+	}
 	agentNames := make([]string, 0, len(selections))
 	for _, candidate := range selections {
 		agentNames = append(agentNames, candidate.Agent)
-		if candidate.SessionRevision != 0 && threadSessions {
+		if threadSessions && (candidate.SessionRevision != 0 || folders.TicketStart) {
 			destinations = append(destinations, freshDestination(workerID, candidate.Agent, candidate.SessionRevision))
 		}
 	}
@@ -614,7 +618,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	}
 	var requestedAgent string
 	var source, project string
-	var missing bool
+	var missing, mayRecreate bool
+	var ticketStart int
 	var review RemotePublicationPolicy
 	policies, _ := json.Marshal(folders.ReviewDestinations)
 	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, func(after int64) (id string, sequence int64, err error) {
@@ -628,7 +633,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		} else {
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
-                COALESCE(files.worker_id,''), COALESCE(files.missing,false), j.request_json::jsonb->>'repository'
+                COALESCE(files.worker_id,''), COALESCE(files.missing,false), j.request_json::jsonb->>'repository',
+                COALESCE(files.ticket_start,0), (files.worker_id IS NOT NULL AND (files.last_work IS NULL OR (`+postgresPublishedFiles+`) IS TRUE))
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
@@ -647,13 +653,14 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND ((COALESCE(files.worker_id=ANY($7::text[]),true) AND files.missing IS NOT TRUE)
+				AND ($15 OR files.ticket_start IS NULL)
+                AND ((COALESCE(files.worker_id=ANY($7::text[]),true) AND files.missing IS NOT TRUE)
                  OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id
                     WHERE prior.thread_id=m.thread_id AND result.provider_json::jsonb->>'provider'='github')))
-                 OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))))
+                 OR (($15 OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &mayRecreate)
 		}
 		return id, sequence, err
 	})
@@ -745,7 +752,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, err
 		}
 	}
-	moved := claimID != "" && claim.ThreadPosition > 1 && claim.Harness.SessionRevision != 0 && snap.Request.Reply == nil
+	if folders.TicketStart && claim.ThreadPosition > 1 && !slices.Contains(folders.Notebooks, project) {
+		claim.TicketStart, claim.MayRecreate = ticketStart, mayRecreate
+		if claim.FreshCopy || review.Moved || missing {
+			claim.TicketStart = claim.ThreadPosition
+		}
+	}
+	moved := claimID != "" && claim.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0 || claim.MayRecreate) && snap.Request.Reply == nil
 	if moved {
 		// Comment writers lock this row. No note can land between delivery and the history boundary.
 		if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_threads WHERE id=$1 FOR UPDATE`, claim.ThreadID); err != nil {
@@ -758,7 +771,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		}
 	}
 	if claimID != "" {
-		settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria}
+		settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart, MayRecreate: claim.MayRecreate}
 		claim.Job.ClaimedAgent = claim.Harness.Agent
 		if moved {
 			settings.History = &historyBoundary{}
@@ -794,11 +807,15 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 
 func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error {
 	// A canceled queue entry has a position, but no Worker ever made its private copy.
+	target := freshDestination(claim.Attempt.WorkerID, claim.Harness.Agent, claim.Harness.SessionRevision)
+	if claim.Job.Request.Agent == "" {
+		target = freshDestination(claim.Attempt.WorkerID, "", 0)
+	}
 	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
         SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
         WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
     ) THEN j.position ELSE 1 END, COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
-    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, freshDestination(claim.Attempt.WorkerID, claim.Harness.Agent, claim.Harness.SessionRevision)).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.FreshCopy)
+    FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, target).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.FreshCopy)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return postgresClaimContextError(ctx, "read PostgreSQL remote claim Thread membership")
 	}
@@ -861,6 +878,7 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
+	TicketStart        bool
 	MovedAgents        []string
 	ReviewDestinations map[string]RemotePublicationPolicy
 	Notebooks          []string

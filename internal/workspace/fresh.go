@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -157,7 +158,7 @@ func (p *Preparation) Close() error {
 
 // Publish installs the whole copy under the ticket lock. If the Worker dies
 // between renames, the old copy is already safe and the next try sees a free name.
-func (p *Preparation) Publish(ctx context.Context, ws Workspace) (Workspace, error) {
+func (p *Preparation) Publish(ctx context.Context, ws Workspace, start int) (Workspace, error) {
 	staged := filepath.Join(p.Root, p.id)
 	if p.lock == nil || ws.JobID != p.id || ws.WorktreePath != filepath.Join(staged, "worktree") || verifyProtectedDir(p.Root) != nil || verifyProtectedDir(staged) != nil {
 		return Workspace{}, errors.New("invalid prepared ticket")
@@ -167,6 +168,16 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace) (Workspace, err
 	}
 	if err := verifyProtectedFile(filepath.Join(staged, sourceRevisionName)); err != nil {
 		return Workspace{}, err
+	}
+	if start > 0 {
+		f, err := os.OpenFile(filepath.Join(staged, ticketStartName), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return Workspace{}, err
+		}
+		_, err = f.WriteString(strconv.Itoa(start))
+		if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
+			return Workspace{}, err
+		}
 	}
 	if err := syncDirectory(staged); err != nil {
 		return Workspace{}, err
@@ -209,17 +220,45 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace) (Workspace, err
 	return ws, nil
 }
 
-// TicketCheckoutMissing distinguishes an absent or unfinished private copy
-// from an unreadable checkout. Legacy linked worktrees also have no identity.
-func TicketCheckoutMissing(threads, id string) bool {
+const ticketStartName = ".ticket-start"
+
+var ErrTicketIdentity = errors.New("ticket checkout has no source identity")
+
+// A checkout with no recorded start predates the first tracked start. A
+// missing source identity does not prove a worktree has no private edits.
+func TicketStart(threads, id string) (int, error) {
 	dir := filepath.Join(threads, id)
 	if _, err := os.Lstat(dir); err != nil {
-		return errors.Is(err, os.ErrNotExist)
+		return 0, err
 	}
-	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); !errors.Is(err, os.ErrNotExist) {
-		return false
+	if err := verifyProtectedDir(dir); err != nil {
+		return 0, err
 	}
-	return checkOldTicket(dir, id) == nil
+	start := 0
+	path := filepath.Join(dir, ticketStartName)
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		if err := verifyProtectedFile(path); err != nil {
+			return 0, err
+		}
+		data, err := readProtectedFile(path)
+		if err != nil {
+			return 0, err
+		}
+		start, err = strconv.Atoi(string(data))
+		if err != nil || start <= 0 {
+			return 0, errors.New("invalid ticket start")
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); errors.Is(err, os.ErrNotExist) {
+		if err := checkOldTicket(dir, id); err != nil {
+			return 0, err
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "worktree")); err != nil {
+			return 0, err
+		}
+		return start, ErrTicketIdentity
+	}
+	return start, nil
 }
 
 func checkOldTicket(dir, id string) error {

@@ -176,6 +176,8 @@ type remoteWorkerClaim struct {
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
 	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
+	TicketStart   int                               `json:"ticket_start,omitempty"`
+	MayRecreate   bool                              `json:"may_recreate,omitempty"`
 	Harness       *restapi.WorkerHarnessReply       `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteWorkerGitHubProject        `json:"github_project,omitempty"`
@@ -349,6 +351,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Continue-PR", "1")
 		req.Header.Set("Factory-Move-PR", "1")
 		req.Header.Set("Factory-Fresh-Copy", "1")
+		req.Header.Set("Factory-Ticket-Start", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 	}
@@ -826,7 +829,7 @@ func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAtt
 		outcome.Evidence.Usage = nil
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}
-	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailureNoFiles {
+	if err != nil && status == http.StatusBadRequest && (outcome.Evidence.Failure == restjobs.FailureNoFiles || outcome.Evidence.Failure == restjobs.FailureTicketIdentity) {
 		outcome.Evidence.Failure = restjobs.FailureWorkspace
 		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
 	}

@@ -117,10 +117,13 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 const postgresMoveState = `
 		LEFT JOIN factory_rest_remote_publication_policy saved ON saved.job_id=run.id AND saved.generation=owner.generation
 		LEFT JOIN factory_rest_remote_results report ON report.job_id=run.id AND report.generation=owner.generation
-		CROSS JOIN LATERAL (SELECT ((saved.policy_json::jsonb->>'moved'='true' OR run.request_json::jsonb->>'_fresh' IS NOT NULL)
-			AND (run.status='running' OR (report.status='failed' AND report.evidence_json::jsonb->>'failure' IS NOT NULL
-				AND report.evidence_json::jsonb->'run' IS NULL))
-			AND NOT EXISTS (SELECT 1 FROM factory_job_provider_attempts intent WHERE intent.job_id=run.id)) IS TRUE AS pending) move`
+		LEFT JOIN factory_job_provider_attempts intent ON intent.job_id=run.id
+		CROSS JOIN LATERAL (SELECT (saved.policy_json::jsonb->>'moved'='true' OR run.request_json::jsonb->>'_fresh' IS NOT NULL
+			OR (claimed.harness_json::jsonb->>'ticket_start')::int=earlier.position) IS TRUE AS started,
+			(run.status='running' OR (report.status='failed' AND report.evidence_json::jsonb->>'failure' IS NOT NULL
+				AND report.evidence_json::jsonb->'run' IS NULL)) IS TRUE AND intent.job_id IS NULL AS pending,
+			CASE WHEN run.status='succeeded' OR report.evidence_json::jsonb->'run' IS NOT NULL OR intent.job_id IS NOT NULL
+				OR report.evidence_json::jsonb->>'failure'='ticket_identity' THEN earlier.position END AS work) move`
 
 // Legacy failures elsewhere also leave the original owner unchanged.
 // The run is j, its membership m and its Thread t.
@@ -128,17 +131,21 @@ const postgresMoveState = `
 // The first run in another project is free too. Outside a notebook it finds no workspace there, so it fails on any Worker.
 func postgresFilesSource(notebook string) string {
 	return ` LEFT JOIN LATERAL (SELECT first_value(owner.worker_id) OVER (ORDER BY CASE
-			WHEN run.status='succeeded' OR run.request_json::jsonb->>'_fresh' IS NOT NULL OR saved.policy_json::jsonb->>'moved'='true'
-			THEN -earlier.position ELSE earlier.position END) AS worker_id,
-			run.id AS source_id, run.status AS source_status, saved.policy_json,
-			(report.status='failed' AND report.evidence_json::jsonb->>'failure'='no_files' AND report.evidence_json::jsonb->'run' IS NULL) IS TRUE AS missing
+			WHEN run.status='succeeded' OR move.started THEN -earlier.position ELSE earlier.position END) AS worker_id,
+			max((claimed.harness_json::jsonb->>'ticket_start')::int) OVER () AS ticket_start,
+			first_value(move.work) OVER latest AS last_work, first_value(run.id) OVER latest AS source_id,
+			first_value(run.status) OVER latest AS source_status, first_value(saved.policy_json) OVER latest AS policy_json,
+			earlier.position,
+			(report.status='failed' AND report.evidence_json::jsonb->>'failure' IN ('no_files','ticket_identity') AND report.evidence_json::jsonb->'run' IS NULL) IS TRUE AS missing
 		FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
+		LEFT JOIN factory_rest_remote_claims claimed ON claimed.job_id=run.id AND claimed.generation=owner.generation
 ` + postgresMoveState + `
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
-		AND NOT move.pending AND (run.status='succeeded' OR NOT ` + notebook + `)
+		AND NOT (move.started AND move.pending) AND (run.status='succeeded' OR NOT ` + notebook + `)
+		WINDOW latest AS (ORDER BY move.work DESC NULLS LAST)
 		ORDER BY earlier.position DESC LIMIT 1) files ON true
 		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id `
 }
@@ -151,6 +158,11 @@ const postgresPublishedFiles = `files.source_status='succeeded'
  AND outcome.provider_json::jsonb->>'repository'=destination.settings->>'repository'
  AND files.policy_json::jsonb->>'base_branch'=destination.settings->>'base_branch'
  AND destination.settings->>'provider'='github'`
+
+// An interruption pins the retry to its Worker until that Worker says the
+// checkout is absent. A missing copy is not itself evidence of agent work.
+const postgresFreeFiles = `((files.missing AND files.last_work IS NULL) OR
+ ((files.missing OR files.position=files.last_work) AND ` + postgresPublishedFiles + `))`
 
 // RunningByWorker counts the runs that go on now, by the Worker that has them.
 func (s *PostgresStore) RunningByWorker(ctx context.Context) (map[string]int, error) {
@@ -203,7 +215,7 @@ func (s *PostgresStore) LocalFiles(id string, notebook bool, destination RemoteP
 	settings, _ := json.Marshal(destination)
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(files.worker_id,''), COALESCE(files.missing,false) FROM factory_jobs j
 		JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id `+postgresFilesSource("$2::boolean")+`
-        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresPublishedFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&worker, &missing)
+        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresFreeFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&worker, &missing)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, errors.New("read PostgreSQL Thread files")
 	}
