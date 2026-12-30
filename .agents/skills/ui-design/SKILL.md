@@ -71,7 +71,7 @@ Use `Select` (`frontend/src/select.tsx`, with `listboxLabel`), native dates and 
 
 ## 7. Process
 
-**Stop first.** Do not change `frontend/src` for something people see or do until its design is written down: an [issue](../../../CONTRIBUTING.md#issues) that is ready to build, or for a small change one picture and one check in the plan. If it is missing, write it before the code. If the build shows that the design does not work, change the issue first.
+**Stop first.** Do not change `frontend/src` for something people see or do until its design is written down: an [issue](../../../CONTRIBUTING.md#issues) that is ready to build, or for a small change one picture and one check in the plan. If it is missing, write it before the code. If the build shows that the design does not work, change the issue or plan first.
 
 For a feature, first show the value to the user with alternative mock-ups and agree on one. Its issue holds the user stories, how it feels to use, and the picked mock-up (pictures, a film when something moves, and the design file). Next build the screens with sample data and write the [user journeys](../../../frontend/journeys) as executable scenarios. Specify the data and actions each screen needs. Then build the server and connect the screens. Finally [run the journeys](../../../CONTRIBUTING.md#making-a-feature) against the real app to prove the user can reach the intended outcome.
 
@@ -79,7 +79,7 @@ For a feature, first show the value to the user with alternative mock-ups and ag
 2. Check the four layouts and both themes (taste.md), including a short Safari window (1133x665) and a turn with the keyboard open. For a visual direction change, show mockups first and let the owner choose.
 3. Build with existing tokens, components and icons.
 4. Run the checklist on screenshots, count the words on the first phone screen, and fix before review. Keep the final pictures and a short video of each step that moves: the pull request needs them as [evidence for each requirement](../../../CONTRIBUTING.md#pull-requests).
-5. Give each check of the issue a test that stays, by [Every requirement keeps a test](../../../CONTRIBUTING.md#every-requirement-keeps-a-test), and see it fail without the change.
+5. Give each check of the issue or plan a test that stays, or the reason why no test can, by [Every requirement keeps a test](../../../CONTRIBUTING.md#every-requirement-keeps-a-test), and see a new test fail without the change.
 6. Search `docs/`, this skill and nearby comments for words that describe the old look or behaviour, and update them in the same pull request. Keep Playwright expectations in step; prefer role and label selectors so icon swaps do not break tests.
 
 ## 8. Announcements

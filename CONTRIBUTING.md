@@ -46,10 +46,10 @@ You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec 
 - **The mock-up** shows what Factory looks like when the issue is done: pictures of each state with sample data, in the [style of Factory](docs/ux/taste.md), and a film of under ten seconds when something moves, opens or changes after a press. It may be rough, but it must settle where things are and what happens when someone uses them.
 - **How to draw it:** copy the real screen into an open design tool, change it into the new screen, make one frame for each state, and export the pictures. [OpenPencil](https://github.com/open-pencil/open-pencil) (MIT licence) does this from the command line or by hand, and opens Figma's `.fig` files; any tool that saves `.fig` is fine. [These notes](https://github.com/leehosanganson/dotfiles/blob/main/ai/.config/ai/skills/design-mockup/references/openpencil.md) have the commands and a script that makes the film from the frames. [#1082](https://github.com/leehosanganson/factory/issues/1082) shows the result: a film, one picture for each state, and the design file.
 - **Without a screen:** a code block with the command and its output, or the request and its answer, is the whole mock-up. It needs no design file or film.
-- **A small change** inside an existing screen, such as a label or a gap, needs one picture of the new look and one check that a person can see to be true. A plan in the ticket or in the pull request is enough; it needs no separate issue, design file or film.
+- **A small change** inside an existing screen, such as a label or a gap, needs one picture of the new look and one check that a person can see to be true. A plan in the ticket or in the pull request is enough; it needs no separate issue, design file or film. The rules below that name the issue then mean this plan.
 - **Where the files go:** on GitHub, drop the pictures and the film into the text. Add the design file, and from a command line the pictures and the film too, to the `mock-ups` branch in a folder named after the issue number and link it by its commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<name>.png`), so that the picture in the issue never changes by itself. Make a film an animated WebP or GIF there, because a linked video does not play in an issue. [#1104](https://github.com/leehosanganson/factory/issues/1104) shows the result. That branch is never merged.
 
-A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes a screen, add a picture of the new look.
+A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes what people see or do, design before code applies too, mostly as a small change.
 
 ### Start a mock-up with Factory UI
 
@@ -76,7 +76,7 @@ Only the sample buttons have editable labels. Other parts are pictures, not live
 A picture proves that a requirement was met once. A test keeps it true after later changes.
 
 - **Each check of a user story has an automated test** that does what the person does and looks for what the check promises. Use a [journey](frontend/journeys) for the story. Use a browser test in `frontend/e2e/` for details such as layout, focus and awkward cases.
-- **Mark a journey with its issue.** Put `@issue-<number>` above the scenario, or above the feature when all its scenarios belong to one issue. From `frontend/`, `npx bddgen -c playwright.journeys.config.ts && npx playwright test -c playwright.journeys.config.ts --grep "@issue-1140(?![0-9])"` runs the journeys of one issue.
+- **Mark a journey with its issue**, when there is one. Put `@issue-<number>` above the scenario, or above the feature when all its scenarios belong to one issue. From `frontend/`, `npx bddgen -c playwright.journeys.config.ts && npx playwright test -c playwright.journeys.config.ts --grep "@issue-1140(?![0-9])"` runs the journeys of one issue.
 - **Do not weaken or remove such a test to make a change pass.** If the requirement itself changed, say so in the issue first, then change the test in the same pull request and name both there.
 - **If a test cannot check it**, such as whether a colour looks calm, say why in the pull request. The picture is then the proof.
 
@@ -102,7 +102,7 @@ Describe the pull request with these sections:
 - **How to verify** — list the commands or steps a reviewer can use to verify the change, with results where available.
 - **End-to-end test evidence** — record relevant end-to-end tests performed and their results. If none apply or could be run, say so and explain briefly; do not claim tests that were not run.
 
-Prove every requirement of the issue in **End-to-end test evidence**. Use one row for each user story check and each line of "Done when": the requirement, how you tried it in the running app, what you saw, and the test that [keeps it true](#every-requirement-keeps-a-test). Copy the requirement word for word, so that a reviewer can compare it with the issue.
+Prove every requirement of the issue in **End-to-end test evidence**. Use one row for each user story check and each line of "Done when": the requirement, how you tried it in the running app, what you saw, and the test that [keeps it true](#every-requirement-keeps-a-test). A line about documentation or tests needs only a link, no picture and no test of its own. Copy the requirement word for word, so that a reviewer can compare it with the issue.
 
 - Something you can see: add a screenshot of the finished result. Show phone and desktop when the layout differs.
 - Something that happens in steps or moves: add a short video of the whole step, about 5 to 20 seconds, that ends with the result.
@@ -110,7 +110,7 @@ Prove every requirement of the issue in **End-to-end test evidence**. Use one ro
 
 Take pictures and videos from the running app with the final commit, not from a mock-up. Put each one beside its requirement with a one-line caption. Use test data only, because this repository is public. Do not commit these files to the branch; upload them in the description or link to them. Put the picture of the mock-up next to the result when they differ, and say why. Say openly which requirement is not done, not tried, or has no picture or test yet. If there is nothing to see at all, add the line `No picture: <reason>`; the format check needs a picture, a video or this line.
 
-A reviewer opens the issue beside the pull request, compares each row with its picture and its test, and sends the work back when a requirement is missing or its proof does not show it.
+A reviewer opens the issue beside the pull request and compares each row with its picture and its test. They send the work back when a proof is missing or does not show the requirement. A pull request that is only part of an issue lists what is left under **GitHub Issue**.
 
 Keep each pull request scoped and reviewable; split unrelated work into separate pull requests where practical.
 

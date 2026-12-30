@@ -40,7 +40,7 @@ Check each item on screenshots of a phone (390px), an iPad upright and sideways,
 
 ## Requirements
 
-25. Was the design written down before the code, and does the result match it, or does the issue say what changed and why?
-26. Can a new person get from the start to the result in the steps of the issue, with an answer to every press and a way back after a failure?
-27. Does every check of the issue have its picture or film from the running app, and a test that fails when the check is no longer true?
+25. Was the design written down before the code, and does the result match it, or does the issue or plan say what changed and why?
+26. Can a new person get from the start to the result in the steps of the design, with an answer to every press and a way back after a failure?
+27. Does every check in this pull request have its picture or film from the running app, and a test that fails when the check is no longer true, or the reason why no test can?
 28. Was no test of an earlier requirement weakened or removed without naming the changed requirement?
