@@ -190,12 +190,12 @@ func checkQueuedPair(t *testing.T, build, check string, order [2]string) {
 		if len(snap.Jobs) != 0 || row.Agent != "" || row.ActiveStep != "" || DeriveThreadState(row) != want {
 			t.Fatalf("got %s, jobs=%d; want %s with Complete, no run to restart", DeriveThreadState(row), len(snap.Jobs), want)
 		}
-		if build == OwnerStep && check == "tester" {
-			if len(snap.Steps) != 1 || snap.Steps[0].State != StatusRunning || snap.Steps[0].Checker != check {
-				t.Fatal("lost next checker while working")
-			}
-		} else if len(snap.Steps) != 0 {
-			t.Fatal("no agent left on ticket")
+		wantTurn := PersonTurn
+		if agent == SkipStep {
+			wantTurn = NobodyTurn
+		}
+		if len(snap.Steps) != 1 || snap.Steps[0].Builder != build || snap.Steps[0].Checker != check || row.StepTurn != wantTurn || snap.StepTurn() != wantTurn {
+			t.Fatal("lost turn or choices")
 		}
 		canceled, err := s.Get(job)
 		must(t, err)
@@ -207,7 +207,14 @@ func checkQueuedPair(t *testing.T, build, check string, order [2]string) {
 		if replay.Job != nil || len(replay.Thread.Jobs) != 0 {
 			t.Fatal("replayed pair")
 		}
-		if agent == SkipStep && order[0] == "build" {
+		if agent == OwnerStep {
+			moved, err := s.SetThreadWorkingAs(id, "alice", false, false)
+			must(t, err)
+			if DeriveThreadState(SummarizeThread(moved)) != ThreadStateTodo {
+				t.Fatal("not in Todo")
+			}
+		}
+		if agent == OwnerStep || order[0] == "build" {
 			started, err := s.SetThreadWorkingAs(id, "alice", false, true)
 			must(t, err)
 			if started.Thread.StartedAt == nil {
@@ -221,7 +228,7 @@ func checkQueuedPair(t *testing.T, build, check string, order [2]string) {
 		}
 		return
 	}
-	if DeriveThreadState(row) != ThreadStateQueued || row.Agent != agent || row.TicketTurn != turn || row.ActiveStep != job || snap.Steps[0].Builder != build || snap.Steps[0].Checker != check {
+	if row.StepTurn != AgentTurn || DeriveThreadState(row) != ThreadStateQueued || row.Agent != agent || row.TicketTurn != turn || row.ActiveStep != job || snap.Steps[0].Builder != build || snap.Steps[0].Checker != check {
 		t.Fatalf("want queued %s, got %s %s", turn, DeriveThreadState(row), row.TicketTurn)
 	}
 	take := func(key string) AttemptClaim {
@@ -246,6 +253,20 @@ func checkQueuedPair(t *testing.T, build, check string, order [2]string) {
 	must(t, err)
 	if run.Request.Agent != agent || retry.Steps[1].Kind != turn {
 		t.Fatal("wrong restart")
+	}
+	if turn == "check" && order[0] == "build" {
+		job = run.ID
+		must(t, change("check", agent, SkipStep))
+		page, err := s.ListThreads(t.Context(), 0, 0, 1)
+		must(t, err)
+		if state := DeriveThreadState(page.Threads[0]); state != ThreadStateTodo {
+			t.Fatalf("after skipping retry: %s", state)
+		}
+		_, err = s.SetThreadWorkingAs(id, "alice", false, true)
+		must(t, err)
+		_, err = s.CompleteLatestThreadAs(id, "alice", false, "")
+		must(t, err)
+		return
 	}
 	claim := take("retry-claim")
 	if claim.Job.ID != run.ID || (claim.Review != nil) != (turn == "check") {
@@ -323,6 +344,13 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			if snap.Steps[0].Checker != next || snap.Thread.CompletedAt != nil {
 				t.Fatal("choice lost or work auto-approved")
 			}
+			if next == OwnerStep {
+				if snap.Thread.StartedAt == nil || DeriveThreadState(SummarizeThread(snap)) != ThreadStateWorking {
+					t.Fatal("person did not start Check after Build")
+				}
+				_, err = s.CompleteLatestThreadAs(id, "alice", false, "")
+				must(t, err)
+			}
 			if next != "other" {
 				if len(snap.Jobs) != 1 || snap.Thread.Agent != "" {
 					t.Fatal("check queued")
@@ -335,7 +363,7 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			changed, err := s.ChangeTicketStep(ctx, id, "alice", false, snap.Jobs[1].ID, "check", next, SkipStep)
 			must(t, err)
 			assertUpdated()
-			if len(changed.Thread.Jobs) != 1 || changed.Thread.Steps[0].Checker != SkipStep || DeriveThreadState(SummarizeThread(changed.Thread)) != ThreadStateReview {
+			if len(changed.Thread.Jobs) != 1 || changed.Thread.StepTurn() != NobodyTurn || changed.Thread.Steps[1].Checker != SkipStep || DeriveThreadState(SummarizeThread(changed.Thread)) != ThreadStateReview {
 				t.Fatal("skipped check still queued")
 			}
 		})

@@ -80,8 +80,9 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   useAnnounce(error, 'assertive');
   const agents = assign.agents;
   const step = thread.steps?.at(-1);
-  if (!step) return null;
-  const live = !thread.completed_at && !thread.stopping && ['queued', 'running'].includes(step.state);
+  if (!step || thread.step_turn === 'nobody' && thread.status === 'todo') return null;
+  const personal = thread.step_turn === 'person';
+  const live = !thread.completed_at && !thread.stopping && (personal ? thread.state === 'working' : thread.step_turn !== 'nobody' && ['queued', 'running'].includes(step.state));
   const person = thread.owner && !thread.owner_mine ? thread.owner_name || thread.owner : 'You';
   const label = (name: string) => name === '@skip' ? 'Skipped' : name === '@owner' ? person : agentLabel(agents, name);
   const names = [label(step.builder), label(step.checker), person];
@@ -113,14 +114,15 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
     return <AssigneePicker id={`step-${kind}`} quiet label={checking ? 'Check' : 'Build'} busy={busy} disabled={busy} options={options}
       value={manualStep(name) ? name : agentValue(name)} onPick={value => void change(turn, kind, value)}/>;
   }
-  const current = live ? step.kind === 'build' ? 0 : 1 : thread.completed_at ? -1 : 2;
+  const building = personal ? step.builder === '@owner' : step.kind === 'build';
+  const current = live ? building ? 0 : 1 : thread.completed_at ? -1 : 2;
   const wait = step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '';
-  const phase = live ? step.kind === 'build' ? step.round === 1 ? 'Building' : `Sent back to ${names[0]}` : step.round === 1 ? 'Checking' : 'Checking again'
+  const phase = personal ? '' : live ? building ? step.round === 1 ? 'Building' : `Sent back to ${names[0]}` : step.round === 1 ? 'Checking' : 'Checking again'
     : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round === 2 ? `Disagreement · ${roundCount(thread.steps!)}` : '';
   return <div className="ticket-steps">
     <ol aria-label="Ticket steps">{names.map((name, i) => <li key={i} aria-current={i === current ? 'step' : undefined}>
       <span className="visually-hidden">{['Build', 'Check', 'Approve'][i]}: </span>
-      {live && (i === 0 && step.kind === 'build' && step.state === 'queued' || i === 1 && (step.kind === 'build' || step.state === 'queued'))
+      {live && (i === 0 && building && step.state === 'queued' || i === 1 && (building || step.state === 'queued'))
         ? picker(step, i === 0 ? 'build' : 'check')
         : <>{name !== 'Skipped' && <Face name={name} agent={i !== 2 && !manualStep(i ? step.checker : step.builder)} captioned/>}{name}</>}
     </li>)}</ol>

@@ -344,6 +344,27 @@ test('the checker starts before the change arrives', async ({ page }) => {
   await expect(next).toBeEnabled();
 });
 
+for (const previous of ['succeeded', 'canceled']) test(`take a queued check after a ${previous} run and complete the ticket`, async ({ page }) => {
+  const mock = await open(page, [{ ...build, state: previous }, { ...check, state: 'queued' }]);
+  await page.route(`**/threads/${requestID}/agent`, route => {
+    expect(route.request().postDataJSON().step).toEqual({ action: 'take', job_id: 'two', kind: 'check', previous: 'Tester' });
+    mock.jobs.pop();
+    Object.assign(mock.thread, { step_turn: 'person', state: 'working', status: 'todo', started_at: '2026-12-21T10:05:00Z', owner_mine: true, steps: [{ ...check, checker: '@owner', agent: '@owner', state: 'running' }] });
+    return route.fulfill({ json: { thread: mock.thread } });
+  });
+  await page.route(`**/threads/${requestID}/complete`, route => {
+    mock.thread.completed_at = '2026-12-21T11:00:00Z';
+    mock.thread.state = 'done';
+    return route.fulfill({ json: { thread: mock.thread } });
+  });
+  await review(page).getByRole('button', { name: 'Check: Tester' }).click();
+  await page.getByRole('menuitemradio', { name: 'Take it myself' }).click();
+  await expect(review(page).locator('.ticket-state')).toHaveText('Working');
+  await expect(review(page).getByRole('button', { name: /Start again|Approve/ })).toHaveCount(0);
+  await review(page).getByRole('button', { name: 'Complete', exact: true }).click();
+  await expect(review(page).locator('.ticket-state')).toHaveText('Done');
+});
+
 test('queued checker needs a compatible Worker', async ({ page }) => {
   await open(page, [build, { ...check, state: 'queued', wait_reason: 'needs_step_worker' }]);
   await expect(review(page).getByText('Waiting for a Worker that supports steps.')).toBeVisible();

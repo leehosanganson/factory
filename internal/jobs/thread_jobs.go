@@ -312,6 +312,9 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
+	if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput

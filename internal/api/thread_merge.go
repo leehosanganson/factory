@@ -86,19 +86,23 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, error) {
 	if n := len(s.Steps); n > 0 {
 		step := s.Steps[n-1]
-		if len(s.Jobs) == 0 || step.JobID != s.Jobs[len(s.Jobs)-1].ID {
+		if len(s.Jobs) == 0 || s.PersonalWork() {
 			return nil, errStaleCheck
 		}
-		// A skipped or taken check leaves the decision with the build.
-		manual := step.Checker == restjobs.SkipStep || step.Checker == restjobs.OwnerStep
+		// Taking Check is personal work, not approval of a skipped check.
+		manual := step.Checker == restjobs.SkipStep
 		index := len(s.Jobs) - 1
-		if step.Kind == "check" {
+		if manual && step.Kind == "check" {
+			// The withdrawn check has no run. Find its build past earlier attempts.
+			for i := n - 2; i >= 0 && s.Steps[i].Kind == "check"; i-- {
+				index--
+			}
+		} else if step.JobID != s.Jobs[index].ID {
+			return nil, errStaleCheck
+		} else if step.Kind == "check" {
 			// A checker may have resumed after one or more questions.
 			for i := n - 1; i >= 0 && s.Steps[i].Kind == "check"; i-- {
 				index--
-			}
-			if manual {
-				return nil, errStaleCheck
 			}
 		} else if !manual {
 			return nil, errStaleCheck

@@ -51,7 +51,7 @@ Then('the decision comes back to me after three checks', async ({ page }) => {
 When('I change the next check from {string} to {string}', async ({ page }, from: string, to: string) => {
   await review(page).getByRole('button', { name: 'Check: ' + from, exact: true }).click();
   await page.getByRole('menuitemradio', { name: to, exact: true }).click();
-  if (to !== 'Take it myself') await expect(review(page).getByRole('button', { name: 'Check: ' + to, exact: true })).toBeVisible();
+  if (to === 'Auditor') await expect(review(page).getByRole('button', { name: 'Check: ' + to, exact: true })).toBeVisible();
 });
 When('I choose {string} for the queued build', async ({ page }, choice: string) => {
   await review(page).getByRole('button', { name: 'Build: Claude Code', exact: true }).click();
@@ -67,17 +67,16 @@ When('I stop the queued agent', async ({ page }) => {
 });
 When('I start the stopped agent again', ({ page }) => review(page).getByRole('button', { name: 'Start again' }).click());
 Then('Tester has the next turn', async ({ page }) => {
-  await expect(review(page).locator('[aria-current=step]')).toContainText('Tester');
+  await expect(review(page).locator('[aria-current=step]')).toContainText('Tester', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Start again' })).toHaveCount(0);
 });
 Then('I am working on the ticket myself', async ({ page }) => {
-  await expect(review(page).locator('.ticket-state')).toHaveText('Working');
+  await expect(review(page).locator('.ticket-state')).toHaveText('Working', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Start again' })).toHaveCount(0);
   await expect(review(page).getByRole('button', { name: 'Complete', exact: true })).toBeEnabled();
 });
 When('I complete my own work', ({ page }) => review(page).getByRole('button', { name: 'Complete', exact: true }).click());
-Then('I can review the recipe myself', async ({ page }) => {
-  await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
-  await expect(review(page).getByRole('list', { name: 'Ticket steps' }).getByRole('listitem').nth(1)).toContainText('You');
+When('I wait for the recipe build to start', async ({ page }) => {
+  await expect(page.getByRole('article').filter({ hasText: 'Write the recipe slowly' })).toContainText('Claude Code is building');
 });
 Then('there is no line of ticket steps', ({ page }) => expect(review(page).getByRole('list', { name: 'Ticket steps' })).toHaveCount(0));

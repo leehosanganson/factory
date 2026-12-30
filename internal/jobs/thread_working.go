@@ -87,21 +87,14 @@ func setWorking(store interface {
 }, actor string, working bool, expected []*ShownAssignment, postgres bool) func(context.Context, *sql.Tx, string) error {
 	actor = strings.TrimSpace(actor)
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
-		if shown := expectedAssignment(expected); shown != nil {
-			current, err := store.threadMembersTx(ctx, tx, id, "")
-			if err != nil {
-				return err
-			}
-			if !shown.matches(current) {
-				return ErrNotPlain
-			}
+		current, err := store.threadMembersTx(ctx, tx, id, "")
+		if err != nil {
+			return err
 		}
-		var owner string
-		var plain, started bool
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,''),completed_at IS NULL AND initial_job_id IS NULL,started_at IS NOT NULL FROM factory_threads WHERE id=$1`, id).Scan(&owner, &plain, &started); err != nil {
-			return errors.New("read ticket start")
+		if !expectedAssignment(expected).matches(current) {
+			return ErrNotPlain
 		}
-		if err := checkWorking(owner, actor, plain, working); err != nil {
+		if err := checkWorking(current.Thread.Owner, actor, current.Thread.CompletedAt == nil && current.PersonalWork(), working); err != nil {
 			return err
 		}
 		if working {
@@ -109,10 +102,9 @@ func setWorking(store interface {
 				return err
 			}
 		}
-		if working == started {
+		if working == (current.Thread.StartedAt != nil) {
 			return nil
 		}
-		var err error
 		if working {
 			now := time.Now().UTC()
 			var changed any = now

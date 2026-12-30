@@ -308,8 +308,21 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				}
 				put("alice", guard(body), "board", 200)
 				after := read()
-				if after.Thread.Agent != "" || after.Thread.Owner != owner || len(after.Jobs) != i || after.Steps[i-1].Checker != role || (after.Thread.StartedAt != nil) != (role == restjobs.OwnerStep) {
+				if after.Thread.Agent != "" || after.Thread.Owner != owner || len(after.Jobs) != i || after.Steps[i].Checker != role || (after.Thread.StartedAt != nil) != (role == restjobs.OwnerStep) {
 					t.Fatal("queued check not handed off")
+				}
+				if action == "person" {
+					if row := h.projectDashboardThread(after, owner); row.StepTurn != restjobs.PersonTurn || row.State != restjobs.ThreadStateWorking || row.Outcome != "" {
+						t.Fatal("dashboard did not offer personal work")
+					}
+					for _, working := range []bool{false, true} {
+						res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/working", fmt.Sprintf(`{"working":%t}`, working), namedPrincipalToken(owner), "")
+						if res.Code != 200 || (read().Thread.StartedAt != nil) != working {
+							t.Fatalf("working=%t: %d %s", working, res.Code, res.Body)
+						}
+					}
+					_, err := s.CompleteLatestThreadAs(id, owner, false, "")
+					must(err)
 				}
 			default:
 				body = guard(body)

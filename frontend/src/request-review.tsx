@@ -503,7 +503,7 @@ function canApprove(job?: Job) {
 function approvalJob(thread: Thread, jobs: Job[]) {
   const { key } = requestStatus(thread);
   const step = thread.steps?.at(-1);
-  if (step && !manualStep(step.checker)) return undefined;
+  if (step && step.checker !== '@skip') return undefined;
   const waiting = jobs.find((job) => job.folder_result?.can_approve || job.pull_request?.can_merge);
   const job = waiting ?? jobs.at(-1);
   // Undelivered work names the ticket Needs you, so ask for it by itself.
@@ -855,7 +855,7 @@ export function RequestReview(props: ReviewProps) {
   // Once the next run exists, the question has its answer, even if the ticket's own status arrives later.
   const answering = !threadReadOnly && thread.mine !== false && answerPending(thread) && latest?.status !== 'queued' && latest?.status !== 'running';
   const started = personWorking(thread);
-  const todo = started || (!threadJobs.length && (status.key === 'todo' || status.key === 'done'));
+  const todo = thread.step_turn === 'person' || started || status.key === 'todo' || (status.key === 'done' && thread.status === 'todo');
   const [extra, setExtra] = useState(false);
   // The latest run when this person approved. A newer run is not approved by a late answer.
   const [approved, setApproved] = useState<string>();
@@ -969,7 +969,7 @@ export function RequestReview(props: ReviewProps) {
         <div className="ticket-facts">
           <div className="request-context">
             <span ref={outcome} tabIndex={-1} className="ticket-state" data-approved={finished || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
-            {(started || !thread.steps?.length) && assignment}
+            {(todo || !thread.steps?.length) && assignment}
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
           <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged}/>
@@ -1021,8 +1021,7 @@ export function RequestReview(props: ReviewProps) {
   );
 }
 
-// TodoTicket is a ticket no agent has started: its text, and Complete for when a person has finished it. Picking an
-// agent in the Assignee picker above starts the work instead.
+// Personal work uses the same controls before and after an agent handoff.
 function TodoTicket({ review }: { review: ReviewProps }) {
   const { thread, threadPending, completeThread, assign } = review;
   const started = personWorking(thread);
@@ -1097,8 +1096,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const lastStep = thread.steps?.at(-1);
   const pair = lastStep && !manualStep(lastStep.checker) && !manualStep(lastStep.builder) ? lastStep : undefined;
   const pairedDecision = pair && open && job?.id === pair.job_id && !threadStopping && !['queued', 'running'].includes(pair.state) && (pair.report || stoppedHere);
-  const retryableRun = !lastStep || (lastStep.job_id === job?.id && !manualStep(lastStep.agent) && ['failed', 'canceled'].includes(lastStep.state));
-  const canStartAgain = retryableRun && !pair && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const retryableRun = thread.step_turn === 'agent' ? key === 'failed' || key === 'stopped' && !threadStopping : !thread.step_turn && !!stoppedHere;
+  const canStartAgain = !pair && !!job && (delivery && !thread.step_turn ? delivery.state === 'refused' || !!delivery.queued : retryableRun) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
   const notesResult = review.notes?.shown ? review.notes : undefined;
@@ -1189,7 +1188,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const missingCommit = pull && !pull.commit && !pull.can_merge && !['merged', 'closed', 'changes_requested'].includes(pull.review?.state ?? '') ? result : undefined;
   const instructions = <p className="check-next">Factory cannot show the recorded commit. Merge on GitHub and ask an operator to close the ticket.</p>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
-  if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
+  if (todo || !job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
   const previousCheck = !earlierChange && skippedUnchanged(job) && (thread.check === 'check_failed' || thread.check === 'not_checked')
     ? threadJobs.filter(run => run.status === 'succeeded' && !skippedUnchanged(run)).at(-1) : undefined;
   const current = <>

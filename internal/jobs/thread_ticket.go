@@ -221,7 +221,7 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	if agent == "" || snapshot.Thread.CompletedAt != nil {
 		return Request{}, false
 	}
-	status := DeriveThreadStatus(snapshot.Jobs, nil)
+	status := snapshot.threadStatus(nil)
 	if status != ThreadStatusTodo && status != ThreadStatusDone {
 		return Request{}, false
 	}
@@ -261,7 +261,7 @@ func expectedAssignment(shown []*ShownAssignment) *ShownAssignment {
 }
 
 func (s ThreadSnapshot) activeStep() string {
-	if n := len(s.Steps); n > 0 && s.Steps[n-1].Agent != OwnerStep && !s.Steps[n-1].State.Terminal() {
+	if n := len(s.Steps); s.StepTurn() == AgentTurn && !s.Steps[n-1].State.Terminal() {
 		return s.Steps[n-1].JobID
 	}
 	return ""

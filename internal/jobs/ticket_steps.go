@@ -50,6 +50,7 @@ var ErrCheckCriteria = errors.New("Add at least one success criterion before sta
 
 // TicketStep records a turn. A person building can still edit the next check without a live job.
 type TicketStep struct {
+	finished   bool
 	WaitReason string       `json:"wait_reason,omitempty"`
 	JobID      string       `json:"job_id"`
 	Kind       string       `json:"kind"`
@@ -75,13 +76,54 @@ type CriterionProof struct {
 	Revision int64  `json:"revision"`
 }
 
-// turn chooses the first remaining role. Only a named agent needs a queued job.
-func (step TicketStep) turn() (kind, role string) {
-	if step.Kind == "build" && step.Builder != SkipStep {
-		return "build", step.Builder
-	}
-	return "check", step.Checker
+type StepTurn string
+
+const (
+	AgentTurn  StepTurn = "agent"
+	PersonTurn StepTurn = "person"
+	NobodyTurn StepTurn = "nobody"
+)
+
+type ticketTurn struct {
+	who         StepTurn
+	kind, agent string
+	personal    bool
 }
+
+// A run may be withdrawn, retried, or already finished. Only the last step's
+// choices and progress decide whose turn remains, never its run history.
+func (step TicketStep) turn() ticketTurn {
+	kind, role := step.Kind, step.Builder
+	if kind == "check" {
+		role = step.Checker
+		if step.finished {
+			return ticketTurn{who: NobodyTurn}
+		}
+	} else if step.finished || role == SkipStep {
+		kind, role = "check", step.Checker
+	}
+	switch role {
+	case OwnerStep:
+		return ticketTurn{who: PersonTurn, kind: kind, personal: true}
+	case SkipStep:
+		return ticketTurn{who: NobodyTurn, kind: kind, personal: step.Builder == SkipStep}
+	default:
+		return ticketTurn{who: AgentTurn, kind: kind, agent: role}
+	}
+}
+
+func (s ThreadSnapshot) turn() ticketTurn {
+	if len(s.Steps) == 0 {
+		return ticketTurn{personal: len(s.Jobs) == 0}
+	}
+	return s.Steps[len(s.Steps)-1].turn()
+}
+
+func (s ThreadSnapshot) StepTurn() StepTurn { return s.turn().who }
+
+// Personal work stays personal in Todo as well as Working. A skipped
+// check with a completed build still has a result to review.
+func (s ThreadSnapshot) PersonalWork() bool { return s.turn().personal }
 
 func (step TicketStep) sameAgent() bool {
 	return step.Builder == step.Checker && step.Builder != SkipStep && step.Builder != OwnerStep
@@ -105,7 +147,7 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 	defer tx.Rollback()
 	var status Status
 	err = tx.QueryRowContext(ctx, `SELECT j.status FROM factory_jobs j JOIN factory_ticket_steps s ON s.job_id=j.id
-		WHERE j.id=$2 AND (s.person_thread=$1 OR EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.job_id=j.id AND m.thread_id=$1)) FOR UPDATE OF j`, id, job).Scan(&status)
+		WHERE j.id=$2 AND (s.withdrawn_thread=$1 OR EXISTS (SELECT 1 FROM factory_thread_jobs m WHERE m.job_id=j.id AND m.thread_id=$1)) FOR UPDATE OF j`, id, job).Scan(&status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AgentAssignment{}, ErrNotFound
 	}
@@ -134,11 +176,14 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 	if step.JobID != job {
 		return AgentAssignment{}, ErrInvalidTransition
 	}
-	if step.Agent == OwnerStep {
-		if kind != "check" {
+	if snap.StepTurn() == PersonTurn {
+		if step.Kind != "build" || step.finished || kind != "check" || snap.Thread.StartedAt == nil {
 			return AgentAssignment{}, ErrInvalidTransition
 		}
 	} else {
+		if snap.StepTurn() != AgentTurn {
+			return AgentAssignment{}, ErrInvalidTransition
+		}
 		last := snap.Jobs[len(snap.Jobs)-1]
 		if last.ID != job || step.Agent != snap.Thread.Agent || last.CancellationRequested || status != StatusQueued && !(status == StatusRunning && step.Kind == "build" && kind == "check") {
 			return AgentAssignment{}, ErrInvalidTransition
@@ -210,7 +255,8 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 		return ErrStepPartner
 	}
 	current := step.Kind == kind
-	step.Kind, step.Agent = step.turn()
+	turn := step.turn()
+	step.Kind, step.Agent = turn.kind, turn.agent
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET builder=$1,checker=$2,kind=$3 WHERE job_id=$4`, step.Builder, step.Checker, step.Kind, job); err != nil {
 		return err
 	}
@@ -224,15 +270,14 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 	}
 	if current {
 		agent := step.Agent
-		if agent == OwnerStep || agent == SkipStep {
-			if err = s.handoffStep(ctx, tx, snap, step); err != nil {
+		if turn.who != AgentTurn {
+			if err = s.handoffStep(ctx, tx, id, job); err != nil {
 				return err
 			}
-			agent = ""
 		} else if _, err = tx.ExecContext(ctx, `UPDATE factory_jobs SET request_json=jsonb_set(request_json::jsonb,'{agent}',to_jsonb($1::text))::text,updated_at=clock_timestamp() WHERE id=$2`, agent, job); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
+		if err = setStepTurn(ctx, tx, id, turn); err != nil {
 			return err
 		}
 	}
@@ -244,30 +289,30 @@ func (s *PostgresStore) editStepTx(ctx context.Context, tx *sql.Tx, snap ThreadS
 
 // A withdrawn queue entry is not a stopped run. Keep its audit record, not
 // its membership. Earlier work still belongs to the ticket.
-func (s *PostgresStore) handoffStep(ctx context.Context, tx *sql.Tx, snap ThreadSnapshot, step TicketStep) error {
-	id, job := snap.Thread.ID, step.JobID
+func (s *PostgresStore) handoffStep(ctx context.Context, tx *sql.Tx, id, job string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_thread_jobs WHERE thread_id=$1 AND job_id=$2`, id, job); err != nil {
 		return err
 	}
 	if err := s.cancelTx(ctx, tx, job); err != nil {
 		return err
 	}
-	if len(snap.Jobs) > 1 && step.Kind == "check" {
-		// Keep the decision with the result it applies to.
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET checker=$1 WHERE job_id=$2`, step.Checker, snap.Jobs[len(snap.Jobs)-2].ID); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=NULLIF(initial_job_id,$1),
-		started_at=CASE WHEN $2 THEN (EXTRACT(EPOCH FROM clock_timestamp())*1000000)::bigint END WHERE id=$3`, job, step.Agent == OwnerStep, id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET withdrawn_thread=$1 WHERE job_id=$2`, id, job); err != nil {
 		return err
 	}
-	if step.Kind == "build" && step.Builder == OwnerStep {
-		// Bind the editable next check to this period of personal work only.
-		_, err := tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET person_thread=$1,person_started=(SELECT started_at FROM factory_threads WHERE id=$1) WHERE job_id=$2`, id, job)
-		return err
-	}
-	return nil
+	_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET initial_job_id=NULL WHERE id=$1 AND initial_job_id=$2`, id, job)
+	return err
+}
+
+func setStepTurn(ctx context.Context, tx *sql.Tx, id string, turn ticketTurn) error {
+	_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1,
+		started_at=CASE WHEN $2 THEN (EXTRACT(EPOCH FROM clock_timestamp())*1000000)::bigint END WHERE id=$3`, turn.agent, turn.who == PersonTurn, id)
+	return err
+}
+
+// A fresh assignment replaces a withdrawn choice, even when older attempts remain.
+func clearWithdrawnStep(ctx context.Context, tx *sql.Tx, thread string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET withdrawn_thread=NULL WHERE withdrawn_thread=$1`, thread)
+	return err
 }
 
 // Closing a ticket must not leave a check waiting for an offline Worker.
@@ -284,50 +329,20 @@ func (s *PostgresStore) cancelQueuedStep(ctx context.Context, tx *sql.Tx, thread
 	return s.cancelTx(ctx, tx, id)
 }
 
-func readTicketSteps(ctx context.Context, tx *sql.Tx, id string) ([]TicketStep, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT s.job_id,s.kind,s.builder,s.checker,s.round,j.status,s.report FROM (
-		SELECT job_id,position FROM factory_thread_jobs WHERE thread_id=$1
-		UNION ALL
-		SELECT p.job_id,NULL FROM factory_ticket_steps p JOIN factory_threads t ON t.id=p.person_thread AND t.started_at=p.person_started
-		WHERE t.id=$1 AND p.checker NOT IN ('@owner','@skip')
-	) m JOIN factory_ticket_steps s ON s.job_id=m.job_id JOIN factory_jobs j ON j.id=s.job_id ORDER BY m.position`, id)
+func refreshStepReports(ctx context.Context, tx *sql.Tx, id string, steps []TicketStep) error {
+	if !slices.ContainsFunc(steps, func(s TicketStep) bool { return s.Report != nil }) {
+		return nil
+	}
+	lines, err := readCriteria(ctx, tx, id)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
-	var steps []TicketStep
-	for rows.Next() {
-		var step TicketStep
-		var report string
-		if err := rows.Scan(&step.JobID, &step.Kind, &step.Builder, &step.Checker, &step.Round, &step.State, &report); err != nil {
-			return nil, err
-		}
-		_, step.Agent = step.turn()
-		if step.Agent == OwnerStep {
-			step.State = StatusRunning
-		}
-		if report != "" {
-			if err := json.Unmarshal([]byte(report), &step.Report); err != nil {
-				return nil, err
-			}
-		}
-		steps = append(steps, step)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if slices.ContainsFunc(steps, func(s TicketStep) bool { return s.Report != nil }) {
-		lines, err := readCriteria(ctx, tx, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, step := range steps {
-			if r := step.Report; r != nil {
-				r.Stale = r.Stale || !r.matches(lines)
-			}
+	for _, step := range steps {
+		if r := step.Report; r != nil {
+			r.Stale = r.Stale || !r.matches(lines)
 		}
 	}
-	return steps, nil
+	return nil
 }
 
 func (r CheckReport) matches(lines []Criterion) bool {
@@ -407,22 +422,16 @@ func parseCheck(e VerificationEvidence, criteria *criteriaRun) *CheckReport {
 // A follow-up is another job, not another turn. Keep the step and restore
 // the assignment cleared when the agent paused for an answer.
 func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Request) (*TicketStep, error) {
-	var step TicketStep
-	err := tx.QueryRowContext(ctx, `SELECT s.job_id,s.kind,s.builder,s.checker,s.round FROM factory_thread_jobs m JOIN factory_ticket_steps s ON s.job_id=m.job_id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1`, thread).Scan(&step.JobID, &step.Kind, &step.Builder, &step.Checker, &step.Round)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
+	snapshot, err := threadMembers(ctx, tx, thread, "", true)
+	if err != nil || snapshot.StepTurn() != AgentTurn {
 		return nil, err
 	}
+	step := snapshot.Steps[len(snapshot.Steps)-1]
 	role := &step.Builder
 	if step.Kind == "check" {
 		role = &step.Checker
 	}
-	last, err := scanPostgresSnapshot(tx.QueryRowContext(ctx, pgSnapshotQuery()+`WHERE j.id=$1`, step.JobID))
-	if err != nil {
-		return nil, err
-	}
+	last := snapshot.Jobs[len(snapshot.Jobs)-1]
 	if last.AwaitingAnswer() || request.Agent == "" {
 		request.Agent = *role
 	}
@@ -540,14 +549,19 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		case "build":
 			// The claim predates any edits made while this build ran.
 			step.Checker = current.Steps[len(current.Steps)-1].Checker
-			if step.Checker == SkipStep || step.Checker == OwnerStep {
-				break
+			step.finished = true
+			turn := step.turn()
+			if turn.who != AgentTurn {
+				if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET finished=true WHERE job_id=$1`, job); err != nil {
+					return err
+				}
+				return setStepTurn(ctx, tx, thread, turn)
 			}
 			if step.Round == 2 && last.Provider == nil && len(e.Changes) == 0 && !e.ChangesTruncated {
 				e.AwaitingAnswer = &AwaitingAnswer{Question: "The builder returned no changes. How should we proceed?"}
 			} else {
-				step.Kind = "check"
-				next = step.Checker
+				step.Kind = turn.kind
+				next = turn.agent
 			}
 		case "check":
 			r := parseCheck(*e, settings.Criteria)
@@ -565,7 +579,7 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 			if err != nil {
 				return err
 			}
-			if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET report=$1 WHERE job_id=$2`, string(raw), job); err != nil {
+			if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET report=$1,finished=$3 WHERE job_id=$2`, string(raw), job, !r.Stale && r.Answer == "good"); err != nil {
 				return err
 			}
 			if r.Stale {

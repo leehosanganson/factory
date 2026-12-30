@@ -37,7 +37,22 @@ Feature: Build and check on one ticket
     And I change the next check from "Tester" to "Auditor"
     And I change the next check from "Auditor" to "Skip step"
     And I change the next check from "Skip step" to "Take it myself"
-    Then I can review the recipe myself
+    Then I am working on the ticket myself
+    When I complete my own work
+    Then the ticket is done
+
+  Scenario: Take the queued check after the build and complete the ticket
+    When I give "Write the recipe slowly" to Claude Code and Tester
+    Then I see Build, Check and Approve in order
+    When I open the Board
+    And I wait for the recipe build to start
+    And I pause the compute
+    And I open the ticket "Write the recipe slowly"
+    Then Tester has the next turn
+    When I change the next check from "Tester" to "Take it myself"
+    Then I am working on the ticket myself
+    When I complete my own work
+    Then the ticket is done
 
   Scenario: The Board keeps the running builder when I try to change the agent
     When I give "Write the recipe slowly" to Claude Code and Tester
@@ -99,6 +114,10 @@ Feature: Build and check on one ticket
     Then I can start the ticket again
     When I start the stopped agent again
     Then Tester has the next turn
+    When I change the next check from "Tester" to "Skip step"
+    Then the ticket is ready to start in Todo
+    When I complete my own work
+    Then the ticket is done
 
   Scenario: Skip the check on a short ticket
     When I ask "Claude Code" to "Write three ideas"

@@ -3211,7 +3211,7 @@
         "operationId": "setThreadWorking",
         "summary": "Start or stop personal work on a ticket",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Only a person can start work. The owner starts it, or an enabled person allowed to assign an unowned ticket takes it in the same call. The owner, submitter or an operator may stop it without removing the owner. Repeating the call changes nothing. A change of owner, completion or the first run clears started_at.",
+        "description": "Only a person can start work. The owner starts it, or an enabled person allowed to assign an unowned ticket takes it in the same call. The owner, submitter or an operator may stop it without removing the owner. Repeating the call changes nothing. This also applies to a person who took a step, even with earlier runs. A change of owner, completion or a new run clears started_at.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["working"], "additionalProperties": false, "properties": { "shown": { "$ref": "#/components/schemas/ShownAssignment" }, "working": { "type": "boolean" } } } } } },
         "responses": {
@@ -3219,7 +3219,7 @@
           "400": { "description": "Supply only working as true or false.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or is not visible to this principal, or this principal may not change its owner.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "thread_blocked if waiting for a ticket; not_plain if complete or there is any run; owned_by_other if starting someone else's ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "thread_blocked if waiting for a ticket; not_plain if complete or not available for personal work; owned_by_other if starting someone else's ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
@@ -7176,7 +7176,7 @@
       "ThreadState": {
         "type": "string",
         "enum": [ "todo", "needs_you", "working", "queued", "review", "done", "stopped", "failed" ],
-        "description": "Ticket state on list, detail, complete, goal and digest responses. In order: explicit completion wins, then latest failure, cancellation or pending stop, visible question or attention, no runs (working if started_at is set, otherwise todo), terminal work awaiting review, then queued or working. Unknown status defaults to queued. A member sees working instead of a hidden question."
+        "description": "Ticket state on list, detail, complete, goal and digest responses. Explicit completion wins. A personal step is working if started_at is set, otherwise todo. Skipping both steps returns the ticket to todo. Earlier runs do not override these choices. Otherwise use the current run: failure, cancellation or pending stop, visible question or attention, no runs (working if started_at is set, otherwise todo), terminal work awaiting review, then queued or working. Unknown status defaults to queued. A member sees working instead of a hidden question."
       },
       "Delivery": {
         "type": "object",
@@ -7402,9 +7402,13 @@
           "start_date": { "type": "string", "format": "date" }
         }
       },
+      "StepTurn": {
+        "type": "string", "enum": ["agent", "person", "nobody"],
+        "description": "Whose step remains on this ticket. Present on dashboard cards and details for the submitter or owner of a stepped ticket. A person can complete the ticket or move it between Working and Todo. Nobody means the steps are finished or skipped; a finished build may still need review. Earlier runs do not decide the turn."
+      },
       "TicketStep": {
         "type": "object",
-        "description": "The current role is agent, @owner for a person or @skip for a skipped role. During a personal build, job_id identifies the saved choice for editing the next checker, not an active job.",
+        "description": "Step history. Each role names an agent, @owner for a person or @skip for a skipped role. Use step_turn for the current turn. A withdrawn job_id identifies the choice, not an active job.",
         "required": ["agent", "builder", "checker", "kind", "job_id", "state", "round"],
         "properties": {
           "agent": {"type":"string"}, "builder": {"type":"string"}, "checker": {"type":"string"},
@@ -7456,7 +7460,7 @@
         "required": [ "thread", "job", "replayed" ],
         "properties": {
           "start_pending": {"type":"boolean"},
-          "thread": { "type": "object", "properties":{"active_step":{"type":"string"},"owner_revision":{"type":"integer","format":"int64"},"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
+          "thread": { "type": "object", "properties":{"step_turn":{"$ref":"#/components/schemas/StepTurn"},"active_step":{"type":"string"},"owner_revision":{"type":"integer","format":"int64"},"steps":{"type":"array","items":{"$ref":"#/components/schemas/TicketStep"}}}, "description": "The dashboard Thread projection. run_agent is the public label of the latest Job's claimed agent or requested agent, not a saved assignment. assigned_agent is the agent's name for the submitter and the current owner and its label for anyone else; task is shown to the submitter and the current owner only." },
           "job": { "anyOf": [ { "type": "object", "required": [ "id", "status", "created_at", "updated_at" ], "properties": { "id": { "type": "string" }, "status": { "type": "string" }, "created_at": { "type": "string", "format": "date-time" }, "updated_at": { "type": "string", "format": "date-time" } } }, { "type": "null" } ], "description": "The first Job this assignment started, or null when it only set or cleared the agent." },
           "replayed": { "type": "boolean" }
         }
@@ -7664,6 +7668,7 @@
         "type": "object",
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
+          "step_turn": {"$ref":"#/components/schemas/StepTurn"},
           "steps": {"type":"array","description":"Dashboard ticket detail for the submitter or owner, in admission order.","items":{"$ref":"#/components/schemas/TicketStep"}},
           "blocked_count": {"type":"integer","minimum":0},
           "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},

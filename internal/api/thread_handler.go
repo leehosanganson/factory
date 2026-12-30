@@ -322,7 +322,7 @@ func (h *Handler) inheritedAgent(threadID string, person viewer) string {
 	if name == restjobs.AgentAutomatic {
 		return ""
 	}
-	if name == "" && len(thread.Jobs) > 0 {
+	if name == "" && !thread.PersonalWork() && len(thread.Jobs) > 0 {
 		last := thread.Jobs[len(thread.Jobs)-1]
 		name = last.Request.Agent
 		if n := len(thread.Steps); n != 0 && thread.Steps[n-1].JobID == last.ID {

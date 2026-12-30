@@ -185,7 +185,7 @@ func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id st
 	// A teammate can see conflicts but cannot take an unassigned ticket. The store
 	// repeats the checks for writers under the same lock as the change.
 	switch {
-	case thread.Thread.CompletedAt != nil || len(thread.Jobs) != 0:
+	case thread.Thread.CompletedAt != nil || !thread.PersonalWork():
 		err = restjobs.ErrNotPlain
 	case *input.Working && thread.Thread.Owner != "" && thread.Thread.Owner != caller.ID:
 		err = restjobs.ErrOwnedByOther
@@ -198,7 +198,7 @@ func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id st
 	}
 	switch {
 	case errors.Is(err, restjobs.ErrNotPlain):
-		writeError(w, 409, "not_plain", "This ticket is complete or has a run.")
+		writeError(w, 409, "not_plain", "This ticket is not available for personal work.")
 	case errors.Is(err, restjobs.ErrOwnedByOther):
 		writeError(w, 409, "owned_by_other", "Someone else owns this ticket.")
 	case err != nil:

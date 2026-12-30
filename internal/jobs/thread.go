@@ -18,7 +18,7 @@ const (
 	ThreadStatusInProgress    ThreadStatus = "in_progress"
 	ThreadStatusNeedsAnswer   ThreadStatus = "needs_answer"
 	ThreadStatusDone          ThreadStatus = "done"
-	// ThreadStatusTodo is a Thread with no Jobs yet: a ticket a person may be working on.
+	// ThreadStatusTodo is a ticket a person can work on, including after an agent handoff.
 	ThreadStatusTodo ThreadStatus = "todo"
 )
 
@@ -116,13 +116,14 @@ type ThreadSummary struct {
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
-	LatestStatus  Status `json:"-"`
-	LatestAgent   string `json:"-"`
-	Step          *Step  `json:"-"`
-	LatestJob     string `json:"-"`
-	ActiveStep    string `json:"-"`
-	OwnerRevision int64  `json:"-"`
-	TicketTurn    string `json:"-"`
+	LatestStatus  Status   `json:"-"`
+	LatestAgent   string   `json:"-"`
+	Step          *Step    `json:"-"`
+	LatestJob     string   `json:"-"`
+	StepTurn      StepTurn `json:"-"`
+	ActiveStep    string   `json:"-"`
+	OwnerRevision int64    `json:"-"`
+	TicketTurn    string   `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
@@ -569,16 +570,16 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
-		ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
+		StepTurn: snapshot.StepTurn(), ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
-	if len(snapshot.Jobs) > 0 {
+	if !snapshot.PersonalWork() && len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 		summary.LatestJob = latest.ID
-		if n := len(snapshot.Steps); n > 0 && snapshot.Steps[n-1].JobID == latest.ID {
+		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn || summary.StepTurn == NobodyTurn {
 			step := snapshot.Steps[n-1]
 			summary.TicketTurn = step.Kind
 			if step.Round == 2 {
@@ -600,6 +601,9 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 			summary.LatestAgent = latest.Request.Agent
 		}
 		summary.Failure = latest.Failure()
+		if summary.StepTurn == NobodyTurn && latest.Status != StatusSucceeded {
+			summary.LatestStatus, summary.Failure = "", ""
+		}
 	}
 	summary.Question = threadQuestion(snapshot)
 	summary.Check, summary.CheckCount = ThreadCheck(snapshot.Jobs, snapshot.Thread.Status)
@@ -1094,6 +1098,10 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 		return ThreadStateDone
 	case s.StartedAt != nil:
 		return ThreadStateWorking
+	case s.StepTurn == PersonTurn || s.StepTurn == NobodyTurn && s.Status == ThreadStatusTodo:
+		return ThreadStateTodo
+	case s.StepTurn == NobodyTurn:
+		return ThreadStateReview
 	case s.LatestStatus == StatusFailed:
 		return ThreadStateFailed
 	case s.LatestStatus == StatusCanceled || s.Stopping:
@@ -1109,6 +1117,16 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 	default:
 		return ThreadStateQueued
 	}
+}
+
+func (s ThreadSnapshot) threadStatus(recovery func(string) bool) ThreadStatus {
+	if s.PersonalWork() {
+		return ThreadStatusTodo
+	}
+	if s.StepTurn() == NobodyTurn {
+		return ThreadStatusDone
+	}
+	return DeriveThreadStatus(s.Jobs, recovery)
 }
 
 // DeriveThreadStatus projects the aggregate status from authoritative Job

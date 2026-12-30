@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -125,10 +126,20 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 		return nil, false, nil
 	}
 	query = `SELECT m.thread_id,w.worker_id,w.boot_id,p.stage,p.state,` + strings.TrimPrefix(sqliteSnapshotQuery, "SELECT ") + `LEFT JOIN factory_worker_ownership w ON w.job_id=j.id LEFT JOIN factory_job_progress p ON p.job_id=j.id `
+	filter := " IN (" + strings.Join(slots, ",") + ")"
+	members := "factory_thread_jobs"
 	if postgres {
-		query = `SELECT m.thread_id,COALESCE(s.kind,''),COALESCE(s.round,0),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
+		// Keep the current choices even when taking or skipping a queued step
+		// removed the job from membership. Its canceled state is not a result.
+		members = `(SELECT thread_id,job_id,position FROM factory_thread_jobs WHERE thread_id` + filter + `
+			UNION ALL SELECT withdrawn_thread,job_id,NULL FROM factory_ticket_steps WHERE withdrawn_thread` + filter + `)`
+		report := "s.report"
+		if pg != nil {
+			report = "''" // Board pages do not need proof text.
+		}
+		query = `SELECT m.thread_id,m.position IS NULL,COALESCE(s.kind,''),COALESCE(s.round,0),COALESCE(s.builder,''),COALESCE(s.checker,''),COALESCE(s.finished,false),COALESCE(` + report + `,''),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
 	}
-	rows, err = tx.QueryContext(ctx, query+`JOIN factory_thread_jobs m ON m.job_id=j.id WHERE m.thread_id IN (`+strings.Join(slots, ",")+`) ORDER BY m.thread_id,m.position`, ids...)
+	rows, err = tx.QueryContext(ctx, query+`JOIN `+members+` m ON m.job_id=j.id WHERE m.thread_id`+filter+` ORDER BY m.thread_id,m.position`, ids...)
 	if err != nil {
 		return nil, false, errors.New("read Thread members")
 	}
@@ -137,16 +148,39 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 		var id string
 		var job Snapshot
 		if postgres {
-			var expired bool
+			var expired, withdrawn bool
 			var step TicketStep
-			job, err = scanPostgresSnapshot(memberRow{rows, []any{&id, &step.Kind, &step.Round, &expired}})
-			if err == nil && pg != nil && step.Kind != "" {
-				// The Board only needs the turn. Detail reads load the full reports below.
+			var report string
+			job, err = scanPostgresSnapshot(memberRow{rows, []any{&id, &withdrawn, &step.Kind, &step.Round, &step.Builder, &step.Checker, &step.finished, &report, &expired}})
+			if err != nil {
+				return nil, false, errors.New("decode Thread member")
+			}
+			item := &tickets[index[id]]
+			if step.Kind == "" {
+				item.Steps = nil
+			} else {
 				step.JobID, step.State = job.ID, job.Status
-				item := &tickets[index[id]]
+				step.Agent = step.Builder
+				if step.Kind == "check" {
+					step.Agent = step.Checker
+				}
+				if withdrawn {
+					step.State = StatusSucceeded
+					if step.turn().who == PersonTurn {
+						step.State = StatusRunning
+					}
+				}
+				if report != "" {
+					if err := json.Unmarshal([]byte(report), &step.Report); err != nil {
+						return nil, false, err
+					}
+				}
 				item.Steps = append(item.Steps, step)
 			}
-			if err == nil && pg != nil && (expired || job.Status != StatusRunning) {
+			if withdrawn {
+				continue
+			}
+			if pg != nil && (expired || job.Status != StatusRunning) {
 				pg.recoveryMu.Lock()
 				if expired {
 					pg.recoveryNeeded[job.ID] = struct{}{}
@@ -206,7 +240,7 @@ func threadMembers(ctx context.Context, tx *sql.Tx, id, principal string, postgr
 	}
 	snapshot := items[0].ThreadSnapshot
 	if postgres {
-		snapshot.Steps, err = readTicketSteps(ctx, tx, id)
+		err = refreshStepReports(ctx, tx, id, snapshot.Steps)
 	}
 	return snapshot, err
 }
@@ -218,7 +252,7 @@ func readThreadPage(ctx context.Context, tx *sql.Tx, query string, args []any, s
 	}
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, len(items)), SnapshotSequence: sequence, HasMore: more}
 	for _, item := range items {
-		item.Thread.Status = DeriveThreadStatus(item.Jobs, recovery)
+		item.Thread.Status = item.threadStatus(recovery)
 		page.Threads = append(page.Threads, threadSummary(item.ThreadSnapshot))
 	}
 	if more {

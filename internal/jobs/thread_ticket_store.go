@@ -458,7 +458,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			}
 			admit = s.admitStepMemberTx
 		}
-		if checker != "" && len(current.Steps) > 0 && DeriveThreadStatus(current.Jobs, nil) == ThreadStatusNeedsAnswer {
+		if checker != "" && len(current.Steps) > 0 && current.threadStatus(nil) == ThreadStatusNeedsAnswer {
 			request = ticketRequest(ThreadRepository(current), current.Jobs[0].Request.Task, agent)
 			ok = true
 		}
@@ -522,6 +522,9 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 
 func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
+		return "", err
+	}
+	if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
 		return "", err
 	}
 	if err := checkMemberStart(ctx, tx, threadID); err != nil {
