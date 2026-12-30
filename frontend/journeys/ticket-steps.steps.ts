@@ -129,3 +129,21 @@ When('I wait for the recipe build to start', async ({ page }) => {
   await expect(page.getByRole('article').filter({ hasText: 'Write the recipe slowly' })).toContainText('Claude Code is building');
 });
 Then('there is no line of ticket steps', ({ page }) => expect(review(page).getByRole('list', { name: 'Ticket steps' })).toHaveCount(0));
+
+When('I choose Tester to check and start Claude Code', async ({ page }) => {
+  await review(page).getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('button', { name: 'Check', exact: true }).click();
+  await page.getByRole('option', { name: 'Tester', exact: true }).click();
+  await expect(page.getByRole('menuitemradio', { name: /Tester|Any agent/ })).toHaveCount(0);
+  const started = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/agent'));
+  await page.getByRole('menuitemradio', { name: /Claude Code.*Start/ }).click();
+  expect(await (await started).json()).toMatchObject({ job: { status: 'queued' }, thread: { ticket_turn: 'build' } });
+});
+
+Then('I can start Claude Code alone with Skip check', async ({ page }) => {
+  await review(page).getByRole('button', { name: /^Assignee:/ }).click();
+  await expect(page.getByRole('button', { name: 'Check', exact: true })).toHaveText('Skip check');
+  await page.getByRole('menuitemradio', { name: /Claude Code.*Start/ }).click();
+  await expect(review(page).getByRole('button', { name: /^Assignee: Claude Code/ })).toBeVisible();
+  await expect(review(page).getByRole('list', { name: 'Ticket steps' })).toHaveCount(0);
+});

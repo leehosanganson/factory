@@ -5,7 +5,8 @@ import { ToolsAndSkills, useAgentProfile } from './agent-tools';
 import { Sheet, useLayer, useMenuOpening } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './layout';
-import { runAction } from './actions';
+import { notify, runAction, sameSession } from './actions';
+import { Select } from './select';
 import { Face } from './face';
 import { threadLabel, type Thread } from './thread-card';
 import { shownAssignment, writeOwner, type Person } from './thread-owner';
@@ -52,12 +53,13 @@ function AssigneeFace({ option }: { option: AssigneeOption; }) {
   return <Face name={option.name.replace(notReady, '')} agent={option.agent} captioned/>;
 }
 
-type OptionProps = { option: AssigneeOption; checked: boolean; pick: () => void };
+type OptionProps = { start?: boolean; option: AssigneeOption; checked: boolean; pick: () => void };
 
-function PickOption({ option, checked, pick }: OptionProps) {
+function PickOption({ option, checked, pick, start }: OptionProps) {
   return <button type="button" role="menuitemradio" aria-checked={checked} className="assignee-option" disabled={option.disabled} onClick={pick}>
     {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}
     <span className="assignee-option-name">{option.name}{option.role && <small className="agent-role">{option.role}</small>}</span>
+    {start && <span className="assignee-start">Start</span>}
     {checked && <Icon name="check"/>}
   </button>;
 }
@@ -70,7 +72,7 @@ function inspectButton(button: HTMLButtonElement | null) {
   };
 }
 
-function AgentOption({ agent, option, checked, pick, inspecting, inspect }: OptionProps & {
+function AgentOption({ agent, option, checked, pick, start, inspecting, inspect }: OptionProps & {
   agent: AgentChoice; inspecting: boolean; inspect: (open: boolean) => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
@@ -97,10 +99,10 @@ function AgentOption({ agent, option, checked, pick, inspecting, inspect }: Opti
       <strong>{agent.label}</strong><span className="muted">{agent.ready ? 'Ready' : 'Not ready'}</span>
     </div>
     <ToolsAndSkills compact report={report} failed={profileFailed || !report} loading={false}/>
-    <button type="button" className="main" disabled={option.disabled || checked} onClick={pick}>Assign</button>
+    <button type="button" className="main" disabled={option.disabled || (checked && !start)} onClick={pick}>{start ? 'Start' : 'Assign'}</button>
   </div>;
   return <div ref={row} className="assignee-agent">
-    <PickOption option={option} checked={checked} pick={pick}/>
+    <PickOption start={start} option={option} checked={checked} pick={pick}/>
     {report && <IconButton ref={inspectButton} role="menuitem" icon="info" label={'Tools and skills for ' + agent.label}
       aria-description={missing ? missing + ' missing' : undefined} onClick={() => inspect(true)}>
       {!!missing && <small className="assignee-missing">{missing} missing</small>}
@@ -113,12 +115,18 @@ function AgentOption({ agent, option, checked, pick, inspecting, inspect }: Opti
 export const AdminInvites = createContext(false);
 const adminInvites = 'Only the admin can invite';
 
-type PickerChoice = { value: string; onPick: (value: string) => void };
+type PickerChoice = {
+  value: string;
+  onPick: (value: string) => void;
+  ticketTitle?: string;
+  startAgent?: (value: string, checker: string) => Promise<string> | undefined;
+};
 
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
 // it, Enter or Space activates the focused control, and Escape closes it and returns to the button.
-export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
+export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent, allowCheck }: {
+  allowCheck?: boolean;
   id: string;
   value: string;
   options: AssigneeOption[];
@@ -140,8 +148,13 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
   const { opening: choice, begin: setChoice, close: dismiss } = useMenuOpening<PickerChoice>();
   const open = !!choice;
+  const startAgent = choice?.startAgent;
   const begin = () => setChoice(onOpen?.() ?? { value, onPick });
   const [inspected, setInspected] = useState('');
+  const [checker, setChecker] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [failure, setFailure] = useState('');
+  useAnnounce(failure, 'assertive');
   const [query, setQuery] = useState('');
   const recent = useRef<string[]>([]);
   const searchable = options.some(item => item.agent) && options.some(item => !item.agent);
@@ -150,7 +163,11 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   const menu = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
   const selected = options.find((option) => option.value === value) ?? (placeholder ? { value: '', name: placeholder, agent: false } : options[0]);
-  const close = useCallback(() => { dismiss(); setQuery(''); setInspected(''); }, [dismiss]);
+  const close = useCallback(() => { dismiss(); setChecker(''); setFailure(''); setQuery(''); setInspected(''); }, [dismiss]);
+  useLayoutEffect(() => {
+    if (startAgent && !allowCheck) close();
+    else if (checker && !options.some(option => option.choice?.name === checker)) setChecker('');
+  }, [startAgent, allowCheck, close, checker, options]);
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
   // lie above the dialog, so it goes to the browser's top layer.
@@ -200,12 +217,33 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   }, [open, phone, close]);
 
   function pick(option: AssigneeOption) {
+    if (starting) return;
     recent.current = [option.value, ...recent.current.filter(value => value !== option.value)].slice(0, 3);
+    if (option.agent && startAgent) {
+      const list = menu.current;
+      const currentSession = sameSession();
+      const result = startAgent(option.value, checker);
+      if (result) {
+        setStarting(true);
+        setFailure('');
+        void result.then(message => {
+          setStarting(false);
+          if (menu.current !== list) {
+            if (message && currentSession()) notify(`“${choice.ticketTitle}”: ${message}`, 'error');
+            return;
+          }
+          if (message) setFailure(option.name + ': ' + message);
+          else close();
+        });
+      } else close();
+      return;
+    }
     close();
     trigger.current?.focus({ preventScroll: true });
     if (choice && option.value !== choice.value) choice.onPick(option.value);
   }
   function move(event: ReactKeyboardEvent) {
+    if ((event.target as HTMLElement).closest('.select-picker')) return;
     const root = menu.current;
     // The browser does not press a focused choice when Control or Command is held with Enter.
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && event.target instanceof HTMLButtonElement) {
@@ -230,7 +268,8 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
       menu.current?.focus({ preventScroll: true });
     }
   }, [inspected, inspecting]);
-  const matching = options.filter(item => inspecting ? item.value === inspected : item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const available = startAgent && checker ? options.filter(item => !item.agent || item.choice && item.choice.name !== checker) : options;
+  const matching = available.filter(item => inspecting ? item.value === inspected : item.name.toLowerCase().includes(query.trim().toLowerCase()));
   const rank = (option: AssigneeOption) => {
     const index = recent.current.indexOf(option.value);
     return index === -1 ? recent.current.length : index;
@@ -238,10 +277,11 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   if (searchable) matching.sort((a, b) => rank(a) - rank(b));
   const groups = [
     { name: 'People', note: inviteNote, rows: matching.filter((option) => !option.agent) },
-    { name: 'Agents', note: undefined, rows: matching.filter((option) => option.agent) },
+    { name: startAgent ? 'Build' : 'Agents', note: undefined, rows: matching.filter((option) => option.agent) },
   ].filter((group) => group.rows.length);
+  if (startAgent) groups.reverse();
   useAnnounce(open && !groups.length && 'No matches');
-  const list = <div ref={menu} className="assignee-menu" tabIndex={-1} data-search={searchable || undefined} onKeyDown={move}
+  const list = <div ref={menu} className="assignee-menu" aria-busy={starting || undefined} tabIndex={-1} data-search={searchable || undefined} onKeyDown={move}
     onBlur={(event) => { if (!phone && open && !wrapper.current?.contains(event.relatedTarget)) close(); }}>
     {!inspecting && searchable && <input type="search" aria-label="Find people or agents" placeholder="Find people or agents" value={query}
       onChange={event => setQuery(event.target.value)} onKeyDown={event => {
@@ -252,15 +292,23 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
         if (matches?.length === 1) matches[0].click();
         else matches?.[0]?.focus();
       }}/>}
+    {startAgent && !inspecting && <div className="assignee-check">
+      <label htmlFor={id + '-check'}>Check</label>
+      <Select id={id + '-check'} listboxLabel="Check" value={checker} disabled={starting} onChange={event => { setChecker(event.target.value); setFailure(''); }}>
+        <option value="">Skip check</option>
+        {options.map(({ choice }) => choice && <option key={choice.name} value={choice.name} disabled={!choice.ready}>{choice.label}</option>)}
+      </Select>
+    </div>}
+    {failure && <p className="error">{failure}</p>}
     {!groups.length && <p className="muted">No matches</p>}
     <div role={inspecting ? undefined : 'menu'} aria-label={inspecting ? undefined : label} className="assignee-groups">
     {groups.map((group) => <div role={inspecting ? undefined : 'group'} aria-label={inspecting ? undefined : group.name} aria-description={group.note} key={group.name} className="assignee-group">
       {!inspecting && <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>}
-      {group.rows.map((option) => option.choice ? <AgentOption key={option.value} option={option} agent={option.choice}
+      {group.rows.map((option) => option.choice ? <AgentOption start={!!startAgent} key={option.value} option={option} agent={option.choice}
         checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)} inspecting={inspecting} inspect={show => {
           menu.current?.focus({ preventScroll: true });
           setInspected(show ? option.value : '');
-        }}/> : <PickOption key={option.value} option={option} checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)}/>)}
+        }}/> : <PickOption start={!!startAgent && option.agent} key={option.value} option={option} checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)}/>)}
     </div>)}
     </div>
   </div>;
@@ -282,7 +330,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
       {!compact && <><span className="assignee-name">{shown.name.replace(notReady, '')}</span>{notReady.test(shown.name) && <small className="assignee-ready">(not ready)</small>}<span className="assignee-chevron" aria-hidden="true"><Icon name="chevronDown"/></span></>}
     </button>
     {open && !phone && list}
-    {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked}>
+    {open && phone && <Sheet open onClose={close} className="assignee-sheet" labelledBy={`${id}-sheet-title`} initialFocus={checked} returnFocus={() => trigger.current}>
       <h2 id={`${id}-sheet-title`}>{label}</h2>
       {list}
     </Sheet>}
@@ -300,6 +348,7 @@ function agentRefusal(status: number, code: string) {
   if (code === 'step_named') return 'Choose a named agent for this step.';
   if (code === 'step_changed') return 'The step changed. Refresh the ticket.';
   if (code === 'agent_not_ready') return 'This agent is not ready. Choose another agent.';
+  if (code === 'thread_blocked') return 'This ticket is waiting for another ticket. Complete or remove its blockers first.';
   if (code === 'thread_closed') return 'This ticket is already completed.';
   if (code === 'invalid_request') return 'That agent is not available. Choose another.';
   if (status === 404) return 'This ticket is not available.';
@@ -338,7 +387,7 @@ async function writeAssignment(thread: Thread, fields: object, assign: ThreadAss
 const stopJob = (jobID: string, csrf: string) => send(`/ui/api/v1/jobs/${encodeURIComponent(jobID)}/cancel`, csrf, { method: 'POST' },
   () => 'The work was not stopped. Open the ticket to stop it.');
 
-function assignThread(thread: Thread, value: string, options: AssigneeOption[], assign: ThreadAssign) {
+function assignThread(thread: Thread, value: string, options: AssigneeOption[], assign: ThreadAssign, checker?: string) {
   const choice = parseAssignee(value);
   const name = options.find(option => option.value === value)?.name.replace(notReady, '') ?? '';
   const step = !!thread.active_step;
@@ -351,7 +400,8 @@ function assignThread(thread: Thread, value: string, options: AssigneeOption[], 
   const previous = shownAssignment(thread);
   return runAction({
     label: ({ job, thread: saved }: AgentAnswer) => job ? `${saved.run_agent || agentLabel(assign.agents, saved.agent || saved.assigned_agent)} started on “${threadLabel(thread)}”` : label,
-    run: () => writeAssignment(thread, { agent, owner: changeOwner ? owner : undefined }, assign),
+    inlineFailure: checker !== undefined,
+    run: () => writeAssignment(thread, { agent, checker: checker || undefined, owner: changeOwner ? owner : undefined }, assign),
     canUndo: answer => !!answer.job || !step,
     undo: async (answer) => {
       if (answer.job) return stopJob(answer.job.id, assign.csrf);
@@ -401,7 +451,8 @@ export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: str
 
 // ThreadAssigneePicker is a request's Assignee picker, on its card and its page. The current agent or owner is kept in
 // the list even when it is no longer offered, so the button always names it.
-export function ThreadAssigneePicker({ id, thread, assign, compact = false, runAgent, turnNote }: {
+export function ThreadAssigneePicker({ id, thread, assign, compact = false, runAgent, turnNote, allowCheck }: {
+  allowCheck?: boolean;
   // turnNote says who the request waits for, when the ring round this face shows it.
   turnNote?: string;
   runAgent?: string;
@@ -415,9 +466,17 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
     ...(thread.owner ? [{ value: personValue(thread.owner), name: thread.owner_name || thread.owner, agent: false }] : []),
   ];
   const options = assigneeOptions(assign.people, assign.agents, { keep });
-  return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
-    onPick={value => void assignThread(thread, value, options, assign)}
+  const pick = (value: string) => void assignThread(thread, value, options, assign);
+  return <AssigneePicker allowCheck={allowCheck} id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
+    onPick={pick}
     onOpen={() => {
+      if (allowCheck && (assign.agents?.length ?? 0) > 1) return {
+        value: threadAssignee(thread), onPick: pick, ticketTitle: threadLabel(thread),
+        startAgent: (value, checker) => assignThread(thread, value, options, assign, checker)?.then(result => {
+          if (result.ok) return '';
+          return result.error instanceof Error ? result.error.message : 'The agent did not start.';
+        }),
+      };
       const started = assign.movingToWork?.();
       if (!started) return;
       return { value: threadAssignee(started), onPick(value) {
