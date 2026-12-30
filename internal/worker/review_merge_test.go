@@ -111,6 +111,22 @@ func TestReviewMerge(t *testing.T) {
 				if got, err := os.ReadFile(path); err != nil || string(got) != partial {
 					t.Fatalf("lost pending edits: %q %v", got, err)
 				}
+				draft := strings.Repeat("x", 150)
+				nestedWrite(t, filepath.Join(dir, draft), "draft")
+				git("switch", "main")
+				write("later", "newer")
+				base = save()
+				git("switch", "ticket")
+				if active, file, err := begin(); !active || file != "map.ts" || err != nil {
+					t.Fatalf("restart %v %q %v", active, file, err)
+				}
+				copyRef := nestedGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/factory/review-copies")
+				if copyRef == "" || nestedGit(t, dir, "show", copyRef+":map.ts") != strings.TrimSpace(partial) || nestedGit(t, dir, "show", copyRef+":"+draft) != "draft" {
+					t.Fatal("lost partial conflict resolution")
+				}
+				if nestedGit(t, dir, "rev-list", "--all", "--not", head, base) == "" {
+					t.Fatal("ticket cleanup cannot see the unsent copy")
+				}
 				nestedWrite(t, filepath.Join(dir, "map.ts"), "project\nticket\n")
 			}
 			tip, err := finish()

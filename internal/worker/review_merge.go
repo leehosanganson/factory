@@ -48,7 +48,29 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	}
 	pending, _ := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
 	if pending != "" && pending != base {
-		return false, "", errors.New("another merge is pending")
+		// Keep even partial resolutions out of the history we may push.
+		// Cleanup checks for unsent commits, so a tree alone is not enough.
+		if err := git("add", "--all").Run(); err != nil {
+			return false, "", err
+		}
+		if err := refuseStagedRepositories(ctx, dir); err != nil {
+			return false, "", err
+		}
+		tree, err := RemoteChangesOutput(git("write-tree"))
+		if err != nil {
+			return false, "", err
+		}
+		copyID, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", "HEAD", "-p", pending, "-m", "Keep unfinished review merge"))
+		if err != nil {
+			return false, "", err
+		}
+		if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
+			return false, "", err
+		}
+		if err := git("reset", "--merge").Run(); err != nil {
+			return false, "", err
+		}
+		pending = ""
 	}
 	var mergeErr error
 	starting := pending == ""

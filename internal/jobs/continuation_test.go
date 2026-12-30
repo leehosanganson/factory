@@ -36,7 +36,7 @@ func TestPostgresReviewUpdate(t *testing.T) {
 	if err != nil || next.Job.Request.UpdateOf != first.Job.ID {
 		t.Fatal("lost update", err)
 	}
-	must(t, s.FinishRemoteAttempt(next.Attempt, StatusFailed, VerificationEvidence{}))
+	must(t, s.FinishRemoteAttempt(next.Attempt, StatusFailed, VerificationEvidence{Failure: FailureReviewMoved}))
 	_, retry, _, err := s.AdmitThreadJobAs(thread, "retry", "alice", request)
 	if err != nil || retry.ID == job.ID || retry.Request.UpdateOf != first.Job.ID {
 		t.Fatal("retry", err)

@@ -361,7 +361,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check"} {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -369,13 +369,29 @@ func TestReviewCheckout(t *testing.T) {
 			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
 			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c := &agentGitController{delivery: true}
+			reads := 0
 			github := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reads++
+				if mode == "denied" || mode == "lookup" {
+					w.WriteHeader(map[string]int{"denied": 403, "lookup": 502}[mode])
+					return
+				}
 				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
 					t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 				}
 				pr := restprovider.PullRequest{Number: 3, State: "open", URL: "https://github.com/acme/widget/pull/3"}
 				pr.Head.Ref, pr.Head.Repo.FullName, pr.Head.SHA = branch, "acme/widget", folderTestGit(t, bare, "rev-parse", branch)
 				pr.Base.Ref, pr.Base.Repo.FullName, pr.Base.SHA = "main", "acme/widget", folderTestGit(t, bare, "rev-parse", "main")
+				switch mode {
+				case "fetch":
+					folderTestGit(t, bare, "branch", "-D", branch)
+				case "moved":
+					if reads == 1 {
+						pr.Head.SHA = previous
+					}
+				case "moved-again":
+					pr.Base.SHA = strings.Repeat("c", 40)
+				}
 				json.NewEncoder(w).Encode(pr)
 			})
 			p := restprovider.NewGitHubPublisherWithTokenPush("fake", &http.Client{Transport: handlerTransport{github}}, restprovider.GitPushBranchWithToken)
@@ -427,12 +443,24 @@ func TestReviewCheckout(t *testing.T) {
 				t.Fatal("started agent for clean update")
 			}
 			switch mode {
+			case "denied", "lookup", "fetch", "moved-again":
+				want := map[string]restjobs.Failure{"denied": restjobs.FailureReviewPermission, "lookup": restjobs.FailureReviewLookup, "fetch": restjobs.FailureReviewFetch, "moved-again": restjobs.FailureReviewMoved}[mode]
+				if prompt != "" || c.finished.Evidence.Failure != want || c.finished.Publication != nil || (mode == "moved-again" && reads != 2) {
+					t.Fatalf("ran=%t reads=%d failure=%s", prompt != "", reads, c.finished.Evidence.Failure)
+				}
 			case "failed-check":
 				if checks := c.finished.Evidence.Checks; len(checks) != 1 || checks[0].Outcome != restjobs.VerificationFailed || checks[0].Output != "failed" {
 					t.Fatalf("lost failed Update check: %+v", checks)
 				}
 				if c.finished.Status != restjobs.StatusFailed || c.finished.Evidence.Failure != restjobs.FailureChecks || folderTestGit(t, bare, "rev-parse", branch) != head {
 					t.Fatal("published after failing check")
+				}
+				mustWrite(t, filepath.Join(root, "project.txt"), "newer\n", 0600)
+				run("commit", "-qam", "advance again")
+				run("push", bare, "HEAD:refs/heads/main")
+				runScriptAttempt(t, c, 2, scriptAgent{prompt: &prompt}, []string{"grep", "-qx", "newer", "project.txt"}, root, results, p)
+				if prompt != "" || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
+					t.Fatalf("retry ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
 				}
 			case "conflict", "advanced", "update":
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {

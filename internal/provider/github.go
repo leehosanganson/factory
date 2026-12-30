@@ -275,8 +275,11 @@ func (g *GitHubPublisher) CloneReview(ctx context.Context, r PublishRequest, dir
 		return "", err
 	}
 	tips, err := gitOutput(ctx, directory, "rev-parse", "HEAD", "refs/remotes/origin/"+r.BaseBranch)
-	if err != nil || strings.TrimSpace(tips) != pr.Head.SHA+"\n"+pr.Base.SHA {
-		return "", reviewChanged
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(tips) != pr.Head.SHA+"\n"+pr.Base.SHA {
+		return "", ReviewRefusal(restjobs.FailureReviewMoved)
 	}
 	return pr.Base.SHA, nil
 }

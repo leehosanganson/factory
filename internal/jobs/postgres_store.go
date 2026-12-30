@@ -1643,6 +1643,14 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return ErrInvalidInput
 	}
 	refused := held || evidence.Failure.PublicationRefused()
+	// The same reads can fail before intent. The side-effect check below
+	// still rejects a missing publication after an intent was recorded.
+	if publication == nil {
+		switch evidence.Failure {
+		case FailureReviewPermission, FailureReviewLookup, FailureReviewMoved, FailureReviewChanged:
+			refused = false
+		}
+	}
 	if publication != nil && publication.NotSent && (refused || publication.Uncertain || publication.Outcome != nil || status != StatusFailed && status != StatusCanceled) {
 		return ErrInvalidInput
 	}

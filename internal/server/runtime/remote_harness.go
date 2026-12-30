@@ -110,15 +110,21 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		if !ok {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
-		reviewSource, err = os.MkdirTemp("", "factory-review-*")
+		reviewDir, err := os.MkdirTemp("", "factory-review-*")
 		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
-		defer os.RemoveAll(reviewSource)
+		defer os.RemoveAll(reviewDir)
 		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
 		policy := claim.Publication
 		claim.Attempt.steps.review("updating", "")
-		reviewBase, err = github.CloneReview(ctx, restprovider.PublishRequest{Repository: policy.Repository, Branch: policy.Branch, BaseBranch: policy.BaseBranch, PullNumber: policy.PullNumber}, reviewSource)
+		request := restprovider.PublishRequest{Repository: policy.Repository, Branch: policy.Branch, BaseBranch: policy.BaseBranch, PullNumber: policy.PullNumber}
+		reviewSource = filepath.Join(reviewDir, "first")
+		reviewBase, err = github.CloneReview(ctx, request, reviewSource)
+		if errors.Is(err, restprovider.ReviewRefusal(restjobs.FailureReviewMoved)) {
+			reviewSource = filepath.Join(reviewDir, "retry")
+			reviewBase, err = github.CloneReview(ctx, request, reviewSource)
+		}
 		if err != nil {
 			failure := restjobs.FailureReviewFetch
 			var refusal restprovider.ReviewRefusal
@@ -128,14 +134,17 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 					failure = restjobs.FailureAlreadyMerged
 				case restjobs.FailureReviewClosed:
 					failure = restjobs.FailureAlreadyClosed
-				case restjobs.FailureReviewChanged:
-					failure = restjobs.FailureReviewHistory
+				case restjobs.FailureReviewPermission, restjobs.FailureReviewLookup, restjobs.FailureReviewMoved, restjobs.FailureReviewChanged:
+					failure = restjobs.Failure(refusal)
 				}
 			}
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, failure)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
-		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
+		if err != nil {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
+		}
+		if remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
 		}
 		if _, statErr := os.Lstat(filepath.Join(copies, id)); errors.Is(statErr, os.ErrNotExist) {
