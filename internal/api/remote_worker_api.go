@@ -124,6 +124,8 @@ type remoteClaimResponse struct {
 	Published     string                            `json:"published,omitempty"`
 	AgentPrompt   string                            `json:"agent_prompt,omitempty"`
 	TicketHistory string                            `json:"ticket_history,omitempty"`
+	FreshCopy     bool                              `json:"fresh_copy,omitempty"`
+	TicketStart   int                               `json:"ticket_start,omitempty"`
 	Harness       *WorkerHarnessReply               `json:"harness,omitempty"`
 	Publication   *restjobs.RemotePublicationPolicy `json:"publication,omitempty"`
 	GitHubProject *remoteGitHubProjectDTO           `json:"github_project,omitempty"`
@@ -379,6 +381,7 @@ func decodeRemoteWorkerJSON(w http.ResponseWriter, r *http.Request, destination 
 }
 
 func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore) {
+	canMoveReview := r.Header.Get("Factory-Continue-PR") == "2" && r.Header.Get("Factory-Move-PR") == "1"
 	var request remoteClaimRequest
 	if !decodeRemoteWorkerJSON(w, r, &request, min(h.config.MaxRequestBodyBytes, maxRemoteWorkerRequestBytes)) {
 		return
@@ -412,6 +415,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
 			worker.continuePR = r.Header.Get("Factory-Continue-PR") == "2"
+			worker.movePR = canMoveReview
+			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
 			}
@@ -478,6 +483,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
 	h.harness.mu.Lock()
+	folders.TicketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
 	selections := h.claimableHarnessSelectionsLocked(request.WorkerID, workerReady)
@@ -515,6 +521,19 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	folders.ContinuePR = r.Header.Get("Factory-Continue-PR") == "2"
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
+	if request.ThreadSessions && canMoveReview {
+		for _, candidate := range selections {
+			if candidate.SessionRevision != 0 {
+				folders.MovedAgents = append(folders.MovedAgents, candidate.Agent)
+			}
+		}
+		folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)
+		for _, alias := range repositories {
+			if dest := h.reviewDestinationLocked(alias); dest.Provider == restjobs.ProviderGitHub {
+				folders.ReviewDestinations[alias] = dest
+			}
+		}
+	}
 	if h.harness.compute[request.WorkerID].paused {
 		// Without a selection the store hands out nothing new. It still repeats a run that this same claim got before the
 		// pause, so an answer that was lost on the way is not a lost run.
@@ -524,7 +543,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.ContinuePR || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -709,7 +728,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var harnessSettings *WorkerHarnessReply
 	job.Update = claim.Job.Request.UpdateOf != ""
 	continuing := publication != nil && publication.PullNumber != 0
-	if job.Update && !continuing || continuing && (r.Header.Get("Factory-Continue-PR") != "2" || job.ThreadID == "") {
+	if job.Update && !continuing || continuing && (r.Header.Get("Factory-Continue-PR") != "2" || publication.Moved && !canMoveReview || job.ThreadID == "") {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
@@ -798,15 +817,21 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		agentPrompt += claim.Attempt.CriteriaPrompt()
 	}
 	var history string
-	if !reply && job.ThreadPosition > 1 && claim.Harness.SessionRevision != 0 {
+	if !reply && job.ThreadPosition > 1 && (claim.Harness.SessionRevision != 0 || claim.TicketStart != 0) {
 		history, err = h.movedAgentHistory(r.Context(), claim)
 		if err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}
 	}
+	if claim.FreshCopy && (publication == nil || publication.PullNumber == 0) {
+		// Keep the real position for history, but provision a new workspace like a first run.
+		job.ThreadPosition = 1
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		TicketHistory:    history,
+		FreshCopy:        claim.FreshCopy && r.Header.Get("Factory-Fresh-Copy") == "1",
+		TicketStart:      claim.TicketStart,
 		Published:        published,
 		Harness:          harnessSettings,
 		Publication:      publication,

@@ -24,7 +24,7 @@ func (e ReviewRefusal) Unwrap() error {
 }
 
 func descriptionError(status int, err error) error {
-	if err == ErrUncertain || status < 400 || status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests {
+	if err == errGitHubThrottle || status < 400 || status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests {
 		return ErrUncertain
 	}
 	switch status {
@@ -86,10 +86,36 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 	return payload
 }
 
+// CheckMovedReview bounds the time spent waiting for GitHub in this Worker slot.
+func (g *GitHubPublisher) CheckMovedReview(ctx context.Context, p restjobs.RemotePublicationPolicy) (PullRequest, restjobs.Failure) {
+	r := PublishRequest{Repository: p.Repository, BaseBranch: p.BaseBranch, Branch: p.Branch, PullNumber: p.PullNumber}
+	for i := range 3 {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return PullRequest{}, restjobs.FailureReviewLookup
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+		lookup, cancel := context.WithTimeout(ctx, time.Second)
+		pr, err := g.readContinuation(lookup, r)
+		cancel()
+		if err == nil {
+			return pr, ""
+		}
+		if refusal, ok := err.(ReviewRefusal); ok && restjobs.Failure(refusal) != restjobs.FailureReviewLookup {
+			return PullRequest{}, restjobs.Failure(refusal)
+		}
+	}
+	return PullRequest{}, restjobs.FailureReviewLookup
+}
+
 func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest) (PullRequest, error) {
 	var pr PullRequest
 	code, _, err := g.callJSON(ctx, http.MethodGet, g.pullEndpoint(r.Repository, r.PullNumber), nil, &pr)
 	switch {
+	case err == errGitHubThrottle:
+		return PullRequest{}, ReviewRefusal(restjobs.FailureReviewLookup)
 	case code == 401 || code == 403:
 		return PullRequest{}, reviewPermission
 	case err != nil:

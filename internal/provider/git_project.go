@@ -26,6 +26,36 @@ func GitCloneBranch(ctx context.Context, token, origin, branch, destination stri
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }
 
+// clone --branch also accepts a tag. Fetch explicit branch refs into a new
+// repository, then check out the fetched commit without credentials.
+func fetchReview(ctx context.Context, token, origin, branch, commit, destination, base string) error {
+	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(destination) {
+		return errors.New("invalid review checkout")
+	}
+	dir, err := os.MkdirTemp("", "factory-fetch-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	format := "sha1"
+	if len(commit) == 64 {
+		format = "sha256"
+	}
+	if _, err := gitOutput(ctx, dir, "init", "--template=", "--object-format="+format, "--", destination); err != nil {
+		return err
+	}
+	options, env := githubGitOptions(token)
+	args := append(options, "-C", destination, "fetch", "--no-tags", "--", origin, "refs/heads/"+branch)
+	if base != "" {
+		args = append(args, "refs/heads/"+base+":refs/factory/base")
+	}
+	if err := runPrivateGit(ctx, dir, env, args...); err != nil {
+		return err
+	}
+	_, err = gitOutput(ctx, destination, "checkout", "--detach", "FETCH_HEAD")
+	return err
+}
+
 // GitUpdateBranch fetches into a fresh bare repository. Only the token-free
 // local transfer and checkout commands read the project's Git configuration.
 func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) error {

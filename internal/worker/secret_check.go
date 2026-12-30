@@ -298,7 +298,7 @@ func CheckPublication(parent context.Context, worktree, base, tip string, change
 	}
 	s := publicationScan{ctx: ctx, worktree: worktree, env: RemoteChangesEnv(scratch, scratch, common), remaining: secretscan.MaxTotal, blobs: map[int]string{}, bases: []string{base}, commits: map[string]commitObject{}, sent: map[string]bool{base: true}}
 	defer s.close()
-	// CloneReview checked this ID in the Worker's private clone. Never infer
+	// CloneUpdate checked this ID in the Worker's private clone. Never infer
 	// it from a merge parent or a remote-tracking ref in the ticket checkout.
 	if project := change.ReviewBase; project != "" && project != base {
 		if _, err := hex.DecodeString(project); err != nil || len(project) != len(base) {

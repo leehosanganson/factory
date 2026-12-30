@@ -30,7 +30,7 @@ type Check struct {
 type Change struct {
 	// ReviewHead pins delivery retries to the branch the agent actually saw.
 	ReviewHead string `json:"review_head,omitempty"`
-	// ReviewBase pins the project commit verified by CloneReview for the initial scan and delivery retries.
+	// ReviewBase pins the project commit verified by CloneUpdate for the initial scan and delivery retries.
 	ReviewBase string `json:"review_base,omitempty"`
 	JobID      string
 	Task       string
