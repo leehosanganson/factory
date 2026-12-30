@@ -92,6 +92,14 @@ Describe the pull request with these sections:
 - **How to verify** — list the commands or steps a reviewer can use to verify the change, with results where available.
 - **End-to-end test evidence** — record relevant end-to-end tests performed and their results. If none apply or could be run, say so and explain briefly; do not claim tests that were not run.
 
+Prove every requirement of the issue in **End-to-end test evidence**. Use one row for each user story check and each line of "Done when": the requirement, how you tried it in the running app, and what you saw.
+
+- Something you can see: add a screenshot of the finished result. Show phone and desktop when the layout differs.
+- Something that happens in steps or moves: add a short video of the whole step, about 5 to 20 seconds, that ends with the result.
+- Nothing to see, such as an API or a command: add the command and its output.
+
+Take pictures and videos from the running app with the final commit, not from a mock-up. Put each one beside its requirement with a one-line caption. Use test data only, because this repository is public. Do not commit these files to the branch; upload them in the description or link to them. Say openly which requirement is not done, not tried or has no picture yet.
+
 Keep each pull request scoped and reviewable; split unrelated work into separate pull requests where practical.
 
 The **Pull request format** check tests this title and these section headings (at any Markdown heading level) on every pull request. It fails until the title ends with the number, and runs again when the title or description is edited. Both **Pull request format** and **CI result** are required checks for merging into `main`. Dependabot pull requests need only a `type(slice): description` title.
