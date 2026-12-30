@@ -19,7 +19,7 @@ import (
 )
 
 // Git link projects are public repositories a person pastes as an https link.
-// The Worker clones them shallowly with the hardened settings below and never
+// The Worker clones only their default branch with the hardened settings below and never
 // pushes or sends a credential, so the result is always a download.
 const (
 	gitLinkMaxURLBytes  = 512
@@ -112,7 +112,7 @@ func checkGitLinkHost(ctx context.Context, normalized string) error {
 	return nil
 }
 
-// GitLinkCloneArgs returns the git arguments and extra environment for a shallow,
+// GitLinkCloneArgs returns the git arguments and extra environment for a filtered,
 // hook-free, credential-free, HTTPS-only clone. Redirects are off, submodules
 // are not fetched, and no tags are read. The URL follows "--" so it cannot be
 // read as an option.
@@ -127,7 +127,7 @@ func GitLinkCloneArgs(normalized, dest string) ([]string, []string) {
 		"-c", "core.fsmonitor=false",
 		"-c", "credential.helper=",
 		"-c", "submodule.recurse=false",
-		"clone", "--quiet", "--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules",
+		"clone", "--quiet", "--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules",
 		"--", normalized, dest,
 	}
 	env := []string{

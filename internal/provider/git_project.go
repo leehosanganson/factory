@@ -19,9 +19,11 @@ func GitCloneBranch(ctx context.Context, token, origin, branch, destination stri
 	}
 	defer os.RemoveAll(dir)
 	options, env := githubGitOptions(token)
-	args := append(options, "clone", "--template=", "--single-branch", "--branch", branch)
+	args := append(options, "clone", "--template=", "--single-branch", "--no-tags", "--branch", branch)
 	if shallow {
 		args = append(args, "--depth=1")
+	} else {
+		args = append(args, "--filter=blob:none")
 	}
 	return runPrivateGit(ctx, dir, env, append(args, "--", origin, destination)...)
 }

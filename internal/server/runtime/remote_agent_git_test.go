@@ -366,6 +366,7 @@ func TestReviewCheckout(t *testing.T) {
 			bare := localPush(t, root)
 			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
 			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
+			base := previous
 			c := &agentGitController{delivery: true}
 			p := restprovider.NewGitHubPublisher("fake", nil, nil)
 			if mode == "returning" || mode == "dirty" {
@@ -384,9 +385,18 @@ func TestReviewCheckout(t *testing.T) {
 			if mode == "returning" {
 				previous = strings.TrimSpace(run("rev-parse", "HEAD"))
 			}
+			run("checkout", "-q", "--detach", base)
+			mustWrite(t, filepath.Join(root, "gone.txt"), "upstream only\n", 0600)
+			run("commit", "-qam", "advance main")
+			main := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			var prompt string
-			runScriptAttempt(t, c, 1, scriptAgent{script: "grep -qx human keep.txt", prompt: &prompt}, []string{"true"}, root, results, p)
+			script := fmt.Sprintf(`export GIT_NO_LAZY_FETCH=1
+				grep -qx human keep.txt
+				test "$(git rev-parse origin/main)" = %s
+				test "$(git merge-base origin/main HEAD)" = %s
+				test "$(git diff --no-renames --name-only %s --)" = keep.txt`, main, base, base)
+			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, []string{"true"}, root, results, p)
 			switch mode {
 			case "dirty", "rewritten":
 				want := "review_history"

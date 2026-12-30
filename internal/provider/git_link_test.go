@@ -92,7 +92,7 @@ func TestGitLinkCloneArgsAreHardened(t *testing.T) {
 	for _, want := range []string{
 		"protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false",
 		"core.hooksPath=/dev/null", "credential.helper=", "submodule.recurse=false",
-		"--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules",
+		"--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("clone args %q lack %q", joined, want)
@@ -150,7 +150,7 @@ func TestCloneGitLinkRefusesNonPublicHostBeforeGit(t *testing.T) {
 	}
 }
 
-func TestCloneGitLinkRunsShallowHardenedClone(t *testing.T) {
+func TestCloneGitLinkRunsFilteredHardenedClone(t *testing.T) {
 	publicResolver(t)
 	argvLog := fakeGit(t, `for d; do :; done; mkdir -p "$d"; printf 'x' > "$d/file.txt"`)
 	dest := filepath.Join(t.TempDir(), "repository")
@@ -162,7 +162,7 @@ func TestCloneGitLinkRunsShallowHardenedClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := strings.Split(strings.TrimSpace(string(logged)), "\n")
-	for _, want := range []string{"--depth=1", "--no-tags", "credential.helper=", "protocol.allow=never", "--"} {
+	for _, want := range []string{"--filter=blob:none", "--no-tags", "credential.helper=", "protocol.allow=never", "--"} {
 		if !slices.Contains(args, want) {
 			t.Errorf("git argv %q lacks %q", args, want)
 		}

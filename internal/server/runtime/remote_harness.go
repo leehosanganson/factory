@@ -27,9 +27,6 @@ import (
 // fetched commit can stay; divergent or dirty work must not be reset.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
-	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
-		return false
-	}
 	if git("merge-base", "--is-ancestor", head, "HEAD") == nil {
 		return true
 	}
@@ -37,7 +34,7 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 		return false
 	}
 	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
-	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+	return err == nil && dirty == "" && git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "-c", "remote.factory.url="+source, "checkout", "--no-overwrite-ignore", "--detach", head) == nil
 }
 
 func ticketHistory(prompt, history string) string {
@@ -111,7 +108,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 		defer os.RemoveAll(reviewSource)
-		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
+		// Check ancestry in a credential-isolated clone, not the ticket copy.
 		policy := claim.Publication
 		if github.CloneReview(ctx, policy.Repository, policy.Branch, reviewSource) != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
@@ -137,6 +134,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	default:
 		ws, err = manager.CreateContext(ctx, id)
+	}
+	if err == nil && claim.GitProject != nil {
+		err = ws.PrepareHistory(ctx, root, "", "")
+	} else if err == nil && claim.Publication != nil && claim.Publication.Provider == "github" {
+		err = ws.PrepareHistory(ctx, root, reviewSource, claim.Publication.BaseBranch)
 	}
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)

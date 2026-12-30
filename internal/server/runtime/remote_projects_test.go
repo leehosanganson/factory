@@ -323,7 +323,7 @@ func runProjectAttemptScenario(t *testing.T, operatorIdentity bool) {
 	state := os.Getenv("XDG_STATE_HOME")
 	captured := filepath.Join(resolvedTempDir(t), "env.txt")
 	harnessPath := filepath.Join(state, "agent")
-	script := fmt.Sprintf("#!/bin/sh\nset -eu\nenv > %q\necho agent > change.txt\nprintf 'agent reply\\n'\n", captured)
+	script := fmt.Sprintf("#!/bin/sh\nset -eu\nenv > %q\ngit merge-base --is-ancestor origin/main HEAD\necho agent > change.txt\nprintf 'agent reply\\n'\n", captured)
 	if err := os.WriteFile(harnessPath, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -334,14 +334,15 @@ func runProjectAttemptScenario(t *testing.T, operatorIdentity bool) {
 	defer controller.Close()
 
 	config := restserver.RemoteWorkerConfig{
-		ControllerBaseURL: controller.URL,
-		AllowInsecureHTTP: true,
-		SharedSecretFile:  secretFile,
-		WorkerID:          "project-worker",
-		MaxConcurrentJobs: 1,
-		Repositories:      map[string]string{"widget-two": t.TempDir()},
-		HarnessProfiles:   map[string]restserver.RemoteHarnessConfig{"agent": {Adapter: "pi", Executable: harnessPath, Repositories: []string{"widget-two"}}},
-		Limits:            restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
+		ControllerBaseURL:  controller.URL,
+		VerificationChecks: [][]string{{"git", "merge-base", "--is-ancestor", "origin/main", "HEAD"}},
+		AllowInsecureHTTP:  true,
+		SharedSecretFile:   secretFile,
+		WorkerID:           "project-worker",
+		MaxConcurrentJobs:  1,
+		Repositories:       map[string]string{"widget-two": t.TempDir()},
+		HarnessProfiles:    map[string]restserver.RemoteHarnessConfig{"agent": {Adapter: "pi", Executable: harnessPath, Repositories: []string{"widget-two"}}},
+		Limits:             restserver.RemoteWorkerLimits{JobTimeout: "1m", HarnessOutputBytes: 4096},
 	}
 	client, err := newRemoteWorkerClient(config, []byte(secret))
 	if err != nil {
@@ -446,13 +447,19 @@ func TestRemoteWorkerRejectsProjectClaimsWithoutCapability(t *testing.T) {
 	}
 }
 
-// TestRemoteProjectUpdateNeedsNoLazyFetch proves the checkout is a full clone: a
-// blob that upstream added after the clone is fetched by the token-bearing
-// update, and checkout, clean, and reads then work with the origin removed.
+// The update must bring new files, but not the contents of superseded files.
 // The marker shows the update reused the checkout rather than cloning again.
 func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 	remotes, seed := projectRemote(t)
-	useProjectGitHub(t, remotes, "http://127.0.0.1:1")
+	bare := filepath.Join(remotes, "octo", "widget.git")
+	projectGit(t, bare, "config", "uploadpack.allowFilter", "true")
+	old := projectGit(t, seed, "rev-parse", "HEAD:README.md")
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("current\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	projectGit(t, seed, "commit", "-qam", "replace readme")
+	projectGit(t, seed, "push", "-q", bare, "main")
+	useProjectGitHub(t, "file://"+remotes, "http://127.0.0.1:1")
 	project := testProject("widget-blobs")
 	path, err := prepareRemoteProject(context.Background(), project)
 	if err != nil {
@@ -469,7 +476,6 @@ func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 	}
 	projectGit(t, seed, "add", "docs/new.txt")
 	projectGit(t, seed, "commit", "-q", "-m", "add docs")
-	bare := filepath.Join(remotes, "octo", "widget.git")
 	projectGit(t, seed, "push", "-q", bare, "main")
 
 	if _, err := prepareRemoteProject(context.Background(), project); err != nil {
@@ -482,6 +488,9 @@ func TestRemoteProjectUpdateNeedsNoLazyFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Rename(bare+".away", bare) })
+	if objects := projectGit(t, path, "rev-list", "--objects", "--missing=print", "HEAD"); !strings.Contains(objects, "?"+old) {
+		t.Fatal("downloaded the superseded README")
+	}
 	if got := projectGit(t, path, "show", "HEAD:docs/new.txt"); got != "fresh-upstream-content" {
 		t.Fatalf("new blob not local: %q", got)
 	}

@@ -317,6 +317,47 @@ func (m *Manager) createRevisionContext(ctx context.Context, jobID string, gener
 	return workspace, nil
 }
 
+func (w Workspace) PrepareHistory(ctx context.Context, root, review, branch string) error {
+	if branch == "" {
+		name, err := gitOutputContext(ctx, root, "symbolic-ref", "--short", "HEAD")
+		if err != nil {
+			return err
+		}
+		branch = name
+	}
+	// The detached checkout already has its files. Add commits and trees only,
+	// without persisting a URL or replacing the index or any unsent work.
+	fetch := func(source, ref string) error {
+		shallow, err := gitOutputContext(ctx, w.WorktreePath, "rev-parse", "--is-shallow-repository")
+		if err != nil {
+			return err
+		}
+		args := []string{"-c", "core.hooksPath=/dev/null", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
+			"-c", "remote.factory.url=" + source, "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules",
+			"--filter=blob:none", "--upload-pack=git -c uploadpack.allowFilter=true upload-pack"}
+		if shallow == "true" {
+			args = append(args, "--unshallow")
+		}
+		return runGit(ctx, w.WorktreePath, append(args, "factory", ref)...)
+	}
+	if review != "" {
+		if err := fetch(review, "HEAD"); err != nil {
+			return err
+		}
+	}
+	if err := fetch(root, "+HEAD:refs/remotes/origin/"+branch); err != nil {
+		return err
+	}
+	marker, err := os.OpenFile(filepath.Join(w.WorktreePath, ".git", "factory-history"), os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, os.ErrExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return marker.Close()
+}
+
 // VerifyResultDirectory accepts only the exact direct job directory beneath the
 // managed results root and validates its protected filesystem identity.
 func (m *Manager) VerifyResultDirectory(path string) error {

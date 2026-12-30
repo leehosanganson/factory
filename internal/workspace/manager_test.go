@@ -101,6 +101,54 @@ func TestConcurrentJobStartsInOneCheckout(t *testing.T) {
 	}
 }
 
+func TestPrepareHistoryKeepsUnsentWork(t *testing.T) {
+	now := time.Now()
+	manager, repo, _ := testManager(t, &now, nil)
+	old := gitText(t, repo, "rev-parse", "HEAD:original.txt")
+	write := func(dir, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "original.txt"), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(repo, "base")
+	gitTest(t, repo, "commit", "-qam", "base")
+	ws, err := manager.Create(testJobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := ws.WorktreePath
+	write(work, "unsent")
+	gitTest(t, work, "-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qam", "unsent")
+	head := gitText(t, work, "rev-parse", "HEAD")
+	write(work, "draft")
+	write(repo, "upstream")
+	gitTest(t, repo, "commit", "-qam", "upstream")
+	if err := ws.PrepareHistory(t.Context(), repo, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitText(t, work, "merge-base", "origin/main", "HEAD"); got != ws.SourceRevision.Commit {
+		t.Fatalf("merge base = %s", got)
+	}
+	if objects := gitText(t, work, "rev-list", "--objects", "--missing=print", "origin/main"); !strings.Contains(objects, "?"+old) {
+		t.Fatal("old blob copied or history still shallow")
+	}
+	gitTest(t, repo, "checkout", "-q", "--orphan", "replacement")
+	gitTest(t, repo, "commit", "-qm", "unrelated")
+	if err := ws.PrepareHistory(t.Context(), repo, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitText(t, work, "rev-parse", "origin/main"); got != gitText(t, repo, "rev-parse", "HEAD") {
+		t.Fatal("still comparing with stale main")
+	}
+	if err := runGit(t.Context(), work, "merge-base", "origin/main", "HEAD"); err == nil {
+		t.Fatal("unrelated main has a merge base")
+	}
+	if data, err := os.ReadFile(filepath.Join(work, "original.txt")); err != nil || string(data) != "draft" || gitText(t, work, "rev-parse", "HEAD") != head {
+		t.Fatal("history refresh changed unsent work")
+	}
+}
+
 func TestCreateRevisionMaterializesCapturedTreeInPrivateRepository(t *testing.T) {
 	now := time.Now().UTC()
 	manager, repo, _ := testManager(t, &now, nil)
