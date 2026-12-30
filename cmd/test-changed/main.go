@@ -30,10 +30,10 @@ func output(name string, args ...string) []byte {
 }
 
 // testEvent is a line of `go test -json`.
-type testEvent struct{ Action, Package, Test, Output string }
+type testEvent struct{ Action, Package, ImportPath, Test, Output string }
 
-// report turns `go test -json` into text with one line for a test that passed. It repeats everything that failed
-// at the end, so that a check that keeps only the end of long output still shows what failed.
+// report streams the text in `go test -json` and repeats everything that failed at the end, so that a check
+// that keeps only the end of long output still shows it.
 func report(in io.Reader, out io.Writer) (tested bool, err error) {
 	held, failed := map[string]string{}, ""
 	lines := bufio.NewReader(in)
@@ -43,37 +43,25 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		if json.Unmarshal(line, &event) != nil || event.Action == "" {
 			_, _ = out.Write(line)
 		}
-		test := event.Package + " " + event.Test
-		switch {
-		case event.Action == "build-output":
-			failed += event.Output
-			fmt.Fprint(out, event.Output)
-		case event.Action == "output":
-			held[test] += event.Output
-		case event.Action == "run":
+		fmt.Fprint(out, event.Output)
+		source := event.Package + event.ImportPath + " " + event.Test
+		switch event.Action {
+		case "output", "build-output":
+			held[source] += event.Output
+		case "run":
 			tested = true
-		case event.Action == "fail":
+		case "pass", "skip":
+			delete(held, source)
+		case "fail", "build-fail":
 			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
 			for _, stopped := range slices.Sorted(maps.Keys(held)) {
-				if stopped == test || event.Test == "" && strings.HasPrefix(stopped, test) {
+				if stopped == source || event.Test == "" && strings.HasPrefix(stopped, source) {
 					failed += held[stopped]
-					fmt.Fprint(out, held[stopped])
 					delete(held, stopped)
 				}
 			}
-		case event.Action == "pass", event.Action == "skip":
-			if event.Test == "" {
-				fmt.Fprint(out, strings.TrimPrefix(held[test], "PASS\n"))
-			} else if at := strings.LastIndex(held[test], "--- "); at >= 0 && !strings.Contains(event.Test, "/") {
-				line, _, _ := strings.Cut(held[test][at:], "\n")
-				fmt.Fprintln(out, line)
-			}
-			delete(held, test)
 		}
 		if readErr != nil {
-			for _, test := range slices.Sorted(maps.Keys(held)) {
-				fmt.Fprint(out, held[test])
-			}
 			if failed != "" {
 				fmt.Fprint(out, "\nFailed:\n", failed)
 			}

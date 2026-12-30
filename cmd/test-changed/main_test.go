@@ -172,7 +172,9 @@ func TestReport(t *testing.T) {
 			if err != nil || tested != tc.tested {
 				t.Fatalf("tested %v, %v\n%s", tested, err, out.String())
 			}
-			if got := out.String(); !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || !strings.Contains(got[max(0, strings.Index(got, "\nFailed:\n")):], tc.after) || strings.Contains(got, "noise") {
+			got := out.String()
+			_, repeated, found := strings.Cut(got, "\nFailed:\n")
+			if !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || found != (tc.after != "") || !strings.Contains(repeated, tc.after) || strings.Contains(repeated, "noise") {
 				t.Fatalf("got %s", got)
 			}
 		})
