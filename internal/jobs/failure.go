@@ -6,65 +6,77 @@ import "slices"
 type Failure string
 
 const (
-	FailureReviewClosed     Failure = "review_closed"
-	FailureReviewMerged     Failure = "review_merged"
-	FailureReviewChanged    Failure = "review_changed"
-	FailureReviewLookup     Failure = "review_lookup"
-	FailureReviewPermission Failure = "review_permission"
-	FailureReviewHistory    Failure = "review_history"
-	FailureReviewLocal      Failure = "review_local"
-	FailureReviewFetch      Failure = "review_fetch"
-	FailureFetchTimeout     Failure = "review_fetch_timeout"
-	FailureUpdateWorker     Failure = "update_worker"
-	FailureNoChanges        Failure = "no_changes"
-	FailureTimeout          Failure = "timeout"
-	FailureChecks           Failure = "checks"
-	FailureStart            Failure = "start"
-	FailureService          Failure = "service"
-	FailureSave             Failure = "save"
-	FailurePublish          Failure = "publish"
-	FailureSecret           Failure = "secret"
-	FailurePushRefused      Failure = "push_refused"
-	FailureFreshSpace       Failure = "fresh_space"
-	FailureWorkspace        Failure = "workspace"
-	FailureWorker           Failure = "worker_lost"
-	FailureSandbox          Failure = "sandbox"
-	FailureAccess           Failure = "access"
-	FailureUnknown          Failure = "unknown"
+	FailureReviewClosed       Failure = "review_closed"
+	FailureReviewMerged       Failure = "review_merged"
+	FailureReviewChanged      Failure = "review_changed"
+	FailureReviewLookup       Failure = "review_lookup"
+	FailureReviewPermission   Failure = "review_permission"
+	FailureReviewHistory      Failure = "review_history"
+	FailureReviewLocal        Failure = "review_local"
+	FailureReviewFetch        Failure = "review_fetch"
+	FailureFetchTimeout       Failure = "review_fetch_timeout"
+	FailureFreshSpace         Failure = "fresh_space"
+	FailureUpdateWorker       Failure = "update_worker"
+	FailureWorkflowPermission Failure = "workflow_permission"
+	FailureNotFound           Failure = "publication_missing"
+	FailureNoChanges          Failure = "no_changes"
+	FailureTimeout            Failure = "timeout"
+	FailureChecks             Failure = "checks"
+	FailureStart              Failure = "start"
+	FailureService            Failure = "service"
+	FailureSave               Failure = "save"
+	FailurePublish            Failure = "publish"
+	FailureSecret             Failure = "secret"
+	FailurePushRefused        Failure = "push_refused"
+	FailureWorkspace          Failure = "workspace"
+	FailureWorker             Failure = "worker_lost"
+	FailureSandbox            Failure = "sandbox"
+	FailureAccess             Failure = "access"
+	FailureUnknown            Failure = "unknown"
 )
 
 var failureReasons = map[Failure]string{
-	FailureReviewClosed:     "The pull request is closed.",
-	FailureReviewMerged:     "The pull request was merged.",
-	FailureReviewChanged:    "The pull request changed. Review it on GitHub.",
-	FailureReviewLookup:     "Factory could not read the pull request. Check GitHub access.",
-	FailureReviewPermission: "GitHub denied access. Check permissions.",
-	FailureReviewHistory:    "The branch no longer contains the reviewed commit. Check its history on GitHub.",
-	FailureReviewLocal:      "This computer has work that could be lost. Check its saved copy.",
-	FailureReviewFetch:      "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
-	FailureFetchTimeout:     "Factory ran out of time fetching the pull request branch. Try again.",
-	FailureUpdateWorker:     "This computer needs an update.",
-	FailureNoChanges:        "The agent finished without changing any files, so there is no pull request.",
-	FailureTimeout:          "The run reached its time limit.",
-	FailureChecks:           "A check failed.",
-	FailureStart:            "The agent could not start.",
-	FailureService:          "The AI service refused the request or ran out of quota.",
-	FailureSave:             "Factory could not save the result.",
-	FailurePublish:          "Factory could not confirm that the changes were published.",
-	FailureSecret:           "Factory found a possible secret and did not send the work.",
-	FailurePushRefused:      "The provider refused the push.",
-	FailureFreshSpace:       "This computer needs at least 1 GiB free for a fresh start. Free some space and try again.",
-	FailureWorkspace:        "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
-	FailureWorker:           "Factory lost contact with its helper, the program that runs the agents.",
-	FailureSandbox:          "The sandbox or AI service was unavailable.",
-	FailureAccess:           "The person this run was for can no longer open this project.",
-	FailureUnknown:          "Factory does not know why this run failed.",
+	FailureReviewClosed:       "The pull request is closed.",
+	FailureReviewMerged:       "The pull request was merged.",
+	FailureReviewChanged:      "The pull request changed. Review it on GitHub.",
+	FailureReviewLookup:       "Factory could not read the pull request. Check GitHub access.",
+	FailureReviewPermission:   "GitHub denied access. Check permissions.",
+	FailureReviewHistory:      "The branch no longer contains the reviewed commit. Check its history on GitHub.",
+	FailureReviewLocal:        "This computer has work that could be lost. Check its saved copy.",
+	FailureReviewFetch:        "Factory could not fetch the pull request branch. Check the branch and GitHub access.",
+	FailureFetchTimeout:       "Factory ran out of time fetching the pull request branch. Try again.",
+	FailureFreshSpace:         "This computer needs at least 1 GiB free for a fresh start. Free some space and try again.",
+	FailureUpdateWorker:       "This computer needs an update.",
+	FailureNotFound:           "Factory could not find this change on the provider.",
+	FailureWorkflowPermission: "GitHub does not let Factory change workflow files. Allow Workflows for the GitHub app or token, or download the change.",
+	FailureNoChanges:          "The agent finished without changing any files, so there is no pull request.",
+	FailureTimeout:            "The run reached its time limit.",
+	FailureChecks:             "A check failed.",
+	FailureStart:              "The agent could not start.",
+	FailureService:            "The AI service refused the request or ran out of quota.",
+	FailureSave:               "Factory could not save the result.",
+	FailurePublish:            "Factory could not confirm that the changes were published.",
+	FailureSecret:             "Factory found a possible secret and did not send the work.",
+	FailurePushRefused:        "The provider refused the push.",
+	FailureWorkspace:          "Factory could not open the project folder or repository. The log of Factory's helper may say why.",
+	FailureWorker:             "Factory lost contact with its helper, the program that runs the agents.",
+	FailureSandbox:            "The sandbox or AI service was unavailable.",
+	FailureAccess:             "The person this run was for can no longer open this project.",
+	FailureUnknown:            "Factory does not know why this run failed.",
+}
+
+func (f Failure) PushRefused() bool {
+	return f == FailurePushRefused || f == FailureWorkflowPermission
 }
 
 // PublicationRefused means the Worker knows it made no provider write.
 func (f Failure) PublicationRefused() bool {
+	return f.PushRefused() || f.ReviewRefused()
+}
+
+func (f Failure) ReviewRefused() bool {
 	switch f {
-	case FailurePushRefused, FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
+	case FailureReviewClosed, FailureReviewMerged, FailureReviewChanged, FailureReviewLookup, FailureReviewPermission:
 		return true
 	}
 	return false

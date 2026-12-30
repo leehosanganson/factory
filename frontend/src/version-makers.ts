@@ -42,3 +42,18 @@ export function makerWords(who: string, makers: Maker[] = []): string[] {
   ];
   return sentences.length > 1 ? sentences.map((sentence) => sentence + '.') : sentences;
 }
+
+export type Change = { time?: string; by?: string };
+// A version is stored right after its file is written.
+const sameSaveMs = 2000;
+
+// newestChange is when a note last changed and who did it. The newest version knows both. listed is the time of the
+// file: when that is later, something outside Factory wrote it, and nobody knows who.
+export function newestChange(listed?: string, version?: { time: string; who: string; makers?: Maker[] }): Change {
+  if (!version || Date.parse(listed ?? '') > Date.parse(version.time) + sameSaveMs) return { time: listed };
+  const makers = version.makers ?? [];
+  const names = [...new Set([...makers.filter(({ agent }) => !agent).map(({ name }) => name), ...makers.flatMap(({ agent }) => agent ?? [])])];
+  // One name out of several unknown ones would read as if that person did it alone.
+  const known = names.length > 0 && !names.some(name => [noNames, unknownPerson, unknownAgent].includes(name));
+  return { time: version.time, by: known ? list(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names) : undefined };
+}

@@ -223,7 +223,9 @@ func checkMark(outcome string) string {
 
 func checkWords(outcome string) string {
 	switch outcome {
-	case "passed", "failed", "canceled":
+	case "not_completed":
+		return "did not finish"
+	case "passed", "failed", "canceled", "skipped":
 		return outcome
 	}
 	return "did not run"

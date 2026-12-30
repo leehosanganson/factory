@@ -125,12 +125,20 @@ func movedTicketFresh(t *testing.T, mode string) {
 			t.Fatal(err)
 		}
 	}
+	before, err := f.store.GetThread(f.thread)
+	if err != nil {
+		t.Fatal(err)
+	}
 	answers := make(chan int, 2)
 	for range 2 {
 		go func() { answers <- call("alice", "POST", body).Code }()
 	}
 	if x, y := <-answers, <-answers; !(x == 204 && y == 409 || x == 409 && y == 204) {
 		t.Fatalf("confirmations: %d, %d", x, y)
+	}
+	after, err := f.store.GetThread(f.thread)
+	if err != nil || !after.Thread.UpdatedAt.After(before.Thread.UpdatedAt) || after.Thread.UpdatedBy != (restjobs.Changer{Kind: restjobs.ChangerPerson, ID: "alice"}) {
+		t.Fatalf("confirmation did not update ticket: %v by %+v, previously %v: %v", after.Thread.UpdatedAt, after.Thread.UpdatedBy, before.Thread.UpdatedAt, err)
 	}
 	claim("full", 204)
 	if got := finishPostgresHTTPWorkerJob(t, h, busy[0]); got.Code != 204 && got.Code != 200 {

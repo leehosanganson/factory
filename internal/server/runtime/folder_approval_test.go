@@ -435,6 +435,7 @@ func TestFolderFollowUpListsWhatItsBranchBrings(t *testing.T) {
 		f := newFolderTicket(t, folderTicketMemory(t))
 		list(f, "one.txt", writeEdit("one.txt", "1\n"))
 		f.operate("apply", f.runs[0])
+		f.checks = [][]string{{"sh", "-c", `printf 'two.txt\0' | cmp - "$FACTORY_CHANGED_FILES"`}}
 		list(f, "two.txt", writeEdit("two.txt", "2\n"))
 		f.approveAndClose()
 		if !f.has("one.txt") || !f.has("two.txt") {

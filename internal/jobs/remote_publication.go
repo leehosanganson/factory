@@ -76,6 +76,7 @@ func movedReview(ctx context.Context, tx *sql.Tx, job string, destination Remote
 }
 
 type RemotePublicationResult struct {
+	NotSent   bool             `json:"not_sent,omitempty"`
 	Held      *HeldPublication `json:"held,omitempty"`
 	Outcome   *ProviderOutcome `json:"outcome,omitempty"`
 	Uncertain bool             `json:"uncertain,omitempty"`
@@ -108,6 +109,17 @@ func recordRemotePublicationResult(ctx context.Context, tx *sql.Tx, a AttemptHan
 	var policy RemotePublicationPolicy
 	if json.Unmarshal([]byte(policyJSON), &policy) != nil || !policy.valid() || policy.Provider == "" || policy.Repository != intent.Repository || policy.Provider != intent.Provider {
 		return ErrInvalidInput
+	}
+	if result.NotSent {
+		// The Worker stopped before dispatch. Clear only this live attempt's unused intent.
+		if intent.Uncertain {
+			return ErrInvalidTransition
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM factory_deliveries WHERE job_id=$1 AND generation=$2 AND state='initial'", a.JobID, a.Generation); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, "DELETE FROM factory_job_provider_attempts WHERE job_id=$1", a.JobID)
+		return err
 	}
 	if result.Outcome != nil {
 		p := result.Outcome

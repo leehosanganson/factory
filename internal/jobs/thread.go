@@ -25,14 +25,16 @@ const (
 // AgentAutomatic is the Thread agent that lets the Controller pick the first ready agent.
 const AgentAutomatic = "automatic"
 
-// Thread is an ordered user-facing work context. Its status and updated time
-// are projections of its retained Jobs; completion is explicit lifecycle state.
+// Thread is an ordered user-facing work context. Its status comes from retained Jobs.
+// Fields, comments, criteria, replies and run transitions count as changes.
 type Thread struct {
 	BlockerFields
-	ID          string       `json:"id"`
-	Submitter   string       `json:"submitted_by"`
-	CreatedAt   time.Time    `json:"created_at"`
+	ID        string    `json:"id"`
+	Submitter string    `json:"submitted_by"`
+	CreatedAt time.Time `json:"created_at"`
+	// UpdatedAt is when the ticket itself last changed; see threadChange.
 	UpdatedAt   time.Time    `json:"updated_at"`
+	UpdatedBy   Changer      `json:"-"`
 	JobIDs      []string     `json:"job_ids"`
 	State       ThreadState  `json:"state,omitempty"`
 	Status      ThreadStatus `json:"status"`
@@ -88,6 +90,7 @@ type ThreadSummary struct {
 	Status          ThreadStatus     `json:"status"`
 	CreatedAt       time.Time        `json:"created_at"`
 	UpdatedAt       time.Time        `json:"updated_at"`
+	UpdatedBy       Changer          `json:"-"`
 	StartedAt       *time.Time       `json:"started_at,omitempty"`
 	CompletedAt     *time.Time       `json:"completed_at,omitempty"`
 	// Priority, Labels and Position are the board fields; see Thread.
@@ -145,7 +148,7 @@ const (
 
 // ThreadCheck names the check state of a finished Thread from its latest Job. It is
 // ThreadCheckNotChecked when that Job ran no checks, ThreadCheckFailed when a check
-// did not pass, and ThreadCheckPassed with the number of checks when every check passed.
+// failed or was interrupted, and ThreadCheckPassed with the number of checks when every check passed.
 // It is empty for a deliberate choice to check it yourself, a notebook, and a Thread
 // that is not finished. The count is zero unless the state is ThreadCheckPassed.
 func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
@@ -165,10 +168,16 @@ func ThreadCheck(jobs []Snapshot, status ThreadStatus) (string, int) {
 		}
 		return ThreadCheckNotChecked, 0
 	}
+	skipped := false
 	for _, check := range evidence.Checks {
-		if check.Outcome != VerificationPassed {
+		if check.Outcome == VerificationNotCompleted && check.Detail == VerificationSkippedDetail {
+			skipped = true
+		} else if check.Outcome != VerificationPassed {
 			return ThreadCheckFailed, 0
 		}
+	}
+	if skipped {
+		return ThreadCheckNotChecked, 0
 	}
 	return ThreadCheckPassed, len(evidence.Checks)
 }
@@ -362,6 +371,8 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
+	// changed is the last change of the fields; see threadChange for what else counts.
+	changed threadChange
 	ticketWait
 	pendingStops    int
 	unsettled       bool // a removed run may have sent work that was never confirmed
@@ -470,8 +481,9 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	if page.HasMore {
 		entries = entries[:limit]
 	}
+	changes := m.threadChangesLocked(entries)
 	for _, entry := range entries {
-		summary := threadSummary(m.threadSnapshotLocked(entry))
+		summary := threadSummary(m.threadWithChangeLocked(entry, changes[entry.id]))
 		summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
 		page.Threads = append(page.Threads, summary)
 		page.NextSequence = uint64(entry.position)
@@ -518,7 +530,7 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	summary := ThreadSummary{
-		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt,
+		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
 		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
@@ -665,6 +677,7 @@ func (m *LocalManager) ReopenKeptThreadAs(id, principalID string, operator bool,
 			return ThreadSnapshot{}, ErrPlanRunning
 		}
 		thread.completedAt, thread.completedBy, thread.keptJobID = nil, "", ""
+		thread.mark(Changer{ChangerPerson, principalID})
 		m.touchThreadLocked(id)
 		// Tickets that have not started wait for this one again.
 		for dependent := range thread.dependents {
@@ -738,6 +751,7 @@ func (m *LocalManager) changeThreadOwner(id, actorID string, operator bool, chan
 		if !change.Chosen {
 			thread.ownerBy, thread.ownerAt = "", nil
 		}
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	result := m.threadSnapshotLocked(thread)
@@ -772,6 +786,7 @@ func (m *LocalManager) AssignThreadDatesAs(id, actorID string, operator bool, du
 	}
 	if thread.dueDate != dueDate || thread.startDate != start {
 		thread.dueDate, thread.startDate = dueDate, start
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	return m.threadSnapshotLocked(thread), nil
@@ -839,7 +854,7 @@ func (m *LocalManager) AdmitThreadAs(idempotencyKey, principalID string, request
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Microsecond)
 	created := Snapshot{ID: jobID, Submitter: principalID, Request: normalized, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: threadID}
 	thread := &threadRecord{criteria: lines, initialCriteria: input, id: threadID, submitter: principalID, createdAt: now, initialJobID: jobID, jobIDs: []string{jobID}, position: m.newThreadPositionLocked(now)}
@@ -945,10 +960,14 @@ func (m *LocalManager) makeThreadRoomLocked(needed uint64, protected *job) bool 
 }
 
 func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot {
+	return m.threadWithChangeLocked(thread, m.threadChangesLocked([]*threadRecord{thread})[thread.id])
+}
+
+func (m *LocalManager) threadWithChangeLocked(thread *threadRecord, row *threadRow) ThreadSnapshot {
 	result := ThreadSnapshot{
 		Thread: Thread{
 			ID: thread.id, Submitter: thread.submitter, CreatedAt: thread.createdAt,
-			UpdatedAt: thread.createdAt, JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
+			JobIDs: append([]string{}, thread.jobIDs...), CompletedBy: thread.completedBy, KeptJobID: thread.keptJobID,
 			Owner: thread.owner, OwnerChangedBy: thread.ownerBy, DueDate: thread.dueDate, StartDate: thread.startDate,
 			Task: thread.task, Repository: thread.repository, Agent: thread.agent, Via: thread.via,
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position, Backlog: thread.backlog,
@@ -973,11 +992,10 @@ func (m *LocalManager) threadSnapshotLocked(thread *threadRecord) ThreadSnapshot
 			continue
 		}
 		result.Jobs = append(result.Jobs, cloneSnapshot(entry.snapshot))
-		if entry.snapshot.UpdatedAt.After(result.Thread.UpdatedAt) {
-			result.Thread.UpdatedAt = entry.snapshot.UpdatedAt
-		}
 	}
 	result.Thread.Status = DeriveThreadStatus(result.Jobs, nil)
+	row.change.noteThread(result.Thread, result.Jobs, row.commentJob)
+	row.change.apply(&result.Thread)
 	return result
 }
 

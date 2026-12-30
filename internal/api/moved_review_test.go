@@ -74,7 +74,11 @@ func TestPostgresMovedReview(t *testing.T) {
 				if how == "uncertain" {
 					status, result = restjobs.StatusFailed, restjobs.RemotePublicationResult{Uncertain: true}
 				}
-				if err := s.FinishRemotePublicationAttempt(attempt, status, restjobs.VerificationEvidence{}, result); err != nil {
+				evidence := restjobs.VerificationEvidence{}
+				if c.Job.ID == initial.Job.ID {
+					evidence.Checks = []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationPassed, Output: "Birch passed", DurationMS: 1234}}
+				}
+				if err := s.FinishRemotePublicationAttempt(attempt, status, evidence, result); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -212,7 +216,18 @@ func TestPostgresMovedReview(t *testing.T) {
 					a := c.Attempt
 					body := fmt.Sprintf(`{"generation":%d,"owner_token":%q,"worker_id":%q,"boot_id":%q,"status":"failed","evidence":{"failure":%q,"checks":[],"limitations":[%q]}}`, a.Generation, a.OwnerToken, a.WorkerID, a.BootID, failure, restjobs.LimitationAgentNotVerdict)
 					w := remoteRequest(h, "/v1/worker/attempts/"+c.Job.ID+"/finish", body, remoteTestSecret)
-					if w.Code != 200 || !strings.Contains(detail(), failure.Reason()) {
+					bodyAfter := detail()
+					var ticket struct{ Jobs []submitterThreadJobResponse }
+					if err := json.Unmarshal([]byte(bodyAfter), &ticket); err != nil || len(ticket.Jobs) < 4 {
+						t.Fatalf("missing runs after %s: %v", failure, err)
+					}
+					if ticket.Jobs[len(ticket.Jobs)-2].Delivery != nil {
+						t.Fatalf("offered a delivery for a failed preparation: %s", failure)
+					}
+					if v := ticket.Jobs[1].Verification; v == nil || len(v.Checks) != 1 || v.Checks[0].Output != "Birch passed" || v.Checks[0].DurationMS != 1234 {
+						t.Errorf("lost the earlier computer's check result after %s", failure)
+					}
+					if w.Code != 200 || !strings.Contains(bodyAfter, failure.Reason()) {
 						t.Fatalf("missing reason for %s; status %d", failure, w.Code)
 					}
 					if owner, err := s.FilesWorker(f.next, false); err != nil || owner != "one" {

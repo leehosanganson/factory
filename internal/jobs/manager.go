@@ -246,7 +246,7 @@ type ProviderOutcome struct {
 type VerificationCheck struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
-	// Detail is one short, plain sentence about a failed check, such as the page and the missing file.
+	// Detail gives a short explanation of a failed, incomplete or skipped check.
 	Detail string `json:"detail,omitempty"`
 	// Description says what an operator-configured command check ran, such as its command line.
 	// Only operators see it; the API removes it from every other view.
@@ -276,6 +276,10 @@ const (
 
 // MaxVerificationDescriptionBytes bounds one check's description of what it ran.
 const MaxVerificationDescriptionBytes = 200
+
+// VerificationSkippedDetail distinguishes a deliberate skip from a timeout
+// without changing the outcomes accepted by older Controllers.
+const VerificationSkippedDetail = "Check skipped."
 
 const (
 	VerificationNotCompleted = "not_completed"
@@ -699,6 +703,8 @@ type Snapshot struct {
 	// Comments exist only on the claim, never on the stored Job or its public JSON.
 	Comments    *TicketComments `json:"-"`
 	AgentPrompt string          `json:"-"`
+	// statusChangedAt is when Status got its value. UpdatedAt also moves with every progress line.
+	statusChangedAt time.Time
 }
 
 func (s Snapshot) MarshalJSON() ([]byte, error) {
@@ -1275,6 +1281,7 @@ func (m *LocalManager) claimLegacyLocked() (Snapshot, error) {
 	entry.snapshot.Status = StatusRunning
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
+	entry.snapshot.statusChangedAt = entry.snapshot.UpdatedAt
 	m.running++
 	return m.claimSnapshotLocked(entry), nil
 }
@@ -1309,6 +1316,7 @@ func (m *LocalManager) claimLocked() (AttemptClaim, error) {
 	entry.snapshot.Status = StatusRunning
 	m.touchJobLocked(entry)
 	entry.snapshot.UpdatedAt = time.Now().UTC()
+	entry.snapshot.statusChangedAt = entry.snapshot.UpdatedAt
 	m.running++
 	a := AttemptHandle{JobID: id, Generation: entry.generation, OwnerToken: entry.ownerToken}
 	if t := m.threads[entry.threadID]; t != nil {

@@ -64,6 +64,14 @@ assert_path() {
   new_repo "$name"
   add_and_commit "$path"
   classify "$wanted"
+  local result tests file
+  result=$(printf '%s\0' "$path" | "$classifier" local)
+  [[ ${result%%$'\t'*} == "$wanted" ]] || fail "local groups for $path: $result, want $wanted"
+  tests=${result#*$'\t'}
+  if [[ $path == docs/* || $path == frontend/src/* ]] && [[ $wanted == *server=true* ]]; then
+    [[ -n $tests ]] || fail "no local Go consumers for $path"
+    for file in $tests; do [[ -f $repo_root/$file ]] || fail "missing consumer: $file"; done
+  fi
 }
 
 assert_path docs-only docs/guide/topic.md "$none"
@@ -82,6 +90,7 @@ assert_path screen frontend/src/board.tsx "$web"
 assert_path browser-test frontend/e2e/board.spec.ts "$web"
 assert_path journey frontend/journeys/team.feature "$web"
 assert_path screen-read-by-go frontend/src/notebook-api.ts "$all"
+assert_path words-read-by-go frontend/src/limitation-words.ts "$all"
 assert_path web-packages frontend/package-lock.json "$all"
 assert_path shipped-file frontend/public/sw.js "$all"
 assert_path root-end-to-end e2e/01-first-run.spec.ts "$all"

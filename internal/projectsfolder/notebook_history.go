@@ -50,6 +50,15 @@ type VersionList struct {
 // PageHistory lists the versions of one page, newest first. A Keep that merged work into the
 // page appears once, as one version. The list is bounded by MaxHistoryVersions.
 func (f *Folder) PageHistory(ctx context.Context, name, pagePath string) (VersionList, error) {
+	return f.pageHistory(ctx, name, pagePath, false)
+}
+
+// LatestPageVersion reads only the credit and metadata of the last save, without computing a diff.
+func (f *Folder) LatestPageVersion(ctx context.Context, name, pagePath string) (VersionList, error) {
+	return f.pageHistory(ctx, name, pagePath, true)
+}
+
+func (f *Folder) pageHistory(ctx context.Context, name, pagePath string, latest bool) (VersionList, error) {
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
@@ -59,8 +68,13 @@ func (f *Folder) PageHistory(ctx context.Context, name, pagePath string) (Versio
 	if !ValidPagePath(pagePath) {
 		return VersionList{}, ErrBadPageName
 	}
-	out, err := git(ctx, dir, "log", "--first-parent", "-m", "--diff-merges=first-parent", "--numstat", "--ignore-blank-lines",
-		"-n", strconv.Itoa(MaxHistoryVersions+1), historyLogFormat, "--", pagePath)
+	args := []string{"log", "--first-parent"}
+	if latest {
+		args = append(args, "-1")
+	} else {
+		args = append(args, "-m", "--diff-merges=first-parent", "--numstat", "--ignore-blank-lines", "-n", strconv.Itoa(MaxHistoryVersions+1))
+	}
+	out, err := git(ctx, dir, append(args, historyLogFormat, "--", pagePath)...)
 	if err != nil {
 		return VersionList{}, historyFailure(err)
 	}

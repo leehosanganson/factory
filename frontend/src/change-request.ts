@@ -10,6 +10,9 @@ function wording(gitlab: boolean) {
   const prefix = gitlab ? '!' : '#';
   return {
     gitlab, title, noun, prefix,
+    missing: (reason: 'missing' | 'change_missing') => reason === 'change_missing'
+      ? 'Factory could not confirm this change.'
+      : gitlab ? 'No merge request found on GitLab' : 'No pull request found on GitHub',
     label: (number: number) => `${title} ${prefix}${number}`,
     open: (number: number) => `Open ${noun} ${prefix}${number}`,
     review: (number: number, base?: string) => `Review changes, ${noun} ${prefix}${number}${base ? ` into ${base}` : ''}`,

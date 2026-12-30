@@ -209,6 +209,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)
 	}
+	thread.mark(personOrVia(principalID, ticket.Via))
 	m.threads[threadID] = thread
 	m.touchThreadLocked(threadID)
 	m.threadIdempotency[identity] = threadID
@@ -291,6 +292,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		started = &job
 	}
 	if thread.agent != agent || started != nil || thread.pending != pending {
+		thread.mark(Changer{ChangerPerson, actorID})
 		m.touchThreadLocked(id)
 	}
 	thread.pending, thread.reason = pending, ""

@@ -238,6 +238,7 @@ type workerIsolation struct {
 	deliveryBoot string
 	secretCheck  bool
 	continuePR   bool
+	movePR       bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -797,7 +798,7 @@ func (h *Handler) filesWait(job, agent, project string) string {
 				return restjobs.FailureReviewChanged.Reason()
 			}
 			if err == nil && local == "" {
-				if worker, _, there := h.filesWorker(target); there && !worker.continuePR {
+				if worker, _, there := h.filesWorker(target); there && !worker.movePR {
 					return restjobs.FailureUpdateWorker.Reason()
 				}
 				return ""

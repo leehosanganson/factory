@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { readProfile, type Profile } from './agent-name';
 import type { ApiError } from './api';
 import { useClockWords } from './card-clock';
-import { updatedAgo } from './thread-card';
+import { updatedAgo } from './dates';
 
 const result = { available: 'Available', missing: 'Missing', reported: 'Reported', unknown: 'Unknown' };
 

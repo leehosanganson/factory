@@ -42,6 +42,10 @@ func TestNotebookHistoryRoutesQueueTheirCalls(t *testing.T) {
 		t.Fatalf("history status=%d body=%s", response.Code, response.Body.String())
 	}
 
+	response, call = historyAnswer(t, handler, http.MethodGet, page+"?latest=true", "", notebookResultDTO{OK: true, Message: "Listed.", Data: json.RawMessage(`{"versions":[{"id":"` + version + `"},{"id":"old"}]}`)})
+	if response.Code != 200 || !strings.Contains(string(call.Args), `"latest":"yes"`) || strings.Contains(response.Body.String(), `"old"`) {
+		t.Fatal("latest read did not request and return one version")
+	}
 	response, call = historyAnswer(t, handler, http.MethodGet, page+"/"+version, "", notebookResultDTO{OK: true, Message: "Read.", Data: json.RawMessage(`{"content":"# Old\n"}`)})
 	if call.Kind != "read_version" || !strings.Contains(string(call.Args), version) || response.Code != http.StatusOK {
 		t.Fatalf("read version call=%+v status=%d", call, response.Code)

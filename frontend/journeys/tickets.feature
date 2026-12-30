@@ -8,6 +8,14 @@ Feature: Tickets from the first idea to done
     And the project "Garden"
 
   @phone
+  Scenario: Read a formatted comment after reopening a ticket
+    Given the ticket "Order seeds"
+    When I open the ticket "Order seeds"
+    And I comment "## Varieties"
+    And I reload the ticket
+    Then the comment has the heading "Varieties"
+
+  @phone
   Scenario: Come back to the person I chose before sending
     Given "Sam" is on the team
     When I leave the new ticket "Buy seeds" for "Sam" unsent
@@ -273,6 +281,7 @@ Feature: Tickets from the first idea to done
   Scenario: Keep an idea in Backlog until it is time to plan it
     Given the tickets "Water plants" and "Buy seeds" in "Garden"
     When I put "Water plants" in Backlog with the keyboard
+    Then I see when "Water plants" last changed in Backlog
     Then only "Buy seeds" is in Todo
     When I drag "Water plants" from Backlog above "Buy seeds"
     Then "Water plants" is above "Buy seeds" in Todo

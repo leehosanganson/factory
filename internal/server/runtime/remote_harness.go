@@ -350,6 +350,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
 		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		sandboxChecks = turns.checkResults
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = errors.Join(sandbox.ErrTimeout, err)
+		}
 	} else {
 		reply, err = runLiveTurns(ctx, runner, harnessTask, live)
 	}
@@ -429,10 +432,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() && len(evidence.Limitations) < 4 {
@@ -562,7 +567,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			if i < len(plan.checks) {
 				name = pullRequestCheckName(plan.checks[i])
 			}
-			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: check.Outcome})
+			outcome := check.Outcome
+			if outcome == restjobs.VerificationNotCompleted && check.Detail == restjobs.VerificationSkippedDetail {
+				outcome = "skipped"
+			}
+			change.Checks = append(change.Checks, restprovider.Check{Name: name, Outcome: outcome})
 		}
 		commit, err = prepare(change)
 		if err == nil {
@@ -575,6 +584,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				evidence.Notes, evidence.NotesLeftOut = nil, nil
 				for i, c := range evidence.Checks {
 					evidence.Checks[i] = restjobs.VerificationCheck{Name: c.Name, Outcome: c.Outcome}
+					switch c.Detail {
+					case restjobs.VerificationSkippedDetail, checkTimeLimit(), checkBudgetLimit:
+						evidence.Checks[i].Detail = c.Detail
+					}
 				}
 			}
 		}
@@ -690,7 +703,7 @@ func sandboxCheckSpecs(plan remoteCheckPlan) []sandbox.CheckSpec {
 }
 
 // sandboxCheckEvidence records the outcomes the sandbox returned, which
-// runAttempt has matched to plan. A configured check that did not pass fails
+// runAttempt has matched to plan. A configured check that neither passed nor skipped fails
 // the job, as on the host.
 func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (restjobs.VerificationEvidence, error) {
 	evidence := plan.evidence()
@@ -701,8 +714,21 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
 		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
 		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated
-		if result.Reason == sandbox.CheckMissingTool {
-			evidence.Checks[i].Detail = sandboxMissingToolDetail
+		switch result.Reason {
+		case sandbox.CheckMissingTool:
+			check.Detail = sandboxMissingToolDetail
+		case sandbox.CheckCannotRun:
+			check.Detail = "Could not start the check."
+		case sandbox.CheckBudget:
+			check.Detail = checkBudgetLimit
+		case sandbox.CheckTimeout:
+			check.Detail = checkTimeLimit()
+		case sandbox.CheckNotRun:
+			if result.DurationMS > 0 {
+				check.Detail = restjobs.VerificationSkippedDetail
+				continue
+			}
+			check.Detail = "An earlier check stopped the run."
 		}
 		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {
 			err = errCheckNotPassed

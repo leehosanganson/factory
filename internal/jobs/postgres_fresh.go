@@ -38,10 +38,24 @@ func (s *PostgresStore) FreshCopy(ctx context.Context, thread, job, person, work
 		err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_jobs j,`+eligible+`)`, args...).Scan(&ok)
 		return ok, err
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE factory_jobs j SET request_json=(j.request_json::jsonb || jsonb_build_object('_fresh',$5::text))::text, updated_at=clock_timestamp() FROM`+eligible, args...)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE factory_jobs j SET request_json=(j.request_json::jsonb || jsonb_build_object('_fresh',$5::text))::text, updated_at=clock_timestamp() FROM`+eligible, args...)
 	if err != nil {
 		return false, err
 	}
 	n, err := result.RowsAffected()
-	return n == 1, err
+	if err != nil || n != 1 {
+		return false, err
+	}
+	if err := markThreadChanged(ctx, tx, thread, Changer{ChangerPerson, person}); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }

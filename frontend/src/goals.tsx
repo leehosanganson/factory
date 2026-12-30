@@ -3,7 +3,7 @@ import { Select } from './select';
 import { Hint } from './hint';
 import { hueStyle } from './project-look';
 import { useChangeRequest } from './change-request';
-import { Updated } from './everything';
+import { Updated } from './updated';
 import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';

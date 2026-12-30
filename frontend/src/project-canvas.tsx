@@ -4,7 +4,6 @@ import { compactNavigation, touchGrid } from './layout';
 import { freePath, placeCanvas, wirePath, type CanvasItem, type CanvasLayout, type Place, type Point, type Wire } from './canvas-layout';
 import { createMotion, useShown, type Motion } from './canvas-motion';
 import { placeKey, usePlaces, wholePoint, type CanvasHome, type Places } from './canvas-places';
-import { shortAge } from './everything';
 import { Icon, IconButton, type IconName } from './icons';
 import type { PageInfo } from './notebook-api';
 import { pageHref } from './notebook-links';
@@ -19,6 +18,7 @@ import { Excerpt, RequestRow } from './project-parts';
 import { usePreview, type useProjectPages, type PreviewCache } from './project-preview';
 import { ProjectUser } from './repository-field';
 import { type Thread, threadLabel } from './thread-card';
+import { Updated } from './updated';
 import { useAssetLinks } from './use-asset-links';
 import { useLatestCallback } from './use-latest-callback';
 import './project-canvas.css';
@@ -42,7 +42,7 @@ type Lists = ReturnType<typeof useProjectPages>;
 
 // at names the card on the server, which keeps its place.
 type Card = CanvasItem & { title: string; type: string; at: string } & (
-  { kind: 'page'; folder: string; page: PageInfo } | { kind: 'picture'; folder: string; file: string }
+  { kind: 'page'; folder: string; page: PageInfo } | { kind: 'picture'; folder: string; file: string; updated?: string }
   | { kind: 'request'; thread: Thread } | { kind: 'code' | 'away'; folder: string });
 
 const types: { type: string; icon: IconName; label: string }[] = [
@@ -67,7 +67,7 @@ function cardsOf(folders: Folder[], notes: Lists['books'], requests: Thread[]): 
       kind: 'page', type: typeOf(page.type).value, id: cardID(alias, page.file), at: placeKey(alias, 'page:' + page.file), title: page.title || page.file, folder: alias, page,
       w: 240, h: tall(page.size), links: (page.links ?? []).map((file) => cardID(alias, file)),
     });
-    for (const file of found?.pictures ?? []) cards.push({ kind: 'picture', type: 'file', id: cardID(alias, file), at: placeKey(alias, 'picture:' + file), title: file, folder: alias, file, w: 200, h: 140, links: [] });
+    for (const { file, updated_at } of found?.pictures ?? []) cards.push({ kind: 'picture', type: 'file', id: cardID(alias, file), at: placeKey(alias, 'picture:' + file), title: file, folder: alias, file, updated: updated_at, w: 200, h: 140, links: [] });
   }
   const code = new Set(cards.filter(({ kind }) => kind === 'code').map(({ id }) => id));
   for (const thread of requests) {
@@ -85,9 +85,9 @@ function PageText({ folder, page, title, cache }: { folder: string; page: PageIn
 const CardBody = memo(function CardBody({ card, close, cache }: { card: Card; close: boolean; cache: PreviewCache }) {
   const { kind, title } = card;
   return kind === 'page' ? <>
-    <div className="canvas-caption"><PageTypeMark type={card.page.type}/><a href={pageHref(card.folder, card.page.file)}><span className="two-lines">{title}</span></a></div>
+    <div className="canvas-caption"><PageTypeMark type={card.page.type}/><a href={pageHref(card.folder, card.page.file)}><span className="two-lines">{title}</span></a><Updated time={card.page.updated_at}/></div>
     {close && <PageText folder={card.folder} page={card.page} title={title} cache={cache}/>}
-  </> : kind === 'picture' ? <Picture address={card.file} alt={title} notebook={card.folder}/>
+  </> : kind === 'picture' ? <><Picture address={card.file} alt={title} notebook={card.folder} updated={card.updated}/><Updated time={card.updated}/></>
     : kind === 'request' ? <RequestRow thread={card.thread}/>
     : <div className="canvas-caption"><span className="row-mark"><Icon name={kind === 'code' ? 'code' : 'folder'}/></span>
       {kind === 'code' ? <a href={'#everything?' + new URLSearchParams({ project: card.folder })}><span>{title}</span></a> : <><span>{title}</span><span className="canvas-away">Not available</span></>}</div>;
@@ -182,9 +182,9 @@ function useSteady<T extends { id: string }>(items: T[], look: (item: T) => unkn
   last.current = { given: items, list: same ? last.current.list : list, looks };
   return last.current.list;
 }
-// A note that was read again is a new one, so that words that could not be loaded are tried again. A request also shows
-// how long ago it changed.
-const lookOf = (card: Card) => [JSON.stringify(card), card.kind === 'page' && card.page, card.kind === 'request' && shortAge(Date.parse(card.thread.updated_at))];
+// A note that was read again is a new one, so that words that could not be loaded are tried again. The
+// time on a card has its own clock.
+const lookOf = (card: Card) => [JSON.stringify(card), card.kind === 'page' && card.page];
 const boxOf = (item: CanvasItem) => [JSON.stringify(item)];
 
 function Board({ id, cards: given, cache, put }: { id: string; cards: Card[]; cache: PreviewCache; put: ReturnType<typeof usePlaces> }) {

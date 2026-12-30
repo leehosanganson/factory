@@ -239,6 +239,8 @@ Then('the comment arrives once', async ({ page }) => {
   await expect(row).toHaveCount(1);
   await expect(row.locator('time')).toBeVisible();
 });
+Then('the comment has the heading {string}', ({ page }, name: string) =>
+  expect(review(page).getByRole('heading', { name, exact: true })).toBeVisible());
 When('I comment {string}', ({ page }, words: string) => comment(page, words));
 Then('I read the comment {string}', ({ page }, words: string) => expect(review(page).getByText(words)).toBeVisible());
 Then('the answer links to the decision {string} by {string}', async ({ page }, title: string, agent: string) => {
@@ -510,6 +512,10 @@ When('I put {string} in Backlog with the keyboard', async ({ page }, title: stri
   await openPage(page, 'Board');
   await todoTitles(page).filter({ hasText: title }).press('Shift+ArrowLeft');
   await expect(page.getByRole('complementary', { name: 'Backlog' }).getByText(title)).toBeVisible();
+});
+Then('I see when {string} last changed in Backlog', async ({ page }, title: string) => {
+  const ticket = page.getByRole('complementary', { name: 'Backlog' }).getByRole('article').filter({ hasText: title });
+  await expect(ticket.locator('time')).toHaveText('now');
 });
 Then('only {string} is in Todo', ({ page }, title: string) => expect(todoTitles(page)).toHaveText([title]));
 When('I drag {string} from Backlog above {string}', async ({ page }, title: string, above: string) => {

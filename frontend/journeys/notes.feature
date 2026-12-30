@@ -43,9 +43,17 @@ Feature: Notes that people and agents write together
     When I add the line "And a spade."
     Then "Sam" reads "And a spade." in the note
 
+  Scenario: See who changed a note last
+    Given "Sam" is on the team
+    When "Sam" opens the note "Seeds to buy" in "Garden"
+    And "Sam" adds the line "And a watering can."
+    And "Sam" leaves the note
+    Then I see that "Sam" updated the note, without loading the page again
+
   Scenario: Put a picture in a note
     When I add the picture "Plan.png"
     Then the note shows the picture "Plan"
+    And opening the picture "Plan" shows when it changed
     And "Plan.png" is in Assets
 
   Scenario: Discuss a word in a note

@@ -430,7 +430,8 @@ test('a project that is gone says so and stops both ticket buttons, but not Save
   await offer(page, { repositories: ['garden', 'orchard'] });
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const why = 'This project is not available. Choose another project.';
-  const reason = form.getByText(why);
+  // The announcer keeps the same words for five seconds, so look only at the line people see.
+  const reason = form.locator('#project-reason').filter({ hasText: why });
   await expect(reason).toBeVisible();
   expect((await reason.boundingBox())!.height).toBeGreaterThan(10);
   for (const button of [addButton(page), page.getByRole('button', { name: 'Start now' })]) {

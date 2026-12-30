@@ -72,7 +72,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	}
 	target := a.created.worker
 	w := h.harness.isolation[target]
-	if target == "" || target == source || slices.Contains(w.former, source) || !w.moveAgents || hasReview && !w.continuePR || !h.workerThereLocked(target) || h.harness.compute[target].paused {
+	if target == "" || target == source || slices.Contains(w.former, source) || !w.moveAgents || hasReview && !w.movePR || !h.workerThereLocked(target) || h.harness.compute[target].paused {
 		return nil
 	}
 	if w.offer == nil || !slices.Contains(w.offer.projects, project) || !slices.Contains(w.offer.agents, agent) || limited && !w.sandboxed || !h.readyOnLocked(target, a.current()) {

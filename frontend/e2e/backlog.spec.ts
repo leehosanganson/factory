@@ -19,6 +19,29 @@ async function open(page: Page, info: TestInfo, width = 1440) {
   return state;
 }
 
+test('Backlog shows the short update time on each ticket', async ({ page }, info) => {
+  const updated = new Date(Date.now() - 3 * 60_000).toISOString();
+  await mockTickets(page, [todoRow('a', 'Plant beans', { backlog: true, updated_at: updated })]);
+  await signIn(page, info);
+  await toggle(page).click();
+  const time = list(page).locator('time');
+  await expect(time).toBeVisible();
+  await expect(time).toHaveText('3m');
+  await expect(time).toHaveAttribute('datetime', updated);
+  await expect(time).toHaveAttribute('title', /.+/);
+});
+
+test('a Backlog ticket keeps its update time after its assignee changes', async ({ page }, info) => {
+  await open(page, info);
+  await card(page, 'c').getByRole('button', { name: /Assignee/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Alice Ray' }).click();
+  await expect(card(page, 'c').getByRole('button', { name: /Alice Ray/ })).toBeVisible();
+  // The chip that stays after the toast has no room in this list.
+  await expect(card(page, 'c').locator('.undo-chip')).toHaveCount(1, { timeout: 15_000 });
+  await expect(card(page, 'c').locator('.undo-chip')).toBeHidden();
+  await expect(card(page, 'c').locator('.ticket-when')).toBeVisible();
+});
+
 test('an empty list takes a long title and gives it back', async ({ page }, info) => {
   const name = 'Greenhouse'.repeat(24);
   await mockTickets(page, [todoRow('a', name, { position: 10, backlog: false })]);
