@@ -489,6 +489,18 @@ func TestFreshWorkerRestart(t *testing.T) {
 	}
 }
 
+func simulateFullPreparation(t *testing.T) {
+	old := preparationSpace
+	t.Cleanup(func() { preparationSpace = old })
+	preparationSpace = func(path string) error {
+		entries, err := os.ReadDir(path)
+		if err != nil || len(entries) == 0 {
+			t.Fatalf("expected partial checkout before cleanup: %v, %v", entries, err)
+		}
+		return restworkspace.ErrFreshSpace
+	}
+}
+
 func TestFreshStopsAfterIdentity(t *testing.T) {
 	root, _ := newDownloadTestRepo(t)
 	results := resolvedTempDir(t)
@@ -506,8 +518,13 @@ exec '`+git+`' "$@"
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var prompt string
 	for _, run := range []int{1, 2} {
+		want := restjobs.FailureSave
+		if run == 2 {
+			simulateFullPreparation(t)
+			want = restjobs.FailureFreshSpace
+		}
 		runScriptAttempt(t, c, run, scriptAgent{script: "echo unexpected", prompt: &prompt}, []string{"true"}, root, results, barePublisher{})
-		if entries, err := os.ReadDir(copies); err != nil || len(entries) != 0 || prompt != "" || c.finished.Evidence.Failure != restjobs.FailureSave {
+		if entries, err := os.ReadDir(copies); err != nil || len(entries) != 0 || prompt != "" || c.finished.Evidence.Failure != want {
 			t.Fatalf("left %v, agent ran=%v, failure=%s: %v", entries, prompt != "", c.finished.Evidence.Failure, err)
 		}
 	}
@@ -709,7 +726,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 		{"base", restjobs.FailureReviewChanged, 1}, {"project", restjobs.FailureReviewChanged, 1},
 		{"number", restjobs.FailureReviewChanged, 1}, {"commit", restjobs.FailureReviewChanged, 1},
 		{"denied", restjobs.FailureReviewPermission, 1}, {"offline", restjobs.FailureReviewLookup, 3},
-		{"slow fetch", "", 1}, {"fetch timeout", "review_fetch_timeout", 1}, {"ahead", "", 1}, {"ignored", "", 1},
+		{"disk full", restjobs.FailureFreshSpace, 1}, {"slow fetch", "", 1}, {"fetch timeout", "review_fetch_timeout", 1}, {"ahead", "", 1}, {"ignored", "", 1},
 		{"slow", restjobs.FailureReviewLookup, 3}, {"recovers", "", 2}, {"changed during fetch", restjobs.FailureReviewChanged, 1},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -781,7 +798,12 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 				}
 			}
 			limit := 6 * time.Second
-			if tc.mode == "slow fetch" || tc.mode == "fetch timeout" {
+			if tc.mode == "disk full" || tc.mode == "slow fetch" || tc.mode == "fetch timeout" {
+				action := "sleep 6"
+				if tc.mode == "disk full" {
+					simulateFullPreparation(t)
+					action = "exit 1"
+				}
 				limit += 6 * time.Second
 				c.shortDeadline = tc.mode == "fetch timeout"
 				git, err := exec.LookPath("git")
@@ -789,7 +811,7 @@ func TestMovedReviewBeforeAgent(t *testing.T) {
 					t.Fatal(err)
 				}
 				bin := t.TempDir()
-				mustWrite(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \" $* \" in *' fetch --no-tags -- https:'*) sleep 6;; esac\nexec '"+git+"' \"$@\"\n", 0700)
+				mustWrite(t, filepath.Join(bin, "git"), "#!/bin/sh\ncase \" $* \" in *' fetch --no-tags -- https:'*) "+action+";; esac\nexec '"+git+"' \"$@\"\n", 0700)
 				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			}
 			var prompt string

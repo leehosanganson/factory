@@ -17,7 +17,7 @@ var ErrFreshSpace = errors.New("not enough free space for a fresh ticket copy")
 // Leave room for the agent and for recovery. Kept checkouts are never swept.
 var freshStatfs = unix.Statfs
 
-func checkFreshSpace(root string) error {
+func CheckFreshSpace(root string) error {
 	var stat unix.Statfs_t
 	if err := freshStatfs(root, &stat); err != nil {
 		return err
@@ -105,7 +105,7 @@ func BeginFreshTicket(threads, id, job string) (*Preparation, error) {
 	if err := CleanPreparations(threads, id); err != nil {
 		return nil, err
 	}
-	if err := checkFreshSpace(threads); err != nil {
+	if err := CheckFreshSpace(threads); err != nil {
 		return nil, err
 	}
 	path, err := os.MkdirTemp(threads, ".preparing-"+id+"-"+job+"-")
@@ -174,7 +174,7 @@ func (p *Preparation) Publish(ctx context.Context, ws Workspace) (Workspace, err
 	if err := syncDirectory(p.Root); err != nil {
 		return Workspace{}, err
 	}
-	if err := checkFreshSpace(p.threads); err != nil {
+	if err := CheckFreshSpace(p.threads); err != nil {
 		return Workspace{}, err
 	}
 	dir := filepath.Join(p.threads, p.id)

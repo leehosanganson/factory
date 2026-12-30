@@ -51,6 +51,8 @@ func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (har
 	return harness.RunCounted(ctx, runner, task)
 }
 
+var preparationSpace = restworkspace.CheckFreshSpace
+
 // runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
 // own state directory; empty keeps the workspace's state directory.
 func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string, publisher restprovider.Publisher, stateAgent string) error {
@@ -103,9 +105,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	var prep *restworkspace.Preparation
-	freshFailure := func(err error) error {
-		reason := restjobs.FailureWorkspace
-		if errors.Is(err, restworkspace.ErrFreshSpace) {
+	preparationFailure := func(reason restjobs.Failure, err error) error {
+		// Closing the preparation can free the space that the checkout needed.
+		if errors.Is(err, restworkspace.ErrFreshSpace) || prep != nil && errors.Is(preparationSpace(prep.Root), restworkspace.ErrFreshSpace) {
 			reason = restjobs.FailureFreshSpace
 		}
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, reason)
@@ -113,7 +115,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if thread && (continuing && claim.Publication.Moved || !continuing && claim.FreshCopy && job.ThreadPosition == 1) {
 		prep, err = restworkspace.BeginFreshTicket(copies, id, job.ID)
 		if err != nil {
-			return freshFailure(err)
+			return preparationFailure(restjobs.FailureWorkspace, err)
 		}
 		defer prep.Close()
 		resume, removed = false, false
@@ -122,14 +124,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if continuing {
 		github, ok := publisher.(*restprovider.GitHubPublisher)
 		if !ok {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return preparationFailure(restjobs.FailureWorkspace, nil)
 		}
 		if prep != nil {
 			reviewSource = filepath.Join(prep.Root, "review")
 		} else {
 			reviewSource, err = os.MkdirTemp("", "factory-review-*")
 			if err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+				return preparationFailure(restjobs.FailureWorkspace, nil)
 			}
 			defer os.RemoveAll(reviewSource)
 		}
@@ -150,16 +152,16 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		if github.CloneReview(fetch, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource) != nil {
 			if errors.Is(fetch.Err(), context.DeadlineExceeded) {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureFetchTimeout)
+				return preparationFailure(restjobs.FailureFetchTimeout, nil)
 			}
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
+			return preparationFailure(restjobs.FailureReviewFetch, nil)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 		if policy.Moved && err == nil && reviewHead != policy.PreviousCommit {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewChanged)
 		}
 		if err != nil || remoteChangesGit(ctx, reviewSource, nil, "merge-base", "--is-ancestor", policy.PreviousCommit, reviewHead).Run() != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewHistory)
+			return preparationFailure(restjobs.FailureReviewHistory, nil)
 		}
 		root = reviewSource
 		if _, statErr := os.Lstat(filepath.Join(copies, id)); prep == nil && errors.Is(statErr, os.ErrNotExist) {
@@ -172,7 +174,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: destination})
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		return preparationFailure(restjobs.FailureWorkspace, nil)
 	}
 	switch {
 	case resume:
@@ -185,12 +187,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		ws, err = manager.CreateContext(ctx, id)
 	}
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+		return preparationFailure(restjobs.FailureReviewLocal, nil)
 	}
 	if err == nil && continuing && claim.Publication.Moved {
 		head, err := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "rev-parse", "--verify", "HEAD^{commit}"))
 		if err != nil || head != reviewHead {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+			return preparationFailure(restjobs.FailureReviewLocal, nil)
 		}
 	}
 	if err == nil && resume {
@@ -201,7 +203,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	if err != nil {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+		return preparationFailure(restjobs.FailureWorkspace, nil)
 	}
 	if claim.FolderProject != nil && startErr == nil {
 		start, startErr = folder.WorkspaceStart(ctx, claim.FolderProject.Alias, id, ws.SourceRevision.Commit, before)
@@ -214,11 +216,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		since = saved
 		if continuing {
 			if remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, reviewHead).Run() != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+				return preparationFailure(restjobs.FailureSave, nil)
 			}
 		} else if !resume || remoteChangesGit(ctx, ws.WorktreePath, nil, "show-ref", "--verify", "--quiet", saved).Run() != nil {
 			if err := remoteChangesGit(ctx, ws.WorktreePath, nil, "update-ref", "--no-deref", saved, "HEAD").Run(); err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureSave)
+				return preparationFailure(restjobs.FailureSave, nil)
 			}
 		}
 	}
@@ -243,13 +245,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	switch {
 	case combine != nil:
 		if err := prepareNotebookCombine(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, combine); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return preparationFailure(restjobs.FailureWorkspace, nil)
 		}
 		task = notebookCombinePrompt(task)
 	case followup && claim.NotebookFollowup != nil:
 		missing, err := prepareNotebookFollowup(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, claim.NotebookFollowup.Previous)
 		if err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return preparationFailure(restjobs.FailureWorkspace, nil)
 		}
 		if missing {
 			task = notebookFreshFollowupPrompt(job.ID, task)
@@ -259,7 +261,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	case notebook:
 		if len(sources) > 0 {
 			if err := prepareNotebookSources(ctx, config.ProjectsFolder, claim.FolderProject.Alias, ws.WorktreePath, sources, research); err != nil {
-				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+				return preparationFailure(restjobs.FailureWorkspace, nil)
 			}
 		}
 		ownsSources = len(sources) > 0
@@ -290,13 +292,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if stateAgent != "" {
 		if err := makeAgentStateDir(ws.StatePath, stateAgent); err != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+			return preparationFailure(restjobs.FailureWorkspace, nil)
 		}
 	}
 	if prep != nil {
 		installed, err := prep.Publish(ctx, ws)
 		if err != nil {
-			return freshFailure(err)
+			return preparationFailure(restjobs.FailureWorkspace, err)
 		}
 		ws = installed
 		if err := prep.Close(); err != nil {
