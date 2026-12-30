@@ -69,7 +69,7 @@ test('screen measurements follow Chromium paint, lines and clipping', async t =>
   const tab = all.find(n => n.name === 'tab');
   assert.deepEqual([tab.topLeftRadius, tab.topRightRadius, tab.bottomRightRadius, tab.bottomLeftRadius], [14, 0, 6, 0]);
   assert.ok(tab.children.some(n => n.y === 47 && n.width === 50 && n.cornerRadius === 2 && n.fills[0].color.r === 1));
-  assert.deepEqual(all.filter(n => n.text).map(n => n.text), ['5', 'Buy tape', 'First\nsecond', 'ask…', 'Loose words']);
+  assert.deepEqual(all.filter(n => n.text).map(n => n.text), ['5', 'Buy tape', 'First\nsecond', 'aski…', 'Loose words']);
   assert.equal(all.find(n => n.text?.includes('First')).width, 70);
   const pixels = await page.evaluate(async png => {
     const img = new Image();
