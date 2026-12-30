@@ -136,6 +136,8 @@ func (h *Handler) savedReview(ctx context.Context, job restjobs.Snapshot, pr *ow
 		}
 	}
 	if saved.State != "merged" && saved.State != "closed" {
+		// Keep Changed stable without allowing approval from a stale review.
+		pr.lastOpen = saved.State != ""
 		return nil
 	}
 	return &restprovider.PullRequestReview{State: saved.State, By: saved.By, At: saved.At, Head: saved.Head, Base: saved.Base}

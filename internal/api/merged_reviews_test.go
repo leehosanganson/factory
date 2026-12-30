@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -16,7 +17,11 @@ import (
 )
 
 func TestPendingMergeAfterControllerRestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "jobs.db")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "jobs.db")
 	store := sqliteLiveStore(t, path)
 	created, _, err := store.AdmitThreadAs("pending", "alice", restjobs.Request{Repository: "widget", Task: "Check the map"})
 	if err != nil {
@@ -100,6 +105,19 @@ func TestCurrentResultNeedsBothMerges(t *testing.T) {
 	check(true)
 	second.merged = false
 	check(true)
+}
+
+func TestOpenRequestKeepsStateDuringOutage(t *testing.T) {
+	fixture := newGitHubMergeFixture(t)
+	fixture.github.head, fixture.github.review = "abc1234", "APPROVED"
+	fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+	fixture.server.Close()
+	fixture.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(fixture.server.URL, mergeToken, fixture.server.Client(), nil)
+	response := teammateGet(t, fixture.handler, "/v1/threads/"+fixture.threadID, bob)
+	lines := threadLines(t, response.Body.Bytes())
+	if len(lines) != 1 || lines[0].State != "open" || strings.Contains(response.Body.String(), `"can_merge":true`) {
+		t.Fatalf("expected last confirmed open state without approval: %+v", lines)
+	}
 }
 
 func TestMergeWaitsForCriteriaAndKeepsCreditDuringOutage(t *testing.T) {

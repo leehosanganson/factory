@@ -259,9 +259,11 @@ func shownPullRequest(job any) *ownerPullRequest {
 	return nil
 }
 
-// pullRequestState is empty when GitHub was not asked about the pull request, or did not answer.
+// pullRequestState is empty until the host confirms a state visible to this viewer.
 func pullRequestState(pr *ownerPullRequest) string {
 	switch {
+	case pr.Review == nil && pr.lastOpen:
+		return "open"
 	case pr.Review == nil:
 		return ""
 	case pr.Review.State == "merged" || pr.Review.State == "closed":

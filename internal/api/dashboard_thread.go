@@ -213,6 +213,7 @@ func agentLabel(name string, statuses map[string]agentStatus) string {
 type ownerPullRequest struct {
 	MergeBlocked string `json:"merge_blocked,omitempty"`
 	additional   []ownerPullRequest
+	lastOpen     bool
 	Commit       string                          `json:"commit,omitempty"`
 	Head         string                          `json:"head,omitempty"`
 	URL          string                          `json:"url"`
