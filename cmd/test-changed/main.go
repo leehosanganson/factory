@@ -32,12 +32,12 @@ func output(name string, args ...string) []byte {
 // testEvent is a line of `go test -json`.
 type testEvent struct{ Action, Package, ImportPath, Test, Output string }
 
-// report streams the text in `go test -json` and repeats everything that failed at the end, so that a check
-// that keeps only the end of long output still shows it. The names of the failed tests come last.
+// report prints each package that passed with the names of its tests, and at the end everything that failed. The output of
+// passing tests is left out, because agents read this output. The names of the failed tests come last, for a check that keeps only the end.
 func report(in io.Reader, out io.Writer) (tested bool, err error) {
 	held := map[string][]byte{}
 	var failed []byte
-	var names []string
+	var names, passed []string
 	lines := bufio.NewReader(in)
 	for {
 		line, readErr := lines.ReadBytes('\n')
@@ -45,7 +45,16 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		if json.Unmarshal(line, &event) != nil || event.Action == "" {
 			_, _ = out.Write(line)
 		}
-		fmt.Fprint(out, event.Output)
+		if event.Test == "" && (strings.HasPrefix(event.Output, "?") || strings.HasPrefix(event.Output, "testing: warning: ")) {
+			fmt.Fprint(out, event.Output)
+		}
+		if event.Test == "" && strings.HasPrefix(event.Output, "ok ") {
+			fmt.Fprint(out, event.Output)
+			if len(passed) > 0 {
+				fmt.Fprintf(out, "Passed %d: %s\n", len(passed), shortList(passed, 20))
+			}
+			passed = nil
+		}
 		source := event.Package + event.ImportPath + " " + event.Test
 		switch event.Action {
 		case "output", "build-output":
@@ -54,6 +63,9 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 			tested = true
 		case "pass", "skip":
 			delete(held, source)
+			if event.Action == "pass" && event.Test != "" && !strings.Contains(event.Test, "/") {
+				passed = append(passed, event.Test)
+			}
 		case "fail", "build-fail":
 			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
 			for _, stopped := range slices.Sorted(maps.Keys(held)) {
@@ -66,10 +78,7 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		}
 		if readErr != nil {
 			if len(names) > 0 {
-				if more := len(names) - 10; more > 0 {
-					names = append(names[:10], fmt.Sprintf("and %d more", more))
-				}
-				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, strings.Join(names, ", "))
+				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, shortList(names, 10))
 			}
 			if readErr == io.EOF {
 				readErr = nil
@@ -77,6 +86,13 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 			return tested, readErr
 		}
 	}
+}
+
+func shortList(names []string, limit int) string {
+	if more := len(names) - limit; more > 0 {
+		return strings.Join(names[:limit], ", ") + fmt.Sprintf(", and %d more", more)
+	}
+	return strings.Join(names, ", ")
 }
 
 // run counts actual test starts, not files or compile checks.

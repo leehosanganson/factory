@@ -150,7 +150,7 @@ func TestReport(t *testing.T) {
 		want, after string
 		tested      bool
 	}{
-		{"passes", "func TestGood(t *testing.T) { t.Log(`noise`) }\nfunc TestLater(t *testing.T) { t.Skip(`noise`) }\n", "--- PASS: TestGood", "", true},
+		{"passes", "func TestGood(t *testing.T) { t.Log(`noise`) }\nfunc TestLater(t *testing.T) { t.Skip(`noise`) }\n", "ok  \texample.org/m", "", true},
 		{"fails before others pass", "func TestBad(t *testing.T) { t.Run(`part`, func(t *testing.T) { t.Fatal(`wrong colour`) }) }\nfunc TestGood(t *testing.T) { t.Log(`noise`) }\n", "wrong colour", "--- FAIL: TestBad", true},
 		{"panics", "func TestBad(t *testing.T) { panic(`wrong colour`) }\n", "panic: wrong colour", "--- FAIL: TestBad", true},
 		{"stops without a result", "import \"os\"\nfunc TestBad(t *testing.T) { println(`wrong colour`); os.Exit(3) }\n", "wrong colour", "wrong colour", true},
@@ -175,6 +175,9 @@ func TestReport(t *testing.T) {
 			}
 			got := out.String()
 			_, repeated, found := strings.Cut(got, "\nFailed:\n")
+			if strings.Contains(got, "noise") || strings.Contains(got, "=== RUN   TestGood") || strings.Count(got, "wrong colour") > strings.Count(repeated, "wrong colour") {
+				t.Fatalf("passing tests or repeated failures: %s", got)
+			}
 			if !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || found != (tc.after != "") || !strings.Contains(repeated, tc.after) || strings.Contains(repeated, "noise") ||
 				strings.Contains(tc.code, "TestBad") && !strings.Contains(got[strings.LastIndex(got, "\nFailed: "):], "example.org/m TestBad") {
 				t.Fatalf("got %s", got)
