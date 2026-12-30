@@ -40,7 +40,7 @@ type GitLabPublisher struct {
 	host    string
 	token   string
 	client  *http.Client
-	push    func(ctx context.Context, token, repository, worktree, branch, commit string) error
+	push    func(ctx context.Context, token, repository, worktree, branch, commit string) (string, error)
 }
 
 type gitLabMergeRequest struct {
@@ -65,13 +65,13 @@ func NewGitLabPublisher(config GitLabConfig) (*GitLabPublisher, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: config.RootCAs}
 	remote := GitLabRemote{BaseURL: config.BaseURL, CAFile: config.CAFile}
-	push := func(ctx context.Context, token, repository, worktree, branch, commit string) error {
-		return GitPushBranchToGitLab(ctx, remote, token, repository, worktree, branch, commit)
+	push := func(ctx context.Context, token, repository, worktree, branch, commit string) (string, error) {
+		return pushGitLabBranch(ctx, remote, token, repository, worktree, branch, commit)
 	}
 	return newGitLabPublisher(config.BaseURL, config.Token, &http.Client{Timeout: config.Timeout, Transport: transport}, push), nil
 }
 
-func newGitLabPublisher(baseURL, token string, client *http.Client, push func(context.Context, string, string, string, string, string) error) *GitLabPublisher {
+func newGitLabPublisher(baseURL, token string, client *http.Client, push func(context.Context, string, string, string, string, string) (string, error)) *GitLabPublisher {
 	if client == nil {
 		client = http.DefaultClient
 	}
@@ -81,24 +81,53 @@ func newGitLabPublisher(baseURL, token string, client *http.Client, push func(co
 	return &GitLabPublisher{baseURL: baseURL, host: host, token: token, client: &clientCopy, push: push}
 }
 
-// MergeRequestHead reads only the published project on this server, never a
+type gitLabReviewUser struct {
+	Username string `json:"username"`
+}
+
+// Review reads only the published project on this server, never a
 // fork or the address in a link. GitLab approval stays on GitLab.
-func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link, run string) string {
+func (g *GitLabPublisher) Review(ctx context.Context, repository string, number int, link, run string) *PullRequestReview {
 	if !g.configured() || !restjobs.ValidGitLabProjectPath(repository) || number < 1 || link != g.baseURL+"/"+repository+"/-/merge_requests/"+fmt.Sprint(number) {
-		return ""
+		return nil
 	}
 	endpoint := g.projectEndpoint(repository, "merge_requests", fmt.Sprint(number))
-	review := g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
-		var mr gitLabMergeRequest
+	return g.reviews.lookup(ctx, endpoint, run, false, func(ctx context.Context, endpoint string) *PullRequestReview {
+		var mr struct {
+			gitLabMergeRequest
+			MergeUser gitLabReviewUser `json:"merge_user"`
+			MergedBy  gitLabReviewUser `json:"merged_by"`
+			MergedAt  *time.Time       `json:"merged_at"`
+		}
 		if g.doJSON(ctx, http.MethodGet, endpoint, nil, &mr) != nil || mr.IID != number || mr.WebURL != link || mr.ProjectID <= 0 || mr.ProjectID != mr.TargetProjectID || mr.SourceProjectID != mr.ProjectID {
 			return nil
 		}
-		if mr.State != "opened" || !ValidHeadSHA(mr.SHA) {
-			return &PullRequestReview{}
+		review := &PullRequestReview{Base: mr.TargetBranch, number: mr.IID, project: repository, sourceProject: repository, branch: mr.SourceBranch}
+		if ValidHeadSHA(mr.SHA) {
+			review.Head = mr.SHA
 		}
-		return &PullRequestReview{Head: mr.SHA}
+		switch mr.State {
+		case "opened":
+			review.State = "waiting"
+		case "closed":
+			review.State = "closed"
+		case "merged":
+			review.State = "merged"
+			review.At = mr.MergedAt
+			review.By = mr.MergeUser.Username
+			if review.By == "" {
+				review.By = mr.MergedBy.Username
+			}
+		default:
+			return nil
+		}
+		return review
 	})
-	if review == nil {
+}
+
+func (g *GitLabPublisher) MergeRequestHead(ctx context.Context, repository string, number int, link, run string) string {
+	review := g.Review(ctx, repository, number, link, run)
+	if review == nil || review.State != "waiting" {
 		return ""
 	}
 	return review.Head
@@ -123,7 +152,8 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		return Outcome{}, ErrNotSent
 	}
 	branch := JobBranch(request.JobID)
-	if err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit); err != nil {
+	previous, err := g.push(ctx, g.token, request.Repository, request.Worktree, branch, request.Commit)
+	if err != nil {
 		if errors.Is(err, ErrNotSent) {
 			return Outcome{}, ErrNotSent
 		}
@@ -133,7 +163,20 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
 	// Until the request is confirmed, a failure after the push is uncertain.
-	existing, found, err := g.findJobMergeRequest(ctx, request)
+	var existing gitLabMergeRequest
+	var found bool
+	request.PreviousCommit = previous
+	var pinned int
+	err = confirmPush(ctx, time.Now().Add(confirmWindow), func(ctx context.Context) error {
+		var lookupErr error
+		existing, found, lookupErr = g.findJobMergeRequest(ctx, request)
+		// Once seen, a disappearing or replaced request is not a reason to create another.
+		if pinned != 0 && existing.IID != pinned {
+			return ErrUncertain
+		}
+		pinned = existing.IID
+		return lookupErr
+	})
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitLab merge request", ErrUncertain)
 	}
@@ -152,11 +195,13 @@ func (g *GitLabPublisher) Publish(ctx context.Context, request PublishRequest) (
 	if !g.validMergeRequest(result, request) {
 		return Outcome{}, fmt.Errorf("%w: GitLab merge request identity mismatch", ErrUncertain)
 	}
-	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
 	if found || request.needsNumber() {
 		var updated gitLabMergeRequest
 		err := g.doJSON(ctx, http.MethodPut, g.projectEndpoint(request.Repository, "merge_requests", fmt.Sprint(result.IID)), request.updateText(result.IID, "description"), &updated)
-		if err == nil && (updated.IID != result.IID || !g.validMergeRequest(updated, request)) {
+		if errors.Is(err, ErrDescriptionRefused) {
+			return Outcome{}, err
+		}
+		if err != nil || updated.IID != result.IID || !g.validMergeRequest(updated, request) {
 			return Outcome{}, fmt.Errorf("%w: GitLab merge request update identity mismatch", ErrUncertain)
 		}
 	}
@@ -212,7 +257,11 @@ func (g *GitLabPublisher) findJobMergeRequest(ctx context.Context, request Publi
 			if mr.SourceBranch != branch {
 				continue
 			}
-			if match != nil || !g.validMergeRequest(mr, request) {
+			expected := request
+			if isGitObjectID(request.PreviousCommit) && mr.SHA == request.PreviousCommit {
+				expected.Commit = request.PreviousCommit
+			}
+			if match != nil || !g.validMergeRequest(mr, expected) {
 				return gitLabMergeRequest{}, false, errors.New("existing GitLab merge request is ambiguous or does not match job identity")
 			}
 			match = &mr
@@ -226,6 +275,9 @@ func (g *GitLabPublisher) findJobMergeRequest(ctx context.Context, request Publi
 	}
 	if match == nil {
 		return gitLabMergeRequest{}, false, nil
+	}
+	if match.SHA != request.Commit {
+		return *match, false, errPreviousHead
 	}
 	return *match, true, nil
 }
@@ -275,7 +327,11 @@ func (g *GitLabPublisher) doJSON(ctx context.Context, method, endpoint string, b
 		return errors.New("GitLab request transport failed")
 	}
 	defer resp.Body.Close()
+	observeReviewLimit(ctx, resp)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if method == http.MethodPut {
+			return descriptionError(resp.StatusCode, nil)
+		}
 		return fmt.Errorf("GitLab API returned HTTP %d", resp.StatusCode)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxGitLabResponseBytes+1))

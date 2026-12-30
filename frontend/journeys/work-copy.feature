@@ -5,15 +5,15 @@ Feature: Work survives a failed run and a refused push
     Given a Factory that is ready for work
     And I am signed in
     When I ask for "Choose a paint for the shed"
-    Then the agent answers "The shed gets sage green."
-    And the ticket says no files were changed
+    Then the reply "The shed gets sage green." explains why checks were skipped without a verdict
+    And the ticket offers no change to download or review
     When I close the ticket with Escape
     Then the Board shows "Choose a paint for the shed" under "Ready to review"
     And I find "Choose a paint for the shed" in the Inbox
     When I open "Choose a paint for the shed" from the Inbox
     And I send it back with "Which finish?"
-    Then the agent answers "Use a matt finish."
-    And the ticket says no files were changed
+    Then the reply "Use a matt finish." explains why checks were skipped without a verdict
+    And the ticket offers no change to download or review
     When I approve the result
     Then the ticket is done
 

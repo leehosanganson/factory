@@ -124,7 +124,7 @@ func TestSQLiteStoresGitLabProviderAttemptAndOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := store.Get(job.ID)
-	if err != nil || got.Provider == nil || *got.Provider != outcome {
+	if err != nil || got.Provider == nil || !got.Provider.Equal(outcome) {
 		t.Fatalf("stored GitLab outcome = %+v, %v", got.Provider, err)
 	}
 	bad := outcome

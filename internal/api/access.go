@@ -840,6 +840,7 @@ type threadWriter interface {
 	AssignThreadOwnerWithBacklogAs(id, actorID string, operator bool, newOwner string, backlog *bool) (restjobs.ThreadSnapshot, error)
 	RestoreThreadOwnerAs(id, actorID string, operator bool, earlier restjobs.OwnerChoice, revision int64) (restjobs.ThreadSnapshot, error)
 	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error)
+	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error)
 	CompleteThreadAs(id, principalID string, operator bool) (restjobs.ThreadSnapshot, error)
 	CreateTicketAs(idempotencyKey, principalID string, ticket restjobs.Ticket) (restjobs.ThreadSnapshot, bool, error)
 	FinishKeptThreadAs(id, principalID string, operator bool, latestID, keptID string) (restjobs.ThreadSnapshot, error)
@@ -863,6 +864,7 @@ func (h *Handler) threadWriter(w http.ResponseWriter, person viewer) (threadWrit
 // says only whether a run takes messages now.
 type discussionWriter interface {
 	threadWriter
+	SaveApprovedReview(ctx context.Context, id string, approval restjobs.ApprovedReview) error
 	AddComment(context.Context, restjobs.Comment) (restjobs.ThreadEntry, error)
 	LiveSteerReady(ctx context.Context, jobID string) (bool, error)
 }
@@ -999,6 +1001,23 @@ func (t threadChanges) RestoreThreadOwnerAs(id, actorID string, operator bool, e
 func (t threadChanges) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
 	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
 		return t.store.CompleteLatestThreadAs(id, principalID, operator, jobID)
+	})
+}
+
+func (t threadChanges) SaveApprovedReview(ctx context.Context, id string, approval restjobs.ApprovedReview) error {
+	if err := t.check(id); err != nil {
+		return err
+	}
+	store, ok := t.store.(restjobs.ReviewStore)
+	if !ok {
+		return errThreadsUnavailable
+	}
+	return store.SaveReview(ctx, approval.JobID, approval.Number, approval.Record)
+}
+
+func (t threadChanges) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error) {
+	return t.complete(id, func() (restjobs.ThreadSnapshot, error) {
+		return t.store.CompleteApprovedThreadAs(id, principalID, operator, jobID, approval)
 	})
 }
 

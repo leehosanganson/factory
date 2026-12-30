@@ -395,6 +395,7 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c := &agentGitController{delivery: true}
 			reads := 0
+			var staleHead string
 			github := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				reads++
 				if mode == "denied" || mode == "lookup" {
@@ -408,6 +409,11 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				pr.Head.Ref, pr.Head.Repo.FullName, pr.Head.SHA = branch, "acme/widget", folderTestGit(t, bare, "rev-parse", branch)
 				pr.Base.Ref, pr.Base.Repo.FullName, pr.Base.SHA = "main", "acme/widget", folderTestGit(t, bare, "rev-parse", "main")
 				switch mode {
+				case "update":
+					// GitHub can still show the old head on the first read after a push.
+					if staleHead != "" && pr.Head.SHA != staleHead {
+						pr.Head.SHA, staleHead = staleHead, ""
+					}
 				case "fetch":
 					folderTestGit(t, bare, "branch", "-D", branch)
 				case "moved":
@@ -444,6 +450,10 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			if clean || mode == "conflict" || mode == "unresolved" || mode == "advanced" {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
+				if mode == "update" {
+					staleHead = head
+					mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\t@grep -qx landed project.txt && grep -qx human keep.txt && echo merged\n", 0600)
+				}
 				if mode == "failed-check" {
 					mustWrite(t, filepath.Join(root, ".gitignore"), "dist\noutput-link\n", 0600)
 				}
@@ -468,7 +478,11 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				}
 			}
 			var prompt string
-			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, []string{"sh", "-c", check}, root, results, p)
+			commands := []string{"sh", "-c", check}
+			if mode == "update" {
+				commands = nil // Detect the new Makefile on main.
+			}
+			runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, commands, root, results, p)
 			if clean && prompt != "" {
 				t.Fatal("started agent for clean update")
 			}
@@ -486,6 +500,12 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 					t.Fatal("published after failing check")
 				}
 			case "conflict", "advanced", "update":
+				if mode == "update" {
+					checks := c.finished.Evidence.Checks
+					if staleHead != "" || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "merged" {
+						t.Fatalf("expected automatic check and confirmed push: %+v", checks)
+					}
+				}
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
 					t.Fatalf("merge failed: %s", c.finished.Evidence.Failure)
 				}

@@ -14,6 +14,9 @@ import (
 // ErrNotSent means publication stopped before starting Git's push process.
 var ErrNotSent = errors.New("publication stopped before dispatch")
 
+// ErrDescriptionRefused means the commit arrived but the service rejected the review edit.
+var ErrDescriptionRefused = errors.New("provider refused the description update")
+
 // ErrPushRefused means Git confirmed that it did not update the job branch.
 var ErrPushRefused = errors.New("provider refused the push")
 

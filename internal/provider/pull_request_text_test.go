@@ -52,7 +52,7 @@ func TestAgentTitleCannotSkipChecks(t *testing.T) {
 	}
 }
 
-func TestRetryKeepsConfirmedRequestWhenUnnumberedDescriptionEditFails(t *testing.T) {
+func TestRetryUncertainWhenUnnumberedDescriptionEditFails(t *testing.T) {
 	f := newFakeGitLab(t)
 	mr := f.mergeRequest(19, nil)
 	f.list = func(string) string { return "[" + mr + "]" }
@@ -65,14 +65,14 @@ func TestRetryKeepsConfirmedRequestWhenUnnumberedDescriptionEditFails(t *testing
 	c := Change{JobID: testJobID}
 	c.SetPullRequest("fix(worker): verify\nNew text")
 	got, err := f.publisher(t, noPush).Publish(t.Context(), c.Describe(gitLabTestRequest()))
-	if err != nil || got.Number != 19 || len(f.seen()) != 2 {
+	if !errors.Is(err, ErrUncertain) || len(f.seen()) != 2 {
 		t.Fatalf("retry: %+v %v", got, err)
 	}
 }
 
 func TestNumberedRequest(t *testing.T) {
 	for _, provider := range []string{"github", "gitlab"} {
-		for _, scenario := range []string{"create", "lost update", "retry", "closed meanwhile"} {
+		for _, scenario := range []string{"create", "lost update", "retry", "closed meanwhile", "denied"} {
 			t.Run(provider+"/"+scenario, func(t *testing.T) {
 				c := Change{JobID: testJobID, Task: "fix this"}
 				c.SetPullRequest("fix(worker): report result #{number}\n## What changed\nRequest {number}\n## Why\nDetails\n## GitHub Issue\nNone\n## How to verify\nRead it\n## End-to-end test evidence\nNot run")
@@ -93,6 +93,9 @@ func TestNumberedRequest(t *testing.T) {
 					cmd.Env = append(os.Environ(), "PR_TITLE="+fields["title"], "PR_BODY="+body, "PR_NUMBER=19", "PR_AUTHOR=")
 					if out, err := cmd.CombinedOutput(); err != nil {
 						t.Errorf("format: %s %v", out, err)
+					}
+					if scenario == "denied" {
+						return 403
 					}
 					if scenario == "lost update" {
 						return 500
@@ -164,7 +167,13 @@ func TestNumberedRequest(t *testing.T) {
 				if scenario != "retry" {
 					want = "POST " + want
 				}
-				if scenario == "closed meanwhile" {
+				if scenario == "denied" {
+					if err == nil || !strings.Contains(err.Error(), "Check permissions.") || errors.Is(err, ErrUncertain) || strings.Join(writes, " ") != want {
+						t.Fatalf("denied edit: %v writes %v", err, writes)
+					}
+					return
+				}
+				if scenario == "closed meanwhile" || scenario == "lost update" {
 					if !errors.Is(err, ErrUncertain) || strings.Join(writes, " ") != want {
 						t.Fatalf("closed request: %+v %v writes %v", out, err, writes)
 					}

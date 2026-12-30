@@ -43,6 +43,13 @@ case "$prompt" in *"Earlier ticket history"*) echo history > history.txt ;; esac
 key="$ANTHROPIC_API_KEY$OPENAI_API_KEY$CODEX_API_KEY$CLAUDE_CODE_OAUTH_TOKEN$GEMINI_API_KEY"
 [ -z "$key" ] && key=$(sed -n 's/.*"apiKey":"\([^"]*\)".*/\1/p' "$PI_CODING_AGENT_DIR/models.json")
 echo "diagnostic: key=$key" >&2
+case "$prompt" in
+  *"empty commit"*) git commit -q --allow-empty -m empty || exit 1 ;;
+  *"staged edit"*) echo staged > README.md && git add README.md && git show HEAD:README.md > README.md || exit 1 ;;
+  *"status error"*) git config status.showUntrackedFiles invalid || exit 1 ;;
+  *"status warning"*) ln -s rules ../rules && git config core.excludesFile "$PWD/../rules" || exit 1 ;;
+esac
+case "$prompt" in *"answer only"*) echo '{"type":"result","subtype":"success","result":"answered"}'; exit 0 ;; esac
 case "$prompt" in *fail*) echo draft > draft.txt; exit 3 ;; esac
 case "$prompt" in *"many files"*) mkdir many; i=0; while [ $i -le 10000 ]; do : > "many/$i"; i=$((i+1)); done ;; esac
 case "$prompt" in *"leak the key"*) printf 'KEY=%s\n' "$key" > debug.env ;; esac
@@ -106,9 +113,9 @@ gemini)
 esac
 `
 
-// agentEnv points the helper at fake agents and a fake gateway route, and
+// fakeAgentEnv points the helper at fake agents and a fake gateway route, and
 // restores the variables the helper sets for itself.
-func agentEnv(t *testing.T) {
+func fakeAgentEnv(t *testing.T) {
 	t.Helper()
 	bin := t.TempDir()
 	for _, name := range []string{"claude", "codex", "opencode", "pi", "gemini"} {
@@ -123,6 +130,11 @@ func agentEnv(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", gatewayToken)
 	t.Setenv("GOOGLE_GEMINI_BASE_URL", gatewayHost+"/google")
 	t.Setenv("GEMINI_API_KEY", gatewayToken)
+}
+
+func agentEnv(t *testing.T) {
+	t.Helper()
+	fakeAgentEnv(t)
 	// Gemini's runner needs root-owned system settings, as the image ships;
 	// the fake agent does not read them.
 	// /etc/passwd is a symlink on some hosts (NixOS), and the helper refuses symlinks.
@@ -568,7 +580,43 @@ func TestSandboxAdvisoryBudgetPreservesAgentWork(t *testing.T) {
 }
 
 func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
-	agentEnv(t)
+	fakeAgentEnv(t)
+	for _, change := range []string{"empty commit", "staged edit", "status error", "status warning"} {
+		t.Run(change, func(t *testing.T) {
+			spec := agentJob("claude", "anthropic")
+			spec.Prompt = change + ", answer only"
+			spec.SkipUnchanged = true
+			spec.Checks = []sandbox.CheckSpec{{Name: "tests", Argv: []string{"sh", "-c", "touch ../started"}, Advisory: true, TimeoutSeconds: 30}}
+			got := runAgent(t, spec, baseProject, nil)
+			if _, err := os.Stat(filepath.Join(got.scratch, "started")); err != nil || len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed || got.result.Reply != "answered" {
+				t.Fatalf("marker: %v, result: %+v", err, got.result)
+			}
+		})
+	}
+	t.Run("website check on host", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Prompt = "answer only"
+		spec.SkipUnchanged = true
+		got := runAgent(t, spec, baseProject, nil)
+		if got.result.Reply != "answered" || !got.result.Status.ProjectUnchanged {
+			t.Fatal("missing confirmation for host check")
+		}
+	})
+	t.Run("answer only", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Prompt = "answer only"
+		spec.SkipUnchanged = true
+		spec.Checks = []sandbox.CheckSpec{{Name: "tests", Argv: []string{"sh", "-c", "touch ../started"}, Advisory: true, TimeoutSeconds: 30}}
+		got := runAgent(t, spec, baseProject, nil)
+		if _, err := os.Stat(filepath.Join(got.scratch, "started")); !os.IsNotExist(err) || len(got.result.Checks) != 0 || !got.result.Status.ProjectUnchanged || got.result.Reply != "answered" {
+			t.Fatalf("marker: %v, result: %+v", err, got.result)
+		}
+		spec.SkipUnchanged = false
+		got = runAgent(t, spec, baseProject, nil)
+		if len(got.result.Checks) != 1 || got.result.Checks[0].Outcome != sandbox.CheckPassed {
+			t.Fatalf("pending delivery: %+v", got.result)
+		}
+	})
 	for _, advisory := range []bool{false, true} {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{

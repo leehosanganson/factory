@@ -10,8 +10,11 @@ function line(row: TicketAsset) {
   switch (kind) {
     case 'pull_request': {
       if (!url || !URL.canParse(url) || new URL(url).protocol !== 'https:') return;
-      const title = row.title ? `#${number} ${row.title}` : `Pull request #${number}`;
-      return { key: url, title, href: url, icon: 'pullRequest' as const, row };
+      const gitlab = new URL(url).pathname.includes('/-/merge_requests/');
+      const ref = `${gitlab ? '!' : '#'}${number}`;
+      const title = row.title ? `${ref} ${row.title}` : `${gitlab ? 'Merge' : 'Pull'} request ${ref}`;
+      const state = row.state === 'waiting' ? 'open' : row.state?.replaceAll('_', ' ');
+      return { key: url, title, href: url, icon: 'pullRequest' as const, host: gitlab ? 'GitLab' : 'GitHub', state, row };
     }
     case 'download':
       if (!job_id) return;

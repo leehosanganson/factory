@@ -73,11 +73,11 @@ function AssetSection({ heading, progress, id, open, expanded, result: { lines, 
       </button>
     </h3>{triggerButton}</div>
     <div id={id} hidden={!open}>
-      <ul>{lines.map(({ key, title, asset, href, icon, row }) => <li key={key} className={progress && progress.url === href ? 'updating-pull' : undefined}>
+      <ul>{lines.map(({ key, title, asset, href, icon, row, host, state }) => <li key={key} className={progress && progress.url === href ? 'updating-pull' : undefined}>
         <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
           target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
-          {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={icon === 'pullRequest' ? 'GitHub' : 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
-          <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : row.state && row.state[0].toUpperCase() + row.state.slice(1)}</small>
+          {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={host ?? 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
+          <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : state && state[0].toUpperCase() + state.slice(1)}</small>
           <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
         </a>
         {progress && progress.url === href && <ProgressLine {...progress}/>}

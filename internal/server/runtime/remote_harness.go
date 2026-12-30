@@ -309,6 +309,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var reply harness.Reply
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
+	// A merge is work even when the agent edits nothing. Only an ordinary
+	// answer with a known clean starting commit can skip automatic checks.
+	var checkStart string
+	if !notebook && !merging && !job.Update && maySkipChecks(config, claim.ChecksPreset) {
+		checkStart = restworker.CleanProjectCommit(ctx, ws.WorktreePath, since)
+	}
 	live := liveNotesFor(client, claim, thread && !notebook)
 	checksOnly := job.Update && conflict == ""
 	if checksOnly {
@@ -328,7 +334,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
+		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
 		if checksOnly {
 			if commandChecks(plan) {
 				turns.checksOnly = true
@@ -338,6 +344,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		}
 		sandboxChecks = turns.checkResults
+		if !turns.skipUnchanged {
+			checkStart = ""
+		}
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 			err = errors.Join(sandbox.ErrTimeout, err)
 		}
@@ -418,6 +427,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			evidence.Limitations = append(evidence.Limitations, limitation)
 		}
+	case len(sandboxChecks) == 0 && plan.skipIfUnchanged(ctx, ws.WorktreePath, checkStart):
+		evidence = plan.evidence()
 	case sandboxed && commandChecks(plan):
 		plan.redact = redact
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
@@ -610,7 +621,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = restjobs.FailureNoChanges
 		} else if blocked && publication != nil && publication.Held != nil {
 			evidence.Failure = restjobs.FailureSecret
-		} else if errors.Is(err, restprovider.ErrPushRefused) {
+		} else if errors.Is(err, restprovider.ErrPushRefused) || errors.Is(err, restprovider.ErrDescriptionRefused) {
 			evidence.Failure = refusalReason(err)
 		} else if err != nil && merging && commit == "" {
 			evidence.Failure = restjobs.FailureReviewConflict

@@ -243,6 +243,9 @@ func TestAHandInNeedsNoPullRequest(t *testing.T) {
 			runner = silentRunner{leave}
 		}
 		finished := thread.run(runner)
+		if tc.want == restjobs.StatusSucceeded && !containsLimitation(finished.Evidence.Limitations, skippedUnchanged) {
+			t.Errorf("hand-in alone: %+v", finished.Evidence)
+		}
 		if finished.Status != tc.want || (finished.HandIn != nil) != (tc.want == restjobs.StatusSucceeded) || finished.Publication != nil || thread.publisher.calls != 0 {
 			t.Errorf("%+v: %+v, published %d times", tc, finished, thread.publisher.calls)
 		}

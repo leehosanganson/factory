@@ -36,6 +36,11 @@ func (s beforeAcceptance) CompleteLatestThreadAs(id, actor string, operator bool
 	return s.approvalStore.CompleteLatestThreadAs(id, actor, operator, jobID)
 }
 
+func (s beforeAcceptance) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval restjobs.ApprovedReview) (restjobs.ThreadSnapshot, error) {
+	s.change()
+	return s.approvalStore.CompleteApprovedThreadAs(id, principalID, operator, jobID, approval)
+}
+
 func testAcceptResult(t *testing.T, store approvalStore) {
 	for _, scenario := range []string{"practice", "link", "answer", "question", "failed", "notebook", "missing folder", "stale", "owner changed", "new run"} {
 		t.Run(scenario, func(t *testing.T) {

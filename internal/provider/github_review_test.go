@@ -97,7 +97,8 @@ func TestGitHubReview(t *testing.T) {
 		{"waiting", open, `[{"state":"COMMENTED"},{"state":"DISMISSED"}]`, `{"state":"waiting","base":"main","comparison_unavailable":true}`},
 		{"approved", open, `[` + changes + `,` + approved + `,{"state":"COMMENTED"}]`, `{"state":"approved","by":"Ada","at":"2026-01-02T11:00:00Z","base":"main","comparison_unavailable":true}`},
 		{"changes_requested", open, `[` + changes + `,` + other + `,` + approved + `]`, `{"state":"changes_requested","by":"sam","at":"2026-01-02T10:00:00Z","base":"main","comparison_unavailable":true}`},
-		{"merged", `{"state":"closed","merged":true,"merged_at":"2026-02-01T10:00:00Z","merged_by":{"login":"Lee"},"base":{"ref":"release/1.0"}}`, "", `{"state":"merged","by":"Lee","at":"2026-02-01T10:00:00Z","base":"release/1.0"}`},
+		{"merged", `{"state":"closed","merged":true,"head":{"sha":"abc1234"},"merge_commit_sha":"def5678","merged_at":"2026-02-01T10:00:00Z","merged_by":{"login":"Lee"},"base":{"ref":"release/1.0"}}`, "", `{"state":"merged","by":"Lee","at":"2026-02-01T10:00:00Z","base":"release/1.0"}`},
+		{"anonymous", `{"state":"closed","merged":true,"user":{"login":"Author"},"merged_by":null,"merge_commit_sha":"def5678"}`, "", `{"state":"merged"}`},
 		{"closed", `{"state":"closed","merged":false,"base":{"ref":"main"}}`, "", `{"state":"closed","base":"main"}`},
 		{"no_branch", `{"state":"closed","merged":false}`, "", `{"state":"closed"}`},
 	} {
@@ -120,9 +121,13 @@ func TestGitHubReview(t *testing.T) {
 			defer srv.Close()
 			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
 			for range 2 {
-				got, err := json.Marshal(p.Review(t.Context(), "example/site", 3, "run-1"))
+				review := p.Review(t.Context(), "example/site", 3, "run-1")
+				got, err := json.Marshal(review)
 				if err != nil || string(got) != tc.want {
 					t.Fatalf("got %s (%v), want %s", got, err, tc.want)
+				}
+				if tc.name == "merged" && review.Head != "abc1234" || tc.name == "anonymous" && review.Head != "" {
+					t.Fatalf("unexpected source head: %q", review.Head)
 				}
 			}
 			want := int32(1)

@@ -29,6 +29,7 @@ import (
 	"github.com/leehosanganson/factory/internal/harness/pi"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/sandbox"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 )
 
 const (
@@ -168,6 +169,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 		return out.write(resultDir)
 	}
+	var checkStart string
+	if r.spec.SkipUnchanged {
+		checkStart = restworker.CleanProjectCommit(ctx, r.project, "HEAD")
+	}
 	var base map[string]fileState
 	if !r.spec.TextOnly {
 		base, err = manifest(r.project)
@@ -251,7 +256,10 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
-	if runErr == nil && advisory && ctx.Err() == nil {
+	// A patch does not capture local commits or staged edits.
+	skip := runErr == nil && checkStart != "" && len(changes.changed) == 0 && len(changes.deleted) == 0 && len(changes.skipped) == 0 &&
+		restworker.CleanProjectCommit(ctx, r.project, checkStart) != ""
+	if runErr == nil && advisory && !skip && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, changes, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
@@ -260,7 +268,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	stopped := ctx.Err() != nil
 	// A stopped run says what its checks printed too, if any of them began. The
 	// one that was running did not complete.
-	if len(r.spec.Checks) > 0 && ((runErr == nil && !stopped) || results != nil) {
+	if !skip && len(r.spec.Checks) > 0 && ((runErr == nil && !stopped) || results != nil) {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
 			return err
 		}
@@ -288,7 +296,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		}
 	} else {
 		out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
-		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != "", ProjectUnchanged: skip}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	}
 	out.status.Usage = task.Usage.Report()

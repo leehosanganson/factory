@@ -169,6 +169,7 @@ func TestPostgresRemoteAnswerOnlyAfterEarlierRuns(t *testing.T) {
 		refused bool
 	}{
 		{"uncertain, then found missing", []string{"missing"}, false},
+		{"commit arrived but description refused", []string{"edit refused"}, true},
 		{"refused, sent again without an answer", []string{"resent"}, true},
 		{"refused, sent again and delivered", []string{"resent and delivered"}, false},
 	}...)
@@ -203,22 +204,30 @@ func TestPostgresRemoteAnswerOnlyAfterEarlierRuns(t *testing.T) {
 				switch end {
 				case "delivered":
 					status, evidence, result = StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}
+				case "edit refused":
+					evidence.Failure = FailureDescriptionPermission
 				case "uncertain", "missing":
 					evidence, result = VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}
 				}
 				must(t, store.FinishRemotePublicationAttempt(a, status, evidence, result))
-				if end != "missing" && !strings.HasPrefix(end, "resent") {
+				if end == "missing" {
+					for range 3 {
+						must(t, store.QueueDelivery(ctx, job, true))
+						task, err := store.TakeDelivery(ctx, "worker", "boot")
+						must(t, err)
+						must(t, store.ResolveDelivery(ctx, job, "worker", "boot", task.OwnerToken, task.Version, nil, true))
+					}
 					continue
 				}
-				must(t, store.QueueDelivery(ctx, job, end == "missing"))
+				if !strings.HasPrefix(end, "resent") {
+					continue
+				}
+				must(t, store.QueueDelivery(ctx, job, false))
 				task, err := store.TakeDelivery(ctx, "worker", "boot")
 				must(t, err)
-				switch end {
-				case "missing":
-					must(t, store.ResolveDelivery(ctx, job, "worker", "boot", task.OwnerToken, task.Version, nil, true))
-				case "resent and delivered":
+				if end == "resent and delivered" {
 					must(t, store.ResolveDelivery(ctx, job, "worker", "boot", task.OwnerToken, task.Version, &out, false))
-				default:
+				} else {
 					_, err := store.db.Exec("UPDATE factory_deliveries SET changed_at=now()-interval '3 minutes'")
 					must(t, err)
 				}

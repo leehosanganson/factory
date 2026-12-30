@@ -89,6 +89,8 @@ type Status struct {
 	ReplyTruncated bool           `json:"reply_truncated,omitempty"`
 	Skipped        []Skipped      `json:"skipped,omitempty"`
 	SkippedCapped  bool           `json:"skipped_capped,omitempty"`
+	// ProjectUnchanged confirms a clean Git comparison inside the sandbox.
+	ProjectUnchanged bool `json:"project_unchanged,omitempty"`
 	// StateDropped reports that the agent's state could not be returned,
 	// because it was too large or unreadable; the next job on the thread then
 	// starts a new conversation.

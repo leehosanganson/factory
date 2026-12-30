@@ -81,19 +81,20 @@ func GatewayProviders(adapter string) []string {
 // JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
 // rather than on a command line or in the environment.
 type JobSpec struct {
-	Version      int         `json:"version"`
-	Mode         JobMode     `json:"mode"`
-	Adapter      string      `json:"adapter"`
-	Provider     string      `json:"provider"`
-	Model        string      `json:"model"`
-	PullRequest  bool        `json:"pull_request,omitempty"`
-	HandIn       bool        `json:"hand_in,omitempty"`
-	Prompt       string      `json:"prompt,omitempty"`
-	FreshHistory string      `json:"fresh_history,omitempty"`
-	Resume       bool        `json:"resume,omitempty"`
-	TextOnly     bool        `json:"text_only,omitempty"`
-	ReplyLimit   int         `json:"reply_limit,omitempty"`
-	Checks       []CheckSpec `json:"checks,omitempty"`
+	Version       int         `json:"version"`
+	Mode          JobMode     `json:"mode"`
+	Adapter       string      `json:"adapter"`
+	Provider      string      `json:"provider"`
+	Model         string      `json:"model"`
+	PullRequest   bool        `json:"pull_request,omitempty"`
+	HandIn        bool        `json:"hand_in,omitempty"`
+	Prompt        string      `json:"prompt,omitempty"`
+	FreshHistory  string      `json:"fresh_history,omitempty"`
+	Resume        bool        `json:"resume,omitempty"`
+	TextOnly      bool        `json:"text_only,omitempty"`
+	ReplyLimit    int         `json:"reply_limit,omitempty"`
+	Checks        []CheckSpec `json:"checks,omitempty"`
+	SkipUnchanged bool        `json:"skip_unchanged,omitempty"`
 	// LoginEnv names the operator's login variables the agent uses in place
 	// of the gateway's routes; see ValidateLogin. Only names travel here.
 	LoginEnv []string `json:"login_env,omitempty"`
@@ -132,6 +133,9 @@ func (s JobSpec) Validate() error {
 	}
 	if s.FreshHistory != "" && (!s.Resume || len(s.Prompt)+len(s.FreshHistory) > MaxPromptBytes || !utf8.ValidString(s.FreshHistory)) {
 		return errors.New("invalid fresh session history")
+	}
+	if s.SkipUnchanged && (s.Mode != ModeAgent || s.TextOnly || len(s.Checks) > 0 && !s.Checks[0].Advisory) {
+		return errors.New("only advisory checks can be skipped on an unchanged project")
 	}
 	if s.TextOnly && (s.Mode != ModeAgent || !harness.SupportsTextOnly(s.Adapter) || s.Resume || len(s.Checks) != 0) {
 		return errors.New("invalid text-only sandbox job")

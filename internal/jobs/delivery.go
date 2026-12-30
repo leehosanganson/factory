@@ -45,10 +45,19 @@ func (s *PostgresStore) RecordDeliveryIntent(a AttemptHandle, commit string, tex
 	return s.recordProviderIntent(a.JobID, &a, ProviderAttempt{Generation: a.Generation, Branch: "factory/job/" + a.JobID, Commit: commit}, true, text)
 }
 
+// The delivery row is the durable timer. An automatic check is the same task
+// as a manual check; only the Controller needs to know which wait comes next.
+const autoQueued = `('check1','check2','check3','now1','now2','now3')`
+const autoTaken = `('checking1','checking2','checking3')`
+const nextCheck = `CASE state WHEN 'checking1' THEN 'check2' WHEN 'checking2' THEN 'check3' ELSE 'uncertain' END`
+
 // RecoverDeliveries releases expired original attempts without replaying their writes.
 // Lock the job and lease as finish does; a live heartbeat or finish gets another pass.
 func (s *PostgresStore) RecoverDeliveries(ctx context.Context) error {
-	rows, err := s.db.QueryContext(ctx, `WITH expired AS (
+	rows, err := s.db.QueryContext(ctx, `WITH lost_checks AS (
+ UPDATE factory_deliveries SET state=`+nextCheck+`,changed_at=clock_timestamp()
+ WHERE state IN `+autoTaken+` AND changed_at < now()-interval '2 minutes'
+), expired AS (
  SELECT d.job_id FROM factory_deliveries d JOIN factory_jobs j ON j.id=d.job_id
  JOIN factory_rest_worker_ownership o USING(job_id,generation)
  WHERE d.state='initial' AND j.status='running' AND o.lease_until<=clock_timestamp()
@@ -98,14 +107,22 @@ func cancelQueuedDelivery(ctx context.Context, tx *sql.Tx, thread string) error 
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d
  SET state=CASE WHEN d.state='send' AND d.allowed THEN 'held' WHEN d.state='send' THEN 'refused' ELSE 'uncertain' END, allowed=false, changed_at=clock_timestamp()
- FROM factory_thread_jobs j WHERE j.job_id=d.job_id AND j.thread_id=$1 AND d.state IN ('send','check')`, thread)
+ FROM factory_thread_jobs j WHERE j.job_id=d.job_id AND j.thread_id=$1 AND `+deliveryState+` IN ('send','check')`, thread)
 	return err
 }
 
 const latestDelivery = `NOT EXISTS (SELECT 1 FROM factory_thread_jobs a JOIN factory_thread_jobs b ON b.thread_id=a.thread_id AND b.position>a.position WHERE a.job_id=d.job_id)`
 
-// Once dispatched, a lost answer becomes uncertain, never queued again. The Worker bounds each call to one minute.
-const deliveryState = `CASE WHEN d.state IN ('checking','sending') AND d.changed_at < now()-interval '2 minutes' THEN 'uncertain' ELSE d.state END`
+// Never requeue a write. A lost automatic read consumes one check, even
+// when the Controller restarts before the Worker can acknowledge it.
+const deliveryState = `CASE
+ WHEN d.state IN ` + autoQueued + ` THEN 'check'
+ WHEN d.state IN ` + autoTaken + ` THEN 'checking'
+ WHEN d.state IN ('checking','sending') AND d.changed_at < now()-interval '2 minutes' THEN 'uncertain'
+ ELSE d.state END`
+
+const deliveryDue = `(d.state IN ('send','check','now1','now2','now3') OR (d.state IN ` + autoQueued + ` AND d.changed_at <= now() -
+ CASE d.state WHEN 'check1' THEN interval '5 seconds' WHEN 'check2' THEN interval '15 seconds' ELSE interval '45 seconds' END))`
 
 func (s *PostgresStore) Deliveries(ctx context.Context, ids []string) (map[string]Delivery, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT job_id,worker_id,policy_json::json->>'provider',`+deliveryState+`,tries,changed_at,d.commit_id,d.allowed,d.secret_check,
@@ -160,7 +177,9 @@ func (s *PostgresStore) queueDelivery(ctx context.Context, id string, check bool
 	} else if err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET state=$2,allowed=$4<>'',version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND `+deliveryState+`=$3 AND ($4='' OR commit_id=$4) AND `+latestDelivery, id, to, from, commit)
+	res, err := tx.ExecContext(ctx, `UPDATE factory_deliveries d SET
+ state=CASE WHEN d.state IN `+autoQueued+` THEN 'now'||right(d.state,1) ELSE $2 END,
+ allowed=$4<>'',version=version+1,changed_at=clock_timestamp() WHERE job_id=$1 AND (`+deliveryState+`=$3 OR ($2='check' AND d.state IN `+autoQueued+`)) AND ($4='' OR commit_id=$4) AND `+latestDelivery, id, to, from, commit)
 	if err != nil {
 		return err
 	}
@@ -194,16 +213,18 @@ func (s *PostgresStore) TakeWorkerDelivery(ctx context.Context, worker, boot str
 	defer tx.Rollback()
 	err = tx.QueryRowContext(ctx, `SELECT d.job_id FROM factory_deliveries d JOIN factory_thread_jobs j USING(job_id) JOIN factory_threads t ON t.id=j.thread_id WHERE d.worker_id=$1 AND ($2 OR d.secret_check IS NULL) AND ($3 OR NOT EXISTS (
 		SELECT 1 FROM factory_rest_remote_publication_policy p WHERE p.job_id=d.job_id AND p.generation=d.generation AND p.policy_json::json->>'pull_number' IS NOT NULL
-	)) AND d.state IN ('send','check') AND t.completed_at IS NULL AND `+latestDelivery+` ORDER BY d.changed_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, worker, secretCheck, continuePR).Scan(&d.JobID)
+	)) AND `+deliveryDue+` AND t.completed_at IS NULL AND `+latestDelivery+` ORDER BY d.changed_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED`, worker, secretCheck, continuePR).Scan(&d.JobID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	err = tx.QueryRowContext(ctx, `UPDATE factory_deliveries AS q SET boot_id=$2,owner_hash=$3,tries=q.tries+CASE WHEN q.state='send' THEN 1 ELSE 0 END,state=CASE q.state WHEN 'send' THEN 'sending' ELSE 'checking' END,changed_at=clock_timestamp()
- FROM factory_rest_remote_publication_policy p WHERE p.job_id=q.job_id AND p.generation=q.generation AND q.job_id=$1 AND q.state IN ('send','check')
- RETURNING q.job_id,q.version,q.state='checking',q.commit_id,q.description,p.policy_json,q.allowed`, d.JobID, boot, hash[:]).Scan(&d.JobID, &d.Version, &d.Check, &d.Commit, &description, &policy, &d.Allowed)
+	err = tx.QueryRowContext(ctx, `UPDATE factory_deliveries AS d SET boot_id=$2,owner_hash=$3,tries=d.tries+CASE WHEN d.state='send' THEN 1 ELSE 0 END,
+ version=d.version+CASE WHEN d.state IN `+autoQueued+` THEN 1 ELSE 0 END,
+ state=CASE WHEN d.state='send' THEN 'sending' WHEN d.state IN `+autoQueued+` THEN 'checking'||right(d.state,1) ELSE 'checking' END,changed_at=clock_timestamp()
+ FROM factory_rest_remote_publication_policy p WHERE p.job_id=d.job_id AND p.generation=d.generation AND d.job_id=$1 AND `+deliveryDue+`
+ RETURNING d.job_id,d.version,d.state<>'sending',d.commit_id,d.description,p.policy_json,d.allowed`, d.JobID, boot, hash[:]).Scan(&d.JobID, &d.Version, &d.Check, &d.Commit, &description, &policy, &d.Allowed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -238,8 +259,8 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	if err = s.lockPostgresJob(ctx, tx, id); err != nil {
 		return err
 	}
-	var checking bool
-	if err = tx.QueryRowContext(ctx, `SELECT generation,state='checking' FROM factory_deliveries d WHERE (NOT $7 OR state='sending') AND ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil, reason != "").Scan(&a.Generation, &checking); err != nil {
+	var current, next string
+	if err = tx.QueryRowContext(ctx, `SELECT generation,state,`+nextCheck+` FROM factory_deliveries d WHERE (NOT $7 OR state='sending') AND ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND changed_at >= now()-interval '2 minutes' AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil, reason != "").Scan(&a.Generation, &current, &next); err != nil {
 		return ErrStaleAttempt
 	}
 	state := "uncertain"
@@ -260,8 +281,14 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 			return err
 		}
 	} else {
-		if absent {
+		switch {
+		case next != "uncertain":
+			// Even a complete lookup can still reflect the pre-push snapshot.
+			state, absent = next, false
+		case absent:
 			state = "refused"
+		case current == "sending":
+			state = "check1"
 		}
 		var raw any
 		if report != nil {
@@ -276,7 +303,7 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	failure := FailurePublish
 	if absent {
 		failure = FailurePushRefused
-		if checking {
+		if current != "sending" {
 			failure = FailureNotFound
 		} else if reason != "" {
 			failure = reason

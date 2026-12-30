@@ -119,9 +119,10 @@ type Handler struct {
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
 	combineMu sync.Mutex
 	// settling holds the results being kept or restored now; see lockResult.
-	settling  sync.Map
-	startLog  startFailures
-	startWake chan struct{}
+	settling   sync.Map
+	startLog   startFailures
+	startWake  chan struct{}
+	reviewWake chan string
 
 	harness  harnessState
 	alerts   *phoneAlerts
@@ -215,6 +216,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 	}
 	config.RepositoryAliases = aliases
 	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1)}
+	h.reviewWake = make(chan string, 32)
 	if directory, ok := manager.(interface {
 		SetScheduleDirectory(restjobs.ScheduleDirectory)
 	}); ok {
@@ -991,6 +993,9 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		return
 	}
 	if isDashboardOperator(r) || isDashboardSubmitter(r) {
+		if criteria.Summary != nil {
+			snapshot.OpenCriteria = criteria.Summary.Open
+		}
 		jobs := h.projectThreadJobs(r.Context(), snapshot, caller)
 		assets, err := h.threadAssets(r.Context(), person, snapshot, jobs)
 		if err != nil {

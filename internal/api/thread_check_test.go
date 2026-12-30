@@ -17,6 +17,11 @@ func finishThreadWithEvidence(t *testing.T, manager *restjobs.LocalManager, owne
 	if _, _, err := manager.AdmitThreadAs(key, owner, restjobs.Request{Repository: "widget", Task: key + " task"}); err != nil {
 		t.Fatal(err)
 	}
+	finishNextWithEvidence(t, manager, evidence)
+}
+
+func finishNextWithEvidence(t *testing.T, manager *restjobs.LocalManager, evidence restjobs.VerificationEvidence) {
+	t.Helper()
 	claim, err := manager.ClaimNextAttemptForWorker("worker", "boot")
 	if err != nil {
 		t.Fatal(err)
@@ -26,6 +31,45 @@ func finishThreadWithEvidence(t *testing.T, manager *restjobs.LocalManager, owne
 	}
 	if err := manager.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestThreadCheckKeepsFailureOnBoardAndTicketAfterUnchangedReply(t *testing.T) {
+	manager := newTestManager(t, managerConfig(4, 8, 8))
+	finishThreadWithEvidence(t, manager, "alice", "change", restjobs.VerificationEvidence{
+		Changes: []restjobs.ChangedFile{{Path: "main.go", Added: 1}},
+		Checks:  []restjobs.VerificationCheck{{Name: "tests", Outcome: restjobs.VerificationFailed}},
+	})
+	page, err := manager.ListThreads(context.Background(), 0, 0, 10)
+	if err != nil || len(page.Threads) != 1 {
+		t.Fatalf("listing = %+v, %v", page.Threads, err)
+	}
+	id := page.Threads[0].ID
+	if _, _, _, err := manager.AdmitThreadJobAs(id, "explain", "alice", restjobs.Request{Repository: "widget", Task: "Explain the failure"}); err != nil {
+		t.Fatal(err)
+	}
+	const skipped = "No project files changed. Checks skipped."
+	finishNextWithEvidence(t, manager, restjobs.VerificationEvidence{Reply: "The test failed.", Limitations: []string{skipped}})
+	page, err = manager.ListThreads(context.Background(), 0, 0, 10)
+	if err != nil || len(page.Threads) != 1 || page.Threads[0].Check != restjobs.ThreadCheckFailed {
+		t.Fatalf("Board lost the failed check: %+v, %v", page.Threads, err)
+	}
+	snapshot, err := manager.GetThread(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := &Handler{}
+	owner := handler.projectDashboardThread(snapshot, "alice")
+	teammate := handler.projectTeammateThreadDetail(snapshot, "bob")
+	if owner.Check != restjobs.ThreadCheckFailed || teammate.Thread.Check != restjobs.ThreadCheckFailed {
+		t.Fatalf("ticket checks: owner %q, teammate %q", owner.Check, teammate.Thread.Check)
+	}
+	change, reply := teammate.Jobs[0].Verification, teammate.Jobs[1].Verification
+	if change == nil || len(change.Checks) != 1 || change.Checks[0].Outcome != restjobs.VerificationFailed || len(change.Limitations) != 0 {
+		t.Fatalf("change verification = %+v", change)
+	}
+	if reply == nil || len(reply.Checks) != 0 || len(reply.Limitations) != 1 || reply.Limitations[0] != skipped {
+		t.Fatalf("reply verification = %+v", reply)
 	}
 }
 

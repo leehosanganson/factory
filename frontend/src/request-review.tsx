@@ -36,7 +36,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, otherBranchWords, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
-import { RunCommit, checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
+import { RunCommit, checkState, isNotebookJob, isUnfinishedJob, documentsResult, skippedUnchanged, useRunChecks } from './run-checks';
 import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
 import { DocumentPreview, useFileLines } from './document-result';
@@ -120,7 +120,8 @@ export type Job = RunDetails & {
   notes?: GivenNote[];
   notes_total?: number;
   // can_merge is true when this viewer may approve, which merges the pull request. A missing value means no.
-  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; update?: boolean; can_merge?: boolean };
+  pull_request?: { url: string; number: number; commit?: string; head?: string; review?: PullRequestReview; update?: boolean; can_merge?: boolean;
+    merge_blocked?: 'changed' | 'unknown' | 'pending' | 'criteria' | 'closed' };
   delivery?: Delivery;
   download?: boolean;
   download_left_out?: number;
@@ -325,15 +326,17 @@ function HtmlPreview({ jobID, file }: { jobID: string; file: ChangedFile }) {
 }
 // documents says that the result is only documents, where the pull request is just how they are kept.
 function ReviewLine({ review, documents }: { review: PullRequestReview; documents?: boolean }): ReactNode {
+  const cr = useChangeRequest();
+  const host = cr.gitlab ? 'GitLab' : 'GitHub';
   const { state, by, at } = review;
   const actor = review.factory_by ? ' by ' + review.factory_by : by ? ' by @' + by : '';
   const when = at && new Date(at);
   const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).replace('Just', 'just')}</time></>;
   switch (state) {
-    case 'approved': return <>Approved{actor} on GitHub{time}.</>;
-    case 'changes_requested': return <>Changes requested{actor} on GitHub.</>;
+    case 'approved': return <>Approved{actor} on {host}{time}.</>;
+    case 'changes_requested': return <>Changes requested{actor} on {host}.</>;
     case 'merged': return <span className="merged">{!review.factory_by ? 'Merged' : documents ? 'Approved' : 'Approved and merged'}{actor}{time}.</span>;
-    case 'closed': return <>Pull request closed without merging.</>;
+    case 'closed': return <>{cr.title} closed without merging.</>;
     default: return null;
   }
 }
@@ -366,6 +369,7 @@ const ShownResults = createContext<{ id?: string; pull?: boolean; download?: boo
 
 function changedHead(job?: Job) {
   const pull = job?.pull_request;
+  if (pull?.review?.state === 'merged' || pull?.review?.state === 'closed') return;
   if (!pull?.commit || !pull.head || pull.head.toLowerCase() === pull.commit.toLowerCase()) return;
   return { request: pull.url.includes('/-/merge_requests/') ? 'Merge request' : 'Pull request', commit: pull.head.slice(0, 7) };
 }
@@ -708,6 +712,16 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
 }
 
 // The server supplies a fixed failure reason. Never derive one from a reply or diagnostics.
+function mergeReason(pull: NonNullable<Job['pull_request']>, noun: string, agent?: string) {
+  switch (pull.merge_blocked) {
+    case 'changed': return `More commits after ${agent ? `${agent}’s` : 'the agent’s'} checks.`;
+    case 'unknown': return 'Factory couldn’t confirm which commit merged.';
+    case 'pending': return `Not all ${noun}s have merged yet.`;
+    case 'criteria': return 'Some success criteria are still open.';
+    case 'closed': return pull.review?.state !== 'closed' && `Another ${noun} closed without merging.`;
+  }
+}
+
 function outcomeSentence(thread: Thread, job: Job | undefined) {
   const { key } = requestStatus(thread);
   // Finishing a request does not hide how its last run ended.
@@ -1118,7 +1132,11 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // Why a run ended comes before what to do about it. Who approved a result comes after the result.
   const nextStep = stoppedHere && stoppedNextStep(open, canStartAgain, canClose, thread.failure);
   const reasonFirst = !!stoppedHere || key === 'failed' || key === 'needs_you';
-  const said = outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>;
+  const reason = key === 'review' && job?.pull_request && mergeReason(job.pull_request, cr.noun, agent);
+  const said = <>
+    {outcome && <p className="outcome-sentence" data-message="note">{outcome}</p>}
+    {reason && <p className="muted merge-reason">{reason}</p>}
+  </>;
   const finished = job?.status === 'succeeded' && !!job.specification && !pendingAnswer ? job : undefined;
   const [panel, setPanel] = useState<'save' | 'checks'>();
   const row = useRef<HTMLDivElement>(null);
@@ -1177,6 +1195,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const instructions = <p className="check-next">Factory cannot show the recorded commit. Merge on GitHub and ask an operator to close the ticket.</p>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
+  const previousCheck = !earlierChange && skippedUnchanged(job) && (thread.check === 'check_failed' || thread.check === 'not_checked')
+    ? threadJobs.filter(run => run.status === 'succeeded' && !skippedUnchanged(run)).at(-1) : undefined;
   const current = <>
     <GivenNotes notes={job.notes} total={job.notes_total} key={job.id}/>
     {!earlierChange && preview && <HtmlPreview key={'preview-' + job.id} jobID={job.id} file={preview} />}
@@ -1236,6 +1256,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? (update ? job : undefined) ?? missingCommit ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
+      if (item === previousCheck) return <RunLine job={{ ...item, pull_request: undefined, download: false }} />;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
       if (item !== job) return null;
@@ -1342,7 +1363,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
       )}
-      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
+      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && !skippedUnchanged(job) && (
         <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}

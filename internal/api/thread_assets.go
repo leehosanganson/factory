@@ -100,12 +100,12 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 			break
 		}
 	}
-	if line, at := h.resultLine(ctx, snapshot, person.caller.ID, jobs); line != nil {
+	if result, at := h.resultLines(ctx, snapshot, person.caller.ID, jobs); len(result) > 0 {
 		place := slices.IndexFunc(times, func(other time.Time) bool { return !other.After(at) })
 		if place < 0 {
 			place = len(times)
 		}
-		lines = slices.Insert(lines, place, line)
+		lines = slices.Insert(lines, place, result...)
 	}
 	return lines[:min(len(lines), maxThreadAssets)], nil
 }
@@ -216,12 +216,12 @@ func (h *Handler) assetAdder(asset restjobs.ThreadAsset) *assetAdder {
 	return &by
 }
 
-// resultLine is the ticket's current pull request or, without one, the download of its newest result. It shows only
+// resultLines shows the ticket's current pull requests or, without one, the download of its newest result. It shows only
 // what the run in jobs, or its download, already gives this person.
-func (h *Handler) resultLine(ctx context.Context, snapshot restjobs.ThreadSnapshot, callerID string, jobs []any) (any, time.Time) {
+func (h *Handler) resultLines(ctx context.Context, snapshot restjobs.ThreadSnapshot, callerID string, jobs []any) ([]any, time.Time) {
 	summary := restjobs.SummarizeThread(snapshot)
 	if summary.PullRequest != nil {
-		job := h.pullRequestJob(snapshot)
+		job := h.publishedResult(snapshot)
 		if job == nil {
 			return nil, time.Time{}
 		}
@@ -230,13 +230,17 @@ func (h *Handler) resultLine(ctx context.Context, snapshot restjobs.ThreadSnapsh
 		if pr == nil {
 			return nil, time.Time{}
 		}
-		return pullRequestLine{Group: "changed", Kind: "pull_request", Number: pr.Number, URL: pr.URL, State: pullRequestState(pr), At: job.UpdatedAt}, job.UpdatedAt
+		var lines []any
+		for _, request := range append([]ownerPullRequest{*pr}, pr.additional...) {
+			lines = append(lines, pullRequestLine{Group: "changed", Kind: "pull_request", Number: request.Number, URL: request.URL, State: pullRequestState(&request), At: job.UpdatedAt})
+		}
+		return lines, job.UpdatedAt
 	}
 	job := summary.Result
 	if job == nil || !seesWholeJob(snapshot.Thread, *job, callerID) || !h.downloads.available(ctx, []string{job.ID})[job.ID] {
 		return nil, time.Time{}
 	}
-	return downloadLine{Group: "changed", Kind: "download", JobID: job.ID, Files: len(job.Verification.Changes), At: job.UpdatedAt}, job.UpdatedAt
+	return []any{downloadLine{Group: "changed", Kind: "download", JobID: job.ID, Files: len(job.Verification.Changes), At: job.UpdatedAt}}, job.UpdatedAt
 }
 
 func shownPullRequest(job any) *ownerPullRequest {
@@ -255,9 +259,11 @@ func shownPullRequest(job any) *ownerPullRequest {
 	return nil
 }
 
-// pullRequestState is empty when GitHub was not asked about the pull request, or did not answer.
+// pullRequestState is empty until the host confirms a state visible to this viewer.
 func pullRequestState(pr *ownerPullRequest) string {
 	switch {
+	case pr.Review == nil && pr.lastOpen:
+		return "open"
 	case pr.Review == nil:
 		return ""
 	case pr.Review.State == "merged" || pr.Review.State == "closed":

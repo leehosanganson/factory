@@ -82,6 +82,32 @@ Feature: Work on code in a folder
     When I approve the result
     Then Factory asks me to confirm approval
 
+  @phone
+  Scenario Outline: The correction arrives without a manual check on <host>
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket while Factory checks the correction on "<host>"
+    Then I see "<host>" being checked without a failure or a decision
+    When the service confirms the correction
+    Then the correction is ready for review
+
+    Examples:
+      | host   |
+      | GitHub |
+      | GitLab |
+
+  @phone
+  Scenario Outline: The service refuses the description update on <host>
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where "<host>" denied the description update
+    Then I see why the text did not change even though the commit arrived
+
+    Examples:
+      | host   |
+      | GitHub |
+      | GitLab |
+
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work
     And I am signed in
@@ -90,7 +116,15 @@ Feature: Work on code in a folder
     When I open the checks for this run
     Then I can open the commit Factory checked
 
-  Scenario: Factory finds a broken link before I approve
+  Scenario: Read a review without a check verdict on the answer
+    Given a computer with the code folder "bakery"
+    And a Factory that is ready for work
+    And I am signed in
+    When I open the project "bakery"
+    And I ask for "Review the bakery site"
+    Then the reply "There is no home page yet." explains why checks were skipped without a verdict
+
+  Scenario: A broken link stays failed through an explanation until the agent fixes it
     Given a computer with the code folder "bakery"
     And a Factory that is ready for work
     And I am signed in
@@ -98,9 +132,15 @@ Feature: Work on code in a folder
     And I ask for "Make a page for my bakery"
     Then the agent answers "I made the page."
     And the check says "1 failed"
-    When I send it back with "Mend the link."
+    When I send it back with "Why is the link broken?"
+    Then the reply "The prices page is missing." explains why checks were skipped without a verdict
+    And the check says "1 failed"
+    When I open the Board
+    Then the Board shows a failed check on "Make a page for my bakery"
+    When I open the ticket "Make a page for my bakery"
+    And I send it back with "Mend the link."
     Then the agent answers "I added the page with the prices."
-    And the check says "1 passed"
+    And the check "Website pages and links" passed
     When I approve the result
     Then the change is in "bakery"
 
