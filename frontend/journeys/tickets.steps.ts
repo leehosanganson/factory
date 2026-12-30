@@ -45,6 +45,14 @@ When('I add {string} to the ticket assets', async ({ page }, title: string) => {
   await ticket.getByRole('searchbox', { name: 'Find asset' }).fill(title);
   await ticket.getByRole('option').filter({ hasText: title }).click();
 });
+Then('the reply links to {string} and {string} under Made', async ({ page }, first: string, second: string) => {
+  const made = review(page).locator('[data-kind="agent_reply"]').getByText('Made:', { exact: true }).locator('+ ul');
+  for (const title of [first, second]) {
+    const changed = review(page).getByRole('region', { name: 'Changed' }).getByRole('link').filter({ hasText: title });
+    await expect(changed).toHaveAttribute('href', /^#request\/.+/);
+    await expect(made.getByRole('link', { name: title })).toHaveAttribute('href', (await changed.getAttribute('href'))!);
+  }
+});
 Then('I see {string} under Changed', async ({ page }, title: string) => {
   await expect(review(page).getByRole('region', { name: 'Changed' }).getByRole('link').filter({ hasText: title })).toBeVisible();
 });

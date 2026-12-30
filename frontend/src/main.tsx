@@ -23,7 +23,7 @@ import { AdminInvites } from './assignee-picker';
 import { usePeople, type OwnerFields } from './thread-owner';
 import type { TicketRequest } from './request-composer';
 import { boardLabels } from './ticket-fields';
-import { clearComments, commentFailure, nextSequence, removeStoredComment, restoreWrites, storeComment, ticketWrites, type CommentWrite } from './ticket-writes';
+import { clearComments, commentFailure, nextSequence, removeStoredComment, restoreWrites, storeComment, ticketWrites, type CommentDraft, type CommentWrite } from './ticket-writes';
 import type { Entry } from './discussion-rows';
 import { useThreadEvents } from './thread-events';
 import { focusCardAction, RequestReview, checkRequestTask, type Session, type Job, type ApproveOutcome } from './request-review';
@@ -1054,19 +1054,20 @@ function App() {
   }, [threadFocus, renderedThreadID, route]);
   const readEntries = useCallback((id: string, cursor: string, signal: AbortSignal) =>
     api<EntryPage>('/v1/threads/' + encodeURIComponent(id) + '/entries?limit=100' + (cursor ? '&after=' + encodeURIComponent(cursor) : ''), { signal }), []);
-  function sendComment(body: string, starting: boolean, steerJob?: string, noteCount?: number, retry?: CommentWrite) {
+  function sendComment(comment: CommentDraft | CommentWrite) {
     if (!thread || activeThreadID.current !== thread.id || threadPending || !mounted.current) return false;
     const id = thread.id;
     const author = session.principal_id ?? '';
+    const retry = 'key' in comment ? comment : undefined;
     if (retry && (retry.author !== author || retry.id !== id || !retry.reason || !ticketWrites.snapshot().includes(retry))) return false;
     const row: CommentWrite = retry ? { ...retry, reason: undefined } : {
-      id, author, body, starting, steerJob, noteCount, key: idempotency(), sequence: nextSequence(),
+      ...comment, id, author, key: idempotency(), sequence: nextSequence(),
     };
     storeComment(row);
     void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
       '/v1/threads/' + encodeURIComponent(id) + '/comments', {
         signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
-        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob }),
+        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined }),
       }, session.csrf), {
       retry,
       saved: result => {

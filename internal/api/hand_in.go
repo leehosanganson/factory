@@ -190,7 +190,7 @@ type handInRun struct {
 	thread, goal, agent string
 	folder              string
 	person              viewer
-	enabled             bool
+	enabled, reply      bool
 	label               string
 	// late says that no more time is left to try again.
 	late bool
@@ -233,7 +233,7 @@ func (h *Handler) handInRun(jobID string) (*handInRun, error) {
 		}
 	}
 	_, enabled := h.enabledPerson(id)
-	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
+	return &handInRun{h: h, proposals: plans, thread: threadID, goal: goal, reply: job.Request.Reply != nil, agent: agent, job: job.ID, folder: job.Request.Repository, person: h.backgroundViewer(id, h.accessReader()), enabled: enabled || h.isAdmin(id), label: agentCreditName(label)}, nil
 }
 
 // agentCreditName is an agent's label without the marks that the credit of a ticket and of a note cannot hold.

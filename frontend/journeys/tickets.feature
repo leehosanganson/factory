@@ -178,6 +178,18 @@ Feature: Tickets from the first idea to done
     And I comment "@Claude Code which shop is open?"
     Then the agent answers "The shop by the station."
 
+  Scenario: Ask for tickets without sending the result back
+    When I ask for "Write three ideas"
+    Then the agent answers "I wrote a note with three ideas."
+    When I comment "@Claude Code Write the decision down and make the tickets."
+    Then the agent answers "I wrote it down and made two tickets."
+    And the reply links to "Find a table" and "Paint the sign" under Made
+    And I see "Find a table" under Changed
+    And I see "Paint the sign" under Changed
+    And the Board shows "Write three ideas" under "Ready to review"
+    And the Board shows "Find a table" under "Todo"
+    And the Board shows "Paint the sign" under "Todo"
+
   Scenario: An agent writes the decision down and makes the tickets
     Given the ticket "Sell our vegetables"
     When I name the agent "Product"
