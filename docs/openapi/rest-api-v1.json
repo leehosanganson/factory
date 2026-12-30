@@ -7,6 +7,9 @@
   },
   "x-dashboard-paths": {
     "description": "These routes belong to the dashboard, not the REST bearer-token API. Teammate routes need a setup-directory operator session. Changes require a same-origin Origin and X-CSRF-Token.",
+    "/ui/api/picture": {
+      "get": { "summary": "With a dashboard session, fetch a public GitHub attachment or raw picture without GitHub credentials. One url parameter, HTTPS only, without a query string. Returns a PNG, JPEG, GIF or WebP up to 10 MiB with private browser caching for 300 seconds; 404 if unavailable, unsafe or over eight seconds including time waiting for one of four concurrent reads, 401 without a session." }
+    },
     "/ui/api/v1/jobs": {
       "get": { "summary": "Admin only: interrupted=true lists up to 10 interrupted runs in ID order. Send the last ID as after for more. Returns recovery_needed, has_more and jobs with id, updated_at, submitter_name and optional thread_id, title, agent and computer. This filter is not available with bearer authentication." }
     },

@@ -19,7 +19,7 @@
   @media (min-width: 941px) {
     .workbench .ticket-page .request-top { top: 7px; box-shadow: 0 -7px var(--sunk); }
   }
-  .workbench .ticket-page > .thread-review { max-width: 1080px; padding-bottom: 0; }
+  .workbench .ticket-page > .thread-review { max-width: 1440px; padding-bottom: 0; }
   .thread-result { --side-width: 332px; margin-right: calc(-1 * var(--space-2)); }
   .ticket-body { grid-template: auto auto auto 1fr / minmax(0, 1fr) var(--side-width); column-gap: var(--space-6); }
   .ticket-choice { margin-right: calc(var(--side-width) + var(--space-6)); }
@@ -70,6 +70,7 @@
   @container ticket (width >= 860px) {
     .ticket-layout:has(.ticket-side) .fold-ticket { display: inline-grid; }
     .ticket-layout[data-folded] .thread-result { margin-inline: auto; max-width: 736px; }
+    .ticket-page[data-folded] .thread-result { max-width: 1080px; }
     .ticket-layout[data-folded] .ticket-body { grid-template: auto auto auto auto 1fr / minmax(0, 1fr); }
     .ticket-layout[data-folded] .ticket-side { display: contents; position: static; overflow: visible; }
     .ticket-layout[data-folded] .ticket-side > :not(.ticket-about),

@@ -43,10 +43,10 @@ export function usePages(name: string, text: string, needDates = false) {
 
 // Only the open picture needs a date. A review may be showing an unsaved picture with the
 // same filename, so it must not use the notebook's date.
-export function usePictureTime(name: string, file: string, enabled: boolean) {
+export function usePictureTime(name: string | undefined, file: string | undefined, enabled: boolean) {
   const [time, setTime] = useState<string>();
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !name || !file) return;
     const start = orderedReads();
     const request = new AbortController();
     const load = async () => {

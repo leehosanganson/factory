@@ -163,7 +163,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .assignee-sheet h2 { margin: 0 4px 8px; font-size: var(--text); }
 .assignee-sheet .assignee-menu .assignee-option { min-height: 44px; font-size: var(--text); }
 .request-composer .assignee-picker { justify-self: start; }
-.ticket-task { white-space: pre-wrap; }
+.ticket-task { min-width: 0; }
 @media (--phone) {
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
   .assignee-picker.is-compact .assignee-trigger { margin-inline: -9px; }

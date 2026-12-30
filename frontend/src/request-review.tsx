@@ -24,7 +24,7 @@ import { DateSummary, ThreadDatesControl, type DateFields } from './thread-due-d
 import { ProjectChecksPanel, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
 import { SaveAsTemplate } from './request-templates';
 import { ThreadGoalControl, type GoalRef } from './goals';
-import { plainInline } from './markdown';
+import { Markdown, plainInline } from './markdown';
 import { NotebookChanges, NotebookReview, notebookRow, useNotebookReview, type NotebookDecision } from './notebook-review';
 import { isNotebookRepository } from './notebook-api';
 import { useFolderLabel } from './folder-names';
@@ -1016,7 +1016,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {text ? <p className="specification-text ticket-task">{text}</p> : !thread.task && <p className="muted">No description.</p>}
+        {text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
         {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
           <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>

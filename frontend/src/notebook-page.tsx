@@ -750,7 +750,7 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       wrapper.append(heading, ...Array.from(body.childNodes, (node) => node.cloneNode(true)));
       // The sideways-scroll cue under a wide table is screen help, not page text.
       // The Download as CSV button under each table is screen help too.
-      wrapper.querySelectorAll('.markdown-table-cue, .markdown-table-tools').forEach((cue) => cue.remove());
+      wrapper.querySelectorAll('.markdown-table-cue, .markdown-table-tools, .markdown-code > button').forEach((cue) => cue.remove());
       // A link to a page of the notebook works outside Factory's own tab only with its whole address.
       wrapper.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((link) => link.setAttribute('href', link.href));
       const cues = new Set(Array.from(body.querySelectorAll('.markdown-table-cue, .markdown-table-tools'), (cue) => cue.textContent ?? ''));
