@@ -41,6 +41,14 @@ Feature: Build and check on one ticket
     When I complete my own work
     Then the ticket is done
 
+  Scenario: Skip Check and approve just the builder's folder change
+    When I give "Write the recipe slowly" to Claude Code and Tester
+    And I change the next check from "Tester" to "Skip step"
+    Then I can approve without sending the recipe back
+    When I approve the result
+    Then the ticket is done
+    And the note "recipe" in the folder "kitchen" says "Toast"
+
   Scenario: Take the queued check after the build and complete the ticket
     When I give "Write the recipe slowly" to Claude Code and Tester
     Then I see Build, Check and Approve in order

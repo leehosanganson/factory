@@ -559,18 +559,18 @@ func TestTicketStepAnswerOnly(t *testing.T) {
 	h := &Handler{}
 	answer := &restjobs.VerificationEvidence{Reply: "No files needed"}
 	snap := restjobs.ThreadSnapshot{
-		Jobs:  []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Verification: answer}, {ID: "check", Status: restjobs.StatusSucceeded}},
-		Steps: []restjobs.TicketStep{{JobID: "check", Kind: "check", Report: &restjobs.CheckReport{Answer: "good"}}},
+		Thread: restjobs.Thread{Submitter: "alice", Status: restjobs.ThreadStatusDone}, Jobs: []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Verification: answer}, {ID: "check", Status: restjobs.StatusSucceeded}},
+		Steps: []restjobs.TicketStep{{JobID: "build", Kind: "build"}, {JobID: "check", Kind: "check", Report: &restjobs.CheckReport{Answer: "good"}}},
 	}
-	if _, err := h.mergeTarget(snap); err == nil {
+	if !h.ticketReview(snap, alice).stale {
 		t.Fatal("accepted an empty check")
 	}
-	snap.Steps[0].Report.Results = []restjobs.CriterionProof{{ID: "line", Proof: "Read the note", Passed: new(true)}}
-	if pr, err := h.mergeTarget(snap); pr != nil || err != nil {
-		t.Fatalf("answer only: %v", err)
+	snap.Steps[1].Report.Results = []restjobs.CriterionProof{{ID: "line", Proof: "Read the note", Passed: new(true)}}
+	if !h.ticketReview(snap, alice).accept {
+		t.Fatal("answer only")
 	}
 	answer.ChangesTruncated = true
-	if _, err := h.mergeTarget(snap); err == nil {
+	if !h.ticketReview(snap, alice).stale {
 		t.Fatal("accepted a missing change as a plain answer")
 	}
 }
@@ -579,11 +579,11 @@ func TestTicketStepApproval(t *testing.T) {
 	h, _ := ticketHandler(t)
 	outcome := githubOutcome(strings.Repeat("a", 40))
 	report := &restjobs.CheckReport{Answer: "good", Commit: outcome.Commit, Results: []restjobs.CriterionProof{{ID: "line", Proof: "Ran tests", Passed: new(true)}}}
-	thread := restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Provider: &outcome}, {ID: "check", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "Looks good"}}}, Steps: []restjobs.TicketStep{{JobID: "check", Kind: "check", Report: report}}}
-	if pr, err := h.mergeTarget(thread); err != nil || pr == nil || pr.ID != "build" {
+	thread := restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Provider: &outcome}, {ID: "check", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "Looks good"}}}, Steps: []restjobs.TicketStep{{JobID: "build", Kind: "build"}, {JobID: "check", Kind: "check", Report: report}}}
+	if pr := h.ticketReview(thread, alice).pr; pr == nil || pr.ID != "build" {
 		t.Fatal("check hid the original pull request")
 	}
-	if len(h.projectDashboardThread(thread, "alice").Steps) != 1 || len(h.projectDashboardThread(thread, "bob").Steps) != 0 {
+	if len(h.projectDashboardThread(thread, "alice").Steps) != 2 || len(h.projectDashboardThread(thread, "bob").Steps) != 0 {
 		t.Fatal("report visibility")
 	}
 	markCheckedHead(thread.Steps, "check", report.Commit)
@@ -594,7 +594,7 @@ func TestTicketStepApproval(t *testing.T) {
 	if !report.Stale {
 		t.Fatal("proof ignored new commit")
 	}
-	if pr, err := h.mergeTarget(thread); pr != nil || err == nil {
+	if !h.ticketReview(thread, alice).stale {
 		t.Fatal("stale report offered for merge")
 	}
 }

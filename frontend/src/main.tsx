@@ -1191,21 +1191,18 @@ function App() {
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // A folder approval is queued. The normal ticket refresh reads the Worker's outcome.
-  async function approveThread(wanted: () => boolean): Promise<ApproveOutcome> {
+  async function approveThread(wanted: () => boolean, result: Job, latestID: string): Promise<ApproveOutcome> {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
     const id = thread.id; setThreadPending(true);
-    const job = threadJobs.at(-1);
-    const merging = threadJobs.find((row) => row.pull_request?.can_merge);
-    const result = merging ?? job;
-    const documents = result && documentsResult(result);
+    const documents = documentsResult(result);
     try {
       const outcome = await runAction({
         inlineFailure: true, wanted,
-        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${merging?.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
+        label: (answer) => answer.applying ? 'Approval sent' : documents ? 'Approved.' : answer.merged ? `Approved. Pull request #${result.pull_request?.number} merged.` : 'Approved. Ticket marked as done.',
         run: async () => {
-          const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
-          const base = merging?.pull_request?.review?.base;
-          const headers = job ? { 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
+          const branch = result.folder_result?.other_branch?.open;
+          const base = result.pull_request?.review?.base;
+          const headers = latestID ? { 'If-Match': '"' + latestID + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
@@ -1213,7 +1210,7 @@ function App() {
         const error = outcome.error as ApiError;
         // Not awaited, so the row has the refusal before it names the new destination.
         if (error.code === 'base_changed' && activeThreadID.current === id && mounted.current) void inspectThread(id);
-        return { ok: false, code: error.code ?? '', message: error.code ? error.message : threadJobs.some((row) => row.folder_result?.can_approve) ? 'Check the project before retrying. Factory did not respond.' : job?.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
+        return { ok: false, code: error.code ?? '', message: error.code ? error.message : result.folder_result?.can_approve ? 'Check the project before retrying. Factory did not respond.' : result.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
         threadMutationGeneration.current++;

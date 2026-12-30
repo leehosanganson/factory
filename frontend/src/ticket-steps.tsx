@@ -156,8 +156,8 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   useAnnounce(error, 'assertive');
-  const good = currentProof(step, thread.criteria) && step.report?.answer === 'good';
-  const dispute = thread.status === 'needs_answer' && step.round === 2 && step.report?.answer === 'needs_changes';
+  const good = !!thread.review?.job_id;
+  const dispute = thread.review?.take_over;
   async function decide(action: string) {
     if (busy || pending) return;
     setBusy(action);
@@ -184,7 +184,7 @@ export function PairActions({ thread, assign, refresh, approval, pending }: {
     {good && approval.error}
     {failed && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
     {good && approval.question ? approval.question : <div className="decision-actions"><span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>
-      <div className="choice-buttons">{button('Send back', good || dispute)}{good ? approval.button : dispute && assign.self && button('Take over')}</div>
+      <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute)}{good ? approval.button : dispute && assign.self && button('Take over')}</div>
     </div>}
   </section>;
 }

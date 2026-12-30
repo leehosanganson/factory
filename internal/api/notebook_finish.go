@@ -119,7 +119,8 @@ func (h *Handler) moreWaits(ctx context.Context, person viewer, thread restjobs.
 	default:
 		return true, nil
 	}
-	if h.pullRequestJob(thread) != nil || h.waitingFolderChange(thread) != nil || h.folders != nil && h.folders.approving(thread.Thread.ID) {
+	decision := h.ticketReview(thread, person.caller)
+	if decision.published != nil && decision.published.Provider.Provider == restjobs.ProviderGitHub || decision.apply || h.folders != nil && h.folders.approving(thread.Thread.ID) {
 		return true, nil
 	}
 	at := slices.IndexFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return job.ID == kept })

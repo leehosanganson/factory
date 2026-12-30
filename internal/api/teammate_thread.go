@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	restserver "github.com/leehosanganson/factory/internal/server"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -74,7 +75,7 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 
 func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {
 	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
-	folderJob, folder := h.threadFolderResult(snapshot)
+	folderJob, folder := h.threadFolderResult(h.ticketReview(snapshot, restserver.Principal{ID: callerID}))
 	for index, job := range snapshot.Jobs {
 		projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1)
 		projected.Interrupted = h.interrupted(job)

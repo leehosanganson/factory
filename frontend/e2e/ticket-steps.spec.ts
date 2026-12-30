@@ -17,7 +17,10 @@ const choice = (page: Page) => review(page).getByRole('region', { name: 'Decisio
 async function open(page: Page, steps: (typeof build & { report?: ReturnType<typeof report>; wait_reason?: string })[], status = 'in_progress') {
   const question = steps.filter(step => step.report).length === 3 ? 'Three checks asked for changes. What should we do next?' : 'Two checks asked for changes. What should we do next?';
   const jobs = steps.map(({ job_id, agent, state }, i) => result({ id: job_id, agent, status: state, specification: { repository: 'site', task: `${title}\nKeep unsent comments in this browser.` }, changes: undefined, pull_request: undefined, reply: state === 'succeeded' ? ['Drafts survive a reload.', 'Check finished.', 'Fixed: clear the draft on send.', 'Checked again.'][i] : undefined, awaiting_answer: status === 'needs_answer' && i === steps.length - 1 ? { question } : undefined }));
-  return openReview(page, { thread: { steps, title, status, mine: true }, jobs, criteria });
+  const last = steps.at(-1)!;
+  const paired = last.builder !== '@skip' && (!!last.report || ['failed', 'canceled'].includes(last.state));
+  const review = { latest_id: last.job_id, job_id: last.report?.answer === 'good' ? (last.builder === '@skip' ? last : steps.at(-2))?.job_id : undefined, paired, send_back: paired, take_over: paired && status === 'needs_answer' };
+  return openReview(page, { thread: { steps, title, status, mine: true, review }, jobs, criteria });
 }
 async function picture(page: Page, name: string) {
   if (process.env.STEP_PICTURES && !test.info().repeatEachIndex && !/^(01|10)-/.test(name)) {
@@ -108,6 +111,19 @@ test('approve a passing check without a build only when offered', async ({ page 
   await expect.poll(() => mock.merges).toBe(1);
 });
 
+test('only the offered result and actions survive a skipped retry', async ({ page }) => {
+  const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
+  mock.thread.step_turn = 'nobody';
+  mock.thread.review = { job_id: 'one', latest_id: 'two' };
+  mock.jobs[0].can_accept = true;
+  await page.reload();
+  await expect(choice(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+  await expect(choice(page).getByRole('button', { name: 'Send back' })).toHaveCount(0);
+  const sent = page.waitForRequest(req => req.url().endsWith('/merge'));
+  await choice(page).getByRole('button', { name: 'Approve', exact: true }).click({ timeout: 5000 });
+  expect((await sent).headers()['if-match']).toBe('"two"');
+});
+
 test('paired approval asks about the builder checks and destination', async ({ page }) => {
   const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
   mock.jobs[0].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, can_merge: true, review: { state: 'waiting', base: 'main' } };
@@ -125,7 +141,7 @@ test('paired approval warns of missing checks, unsent notes and another open bra
   const steps = [{ ...build, job_id: 'run-1' }, { ...check, report: report(true) }];
   const folder = { project: 'site', branch: 'factory/x', can_approve: true, other_branch: { open: 'other', expected: 'main' } };
   const jobs = [result({ pull_request: undefined, folder_result: folder, verification: { checks: [] } }), result({ id: 'two', pull_request: undefined, changes: undefined })];
-  const mock = await openReview(page, { thread: { steps, title, mine: true }, criteria, jobs });
+  const mock = await openReview(page, { thread: { steps, title, mine: true, review: { job_id: 'run-1', latest_id: 'two', paired: true, send_back: true } }, criteria, jobs });
   await choice(page).getByRole('button', { name: 'Approve' }).click();
   const question = choice(page).getByRole('group', { name: 'Approve anyway?' });
   await expect(question).toContainText('No tests or checks ran');
@@ -225,6 +241,7 @@ test('proof survives reload; merge the checked run once', async ({ page }) => {
     expect(route.request().headers()['factory-expected-base']).toBe('main');
     mock.merges++;
     expect(route.request().headers()['if-match']).toBe('"four"');
+    mock.thread.review = { latest_id: 'four' };
     mock.thread.completed_at = '2026-12-21T11:00:00Z';
     return route.fulfill({ json: { merged: true } });
   });

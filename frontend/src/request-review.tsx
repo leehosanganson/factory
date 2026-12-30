@@ -6,7 +6,7 @@ import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { ticketWrites } from './ticket-writes';
 import { TicketMarks } from './ticket-marks';
-import { checkedCriteria, manualStep, PairActions, StepLine as TicketStepLine } from './ticket-steps';
+import { checkedCriteria, PairActions, StepLine as TicketStepLine } from './ticket-steps';
 import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
 import { useTicketAssets } from './ticket-asset-lists';
@@ -488,7 +488,7 @@ type ReviewProps = DiscussionProps & {
   readStatus: (id: string) => Promise<string>;
   sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string) => Promise<boolean>;
   completeThread: () => void;
-  approveThread: (wanted: () => boolean) => Promise<ApproveOutcome>;
+  approveThread: (wanted: () => boolean, job: Job, latestID: string) => Promise<ApproveOutcome>;
 };
 export type ApproveOutcome = { ok: true } | { ok: false; code: string; message: string };
 // Retrying the same decision cannot resolve these refusals.
@@ -502,11 +502,12 @@ function canApprove(job?: Job) {
 // The server marks the change still waiting after a later run only answered, failed or was stopped.
 function approvalJob(thread: Thread, jobs: Job[]) {
   const { key } = requestStatus(thread);
-  const step = thread.steps?.at(-1);
-  if (thread.step_turn && thread.step_turn !== 'nobody') return undefined;
-  if (step && !manualStep(step.checker) && !manualStep(step.builder)) return undefined;
+  if (thread.steps?.length) {
+    const job = jobs.find(row => row.id === thread.review?.job_id);
+    return job?.can_accept || job?.pull_request?.can_merge || job?.folder_result?.can_approve ? job : undefined;
+  }
   const waiting = jobs.find((job) => job.folder_result?.can_approve || job.pull_request?.can_merge);
-  const job = waiting ?? (step && jobs.find(row => row.can_accept)) ?? jobs.at(-1);
+  const job = waiting ?? jobs.at(-1);
   // Undelivered work names the ticket Needs you, so ask for it by itself.
   const undelivered = key === 'needs_you' && typeof thread.delivery === 'object';
   const ready = key === 'review' || (!!waiting && (key === 'failed' || key === 'stopped' || undelivered));
@@ -566,13 +567,13 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
     else void send();
   }
   async function send() {
-    if (sending.current || folder?.applying) return;
+    if (!job || sending.current || folder?.applying) return;
     const wanted = (): boolean => sending.current === wanted;
     sending.current = wanted;
     setBusy(true);
     setRefusal(null);
     try {
-      const outcome = await approveThread(wanted);
+      const outcome = await approveThread(wanted, job, latestID);
       if (wanted() && !outcome.ok) { setRefusal({ ...outcome, keep: outcome.code === 'base_changed' ? run : undefined }); announce(outcome.message, 'assertive'); }
     } finally {
       if (wanted()) { sending.current = null; setBusy(false); }
@@ -801,7 +802,7 @@ function TeammateReview({ review, frame }: { review: OwnerProps; frame: Frame })
   const { thread, threadJobs, session } = review;
   const waiting = thread.owner_mine ? approvalJob(thread, threadJobs) : undefined;
   const job = waiting ?? (thread.owner_mine && !thread.completed_at ? threadJobs.find(changedHead) : undefined);
-  const latestID = threadJobs.at(-1)?.id;
+  const latestID = thread.review?.latest_id ?? threadJobs.at(-1)?.id;
   const approval = useApprove(review, job, latestID);
   const checks = useRunChecks(job, { asking: !!approval.question });
   const decision = job && (
@@ -865,9 +866,9 @@ export function RequestReview(props: ReviewProps) {
   const ticket = useRef<HTMLDivElement>(null);
   const outcome = useRef<HTMLSpanElement>(null);
   const openColumn = useOpenColumn();
-  async function approveThread(wanted: () => boolean) {
+  async function approveThread(wanted: () => boolean, job: Job, latestID: string) {
     const run = latest?.id;
-    const answer = await props.approveThread(wanted);
+    const answer = await props.approveThread(wanted, job, latestID);
     if (answer.ok && newest.current === run) setApproved(run);
     return answer;
   }
@@ -1080,7 +1081,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // The change saved in the projects folder, which may come from an earlier run.
   const saved = threadJobs.find((row) => row.folder_result) ?? job;
   const canClose = operator && open && !saved?.folder_result?.applying;
-  const waiting = approvalJob(thread, threadJobs);
+  const offered = approvalJob(thread, threadJobs);
+  const waiting = thread.review?.paired ? undefined : offered;
   const moved = open && !review.answering ? threadJobs.find(changedHead) : undefined;
   const target = waiting ?? moved;
   const closeHelp = job?.pull_request || waiting?.pull_request
@@ -1095,9 +1097,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
   const lastStep = thread.steps?.at(-1);
-  const pair = lastStep && !manualStep(lastStep.checker) && !manualStep(lastStep.builder) ? lastStep : undefined;
-  const pairedDecision = pair && open && job?.id === pair.job_id && !threadStopping && !['queued', 'running'].includes(pair.state) && (pair.report || stoppedHere);
-  const retryableRun = thread.step_turn === 'agent' ? key === 'failed' || key === 'stopped' && !threadStopping : !thread.step_turn && !!stoppedHere;
+  const pair = thread.review?.paired ? lastStep : undefined;
+  const retryableRun = lastStep ? !!thread.review?.restart : !!stoppedHere;
   const canStartAgain = !pair && !!job && (delivery && !thread.step_turn ? delivery.state === 'refused' || !!delivery.queued : retryableRun) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
@@ -1117,10 +1118,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const writes = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !lastStep && !!decided && canAskForCheck(review, decided);
-  const buildID = pair && thread.steps?.filter(step => step.kind === 'build').at(-1)?.job_id;
-  const builder = buildID ? threadJobs.find(item => item.id === buildID) : undefined;
-  const approval = useApprove(review, builder ?? waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
-  const pairApproval = canApprove(builder) || canApprove(job) ? approval : { button: null, question: null, error: approval.error };
+  const approval = useApprove(review, offered ?? saved, thread.review?.latest_id ?? job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
+  const pairApproval = offered ? approval : { button: null, question: null, error: approval.error };
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
@@ -1255,12 +1254,12 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       if (item === previousCheck) return <RunLine job={{ ...item, pull_request: undefined, download: false }} />;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
-      if (pair?.kind === 'check' && item === builder && item.pull_request) return <ResultLinks job={item} secondary />;
+      if (pair && item === offered && item.pull_request) return <ResultLinks job={item} secondary />;
       if (item !== job) return null;
-      if (pair && (running || job.status === 'queued') && !canStop && !step && !job.steps?.length && !job.notes?.length && !threadStopping) return null;
+      if (lastStep && (running || job.status === 'queued') && !canStop && !step && !job.steps?.length && !job.notes?.length && !threadStopping) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={pairedDecision ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={pairApproval} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
+    decision={pair ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approval={pairApproval} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
       const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}

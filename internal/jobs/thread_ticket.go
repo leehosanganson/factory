@@ -296,7 +296,7 @@ func (c AssignmentChange) identity(agent string, start bool) string {
 }
 
 func (c AssignmentChange) check(s ThreadSnapshot) error {
-	if c.checker != "" && s.activeStep() != "" {
+	if c.checker != "" && len(s.Steps) > 0 && !s.ReviewDecision().SendBack {
 		return ErrInvalidTransition
 	}
 	if s.activeStep() != "" && c.Shown == nil {

@@ -75,6 +75,11 @@ Then('I am working on the ticket myself', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Start again' })).toHaveCount(0);
   await expect(review(page).getByRole('button', { name: 'Complete', exact: true })).toBeEnabled();
 });
+Then('I can approve without sending the recipe back', async ({ page }) => {
+  const decision = review(page).getByRole('region', { name: 'Decision' });
+  await expect(decision.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(decision.getByRole('button', { name: 'Send back' })).toHaveCount(0);
+});
 When('I move my check to Todo and then to Backlog', async ({ page }) => {
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByText('Move to Todo', { exact: true }).click();

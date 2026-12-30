@@ -15,11 +15,12 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
-	StepTurn      restjobs.StepTurn     `json:"step_turn,omitempty"`
-	ActiveStep    string                `json:"active_step,omitempty"`
-	OwnerRevision int64                 `json:"owner_revision,omitempty"`
-	TicketTurn    string                `json:"ticket_turn,omitempty"`
-	Steps         []restjobs.TicketStep `json:"steps,omitempty"`
+	Review        *restjobs.TicketReview `json:"review,omitempty"`
+	StepTurn      restjobs.StepTurn      `json:"step_turn,omitempty"`
+	ActiveStep    string                 `json:"active_step,omitempty"`
+	OwnerRevision int64                  `json:"owner_revision,omitempty"`
+	TicketTurn    string                 `json:"ticket_turn,omitempty"`
+	Steps         []restjobs.TicketStep  `json:"steps,omitempty"`
 	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
@@ -437,6 +438,10 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if holds {
 		row.Steps = snapshot.Steps
+		if len(snapshot.Steps) > 0 {
+			review := snapshot.ReviewDecision()
+			row.Review = &review
+		}
 		if n := len(row.Steps); n > 0 && row.Steps[n-1].State == restjobs.StatusQueued {
 			step := &row.Steps[n-1]
 			step.WaitReason = h.ticketStepWait(*step, summary.LatestRepository)
@@ -497,25 +502,19 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	jobs := make([]any, 0, len(snapshot.Jobs))
 	statuses := h.agentStatuses()
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
-	folderJob, folderResult := h.threadFolderResult(snapshot)
-	pr, checkErr := h.mergeTarget(snapshot)
-	if folderResult != nil && (checkErr != nil || !mayApprove(snapshot.Thread, caller)) {
-		folderResult.CanApprove = false
-	}
-	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
-	answer := answerIndex(snapshot)
-	acceptable := checkErr == nil && pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
-		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
+	decision := h.ticketReview(snapshot, caller)
+	folderJob, folderResult := h.threadFolderResult(decision)
+	pr := decision.pr
 	// An earlier GitLab result can still show its head, but is never a merge target.
 	var gitLabID string
-	if pr == nil {
-		if result := h.publishedResult(snapshot); result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
+	if pr == nil && len(snapshot.Steps) == 0 {
+		if result := decision.published; result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
 			gitLabID = result.ID
 		}
 	}
 	for index, job := range snapshot.Jobs {
 		latest := index == len(snapshot.Jobs)-1
-		selected := offerPR && job.ID == pr.ID
+		selected := decision.merge && job.ID == pr.ID
 		var pullRequest *ownerPullRequest
 		var projected any
 		var folder *FolderResult
@@ -530,7 +529,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false
 			}
 		}
-		canAccept := index == answer && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
+		canAccept := decision.accept && job.ID == decision.Result.ID
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
@@ -591,7 +590,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				pullRequest.MergeBlocked = "criteria"
 			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
-			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest)
+			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest) && (len(snapshot.Steps) == 0 || pullRequest.Head != "")
 		}
 		jobs = append(jobs, projected)
 	}
