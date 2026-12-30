@@ -54,6 +54,7 @@ export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
   }
   function denied(status?: number) {
     if (status !== 401 && status !== 403) return false;
+    if (!field.current) return true;
     discardAgentDraft(agent.name);
     onClose();
     return true;
@@ -82,8 +83,8 @@ export function AgentName({ agent, agents, profile, csrf, changed, onClose }: {
       const body = { action: 'name', agent: agent.name, name: name.trim(), initials: initials.trim(),
         ...(revision && { role: role.trim(), instructions: instructions.trim(), profile_revision: revision }) };
       const saved = await api<Profile>('/v1/harness', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, csrf);
-      saveSettingsDraft(id);
       if (!field.current) return;
+      saveSettingsDraft(id);
       changed(saved);
       onClose();
     } catch (cause) {

@@ -192,6 +192,46 @@ for (const status of [401, 403]) test('lost profile access discards the open edi
   expect(mock.writes).toHaveLength(0);
 });
 
+for (const [action, status] of [['Review changes', 401], ['Review changes', 403], ['Save', 403], ['Save', 200]] as const) {
+  test(`a late ${action} reply keeps the reopened editor and draft: ${status}`, async ({ page }, info) => {
+    const agent = claude({ profile_revision: '1' });
+    await mockAgents(page, [agent]);
+    await openAgent(page, '#agents/claude', info);
+    const edit = page.getByRole('button', { name: 'Edit agent' });
+    const instructions = page.getByLabel(/How to work/);
+    await edit.click();
+    await instructions.fill('First draft');
+    if (action === 'Review changes') {
+      agent.profile_revision = '2';
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(page.getByRole('button', { name: action })).toBeVisible();
+    }
+    const path = action === 'Save' ? '**/ui/api/v1/harness' : '**/ui/api/v1/agents/claude';
+    const pending = delayRead();
+    const release = delayRead();
+    await page.route(path, async route => {
+      if (action === 'Save' && route.request().method() !== 'POST') return route.fallback();
+      pending.resolve();
+      await release.promise;
+      if (status === 200) return route.fallback();
+      await route.fulfill({ status, json: {} });
+    });
+    await page.getByRole('button', { name: action, exact: true }).click();
+    await pending.promise;
+    await page.keyboard.press('Escape');
+    await edit.click();
+    const newer = 'New draft ' + 'x'.repeat(100);
+    await instructions.fill(newer);
+    const response = page.waitForResponse(path);
+    release.resolve();
+    await (await response).finished();
+    await expect(instructions).toHaveValue(newer);
+    await page.keyboard.press('Escape');
+    await edit.click();
+    await expect(instructions).toHaveValue(newer);
+  });
+}
+
 test('an older Worker has no tool list', async ({ page }, info) => {
   await mockAgents(page, [claude({ profile_revision: '1' })]);
   await openAgent(page, '#agents/claude', info);
