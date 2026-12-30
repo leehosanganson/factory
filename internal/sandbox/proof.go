@@ -37,13 +37,17 @@ var publicMedia = regexp.MustCompile(`(?i)!\[[^]]*\]\(https://|<(img|video)\s|ht
 // PublicationProof keeps a reason in each affected row. The repository's
 // PR check also requires the reason on a line of its own after the table.
 func PublicationProof(text string, withhold bool) string {
-	const reason = "No picture: the picture is on the Factory ticket"
+	reason := "No picture: the picture is on the Factory ticket"
+	if withhold {
+		reason = "No picture: the proof was withheld because its name or caption is unsafe"
+	}
 	lines := strings.Split(text, "\n")
 	note := false
 	for i, line := range lines {
 		row := strings.HasPrefix(strings.TrimSpace(line), "|")
 		if proofLink.MatchString(line) {
 			line = ProofText(line, withhold)
+			note = note || withhold
 			if row && !withhold && !publicMedia.MatchString(line) {
 				// Keep the notice in the evidence cell, not the test column.
 				match := proofLink.FindStringSubmatch(lines[i])

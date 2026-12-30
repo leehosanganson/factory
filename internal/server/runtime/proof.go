@@ -47,7 +47,7 @@ func (c *remoteWorkerClient) sendProof(ctx context.Context, claim remoteWorkerCl
 		if err == nil && response.Status == "recorded" {
 			return ""
 		}
-		if status > 0 && status < 500 || upload.Err() != nil {
+		if status >= 400 && status < 500 || upload.Err() != nil {
 			break
 		}
 	}

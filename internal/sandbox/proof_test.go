@@ -108,3 +108,11 @@ func TestProofReport(t *testing.T) {
 		t.Fatal("total size")
 	}
 }
+
+func TestWithheldProofKeepsAReason(t *testing.T) {
+	report := "| Need | Proof |\n|---|---|\n| Open | ![x](evidence/phone.png) |\n\nEnd"
+	got := PublicationProof(report, true)
+	if strings.Contains(got, "evidence/") || !strings.Contains(got, "Proof withheld") || !strings.Contains(got, "\nNo picture: the proof was withheld") {
+		t.Fatal(got)
+	}
+}

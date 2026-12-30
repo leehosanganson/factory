@@ -34,3 +34,21 @@ func TestProofUpload(t *testing.T) {
 		}
 	}
 }
+
+func TestProofUploadRetriesALostAnswer(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			w.Write([]byte(`{"status":`))
+			return
+		}
+		w.Write([]byte(`{"status":"recorded"}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, secret: "secret", client: server.Client()}
+	if warning := client.sendProof(t.Context(), remoteWorkerClaim{Attempt: remoteWorkerAttempt{JobID: "one"}}, nil); warning != "" || calls != 2 {
+		t.Fatal(calls, warning)
+	}
+}
