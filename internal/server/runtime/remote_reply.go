@@ -16,6 +16,7 @@ import (
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
+	restworker "github.com/leehosanganson/factory/internal/worker"
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
@@ -119,7 +120,8 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if r := claim.Review; r != nil && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
 		return harness.Reply{}, nil, errCheckCommit
 	}
-	published := claim.Review != nil && claim.Review.Commit != ""
+	source := restjobs.TicketStart{Position: claim.Job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy}.Source()
+	published := source == restjobs.PublishedFiles
 	if published {
 		root, err = publishedCheckRoot(ctx, config, client, claim)
 		if err != nil {
@@ -152,12 +154,12 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	var ws restworkspace.Workspace
 	var ok bool
 	if published {
-		ws, err = manager.CreateContext(ctx, claim.Job.ID)
-		if err != nil || ws.SourceRevision.Commit != claim.Review.Commit || remoteChangesGit(ctx, ws.WorktreePath, nil, "checkout", "-B", claim.Review.Branch, claim.Review.Commit).Run() != nil {
+		ws, err = restworker.PublishedCheck(ctx, manager, claim.Job.ID, claim.Review)
+		if err != nil {
 			return harness.Reply{}, nil, errCheckCommit
 		}
 		ok = true
-	} else {
+	} else if claim.Review == nil || source == restjobs.BuilderFiles {
 		ws, ok = ticketWorkCopy(ctx, config, claim, root, results, manager)
 	}
 	if !ok && claim.Review != nil && claim.Review.Files {
@@ -211,41 +213,7 @@ func ticketWorkCopy(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	lock := ticketLock(ticket)
 	lock.RLock()
 	defer lock.RUnlock()
-	if _, err := os.Lstat(filepath.Join(threads, ticket)); err != nil {
-		return none, false
-	}
-	tickets, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: threads})
-	if err != nil {
-		return none, false
-	}
-	earlier, err := tickets.RetainedWorkspace(ticket)
-	if err != nil {
-		return none, false
-	}
-	_, env, cleanup, err := remoteDownloadIndex(ctx, earlier.WorktreePath)
-	if err != nil {
-		return none, false
-	}
-	defer cleanup()
-	since := earlier.SourceRevision.Commit
-	if remoteChangesGit(ctx, earlier.WorktreePath, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", since).Run() == nil {
-		return none, false // The runs changed nothing.
-	}
-	ws, err := manager.CreateRevisionContext(ctx, claim.Job.ID, earlier.SourceRevision)
-	if err != nil {
-		return none, false
-	}
-	diff := remoteChangesGit(ctx, earlier.WorktreePath, env, "diff", "--cached", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", since)
-	apply := remoteChangesGit(ctx, ws.WorktreePath, nil, "apply", "--whitespace=nowarn", "-")
-	if apply.Stdin, err = diff.StdoutPipe(); err != nil || diff.Start() != nil {
-		return none, false
-	}
-	applied := apply.Run()
-	// A diff that ended early can still apply, so both must have ended well.
-	if err := diff.Wait(); err != nil || applied != nil {
-		return none, false
-	}
-	return ws, true
+	return restworker.TicketWorkCopy(ctx, manager, root, threads, ticket, claim.Job.ID)
 }
 
 // removeReplyCopy removes a workspace, also when the agent took away the right to change one of its folders.

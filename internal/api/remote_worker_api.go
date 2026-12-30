@@ -839,7 +839,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
-	if claim.FreshCopy && (publication == nil || publication.PullNumber == 0) {
+	start := restjobs.TicketStart{Position: job.ThreadPosition, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
+	if job.ThreadPosition > 1 && start.Source() == restjobs.ProjectFiles {
 		// Keep the real position for history, but provision a new workspace like a first run.
 		job.ThreadPosition = 1
 	}

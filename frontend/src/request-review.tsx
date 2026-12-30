@@ -766,7 +766,7 @@ function outcomeSentence(thread: Thread, job: Job | undefined) {
     const reason = thread.failure_reason?.trim();
     return reason ? reason + (/[.!?]$/.test(reason) ? '' : '.') : 'Factory could not finish this ticket.';
   }
-  if (key === 'queued') return job?.fresh ? undefined : job?.waiting;
+  if (key === 'queued') return job?.fresh || (thread.steps?.at(-1)?.kind === 'check' && thread.waiting) ? undefined : job?.waiting;
   if ((key === 'review' || key === 'done') && job?.status === 'succeeded' && job.pull_request?.review && job.pull_request.review.state !== 'waiting') return <ReviewLine review={job.pull_request.review} documents={documentsResult(job)} />;
   return null;
 }

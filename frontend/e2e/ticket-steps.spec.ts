@@ -421,6 +421,16 @@ for (const previous of ['succeeded', 'canceled']) test(`take a queued check afte
   await expect(review(page).locator('.ticket-state')).toHaveText('Done');
 });
 
+test('a moved checker waits for the builder’s computer without a fresh start', async ({ page }) => {
+  const waiting = 'Waiting for files on Birch';
+  const steps = [build, { ...check, state: 'queued', wait_reason: 'worker_unavailable' }];
+  const jobs = steps.map(step => result({ id: step.job_id, agent: step.agent, status: step.state, changes: undefined, pull_request: undefined, waiting: step.kind === 'check' ? waiting : undefined }));
+  await openReview(page, { thread: { steps, title, status: 'in_progress', queued: true, mine: true, waiting }, jobs, criteria });
+  await expect(review(page).getByText(waiting, { exact: true })).toBeVisible();
+  await expect(review(page).getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
+  await picture(page, '14-moved-check');
+});
+
 test('queued checker needs a compatible Worker', async ({ page }) => {
   await open(page, [build, { ...check, state: 'queued', wait_reason: 'needs_step_worker' }]);
   await expect(review(page).getByText('Waiting for a Worker that supports steps.')).toBeVisible();

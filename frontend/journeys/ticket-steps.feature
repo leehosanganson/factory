@@ -170,6 +170,17 @@ Feature: Build and check on one ticket
     When I complete my own work
     Then the ticket is done
 
+  Scenario: Start ordinary work after a standalone check
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I choose "Skip step" for the queued build
+    Then Tester has the next turn
+    When I resume the compute
+    Then the proof for the recipe says "Bread missing"
+    When I give it to "Claude Code"
+    Then there is no line of ticket steps
+    And the agent answers "I wrote the recipe."
+
   Scenario: Skip the check on a short ticket
     When I ask "Claude Code" to "Write three ideas"
     Then the agent answers "I wrote a note with three ideas."

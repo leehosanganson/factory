@@ -116,7 +116,7 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   }
   const building = personal ? step.builder === '@owner' : step.kind === 'build';
   const current = live ? building ? 0 : 1 : thread.completed_at ? -1 : 2;
-  const wait = step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '';
+  const wait = !building && thread.waiting || (step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '');
   const phase = personal ? '' : live ? building ? step.round === 1 ? 'Building' : `Sent back to ${names[0]}` : step.round === 1 ? 'Checking' : 'Checking again'
     : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round === 2 ? `Disagreement · ${roundCount(thread.steps!)}` : '';
   return <div className="ticket-steps">

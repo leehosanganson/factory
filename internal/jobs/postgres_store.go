@@ -660,7 +660,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				)
 				AND ($15 OR retry.resume_start=0)
                 AND ((COALESCE(files.worker_id=ANY($7::text[]),true) AND files.missing IS NOT TRUE)
-                 OR (t.completed_at IS NULL AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
+                 OR (t.completed_at IS NULL AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id AND kind='check')
+                 AND ((j.request_json::jsonb->>'_fresh'=ANY($11::text[]) AND ($14 OR NOT EXISTS (
                     SELECT 1 FROM factory_thread_jobs prior JOIN factory_job_provider_outcomes result ON result.job_id=prior.job_id
                     JOIN factory_jobs prior_job ON prior_job.id=prior.job_id
                     WHERE prior.thread_id=m.thread_id AND prior_job.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
@@ -819,7 +820,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 }
 
 func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error {
-	// A canceled queue entry has a position, but no Worker ever made its private copy.
+	// Neither a canceled queue entry nor a disposable Check made a kept copy.
 	target := freshDestination(claim.Attempt.WorkerID, claim.Harness.Agent, claim.Harness.SessionRevision)
 	if claim.Job.Request.Agent == "" {
 		target = freshDestination(claim.Attempt.WorkerID, "", 0)
@@ -827,6 +828,7 @@ func loadClaimThread(ctx context.Context, tx *sql.Tx, claim *AttemptClaim) error
 	err := tx.QueryRowContext(ctx, `SELECT j.thread_id, CASE WHEN EXISTS (
         SELECT 1 FROM factory_thread_jobs earlier JOIN factory_rest_attempt_history a ON a.job_id=earlier.job_id
         WHERE earlier.thread_id=j.thread_id AND earlier.position<j.position
+        AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=earlier.job_id AND kind='check')
     ) THEN j.position ELSE 1 END, COALESCE(run.request_json::jsonb->>'_fresh'=$2,false)
     FROM factory_thread_jobs j JOIN factory_jobs run ON run.id=j.job_id WHERE j.job_id=$1`, claim.Job.ID, target).Scan(&claim.ThreadID, &claim.ThreadPosition, &claim.FreshCopy)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

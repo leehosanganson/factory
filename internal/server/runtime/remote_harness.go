@@ -100,7 +100,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var err error
 	var ws restworkspace.Workspace
 	copies := filepath.Join(resultsBase, aliasDirectory(job.Request.Repository), directory)
-	resume := thread && job.ThreadPosition > 1 && !followup && !claim.FreshCopy
+	source := restjobs.TicketStart{Position: job.ThreadPosition, Fresh: claim.FreshCopy}.Source()
+	resume := thread && source == restjobs.KeptFiles && !followup
 	if resume && (claim.TicketStart > 0 || continuing && claim.Publication.Moved) {
 		resume, err = restworkspace.ResumeTicket(copies, id, claim.TicketStart)
 		if err != nil {
@@ -199,16 +200,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if err != nil {
 		return workspaceFailure(restjobs.FailureWorkspace, nil)
 	}
-	switch {
-	case resume:
-		ws, err = manager.RetainedWorkspace(id)
-	case removed && prep == nil:
-		if ws, err = manager.CreateAgain(ctx, id); err == nil {
-			restworkspace.ForgetRemoval(copies, id)
-		}
-	default:
-		ws, err = manager.CreateContext(ctx, id)
-	}
+	ws, err = restworker.OpenTicket(ctx, manager, id, resume, removed && prep == nil, copies)
 	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
 		return workspaceFailure(restjobs.FailureReviewLocal, nil)
 	}

@@ -45,6 +45,20 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	if store == nil {
 		return nil
 	}
+	start := restjobs.TicketStart{Position: index + 1, Away: true, Fresh: true}
+	var step bool
+	for _, s := range ticket.Steps {
+		if s.JobID == job.ID {
+			step = true
+			if s.Kind == "check" {
+				start.Review = &restjobs.StepReview{}
+			}
+			break
+		}
+	}
+	if start.Source() == restjobs.WaitForFiles {
+		return nil
+	}
 	agent, project := job.Request.Agent, job.Request.Repository
 	if job.Status != restjobs.StatusQueued || job.CancellationRequested || h.folders.isNotebook(project) {
 		return nil
@@ -78,7 +92,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 		if !missing && (id == source || slices.Contains(w.former, source)) || !h.workerThereLocked(id) || h.harness.compute[id].paused {
 			continue
 		}
-		if !w.ticketStart && (files.NeedsStart || revision == 0 || !w.moveAgents) || hasReview && !w.movePR || limited && !w.sandboxed || w.offer == nil || !slices.Contains(w.offer.projects, project) {
+		if step && !w.ticketSteps || !w.ticketStart && (files.NeedsStart || revision == 0 || !w.moveAgents) || hasReview && !w.movePR || limited && !w.sandboxed || w.offer == nil || !slices.Contains(w.offer.projects, project) {
 			continue
 		}
 		if (target == "" || id < target) && slices.ContainsFunc(w.offer.agents, func(name string) bool {
