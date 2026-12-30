@@ -181,6 +181,8 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const agentPicked = choice.kind === 'agent';
   // Any agent, or the only agent, leaves the choice to Factory, so the request names none.
   const agent = choice.kind === 'agent' && choice.name !== anyAgent && agents?.length !== 1 ? choice.name : '';
+  // Without success criteria there is nothing to check, so the assignee keeps its place and the form stands still.
+  const pairing = !!criteria.length && !!(agent || checker);
   const checkIssue = checker && (!agent || checker === agent ? 'Choose two different agents.' : !agents?.some(item => item.name === checker && item.ready) ? 'Choose an available checker.' : '');
   const reason = checkIssue || assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending || waiting && !adding ? 'Wait for the previous ticket to finish sending.' : '');
   const projectMissing = !repository.trim();
@@ -335,7 +337,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           <div className="composer-project" data-state={!projectReason ? 'set' : gone || task.trim() ? 'needed' : 'empty'}>
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); if (!agent && !checker && agentPicked) restorePair(value); }}/>
           </div>
-          {!agent && !checker && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>}
+          {!pairing && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>}
           {!showCriteria && <IconButton icon="checklist" label="Add success criteria" onClick={() => {
             setShowCriteria(true);
             requestAnimationFrame(() => document.getElementById('draft-criteria')?.focus());
@@ -343,12 +345,12 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           <DraftFields details={details} labels={labels} change={setDetails}/>
           <GoalSelect id="draft-goal" repository={repository} value={goal} current={startGoal?.id === goal ? startGoal : undefined} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
-        {(agent || checker) && <div className="step-pickers">
+        {pairing && <div className="step-pickers">
           <div><small>Build</small><AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={value => {
             setAssignee(value);
             if (!options.find(option => option.value === value)?.choice || value === agentValue(checker)) setChecker('');
           }}/></div>
-          {!!criteria.length && <div><small>Check</small><CheckPicker agents={agents} builder={agent} checker={checker} change={setChecker}/></div>}
+          <div><small>Check</small><CheckPicker agents={agents} builder={agent} checker={checker} change={setChecker}/></div>
           {checker && <div><small>Approve</small><span><Face name="You" captioned/>You</span></div>}
         </div>}
         {verifyingPerson && peopleError && <ListError message={loadFailure} {...peopleError}/>}

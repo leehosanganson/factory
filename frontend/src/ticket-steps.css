@@ -3,6 +3,8 @@
 .workbench .ticket-facts:has(> .ticket-steps) .request-context { display: flex; flex-wrap: nowrap; align-items: center; grid-area: 1 / 1; gap: var(--space-2); margin: 0; }
 .step-pickers { align-items: flex-start; padding-block: var(--space-3); border-top: 1px solid var(--divider); }
 .step-pickers > div { min-width: 0; max-width: 100%; }
+.step-pickers .assignee-picker, .step-pickers .assignee-trigger { max-width: 100%; }
+.step-pickers .assignee-ready { flex: none; }
 .step-pickers > div > span { min-height: var(--button-height); --face-size: 20px; font: var(--type-item); }
 .step-pickers small, .ticket-steps small, .step-proof { display: block; color: var(--muted); font: var(--type-small); margin-block: var(--space-1); overflow-wrap: anywhere; }
 .ticket-steps { grid-column: 1 / -1; min-width: 0; max-width: 100%; }
