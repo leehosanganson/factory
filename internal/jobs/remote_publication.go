@@ -39,6 +39,54 @@ func (p RemotePublicationPolicy) ValidContinuation() bool {
 	return p.Provider == ProviderGitHub && p.PullNumber > 0 && strings.HasPrefix(p.Branch, "factory/job/") && validJobID(strings.TrimPrefix(p.Branch, "factory/job/")) && (len(p.PreviousCommit) == 40 || len(p.PreviousCommit) == 64) && validCommitID(p.PreviousCommit)
 }
 
+// ReviewMove requests a read of the previous result before a different Worker takes the run.
+type ReviewMove struct {
+	Job, Project string
+	Destination  RemotePublicationPolicy
+	Result       ProviderOutcome
+}
+
+func (*ReviewMove) Error() string { return "check the pull request before moving the ticket" }
+
+func (m ReviewMove) policy() RemotePublicationPolicy {
+	p := m.Destination
+	p.Branch, p.PullNumber, p.PreviousCommit = m.Result.Branch, m.Result.Number, m.Result.Commit
+	return p
+}
+
+// Even a confirmed fresh start may leave behind only local files, never the review.
+func (m *ReviewMove) check(ctx context.Context, tx *sql.Tx, folders FolderEligibility) (Failure, error) {
+	var raw, base string
+	err := tx.QueryRowContext(ctx, `SELECT o.provider_json, p.policy_json::jsonb->>'base_branch'
+ FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
+ JOIN factory_job_provider_outcomes o ON o.job_id=prev.job_id
+ JOIN factory_rest_worker_ownership owner ON owner.job_id=prev.job_id
+ JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id AND p.generation=owner.generation
+ WHERE j.job_id=$1 AND o.provider_json::jsonb->>'provider'='github'
+ ORDER BY prev.position DESC LIMIT 1`, m.Job).Scan(&raw, &base)
+	if errors.Is(err, sql.ErrNoRows) {
+		if m.Destination.Provider == ProviderGitHub {
+			// An unanswered first send could already have opened a pull request.
+			if err := refuseUnsettledAnswer(ctx, tx, m.Job, postgresSentAgain); errors.Is(err, ErrInvalidTransition) {
+				return FailureReviewLookup, nil
+			} else if err != nil {
+				return "", err
+			}
+		}
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if json.Unmarshal([]byte(raw), &m.Result) != nil || !m.policy().ValidContinuation() || m.Destination.Repository != m.Result.Repository || m.Destination.BaseBranch != base {
+		return FailureReviewChanged, nil
+	}
+	if folders.CheckedReview == nil || *folders.CheckedReview != *m {
+		return "", m
+	}
+	return folders.ReviewFailure, nil
+}
+
 type RemotePublicationResult struct {
 	Held      *HeldPublication `json:"held,omitempty"`
 	Outcome   *ProviderOutcome `json:"outcome,omitempty"`
@@ -140,6 +188,14 @@ func (s *PostgresStore) RecordRemotePublicationCommit(a AttemptHandle, commit st
 	return s.recordProviderIntent(a.JobID, &a, ProviderAttempt{Generation: a.Generation, Branch: "factory/job/" + a.JobID, Commit: commit}, true, nil)
 }
 
+func saveRemotePolicy(ctx context.Context, tx *sql.Tx, id string, generation int64, policy RemotePublicationPolicy) error {
+	encoded, _ := json.Marshal(policy)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_publication_policy(job_id,generation,policy_json) VALUES($1,$2,$3)`, id, generation, string(encoded)); err != nil {
+		return errors.New("record remote publication policy")
+	}
+	return nil
+}
+
 // BindRemotePublicationPolicy returns the original policy on claim retries,
 // even if the operator has since changed Controller configuration.
 func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy RemotePublicationPolicy) (RemotePublicationPolicy, error) {
@@ -193,9 +249,8 @@ func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy Remo
 			return RemotePublicationPolicy{}, ErrInvalidInput
 		}
 	}
-	encoded, _ := json.Marshal(policy)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_publication_policy(job_id,generation,policy_json) VALUES($1,$2,$3)`, a.JobID, a.Generation, string(encoded)); err != nil {
-		return RemotePublicationPolicy{}, errors.New("record remote publication policy")
+	if err := saveRemotePolicy(ctx, tx, a.JobID, a.Generation, policy); err != nil {
+		return RemotePublicationPolicy{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return RemotePublicationPolicy{}, err

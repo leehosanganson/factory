@@ -66,6 +66,20 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 	return payload
 }
 
+// CheckContinuation checks the review before a moved ticket leaves the queue.
+// Publication checks it again against the exact commit the Worker fetched.
+func (g *GitHubPublisher) CheckContinuation(ctx context.Context, move restjobs.ReviewMove) restjobs.Failure {
+	r := PublishRequest{Repository: move.Destination.Repository, BaseBranch: move.Destination.BaseBranch, Branch: move.Result.Branch, PullNumber: move.Result.Number}
+	_, err := g.readContinuation(ctx, r)
+	if refusal, ok := err.(ReviewRefusal); ok {
+		return restjobs.Failure(refusal)
+	}
+	if err != nil {
+		return restjobs.FailureReviewLookup
+	}
+	return ""
+}
+
 func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest) (PullRequest, error) {
 	var pr PullRequest
 	code, _, err := g.callJSON(ctx, http.MethodGet, g.pullEndpoint(r.Repository, r.PullNumber), nil, &pr)

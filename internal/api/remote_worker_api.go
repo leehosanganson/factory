@@ -447,6 +447,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	h.claimReadyWorker(w, r, store, request, nil, "")
+}
+
+func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, request remoteClaimRequest, checked *restjobs.ReviewMove, blocked restjobs.Failure) {
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
 	gitProjectsClaimable := request.GitProjects && h.gitLinkOffered()
@@ -513,6 +517,23 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		repositories = append(append([]string(nil), repositories...), h.gitLinks.aliases()...)
 	}
 	h.recordOfferLocked(request.WorkerID, selections, slices.Concat(repositories, folders.Names))
+	if request.ThreadSessions && r.Header.Get("Factory-Continue-PR") == "1" {
+		for _, candidate := range selections {
+			if candidate.SessionRevision != 0 {
+				folders.MovedAgents = append(folders.MovedAgents, candidate.Agent)
+			}
+		}
+		if len(folders.MovedAgents) > 0 {
+			folders.CheckedReview = checked
+			folders.ReviewFailure = blocked
+			folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)
+			for _, alias := range repositories {
+				if dest := h.reviewDestinationLocked(alias); dest.Provider == restjobs.ProviderGitHub {
+					folders.ReviewDestinations[alias] = dest
+				}
+			}
+		}
+	}
 	if h.harness.compute[request.WorkerID].paused {
 		// Without a selection the store hands out nothing new. It still repeats a run that this same claim got before the
 		// pause, so an answer that was lost on the way is not a lost run.
@@ -522,7 +543,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -573,6 +594,26 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	releaseGitHub()
 	h.harness.mu.Unlock()
+	var move *restjobs.ReviewMove
+	if errors.As(err, &move) {
+		if checked != nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		prior := restjobs.Snapshot{Request: restjobs.Request{Repository: move.Project}, Provider: &move.Result}
+		reviewer := h.githubPublisherFor(prior)
+		if reviewer == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		blocked = reviewer.CheckContinuation(r.Context(), *move)
+		if blocked == restjobs.FailureReviewLookup {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		h.claimReadyWorker(w, r, store, request, move, blocked)
+		return
+	}
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
 		return
@@ -801,7 +842,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
-	if claim.FreshCopy {
+	if claim.FreshCopy && (publication == nil || publication.PullNumber == 0) {
 		// Keep the real position for history, but provision a new workspace like a first run.
 		job.ThreadPosition = 1
 	}

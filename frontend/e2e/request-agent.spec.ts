@@ -197,6 +197,21 @@ test('a queued request says Queued once', async ({ page }) => {
   await shot(page, 'job-waiting-desktop');
 });
 
+test('a moved agent continues on the original GitHub review', async ({ page }) => {
+  const url = 'https://github.com/example/site/pull/3';
+  const prior = finishedJob({ pull_request: { url, number: 3, commit: 'a'.repeat(40) } });
+  const running = finishedJob({ id: 'correction', status: 'running', agent: 'Codex', agent_name: 'codex', computer: 'Alder' });
+  await page.route(`**/ui/api/v1/threads/${agentThreadID}/entries**`, route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await openAgentThread(page, [prior, running], { body: null });
+  for (const [name, width, height] of [['desktop', 1440, 960], ['tablet', 820, 1180], ['wide', 1180, 820], ['phone', 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByText('On Alder', { exact: true })).toBeVisible();
+    await expect(page.locator('.fresh-start a')).toHaveAttribute('href', url);
+    await expect(page.getByRole('button', { name: 'Start afresh' })).toHaveCount(0);
+    await shot(page, `resume-${name}`);
+  }
+});
+
 test('a moved agent waits for files until the owner confirms a fresh start', async ({ page }) => {
   const fresh = { job: 'correction', source: 'Birch', destination: 'Alder', revision: 2 };
   const queued: ThreadJob = { ...finishedJob({}), id: fresh.job, status: 'queued', agent_name: 'codex', agent: 'Codex', fresh, waiting: 'Waiting for files on Birch' };

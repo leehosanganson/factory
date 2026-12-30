@@ -19,6 +19,12 @@ Feature: Change an agent's setup
     And I send it back with "Count the ideas"
     Then the agent answers "I found three ideas in the same file."
 
+  Scenario: A moved agent continues from the open pull request
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a correction after the agent moved from Birch to Alder
+    Then I see the agent working on Alder with the original pull request
+
   Scenario: Wait for local changes after moving the agent
     Given a Factory that is ready for work
     And I am signed in

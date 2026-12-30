@@ -10,6 +10,22 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+func (h *Handler) reviewDestinationLocked(project string) restjobs.RemotePublicationPolicy {
+	if found, _, ok := h.github.projectLocked(project); ok {
+		return restjobs.RemotePublicationPolicy{Provider: restjobs.ProviderGitHub, Repository: found.Repository, BaseBranch: found.BaseBranch}
+	}
+	if h.config.RemoteWorkerAPI != nil {
+		return h.config.RemoteWorkerAPI.PublicationPolicies[project]
+	}
+	return restjobs.RemotePublicationPolicy{}
+}
+
+func (h *Handler) reviewDestination(project string) restjobs.RemotePublicationPolicy {
+	release := h.github.lockForClaim()
+	defer release()
+	return h.reviewDestinationLocked(project)
+}
+
 type freshChoice struct {
 	Job         string `json:"job"`
 	Source      string `json:"source"`
@@ -29,12 +45,17 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	if job.Status != restjobs.StatusQueued || job.CancellationRequested || agent == "" || h.folders.isNotebook(project) {
 		return nil
 	}
+	dest := h.reviewDestination(project)
+	hasReview := false
 	for _, run := range ticket.Jobs {
-		if run.Request.Repository != project || run.Provider != nil && run.Provider.Provider == restjobs.ProviderGitHub {
+		if run.Provider != nil && run.Provider.Provider == restjobs.ProviderGitHub {
+			hasReview = true
+		}
+		if run.Request.Repository != project || hasReview && (dest.Provider != restjobs.ProviderGitHub || run.Provider != nil && run.Provider.Repository != dest.Repository) {
 			return nil
 		}
 	}
-	source, err := store.FilesWorker(job.ID, false)
+	source, err := store.LocalFilesWorker(job.ID, false, dest)
 	if err != nil || source == "" {
 		return nil
 	}
@@ -47,7 +68,7 @@ func (h *Handler) freshChoice(ctx context.Context, ticket restjobs.ThreadSnapsho
 	}
 	target := a.created.worker
 	w := h.harness.isolation[target]
-	if target == "" || target == source || slices.Contains(w.former, source) || !w.moveAgents || !h.workerThereLocked(target) || h.harness.compute[target].paused {
+	if target == "" || target == source || slices.Contains(w.former, source) || !w.moveAgents || hasReview && !w.continuePR || !h.workerThereLocked(target) || h.harness.compute[target].paused {
 		return nil
 	}
 	if w.offer == nil || !slices.Contains(w.offer.projects, project) || !slices.Contains(w.offer.agents, agent) || limited && !w.sandboxed || !h.readyOnLocked(target, a.current()) {

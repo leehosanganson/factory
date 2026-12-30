@@ -260,6 +260,7 @@ type ownerSpecification struct {
 }
 
 type submitterThreadJobResponse struct {
+	Computer  string       `json:"computer,omitempty"`
 	Fresh     *freshChoice `json:"fresh,omitempty"`
 	CanAccept bool         `json:"can_accept,omitempty"`
 	submitterDashboardJobResponse
@@ -473,6 +474,16 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
+			if latest && job.Worker != nil && index > 0 && job.Request.Agent != "" {
+				h.harness.mu.Lock()
+				if a := h.harness.agents[job.Request.Agent]; a != nil && a.moved != 0 {
+					full.Computer = h.harness.compute[job.Worker.WorkerID].name
+					if full.Computer == "" {
+						full.Computer = job.Worker.WorkerID
+					}
+				}
+				h.harness.mu.Unlock()
+			}
 			full.Waiting = h.waitingRun(job, full.Waiting)
 			if latest && job.Status == restjobs.StatusQueued {
 				full.Fresh = h.freshChoice(ctx, snapshot, caller.ID, nil)

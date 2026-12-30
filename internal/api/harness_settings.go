@@ -565,6 +565,9 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerID string, workerReady 
 	var selections []restjobs.HarnessSelection
 	for _, name := range h.visibleAgentsLocked() {
 		agent := h.harness.agents[name].current()
+		if agent.moved != 0 && agent.created.worker != workerID {
+			continue
+		}
 		if workerReady(name) && h.readyOnLocked(workerID, agent) {
 			s := agent.settings
 			if s.Revision != 0 {
@@ -789,6 +792,12 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		if pg, ok := store.(*restjobs.PostgresStore); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
+			if local, err := pg.LocalFilesWorker(job, false, h.reviewDestination(project)); err == nil && local == "" {
+				if worker, _, there := h.filesWorker(target); there && !worker.continuePR {
+					return restjobs.FailureUpdateWorker.Reason()
+				}
+				return ""
+			}
 			if fresh, err := pg.ConfirmedFreshCopy(ctx, job, target, agent, revision); err == nil && fresh {
 				return ""
 			}

@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -201,21 +202,31 @@ func (s *PostgresStore) threadMembersTx(ctx context.Context, tx *sql.Tx, id, pri
 	return ThreadSnapshot{Thread: thread, Jobs: jobs}, nil
 }
 
-// postgresFilesWorker selects the Worker that has the files the next run of a session Thread goes on from, or NULL when
-// any Worker can take it. The run is j, its membership m and its Thread t. A fresh start creates a workspace like
-// the first run. Even if it fails, later work must stay with that copy until another result replaces it.
+// The last Worker to take a session run can have unsent files, even after a failure.
+// Only the outcome of that very run can release the next run from that Worker.
+// The run is j, its membership m and its Thread t.
 // A notebook run has a workspace of its own and goes on only from an earlier result, so failures leave it free.
 // The first run in another project is free too. Outside a notebook it finds no workspace there, so it fails on any Worker.
-func postgresFilesWorker(notebook string) string {
-	return `(SELECT owner.worker_id FROM factory_thread_jobs earlier
+func postgresFilesSource(notebook string) string {
+	return ` LEFT JOIN LATERAL (SELECT owner.worker_id, run.id AS source_id, owner.generation, run.status AS source_status FROM factory_thread_jobs earlier
 		JOIN factory_jobs run ON run.id=earlier.job_id
 		JOIN factory_rest_worker_ownership owner ON owner.job_id=run.id
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
 		AND (run.status='succeeded' OR NOT ` + notebook + `)
-		ORDER BY CASE WHEN run.status='succeeded' OR split_part(run.request_json::jsonb->>'_fresh','/',1)=owner.worker_id
-			THEN -earlier.position ELSE earlier.position END LIMIT 1)`
+		ORDER BY earlier.position DESC LIMIT 1) files ON true
+		LEFT JOIN factory_job_provider_outcomes outcome ON outcome.job_id=files.source_id
+		LEFT JOIN factory_rest_remote_publication_policy policy ON policy.job_id=files.source_id AND policy.generation=files.generation `
 }
+
+// Only the current GitHub destination can supply the files. An earlier successful
+// push is not enough if another run has since taken the workspace.
+const postgresPublishedFiles = `files.source_status='succeeded'
+ AND outcome.provider_json::jsonb->>'state'='open'
+ AND outcome.provider_json::jsonb->>'provider'='github'
+ AND outcome.provider_json::jsonb->>'repository'=destination.settings->>'repository'
+ AND policy.policy_json::jsonb->>'base_branch'=destination.settings->>'base_branch'
+ AND destination.settings->>'provider'='github'`
 
 // RunningByWorker counts the runs that go on now, by the Worker that has them.
 func (s *PostgresStore) RunningByWorker(ctx context.Context) (map[string]int, error) {
@@ -247,14 +258,21 @@ func (s *PostgresStore) RunningByWorker(ctx context.Context) (map[string]int, er
 // from. That Worker can have another ID by now; see FolderEligibility. It is empty when any Worker may. The other stores
 // have no such run: they cannot have remote Workers.
 func (s *PostgresStore) FilesWorker(id string, notebook bool) (string, error) {
+	return s.LocalFilesWorker(id, notebook, RemotePublicationPolicy{})
+}
+
+// LocalFilesWorker excludes work the next Worker can fetch from the same review.
+func (s *PostgresStore) LocalFilesWorker(id string, notebook bool, destination RemotePublicationPolicy) (string, error) {
 	if err := s.checkOpen(); err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var worker string
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(`+postgresFilesWorker("$2::boolean")+`,'') FROM factory_jobs j
-		JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id WHERE j.id=$1`, id, notebook).Scan(&worker)
+	settings, _ := json.Marshal(destination)
+	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(files.worker_id,'') FROM factory_jobs j
+		JOIN factory_thread_jobs m ON m.job_id=j.id JOIN factory_threads t ON t.id=m.thread_id `+postgresFilesSource("$2::boolean")+`
+        CROSS JOIN (SELECT $3::jsonb AS settings) destination WHERE j.id=$1 AND (`+postgresPublishedFiles+`) IS NOT TRUE`, id, notebook, string(settings)).Scan(&worker)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", errors.New("read PostgreSQL Thread files")
 	}

@@ -613,6 +613,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		return AttemptClaim{}, ErrNoWorkerSlots
 	}
 	var requestedAgent string
+	var move ReviewMove
+	var source string
+	policies, _ := json.Marshal(folders.ReviewDestinations)
 	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, func(after int64) (id string, sequence int64, err error) {
 		if claimID == "" {
 			// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
@@ -623,9 +626,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, after).Scan(&id, &sequence, &requestedAgent)
 		} else {
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
-			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent','') FROM factory_jobs j
+			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
+                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository'
+                FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
+                `+postgresFilesSource("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`
+                CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings) destination
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
@@ -639,10 +646,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					JOIN factory_jobs predecessor ON predecessor.id=earlier.job_id
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
-				AND (COALESCE(`+postgresFilesWorker("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`=ANY($7::text[]),true)
-				 OR j.request_json::jsonb->>'_fresh'=ANY($11::text[]))
+				AND (COALESCE(files.worker_id=ANY($7::text[]),true)
+                 OR j.request_json::jsonb->>'_fresh'=ANY($11::text[])
+                 OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations)).Scan(&id, &sequence, &requestedAgent)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents)).Scan(&id, &sequence, &requestedAgent, &source, &move.Project)
 		}
 		return id, sequence, err
 	})
@@ -655,6 +663,25 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	}
 	if err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL queue")
+	}
+	// Read GitHub outside the queue and agent locks, then repeat selection. A
+	// different winner, destination or result must not inherit the check.
+	if source != "" && source != workerID && !slices.Contains(folders.FormerWorkerIDs, source) {
+		move.Job = id
+		move.Destination = folders.ReviewDestinations[move.Project]
+		failure, err := move.check(ctx, tx, folders)
+		if err != nil {
+			return AttemptClaim{}, err
+		}
+		if failure != "" {
+			if err := s.refuseQueuedRun(ctx, tx, id, failure); err != nil {
+				return AttemptClaim{}, err
+			}
+			if err := tx.Commit(); err != nil {
+				return AttemptClaim{}, err
+			}
+			return AttemptClaim{}, ErrNoQueuedJobs
+		}
 	}
 	// The query already limited a named agent to the selections, so a match exists here.
 	var selection *HarnessSelection
@@ -746,6 +773,12 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_claims(claim_id,job_id,generation,worker_id,boot_id,owner_token,repository_capability_hash,harness_json) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, claimID, id, generation, workerID, bootID, token, repositoryCapabilityHash, string(data)); err != nil {
 			return AttemptClaim{}, postgresClaimContextError(ctx, "record PostgreSQL remote claim")
 		}
+		if move.Result.Number > 0 {
+			// Bind the checked branch with ownership, before a claim retry can see a different destination.
+			if err := saveRemotePolicy(ctx, tx, id, generation, move.policy()); err != nil {
+				return AttemptClaim{}, err
+			}
+		}
 	}
 	if err = ctx.Err(); err != nil {
 		return AttemptClaim{}, err
@@ -828,9 +861,13 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
-	Notebooks         []string
-	Names             []string
-	ResearchNotebooks []string
+	MovedAgents        []string
+	ReviewDestinations map[string]RemotePublicationPolicy
+	CheckedReview      *ReviewMove
+	ReviewFailure      Failure
+	Notebooks          []string
+	Names              []string
+	ResearchNotebooks  []string
 	// Sandboxed is the Worker's word that its agents run in the sandbox, which keeps the projects of two runs apart.
 	// Factory trusts the report and has no proof of it. Without it, a Worker gets no run of a limited project.
 	Sandboxed bool
@@ -2065,6 +2102,15 @@ func (s *PostgresStore) cancelTx(ctx context.Context, tx *sql.Tx, id string) err
 }
 
 func (s *PostgresStore) refuseRunTx(ctx context.Context, tx *sql.Tx, id string) error {
+	return s.refuseQueuedRun(ctx, tx, id, FailureAccess)
+}
+
+func (s *PostgresStore) refuseQueuedRun(ctx context.Context, tx *sql.Tx, id string, failure Failure) error {
+	evidence, event := refusedRunEvidence, refusedRunEvent
+	if failure != FailureAccess {
+		data, _ := json.Marshal(VerificationEvidence{Failure: failure, Checks: []VerificationCheck{}, Limitations: []string{}})
+		evidence, event = string(data), failure.Reason()
+	}
 	threadID, priorStatus, err := postgresThreadDoneTransition(ctx, tx, id)
 	if err != nil {
 		return err
@@ -2072,10 +2118,10 @@ func (s *PostgresStore) refuseRunTx(ctx context.Context, tx *sql.Tx, id string) 
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_jobs SET status='failed',updated_at=clock_timestamp() WHERE id=$1 AND status='queued'`, id); err != nil {
 		return errors.New("refuse PostgreSQL queued job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,$2,clock_timestamp())`, id, refusedRunEvidence); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_verification_evidence(job_id,evidence_json,updated_at) VALUES($1,$2,clock_timestamp())`, id, evidence); err != nil {
 		return errors.New("record PostgreSQL job refusal")
 	}
-	if err := insertPostgresEvent(ctx, tx, id, string(StatusFailed), refusedRunEvent, s.config.MaxEventsPerJob); err != nil {
+	if err := insertPostgresEvent(ctx, tx, id, string(StatusFailed), event, s.config.MaxEventsPerJob); err != nil {
 		return errors.New("record PostgreSQL job refusal")
 	}
 	return s.recordPostgresDoneTransition(ctx, tx, id, threadID, priorStatus)

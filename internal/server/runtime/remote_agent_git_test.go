@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -215,6 +216,7 @@ exec '`+real+`' "$@"
 
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
+	worker                     string
 	review                     *restjobs.RemotePublicationPolicy
 	gitlab                     bool
 	secretCheck                bool
@@ -327,6 +329,9 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	client := &remoteWorkerClient{baseURL: "http://controller.test", client: &http.Client{Transport: handlerTransport{controller}}, secret: "made-up-secret", workerID: "worker", bootID: "boot", host: agent.host}
 	config := restserver.RemoteWorkerConfig{CommitName: "Human", CommitEmail: "human@example.invalid", VerificationChecks: [][]string{check}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "60s", HarnessOutputBytes: 4096}}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
+	if controller.worker != "" {
+		client.workerID, claim.Attempt.WorkerID = controller.worker, controller.worker
+	}
 	claim.Published = controller.published
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
@@ -353,6 +358,55 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestMovedReviewCheckout(t *testing.T) {
+	root, run := newDownloadTestRepo(t)
+	bare := localPush(t, root)
+	birch, alder := resolvedTempDir(t), resolvedTempDir(t)
+	c := &agentGitController{worker: "birch", delivery: true}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo first > keep.txt"}, []string{"true"}, root, birch, barePublisher{})
+	if c.finished.Status != restjobs.StatusSucceeded || c.finished.Publication == nil || c.finished.Publication.Outcome == nil {
+		t.Fatal("Birch did not publish")
+	}
+	first := c.finished.Publication.Outcome
+	before := folderSnapshot(t, birch)
+	run("fetch", bare, first.Branch)
+	run("checkout", "--detach", "FETCH_HEAD")
+	mustWrite(t, filepath.Join(root, "keep.txt"), "first\nhuman\n", 0600)
+	run("commit", "-qam", "reviewer")
+	run("push", bare, "HEAD:refs/heads/"+first.Branch)
+	run("checkout", "--detach", "HEAD~2")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/7" {
+			t.Errorf("unexpected review write %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		pr := restprovider.PullRequest{Number: 7, URL: first.URL, State: "open", Body: "Reviewer's own notes"}
+		pr.Head.Ref, pr.Head.Repo.FullName = first.Branch, first.Repository
+		pr.Head.SHA = folderTestGit(t, bare, "rev-parse", first.Branch)
+		pr.Base.Ref, pr.Base.Repo.FullName = "main", first.Repository
+		json.NewEncoder(w).Encode(pr)
+	}))
+	defer server.Close()
+	publisher := restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, "fake", server.Client(), restprovider.GitPushBranchWithToken)
+	c.worker = "alder"
+	c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: first.Repository, BaseBranch: "main", PullNumber: 7, Branch: first.Branch, PreviousCommit: first.Commit}
+	for i, change := range []string{"grep -qx human keep.txt && echo second >> keep.txt", "grep -qx second keep.txt && echo third >> keep.txt"} {
+		runScriptAttempt(t, c, i+1, scriptAgent{script: change}, []string{"true"}, root, alder, publisher)
+		if c.finished.Status != restjobs.StatusSucceeded || c.finished.Publication == nil || c.finished.Publication.Outcome == nil {
+			t.Fatalf("correction %d failed: %s", i+1, c.finished.Evidence.Failure)
+		}
+		out := c.finished.Publication.Outcome
+		if out.Number != first.Number || out.Branch != first.Branch || out.URL != first.URL {
+			t.Fatal("replacement review")
+		}
+		c.review.PreviousCommit = out.Commit
+	}
+	if folderSnapshot(t, birch) != before || folderTestGit(t, bare, "show", first.Branch+":keep.txt") != "first\nhuman\nsecond\nthird" {
+		t.Fatal("changed Birch or lost work")
+	}
 }
 
 func TestReviewCheckout(t *testing.T) {
