@@ -14,7 +14,7 @@
 One row for each requirement of the issue, or of the plan of a small change, in the same words. Show it from the running app with the final commit, never from a mock-up.
 - Something visible: a screenshot. Phone and desktop when they differ. With a mock-up: mock-up left, app right, same data, size and theme, and the differences that stay.
 - Something with steps or motion: a short video, about 5 to 20 seconds, that ends with the result.
-- Nothing to see: the command and its output, and the line "No picture: <reason>".
+- Nothing to see: the command and its output. If the whole table has nothing to see, add the line "No picture: <reason>" below the table, not inside it.
 The last column names the journey or browser test that checks the requirement from now on, or says why no test can.
 Use test data only. This repository is public.
 -->

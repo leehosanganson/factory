@@ -65,5 +65,5 @@ Design file: <!-- link to the .fig file on the mock-ups branch; name the commit 
 
 - [ ] Every check above is true in the running app.
 - [ ] Each check has an automated test that stays: a user journey marked with this issue's number, or a browser test. This issue says why when a check cannot have one.
-- [ ] Mock-up and running app are shown side by side with the same sample data, size and theme, and every difference is repaired or explained.
+- [ ] For a screen, mock-up and running app are shown side by side with the same sample data, size and theme, and every difference is repaired or explained.
 - [ ] The documentation says what works now.
