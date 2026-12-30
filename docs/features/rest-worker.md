@@ -104,6 +104,10 @@ A Worker and Controller that exchange `Factory-Secret-Check: 1` alongside `Facto
 
 ### Standalone Worker configuration
 
+Set `max_concurrent_jobs` to an integer from 1 to 8 to run that many tickets at once across all the Worker's agents. The default is 1. Only native adapters (`pi`, `a2a-pi`, `claude`, `codex`, `opencode` and `gemini`) can run more than one. A generic command must use 1.
+
+Each ticket has its own working folder and agent state. When all slots are busy, the Worker waits for one to free up before taking another ticket. Allow processor time, memory and disk space for each simultaneous build. If your checks start a server, give each run a free port.
+
 The standalone Worker uses a separate strict JSON file. Unknown or duplicate fields, malformed/trailing JSON, and database or server-only fields are rejected. Required fields are `controller_base_url`, `shared_secret_file`, `worker_id`, `repositories`, `harness_profiles`, and `limits`; `verification_checks` and `auto_checks` are optional.
 
 ```json

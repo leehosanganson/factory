@@ -183,6 +183,10 @@ type RemoteWorkerLimits struct {
 // MaxWorkerAgents is how many native agents one Worker can offer. The Controller refuses a longer report.
 const MaxWorkerAgents = 16
 
+const maxWorkerConcurrency = 8
+
+var errWorkerConcurrency = fmt.Errorf("max_concurrent_jobs must be an integer from 1 to %d", maxWorkerConcurrency)
+
 // MaxCreatedAgents is how many agents admins can make of all Workers' harness setups together.
 const MaxCreatedAgents = 16
 
@@ -207,12 +211,18 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	if err != nil || len(data) > configFileLimit {
 		return RemoteWorkerConfig{}, errors.New("read remote Worker config: invalid or oversized config")
 	}
-	if err := validateUniqueJSON(data); err != nil {
-		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: invalid JSON")
-	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: invalid schema")
+	}
+	if raw, exists := fields["max_concurrent_jobs"]; exists {
+		var jobs int
+		if json.Unmarshal(raw, &jobs) != nil || jobs < 1 || jobs > maxWorkerConcurrency {
+			return RemoteWorkerConfig{}, fmt.Errorf("invalid remote Worker config: %w", errWorkerConcurrency)
+		}
+	}
+	if err := validateUniqueJSON(data); err != nil {
+		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: invalid JSON")
 	}
 	if raw, exists := fields["allow_insecure_http"]; exists && string(bytes.TrimSpace(raw)) != "true" && string(bytes.TrimSpace(raw)) != "false" {
 		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: allow_insecure_http must be a boolean")
@@ -225,9 +235,6 @@ func LoadRemoteWorkerConfig(path string) (RemoteWorkerConfig, error) {
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&config); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return RemoteWorkerConfig{}, errors.New("parse remote Worker config: invalid schema")
-	}
-	if config.MaxConcurrentJobs == 0 {
-		return RemoteWorkerConfig{}, errors.New("invalid remote Worker config: max_concurrent_jobs must be 1 or 2")
 	}
 	if err := config.Validate(); err != nil {
 		return RemoteWorkerConfig{}, fmt.Errorf("invalid remote Worker config: %w", err)
@@ -296,8 +303,8 @@ func (c RemoteWorkerConfig) Validate() error {
 	if retention, err := time.ParseDuration(cmp.Or(c.WorkspaceRetention, DefaultWorkspaceRetention)); err != nil || retention < 0 {
 		return errors.New("workspace_retention must be a nonnegative duration")
 	}
-	if c.MaxConcurrentJobs < 0 || c.MaxConcurrentJobs > 2 {
-		return errors.New("max_concurrent_jobs must be 1 or 2")
+	if c.MaxConcurrentJobs < 0 || c.MaxConcurrentJobs > maxWorkerConcurrency {
+		return errWorkerConcurrency
 	}
 	if len(c.Repositories) == 0 || len(c.HarnessProfiles) == 0 {
 		return errors.New("repositories and harness_profiles must not be empty")
