@@ -748,7 +748,10 @@ func (h *Handler) watchDelegation(id string) {
 			if err := h.refuseInDatabase(ctx, notebook); errors.Is(err, errLocationUnknown) {
 				continue
 			}
-			h.applyDelegation(ctx, entry, job)
+			if !h.applyDelegation(ctx, entry, job) {
+				continue
+			}
+			h.discardResult(ctx, notebook, job.ID)
 			return
 		case restjobs.StatusCanceled:
 			delegations.mu.Lock()
@@ -790,39 +793,40 @@ func (h *Handler) setDelegationActivity(entry *delegationEntry, job restjobs.Sna
 // The change is diffed from the text the agent started with, and mapped over every step taken since
 // when that text is a revision the session still has; otherwise over the change from that text to the
 // page now. The text of the page is never changed here.
-func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, job restjobs.Snapshot) {
+// It returns false when the notebook location is unknown so the watcher keeps the result and retries.
+func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, job restjobs.Snapshot) bool {
 	ctx, cancel := context.WithTimeout(ctx, delegationApplyTimeout)
 	defer cancel()
 	delegations := h.live.delegations
 	delegations.mu.Lock()
 	notebook, pagePath, id, agent := entry.delegation.Notebook, entry.pagePath, entry.delegation.ID, entry.delegation.Agent
 	delegations.mu.Unlock()
-	defer h.discardResult(ctx, notebook, job.ID)
-	fail := func(activity string) {
+	fail := func(err error, activity string) bool {
+		if errors.Is(err, errLocationUnknown) {
+			return false
+		}
 		delegations.mu.Lock()
 		h.finishDelegationLocked(entry, livepage.DelegationFailed, activity, nil)
 		delegations.mu.Unlock()
+		return true
 	}
 	page, err := h.delegationResults().ResultPage(ctx, notebook, job.ID, pagePath)
 	if err != nil {
-		fail(activityUnread)
-		return
+		return fail(err, activityUnread)
 	}
 	live, err := h.live.ensure(ctx, h.pages, notebook, pagePath)
 	if err != nil {
-		fail(activityUnread)
-		return
+		return fail(err, activityUnread)
 	}
 	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })
 	if _, err := h.checkpointLive(ctx, live, false); err != nil {
-		fail(activityUnsaved)
-		return
+		return fail(err, activityUnsaved)
 	}
 	inputs := livepage.LineSuggestions(page.Base, page.After)
 	delegations.mu.Lock()
 	defer delegations.mu.Unlock()
 	if livepage.DelegationFinished(entry.delegation.Status) {
-		return
+		return true
 	}
 	var added []livepage.Suggestion
 	rev, found := live.session.SavedRev(textHash(page.Base))
@@ -835,16 +839,17 @@ func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, j
 	switch {
 	case errors.Is(err, livepage.ErrTooManySuggestions):
 		h.finishDelegationLocked(entry, livepage.DelegationFailed, livepage.TooManySuggestionsActivity, nil)
-		return
+		return true
 	case err != nil:
 		h.finishDelegationLocked(entry, livepage.DelegationFailed, activityRefused, nil)
-		return
+		return true
 	}
 	outcome := &livepage.Outcome{Message: delegationMessage(len(added), page.OtherPages)}
 	for _, suggestion := range added {
 		outcome.SuggestionIDs = append(outcome.SuggestionIDs, suggestion.ID)
 	}
 	h.finishDelegationLocked(entry, livepage.DelegationDone, "", outcome)
+	return true
 }
 
 func delegationMessage(changes int, otherPages bool) string {

@@ -169,6 +169,51 @@ func TestPostgresLocationUnknownKeepsLateHandIn(t *testing.T) {
 	}
 }
 
+type failFirstWriteGuard struct {
+	restjobs.NoteStore
+	attempts int
+	onRetry  func()
+}
+
+func (s *failFirstWriteGuard) GuardWorkerWrite(ctx context.Context, notebook string, enqueue func()) error {
+	s.attempts++
+	if s.attempts == 1 {
+		return errors.New("offline")
+	}
+	s.onRetry()
+	return s.NoteStore.GuardWorkerWrite(ctx, notebook, enqueue)
+}
+
+func TestPostgresLocationUnknownDuringDelegationSave(t *testing.T) {
+	s := newNoteServer(t)
+	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker' WHERE notebook='plan'`)
+	s.check(err)
+	x := newDelegationHarness(t, syncPage)
+	admin := x.open("admin")
+	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))
+	claim := x.claim()
+	x.mustStep("admin", admin, 0, "s1", `[[0,"Intro\n"],34]`)
+	x.results.set(syncPage, "# Plan\n\nWeekly sync is on Tuesday.\n")
+	jobID := x.job(created.ID).ID
+	store := &failFirstWriteGuard{NoteStore: s.store, onRetry: func() {
+		if x.results.wasDiscarded(jobID) {
+			t.Error("discarded result before retrying the save")
+		}
+	}}
+	x.handler.keepNotebooksIn(store)
+	t.Cleanup(serveNotebookWorker(x.handler, s.worker.answer))
+	x.finish(claim, restjobs.StatusSucceeded)
+	x.await(created.ID, livepage.DelegationDone)
+	if got := x.open("alice"); len(got.Suggestions) != 1 {
+		t.Fatal(got.Suggestions)
+	}
+	s.worker.mu.Lock()
+	defer s.worker.mu.Unlock()
+	if got := s.worker.pages["plan"]; got != "Intro\n"+syncPage || store.attempts != 2 {
+		t.Errorf("saved %q after %d attempts", got, store.attempts)
+	}
+}
+
 func TestPostgresLocationUnknownKeepsDelegation(t *testing.T) {
 	s := newNoteServer(t)
 	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker' WHERE notebook='plan'`)
