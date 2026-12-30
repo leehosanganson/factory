@@ -13,8 +13,9 @@ import (
 
 // Only a digest of the retained description travels with a held commit.
 type HeldPublication struct {
-	Commit string `json:"commit"`
-	Digest string `json:"digest"`
+	Commit     string `json:"commit"`
+	Digest     string `json:"digest"`
+	ReviewHead string `json:"review_head,omitempty"`
 	secretscan.Result
 }
 
@@ -32,11 +33,18 @@ func holdPublication(ctx context.Context, tx *sql.Tx, a AttemptHandle, h HeldPub
 	if json.Unmarshal([]byte(raw), &p) != nil || p.Provider == "" || !p.valid() {
 		return ErrInvalidInput
 	}
+	if h.ReviewHead != "" && (p.PullNumber == 0 || len(h.ReviewHead) != len(p.PreviousCommit) || !validCommitID(h.ReviewHead)) {
+		return ErrInvalidInput
+	}
 	attempt, _ := json.Marshal(ProviderAttempt{Provider: p.Provider, Repository: p.Repository, Generation: a.Generation, Commit: h.Commit, Branch: p.TargetBranch(a.JobID)})
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_job_provider_attempts(job_id,attempt_json,updated_at) VALUES($1,$2,clock_timestamp())`, a.JobID, string(attempt)); err != nil {
 		return err
 	}
-	description, _ := json.Marshal(map[string]string{"digest": h.Digest})
+	metadata := map[string]string{"digest": h.Digest}
+	if h.ReviewHead != "" {
+		metadata["review_head"] = h.ReviewHead
+	}
+	description, _ := json.Marshal(metadata)
 	report, _ := json.Marshal(h.Result)
 	_, err := tx.ExecContext(ctx, `INSERT INTO factory_deliveries(job_id,worker_id,generation,commit_id,description,state,secret_check,tries) VALUES($1,$2,$3,$4,$5,'held',$6,0)`, a.JobID, a.WorkerID, a.Generation, h.Commit, string(description), string(report))
 	return err

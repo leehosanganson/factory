@@ -10,6 +10,52 @@ import (
 	"testing"
 )
 
+func TestContinuationKeepsConcurrentNotes(t *testing.T) {
+	r := PublishRequest{JobID: testJobID, Repository: "acme/widget", Branch: JobBranch(testJobID), PreviousCommit: strings.Repeat("a", 40), Commit: strings.Repeat("b", 40), Worktree: "/worktree", BaseBranch: "main", Title: "Fix", Summary: "Verified", PullNumber: 3}
+	pr := PullRequest{Number: 3, URL: "https://github.com/acme/widget/pull/3", State: "open", Body: reviewBody("", "old", r.JobID)}
+	pr.Head.SHA, pr.Head.Ref, pr.Head.Repo.FullName = r.PreviousCommit, r.Branch, r.Repository
+	pr.Base.Ref, pr.Base.Repo.FullName = r.BaseBranch, r.Repository
+	const note = "\nReviewer note"
+	reads, writes := 0, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		switch q.Method {
+		case "GET":
+			reads++
+			json.NewEncoder(w).Encode(pr)
+			if reads == 2 { // Just after the post-push snapshot.
+				pr.Body += note
+			}
+		case "PATCH":
+			writes++
+			var fields map[string]string
+			if err := json.NewDecoder(q.Body).Decode(&fields); err != nil {
+				t.Error(err)
+			}
+			pr.Body = fields["body"]
+			if writes == 1 {
+				if !strings.HasSuffix(pr.Body, note) {
+					t.Error("edit lost before write")
+				}
+				pr.Body = "New intro\n" + strings.TrimSuffix(pr.Body, note)
+			}
+			json.NewEncoder(w).Encode(pr)
+		default:
+			t.Errorf("unexpected %s", q.Method)
+		}
+	}))
+	defer srv.Close()
+	g := newGitHubPublisher("test", srv.Client(), srv.URL, func(context.Context, string, string, string) error {
+		pr.Head.SHA = r.Commit
+		return nil
+	})
+	want := "New intro\n" + reviewBody("", r.Summary, r.JobID) + note
+	for range 2 {
+		if _, err := g.Publish(t.Context(), r); err != nil || pr.Body != want || writes != 2 {
+			t.Fatalf("body=%q writes=%d err=%v", pr.Body, writes, err)
+		}
+	}
+}
+
 func TestContinueGitHubReview(t *testing.T) {
 	r := PublishRequest{JobID: testJobID, Repository: "acme/widget", Branch: JobBranch("1c9131bb-2cde-4c9d-aaf3-bcc675e482bb"), PreviousCommit: strings.Repeat("a", 40), Commit: strings.Repeat("b", 40), Worktree: "/private/worktree", BaseBranch: "main", Title: "Fix", Summary: "Verified", PullNumber: 3}
 	pr := PullRequest{Number: 3, URL: "https://github.com/acme/widget/pull/3", State: "open"}

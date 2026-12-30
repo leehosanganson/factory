@@ -142,8 +142,13 @@ func restoreDescription(d *restjobs.DeliveryTask, held string) (change restprovi
 	if held != "" {
 		text, err := os.ReadFile(held)
 		if err != nil || "held-"+fmt.Sprintf("%x", sha256.Sum256(text)) != filepath.Base(held) {
-			d.Text, _ = json.Marshal(restprovider.Change{JobID: d.JobID})
-			return restprovider.Change{JobID: d.JobID}, true
+			var metadata restjobs.HeldPublication
+			if json.Unmarshal(d.Text, &metadata) != nil {
+				return change, false
+			}
+			change = restprovider.Change{JobID: d.JobID, ReviewHead: metadata.ReviewHead}
+			d.Text, _ = json.Marshal(change)
+			return change, true
 		}
 		d.Text = text
 	}

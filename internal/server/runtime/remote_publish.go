@@ -41,7 +41,7 @@ func (c *remoteWorkerClient) holdChanges(ctx context.Context, claim remoteWorker
 	if err != nil || closeErr != nil || os.Rename(file.Name(), filepath.Join(filepath.Dir(worktree), "held-"+digest)) != nil {
 		return nil, errors.New("cannot retain publication")
 	}
-	return &restjobs.RemotePublicationResult{Held: &restjobs.HeldPublication{Commit: commit, Digest: digest, Result: report}}, errors.New(restjobs.FailureSecret.Reason())
+	return &restjobs.RemotePublicationResult{Held: &restjobs.HeldPublication{Commit: commit, Digest: digest, ReviewHead: change.ReviewHead, Result: report}}, errors.New(restjobs.FailureSecret.Reason())
 }
 
 // A newer run of the ticket replaces every earlier hold, which can then no

@@ -1,8 +1,11 @@
 package restjobs
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
 func TestTicketContinuesGitHubReview(t *testing.T) {
@@ -11,7 +14,7 @@ func TestTicketContinuesGitHubReview(t *testing.T) {
 	if err := s.FinishRemotePublicationAttempt(first.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []string{"failed", "refused", "correction", "again", "other"} {
+	for _, step := range []string{"failed", "refused", "held", "correction", "again", "other"} {
 		if _, _, _, err := s.AdmitThreadJobAs(thread, step, "alice", Request{Repository: "widget", Task: step}); err != nil {
 			t.Fatal(err)
 		}
@@ -44,6 +47,19 @@ func TestTicketContinuesGitHubReview(t *testing.T) {
 			if err := s.FinishRemoteAttempt(next.Attempt, StatusFailed, VerificationEvidence{Failure: FailureWorkspace}); err != nil {
 				t.Fatal(err)
 			}
+			continue
+		}
+		if step == "held" {
+			ctx, id := t.Context(), next.Job.ID
+			h := HeldPublication{Commit: strings.Repeat("d", 40), Digest: strings.Repeat("e", 64), ReviewHead: strings.Repeat("b", 40), Result: secretscan.Incomplete()}
+			must(t, s.FinishRemotePublicationAttempt(next.Attempt, StatusFailed, VerificationEvidence{Failure: FailureSecret}, RemotePublicationResult{Held: &h}))
+			must(t, s.AllowDelivery(ctx, id, h.Commit, "alice"))
+			task, err := s.TakeDelivery(ctx, "remote-worker", "remote-boot")
+			var metadata HeldPublication
+			if err != nil || task == nil || !task.Allowed || json.Unmarshal(task.Text, &metadata) != nil || metadata.ReviewHead != h.ReviewHead || metadata.Digest != h.Digest {
+				t.Fatalf("approved correction lost its checkout: %v", err)
+			}
+			must(t, s.ResolveCheckedDelivery(ctx, id, "remote-worker", "remote-boot", task.OwnerToken, task.Version, nil, true, nil, FailureReviewChanged))
 			continue
 		}
 		if step == "refused" {

@@ -59,6 +59,9 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 		marker = title
 	}
 	fields["body"] = before + reviewBody(marker, summary, r.JobID) + after
+	if fields["body"] == pr.Body {
+		return nil
+	}
 	payload, _ := json.Marshal(fields)
 	return payload
 }
@@ -83,10 +86,62 @@ func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest
 
 func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest, pr PullRequest) (Outcome, error) {
 	g.forgetReview(r.Repository, r.PullNumber)
+	if r.reviewPatch(pr) == nil {
+		return outcomeFor(pr, r, r.Branch), nil
+	}
+	// GitHub replaces the entire body. Base the edit on a fresh snapshot.
+	pr, err := g.readContinuation(ctx, r)
+	if err != nil || pr.Head.SHA != r.Commit {
+		return Outcome{}, ErrUncertain
+	}
 	patch := r.reviewPatch(pr)
 	if patch == nil {
 		return outcomeFor(pr, r, r.Branch), nil
 	}
+	if _, err := g.patchContinuation(ctx, r, patch); err != nil {
+		return Outcome{}, err
+	}
+	current, err := g.readContinuation(ctx, r)
+	if err != nil || current.Head.SHA != r.Commit {
+		return Outcome{}, ErrUncertain
+	}
+	// Repair at most once, without reverting newer text or touching the title.
+	if !validPullRequest(current, r, r.Branch) {
+		return Outcome{}, ErrUncertain
+	}
+	if body := restoreReviewNotes(pr.Body, current.Body); body != current.Body {
+		repair, _ := json.Marshal(map[string]string{"body": body})
+		return g.patchContinuation(ctx, r, repair)
+	}
+	return outcomeFor(current, r, r.Branch), nil
+}
+
+func restoreReviewNotes(previous, current string) string {
+	if !managedReview(current) {
+		return current
+	}
+	before, _, _ := strings.Cut(previous, reviewStart)
+	_, after, _ := strings.Cut(previous, reviewEnd)
+	intro, rest, _ := strings.Cut(current, reviewStart)
+	block, notes, _ := strings.Cut(rest, reviewEnd)
+	if !strings.Contains(intro, before) {
+		if strings.Contains(before, intro) {
+			intro = before
+		} else {
+			intro = before + intro
+		}
+	}
+	if !strings.Contains(notes, after) {
+		if strings.Contains(after, notes) {
+			notes = after
+		} else {
+			notes += after
+		}
+	}
+	return intro + reviewStart + block + reviewEnd + notes
+}
+
+func (g *GitHubPublisher) patchContinuation(ctx context.Context, r PublishRequest, patch []byte) (Outcome, error) {
 	var updated PullRequest
 	err := g.doJSON(ctx, http.MethodPatch, g.pullEndpoint(r.Repository, r.PullNumber), patch, &updated)
 	if err != nil || updated.Number != r.PullNumber || updated.Head.Repo.FullName != r.Repository || !validPullRequest(updated, r, r.Branch) {
