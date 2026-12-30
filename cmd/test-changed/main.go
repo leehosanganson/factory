@@ -29,7 +29,57 @@ func output(name string, args ...string) []byte {
 	return out
 }
 
-// Stream verbose output and count actual test starts, not files or compile checks.
+// testEvent is a line of `go test -json`.
+type testEvent struct{ Action, Package, ImportPath, Test, Output string }
+
+// report streams the text in `go test -json` and repeats everything that failed at the end, so that a check
+// that keeps only the end of long output still shows it. The names of the failed tests come last.
+func report(in io.Reader, out io.Writer) (tested bool, err error) {
+	held := map[string][]byte{}
+	var failed []byte
+	var names []string
+	lines := bufio.NewReader(in)
+	for {
+		line, readErr := lines.ReadBytes('\n')
+		var event testEvent
+		if json.Unmarshal(line, &event) != nil || event.Action == "" {
+			_, _ = out.Write(line)
+		}
+		fmt.Fprint(out, event.Output)
+		source := event.Package + event.ImportPath + " " + event.Test
+		switch event.Action {
+		case "output", "build-output":
+			held[source] = append(held[source], event.Output...)
+		case "run":
+			tested = true
+		case "pass", "skip":
+			delete(held, source)
+		case "fail", "build-fail":
+			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
+			for _, stopped := range slices.Sorted(maps.Keys(held)) {
+				if stopped == source || event.Test == "" && strings.HasPrefix(stopped, source) {
+					names = append(names, strings.TrimSpace(stopped))
+					failed = append(failed, held[stopped]...)
+					delete(held, stopped)
+				}
+			}
+		}
+		if readErr != nil {
+			if len(names) > 0 {
+				if more := len(names) - 10; more > 0 {
+					names = append(names[:10], fmt.Sprintf("and %d more", more))
+				}
+				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, strings.Join(names, ", "))
+			}
+			if readErr == io.EOF {
+				readErr = nil
+			}
+			return tested, readErr
+		}
+	}
+}
+
+// run counts actual test starts, not files or compile checks.
 func run(name string, args ...string) bool {
 	fmt.Println(name, strings.Join(args, " "))
 	cmd := exec.Command(name, args...)
@@ -41,19 +91,14 @@ func run(name string, args ...string) bool {
 	if err := cmd.Start(); err != nil {
 		log.Fatal(err)
 	}
-	out := bufio.NewReader(io.TeeReader(stdout, os.Stdout))
 	tested := false
-	for {
-		line, err := out.ReadString('\n')
-		if strings.HasPrefix(line, "=== RUN ") {
-			tested = true
-		}
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			log.Fatal(err)
-		}
+	if slices.Contains(args, "-json") {
+		tested, err = report(stdout, os.Stdout)
+	} else {
+		_, err = io.Copy(os.Stdout, stdout)
+	}
+	if err != nil {
+		log.Fatal(err)
 	}
 	if err := cmd.Wait(); err != nil {
 		if name == "go" && args[0] == "vet" {
@@ -117,6 +162,10 @@ func main() {
 	if module || len(files) > 0 {
 		tested = testGo(files, module)
 	}
+	if _, err := os.Stat("frontend/node_modules"); web && os.IsNotExist(err) {
+		fmt.Println("frontend: packages missing; its unit tests are left to GitHub.")
+		web = false
+	}
 	if web {
 		run("npm", "--offline", "--prefix", "frontend", "run", "test:unit")
 	} else if !tested {
@@ -172,7 +221,7 @@ func testGo(files []string, module bool) bool {
 		}
 	}
 	var regular, buildOnly []string
-	args := []string{"test", "-buildvcs=false", "-short", "-v", "-skip", "^TestDockerIntegration|^TestGarage$"}
+	args := []string{"test", "-buildvcs=false", "-short", "-json", "-skip", "^TestDockerIntegration|^TestGarage$"}
 	tested := false
 	for _, dir := range slices.Sorted(maps.Keys(packages)) {
 		p := packages[dir]
@@ -201,7 +250,7 @@ func testGo(files []string, module bool) bool {
 		tested = run("go", append(args, "-run", "^("+strings.Join(names, "|")+")$", p.ImportPath)...) || tested
 	}
 	if len(buildOnly) > 0 {
-		run("go", append([]string{"test", "-buildvcs=false", "-run", "^$"}, buildOnly...)...)
+		run("go", append([]string{"test", "-buildvcs=false", "-json", "-run", "^$"}, buildOnly...)...)
 	}
 	if len(regular) > 0 {
 		tested = run("go", append(args, regular...)...) || tested
