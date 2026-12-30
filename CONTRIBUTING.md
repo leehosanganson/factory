@@ -88,7 +88,7 @@ Describe the pull request with these sections:
 
 - **What changed** — summarize the implementation or documentation changes.
 - **Why** — explain the problem or need and the intended outcome.
-- **GitHub Issue** — link the issue this work addresses. If there is no issue, say why or state that it is not applicable.
+- **GitHub Issue** — use one line per issue: write `Closes #123` if the change meets every requirement, or write `Part of #123` and say what is left if it meets only some. If there is no issue, say why.
 - **How to verify** — list the commands or steps a reviewer can use to verify the change, with results where available.
 - **End-to-end test evidence** — record relevant end-to-end tests performed and their results. If none apply or could be run, say so and explain briefly; do not claim tests that were not run.
 
