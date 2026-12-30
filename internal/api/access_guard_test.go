@@ -17,9 +17,9 @@ import (
 // rawReadsAllowed already lists (above all a route in notebook_projects.go before its check), and a method of
 // access.go that forgets CanOpen, unless access_test.go calls it.
 var rawReads = []string{
-	"manager", "pages", "backend",
+	"manager", "pages", "backend", "notes", "workerOnly",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
-	"readyNotebooks", "readyNotebookNames", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
+	"readyNotebooks", "readyNotebookNames", "databaseNotebooks", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
 	"ProjectNames",
 	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }
@@ -35,7 +35,6 @@ var rawReadsAllowed = map[string]string{
 	"remote_worker_api.go":               "a Worker claims a run",
 	"github_issue_webhook.go":            "GitHub delivers an issue",
 	"past_tickets.go pastTickets":        "a Worker claims a run; sharedFolders and HoldsThread limit what it gets",
-	"handler.go New":                     "connects the notebooks",
 
 	// Only an administrator reaches these routes.
 	"intake_handler.go":                         "issue intake settings, and the poller",
@@ -60,6 +59,7 @@ var rawReadsAllowed = map[string]string{
 	"livepages.go":         "live pages, and their saves",
 	"livedelegations.go":   "work handed off from a live page",
 	"pagestore.go":         "defines the page store",
+	"notebook_database.go": "defines the page store of the database, and picks it or the Worker",
 
 	"assets.go moveAssetIDs": "IDs of files that a kept result renamed, after the check of its two callers in serveNotebook",
 
@@ -82,6 +82,7 @@ var rawReadsAllowed = map[string]string{
 
 	// These define the lists.
 	"notebook_working.go readyNotebookNames": "names of readyNotebooks",
+	"notebook_working.go readyNotebooks":     "adds the notebooks of the database; its callers are checked",
 	"execution_readiness.go ProjectNames":    "asks CanOpen",
 	"folder_projects.go":                     "what a Worker may claim",
 }
