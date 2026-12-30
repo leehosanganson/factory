@@ -1,47 +1,57 @@
 # Weekly dependency updates. Titles use "build(deps): ..." so they match the
 # pull request format check; each PR still needs a green CI result to merge.
-# Major versions are upgraded deliberately by hand, not by Dependabot. The Go
-# image follows go.mod, and @playwright/test follows the Playwright image that
-# the Makefile pins, so those move together in one hand-made change. The
-# Dependency vulnerabilities CI job still runs govulncheck and npm audit (high).
+# Small updates come together. A new major version gets its own pull request, so
+# that it can be read and tested alone. A version must be three days old first,
+# because a bad release is often withdrawn within that time; security updates
+# do not wait.
+# Some versions move together by hand, so they are left out here:
+# - the Go image follows go.mod;
+# - @playwright/test follows the Playwright image that the Makefile pins;
+# - the Node.js image and @types/node follow "engines" in frontend/package.json.
+# The Dependency vulnerabilities CI job still runs govulncheck and npm audit (high).
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
     commit-message: { prefix: build, include: scope }
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
     groups:
-      go-modules: { patterns: ["*"] }
+      go-modules: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: npm
     directories: [/frontend, /e2e]
     schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
     commit-message: { prefix: build, include: scope }
     ignore:
-      - dependency-name: "*"
+      - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@playwright/test"
     groups:
-      npm-packages: { patterns: ["*"] }
+      npm-packages: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: cargo
+    directory: /desktop
+    schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      desktop: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
     commit-message: { prefix: ci, include: scope }
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
     groups:
-      actions: { patterns: ["*"] }
+      actions: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: docker
     directories: [/, /e2e/fake-github, /examples/sandbox-image]
     schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
     commit-message: { prefix: build, include: scope }
     ignore:
-      - dependency-name: "*"
+      - dependency-name: node
         update-types: ["version-update:semver-major"]
       - dependency-name: golang
-        update-types: ["version-update:semver-minor"]
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
-      docker-images: { patterns: ["*"] }
+      docker-images: { patterns: ["*"], update-types: [minor, patch] }
