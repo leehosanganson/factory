@@ -942,7 +942,7 @@ test('a project Factory chose stays with the words when another takes its place'
   await page.getByPlaceholder('Ticket title').fill('Ticket for A');
   await addButton(page).click();
   await seen(['garden']);
-  const gone = form.getByText('This project is not available. Choose another project.');
+  const gone = form.locator('.draft-error', { hasText: 'This project is not available. Choose another project.' });
   await expect(gone).toBeVisible();
   await expect(project).toContainText('fixture');
   release();
