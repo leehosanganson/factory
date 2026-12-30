@@ -15,14 +15,15 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
-	GitHub        *restjobs.GitHubIssue  `json:"github_issue,omitempty"`
-	GitHubNumber  int                    `json:"github_number,omitempty"`
-	Review        *restjobs.TicketReview `json:"review,omitempty"`
-	StepTurn      restjobs.StepTurn      `json:"step_turn,omitempty"`
-	ActiveStep    string                 `json:"active_step,omitempty"`
-	OwnerRevision int64                  `json:"owner_revision,omitempty"`
-	TicketTurn    string                 `json:"ticket_turn,omitempty"`
-	Steps         []restjobs.TicketStep  `json:"steps,omitempty"`
+	GitHub           *restjobs.GitHubIssue  `json:"github_issue,omitempty"`
+	GitHubNumber     int                    `json:"github_number,omitempty"`
+	Review           *restjobs.TicketReview `json:"review,omitempty"`
+	StepTurn         restjobs.StepTurn      `json:"step_turn,omitempty"`
+	ActiveStep       string                 `json:"active_step,omitempty"`
+	OwnerRevision    int64                  `json:"owner_revision,omitempty"`
+	GitHubCheckState string                 `json:"github_check_state,omitempty"`
+	TicketTurn       string                 `json:"ticket_turn,omitempty"`
+	Steps            []restjobs.TicketStep  `json:"steps,omitempty"`
 	restjobs.BlockerFields
 	OpenCriteria int            `json:"open_criteria,omitempty"`
 	Step         *restjobs.Step `json:"step,omitempty"`
@@ -349,6 +350,7 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Agent = thread.LatestAgent
 	}
 	if holds {
+		row.GitHubCheckState = thread.GitHubCheckState
 		row.StepTurn, row.TicketTurn = thread.StepTurn, thread.TicketTurn
 		row.ActiveStep, row.OwnerRevision = thread.ActiveStep, thread.OwnerRevision
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued

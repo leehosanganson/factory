@@ -25,6 +25,8 @@ type fakeGitHub struct {
 	number     int
 	branch     string
 	onRead     func()
+	checks     string
+	checkReads int
 	head       string
 	base       string
 	baseSHA    string
@@ -47,6 +49,28 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
+	case r.URL.Path == "/repos/example/widget/branches/main":
+		fmt.Fprint(w, `{"protected":true,"protection":{"required_status_checks":{"contexts":["tests"]}}}`)
+	case r.URL.Path == "/repos/example/widget/rules/branches/main":
+		fmt.Fprint(w, "[]")
+	case r.URL.Path == "/repos/example/widget/commits/"+f.head+"/status":
+		fmt.Fprintf(w, `{"sha":%q,"statuses":[]}`, f.head)
+	case r.URL.Path == "/repos/example/widget/commits/"+f.head+"/check-runs":
+		f.checkReads++
+		if f.checks == "permission" {
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`)
+			return
+		}
+		if f.checks == "offline" {
+			w.WriteHeader(503)
+			return
+		}
+		if f.checks == "missing" {
+			fmt.Fprint(w, `{"check_runs":[]}`)
+			return
+		}
+		fmt.Fprintf(w, `{"check_runs":[{"name":"tests","head_sha":%q,"status":"completed","conclusion":%q}]}`, f.head, f.checks)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21":
 		if f.onRead != nil {
 			f.onRead()

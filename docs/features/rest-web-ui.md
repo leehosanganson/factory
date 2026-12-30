@@ -366,6 +366,14 @@ For notes, **Check** and **Check again** read the proposed notes, including pict
 
 Remove the last criterion to skip a pending Check. A running Check finishes without asking a question. You can approve an available result or use **Send back** without another Check. An answer to an earlier checker question goes to the same agent as ordinary work, not a Check. If GitHub refuses the merge, the ticket stays open and shows the reason.
 
+#### Waiting for GitHub
+
+When the checking agent passes a GitHub pull request, the ticket stays in **Working** until GitHub reports on the same commit. Factory reads the base branch's required status checks and active rulesets, then looks at check runs and commit statuses. An empty set of requirements means there is nothing to wait for. If a required name is missing from the results, the check has not reported yet and Factory waits. GitHub counts successful, skipped and neutral check runs as passing. Optional failures appear as links but do not block review.
+
+The Board says **Waiting for GitHub**. When all required checks pass, the ticket moves to **Ready to review** automatically. **Approve** still checks the pull request. A required failure moves the ticket to **Needs you** and links to the failed checks. No agent starts automatically. **GitHub does not answer** means Factory will retry. You can **Stop**, **Take over** or write a comment and **Send back** instead of waiting. A changed commit needs a fresh check. A restart keeps the wait; updating Factory does not start waits for earlier results.
+
+This applies to agent steps on PostgreSQL only. Tickets without a checker or GitHub pull request follow the usual review flow, as do tickets when GitHub explicitly denies a [required read permission](rest-worker.md#github-projects).
+
 ## Saved requests
 
 - A saved request, which the pages call a template, is reusable wording for one project: a name (1 to 80 characters), the task (the same limit as a request task), and an agent. An empty agent means **Any agent**. Anyone who can submit to a project, and any operator, can see and use every saved request for that project. There is no per-project permission beyond that.

@@ -890,7 +890,7 @@ export function RequestReview(props: ReviewProps) {
   const showingAgent = agent && agent === assignee;
   const ran = !threadReadOnly && latest && (latest.status === 'succeeded' || isUnfinishedJob(latest)) ? latest : undefined;
   // Once the next run exists, the question has its answer, even if the ticket's own status arrives later.
-  const answering = !threadReadOnly && thread.mine !== false && answerPending(thread) && latest?.status !== 'queued' && latest?.status !== 'running';
+  const answering = !threadReadOnly && thread.mine !== false && !thread.github_check_state && answerPending(thread) && latest?.status !== 'queued' && latest?.status !== 'running';
   const started = personWorking(thread);
   const todo = thread.step_turn === 'person' || started || status.key === 'todo' || (status.key === 'done' && thread.status === 'todo');
   const [extra, setExtra] = useState(false);
@@ -1048,7 +1048,7 @@ export function RequestReview(props: ReviewProps) {
             {(canAssign || !thread.steps?.length) && assignment}
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
-          <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged}/>
+          <TicketStepLine thread={thread} assign={assign} refresh={props.ticketChanged} pullURL={[...threadJobs].reverse().find(job => job.pull_request)?.pull_request?.url}/>
           <div className="ticket-properties">
             {dated && <Icon name="calendar"/>}
             {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}

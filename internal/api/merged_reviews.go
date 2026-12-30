@@ -16,6 +16,9 @@ func (h *Handler) RunMergedReviews(ctx context.Context, done chan<- struct{}) {
 	if !ok || h.config.GitHubReviewer == nil && h.config.GitLabReviewer == nil && h.github == nil {
 		return
 	}
+	checks := time.NewTicker(3 * time.Second)
+	defer checks.Stop()
+	h.pollGitHubChecks(ctx)
 	h.checkMergedReviews(ctx, store)
 	timer := time.NewTimer(time.Minute)
 	defer timer.Stop()
@@ -27,6 +30,8 @@ func (h *Handler) RunMergedReviews(ctx context.Context, done chan<- struct{}) {
 			if snapshot, err := store.GetThread(id); err == nil {
 				h.checkMergedResult(ctx, store, restjobs.SummarizeThread(snapshot))
 			}
+		case <-checks.C:
+			h.pollGitHubChecks(ctx)
 		case <-timer.C:
 			h.checkMergedReviews(ctx, store)
 			timer.Reset(time.Minute)

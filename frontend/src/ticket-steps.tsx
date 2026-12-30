@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { api } from './api';
-import { announce, useAnnounce } from './announcer';
+import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { agentLabel, type AgentChoice } from './agent-field';
 import { agentValue, assigneeOptions, AssigneePicker, parseAssignee, type ThreadAssign } from './assignee-picker';
 import { Face } from './face';
@@ -12,6 +12,7 @@ import './ticket-steps.css';
 export type TicketStep = {
   job_id: string; kind: 'build' | 'check'; round: number; builder: string; checker: string; agent: string;
   state: string; wait_reason?: string;
+  github_checks?: { state: 'waiting' | 'offline' | 'failed' | 'passed' | 'stale' | 'stopped'; failed?: { name: string; url: string; required: boolean }[] };
   report?: { answer: 'good' | 'needs_changes'; stale?: boolean; results: { id: string; revision: number; passed: boolean; proof: string }[] };
 };
 
@@ -74,18 +75,24 @@ export function manualStep(name: string) {
   return name === '@skip' || name === '@owner';
 }
 
-export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: ThreadAssign; refresh: (id: string) => Promise<boolean> }) {
+const githubLabels = { waiting: 'Waiting for GitHub', offline: 'GitHub does not answer', passed: 'GitHub passed', failed: 'GitHub check failed', stale: 'Check out of date', stopped: 'Stopped' };
+
+export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: string; thread: Thread; assign: ThreadAssign; refresh: (id: string) => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useAnnounce(error, 'assertive');
   const agents = assign.agents;
   const step = thread.steps?.at(-1);
+  const github = step?.report?.stale && step.github_checks?.state !== 'stopped' ? undefined : step?.github_checks;
+  const githubLabel = github && githubLabels[github.state];
+  // Stop announces itself.
+  useAnnounceChange(github?.state !== 'stopped' && githubLabel);
   if (!step || thread.step_turn === 'nobody' && thread.status === 'todo') return null;
   const personal = thread.step_turn === 'person';
   const live = !thread.completed_at && !thread.stopping && (personal ? thread.state === 'working' : thread.step_turn !== 'nobody' && ['queued', 'running'].includes(step.state));
   const person = thread.owner && !thread.owner_mine ? thread.owner_name || thread.owner : 'You';
   const label = (name: string) => name === '@skip' ? 'Skipped' : name === '@owner' ? person : agentLabel(agents, name);
-  const names = [label(step.builder), label(step.checker), person];
+  const names = [label(step.builder), label(step.checker), ...(github ? ['GitHub'] : []), person];
   async function change(turn: TicketStep, kind: TicketStep['kind'], value: string) {
     if (busy || assign.reviewIssue?.() === false) return;
     const pick = parseAssignee(value);
@@ -115,19 +122,24 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
       value={manualStep(name) ? name : agentValue(name)} onPick={value => void change(turn, kind, value)}/>;
   }
   const building = personal ? step.builder === '@owner' : step.kind === 'build';
-  const current = live ? building ? 0 : 1 : thread.completed_at ? -1 : 2;
+  const current = live ? building ? 0 : 1 : thread.completed_at ? -1 : github && ['waiting', 'offline'].includes(github.state) ? 2 : names.length - 1;
   const wait = !building && thread.waiting || (step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '');
   const phase = personal ? '' : live ? building ? step.round === 1 ? 'Building' : `Sent back to ${names[0]}` : step.round === 1 ? 'Checking' : 'Checking again'
     : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round === 2 ? `Disagreement · ${roundCount(thread.steps!)}` : '';
   return <div className="ticket-steps">
     <ol aria-label="Ticket steps">{names.map((name, i) => <li key={i} aria-current={i === current ? 'step' : undefined}>
-      <span className="visually-hidden">{['Build', 'Check', 'Approve'][i]}: </span>
+      <span className="visually-hidden">{i === names.length - 1 ? 'Approve' : ['Build', 'Check', 'Checks'][i]}: </span>
       {live && (i === 0 && building && step.state === 'queued' || i === 1 && !!thread.criteria?.length && (building || step.state === 'queued'))
         ? picker(step, i === 0 ? 'build' : 'check')
-        : <>{name !== 'Skipped' && <Face name={name} agent={i !== 2 && !manualStep(i ? step.checker : step.builder)} captioned/>}{name}</>}
+        : github && i === 2 ? (pullURL ? <a href={pullURL} target="_blank" rel="noreferrer">GitHub</a> : name) : <>{name !== 'Skipped' && <Face name={name} agent={i < 2 && !manualStep(i ? step.checker : step.builder)} captioned/>}{name}</>}
     </li>)}</ol>
     {error && <small data-message="error">{error}</small>}
-    {phase && <small>{phase}</small>}{live && wait && <small>{wait}</small>}
+    {github && <div className="github-checks" data-state={github.state}>
+      <strong>{githubLabel}</strong>
+      {github.state === 'offline' ? <small>Retrying</small> : step.report && !step.report.stale && <small>{step.report.results.length} of {step.report.results.length} met</small>}
+      {github.failed?.map(({ name, url, required }, i) => <small key={i}><a href={url} target="_blank" rel="noreferrer">{name} failed</a>{!required && ' · Not required'}</small>)}
+    </div>}
+    {!github && phase && <small>{phase}</small>}{live && wait && <small>{wait}</small>}
   </div>;
 }
 
@@ -159,7 +171,9 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   const [error, setError] = useState('');
   useAnnounce(error, 'assertive');
   const good = !!thread.review?.job_id;
-  const dispute = thread.review?.take_over;
+  const github = step.github_checks;
+  const waiting = !!github && ['waiting', 'offline'].includes(github.state);
+  const dispute = !github && thread.review?.take_over;
   async function decide(action: string) {
     if (busy || pending) return;
     if (action === 'Send back') {
@@ -172,11 +186,17 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
         return;
       }
     }
-    if (assign.reviewIssue?.() === false) return;
+    if ((!github || action === 'Send back') && assign.reviewIssue?.() === false) return;
     setBusy(action);
     setError('');
     try {
-      if (action === 'Take over') {
+      if (github && action !== 'Send back') {
+        await api(`/v1/threads/${encodeURIComponent(thread.id)}/agent`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agent: '', issue_version: thread.github_issue?.version, shown: shownAssignment(thread), step: { kind: 'github', job_id: step.job_id, previous: github.state, action: action === 'Stop' ? 'skip' : 'take' } }),
+        }, assign.csrf);
+        announce(action === 'Stop' ? 'Stopped.' : 'You own this ticket.');
+      } else if (action === 'Take over') {
         if (assign.self && !thread.owner_mine) await writeOwner(thread, assign.self, assign.csrf);
         announce('You own this ticket.');
       } else {
@@ -197,8 +217,8 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
     {error && <p className="approve-error" data-message="error">{error}</p>}
     {good && approval.error}
     {(failed || missing) && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
-    {good && approval.question ? approval.question : <div className="decision-actions">{(!restart || dispute) && <span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>}
-      <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute || !!restart)}{restart}{good ? approval.button : dispute && assign.self && button('Take over', !!restart)}</div>
+    {good && approval.question ? approval.question : <div className="decision-actions">{(!github || good) && (!restart || dispute) && <span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>}
+      <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute || !!restart || waiting)}{restart}{waiting && button('Stop', true)}{good ? approval.button : thread.review?.take_over && assign.self && button('Take over', !!restart || !!github)}</div>
     </div>}
   </section>;
 }

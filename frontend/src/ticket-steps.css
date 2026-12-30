@@ -14,10 +14,16 @@
   .ticket-facts:has(> .ticket-steps) .ticket-state { grid-area: 1 / 1; justify-self: start; }
   .ticket-steps { grid-row: 2; }
 }
+.github-checks { margin-top: var(--space-2); font: var(--type-item); overflow-wrap: anywhere; }
+.github-checks strong { color: var(--ink); font-weight: 600; }
+.github-checks[data-state=passed] strong { color: var(--ok); }
+.github-checks a, .github-checks[data-state=failed] strong { color: var(--bad); }
 .ticket-steps ol { margin: 0; padding: 0; list-style: none; }
 .ticket-steps li { --face-size: 20px; color: var(--muted); font: var(--type-item); gap: var(--space-1); overflow-wrap: anywhere; min-width: 0; }
 .ticket-steps li + li::before { content: '›'; color: var(--muted); margin-right: var(--space-1); }
 .ticket-steps li[aria-current] { color: var(--accent); font-weight: 600; }
+.ticket-steps li a { color: inherit; text-decoration: none; }
+.ticket-steps li a:hover { text-decoration: underline; }
 .ticket-steps li[aria-current] .face { outline: 1px solid currentColor; }
 .criterion-content { flex: 1; min-width: 0; }
 .step-proof strong { font-weight: 500; }

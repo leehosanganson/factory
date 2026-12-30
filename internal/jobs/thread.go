@@ -119,14 +119,15 @@ type ThreadSummary struct {
 	Stopping bool `json:"-"`
 	Queued   bool `json:"-"`
 	// Latest Job inputs for dashboard cards only. Never copy diagnostic text into listings.
-	LatestStatus  Status   `json:"-"`
-	LatestAgent   string   `json:"-"`
-	Step          *Step    `json:"-"`
-	LatestJob     string   `json:"-"`
-	StepTurn      StepTurn `json:"-"`
-	ActiveStep    string   `json:"-"`
-	OwnerRevision int64    `json:"-"`
-	TicketTurn    string   `json:"-"`
+	LatestStatus     Status   `json:"-"`
+	LatestAgent      string   `json:"-"`
+	Step             *Step    `json:"-"`
+	LatestJob        string   `json:"-"`
+	StepTurn         StepTurn `json:"-"`
+	ActiveStep       string   `json:"-"`
+	OwnerRevision    int64    `json:"-"`
+	GitHubCheckState string   `json:"-"`
+	TicketTurn       string   `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
@@ -590,6 +591,9 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(history), Queued: ThreadQueued(history),
 		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
+	if g := snapshot.githubChecks(); g != nil {
+		summary.GitHubCheckState = g.State
+	}
 	if !snapshot.PersonalWork() && len(history) > 0 {
 		latest := history[len(history)-1]
 		summary.LatestJob = latest.ID
@@ -660,6 +664,9 @@ func threadQuestion(snapshot ThreadSnapshot) string {
 		return ""
 	}
 	history := snapshot.stepHistory()
+	if len(history) == 0 || !history[len(history)-1].AwaitingAnswer() {
+		return ""
+	}
 	line := strings.Join(strings.Fields(history[len(history)-1].Verification.AwaitingAnswer.Question), " ")
 	if runes := []rune(line); len(runes) > ThreadQuestionMaxRunes {
 		return strings.TrimRight(string(runes[:ThreadQuestionMaxRunes-1]), " ") + "…"
@@ -1142,6 +1149,12 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 		return ThreadStateWorking
 	case s.StepTurn == PersonTurn || s.StepTurn == NobodyTurn && s.Status == ThreadStatusTodo:
 		return ThreadStateTodo
+	case s.GitHubCheckState == "waiting" || s.GitHubCheckState == "offline":
+		return ThreadStateWorking
+	case s.GitHubCheckState == "stopped":
+		return ThreadStateStopped
+	case s.GitHubCheckState == "failed" || s.GitHubCheckState == "stale":
+		return ThreadStateNeedsYou
 	case s.StepTurn == NobodyTurn:
 		return ThreadStateReview
 	case s.LatestStatus == StatusFailed:
@@ -1164,6 +1177,12 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 func (s ThreadSnapshot) threadStatus(recovery func(string) bool) ThreadStatus {
 	if s.PersonalWork() {
 		return ThreadStatusTodo
+	}
+	if g := s.githubChecks(); g.blocks() {
+		if g.State == "waiting" || g.State == "offline" {
+			return ThreadStatusInProgress
+		}
+		return ThreadStatusNeedsAnswer
 	}
 	if s.StepTurn() == NobodyTurn {
 		return ThreadStatusDone

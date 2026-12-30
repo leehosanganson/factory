@@ -473,9 +473,10 @@ func TestPostgresTicketStepResume(t *testing.T) {
 }
 
 func TestPostgresTicketStepApproval(t *testing.T) {
-	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid", "checker question", "automatic update"} {
+	for _, scenario := range []string{"github wait", "github failure", "github permission", "github moved", "github stop", "github take", "github back", "edited", "added", "new commit", "missing head", "merged with new commit", "refused", "valid", "checker question", "automatic update"} {
 		t.Run(scenario, func(t *testing.T) {
-			s, h := newPostgresRemoteWorkerHTTPFixture(t)
+			s, db := newPostgresAPIDatabase(t, 2, restjobs.Config{QueueCapacity: 4, MaxConcurrentJobs: 2, MaxRecords: 16, MaxEventsPerJob: 8, MaxTaskBytes: 1024})
+			h := newPostgresRemoteWorkerHandler(t, s)
 			must := func(err error) {
 				t.Helper()
 				if err != nil {
@@ -507,7 +508,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			lines, err := s.ThreadCriteria(t.Context(), id)
 			must(err)
 			reply := fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw title"}]}`, lines[0].ID)
-			github := &fakeGitHub{head: out.Commit, branch: out.Branch}
+			github := &fakeGitHub{head: out.Commit, branch: out.Branch, base: "main", checks: "success"}
 			server := httptest.NewServer(github)
 			defer server.Close()
 			h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
@@ -518,6 +519,97 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 			}
 			must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
 
+			if strings.HasPrefix(scenario, "github ") {
+				snapshot, err := s.GetThread(id)
+				must(err)
+				if snapshot.Thread.Status != restjobs.ThreadStatusInProgress || snapshot.ReviewDecision().Result != nil {
+					t.Fatal("offered review before GitHub answered")
+				}
+				ctx := t.Context()
+				job := snapshot.Steps[1].JobID
+				assertState := func(state string, want restjobs.ThreadState) {
+					t.Helper()
+					snap, err := s.GetThread(id)
+					must(err)
+					row := h.projectDashboardThread(snap, alice.ID)
+					if row.State != want || row.GitHubCheckState != state || len(snap.Jobs) != 2 {
+						t.Fatalf("want %s/%s, got %s/%s (%d jobs)", state, want, row.State, row.GitHubCheckState, len(snap.Jobs))
+					}
+				}
+				assertState("waiting", restjobs.ThreadStateWorking)
+				second := newPostgresRemoteWorkerHandler(t, s)
+				second.config.GitHubReviewer = h.config.GitHubReviewer
+				switch scenario {
+				case "github wait":
+					github.checks = "missing"
+					h.pollGitHubChecks(ctx)
+					assertState("waiting", restjobs.ThreadStateWorking)
+					due := func() { _, err := db.Exec(`UPDATE factory_github_check_waits SET due=now()`); must(err) }
+					github.checks = "offline"
+					for i := 1; i <= 2; i++ {
+						due()
+						h.pollGitHubChecks(ctx)
+						assertState("offline", restjobs.ThreadStateWorking)
+						var seconds float64
+						must(db.QueryRow(`SELECT extract(epoch from due-now()) FROM factory_github_check_waits`).Scan(&seconds))
+						if seconds < float64(i*30-5) {
+							t.Fatal(seconds)
+						}
+					}
+					due()
+					github.checks = "success"
+					second.pollGitHubChecks(ctx)
+					assertState("passed", restjobs.ThreadStateReview)
+				case "github permission":
+					github.checks = "permission"
+					h.pollGitHubChecks(ctx)
+					assertState("", restjobs.ThreadStateReview)
+					if _, seen := h.checkWarnings.Load(restprovider.MissingCheckPermission("Checks")); !seen {
+						t.Fatal("missing permission not reported")
+					}
+				case "github failure":
+					github.checks = "failure"
+					h.pollGitHubChecks(ctx)
+					assertState("failed", restjobs.ThreadStateNeedsYou)
+				case "github moved":
+					github.head = strings.Repeat("b", 40)
+					h.pollGitHubChecks(ctx)
+					assertState("stale", restjobs.ThreadStateNeedsYou)
+				default:
+					w, err := s.ClaimGitHubWait(ctx)
+					must(err)
+					second.pollGitHubChecks(ctx)
+					if w == nil || github.checkReads != 0 {
+						t.Fatal("double claim")
+					}
+					if scenario == "github back" {
+						_, err = s.StartTicketStepsWithFeedback(id, "back", alice.ID, false, "builder", "tester", "Change the title", nil)
+						must(err)
+					} else {
+						action := "skip"
+						if scenario == "github take" {
+							action = "take"
+						}
+						body := fmt.Sprintf(`{"agent":"",%s,"step":{"kind":"github","job_id":%q,"previous":"waiting","action":%q}}`, shownAssignment(snapshot), job, action)
+						res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", body, namedPrincipalToken(alice.ID), "")
+						if res.Code != 200 {
+							t.Fatalf("%d: %s", res.Code, res.Body.String())
+						}
+					}
+					must(s.FinishGitHubWait(ctx, *w, &restjobs.GitHubChecks{State: "passed"}))
+					if scenario == "github back" {
+						after, err := s.GetThread(id)
+						must(err)
+						if len(after.Jobs) != 3 || after.ReviewDecision().Result != nil {
+							t.Fatal("late result replaced send back")
+						}
+					} else {
+						assertState("stopped", restjobs.ThreadStateStopped)
+					}
+				}
+				return
+			}
+			h.pollGitHubChecks(t.Context())
 			switch scenario {
 			case "automatic update":
 				h.recordSandboxedLocked("worker", true, false, nil)
@@ -551,6 +643,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				_, _, _, err = s.AdmitThreadJobAs(id, "repeat", "alice", restjobs.Request{Repository: "widget", Task: "Check again"})
 				must(err)
 				must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
+				h.pollGitHubChecks(t.Context())
 			case "edited", "added":
 				text := "Show subtitle"
 				change := restjobs.CriterionChange{Text: &text}
