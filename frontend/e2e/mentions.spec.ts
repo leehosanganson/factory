@@ -3,13 +3,13 @@ import { expect, test, type Page, type Route } from './fixture.js';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
 // steer.now says whether the running agent can read a note now; steer.notes are extra timeline rows.
-type Steer = { review?: boolean; unavailable?: () => boolean; now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
+type Steer = { question?: string; review?: boolean; unavailable?: () => boolean; now?: () => boolean; notes?: () => unknown[]; ended?: () => boolean };
 
 async function discussion(page: Page, replyState?: () => string, teammate = false, steer: Steer = {}) {
   const runtime: Runtime = JSON.parse(await readFile(dashboardRuntimeFile(test.info()), 'utf8'));
   const now = new Date().toISOString();
-  const thread = { id: 'mentions', status: steer.review ? 'done' : 'in_progress', title: 'Review the release notes', created_at: now, updated_at: now };
-  const jobs = [{ id: 'notes', status: steer.review ? 'succeeded' : 'running', can_accept: steer.review, created_at: now, updated_at: now, specification: { repository: 'fixture', task: thread.title } }];
+  const thread = { id: 'mentions', status: steer.question ? 'needs_answer' : steer.review ? 'done' : 'in_progress', title: 'Review the release notes', created_at: now, updated_at: now };
+  const jobs = [{ id: 'notes', status: steer.question || steer.review ? 'succeeded' : 'running', awaiting_answer: steer.question ? { question: steer.question } : undefined, can_accept: steer.review, created_at: now, updated_at: now, specification: { repository: 'fixture', task: thread.title } }];
   const choices = [
     { kind: 'person', id: 'mira', name: 'Mira Chen' },
     { kind: 'person', id: 'sam', name: 'Sam Jones' },
@@ -61,6 +61,27 @@ test('only a resolved agent mention replaces Send back with Comment', async ({ p
   await expect.poll(() => sent).toEqual([{ body, reply_only: true }]);
   await expect(page.getByRole('button', { name: /Try again.*make tickets/ })).toBeVisible();
   await expect(input).toHaveValue('');
+});
+
+test('an agent mention in an answer still answers the question', async ({ page }) => {
+  await discussion(page, undefined, false, { question: 'Which copy?', ended: () => true });
+  const body = 'Use the copy from @Codex';
+  await page.getByRole('textbox', { name: 'Your answer' }).fill(body);
+  await page.route('**/threads/mentions/comments', route => route.fulfill({ json: { entry: { id: 'answer' }, started_job_id: 'next' } }));
+  const request = page.waitForRequest('**/threads/mentions/comments');
+  await page.getByRole('button', { name: 'Answer', exact: true }).click();
+  expect((await request).postDataJSON()).toEqual({ body });
+});
+
+test('an agent mention with Interrupt still steers the running job', async ({ page }) => {
+  const input = await discussion(page);
+  const body = 'Use the copy from @Codex for the release';
+  await input.fill(body);
+  await page.getByRole('radio', { name: 'Interrupt' }).check();
+  await page.route('**/threads/mentions/comments', route => route.fulfill({ json: { entry: noteEntry('note', body, { delivery: 'next_run' }) } }));
+  const request = page.waitForRequest('**/threads/mentions/comments');
+  await page.getByRole('button', { name: 'Send now', exact: true }).click();
+  expect((await request).postDataJSON()).toEqual({ body, steer_job_id: 'notes' });
 });
 
 test('a run finishing just before submission cannot turn an agent comment into a follow-up', async ({ page }) => {
