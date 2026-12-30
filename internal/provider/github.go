@@ -131,8 +131,11 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		if !isGitObjectID(pr.Base.SHA) {
 			return Outcome{}, ReviewRefusal(restjobs.FailureReviewLookup)
 		}
-		if _, err := gitOutput(ctx, request.Worktree, "--no-replace-objects", "merge-base", "--is-ancestor", pr.Base.SHA, request.Commit); err != nil {
-			return Outcome{}, ReviewRefusal(restjobs.FailureReviewMoved)
+		// Ordinary corrections can publish unsent work before taking the project update.
+		if !request.deferUpdate {
+			if _, err := gitOutput(ctx, request.Worktree, "--no-replace-objects", "merge-base", "--is-ancestor", pr.Base.SHA, request.Commit); err != nil {
+				return Outcome{}, ReviewRefusal(restjobs.FailureReviewMoved)
+			}
 		}
 	}
 	var pushErr error

@@ -96,6 +96,7 @@ func (c Change) Describe(request PublishRequest) PublishRequest {
 	request.Title, request.Summary = c.Title(), c.Summary()
 	if request.PullNumber > 0 && c.ReviewHead != "" {
 		request.PreviousCommit = c.ReviewHead
+		request.deferUpdate = c.ReviewBase == ""
 	}
 	if c.AgentTitle != "" {
 		request.agentText = &c

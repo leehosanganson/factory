@@ -1,39 +1,49 @@
 package restworker
 
 import (
-	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
-// reviewDraft names the commit with the edits a run left before a merge started. Its parent is the ticket's commit.
-const reviewDraft = "refs/factory/review-draft"
+// Git's index, HEAD and MERGE_HEAD can all change during a run.
+type reviewMerge struct {
+	Ticket, Project, Tree string
+	Conflicts             []string
+	Sizes                 []int
+}
 
-// Git can forget a merge before the Worker publishes it. Keep its project commit outside the checkout.
 func reviewIncoming(dir string) string {
 	return filepath.Join(filepath.Dir(dir), "review-incoming")
 }
 
-func pendingReview(dir string) (string, error) {
+func pendingReview(dir string) (*reviewMerge, error) {
 	data, err := os.ReadFile(reviewIncoming(dir))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return nil, nil
 	}
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if (len(data) != 40 && len(data) != 64) || strings.Trim(string(data), "0123456789abcdef") != "" {
-		return "", errors.New("invalid pending review")
+	var m reviewMerge
+	if json.Unmarshal(data, &m) != nil || len(m.Conflicts) != len(m.Sizes) || slices.ContainsFunc(m.Sizes, func(n int) bool { return n < 1 || n > 1024 }) {
+		return nil, errors.New("invalid pending review")
 	}
-	return string(data), nil
+	for _, id := range []string{m.Ticket, m.Project, m.Tree} {
+		if (len(id) != 40 && len(id) != 64) || strings.Trim(id, "0123456789abcdef") != "" {
+			return nil, errors.New("invalid review revision")
+		}
+	}
+	return &m, nil
 }
 
 // ReviewPublished ends a merge only after the provider confirms publication.
@@ -43,37 +53,6 @@ func ReviewPublished(dir string) error {
 		return nil
 	}
 	return err
-}
-
-// abortReviewMerge puts back the checkout as it was before the merge. It can run again after a stop at any step.
-func abortReviewMerge(ctx context.Context, dir, guard, name, email string) error {
-	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
-	draft, err := reviewDraftCommit(ctx, dir)
-	if err != nil {
-		return err
-	}
-	incoming, err := pendingReview(dir)
-	if err != nil {
-		return err
-	}
-	if err := SetReviewFilesAside(ctx, dir, incoming, name, email); err != nil {
-		return err
-	}
-	if err := git("reset", "--hard", cmp.Or(draft, "HEAD")).Run(); err != nil {
-		return err
-	}
-	if err := keepReviewOutput(ctx, dir); err != nil {
-		return err
-	}
-	if draft != "" {
-		if err := git("reset", "--soft", draft+"^").Run(); err != nil {
-			return err
-		}
-	}
-	if err := forgetDraft(ctx, dir, draft); err != nil {
-		return err
-	}
-	return os.Remove(guard)
 }
 
 // SetReviewFilesAside keeps a copy of every changed file and stages it. Git can then replace the files of a step that
@@ -88,11 +67,22 @@ func SetReviewFilesAside(ctx context.Context, dir, incoming, name, email string)
 			return err
 		}
 	}
-	copyID, err := saveReviewFiles(ctx, dir, name, email, "")
-	if err != nil || copyID == "" {
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	if err := git("add", "--all").Run(); err != nil {
 		return err
 	}
-	return RemoteChangesGit(ctx, dir, nil, "update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run()
+	if err := refuseStagedRepositories(ctx, dir); err != nil {
+		return err
+	}
+	tree, err := RemoteChangesOutput(git("write-tree"))
+	if err != nil {
+		return err
+	}
+	copyID, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", "HEAD", "-m", "Keep unfinished review changes"))
+	if err != nil {
+		return err
+	}
+	return git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run()
 }
 
 // RememberReviewFiles records the old ignore decisions before Git can replace .gitignore.
@@ -234,34 +224,6 @@ func moveIgnoredFiles(ctx context.Context, dir, commit string) error {
 	return moveBesideCheckout(ctx, dir, blocking)
 }
 
-// forgetDraft takes the draft out of the reflogs. The cleanup of a finished ticket counts every commit there as work
-// that was never sent, and the draft is only a step of the merge.
-func forgetDraft(ctx context.Context, dir, draft string) error {
-	if draft == "" {
-		return nil
-	}
-	branch, err := RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "rev-parse", "--symbolic-full-name", "HEAD"))
-	if err != nil {
-		return err
-	}
-	for _, ref := range slices.Compact([]string{"HEAD", branch}) {
-		log, err := RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "reflog", "show", "--format=%H", ref, "--"))
-		if err != nil {
-			return err
-		}
-		// The newest entry comes first. Deleting the oldest one first keeps the other numbers right.
-		for i, commit := range slices.Backward(strings.Fields(log)) {
-			if commit != draft {
-				continue
-			}
-			if err := RemoteChangesGit(ctx, dir, nil, "reflog", "delete", "--rewrite", fmt.Sprintf("%s@{%d}", ref, i)).Run(); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // removeAbandonedLocks clears what a killed Git left behind. Only one run at a time uses a ticket's checkout, so no
 // other Git holds these locks. Git allows no ref whose name ends in .lock.
 func removeAbandonedLocks(gitDir string) error {
@@ -282,119 +244,75 @@ func removeAbandonedLocks(gitDir string) error {
 	})
 }
 
-func reviewDraftCommit(ctx context.Context, dir string) (string, error) {
-	return RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "for-each-ref", "--format=%(objectname)", reviewDraft))
-}
-
-// saveReviewFiles stages every file and returns a commit of them outside the ticket's history. It returns nothing when
-// there is no change to save.
-func saveReviewFiles(ctx context.Context, dir, name, email, pending string) (string, error) {
-	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
-	if err := git("add", "--all").Run(); err != nil {
-		return "", err
-	}
-	if err := refuseStagedRepositories(ctx, dir); err != nil {
-		return "", err
-	}
-	tree, err := RemoteChangesOutput(git("write-tree"))
-	if err != nil {
-		return "", err
-	}
-	args := []string{"-c", "user.name=" + name, "-c", "user.email=" + email, "commit-tree", tree, "-p", "HEAD"}
-	if pending != "" {
-		args = append(args, "-p", pending)
-	} else if head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD^{tree}")); err != nil || head == tree {
-		return "", err
-	}
-	return RemoteChangesOutput(git(append(args, "-m", "Keep unfinished review changes")...))
-}
-
-// SettleReviewMerge runs before advancing a retained ticket checkout. An unfinished merge is saved aside and taken back,
-// so the next one starts from the ticket's commit and the edits that were there before it. Without a merge, the files stay.
-func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
-	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
-	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
+// SettleReviewMerge starts over only for a Worker merge. An agent's own merge belongs to its next turn.
+func SettleReviewMerge(ctx context.Context, dir, ticket, base, name, email string) error {
+	gitDir, err := RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "rev-parse", "--absolute-git-dir"))
 	if err != nil {
 		return err
 	}
 	if err := removeAbandonedLocks(gitDir); err != nil {
 		return err
 	}
-	// A guarded merge never reached the agent. Finish any interrupted abort.
-	guard := filepath.Join(gitDir, "factory-merge-starting")
-	if _, err := os.Stat(guard); err == nil {
-		return abortReviewMerge(ctx, dir, guard, name, email)
-	} else if !errors.Is(err, os.ErrNotExist) {
+	m, err := pendingReview(dir)
+	if err != nil || m == nil {
 		return err
 	}
-	pending := ""
-	if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); err == nil {
-		if pending, err = RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD")); err != nil {
+	guard := filepath.Join(gitDir, "factory-merge-starting")
+	// A guarded merge stopped before Git's result was confirmed. Start it over.
+	replay := false
+	if _, err := os.Stat(guard); errors.Is(err, os.ErrNotExist) {
+		replay = m.Ticket == ticket && m.Project == base
+		// A commit or reset ended Git's merge, not the Worker's. Keep the edits and validate them at finish.
+		if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); replay && errors.Is(err, os.ErrNotExist) {
+			return nil
+		} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	// The reset forgets the merge before the cleanup is done, so this marker stays until the end.
-	settling := filepath.Join(gitDir, "factory-merge-settling")
-	if _, err := os.Stat(settling); errors.Is(err, os.ErrNotExist) {
-		if pending == "" {
-			return nil
+		if err := os.Mkdir(guard, 0700); err != nil {
+			return err
 		}
 	} else if err != nil {
 		return err
-	} else if pending == "" {
+	}
+	return restartReviewMerge(ctx, dir, guard, m, name, email, replay)
+}
+
+func restartReviewMerge(ctx context.Context, dir, guard string, m *reviewMerge, name, email string, same bool) error {
+	// A stop after reset can expose output that git add skipped before reset.
+	if _, err := os.Stat(filepath.Join(filepath.Dir(guard), "MERGE_HEAD")); errors.Is(err, os.ErrNotExist) {
 		if err := keepReviewOutput(ctx, dir); err != nil {
 			return err
 		}
 	}
-	if err := KeepExposedReviewFiles(ctx, dir); err != nil {
+	if err := SetReviewFilesAside(ctx, dir, m.Project, name, email); err != nil {
 		return err
 	}
-	// Keep even partial resolutions out of the history we may push.
-	// Cleanup checks for unsent commits, so a tree alone is not enough.
-	copyID, err := saveReviewFiles(ctx, dir, name, email, pending)
-	if err != nil {
-		return err
-	}
-	if copyID != "" {
-		if err := git("update-ref", "--no-deref", "refs/factory/review-copies/"+copyID, copyID).Run(); err != nil {
-			return err
-		}
-	}
-	if err := os.MkdirAll(settling, 0700); err != nil {
-		return err
-	}
-	if err := git("reset", "--merge").Run(); err != nil {
+	if err := RemoteChangesGit(ctx, dir, nil, "reset", "--merge", m.Ticket).Run(); err != nil {
 		return err
 	}
 	if err := keepReviewOutput(ctx, dir); err != nil {
 		return err
 	}
-	status, err := git("status", "--porcelain", "--untracked-files=all").Output()
-	if err != nil || len(status) != 0 {
+	if CleanProjectCommit(ctx, dir, m.Ticket) == "" {
 		return errors.New("local changes")
 	}
-	draft, err := reviewDraftCommit(ctx, dir)
-	if err != nil {
-		return err
-	}
-	if draft != "" {
-		parent, err := RemoteChangesOutput(git("rev-parse", "--verify", draft+"^"))
-		if err != nil {
+	if same {
+		// Replay the recorded result, not a new merge of the current checkout.
+		if err := m.prepareFiles(ctx, dir); err != nil {
 			return err
 		}
-		head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD"))
-		if err != nil {
+		if err := RemoteChangesGit(ctx, dir, nil, "read-tree", "--reset", "-u", m.Tree).Run(); err != nil {
 			return err
 		}
-		if parent == head {
-			if err := git("read-tree", "-m", "-u", "HEAD", draft).Run(); err != nil {
+		if !m.ignoreConflict() {
+			if err := KeepExposedReviewFiles(ctx, dir); err != nil {
 				return err
 			}
 		}
+	} else if err := ReviewPublished(dir); err != nil {
+		return err
 	}
-	return os.Remove(settling)
+	return os.Remove(guard)
 }
 
 // keepReviewOutput moves untracked files beside the checkout. Restoring the ticket's ignore rules can expose output that
@@ -444,23 +362,36 @@ func moveBesideCheckout(ctx context.Context, dir string, files []string) error {
 	return nil
 }
 
-// Recreate the merge from its original inputs. A check can clear every conflict in the index with git add.
-func reviewConflicts(ctx context.Context, dir, draft, base string) ([]string, error) {
-	out, err := RemoteChangesGit(ctx, dir, nil, "merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", cmp.Or(draft, "HEAD"), base).Output()
-	if err == nil {
-		return nil, nil
-	}
-	var exit *exec.ExitError
-	fields := pathList(out)
-	if !errors.As(err, &exit) || exit.ExitCode() != 1 || len(fields) < 2 {
-		return nil, err
-	}
-	return fields[1:], nil // The first field is the merged tree ID.
-}
-
-// BeginReviewMerge keeps MERGE_HEAD while the agent and checks run.
-func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string) (bool, string, error) {
+// BeginReviewMerge only starts on the exact published commit. A held commit, a draft or an agent's
+// unfinished merge is ordinary work, not an input to a project update.
+func BeginReviewMerge(ctx context.Context, dir, source, ticket, base, name, email string) (bool, string, error) {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	m, err := pendingReview(dir)
+	if err != nil {
+		return false, "", err
+	}
+	if m != nil {
+		if m.Ticket != ticket || m.Project != base {
+			return false, "", errors.New("pending review changed")
+		}
+		return true, m.conflict(), nil
+	}
+	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
+	if err != nil {
+		return false, "", err
+	}
+	if _, err := os.Stat(filepath.Join(gitDir, "MERGE_HEAD")); !errors.Is(err, os.ErrNotExist) {
+		return false, "", err
+	}
+	head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD"))
+	if err != nil || head != ticket {
+		return false, "", err
+	}
+	status, err := git("status", "--porcelain", "--untracked-files=all").CombinedOutput()
+	if err != nil || len(status) != 0 {
+		return false, "", err
+	}
+
 	shallow, err := RemoteChangesOutput(git("rev-parse", "--is-shallow-repository"))
 	if err != nil {
 		return false, "", err
@@ -472,86 +403,55 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err := git(append(args, "--", source, "HEAD", base)...).Run(); err != nil {
 		return false, "", err
 	}
-	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
-	if err != nil {
+	var exit *exec.ExitError
+	if err := git("merge-base", "--is-ancestor", base, ticket).Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		return false, "", err
 	}
-	guard := filepath.Join(gitDir, "factory-merge-starting")
-	incoming, err := pendingReview(dir)
-	if err != nil {
-		return false, "", err
+	out, err := git("merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", ticket, base).Output()
+	fields := pathList(out)
+	if len(fields) == 0 || err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1 || len(fields) < 2) {
+		return false, "", errors.New("cannot read automatic merge")
 	}
-	if git("merge-base", "--is-ancestor", base, "HEAD").Run() == nil {
-		if incoming != "" && incoming != base {
-			return false, "", errors.New("pending project commit changed")
+	m = &reviewMerge{Ticket: ticket, Project: base, Tree: fields[0], Conflicts: fields[1:]}
+	for _, file := range m.Conflicts {
+		attr, err := git("check-attr", "-z", "conflict-marker-size", "--", file).Output()
+		values := pathList(attr)
+		if err != nil || len(values) != 3 || !utf8.ValidString(file) {
+			return false, file, errors.New("cannot read conflict marker size")
 		}
-		return incoming != "", "", nil
+		size, err := strconv.Atoi(values[2])
+		if err != nil || size <= 0 {
+			size = 7
+		}
+		if size > 1024 || git("grep", "-I", "-q", "^"+strings.Repeat("<", size)+" ", m.Tree, "--", ":(literal)"+file).Run() != nil {
+			return false, file, errors.New("manual conflict resolution needed")
+		}
+		m.Sizes = append(m.Sizes, size)
 	}
-	head, err := RemoteChangesOutput(git("rev-parse", "--verify", "HEAD"))
-	if err != nil {
-		return false, "", err
-	}
-	if err := moveIgnoredFiles(ctx, dir, base); err != nil {
-		return false, "", err
-	}
-	// Edits of a run that was not delivered take part in the merge, but their own commit stays out of the ticket's history.
-	draft, err := saveReviewFiles(ctx, dir, name, email, "")
-	if err != nil {
-		return false, "", err
-	}
-	if draft != "" {
-		err = git("update-ref", "--no-deref", reviewDraft, draft).Run()
-	} else {
-		err = git("update-ref", "--no-deref", "-d", reviewDraft).Run()
-	}
-	if err != nil {
-		return false, "", err
-	}
-	files, err := reviewConflicts(ctx, dir, draft, base)
-	if err != nil {
-		return false, "", err
-	}
-	ignoreConflict := slices.ContainsFunc(files, func(file string) bool { return path.Base(file) == ".gitignore" })
-	if err := rememberReviewFiles(ctx, dir, ignoreConflict); err != nil {
+	if err := m.prepareFiles(ctx, dir); err != nil {
 		return false, "", err
 	}
 	record := reviewIncoming(dir)
-	if err := os.WriteFile(record+".tmp", []byte(base), 0600); err != nil {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return false, "", err
+	}
+	if err := os.WriteFile(record+".tmp", data, 0600); err != nil {
+		return false, "", err
+	}
+	guard := filepath.Join(gitDir, "factory-merge-starting")
+	if err := os.MkdirAll(guard, 0700); err != nil {
 		return false, "", err
 	}
 	if err := os.Rename(record+".tmp", record); err != nil {
 		return false, "", err
 	}
-	if err := os.Mkdir(guard, 0700); err != nil {
-		return false, "", err
-	}
-	if draft != "" {
-		if err := git("reset", "--soft", draft).Run(); err != nil {
-			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
-		}
-	}
 	mergeErr := git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
-	// Git exits 1 for conflicts. Confirm that exit against the merge inputs below.
-	var exit *exec.ExitError
-	if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
-		return false, "", errors.Join(mergeErr, abortReviewMerge(ctx, dir, guard, name, email))
-	}
 	pending, err := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
-	if err != nil || pending != base {
-		return false, "", errors.Join(errors.New("could not start merge"), abortReviewMerge(ctx, dir, guard, name, email))
+	if err != nil || pending != base || mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1 || len(m.Conflicts) == 0) {
+		return false, "", errors.Join(errors.New("could not start merge"), restartReviewMerge(ctx, dir, guard, m, name, email, false))
 	}
-	if mergeErr != nil && len(files) == 0 {
-		return false, "", errors.Join(mergeErr, abortReviewMerge(ctx, dir, guard, name, email))
-	}
-	if draft != "" {
-		if err := git("update-ref", "HEAD", head).Run(); err != nil {
-			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
-		}
-		if err := forgetDraft(ctx, dir, draft); err != nil {
-			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard, name, email))
-		}
-	}
-	if !ignoreConflict {
+	if !m.ignoreConflict() {
 		if err := KeepExposedReviewFiles(ctx, dir); err != nil {
 			return false, "", err
 		}
@@ -559,70 +459,109 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if err := os.Remove(guard); err != nil {
 		return false, "", err
 	}
-	if len(files) == 0 {
-		return true, "", nil
-	}
-	// Only text conflicts with both edits visible can be handed to the agent.
-	for _, file := range files {
-		if git("grep", "-I", "-q", "^<<<<<<< ", "--", ":(literal)"+file).Run() != nil {
-			return true, file, errors.New("manual conflict resolution needed")
-		}
-	}
-	return true, files[0], nil
+	return true, m.conflict(), nil
 }
 
-// FinishReviewMerge validates the checked tree against the original inputs, even after a local commit.
-func FinishReviewMerge(ctx context.Context, dir, ticket, base, name, email, message string) (string, error) {
+func (m *reviewMerge) prepareFiles(ctx context.Context, dir string) error {
+	if err := moveIgnoredFiles(ctx, dir, m.Tree); err != nil {
+		return err
+	}
+	return rememberReviewFiles(ctx, dir, m.ignoreConflict())
+}
+
+func (m *reviewMerge) ignoreConflict() bool {
+	return slices.ContainsFunc(m.Conflicts, func(file string) bool { return path.Base(file) == ".gitignore" })
+}
+
+func (m *reviewMerge) conflict() string {
+	if len(m.Conflicts) == 0 {
+		return ""
+	}
+	return m.Conflicts[0]
+}
+
+// RestoreReviewTree excludes check output from both the reported files and the commit.
+func RestoreReviewTree(ctx context.Context, dir string) (bool, error) {
+	m, err := pendingReview(dir)
+	if err != nil || m == nil || len(m.Conflicts) != 0 {
+		return false, errors.New("missing clean merge")
+	}
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
-	pending, err := pendingReview(dir)
-	if err != nil || pending != base || strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
-		return "", errors.New("invalid review merge")
+	changed := git("diff", "--quiet", m.Tree, "--").Run() != nil || git("diff", "--cached", "--quiet", m.Tree, "--").Run() != nil
+	if err := git("read-tree", "--reset", "-u", m.Tree).Run(); err != nil {
+		return false, err
 	}
-	draft, err := reviewDraftCommit(ctx, dir)
-	if err != nil {
-		return "", err
-	}
-	files, err := reviewConflicts(ctx, dir, cmp.Or(draft, ticket), base)
-	if err != nil {
-		return "", err
-	}
+	return changed, keepReviewOutput(ctx, dir)
+}
+
+var ErrProjectChangeLost = errors.New("a project change was reverted to the ticket version")
+
+func (m *reviewMerge) checkedTree(ctx context.Context, dir string) (string, error) {
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
 	if err := git("add", "--all").Run(); err != nil {
 		return "", err
 	}
-	if len(files) > 0 {
-		args := []string{"grep", "--cached", "-I", "-l", "-E", "^(<{7}|>{7}) .+", "--"}
-		for _, file := range files {
-			args = append(args, ":(literal)"+file)
-		}
-		markers := git(args...)
-		if err := markers.Run(); err == nil || markers.ProcessState == nil || markers.ProcessState.ExitCode() != 1 {
-			return "", errors.New("unresolved conflict")
-		}
-	}
-	// A reset can discard the merged files entirely. Do not claim that tree includes the project.
-	mergeHead, _ := RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
-	if mergeHead != base && git("merge-base", "--is-ancestor", base, "HEAD").Run() != nil {
-		return "", errors.New("merge discarded")
-	}
-	if err := keepExposedFiles(ctx, dir, ticket, base); err != nil {
+	if err := keepExposedFiles(ctx, dir, m.Ticket, m.Project); err != nil {
 		return "", err
 	}
 	if err := refuseStagedRepositories(ctx, dir); err != nil {
 		return "", err
 	}
-	// Never publish a check's intermediate commit or infer either parent from its Git state.
 	tree, err := RemoteChangesOutput(git("write-tree"))
 	if err != nil {
 		return "", err
 	}
-	tip, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", ticket, "-p", base, "-m", message))
+	// Every non-conflicted difference from the ticket is an incoming project change.
+	diff := func(to string) ([]byte, error) {
+		return git("diff", "--no-renames", "--name-only", "-z", m.Ticket, to, "--").Output()
+	}
+	incoming, err := diff(m.Tree)
+	if err != nil {
+		return "", err
+	}
+	final, err := diff(tree)
+	if err != nil {
+		return "", err
+	}
+	changed := map[string]bool{}
+	for _, file := range pathList(final) {
+		changed[file] = true
+	}
+	for i, file := range m.Conflicts {
+		changed[file] = true
+		size := m.Sizes[i]
+		pattern := "^(" + strings.Repeat("<", size) + "|" + strings.Repeat(">", size) + ")([[:space:]]|$)"
+		markers := git("grep", "-a", "-q", "-E", pattern, tree, "--", ":(literal)"+file)
+		if err := markers.Run(); err == nil || markers.ProcessState == nil || markers.ProcessState.ExitCode() != 1 {
+			return "", errors.New("unresolved conflict")
+		}
+	}
+	for _, file := range pathList(incoming) {
+		if !changed[file] {
+			return "", ErrProjectChangeLost
+		}
+	}
+	return tree, nil
+}
+
+func FinishReviewMerge(ctx context.Context, dir, ticket, base, name, email, message string, checksOnly bool) (string, error) {
+	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
+	m, err := pendingReview(dir)
+	if err != nil || m == nil || m.Ticket != ticket || m.Project != base || strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" {
+		return "", errors.New("invalid review merge")
+	}
+	tree := m.Tree
+	if !checksOnly || len(m.Conflicts) > 0 {
+		tree, err = m.checkedTree(ctx, dir)
+		if err != nil {
+			return "", err
+		}
+	}
+	tip, err := RemoteChangesOutput(git("-c", "user.name="+name, "-c", "user.email="+email, "commit-tree", tree, "-p", m.Ticket, "-p", m.Project, "-m", message))
 	if err != nil {
 		return "", err
 	}
 	if err := git("reset", "--mixed", tip).Run(); err != nil {
-		return "", err
-	}
-	if err := git("update-ref", "--no-deref", "-d", reviewDraft).Run(); err != nil {
 		return "", err
 	}
 	return tip, nil

@@ -193,7 +193,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 		if continuing {
-			err = restworker.SettleReviewMerge(ctx, ws.WorktreePath, config.CommitName, config.CommitEmail)
+			err = restworker.SettleReviewMerge(ctx, ws.WorktreePath, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
 			if err != nil || !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead, config.CommitName, config.CommitEmail) {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 			}
@@ -220,7 +220,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	if continuing {
-		merging, conflict, err = restworker.BeginReviewMerge(ctx, ws.WorktreePath, reviewSource, reviewBase, config.CommitName, config.CommitEmail)
+		merging, conflict, err = restworker.BeginReviewMerge(ctx, ws.WorktreePath, reviewSource, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
 		if conflict != "" {
 			conflict = redactAttemptSecrets(workflow.TerminalSafeText(filepath.Base(conflict)), client, claim)
 			claim.Attempt.steps.review("updating", conflict)
@@ -330,11 +330,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// A merge is work even when the agent edits nothing. Only an ordinary
 	// answer with a known clean starting commit can skip automatic checks.
 	var checkStart string
-	if !notebook && !merging && !job.Update && maySkipChecks(config, claim.ChecksPreset) {
+	if !notebook && !merging && maySkipChecks(config, claim.ChecksPreset) {
 		checkStart = restworker.CleanProjectCommit(ctx, ws.WorktreePath, since)
 	}
 	live := liveNotesFor(client, claim, thread && !notebook)
-	checksOnly := job.Update && conflict == ""
+	checksOnly := merging && job.Update && conflict == ""
 	if checksOnly {
 		claim.Attempt.steps.review("checking", "")
 	}
@@ -492,6 +492,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if harnessSucceeded {
 		listChanges := !(unpublished && claim.FolderProject != nil)
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
+		if gitErr == nil && checksOnly {
+			var changed bool
+			changed, gitErr = restworker.RestoreReviewTree(ctx, ws.WorktreePath)
+			if changed {
+				reply.Text = "Checks changed tracked files. Those edits are not included in the update."
+			}
+		}
 		if gitErr == nil && listChanges {
 			diffBase := since
 			if merging {
@@ -535,7 +542,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	prepare := func(change restprovider.Change) (string, error) {
 		if merging {
-			return restworker.FinishReviewMerge(ctx, ws.WorktreePath, reviewHead, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage())
+			return restworker.FinishReviewMerge(ctx, ws.WorktreePath, reviewHead, reviewBase, config.CommitName, config.CommitEmail, change.CommitMessage(), checksOnly)
 		}
 		commit, err := restworker.PrepareRemoteProviderBranch(ctx, ws.WorktreePath, job.ID, config.CommitName, config.CommitEmail, change.CommitMessage())
 		// The previous attempt committed the files but could not publish them. Its commit is now on this job's branch.
@@ -651,6 +658,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Failure = refusalReason(err)
 		} else if err != nil && merging && commit == "" {
 			evidence.Failure = restjobs.FailureReviewConflict
+			if errors.Is(err, restworker.ErrProjectChangeLost) {
+				reply.Text = "A project change was reverted to the ticket version. Restore the project change before trying again."
+			}
 		} else if err != nil {
 			evidence.Failure = restjobs.FailurePublish
 		}
