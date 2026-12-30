@@ -129,6 +129,8 @@ func (s Status) Terminal() bool {
 // Request is the only job payload accepted by the manager. It deliberately
 // contains no command, executable, or execution-mode field.
 type Request struct {
+	// AgentOmitted distinguishes an inherited agent from an explicit choice on answer retries.
+	AgentOmitted bool `json:"-"`
 	// InitialCriteria belongs only to thread creation, never to the job.
 	InitialCriteria []string         `json:"-"`
 	Repository      string           `json:"repository"`

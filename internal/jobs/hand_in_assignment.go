@@ -88,6 +88,21 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 	switch {
 	case t.CompletedAt != nil:
 		return "the ticket is complete", nil
+	case len(current.Steps) > 0 && !current.Steps[len(current.Steps)-1].State.Terminal():
+		if a.Agent != "" && steps >= 5 {
+			return "the ticket needs a person to start it", nil
+		}
+		err := s.assignStepTx(ctx, tx, current, a.Actor, a.Agent, a.Owner)
+		switch err {
+		case ErrStepRunning, ErrStepPartner, ErrStepNamed:
+			return err.Error(), nil
+		case ErrInvalidTransition:
+			return "the step changed", nil
+		case nil:
+			return "", a.assignmentCommentTx(ctx, tx, a.Agent != "")
+		default:
+			return "", err
+		}
 	case t.Status == ThreadStatusNeedsAnswer:
 		return "the ticket waits for an answer", nil
 	case t.Status != ThreadStatusTodo && t.Status != ThreadStatusDone:
@@ -151,17 +166,7 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		}
 	}
 	if !a.New {
-		body := a.Comment
-		if body == "" {
-			body = "Assigned to " + a.Name + "."
-		}
-
-		// A hand-off is a comment, not another request for mention replies. Deliver it to the new run as context.
-		delivery := "none"
-		if jobID != "" {
-			delivery = "next_run"
-		}
-		if err := a.commentTx(ctx, tx, body, delivery); err != nil {
+		if err := a.assignmentCommentTx(ctx, tx, jobID != ""); err != nil {
 			return "", err
 		}
 	}
@@ -169,6 +174,19 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		return "", a.commentTx(ctx, tx, "This ticket waits for a person to start it.", "none")
 	}
 	return "", nil
+}
+
+// A hand-off is a comment, not another request for mention replies.
+func (a HandInAssignment) assignmentCommentTx(ctx context.Context, tx *sql.Tx, queued bool) error {
+	body := a.Comment
+	if body == "" {
+		body = "Assigned to " + a.Name + "."
+	}
+	delivery := "none"
+	if queued {
+		delivery = "next_run"
+	}
+	return a.commentTx(ctx, tx, body, delivery)
 }
 
 func (a HandInAssignment) commentTx(ctx context.Context, tx *sql.Tx, body, delivery string) error {

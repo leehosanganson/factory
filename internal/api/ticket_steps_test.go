@@ -44,9 +44,120 @@ func TestTicketStepWait(t *testing.T) {
 	}
 }
 
+func TestPostgresTicketStepBoard(t *testing.T) {
+	for _, action := range []string{"assign", "skip", "take", "partner", "running", "person", "clear", "automatic", "build"} {
+		t.Run(action, func(t *testing.T) {
+			s, h := newPostgresRemoteWorkerHTTPFixture(t)
+			const other = "another-checker-offline"
+			testChoosableAgents(h, "builder", "tester", other)
+			h.config.People = []Person{{ID: "bob", Role: "submitter", Enabled: true}}
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			create := func(key string) string {
+				snap, _, err := s.CreateTicketAs(key, "alice", restjobs.Ticket{Repository: "widget", Task: "Build", Sessions: true, Criteria: []string{"Show title"}})
+				must(err)
+				return snap.Thread.ID
+			}
+			id := create("pair")
+			put := func(actor, body, key string, want int) string {
+				t.Helper()
+				res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", body, namedPrincipalToken(actor), key)
+				if res.Code != want {
+					t.Fatalf("%s: %d %s", body, res.Code, res.Body.String())
+				}
+				return res.Body.String()
+			}
+			read := func() restjobs.ThreadSnapshot {
+				v, err := s.GetThread(id)
+				must(err)
+				return v
+			}
+			claim := func(agent string) restjobs.AttemptHandle {
+				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), agent, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				must(err)
+				return c.Attempt
+			}
+			put("alice", `{"agent":"builder","checker":"tester"}`, "start", 200)
+			if action != "build" {
+				must(s.FinishRemoteAttempt(claim("builder"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
+			}
+			if action == "running" {
+				claim("tester")
+			}
+			before := read()
+			i := len(before.Jobs) - 1
+			body := `{"agent":"another-checker-offline"}`
+			put("bob", body, "denied", 404)
+			switch action {
+			case "partner", "running", "automatic":
+				code := "step_running"
+				if action == "partner" {
+					body, code = `{"agent":"builder"}`, "step_partner"
+				}
+				if action == "automatic" {
+					body, code = `{"agent":"automatic"}`, "step_named"
+				}
+				if !strings.Contains(put("alice", body, "board", 409), code) {
+					t.Fatal("missing reason")
+				}
+				after := read()
+				if after.Thread.Agent != "tester" || after.Steps[i] != before.Steps[i] || after.Jobs[i].Request.Agent != "tester" || len(after.Jobs) != i+1 {
+					t.Fatal("refusal changed ticket")
+				}
+			case "person", "clear":
+				body, role, owner := `{"agent":""}`, restjobs.SkipStep, before.Thread.Owner
+				if action == "person" {
+					put("alice", `{"agent":"","owner":null}`, "invalid", 400)
+					put("alice", `{"agent":"","owner":"missing"}`, "missing", 400)
+					body, role, owner = `{"agent":"","owner":"bob"}`, restjobs.OwnerStep, "bob"
+				}
+				put("alice", body, "board", 200)
+				after := read()
+				if after.Thread.Agent != "" || after.Thread.Owner != owner || after.Steps[i].Checker != role || after.Jobs[i].Status != restjobs.StatusCanceled {
+					t.Fatal("queued check not handed off")
+				}
+			default:
+				put("alice", body, "board", 200)
+				if !strings.Contains(put("alice", body, "board", 200), `"replayed":true`) {
+					t.Fatal("assignment not replayed")
+				}
+				after := read()
+				if len(after.Jobs) != i+1 || after.Jobs[i].ID != before.Jobs[i].ID || after.Thread.Agent != other || after.Steps[i].Agent != other || after.Jobs[i].Request.Agent != other {
+					t.Fatal("assignment split the ticket, step and job")
+				}
+				if action == "build" {
+					claim(other)
+					return
+				}
+				next := ""
+				if action == "assign" {
+					next = "tester"
+				}
+				put("alice", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":"check","previous":%q,"action":%q}}`, next, after.Jobs[i].ID, other, action), "", 200)
+				end := read()
+				if end.Thread.Agent != next || (action == "assign" && end.Jobs[i].Request.Agent != next) || (action != "assign" && end.Jobs[i].Status != restjobs.StatusCanceled) || (action == "take" && end.Thread.Owner != "alice") {
+					t.Fatal("step edit not saved")
+				}
+			}
+			if action == "running" {
+				id = create("single")
+				put("alice", `{"agent":"builder"}`, "first", 200)
+				put("alice", body, "second", 200)
+				if single := read(); single.Thread.Agent != other || len(single.Jobs) != 1 || single.Jobs[0].Request.Agent != "builder" {
+					t.Fatal("ordinary assignment changed its job")
+				}
+			}
+		})
+	}
+}
+
 func TestPostgresTicketStepResume(t *testing.T) {
 	for _, waiting := range []string{"builder", "tester"} {
-		for _, route := range []string{"jobs", "comments", "override", "race"} {
+		for _, route := range []string{"jobs", "comments", "override", "explicit", "race"} {
 			t.Run(waiting+"/"+route, func(t *testing.T) {
 				s, h := newPostgresRemoteWorkerHTTPFixture(t)
 				testChoosableAgents(h, "builder", "tester", "other")
@@ -95,6 +206,14 @@ func TestPostgresTicketStepResume(t *testing.T) {
 					if res := post("comments", `{"body":"Main title"}`, "comment"); res.Code != 200 {
 						t.Fatalf("comment: %d %s", res.Code, res.Body.String())
 					}
+				case "explicit":
+					body := fmt.Sprintf(`{"repository":"widget","task":"Main title","agent":%q}`, waiting)
+					if res := post("jobs", body, "answer"); res.Code != 202 {
+						t.Fatalf("answer: %d %s", res.Code, res.Body.String())
+					}
+					if res := answer("answer"); res.Code != 409 {
+						t.Fatal("omission replayed an explicit choice")
+					}
 				case "override":
 					if res := post("jobs", `{"repository":"widget","task":"Main title","agent":"other"}`, "answer"); res.Code != 202 {
 						t.Fatalf("answer: %d %s", res.Code, res.Body.String())
@@ -118,7 +237,19 @@ func TestPostgresTicketStepResume(t *testing.T) {
 				if res := answer("after-restart"); res.Code != 409 || !strings.Contains(res.Body.String(), "step_active") {
 					t.Fatalf("after restart: %d", res.Code)
 				}
-				claim(waiting, "resume")
+				resumed := claim(waiting, "resume")
+				if waiting == "builder" && route == "jobs" {
+					must(s.FinishRemoteAttempt(resumed, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}))
+					h = newPostgresRemoteWorkerHandler(t, s)
+					testChoosableAgents(h, "builder", "tester", "other")
+					if res := answer("answer"); res.Code != 202 || !strings.Contains(res.Body.String(), `"replayed":true`) || !strings.Contains(res.Body.String(), `"job":{"id":"`+last.ID+`"`) {
+						t.Fatalf("after handover: %d %s", res.Code, res.Body.String())
+					}
+					if res := post("jobs", `{"repository":"widget","task":"Main title","agent":"builder"}`, "answer"); res.Code != 409 {
+						t.Fatal("changed input replayed")
+					}
+					claim("tester", "handover")
+				}
 				if res := answer("late"); res.Code != 409 || !strings.Contains(res.Body.String(), "step_active") {
 					t.Fatalf("running: %d", res.Code)
 				}

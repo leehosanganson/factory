@@ -221,6 +221,13 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	return snapshot, added, false, nil
 }
 
+// A paired answer belongs to the caller's input, not the agent at the time
+// of a retry. Keep this marker only in the idempotency record, never the job.
+type stepAnswerInput struct {
+	Request
+	Omitted *bool `json:"agent_omitted,omitempty"`
+}
+
 func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
 	db, config := s.db, s.config
 	key, request, err := normalizeThreadJobAdmission(config, threadID, key, principalID, request)
@@ -249,11 +256,19 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	var jobID, raw string
 	err = tx.QueryRowContext(ctx, `SELECT job_id,request_json FROM factory_thread_job_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, principalID, threadID, key).Scan(&jobID, &raw)
 	if err == nil {
-		var existing Request
+		var existing stepAnswerInput
 		if json.Unmarshal([]byte(raw), &existing) != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread member record is invalid")
 		}
-		if !sameRequest(existing, request) {
+		if existing.Omitted != nil {
+			if *existing.Omitted != request.AgentOmitted {
+				return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
+			}
+			if request.AgentOmitted {
+				request.Agent = ""
+			}
+		}
+		if !sameRequest(existing.Request, request) {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
 		return s.finishThreadJob(ctx, tx, threadID, jobID, true)
@@ -313,7 +328,10 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 		if err = step.save(ctx, tx, jobID); err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, err
 		}
-		encoded, err = json.Marshal(original)
+		if original.AgentOmitted {
+			original.Agent = ""
+		}
+		encoded, err = json.Marshal(stepAnswerInput{Request: original, Omitted: &original.AgentOmitted})
 		if err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 		}

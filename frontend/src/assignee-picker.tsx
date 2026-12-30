@@ -290,6 +290,10 @@ type AgentAnswer = { thread?: Partial<Thread>; job?: { id: string } | null };
 
 // agentRefusal turns the agent route's error into one plain sentence.
 function agentRefusal(status: number, code: string) {
+  if (code === 'step_running') return 'This step is already running.';
+  if (code === 'step_partner') return 'Choose a different agent for each step.';
+  if (code === 'step_named') return 'Choose a named agent for this step.';
+  if (code === 'step_changed') return 'The step changed. Refresh the ticket.';
   if (code === 'agent_not_ready') return 'This agent is not ready. Choose another agent.';
   if (code === 'thread_closed') return 'This ticket is already completed.';
   if (code === 'invalid_request') return 'That agent is not available. Choose another.';
@@ -360,6 +364,20 @@ export function assignThread({ thread, value, options, csrf, changed }: {
     });
   }
   const owner = choice.kind === 'person' ? choice.id : '';
+  // Taking or skipping a queued step cancels its job. Never split that into
+  // a clear and an owner write, or offer Undo that would start another job.
+  if (thread.ticket_turn && thread.status === 'in_progress') {
+    return runAction({
+      label: owner ? `Assigned to ${name}.` : 'Step skipped.',
+      run: async () => {
+        const answer: AgentAnswer = await send(`/ui/api/v1/threads/${encodeURIComponent(thread.id)}/agent`, csrf, {
+          method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ agent: '', owner: owner || undefined }),
+        }, agentRefusal);
+        changed({ ...answer.thread, assigned_agent: '', run_agent: undefined });
+      },
+      target,
+    });
+  }
   const ownerChanges = owner !== previousOwner;
   // The latest owner change is the only one Undo takes back.
   let undoOwner: (() => Promise<Partial<Thread>>) | undefined;
@@ -479,7 +497,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
   return <AssigneePicker id={id} compact={compact} runAgent={runAgent} value={threadAssignee(thread)} options={options} note={turnNote}
     onOpen={() => { moving.current = !!assign.movingToWork?.(); }}
     onPick={(value) => {
-      if (moving.current && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true);
+      if (moving.current && !thread.ticket_turn && !thread.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(thread, true);
       else void assignThread({ thread, value, options, csrf: assign.csrf, changed: (fields) => assign.changed(thread.id, fields) });
     }}/>;
 }

@@ -22,6 +22,16 @@ Then('one card for {string} names the agent working on it', async ({ page }, tit
   await expect(card).toHaveCount(1);
   await expect(card).toContainText(/Claude Code is |Tester is /);
 });
+When('I try to assign {string} to Tester during the build', async ({ page }, title: string) => {
+  const card = page.getByRole('article').filter({ hasText: title });
+  await expect(card).toContainText('Claude Code is building');
+  await card.getByRole('button', { name: /Assignee: Claude Code/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Tester', exact: true }).click();
+});
+Then('the Board keeps Claude Code and says the step is running', async ({ page }) => {
+  await expect(page.getByText('This step is already running.', { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByRole('article').getByRole('button', { name: /Assignee: Claude Code/ })).toBeVisible();
+});
 Then('the proof for the recipe says {string}', async ({ page }, words: string) => {
   await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText(words, { timeout: 45_000 });
 });

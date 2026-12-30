@@ -407,6 +407,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 	}
 	principalID := caller.ID
 	if _, named := fields["agent"]; !named {
+		request.AgentOmitted = true
 		request.Agent = h.inheritedAgent(threadID, person)
 	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)

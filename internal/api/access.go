@@ -841,6 +841,7 @@ func (v viewer) seesThreadsIn(projects []string) func(restjobs.ThreadReaders) bo
 // one who does not hold the ticket. threadChanges first refuses one who may not open it.
 type threadWriter interface {
 	ChangeTicketStep(context.Context, string, string, bool, string, string, string, string) (restjobs.AgentAssignment, error)
+	AssignStepOwner(string, string, string, bool, string) (restjobs.AgentAssignment, error)
 	StartTicketSteps(id, key, actor string, operator bool, builder, checker string) (restjobs.AgentAssignment, error)
 	ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error)
 	AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error)
@@ -938,6 +939,19 @@ func (t threadChanges) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		return restjobs.ThreadSnapshot{}, restjobs.Snapshot{}, false, err
 	}
 	return t.store.AdmitThreadJobAs(threadID, idempotencyKey, principalID, request)
+}
+
+func (t threadChanges) AssignStepOwner(id, key, actor string, operator bool, person string) (restjobs.AgentAssignment, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.AgentAssignment{}, err
+	}
+	store, ok := t.store.(interface {
+		AssignStepOwner(string, string, string, bool, string) (restjobs.AgentAssignment, error)
+	})
+	if !ok {
+		return restjobs.AgentAssignment{}, errThreadsUnavailable
+	}
+	return store.AssignStepOwner(id, key, actor, operator, person)
 }
 
 func (t threadChanges) ChangeTicketStep(ctx context.Context, id, actor string, operator bool, job, kind, previous, next string) (restjobs.AgentAssignment, error) {

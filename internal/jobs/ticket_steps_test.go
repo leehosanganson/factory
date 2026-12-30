@@ -282,7 +282,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 					case "question", "comment", "answer":
 						e.AwaitingAnswer = &AwaitingAnswer{Question: "Which note?"}
 					case "reassigned":
-						if _, err := s.AssignThreadAgentAs(id, "move", "alice", false, "other", false); err != nil {
+						if _, err := s.AssignThreadAgentAs(id, "move", "alice", false, "other", false); !errors.Is(err, ErrStepRunning) {
 							t.Fatal(err)
 						}
 					case "stop":
@@ -302,7 +302,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 					}
 					e.Reply = rejection(lines[0].ID)
 					switch scenario {
-					case "criteria", "good", "concurrent":
+					case "criteria", "good", "concurrent", "reassigned":
 						lines, err := s.ThreadCriteria(ctx, id)
 						if err != nil || len(lines) != 1 || !strings.Contains(c.StepPrompt, lines[0].Text) {
 							t.Fatal("missing criterion", err)
@@ -376,7 +376,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 				}
 			}
 			snap := get()
-			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 1, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
+			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
 			if len(snap.Steps) != want {
 				t.Fatalf("steps: %+v", snap.Steps)
 			}

@@ -333,6 +333,20 @@ test('queued checker needs a compatible Worker', async ({ page }) => {
   await expect(review(page).getByText('Waiting for a Worker that supports steps.')).toBeVisible();
 });
 
+test('Board menu keeps the checker and explains a refused assignment', async ({ page }, info) => {
+  const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
+  const state = await mockTickets(page, [{ ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', agents);
+  await signIn(page, info);
+  const trigger = card(page, 'pair').getByRole('button', { name: /Assignee: Tester/ });
+  for (const [code, reason] of [['step_running', 'This step is already running.'], ['step_partner', 'Choose a different agent for each step.'], ['abort', 'The assignee was not saved. Check your connection, then try again.']]) {
+    state.refuse = () => code === 'abort' ? 'abort' : { status: 409, code };
+    await trigger.click();
+    await page.getByRole('menuitemradio', { name: 'Builder', exact: true }).click();
+    await expect(page.getByText(reason, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(trigger).toBeVisible();
+  }
+});
+
 test('one card names the turn without a decision', async ({ page }, info) => {
   const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
   await mockTickets(page, [{ ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', agents);

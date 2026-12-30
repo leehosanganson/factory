@@ -106,6 +106,7 @@ type threadAgentInput struct {
 		Previous string `json:"previous"`
 		Action   string `json:"action"`
 	} `json:"step"`
+	Owner   json.RawMessage `json:"owner"`
 	Checker json.RawMessage `json:"checker"`
 	Agent   *string         `json:"agent"`
 	Start   json.RawMessage `json:"start"`
@@ -150,7 +151,8 @@ func (h *Handler) assignmentIn(ctx context.Context, alias string) (allowed, cert
 // assignThreadAgent sets a Thread's agent: a configured agent name, "automatic", or empty to
 // clear it. The submitter, the current owner, or an operator may set it; anyone else gets 404.
 // Unless start is false, on an idle open Thread setting an agent starts work as the caller with the original task.
-// During work or a question this selects the next agent. Clearing it never stops a Job.
+// Ordinary assignments select the next agent. On an active pair the choice
+// changes the queued turn itself; a running turn cannot change.
 func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
 	threadStore, ok := h.threadWriter(w, h.viewer(r, caller))
 	if !ok {
@@ -231,7 +233,28 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		}
 	}
 	var result restjobs.AgentAssignment
-	if step := input.Step; step != nil {
+	if input.Owner != nil {
+		if _, byAgent := actingAgent(r); byAgent {
+			writeAgentRefusal(w, "Only a person can change ticket steps.")
+			return
+		}
+		current, readErr := h.viewer(r, caller).OwnThread(threadID)
+		if readErr != nil {
+			h.writeManagerError(w, readErr)
+			return
+		}
+		var owner string
+		if agent != "" || input.Start != nil || input.Checker != nil || input.Step != nil || json.Unmarshal(input.Owner, &owner) != nil || owner == "" {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Choose a person for this step.")
+			return
+		}
+		person, enabled := h.enabledPerson(owner)
+		if !enabled || !h.viewer(r, person).opensThread(current) {
+			writeError(w, http.StatusBadRequest, "invalid_request", "Choose a person who can open this ticket.")
+			return
+		}
+		result, err = threadStore.AssignStepOwner(threadID, key, caller.ID, caller.Role == "operator", owner)
+	} else if step := input.Step; step != nil {
 		if _, byAgent := actingAgent(r); byAgent {
 			writeAgentRefusal(w, "Only a person can change ticket steps.")
 			return
@@ -247,10 +270,6 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			agent = restjobs.SkipStep
 		}
 		result, err = threadStore.ChangeTicketStep(r.Context(), threadID, caller.ID, caller.Role == "operator", step.Job, step.Kind, step.Previous, agent)
-		if errors.Is(err, restjobs.ErrInvalidTransition) {
-			writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
-			return
-		}
 	} else if input.Checker != nil {
 		if _, byAgent := actingAgent(r); byAgent {
 			writeAgentRefusal(w, "Only a person can start ticket steps.")
@@ -273,7 +292,20 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	} else {
 		result, err = threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start)
 	}
-	if err != nil {
+	switch {
+	case errors.Is(err, restjobs.ErrStepRunning):
+		writeError(w, http.StatusConflict, "step_running", err.Error())
+		return
+	case errors.Is(err, restjobs.ErrStepPartner):
+		writeError(w, http.StatusConflict, "step_partner", err.Error())
+		return
+	case errors.Is(err, restjobs.ErrStepNamed):
+		writeError(w, http.StatusConflict, "step_named", err.Error())
+		return
+	case errors.Is(err, restjobs.ErrInvalidTransition):
+		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
+		return
+	case err != nil:
 		h.writeManagerError(w, err)
 		return
 	}
