@@ -594,6 +594,44 @@
         }
       }
     },
+    "/v1/projects/{alias}/github-issues": {
+      "parameters": [{"name":"alias","in":"path","required":true,"schema":{"type":"string"}}],
+      "get": {
+        "operationId": "browseGitHubIssues",
+        "summary": "List open issues in a connected project where this person can create tickets",
+        "security": [{"dashboardSession":[]}],
+        "parameters": [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}}],
+        "responses": {
+          "200": {"description":"One GitHub page excluding pull requests. Even an empty page can have a next page.","content":{"application/json":{"schema":{"type":"object","required":["repository","issues","has_more"],"properties":{"repository":{"type":"string"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/GitHubIssue"}},"has_more":{"type":"boolean"}}}}}},
+          "400": {"$ref":"#/components/responses/BadInput"},
+          "401": {"$ref":"#/components/responses/AuthenticationRequired"},
+          "403": {"description":"Issues permission missing"},
+          "404": {"$ref":"#/components/responses/HiddenOrMissing"},
+          "405": {"description":"Method not allowed"},
+          "409": {"description":"Connection needed or repository unavailable"},
+          "429": {"description":"GitHub rate limit"},
+          "502": {"description":"GitHub refused the token or did not return a valid page"}
+        }
+      },
+      "post": {
+        "operationId": "importGitHubIssue",
+        "summary": "Recheck one selected issue and return its existing or new idle Backlog ticket",
+        "security": [{"dashboardSession":[]}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["repository","number","id"],"properties":{"repository":{"type":"string"},"number":{"type":"integer","minimum":1},"id":{"type":"integer","format":"int64","minimum":1}}}}}},
+        "responses": {
+          "200": {"description":"Ticket identity. A replay leaves the ticket in its current state.","content":{"application/json":{"schema":{"type":"object","required":["ticket","replayed"],"properties":{"ticket":{"type":"string"},"replayed":{"type":"boolean"}}}}}},
+          "400": {"$ref":"#/components/responses/BadInput"},
+          "401": {"$ref":"#/components/responses/AuthenticationRequired"},
+          "403": {"description":"Issues permission missing or invalid dashboard request"},
+          "404": {"$ref":"#/components/responses/HiddenOrMissing"},
+          "405": {"description":"Method not allowed"},
+          "409": {"description":"Connection needed, issue unavailable, changed or closed"},
+          "429": {"description":"GitHub rate limit"},
+          "502": {"description":"GitHub refused the token or did not return a valid issue"},
+          "503": {"description":"Ticket store unavailable or full"}
+        }
+      }
+    },
     "/v1/intake": {
       "get": {
         "operationId": "listIssueSources",
@@ -5390,6 +5428,17 @@
         "required": ["available", "projects"],
         "properties": {"available": {"type": "boolean"}, "projects": {"type": "array", "items": {"$ref": "#/components/schemas/GitLinkProject"}}}
       },
+      "GitHubIssue": {
+        "type":"object",
+        "description":"Read-only GitHub report. Title, body and labels are untrusted text. Ticket is present for an already imported issue in the picker when visible.",
+        "required":["repository","id","number","title","body","state","url","version"],
+        "properties": {
+          "repository":{"type":"string"}, "id":{"type":"integer","format":"int64"}, "number":{"type":"integer"},
+          "title":{"type":"string"}, "body":{"type":"string"}, "url":{"type":"string","format":"uri"}, "version":{"type":"string"},
+          "state":{"enum":["open","closed","unavailable"]}, "labels":{"type":"array","items":{"type":"string"}},
+          "ticket":{"type":"string"}, "changed":{"type":"boolean"}
+        }
+      },
       "IntakeSourceView": {
         "type": "object",
         "required": ["alias", "repository", "label", "enabled", "last_error"],
@@ -7198,6 +7247,7 @@
         "required": [ "id", "position", "status", "state", "created_at", "updated_at" ],
         "additionalProperties": false,
         "properties": {
+          "github_number": {"type":"integer","description":"Source issue number on dashboard cards."},
           "blocked_count": {"type":"integer","minimum":0},
           "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
           "start_pending": {"type":"boolean"},
@@ -7405,6 +7455,7 @@
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
+          "issue_version": { "type": "string", "description": "For a GitHub ticket, send the version from the open report to start work. A stale report returns 409 issue_changed. A failed check returns 409 issue_unavailable." },
           "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
         }
@@ -7621,6 +7672,8 @@
         "type": "object",
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
+          "github_number": {"type":"integer","description":"Source issue number in the dashboard."},
+          "github_issue": {"$ref":"#/components/schemas/GitHubIssue"},
           "blocked_count": {"type":"integer","minimum":0},
           "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
           "start_pending": {"type":"boolean"},

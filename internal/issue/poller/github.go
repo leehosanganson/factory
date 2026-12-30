@@ -153,6 +153,8 @@ func (g *GitHub) do(ctx context.Context, method, endpoint string, query url.Valu
 // githubStatusError keeps only the permission and rate-limit classes. A rate-limited 403 is not a permission failure.
 func githubStatusError(resp *http.Response) error {
 	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusMovedPermanently:
+		return ErrIssueUnavailable
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrGitHubUnauthorized
 	case resp.StatusCode == http.StatusTooManyRequests:

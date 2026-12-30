@@ -1,0 +1,258 @@
+package restapi
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/issue/poller"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+type issueChoice struct {
+	restjobs.GitHubIssue
+	Ticket string `json:"ticket,omitempty"`
+}
+
+func (h *Handler) githubIssues(c routeCall) {
+	w, r, alias := c.w, c.r, c.params["alias"]
+	person := h.viewer(r, c.caller)
+	if !person.CanStartIn(alias) {
+		writeError(w, 404, "not_found", "Resource not found.")
+		return
+	}
+	project, token, connected := h.githubProject(alias)
+	if !connected {
+		writeError(w, 409, "github_not_connected", "Connection needed")
+		return
+	}
+	if intake, ok := h.issueStore().(restjobs.IntakeSourceStore); ok {
+		sources, err := intake.ListIntakeSources(r.Context())
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		if source := intakeViewFor(project, sources); source.Enabled {
+			writeError(w, 409, "intake_enabled", "Starts directly: "+source.Label+". Pause automatic intake first.")
+			return
+		}
+	}
+	client, err := poller.NewGitHubAt(h.github.apiBase, token)
+	if err != nil {
+		h.issueError(w, err)
+		return
+	}
+	ctx := r.Context()
+	store := h.issueStore()
+	if store != nil {
+		now := h.now()
+		allowed, err := store.ClaimReview(ctx, "github", "issue-picker", now, now)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		if !allowed {
+			writeError(w, 429, "github_rate_limit", "GitHub is busy. Try again later.")
+			return
+		}
+	}
+	if r.Method == http.MethodPost {
+		var input struct {
+			Number     int    `json:"number"`
+			Repository string `json:"repository"`
+			ID         int64  `json:"id"`
+		}
+		if !decodeRemoteWorkerJSON(w, r, &input, 1024) {
+			return
+		}
+		if input.Repository != project.Repository || input.Number <= 0 || input.ID <= 0 {
+			h.writeManagerError(w, restjobs.ErrInvalidInput)
+			return
+		}
+		report, task, err := client.ReadReport(ctx, project.Repository, input.Number)
+		if err != nil {
+			h.issueError(w, err)
+			return
+		}
+		if report.State != "open" || report.ID != input.ID {
+			writeError(w, 409, "issue_changed", "Issue closed or unavailable")
+			return
+		}
+		if len(task) > h.intakeTaskBytes() {
+			writeError(w, 400, "issue_too_large", "Issue too long for a ticket.")
+			return
+		}
+		current, _, ok := h.githubProject(alias)
+		if !ok || current != project || !h.viewerOf(c.caller).CanStartIn(alias) {
+			writeError(w, 404, "not_found", "Resource not found.")
+			return
+		}
+		writer, ok := h.threadWriter(w, person)
+		if !ok {
+			return
+		}
+		snap, replayed, err := writer.CreateTicketAs(rand.Text(), c.caller.ID, restjobs.Ticket{GitHub: &report, Repository: alias, Task: task, Backlog: true, Sessions: h.config.RemoteWorkerAPI != nil})
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ticket": snap.Thread.ID, "replayed": replayed})
+		return
+	}
+	page := 1
+	if value := r.URL.Query().Get("page"); value != "" {
+		page, err = strconv.Atoi(value)
+		if err != nil || page < 1 {
+			h.writeManagerError(w, restjobs.ErrInvalidInput)
+			return
+		}
+	}
+	issues, more, err := client.OpenIssues(ctx, project.Repository, page)
+	if err != nil {
+		h.issueError(w, err)
+		return
+	}
+	if current, _, ok := h.githubProject(alias); !ok || current != project || !h.viewerOf(c.caller).CanStartIn(alias) {
+		writeError(w, 404, "not_found", "Resource not found.")
+		return
+	}
+	choices := make([]issueChoice, 0, len(issues))
+	for _, i := range issues {
+		choice := issueChoice{GitHubIssue: i}
+		if store != nil {
+			id, err := store.GitHubTicket(ctx, alias, i.Key())
+			if err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+			if id != "" {
+				if _, _, err := person.Thread(id); err == nil {
+					choice.Ticket = id
+				}
+			}
+		}
+		choices = append(choices, choice)
+	}
+	writeJSON(w, 200, map[string]any{"repository": project.Repository, "issues": choices, "has_more": more})
+}
+
+func (h *Handler) pauseIssueReads() {
+	if store := h.issueStore(); store != nil {
+		now := h.now()
+		_, _ = store.ClaimReview(context.Background(), "github", "", now, now.Add(5*time.Minute))
+	}
+}
+
+func (h *Handler) issueError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, poller.ErrGitHubUnauthorized):
+		writeError(w, 502, "github_token_refused", "GitHub refused the token.")
+	case errors.Is(err, poller.ErrIssuesForbidden):
+		writeError(w, 403, "issues_forbidden", "No access to issues.")
+	case errors.Is(err, poller.ErrIssueUnavailable):
+		writeError(w, 409, "issue_unavailable", "Unavailable")
+	case errors.Is(err, poller.ErrGitHubRateLimited):
+		h.pauseIssueReads()
+		writeError(w, 429, "github_rate_limit", "GitHub is busy. Try again later.")
+	default:
+		writeError(w, 502, "github_unreachable", "Could not reach GitHub.")
+	}
+}
+
+func (h *Handler) checkGitHubIssues(ctx context.Context, threads restjobs.ThreadStore) {
+	store, ok := threads.(restjobs.GitHubTicketStore)
+	if !ok || h.github == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	ids, err := store.DueGitHubTickets(ctx, time.Now().Add(-5*time.Minute))
+	if err != nil {
+		return
+	}
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			return
+		}
+		if s, err := threads.GetThread(id); err == nil && s.Thread.GitHub != nil {
+			if !h.refreshIssue(ctx, s, false) {
+				// Rotate failed reads behind other due tickets without losing the saved report.
+				old := *s.Thread.GitHub
+				_ = store.RefreshGitHubTicket(ctx, id, old, old, s.Thread.Task)
+			}
+		}
+	}
+}
+
+func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, force bool) bool {
+	old := s.Thread.GitHub
+	store := h.issueStore()
+	if old == nil || store == nil {
+		return false
+	}
+	project, token, connected := h.githubProject(s.Thread.Repository)
+	if !connected || project.Repository != old.Repository {
+		return false
+	}
+	now := h.now()
+	// Reserve refreshes across Controllers. An explicit start always needs a fresh read,
+	// but still observes the provider's pause.
+	link, until := old.URL, now.Add(30*time.Second)
+	if force {
+		link, until = "issue-start:"+s.Thread.ID, now
+	}
+	if ok, err := store.ClaimReview(ctx, "github", link, now, until); err != nil || !ok {
+		return false
+	}
+	client, err := poller.NewGitHubAt(h.github.apiBase, token)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	next, task, err := client.ReadReport(ctx, old.Repository, old.Number)
+	switch {
+	case errors.Is(err, poller.ErrGitHubRateLimited):
+		h.pauseIssueReads()
+		return false
+	case errors.Is(err, poller.ErrIssueUnavailable) || err == nil && old.ID != next.ID:
+		next = *old
+		next.State = "unavailable"
+		task = s.Thread.Task
+	case err != nil || len(task) > h.intakeTaskBytes():
+		return false
+	}
+	next.Changed = old.Changed || s.Thread.Status == restjobs.ThreadStatusInProgress && (old.Title != next.Title || old.Body != next.Body || old.State != next.State || !slices.Equal(old.Labels, next.Labels))
+	return store.RefreshGitHubTicket(ctx, s.Thread.ID, *old, next, task) == nil
+}
+
+var issueBox = regexp.MustCompile(`^[-*+]\s+\[([ xX])\]\s+(.+)$`)
+
+func issueCriteria(report *restjobs.GitHubIssue) []restjobs.Criterion {
+	var lines []restjobs.Criterion
+	fence := ""
+	for index, line := range strings.Split(report.Body, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			if fence == "" {
+				fence = line[:3]
+			} else if strings.HasPrefix(line, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if fence != "" {
+			continue
+		}
+		if m := issueBox.FindStringSubmatch(line); m != nil {
+			lines = append(lines, restjobs.Criterion{ID: "github-" + strconv.Itoa(index), Revision: 1, Text: m[2], Checked: m[1] != " "})
+		}
+	}
+	return lines
+}

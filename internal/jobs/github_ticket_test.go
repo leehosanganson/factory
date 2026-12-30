@@ -1,0 +1,69 @@
+package restjobs
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func raceGitHubTicket(t *testing.T, store ThreadStore) string {
+	t.Helper()
+	report := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", Body: "old", State: "open"}
+	results := make(chan ThreadSnapshot, 2)
+	for _, person := range []string{"alice", "bob"} {
+		go func() {
+			s, _, err := store.CreateTicketAs("import-"+person, person, Ticket{Repository: "widget", Backlog: true, Task: "quoted", GitHub: &report})
+			if err != nil {
+				t.Error(err)
+			}
+			results <- s
+		}()
+	}
+	a, b := <-results, <-results
+	if a.Thread.ID == "" || a.Thread.ID != b.Thread.ID || a.Thread.GitHub == nil || !a.Thread.Backlog || a.Thread.Owner != "" || len(a.Jobs) != 0 || SnapshotTitle(a) != "Fix" {
+		t.Fatal("expected one idle ticket")
+	}
+	github := store.(GitHubTicketStore)
+	ids, err := github.DueGitHubTickets(t.Context(), time.Now().Add(time.Minute))
+	if err != nil || len(ids) != 1 || ids[0] != a.Thread.ID {
+		t.Fatalf("due: %v %v", ids, err)
+	}
+	next := report
+	next.Title = "Edited"
+	next.Version = "revision"
+	next.State = "closed"
+	if err := github.RefreshGitHubTicket(t.Context(), a.Thread.ID, report, next, "new quoted"); err != nil {
+		t.Fatal(err)
+	}
+	if err := github.RefreshGitHubTicket(t.Context(), a.Thread.ID, report, report, "stale"); err != nil {
+		t.Fatal(err)
+	}
+	checkGitHubTicket(t, store, a.Thread.ID)
+	return a.Thread.ID
+}
+func checkGitHubTicket(t *testing.T, store ThreadStore, id string) {
+	t.Helper()
+	s, err := store.GetThread(id)
+	if err != nil || s.Thread.GitHub == nil || s.Thread.GitHub.State != "closed" || SnapshotTitle(s) != "Edited" || s.Thread.Task != "new quoted" {
+		t.Fatalf("missing update: %v", err)
+	}
+}
+func TestGitHubTicketMemory(t *testing.T) { raceGitHubTicket(t, testManager(t, testConfig())) }
+func TestGitHubTicketSQLite(t *testing.T) {
+	path := filepath.Join(privateSQLiteDir(t), "tickets.db")
+	store, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := raceGitHubTicket(t, store)
+	if err := store.CloseStore(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := OpenSQLiteStore(path, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.CloseStore()
+	checkGitHubTicket(t, again, id)
+}
+func TestPostgresGitHubTicket(t *testing.T) { raceGitHubTicket(t, postgresTicketStore(t)) }

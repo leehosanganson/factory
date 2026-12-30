@@ -28,6 +28,7 @@ const AgentAutomatic = "automatic"
 // Thread is an ordered user-facing work context. Its status comes from retained Jobs.
 // Fields, comments, criteria, replies and run transitions count as changes.
 type Thread struct {
+	GitHub *GitHubIssue `json:"-"`
 	BlockerFields
 	ID        string    `json:"id"`
 	Submitter string    `json:"submitted_by"`
@@ -83,6 +84,7 @@ type ThreadSnapshot struct {
 // ThreadSummary is the safe, compact representation returned by Thread listing.
 // Fields marked json:"-" are projection inputs: the API layer decides who sees each.
 type ThreadSummary struct {
+	GitHub *GitHubIssue `json:"-"`
 	BlockerFields
 	CriteriaSummary *CriteriaSummary `json:"criteria_summary,omitempty"`
 	State           ThreadState      `json:"state,omitempty"`
@@ -238,6 +240,9 @@ func ThreadPublicTitle(jobs []Snapshot) string {
 
 // SnapshotTitle is ThreadTitle, or the ticket's title while the Thread has no Job.
 func SnapshotTitle(snapshot ThreadSnapshot) string {
+	if snapshot.Thread.GitHub != nil {
+		return snapshot.Thread.GitHub.Title
+	}
 	if len(snapshot.Jobs) == 0 {
 		return TaskTitle(snapshot.Thread.Task)
 	}
@@ -246,6 +251,9 @@ func SnapshotTitle(snapshot ThreadSnapshot) string {
 
 // SnapshotPublicTitle is ThreadPublicTitle, applying the same rule to the ticket while the Thread has no Job.
 func SnapshotPublicTitle(snapshot ThreadSnapshot) string {
+	if snapshot.Thread.GitHub != nil {
+		return ""
+	}
 	if len(snapshot.Jobs) == 0 {
 		title := TaskTitle(snapshot.Thread.Task)
 		if title == strings.TrimSpace(snapshot.Thread.Task) {
@@ -390,6 +398,7 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
+	issueChecked time.Time
 	// changed is the last change of the fields; see threadChange for what else counts.
 	changed threadChange
 	ticketWait
@@ -565,7 +574,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(snapshot.Jobs), Queued: ThreadQueued(snapshot.Jobs),
-		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
+		GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
@@ -1024,6 +1033,9 @@ func (m *LocalManager) threadWithChangeLocked(thread *threadRecord, row *threadR
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position, Backlog: thread.backlog,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
+	}
+	if thread.ticket != nil {
+		result.Thread.GitHub = thread.ticket.GitHub
 	}
 	if thread.startedAt != nil {
 		started := *thread.startedAt

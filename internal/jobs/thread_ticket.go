@@ -11,10 +11,11 @@ import (
 // Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
-	Backlog    bool     `json:"backlog,omitempty"`
-	Criteria   []string `json:"criteria,omitempty"`
-	Repository string   `json:"repository"`
-	Task       string   `json:"task"`
+	GitHub     *GitHubIssue `json:"-"`
+	Backlog    bool         `json:"backlog,omitempty"`
+	Criteria   []string     `json:"criteria,omitempty"`
+	Repository string       `json:"repository"`
+	Task       string       `json:"task"`
 	// Owner is the person responsible; empty leaves the ticket unassigned.
 	Owner string `json:"owner,omitempty"`
 	// Via names the connected agent that filed the ticket for its submitter; see Thread.Via.
@@ -167,6 +168,11 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if m.closed {
 		return ThreadSnapshot{}, false, ErrManagerClosed
 	}
+	if ticket.GitHub != nil {
+		if id := m.githubTicketLocked(ticket.Repository, ticket.GitHub.Key()); id != "" {
+			return m.threadSnapshotLocked(m.threads[id]), true, nil
+		}
+	}
 	identity := idempotencyIdentity{principalID: principalID, key: key}
 	if threadID, ok := m.threadIdempotency[identity]; ok {
 		if thread := m.threads[threadID]; thread != nil {
@@ -204,7 +210,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	thread := &threadRecord{backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
+	thread := &threadRecord{issueChecked: now, backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)
@@ -226,7 +232,10 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 		return Request{}, false
 	}
 	task := snapshot.Thread.Task
-	if len(snapshot.Jobs) > 0 {
+	if snapshot.Thread.GitHub != nil && snapshot.Thread.GitHub.State != "open" {
+		return Request{}, false
+	}
+	if len(snapshot.Jobs) > 0 && snapshot.Thread.GitHub == nil {
 		task = snapshot.Jobs[0].Request.Task
 	}
 	return ticketRequest(ThreadRepository(snapshot), task, agent), true

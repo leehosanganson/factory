@@ -560,6 +560,12 @@ var errProjectsUnavailable = errors.New("projects are unavailable")
 // errThreadsUnavailable answers a server whose store has no tickets.
 var errThreadsUnavailable = errors.New("thread operations are unavailable")
 
+// The caller supplies an already visible ticket, or a ticket selected by the background check.
+func (h *Handler) issueStore() restjobs.GitHubTicketStore {
+	store, _ := h.manager.(restjobs.GitHubTicketStore)
+	return store
+}
+
 func (v viewer) threads() (restjobs.ThreadStore, error) {
 	store, ok := v.h.manager.(restjobs.ThreadStore)
 	if !ok {

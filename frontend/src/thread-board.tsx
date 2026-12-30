@@ -1,5 +1,6 @@
 import { Select } from './select';
 import { AgentChip, ThreadCard, threadLabel, type SelectCard, type Thread } from './thread-card';
+import { GitHubIssues } from './github-issues';
 import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -122,9 +123,10 @@ function useCalmly(wanted: boolean) {
   return wanted && shown;
 }
 
-export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, peopleError, morePages = false, assign }: {
+export function ThreadBoard({ operator, imported, onImported, supportsBacklog, loading = false, subtitle, messages, intro, label, footer, children, threads: loaded, emptyState, listError, onRefresh, selectedID, onSelect, onQueue, onAddTicket, onQuickAdd, onAskCheck, queueBlocked = false, queueSetup = null, repositories, agents, scope = 'mine', onScope, people = [], peopleLoaded = true, peopleError, morePages = false, assign }: {
   // loading is true until the first page of requests is here, so no lane claims to be empty before that.
   supportsBacklog?: boolean;
+  operator?: boolean; imported?: boolean; onImported?: () => void;
   loading?: boolean;
   // subtitle sits under the page title; messages are the page's own notices.
   subtitle?: ReactNode;
@@ -650,6 +652,9 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
   const target = drag?.from === 'todo' || drag?.from === 'backlog' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
   const sortedDrop = sortOrder !== 'newest' && !drag?.control && canTransfer(heldRow ?? undefined) &&
     (drag?.from === 'todo' && drag.over === 'backlog' || drag?.from === 'backlog' && drag.over === 'todo') ? drag.over : undefined;
+  useEffect(() => {
+    if (imported) { toggleBacklog(true); onImported?.(); }
+  }, [imported, onImported, toggleBacklog]);
   const backlogRows = laneRows('backlog');
   const gap = (id: BoardLane) => drag?.over === id && drag.gap && <div aria-hidden="true" className="transfer-gap" style={drag.gap}/>;
   const backlog = <aside className="backlog-list" aria-labelledby="backlog-title" data-lane="backlog" data-drop={sortedDrop === 'backlog' ? 'assign' : undefined}>
@@ -661,8 +666,11 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
         document.getElementById('board-new-request')?.click();
       }}/>}
     </div>
+    {!drag && <div className={backlogRows.length ? 'issue-entry' : 'issue-empty'}>
+      {!backlogRows.length && <p className="muted">No tickets in Backlog</p>}
+      {canAdd && assign && <GitHubIssues empty={!backlogRows.length} projects={repositories!} csrf={assign.csrf} operator={!!operator} added={() => void onRefresh()}/>}
+    </div>}
     <div className="ticket-stack">{cards(backlogRows, 'backlog')}{gap('backlog')}</div>
-    {!backlogRows.length && !drag && <p className="muted">No tickets</p>}
   </aside>;
   const lane = (group: Group) => {
     const rows = laneRows(group.id);
@@ -832,7 +840,7 @@ export function ThreadBoard({ supportsBacklog, loading = false, subtitle, messag
     {draftsTray && queueBlocked && queueSetup}
     <div id="threads-title" className="owner-board">
       <div className="ticket-board" {...handlers}>
-        {narrow && showBacklog && <Sheet open label="Backlog" className="assignee-sheet backlog-sheet" onClose={() => toggleBacklog(false)} returnFocus={() => backlogButton.current}>
+        {narrow && showBacklog && !selectedID && <Sheet open label="Backlog" className="assignee-sheet backlog-sheet" onClose={() => toggleBacklog(false)} returnFocus={() => backlogButton.current}>
           {backlog}
           <ToastSlot rank={2} />
         </Sheet>}

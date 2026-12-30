@@ -211,6 +211,9 @@ func (h *Handler) discussion(w http.ResponseWriter, r *http.Request, id, resourc
 		}
 		ready = allowed
 	}
+	if issue := snapshot.Thread.GitHub; issue != nil && (len(snapshot.Jobs) == 0 || issue.State != "open" || issue.Changed) {
+		comment.NoStart = true
+	}
 	if strings.Contains(input.Body, "@") {
 		if ready && !comment.Stop && !comment.NoStart {
 			comment.Reply = &restjobs.ReplyPolicy{Repository: repository}

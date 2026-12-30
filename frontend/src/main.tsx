@@ -1252,6 +1252,7 @@ function App() {
 
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
+  const [imported, setImported] = useState(false);
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
   if (!session.authenticated) return secondStep ? <SignInCode<Session>
     onSignedIn={(signedIn) => { setSecondStep(false); setLoginError(''); claimUnsentText(signedIn); setSession({ ...signedIn, password_login: session.password_login }); }}
@@ -1361,7 +1362,7 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={selectThread} canAnswer={!operator}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={checkSession} />);
+  if (current === 'project') return frame(<ProjectPage showBacklog={() => { setImported(true); window.location.hash = '#workbench'; void refreshBoard(); }} key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={checkSession} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={checkSession} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'asset') return frame(<AssetAddress hash={hash} open={replaceAddress}/>);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
@@ -1414,6 +1415,7 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || (!directory.stored.length && !session.repositories?.some(name => name !== practiceProject)));
   if (current === 'workbench') return frame(
     <ThreadBoard
+      operator={session.role === 'operator'} imported={imported} onImported={() => setImported(false)}
       supportsBacklog={threadPagination.page.supports_backlog}
       loading={initialLoad}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}

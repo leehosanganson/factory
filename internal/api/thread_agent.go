@@ -106,8 +106,9 @@ func (h *Handler) createTicket(w http.ResponseWriter, r *http.Request, store thr
 
 // threadAgentInput requires the agent key; an empty string clears the agent.
 type threadAgentInput struct {
-	Agent *string         `json:"agent"`
-	Start json.RawMessage `json:"start"`
+	Agent        *string         `json:"agent"`
+	Start        json.RawMessage `json:"start"`
+	IssueVersion string          `json:"issue_version,omitempty"`
 }
 
 type threadAgentResponse struct {
@@ -221,6 +222,25 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
+		}
+		if old := current.Thread.GitHub; start && old != nil {
+			if input.IssueVersion != old.Version {
+				writeError(w, 409, "issue_changed", "Open the latest report before starting.")
+				return
+			}
+			if _, agentCall := actingAgent(r); agentCall || !h.refreshIssue(r.Context(), current, true) {
+				writeError(w, 409, "issue_unavailable", "Check the issue on GitHub before starting.")
+				return
+			}
+			fresh, err := h.viewer(r, caller).OwnThread(threadID)
+			if err != nil {
+				h.writeManagerError(w, err)
+				return
+			}
+			if fresh.Thread.GitHub.State != "open" || fresh.Thread.GitHub.Version != old.Version {
+				writeError(w, 409, "issue_changed", "Issue changed. Open the ticket again.")
+				return
+			}
 		}
 		if current.Thread.CompletedAt == nil {
 			if allowed, _ := h.assignmentIn(r.Context(), restjobs.ThreadRepository(current)); !allowed {

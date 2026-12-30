@@ -494,8 +494,13 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   const showRequest = request && (thread.via || request.via || requestWords(request.body, thread.title ?? ''));
   return <AssetLinks value={assets}><TicketLinks value={{ repo }}><ReplyNotes project={project} replies={noteReplies}><div className="ticket-body">
     {heading}
-    {(showRequest || todo) && <ol className="ticket-story">
-      {request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
+    {(thread.github_issue || showRequest || todo) && <ol className="ticket-story">
+      {thread.github_issue && <li className="thread-block issue-report">
+        {thread.github_issue.changed && <strong>Issue changed</strong>}
+        <Markdown source={thread.github_issue.body} shift={3} breaks/>
+        <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
+      </li>}
+      {thread.github_issue && !todo ? null : request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
     </ol>}
     {side}
     <div className="ticket-talk">

@@ -891,7 +891,7 @@ export function RequestReview(props: ReviewProps) {
     if (deciding && focusLost() && !ticket.current?.querySelector('.ticket-choice')) outcome.current?.focus();
   });
   const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged);
-  const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
+  const criteria = useCriteria(thread.id, thread.criteria ?? [], !thread.github_number && threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
   const review = { ...props, threadRepository, answering, approveThread, notes };
@@ -995,6 +995,12 @@ export function RequestReview(props: ReviewProps) {
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>
       {criteria.section}
+      {thread.github_issue && <section className="issue-related"><h3>Related</h3>
+        <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">GitHub #{thread.github_issue.number}</a>
+        <span className="muted">{thread.github_issue.state === 'open' ? 'Open' : thread.github_issue.state === 'closed' ? 'Closed' : 'Unavailable'}</span>
+        <div>{thread.github_issue.title}</div>
+        {!!thread.github_issue.labels?.length && <small className="muted">{thread.github_issue.labels.join(' · ')}</small>}
+      </section>}
       {ticketAssets.section}
     </div>
   );
@@ -1022,7 +1028,7 @@ export function RequestReview(props: ReviewProps) {
 function TodoTicket({ review }: { review: ReviewProps }) {
   const { thread, threadPending, completeThread, assign } = review;
   const started = personWorking(thread);
-  const start = !started && assign.work && (!thread.owner || thread.owner_mine);
+  const start = (!thread.github_issue || thread.github_issue.state === 'open') && !started && assign.work && (!thread.owner || thread.owner_mine);
   const busy = threadPending || assign.pending?.has(thread.id);
   // The sheet's title is often the text's own first line, so the text below it starts after that line.
   const [first, ...rest] = (thread.task ?? '').trim().split('\n');
@@ -1030,7 +1036,7 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
+        {thread.github_issue ? null : text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
         {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
           <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>

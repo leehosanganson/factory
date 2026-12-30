@@ -228,6 +228,7 @@ var routes = append([]route{
 	{path: "/v1/compute", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.listCompute(c.w, c.r) }},
 	{path: "/v1/compute/{id}", methods: "PATCH, DELETE", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.serveCompute(c.w, c.r, c.params["id"]) }},
 	{path: "/v1/phone-alerts", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.servePhoneAlerts(c.w, c.r, c.caller.ID) }},
+	{path: "/v1/projects/{alias}/github-issues", methods: "GET, POST", callers: dashboard, access: accessProject, handle: (*Handler).githubIssues},
 	{path: "/v1/projects/access", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).listProjectPeople)},
 	{path: "/v1/projects/{alias}/access", methods: "PUT", callers: dashboardAdmin, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.setProjectPeople(c.w, c.r, c.params["alias"], c.caller.ID) }},
 	{path: "/v1/projects/{alias}/checks", methods: "GET, PUT", callers: dashboardAdmin, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.serveProjectChecks(c.w, c.r, c.params["alias"]) }},

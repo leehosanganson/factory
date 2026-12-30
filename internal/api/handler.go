@@ -968,6 +968,13 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	if snapshot.Thread.GitHub != nil && h.refreshIssue(r.Context(), snapshot, false) {
+		snapshot, teammateView, err = person.Thread(id)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+	}
 	fields, err := person.blockerFields(r.Context(), []string{id})
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -978,6 +985,9 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
+	}
+	if snapshot.Thread.GitHub != nil {
+		lines = issueCriteria(snapshot.Thread.GitHub)
 	}
 	criteria := h.criteriaFields(lines)
 	goal := threadGoalRef(person, snapshot.Thread.ID)

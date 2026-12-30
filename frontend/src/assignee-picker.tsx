@@ -289,6 +289,8 @@ type AgentAnswer = { thread?: Partial<Thread>; job?: { id: string } | null };
 
 // agentRefusal turns the agent route's error into one plain sentence.
 function agentRefusal(status: number, code: string) {
+  if (code === 'issue_changed') return 'Open the latest issue on the ticket before starting.';
+  if (code === 'issue_unavailable') return 'The issue is unavailable. Check GitHub.';
   if (code === 'agent_not_ready') return 'This agent is not ready. Choose another agent.';
   if (code === 'thread_closed') return 'This ticket is already completed.';
   if (code === 'invalid_request') return 'That agent is not available. Choose another.';
@@ -310,9 +312,9 @@ async function send(url: string, csrf: string, init: RequestInit, refusal: (stat
 }
 
 // writeAgent sets a request's agent ('' clears it). By default on an idle open request it starts a run, which comes back as job.
-export function writeAgent(threadID: string, agent: string, csrf: string, start = true): Promise<AgentAnswer> {
+export function writeAgent(threadID: string, agent: string, csrf: string, start = true, issue_version?: string): Promise<AgentAnswer> {
   return send(`/ui/api/v1/threads/${encodeURIComponent(threadID)}/agent`, csrf, {
-    method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(start ? { agent } : { agent, start }),
+    method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify(start ? { agent, issue_version } : { agent, start }),
   }, agentRefusal);
 }
 
@@ -342,7 +344,7 @@ export function assignThread({ thread, value, options, csrf, changed }: {
     return runAction({
       label: (answer: AgentAnswer) => answer.job ? `${name} started on “${threadLabel(thread)}”` : `Assigned to ${name}.`,
       run: async () => {
-        const answer = await writeAgent(thread.id, choice.name, csrf) ?? {};
+        const answer = await writeAgent(thread.id, choice.name, csrf, true, thread.github_issue?.version) ?? {};
         changed({ ...answer.thread, assigned_agent: answer.thread?.assigned_agent ?? choice.name });
         return answer;
       },

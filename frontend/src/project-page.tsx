@@ -27,6 +27,7 @@ import { ProjectPictureMark } from './project-pictures';
 import { observePage, unavailable, useProjectPages, usePreview, type PreviewCache } from './project-preview';
 import { ProjectCanvas, useProjectView } from './project-canvas';
 import { Excerpt, RequestRow } from './project-parts';
+import { GitHubIssues } from './github-issues';
 import { useRecentFolders } from './repository-field';
 import { useRequests } from './resource-loads';
 import { requestStatus } from './status';
@@ -287,7 +288,7 @@ function useReadAgain(directory: Directory) {
   return failed && <ListError message={projectsFailure} pending={pending} retry={retry}/>;
 }
 
-type Props = { directory: Directory; role: string; csrf: string; changed: () => void; onNewRequest: (folder: string, folders: string[]) => void };
+type Props = { showBacklog: () => void; directory: Directory; role: string; csrf: string; changed: () => void; onNewRequest: (folder: string, folders: string[]) => void };
 export function ProjectPage(props: Props) {
   const { directory } = props;
   const project = directory.current;
@@ -307,7 +308,7 @@ function rank(thread: Thread) {
 
 const phoneRequests = 4;
 
-function ProjectContents({ directory, role, csrf, changed, project, unread, onNewRequest }: Props & { project: NonNullable<Directory['current']>; unread: ReactNode }) {
+function ProjectContents({ showBacklog, directory, role, csrf, changed, project, unread, onNewRequest }: Props & { project: NonNullable<Directory['current']>; unread: ReactNode }) {
   const { main, name, folders, mark, stored } = project;
   const editable = !!stored && directory.editable;
   const { recent } = useRecentFolders();
@@ -377,6 +378,7 @@ function ProjectContents({ directory, role, csrf, changed, project, unread, onNe
       {!phone && !!folders.length && !renaming && <IconButton icon={canvas ? 'bulletList' : 'canvas'} label={viewLabel} onClick={switchView}/>}
       {!phone && !!folders.length && !renaming && <IconLink icon="search" label="Search this project"
         href={search}/>}
+      {newRequest && <GitHubIssues projects={folders} csrf={csrf} operator={role === 'operator'} added={showBacklog}/>}
       {phone && add}
       {editable ? <ProjectMenu {...{ project: stored, directory, csrf }} rename={() => setRenaming(true)}>{options}</ProjectMenu>
         : options && <MenuButton label="Project options" className="page-more" menuClassName="page-more-menu">{options}</MenuButton>}

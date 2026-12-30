@@ -26,6 +26,16 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	}
 	defer tx.Rollback()
 	var threadID, raw string
+	if ticket.GitHub != nil {
+		id, err := githubTicket(ctx, tx, ticket.Repository, ticket.GitHub.Key())
+		if err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		if id != "" {
+			snap, err := s.threadSnapshotTx(ctx, tx, id, "")
+			return snap, true, err
+		}
+	}
 	err = tx.QueryRowContext(ctx, `SELECT thread_id,request_json FROM factory_thread_idempotency WHERE principal_id=? AND key=?`, principalID, key).Scan(&threadID, &raw)
 	if err == nil {
 		if !sameTicket(raw, ticket, false) {
@@ -264,6 +274,16 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		return ThreadSnapshot{}, false, errors.New("lock PostgreSQL admission")
 	}
 	var threadID, raw string
+	if ticket.GitHub != nil {
+		id, err := githubTicket(ctx, tx, ticket.Repository, ticket.GitHub.Key())
+		if err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		if id != "" {
+			snap, err := s.threadSnapshotTx(ctx, tx, id, "")
+			return snap, true, err
+		}
+	}
 	var existingSessions bool
 	err = tx.QueryRowContext(ctx, `SELECT i.thread_id,i.request_json,t.thread_sessions FROM factory_thread_idempotency i JOIN factory_threads t ON t.id=i.thread_id WHERE i.principal_id=$1 AND i.key=$2`, principalID, key).Scan(&threadID, &raw, &existingSessions)
 	if err == nil {
@@ -479,6 +499,9 @@ func (s *SQLiteStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, pr
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via,backlog) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt, ticket.Via, ticket.Backlog); err != nil {
 		return errors.New("persist SQLite Thread")
 	}
+	if err := attachIssue(ctx, tx, threadID, ticket.GitHub); err != nil {
+		return err
+	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
 		return errors.New("persist SQLite Thread assignment notice")
 	}
@@ -492,6 +515,9 @@ func (s *PostgresStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, 
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via,backlog) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,$8,$9)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy, ticket.Via, ticket.Backlog); err != nil {
 		return errors.New("persist PostgreSQL Thread")
+	}
+	if err := attachIssue(ctx, tx, threadID, ticket.GitHub); err != nil {
+		return err
 	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {
 		return errors.New("persist PostgreSQL Thread assignment notice")

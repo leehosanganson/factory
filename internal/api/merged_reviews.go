@@ -43,6 +43,7 @@ func (h *Handler) checkMergedReviews(ctx context.Context, store restjobs.ThreadS
 	if claimed, err := reviews.ClaimReview(ctx, "", restjobs.ReviewSweep, now, now.Add(time.Minute)); err != nil || !claimed {
 		return
 	}
+	defer h.checkGitHubIssues(ctx, store)
 	var queue []pendingReview
 	var before, sequence uint64
 	for ctx.Err() == nil {
