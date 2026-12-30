@@ -103,7 +103,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			resume = false
 		case err != nil && !errors.Is(err, restworkspace.ErrTicketIdentity):
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
-		case claim.TicketStart > installed:
+		case installed > 0 && claim.TicketStart > installed:
 			resume = false
 		case err != nil:
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureTicketIdentity)

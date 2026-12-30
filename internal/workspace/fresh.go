@@ -224,8 +224,7 @@ const ticketStartName = ".ticket-start"
 
 var ErrTicketIdentity = errors.New("ticket checkout has no source identity")
 
-// A checkout with no recorded start predates the first tracked start. A
-// missing source identity does not prove a worktree has no private edits.
+// TicketStart returns zero for an unknown start, not evidence of an older copy.
 func TicketStart(threads, id string) (int, error) {
 	dir := filepath.Join(threads, id)
 	if _, err := os.Lstat(dir); err != nil {
@@ -249,11 +248,11 @@ func TicketStart(threads, id string) (int, error) {
 			return 0, errors.New("invalid ticket start")
 		}
 	}
+	if _, err := os.Lstat(filepath.Join(dir, "worktree")); err != nil {
+		return 0, err
+	}
 	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); errors.Is(err, os.ErrNotExist) {
 		if err := checkOldTicket(dir, id); err != nil {
-			return 0, err
-		}
-		if _, err := os.Lstat(filepath.Join(dir, "worktree")); err != nil {
 			return 0, err
 		}
 		return start, ErrTicketIdentity
@@ -280,6 +279,9 @@ func checkOldTicket(dir, id string) error {
 		return nil
 	}
 	worktree := filepath.Join(dir, "worktree")
+	if _, err := os.Lstat(worktree); errors.Is(err, os.ErrNotExist) {
+		return verifyProtectedFile(filepath.Join(dir, sourceRevisionName))
+	}
 	if err := verifyPrivateRepository(worktree); err != nil {
 		return err
 	}

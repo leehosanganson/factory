@@ -452,7 +452,7 @@ func TestPostgresFreshAfterCancel(t *testing.T) {
 func TestPostgresTicketStart(t *testing.T) {
 	for _, agent := range []string{"writer", ""} {
 		for _, work := range []string{"never", "local"} {
-			for _, checkout := range []string{"current", "earlier", "missing"} {
+			for _, checkout := range []string{"current", "earlier", "missing", "unmarked", "no worktree"} {
 				t.Run(fmt.Sprintf("agent=%s/%s/%s", agent, work, checkout), func(t *testing.T) {
 					s, expire := runtimePostgresStoreWithExpiry(t)
 					root, _ := newDownloadTestRepo(t)
@@ -491,14 +491,26 @@ func TestPostgresTicketStart(t *testing.T) {
 					}
 					move := take("return", "alder")
 					c := &agentGitController{worker: "alder"}
+					copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+					const id = "00000000-0000-4000-8000-000000000010"
 					if checkout != "missing" {
 						c.freshHistory = "first task"
-						c.start = 1
-						if checkout == "current" {
-							c.start = 2
+						c.start = 2
+						if checkout == "earlier" {
+							c.start = 1
 						}
 						runScriptAttempt(t, c, 1, scriptAgent{script: "echo private > draft; exit 1"}, nil, root, results, nil)
 						c.freshHistory = ""
+						dir := filepath.Join(copies, id)
+						switch checkout {
+						case "unmarked":
+							err = os.Remove(filepath.Join(dir, ".ticket-start"))
+						case "no worktree":
+							err = os.RemoveAll(filepath.Join(dir, "worktree"))
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
 					}
 					expire(move.Job.ID)
 					if err := s.ResolveInterrupted(move.Job.ID, restjobs.InterruptedDispositionFailed); err != nil {
@@ -512,13 +524,13 @@ func TestPostgresTicketStart(t *testing.T) {
 						t.Fatalf("start=%d recreate=%t", c.start, c.recreate)
 					}
 					script := "test ! -e draft && test -f keep.txt"
-					if checkout == "current" {
+					if checkout == "current" || checkout == "unmarked" {
 						script = "grep -qx private draft"
 					}
 					runScriptAttempt(t, c, 2, scriptAgent{script: script}, []string{"true"}, root, results, nil)
-					if checkout == "missing" && work == "local" {
+					if (checkout == "missing" || checkout == "no worktree") && work == "local" {
 						if c.finished.Evidence.Failure != restjobs.FailureNoFiles {
-							t.Fatal("expected confirmation")
+							t.Fatal("expected confirmation, got", c.finished.Evidence.Failure)
 						}
 						return
 					}
@@ -526,7 +538,7 @@ func TestPostgresTicketStart(t *testing.T) {
 						t.Fatal(c.finished.Evidence.Failure)
 					}
 					if checkout == "earlier" {
-						checkKeptDraft(t, filepath.Join(results, aliasDirectory("widget"), "threads"), "00000000-0000-4000-8000-000000000010", "draft", "private\n")
+						checkKeptDraft(t, copies, id, "draft", "private\n")
 					}
 					if checkout == "missing" {
 						if err := s.FinishRemoteAttempt(retry.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureNoFiles}); err != nil {
@@ -1126,6 +1138,7 @@ func TestPostgresStoppedMove(t *testing.T) {
 				}
 				if strings.HasPrefix(report, "earlier") {
 					runScriptAttempt(t, &agentGitController{}, 0, scriptAgent{script: "echo old > draft; exit 1"}, nil, root, alder, nil)
+					mustWrite(t, filepath.Join(copies, id, ".ticket-start"), "1", 0600)
 				}
 				c := &agentGitController{worker: "alder", review: &resume, recreate: recreate, start: start}
 				var prompt string
