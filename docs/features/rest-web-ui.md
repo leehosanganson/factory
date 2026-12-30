@@ -515,7 +515,7 @@ Open **GitHub issues** in a project or Backlog. In an empty Backlog choose **Bri
 
 An operator can use **Connect GitHub** or **Replace token** in another tab. Come back and choose **Try again**. A failed read is not an empty list.
 
-Open the ticket to see its report and checkboxes. Edit these on GitHub. **Related** links to the issue and shows its state and labels. Factory checks on open and periodically in small batches. Failed reads keep the last report. A missing issue shows **Unavailable**. **Issue changed** flags a change during work without interrupting the run. To start an agent, open the latest ticket. Factory checks the issue again and refuses a closed, missing or outdated report. Linked files stay on GitHub. If a label already starts work directly, pause that intake before opening the picker. This picker does not configure automatic intake.
+Open the ticket to see its report and checkboxes. Edit these on GitHub. **Related** links to the issue and shows its state and labels. Factory checks on open and periodically in small batches. Failed reads keep the last report. A missing issue shows **Unavailable**. **Issue changed** flags a change during work without interrupting the run. To start an agent, open the latest ticket. Factory checks the issue again and refuses a closed, missing or outdated report. If the issue changes, closes or becomes unavailable while an agent is waiting for another ticket, Factory cancels the waiting start. Reopening the issue does not start work. Linked files stay on GitHub. If a label already starts work directly, pause that intake before opening the picker. This picker does not configure automatic intake.
 
 ## Connecting GitHub repositories (Controller API)
 

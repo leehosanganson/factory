@@ -48,6 +48,51 @@ func checkGitHubTicket(t *testing.T, store ThreadStore, id string) {
 		t.Fatalf("missing update: %v", err)
 	}
 }
+func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		ctx := t.Context()
+		report := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}
+		ticket, _, err := store.CreateTicketAs("issue", "alice", Ticket{Repository: "widget", Task: "quoted", GitHub: &report})
+		if err != nil {
+			t.Fatal(err)
+		}
+		blocker, _, err := store.CreateTicketAs("check", "alice", Ticket{Repository: "widget", Task: "Check"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := ticket.Thread.ID
+		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, false); err != nil {
+			t.Fatal(err)
+		}
+		ready, err := store.ReadyStarts(ctx)
+		if err != nil || len(ready) != 1 {
+			t.Fatalf("waiting starts: %v, %v", ready, err)
+		}
+		closed := report
+		closed.State = "closed"
+		github := store.(GitHubTicketStore)
+		if err := github.RefreshGitHubTicket(ctx, id, report, closed, "quoted"); err != nil {
+			t.Fatal(err)
+		}
+		if err := github.RefreshGitHubTicket(ctx, id, closed, report, "quoted"); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.ReleaseStart(ready[0], ""); err != nil {
+			t.Fatal(err)
+		}
+		snap, err := store.GetThread(id)
+		if err != nil || len(snap.Jobs) != 0 {
+			t.Fatalf("a reopened issue must not start from an earlier assignment: %v, %v", snap.Jobs, err)
+		}
+	})
+}
+
 func TestGitHubTicketMemory(t *testing.T) { raceGitHubTicket(t, testManager(t, testConfig())) }
 func TestGitHubTicketSQLite(t *testing.T) {
 	path := filepath.Join(privateSQLiteDir(t), "tickets.db")

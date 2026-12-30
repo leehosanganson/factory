@@ -124,8 +124,25 @@ func refreshGitHubTicket(ctx context.Context, db *sql.DB, id string, old, next G
 	if err != nil {
 		return err
 	}
-	_, err = db.ExecContext(ctx, `UPDATE factory_threads SET github_issue=$1,task=$2,github_checked=$3 WHERE id=$4 AND github_issue=$5`, string(data), task, time.Now().Unix(), id, string(previous))
-	return err
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET github_issue=$1,task=$2,github_checked=$3 WHERE id=$4 AND github_issue=$5`, string(data), task, time.Now().Unix(), id, string(previous))
+	if err != nil {
+		return err
+	}
+	// A waiting assignment only covers the report that the person saw.
+	if next.State != "open" || old.Version != next.Version {
+		if n, err := result.RowsAffected(); err != nil || n == 0 {
+			return err
+		}
+		if err := clearPending(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 func (s *SQLiteStore) RefreshGitHubTicket(ctx context.Context, id string, old, next GitHubIssue, task string) error {
 	return refreshGitHubTicket(ctx, s.db, id, old, next, task)
@@ -141,6 +158,9 @@ func (m *LocalManager) RefreshGitHubTicket(_ context.Context, id string, old, ne
 		return ErrNotFound
 	}
 	if t.ticket.GitHub.Version == old.Version && t.ticket.GitHub.State == old.State {
+		if next.State != "open" || old.Version != next.Version {
+			t.pending, t.reason = nil, ""
+		}
 		t.ticket.GitHub = &next
 		t.task = task
 		t.issueChecked = time.Now()
