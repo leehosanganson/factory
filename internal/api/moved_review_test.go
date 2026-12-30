@@ -16,7 +16,7 @@ import (
 )
 
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "rate limit", "slow", "different base", "gitlab"} {
+	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "rate limit", "slow", "oldest retry", "different base", "gitlab"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
@@ -72,7 +72,16 @@ func TestPostgresMovedReview(t *testing.T) {
 			} else {
 				finish(initial, "published")
 			}
-			if mode == "slow" {
+			ordinary := func(key string) string {
+				t.Helper()
+				ticket, _, err := s.AdmitSessionThreadAs(key, "alice", restjobs.Request{Repository: "widget", Task: "unrelated", Agent: "codex"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ticket.Jobs[0].ID
+			}
+			var older string
+			if mode == "slow" || mode == "oldest retry" {
 				original := out
 				var threads []string
 				for i := range 2 {
@@ -89,9 +98,24 @@ func TestPostgresMovedReview(t *testing.T) {
 					finish(c, "published")
 				}
 				out = original
+				if mode == "oldest retry" {
+					older = ordinary("older")
+					h.harness.reviewRetry = make(map[string]reviewRetry)
+				}
 				for i, thread := range threads {
-					if _, _, _, err := s.AdmitThreadJobAs(thread, fmt.Sprint("correct-", i), "alice", restjobs.Request{Repository: "widget", Task: "correct", Agent: "codex"}); err != nil {
+					agent := "codex"
+					if mode == "oldest retry" && i == 0 {
+						agent = "claude"
+						h.harness.agents[agent].created = createdAgent{worker: "three", harness: agent}
+						h.harness.agents[agent].moved = 2
+					}
+					_, job, _, err := s.AdmitThreadJobAs(thread, fmt.Sprint("correct-", i), "alice", restjobs.Request{Repository: "widget", Task: "correct", Agent: agent})
+					if err != nil {
 						t.Fatal(err)
+					}
+					if mode == "oldest retry" {
+						age := []time.Duration{6 * time.Minute, 4 * time.Minute}[i]
+						h.harness.reviewRetry[job.ID] = reviewRetry{f.now.Add(-age), 3 * time.Minute}
 					}
 				}
 			}
@@ -99,7 +123,7 @@ func TestPostgresMovedReview(t *testing.T) {
 			var offline atomic.Bool
 			offline.Store(mode == "offline" || mode == "rate limit")
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if mode == "slow" && offline.Load() {
+				if (mode == "slow" || mode == "oldest retry") && (r.URL.Path == "/repos/acme/widget/pulls/4" || r.URL.Path == "/repos/acme/widget/pulls/5") {
 					reads.Add(1)
 					select {
 					case <-r.Context().Done():
@@ -181,15 +205,23 @@ func TestPostgresMovedReview(t *testing.T) {
 					t.Fatal("changed base offered fresh start or missing reason")
 				}
 				return
-			case "offline", "rate limit", "slow":
-				offline.Store(true)
-				other, _, err := s.AdmitSessionThreadAs("other", "alice", restjobs.Request{Repository: "widget", Task: "unrelated", Agent: "codex"})
-				if err != nil {
-					t.Fatal(err)
+			case "oldest retry":
+				h.harness.reviewRetry[f.next] = reviewRetry{f.now.Add(-5 * time.Minute), 3 * time.Minute}
+				c := claim("two", "oldest", 200)
+				if c.Job.ID != older || reads.Load() != 0 {
+					t.Fatal("a review passed older ordinary work")
 				}
+				finish(c, "unsent")
+				f.now = f.now.Add(4 * time.Minute)
+				if claim("two", "eligible", 200).Job.ID != f.next || reads.Load() != 0 {
+					t.Fatal("did not check the oldest eligible retry first")
+				}
+				return
+			case "offline", "rate limit", "slow":
+				other := ordinary("other")
 				start := time.Now()
 				c := claim("two", "other", 200)
-				if c.Job.ID != other.Jobs[0].ID {
+				if c.Job.ID != other {
 					t.Fatal("did not skip unreadable review")
 				}
 				finish(c, "unsent")
@@ -197,10 +229,9 @@ func TestPostgresMovedReview(t *testing.T) {
 					if elapsed := time.Since(start); elapsed > 6*time.Second || reads.Load() != 2 {
 						t.Fatalf("ordinary ticket took %v after %d slow reviews", elapsed, reads.Load())
 					}
-					// The two slow ones wait, so the next one gets its turn.
-					offline.Store(false)
-					f.now = f.now.Add(3 * time.Second)
-					if claim("two", "next-review", 200).Job.ID != f.next {
+					ordinary("still-waiting")
+					f.now = f.now.Add(2 * time.Hour)
+					if claim("two", "next-review", 200).Job.ID != f.next || reads.Load() != 2 {
 						t.Fatal("slow reviews held up the next correction")
 					}
 					return

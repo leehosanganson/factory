@@ -566,14 +566,28 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 		}
 		if len(folders.MovedAgents) > 0 {
 			now := h.now()
+			reader, _ := store.(restjobs.RecoveryReader)
 			for job, retry := range h.harness.reviewRetry {
-				switch age := now.Sub(retry.last); {
-				case age < retry.delay:
+				age := now.Sub(retry.last)
+				if age < retry.delay {
 					folders.WaitingReviews = append(folders.WaitingReviews, job)
-				case age > time.Hour: // Forget canceled or otherwise retired jobs.
-					delete(h.harness.reviewRetry, job)
+					continue
 				}
+				// A busy Worker can be away for hours. Check at most one old
+				// entry per selection and forget it only if it left the queue.
+				if age > time.Hour && reader != nil {
+					status, _, err := reader.ReadRecoveryNeeded(r.Context(), job)
+					reader = nil
+					if errors.Is(err, restjobs.ErrNotFound) || err == nil && status != restjobs.StatusQueued {
+						delete(h.harness.reviewRetry, job)
+						continue
+					}
+				}
+				folders.RetryReviews = append(folders.RetryReviews, job)
 			}
+			slices.SortFunc(folders.RetryReviews, func(a, b string) int {
+				return cmp.Or(h.harness.reviewRetry[a].last.Compare(h.harness.reviewRetry[b].last), cmp.Compare(a, b))
+			})
 			folders.OrdinaryOnly = ordinaryOnly
 			folders.CheckedReview = checked
 			folders.ReviewFailure = blocked
