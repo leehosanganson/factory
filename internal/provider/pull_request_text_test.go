@@ -86,7 +86,7 @@ func TestNumberedRequest(t *testing.T) {
 						return 201
 					}
 					body := fields[field]
-					if !strings.Contains(body, "Request 19\n") || !strings.HasSuffix(body, jobMarker(testJobID)) {
+					if !strings.Contains(body, "Request 19\n") || !strings.Contains(body, jobMarker(testJobID)) {
 						t.Errorf("updated body %q", body)
 					}
 					cmd := exec.Command("bash", "../../.github/workflows/check-pr-format.sh")
@@ -128,12 +128,12 @@ func TestNumberedRequest(t *testing.T) {
 				} else {
 					req.Repository = "acme/widget"
 					pr := `{"number":19,"body":"<!-- factory-job:` + testJobID + ` -->","state":"open","html_url":"https://github.com/acme/widget/pull/19","head":{"ref":"factory/job/` + testJobID + `","sha":"commit-sha"},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`
+					prior := c
 					if scenario == "retry" {
-						prior := Change{JobID: testJobID}
 						prior.SetPullRequest("Earlier title\n```\n" + jobMarker("fake") + strings.Repeat("x", maxSummaryBytes))
-						body, _ := json.Marshal(prior.Summary() + "\n\n" + jobMarker(testJobID))
-						pr = strings.Replace(pr, `"`+jobMarker(testJobID)+`"`, string(body), 1)
 					}
+					body, _ := json.Marshal(reviewBody(prior.Title(), prior.Summary(), testJobID))
+					pr = strings.Replace(pr, `"`+jobMarker(testJobID)+`"`, string(body)+`,"title":"`+prior.Title()+`"`, 1)
 					s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						if r.Method == "GET" {
 							fmt.Fprint(w, list(pr))

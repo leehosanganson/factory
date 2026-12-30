@@ -17,6 +17,7 @@ type deliveryView struct {
 	Provider string    `json:"provider"`
 	State    string    `json:"state"`
 	Reason   string    `json:"reason"`
+	Message  string    `json:"message,omitempty"`
 	Tries    int       `json:"tries"`
 	At       time.Time `json:"at"`
 	CanRetry bool      `json:"can_retry"`
@@ -62,6 +63,15 @@ func (h *Handler) deliveryView(id string, d restjobs.Delivery, admin bool) *deli
 		v.State = "sending"
 	}
 
+	if d.State == "refused" && d.Failure.PublicationRefused() && d.Failure != restjobs.FailurePushRefused {
+		v.Reason = string(d.Failure)
+		v.Message = d.Failure.Reason()
+	}
+	if d.Continuation && h.workerThereLocked(d.Worker) && !h.harness.isolation[d.Worker].continuePR && d.State != "sending" && d.State != "checking" {
+		v.Reason = string(restjobs.FailureUpdateWorker)
+		v.Message = restjobs.FailureUpdateWorker.Reason()
+		v.CanRetry, v.CanCheck, v.CanAllow = false, false, false
+	}
 	return v
 }
 func deliveryRoute(check bool) func(*Handler, routeCall) {
@@ -94,6 +104,8 @@ func deliveryRoute(check bool) func(*Handler, routeCall) {
 		switch {
 		case d == nil || ticket.Thread.CompletedAt != nil:
 			writeError(c.w, 409, "delivery_done", "No pending delivery.")
+		case d.Reason == string(restjobs.FailureUpdateWorker):
+			writeError(c.w, 409, d.Reason, d.Message)
 		case allow.Allow && d.allowed && d.Commit == allow.Commit && d.State == "sending":
 			writeJSON(c.w, http.StatusAccepted, map[string]any{"delivery": d})
 		case allow.Allow && (d.State != "held" || d.Commit != allow.Commit), !check && !allow.Allow && d.State == "held":
@@ -124,6 +136,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 		Version    int64                     `json:"version,omitempty"`
 		Outcome    *restjobs.ProviderOutcome `json:"outcome,omitempty"`
 		Absent     bool                      `json:"absent,omitempty"`
+		Failure    restjobs.Failure          `json:"failure,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(c.w, c.r, &req, maxRemoteWorkerRequestBytes) {
 		return
@@ -135,7 +148,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 	}
 	ctx := c.r.Context()
 	if req.JobID != "" {
-		if err := store.ResolveCheckedDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent, req.Report); err != nil {
+		if err := store.ResolveCheckedDelivery(ctx, req.JobID, req.Worker, req.Boot, req.OwnerToken, req.Version, req.Outcome, req.Absent, req.Report, req.Failure); err != nil {
 			writeRemoteWorkerStoreError(c.w, err)
 			return
 		}
@@ -150,7 +163,7 @@ func remoteDelivery(h *Handler, c routeCall) {
 		c.w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	task, err := store.TakeWorkerDelivery(ctx, req.Worker, req.Boot, worker.secretCheck)
+	task, err := store.TakeWorkerDelivery(ctx, req.Worker, req.Boot, worker.secretCheck, worker.continuePR)
 	h.harness.mu.Unlock()
 	if err != nil {
 		writeRemoteWorkerStoreError(c.w, err)

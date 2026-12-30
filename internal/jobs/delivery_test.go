@@ -157,7 +157,7 @@ func TestRetryChecksSecrets(t *testing.T) {
 			t.Fatal("unchecked retry")
 		}
 		report := secretscan.Result{Findings: []secretscan.Finding{{Kind: "Secret", Path: "main.go", Line: 5}}, Total: 1, Checked: true}
-		if err := s.ResolveCheckedDelivery(ctx, id, worker, "boot", task.OwnerToken, task.Version, nil, true, &report); err != nil {
+		if err := s.ResolveCheckedDelivery(ctx, id, worker, "boot", task.OwnerToken, task.Version, nil, true, &report, ""); err != nil {
 			t.Fatal(err)
 		}
 		if s.QueueDelivery(ctx, id, false) == nil {

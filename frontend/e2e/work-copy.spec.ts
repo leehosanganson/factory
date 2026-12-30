@@ -8,7 +8,7 @@ const away = { ...refused, can_retry: false, computer: { name: 'mac-mini', onlin
 const again = { ...refused, tries: 2 };
 const shots = process.env.WORK_COPY_SHOTS;
 
-async function open(page: Page, delivery?: typeof refused & { queued?: boolean }, operator = false, large = false) {
+async function open(page: Page, delivery?: typeof refused & { queued?: boolean; message?: string }, operator = false, large = false) {
   return openReview(page, { operator,
     thread: { mine: true, title: 'Add opening hours to the footer', delivery, outcome: 'failed', failure_reason: 'Time limit reached' },
     jobs: [result({ status: 'failed', delivery, download: !large, download_too_large: large, download_left_out: delivery ? undefined : 1,
@@ -26,6 +26,8 @@ for (const [name, delivery, words, action] of [
   ['again', again, 'GitHub refused it twice', 'Try again'], ['uncertain', uncertain, 'May be on GitHub already', 'Check GitHub'],
   ['offline', away, 'mac-mini is offline', ''], ['unfinished', undefined, 'Time limit reached', 'Start again'],
   ['large', refused, 'GitHub refused it', 'Try again'],
+  ['older computer', { ...sending, queued: true, message: 'This computer needs an update.' }, 'This computer needs an update.', ''],
+  ['changed', { ...refused, message: 'The pull request changed. Review it on GitHub.' }, 'The pull request changed. Review it on GitHub.', 'Try again'],
 ] as const) test(`work copy: ${name}`, async ({ page }) => {
   await open(page, delivery, name === 'again', name === 'large');
   const ticket = review(page);

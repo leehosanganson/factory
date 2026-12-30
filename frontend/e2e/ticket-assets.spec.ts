@@ -188,7 +188,7 @@ test('review keeps its decision and files, and only the row with Approve repeats
   await expect(changed(page).getByRole('button', { name: /Remove/ })).toHaveCount(0);
   await expect(changed(page).getByText('Open', { exact: true })).toBeVisible();
   await expect(review(page).locator(`.ticket-body a[href="${pull.url}"]`)).toHaveCount(1);
-  await expect(review(page).locator(`.ticket-choice a[href="${pull.url}"]`)).toHaveText('Review changes');
+  await expect(review(page).locator(`.ticket-choice a[href="${pull.url}"]`)).toHaveText('Review PR #3');
   await expect(review(page).locator('a[download]')).toHaveCount(1);
   await expect(changed(page).getByRole('link', { name: 'Download 2 files' })).toHaveAttribute('href', '/ui/api/v1/jobs/run-1/download');
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
