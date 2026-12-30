@@ -217,7 +217,7 @@ jobs:
       # A flaky test fails the run too, and its first try is kept here.
       - name: Upload browser test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.report }}-report
           path: frontend/test-results
@@ -290,7 +290,7 @@ jobs:
 
       - name: Upload browser test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: real-server-report
           path: frontend/test-results
@@ -342,7 +342,7 @@ jobs:
 
       - name: Upload browser test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: changed-tests-report
           path: frontend/test-results
@@ -386,7 +386,7 @@ jobs:
 
       - name: Upload end-to-end report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.report }}-report
           path: e2e/report
