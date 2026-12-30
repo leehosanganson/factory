@@ -29,28 +29,54 @@ func (i GitHubIssue) Key() string {
 	return strings.ToLower(i.Repository) + "#" + strconv.Itoa(i.Number)
 }
 
-var issueBox = regexp.MustCompile(`^[-*+]\s+\[([ xX])\]\s+(.+)$`)
+var issueList = regexp.MustCompile(`^(?:[-*+]|[0-9]{1,9}[.)])\s+`)
+var issueBox = regexp.MustCompile(`^\[([ xX])\]\s+(.+)$`)
 
 func (report *GitHubIssue) Criteria() []Criterion {
 	if report == nil {
 		return nil
 	}
 	var lines []Criterion
-	fence := ""
-	for index, line := range strings.Split(report.Body, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
-			if fence == "" {
-				fence = line[:3]
-			} else if strings.HasPrefix(line, fence) {
+	var fence string
+	// Indentation inside a list is relative to its parent's content column.
+	columns := []int{0}
+	for index, raw := range strings.Split(report.Body, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if fence != "" {
+			if strings.HasPrefix(line, fence) && strings.Trim(line, fence[:1]) == "" {
 				fence = ""
 			}
 			continue
 		}
-		if fence != "" {
+		indent := 0
+		for _, c := range raw {
+			if c == ' ' {
+				indent++
+			} else if c == '\t' {
+				indent += 4 - indent%4
+			} else {
+				break
+			}
+		}
+		for indent < columns[len(columns)-1] {
+			columns = columns[:len(columns)-1]
+		}
+		if indent >= columns[len(columns)-1]+4 {
 			continue
 		}
-		if m := issueBox.FindStringSubmatch(line); m != nil {
+		marker := issueList.FindString(line)
+		if marker != "" {
+			columns = append(columns, indent+len(marker))
+			line = line[len(marker):]
+		}
+		if strings.HasPrefix(line, "```") || strings.HasPrefix(line, "~~~") {
+			fence = line[:len(line)-len(strings.TrimLeft(line, line[:1]))]
+			continue
+		}
+		if m := issueBox.FindStringSubmatch(line); marker != "" && m != nil {
 			lines = append(lines, Criterion{ID: "github-" + strconv.Itoa(index), Revision: 1, Text: m[2], Checked: m[1] != " "})
 		}
 	}
@@ -68,31 +94,31 @@ var ErrIssueChanged = errors.New("GitHub issue changed")
 
 // checkStart is the admission rule for every job on an imported ticket.
 // An empty version means the current text could not be saved.
-func (i *GitHubIssue) checkStart(reviewed string) error {
-	if i != nil && (i.State != "open" || i.Version == "" || i.Version != reviewed) {
+func (i *GitHubIssue) checkStart(reviewed, alias, target string) error {
+	if i != nil && (alias == detachedIssue || target != "" && target != alias || i.State != "open" || i.Version == "" || i.Version != reviewed) {
 		return ErrIssueChanged
 	}
 	return nil
 }
 
 // The caller holds the thread lock until the job or waiting assignment commits.
-func checkIssueStartTx(ctx context.Context, tx *sql.Tx, id string) error {
-	var data, reviewed string
-	if err := tx.QueryRowContext(ctx, `SELECT github_issue,github_reviewed FROM factory_threads WHERE id=$1`, id).Scan(&data, &reviewed); err != nil || data == "" {
+func checkIssueStartTx(ctx context.Context, tx *sql.Tx, id, target string) error {
+	var data, reviewed, alias string
+	if err := tx.QueryRowContext(ctx, `SELECT github_issue,github_reviewed,repository FROM factory_threads WHERE id=$1`, id).Scan(&data, &reviewed, &alias); err != nil || data == "" {
 		return err
 	}
 	var issue GitHubIssue
 	if err := json.Unmarshal([]byte(data), &issue); err != nil {
 		return err
 	}
-	return issue.checkStart(reviewed)
+	return issue.checkStart(reviewed, alias, target)
 }
 
-func (t *threadRecord) checkIssueStart() error {
+func (t *threadRecord) checkIssueStart(target string) error {
 	if t.ticket == nil {
 		return nil
 	}
-	return t.ticket.GitHub.checkStart(t.issueReviewed)
+	return t.ticket.GitHub.checkStart(t.issueReviewed, t.repository, target)
 }
 
 func (i *GitHubIssue) accepted() *GitHubIssue {
@@ -105,7 +131,8 @@ type GitHubTicketStore interface {
 	ClaimReview(context.Context, string, string, time.Time, time.Time) (bool, error)
 	ReleaseIssueRead(context.Context, string, time.Time)
 	IssueReadsPaused(context.Context, time.Time) (bool, error)
-	GitHubTicket(context.Context, string, string) (string, error)
+	GitHubTicket(context.Context, string) (string, error)
+	BindGitHubTickets(context.Context, map[string]string) error
 	DueGitHubTickets(context.Context, time.Time) ([]string, error)
 	RefreshGitHubTicket(context.Context, string, GitHubIssue, GitHubIssue, string) error
 }
@@ -149,24 +176,24 @@ type issueLookup interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func githubTicket(ctx context.Context, db issueLookup, alias, key string) (string, error) {
+func githubTicket(ctx context.Context, db issueLookup, key string) (string, error) {
 	var id string
-	err := db.QueryRowContext(ctx, `SELECT id FROM factory_threads WHERE repository=$1 AND github_key=$2`, alias, key).Scan(&id)
+	err := db.QueryRowContext(ctx, `SELECT id FROM factory_threads WHERE github_key=$1`, key).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return id, err
 }
-func (s *SQLiteStore) GitHubTicket(ctx context.Context, alias, key string) (string, error) {
-	return githubTicket(ctx, s.db, alias, key)
+func (s *SQLiteStore) GitHubTicket(ctx context.Context, key string) (string, error) {
+	return githubTicket(ctx, s.db, key)
 }
-func (s *PostgresStore) GitHubTicket(ctx context.Context, alias, key string) (string, error) {
-	return postgresGitHubTicket(ctx, s.db, alias, key)
+func (s *PostgresStore) GitHubTicket(ctx context.Context, key string) (string, error) {
+	return postgresGitHubTicket(ctx, s.db, key)
 }
 
 // Older intake tickets store their source on the job rather than the thread.
-func postgresGitHubTicket(ctx context.Context, db issueLookup, alias, key string) (string, error) {
-	id, err := githubTicket(ctx, db, alias, key)
+func postgresGitHubTicket(ctx context.Context, db issueLookup, key string) (string, error) {
+	id, err := githubTicket(ctx, db, key)
 	if err != nil || id != "" {
 		return id, err
 	}
@@ -174,20 +201,20 @@ func postgresGitHubTicket(ctx context.Context, db issueLookup, alias, key string
 	err = db.QueryRowContext(ctx, `SELECT m.thread_id FROM factory_job_issue_provenance p
  JOIN factory_jobs j ON j.id=p.job_id JOIN factory_thread_jobs m ON m.job_id=j.id
  WHERE p.tracker='github' AND lower(p.source_repository)=$1 AND p.issue_number=$2
- AND j.request_json::jsonb->>'repository'=$3 ORDER BY j.created_at,m.thread_id LIMIT 1`, source, number, alias).Scan(&id)
+ ORDER BY j.created_at,m.thread_id LIMIT 1`, source, number).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return id, err
 }
-func (m *LocalManager) GitHubTicket(_ context.Context, alias, key string) (string, error) {
+func (m *LocalManager) GitHubTicket(_ context.Context, key string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.githubTicketLocked(alias, key), nil
+	return m.githubTicketLocked(key), nil
 }
-func (m *LocalManager) githubTicketLocked(alias, key string) string {
+func (m *LocalManager) githubTicketLocked(key string) string {
 	for _, t := range m.threads {
-		if t.repository == alias && t.ticket != nil && t.ticket.GitHub != nil && t.ticket.GitHub.Key() == key {
+		if t.ticket != nil && t.ticket.GitHub != nil && t.ticket.GitHub.Key() == key {
 			return t.id
 		}
 	}

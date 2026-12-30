@@ -207,12 +207,37 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 	}
 	h.projectAddMu.Lock()
 	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC(), h.takenProjectAliases(), h.closeNewProjectName(r.Context()))
+	if err == nil {
+		err = h.bindGitHubTickets(r.Context(), "")
+		if err != nil {
+			_, _ = h.github.removeProject(project.Alias)
+		}
+	}
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, GitHubProjectView{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch})
+}
+
+// Rebuild the project aliases from the saved GitHub.com owner/name keys at
+// startup and while projectAddMu excludes imports and other project changes.
+func (h *Handler) bindGitHubTickets(ctx context.Context, remove string) error {
+	store := h.issueStore()
+	if store == nil {
+		return nil
+	}
+	aliases := map[string]string{}
+	if h.github != nil {
+		_, _, _, projects := h.github.snapshot()
+		for _, project := range projects {
+			if project.Alias != remove {
+				aliases[strings.ToLower(project.Repository)] = project.Alias
+			}
+		}
+	}
+	return store.BindGitHubTickets(ctx, aliases)
 }
 
 func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, alias string) {
@@ -227,9 +252,14 @@ func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, al
 			h.writeManagerError(w, errProjectsUnavailable)
 			return
 		}
+		if err := h.bindGitHubTickets(r.Context(), alias); err != nil {
+			h.writeManagerError(w, errProjectsUnavailable)
+			return
+		}
 	}
 	removed, err := h.github.removeProject(alias)
 	if err != nil {
+		_ = h.bindGitHubTickets(context.WithoutCancel(r.Context()), "")
 		writeError(w, http.StatusInternalServerError, "github_save_failed", "Factory could not remove that repository.")
 		return
 	}

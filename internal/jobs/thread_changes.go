@@ -270,7 +270,7 @@ func threadReaders(ctx context.Context, db replyReader, project projectSQL, ids 
 	}
 	among := ` IN ` + fmt.Sprintf(project.list, "$1")
 	// One row for each Job, or one row for a Thread with none.
-	rows, err := db.QueryContext(ctx, `SELECT t.id,t.submitter,COALESCE(t.owner,''),COALESCE(`+project.runProject("j")+`,t.repository),`+project.runProject("named")+`
+	rows, err := db.QueryContext(ctx, `SELECT t.id,t.submitter,COALESCE(t.owner,''),COALESCE(NULLIF(t.repository,''),`+project.runProject("j")+`,''),`+project.runProject("named")+`
 		FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id
 		LEFT JOIN factory_thread_jobs run ON run.thread_id=t.id LEFT JOIN factory_jobs named ON named.id=run.job_id
 		WHERE t.id`+among+` ORDER BY t.id,run.position`, string(encoded))

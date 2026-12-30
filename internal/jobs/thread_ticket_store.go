@@ -27,7 +27,7 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	defer tx.Rollback()
 	var threadID, raw string
 	if ticket.GitHub != nil {
-		id, err := githubTicket(ctx, tx, ticket.Repository, ticket.GitHub.Key())
+		id, err := githubTicket(ctx, tx, ticket.GitHub.Key())
 		if err != nil {
 			return ThreadSnapshot{}, false, err
 		}
@@ -189,7 +189,7 @@ func prepareIssueStart(ctx context.Context, tx *sql.Tx, id string, issue *GitHub
 		}
 	}
 	if deferred {
-		return checkIssueStartTx(ctx, tx, id)
+		return checkIssueStartTx(ctx, tx, id, "")
 	}
 	return nil
 }
@@ -213,7 +213,7 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 }
 
 func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
-	if err := checkIssueStartTx(ctx, tx, threadID); err != nil {
+	if err := checkIssueStartTx(ctx, tx, threadID, request.Repository); err != nil {
 		return "", err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
@@ -306,7 +306,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	}
 	var threadID, raw string
 	if ticket.GitHub != nil {
-		id, err := postgresGitHubTicket(ctx, tx, ticket.Repository, ticket.GitHub.Key())
+		id, err := postgresGitHubTicket(ctx, tx, ticket.GitHub.Key())
 		if err != nil {
 			return ThreadSnapshot{}, false, err
 		}
@@ -509,7 +509,7 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 }
 
 func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
-	if err := checkIssueStartTx(ctx, tx, threadID); err != nil {
+	if err := checkIssueStartTx(ctx, tx, threadID, request.Repository); err != nil {
 		return "", err
 	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {

@@ -13,7 +13,8 @@ Feature: Choose GitHub issues for Backlog
   Scenario: Read and start a private GitHub issue
     Given I am signed in
     And I connect the private gadgets repository
-    When I open GitHub issues from Backlog
+    When I filter the Board to overdue tickets
+    And I open GitHub issues from Backlog
     And I import issue 42 from gadgets
     Then I can read its report and queue work from the ticket
 

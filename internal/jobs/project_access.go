@@ -146,7 +146,7 @@ func (p projectSQL) threadIn(projects map[string]struct{}, args []any) (string, 
 		args = append(args, alias)
 		marks = append(marks, "$"+fmt.Sprint(len(args)))
 	}
-	return `COALESCE(` + p.runProject("j") + `,NULLIF(t.repository,'')) IN (` + strings.Join(marks, ",") + `)`, args
+	return `COALESCE(NULLIF(t.repository,''),` + p.runProject("j") + `) IN (` + strings.Join(marks, ",") + `)`, args
 }
 
 // jobOpen is true for a factory_jobs row j whose project is open, and those of its Thread's other runs.

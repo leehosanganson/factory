@@ -83,6 +83,14 @@ for (const width of [390, 820, 1024, 1440]) test(`Choose GitHub issues across pa
     return route.fulfill({ json: { thread, criteria, jobs: [] } });
   });
   await signIn(page, info);
+  if (width === 1440) {
+    await page.getByRole('button', { name: 'Filter', exact: true }).click();
+    await page.locator('#board-owner-filter').click();
+    await page.getByRole('option', { name: 'Me', exact: true }).click();
+    await page.locator('#board-due-filter').click();
+    await page.getByRole('option', { name: 'Overdue', exact: true }).click();
+    await page.keyboard.press('Escape');
+  }
   await page.getByRole('button', { name: 'Backlog 0' }).click();
   await page.getByRole('button', { name: 'Bring from GitHub' }).click();
   const picker = page.getByRole('dialog', { name: 'GitHub issues' });

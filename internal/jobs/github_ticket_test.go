@@ -9,6 +9,14 @@ import (
 	"time"
 )
 
+func TestGitHubTaskLists(t *testing.T) {
+	report := GitHubIssue{Body: "1. [x] first\n   1) [ ] nested\n      - [X] deep\n\nExamples:\n\n    1. [ ] example\n\n~~~~\n1. [ ] example\n~~~\n2) [ ] example\n~~~~"}
+	lines := report.Criteria()
+	if len(lines) != 3 || lines[0].Text != "first" || !lines[0].Checked || lines[1].Text != "nested" || lines[1].Checked || lines[2].Text != "deep" || !lines[2].Checked {
+		t.Fatalf("criteria: %+v", lines)
+	}
+}
+
 func raceGitHubTicket(t *testing.T, store ThreadStore) string {
 	t.Helper()
 	report := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", Body: "old", State: "open"}
@@ -71,6 +79,51 @@ func TestGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
 		assignment, err := store.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true, updated.Version)
 		if err != nil || assignment.Job == nil || assignment.Job.Request.Task != "updated" || assignment.Thread.Thread.GitHub.Changed || len(assignment.Thread.Jobs) != 1 {
 			t.Fatalf("current start: %v", err)
+		}
+	})
+}
+
+func TestGitHubTicketReconnected(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		ctx := t.Context()
+		github := store.(GitHubTicketStore)
+		report := GitHubIssue{ID: 123, Repository: "Octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}
+		ticket := Ticket{Repository: "widget", Task: "quoted", GitHub: &report}
+		s, _, err := store.CreateTicketAs("issue", "alice", ticket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := s.Thread.ID
+		if err := github.BindGitHubTickets(ctx, map[string]string{"other/widget": "widget"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.GetThreadForRepositories(id, []string{"widget"}); err != ErrNotFound {
+			t.Fatal("wrong project could read issue")
+		}
+		if _, err := store.AssignThreadAgentAs(id, "stale", "alice", false, "codex", true, report.Version); err != ErrIssueChanged {
+			t.Fatalf("detached start: %v", err)
+		}
+		if err := github.BindGitHubTickets(ctx, map[string]string{"other/widget": "widget", "octo/widget": "widget-2"}); err != nil {
+			t.Fatal(err)
+		}
+		ticket.Repository = "widget-2"
+		replayed, replay, err := store.CreateTicketAs("again", "bob", ticket)
+		if err != nil || !replay || replayed.Thread.ID != id {
+			t.Fatalf("duplicate import: %v", err)
+		}
+		start, err := store.AssignThreadAgentAs(id, "fresh", "alice", false, "codex", true, report.Version)
+		if err != nil || start.Job == nil || start.Job.Request.Repository != "widget-2" {
+			t.Fatalf("reconnected start: %v", err)
+		}
+		if err := github.BindGitHubTickets(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.GetThreadForRepositories(id, []string{"widget-2"}); err != ErrNotFound {
+			t.Fatal("historical job exposed report")
+		}
+		page, err := store.ListThreadsForRepositories(ctx, []string{"widget-2"}, OpenProjects{All: true}, 0, 0, 10)
+		if err != nil || len(page.Threads) != 0 {
+			t.Fatalf("historical job exposed title: %v", err)
 		}
 	})
 }

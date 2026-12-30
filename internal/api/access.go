@@ -483,7 +483,21 @@ func (v viewer) CanOpen(alias string) bool {
 // opensThread reports whether the person may open the project of a ticket and of all its runs. A follow-up can name
 // another project, and a ticket shows all its runs.
 func (v viewer) opensThread(thread restjobs.ThreadSnapshot) bool {
-	return v.CanOpen(restjobs.ThreadRepository(thread)) &&
+	alias := restjobs.ThreadRepository(thread)
+	if issue := thread.Thread.GitHub; issue != nil && !v.operator() {
+		// Even a ticket holder needs the original project. A missing token
+		// alone does not remove the connection or hide the saved report.
+		if v.h.github == nil {
+			return false
+		}
+		_, _, _, projects := v.h.github.snapshot()
+		if !slices.ContainsFunc(projects, func(p GitHubProject) bool {
+			return p.Alias == alias && strings.EqualFold(p.Repository, issue.Repository)
+		}) {
+			return false
+		}
+	}
+	return v.CanOpen(alias) &&
 		!slices.ContainsFunc(thread.Jobs, func(job restjobs.Snapshot) bool { return !v.CanOpen(job.Request.Repository) })
 }
 

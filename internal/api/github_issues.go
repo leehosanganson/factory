@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/issue/poller"
@@ -104,6 +105,9 @@ func (h *Handler) githubIssues(c routeCall) {
 			writeError(w, 400, "issue_too_large", "Issue too long for a ticket.")
 			return
 		}
+		// Keep the connection stable through creation, not during network I/O.
+		h.projectAddMu.Lock()
+		defer h.projectAddMu.Unlock()
 		current, _, ok := h.githubProject(alias)
 		if !ok || current != project || !h.viewerOf(c.caller).CanStartIn(alias) {
 			writeError(w, 404, "not_found", "Resource not found.")
@@ -142,7 +146,7 @@ func (h *Handler) githubIssues(c routeCall) {
 	for _, i := range issues {
 		choice := issueChoice{GitHubIssue: i}
 		if store != nil {
-			id, err := store.GitHubTicket(ctx, alias, i.Key())
+			id, err := store.GitHubTicket(ctx, i.Key())
 			if err != nil {
 				h.writeManagerError(w, err)
 				return
@@ -213,7 +217,7 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 		return false
 	}
 	project, token, connected := h.githubProject(s.Thread.Repository)
-	if !connected || project.Repository != old.Repository {
+	if !connected || !strings.EqualFold(project.Repository, old.Repository) {
 		return false
 	}
 	now := h.now()

@@ -55,6 +55,11 @@ async function issues(page: Page, refused: boolean) {
 }
 Given('a project with open GitHub issues', ({ page }) => issues(page, false));
 Given('a project whose GitHub token is refused', ({ page }) => issues(page, true));
+When('I filter the Board to overdue tickets', async ({ page }) => {
+  await page.getByRole('button', { name: 'Filter', exact: true }).click();
+  await choose(page, page.locator('#board-due-filter'), 'Overdue');
+  await page.keyboard.press('Escape');
+});
 When('I open GitHub issues from Backlog', async ({ page }) => {
   await page.getByRole('button', { name: 'Backlog 0' }).click();
   await page.getByRole('button', { name: 'Bring from GitHub' }).click();

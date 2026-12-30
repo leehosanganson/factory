@@ -169,7 +169,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 		return ThreadSnapshot{}, false, ErrManagerClosed
 	}
 	if ticket.GitHub != nil {
-		if id := m.githubTicketLocked(ticket.Repository, ticket.GitHub.Key()); id != "" {
+		if id := m.githubTicketLocked(ticket.GitHub.Key()); id != "" {
 			return m.threadSnapshotLocked(m.threads[id]), true, nil
 		}
 	}
@@ -297,7 +297,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 		}()
 	}
 	if deferStart {
-		if err := thread.checkIssueStart(); err != nil {
+		if err := thread.checkIssueStart(""); err != nil {
 			return AgentAssignment{}, err
 		}
 		assignmentID, err := newJobID()
@@ -356,7 +356,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 }
 
 func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request, key ...string) (Snapshot, error) {
-	if err := thread.checkIssueStart(); err != nil {
+	if err := thread.checkIssueStart(request.Repository); err != nil {
 		return Snapshot{}, err
 	}
 	if len(m.queue) >= m.config.QueueCapacity {

@@ -652,9 +652,13 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
   const target = drag?.from === 'todo' || drag?.from === 'backlog' ? 'work' : drag?.from === 'work' && heldRow && personWorking(heldRow) ? 'todo' : undefined;
   const sortedDrop = sortOrder !== 'newest' && !drag?.control && canTransfer(heldRow ?? undefined) &&
     (drag?.from === 'todo' && drag.over === 'backlog' || drag?.from === 'backlog' && drag.over === 'todo') ? drag.over : undefined;
+  const revealImports = useCallback(() => {
+    setOwnerFilter(value => value === 'none' ? value : 'any');
+    setDueFilter(value => value === 'none' ? value : 'any');
+  }, []);
   useEffect(() => {
-    if (imported) { toggleBacklog(true); onImported?.(); }
-  }, [imported, onImported, toggleBacklog]);
+    if (imported) { revealImports(); toggleBacklog(true); onImported?.(); }
+  }, [imported, onImported, revealImports, toggleBacklog]);
   const backlogRows = laneRows('backlog');
   const gap = (id: BoardLane) => drag?.over === id && drag.gap && <div aria-hidden="true" className="transfer-gap" style={drag.gap}/>;
   const backlog = <aside className="backlog-list" aria-labelledby="backlog-title" data-lane="backlog" data-drop={sortedDrop === 'backlog' ? 'assign' : undefined}>
@@ -668,7 +672,7 @@ export function ThreadBoard({ operator, imported, onImported, supportsBacklog, l
     </div>
     {!drag && <div className={backlogRows.length ? 'issue-entry' : 'issue-empty'}>
       {!backlogRows.length && <p className="muted">No tickets in Backlog</p>}
-      {canAdd && assign && <GitHubIssues empty={!backlogRows.length} projects={repositories!} csrf={assign.csrf} operator={!!operator} added={() => void onRefresh()}/>}
+      {canAdd && assign && <GitHubIssues empty={!backlogRows.length} projects={repositories!} csrf={assign.csrf} operator={!!operator} added={() => { revealImports(); void onRefresh(); }}/>}
     </div>}
     <div className="ticket-stack">{cards(backlogRows, 'backlog')}{gap('backlog')}</div>
   </aside>;
