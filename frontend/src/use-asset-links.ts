@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTabReturn } from './project-directory';
-import { readOnNews } from './read-on-news';
+import { readOnNews, readSignal } from './read-on-news';
 import { leftNoteSaved } from './live/leaving';
 import { api, type ApiError } from './api';
 import type { LinkedAsset } from './asset-links';
@@ -19,7 +19,8 @@ export function useAssetLinks(query: 'links' | 'linked_from', value?: string, ti
   const refresh = useRef<() => void>(undefined);
   useEffect(() => {
     if (!path) { setAnswer(undefined); return; }
-    const { soon, stop } = readOnNews(async (signal, page) => {
+    const { soon, stop } = readOnNews(async page => {
+      const signal = readSignal(page);
       try {
         await leftNoteSaved();
         if (page.aborted) return;

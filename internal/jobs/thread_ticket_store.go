@@ -54,6 +54,9 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := markThreadChanged(ctx, tx, threadID, personOrVia(principalID, ticket.Via)); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -130,6 +133,11 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	}
 	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if jobID != "" || current.Thread.Agent != agent {
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
 			return AgentAssignment{}, err
 		}
 	}
@@ -285,6 +293,9 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	if err := s.insertTicket(ctx, tx, threadID, principalID, ticket); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := markThreadChanged(ctx, tx, threadID, personOrVia(principalID, ticket.Via)); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	if err := insertCriteria(ctx, tx, threadID, principalID, ticket.Via, ticket.Criteria); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
@@ -393,6 +404,11 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	}
 	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if jobID != "" || current.Thread.Agent != agent {
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
 			return AgentAssignment{}, err
 		}
 	}

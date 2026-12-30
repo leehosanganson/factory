@@ -281,6 +281,7 @@ Feature: Tickets from the first idea to done
   Scenario: Keep an idea in Backlog until it is time to plan it
     Given the tickets "Water plants" and "Buy seeds" in "Garden"
     When I put "Water plants" in Backlog with the keyboard
+    Then I see when "Water plants" last changed in Backlog
     Then only "Buy seeds" is in Todo
     When I drag "Water plants" from Backlog above "Buy seeds"
     Then "Water plants" is above "Buy seeds" in Todo

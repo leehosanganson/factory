@@ -91,12 +91,16 @@ func moveThreadTx(ctx context.Context, tx *sql.Tx, id, actor, above, below strin
 	return nil
 }
 
-func setThreadColumn(column, value string) func(context.Context, *sql.Tx, string) error {
+func setThreadColumn(actor, column, value string) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET `+column+`=$1 WHERE id=$2`, value, id); err != nil {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET `+column+`=$1 WHERE id=$2 AND `+column+`<>$1`, value, id)
+		if err != nil {
 			return errors.New("persist Thread " + column)
 		}
-		return nil
+		if changed, _ := result.RowsAffected(); changed == 0 {
+			return nil
+		}
+		return markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actor})
 	}
 }
 
@@ -105,7 +109,7 @@ func (s *SQLiteStore) SetThreadPriorityAs(id, actorID string, operator bool, pri
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	return s.changeThreadAs(id, actorID, operator, setThreadColumn("priority", priority))
+	return s.changeThreadAs(id, actorID, operator, setThreadColumn(actorID, "priority", priority))
 }
 
 func (s *SQLiteStore) SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error) {
@@ -117,7 +121,7 @@ func (s *SQLiteStore) SetThreadLabelsAs(id, actorID string, operator bool, label
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	return s.changeThreadAs(id, actorID, operator, setThreadColumn("labels", encoded))
+	return s.changeThreadAs(id, actorID, operator, setThreadColumn(actorID, "labels", encoded))
 }
 
 func (s *SQLiteStore) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error) {
@@ -176,7 +180,7 @@ func (s *PostgresStore) SetThreadPriorityAs(id, actorID string, operator bool, p
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	return s.changeThreadAs(id, actorID, operator, false, setThreadColumn("priority", priority))
+	return s.changeThreadAs(id, actorID, operator, false, setThreadColumn(actorID, "priority", priority))
 }
 
 func (s *PostgresStore) SetThreadLabelsAs(id, actorID string, operator bool, labels []string) (ThreadSnapshot, error) {
@@ -188,7 +192,7 @@ func (s *PostgresStore) SetThreadLabelsAs(id, actorID string, operator bool, lab
 	if err != nil {
 		return ThreadSnapshot{}, err
 	}
-	return s.changeThreadAs(id, actorID, operator, false, setThreadColumn("labels", encoded))
+	return s.changeThreadAs(id, actorID, operator, false, setThreadColumn(actorID, "labels", encoded))
 }
 
 func (s *PostgresStore) MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error) {

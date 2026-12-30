@@ -27,7 +27,7 @@ func newAssetWorld(t *testing.T) (w *leakWorld, thread string, schedule string) 
 		case "read_page", "save_page":
 			return map[string]any{"page": page, "content": "# Plan <b>\n"}, true
 		case "search_pages":
-			return map[string]any{"results": []any{map[string]any{"file": assetPageFile, "title": "Plan <b>", "snippet": "", "notebook": openNotebook, "notebook_title": "Open notes"}}, "truncated": false, "limited": true}, true
+			return map[string]any{"results": []any{map[string]any{"file": assetPageFile, "title": "Plan <b>", "snippet": "", "updated_at": "2026-02-17T12:35:42Z", "notebook": openNotebook, "notebook_title": "Open notes"}}, "truncated": false, "limited": true}, true
 		}
 		return nil, false
 	}))
@@ -53,6 +53,15 @@ func (w *leakWorld) asset(caller leakCaller, id string) assetResponse {
 	var asset assetResponse
 	decodeStrict(w.t, w.must(caller, "GET", "/v1/assets/"+id, "").Body.Bytes(), &asset)
 	return asset
+}
+
+func TestFilteredSearchKeepsPageTime(t *testing.T) {
+	w, _, _ := newAssetWorld(t)
+	w.limit("alice")
+	body := w.notebooks(leakCaller{"bob", true}, "/search?q=plan")
+	if !strings.Contains(body, `"updated_at":"2026-02-17T12:35:42Z"`) {
+		t.Errorf("expected the visible page's time in %s", body)
+	}
 }
 
 func TestEveryAnswerNamesAnAssetTheSame(t *testing.T) {

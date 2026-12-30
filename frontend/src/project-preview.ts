@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { follow, noteNews, orderedReads } from './asset-news';
 import { NotebookError, type PageInfo, type PageList, type PageRead } from './notebook-api';
 import { readQueue } from './read-queue';
 import { notebookLoad, notebookLoadsAtOnce } from './resource-loads';
@@ -9,12 +10,12 @@ export const previewLoad = <T>(path: string, signal: AbortSignal, limit = notebo
   queued(() => notebookLoad<T>(path, signal), limit, signal);
 
 export const unavailable = 'Notes unavailable.';
-type Book = { pages?: PageInfo[]; pictures?: string[]; error?: string; pending?: boolean };
+type Book = { pages?: PageInfo[]; pictures?: NonNullable<PageList['pictures']>; error?: string; pending?: boolean };
 
 async function readBook(alias: string, signal: AbortSignal): Promise<Book> {
   try {
     const { pages, pictures } = await previewLoad<PageList>(`/${encodeURIComponent(alias)}/pages?links=true`, signal);
-    if (Array.isArray(pages)) return { pages, pictures: pictures?.map(({ file }) => file) };
+    if (Array.isArray(pages)) return { pages, pictures };
   } catch (error) {
     if (error instanceof NotebookError && error.code === 'not_found') return { error: 'Not available' };
   }
@@ -29,11 +30,11 @@ const keepPages = (answer: Book, before?: Book): Book => answer.error === unavai
 export function useProjectPages(aliases: string[], version: number) {
   const key = JSON.stringify(aliases);
   const [books, setBooks] = useState(new Map<string, Book>());
-  const controller = useRef<AbortController | null>(null);
+  const reload = useRef<(alias: string) => Promise<void>>(async () => {});
   useEffect(() => {
     const request = new AbortController();
-    controller.current = request;
     const { signal } = request;
+    const start = orderedReads();
     const names: string[] = JSON.parse(key);
     const answers = new Map<string, Book>();
     let timer: number | undefined;
@@ -45,30 +46,37 @@ export function useProjectPages(aliases: string[], version: number) {
       answers.clear();
       setBooks(previous => {
         const next = new Map(previous);
-        for (const [alias, result] of batch) {
-          next.set(alias, keepPages(result, previous.get(alias)));
-        }
+        for (const [alias, result] of batch) next.set(alias, keepPages(result, previous.get(alias)));
         return next;
       });
     }
-    setBooks(previous => new Map([...previous].filter(([alias]) => names.includes(alias))));
-    void Promise.all(names.map(async alias => {
+    async function load(alias: string, batch = false) {
+      const current = start(alias);
+      answers.delete(alias);
       const answer = await readBook(alias, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || !current()) return;
       answers.set(alias, answer);
-      timer ??= window.setTimeout(publish, 300);
-    })).then(publish);
-    return () => { request.abort(); window.clearTimeout(timer); };
+      if (batch) timer ??= window.setTimeout(publish, 300);
+      else publish();
+    }
+    reload.current = load;
+    setBooks(previous => new Map([...previous].filter(([alias]) => names.includes(alias))));
+    void Promise.all(names.map(alias => load(alias, true))).then(publish);
+    const stop = follow(noteNews, async changed => {
+      for (const alias of names) {
+        if (signal.aborted) return;
+        if (!changed || changed.includes(alias)) await load(alias);
+      }
+    });
+    return () => { stop(); request.abort(); window.clearTimeout(timer); };
   }, [key, version]);
-  async function retry(alias: string) {
-    const signal = controller.current!.signal;
+  function retry(alias: string) {
     setBooks(previous => new Map(previous).set(alias, { ...previous.get(alias), pending: true }));
-    const answer = await readBook(alias, signal);
-    if (!signal.aborted) setBooks(previous => new Map(previous).set(alias, keepPages(answer, previous.get(alias))));
+    return reload.current(alias);
   }
   const pages = aliases.flatMap(folder => (books.get(folder)?.pages ?? []).map(page => ({ folder, page })))
     .sort((a, b) => Date.parse(b.page.updated_at) - Date.parse(a.page.updated_at));
-  const pictures = aliases.flatMap(folder => (books.get(folder)?.pictures ?? []).map(file => ({ folder, file })));
+  const pictures = aliases.flatMap(folder => (books.get(folder)?.pictures ?? []).map(({ file, updated_at }) => ({ folder, file, updated_at })));
   return { books, pages, pictures, retry, loading: aliases.some(alias => !books.has(alias)) };
 }
 

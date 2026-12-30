@@ -258,7 +258,7 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 		return err
 	}
 	var current, next string
-	if err = tx.QueryRowContext(ctx, `SELECT generation,state,`+nextCheck+` FROM factory_deliveries d WHERE ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND changed_at >= now()-interval '2 minutes' AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil).Scan(&a.Generation, &current, &next); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT generation,state,`+nextCheck+` FROM factory_deliveries d WHERE (NOT $7 OR state='sending') AND ($6 OR (state='sending' AND NOT allowed)) AND job_id=$1 AND worker_id=$2 AND version=$3 AND boot_id=$4 AND owner_hash=$5 AND changed_at >= now()-interval '2 minutes' AND `+deliveryState+` IN ('sending','checking') FOR UPDATE`, id, worker, version, boot, hash[:], report == nil, reason != "").Scan(&a.Generation, &current, &next); err != nil {
 		return ErrStaleAttempt
 	}
 	state := "uncertain"
@@ -301,7 +301,9 @@ func (s *PostgresStore) ResolveCheckedDelivery(ctx context.Context, id, worker, 
 	failure := FailurePublish
 	if absent {
 		failure = FailurePushRefused
-		if reason != "" {
+		if current != "sending" {
+			failure = FailureNotFound
+		} else if reason != "" {
 			failure = reason
 		}
 		if report != nil {

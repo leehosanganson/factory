@@ -103,13 +103,13 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 
 func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (Outcome, error) {
 	if ctx == nil || ctx.Err() != nil {
-		return Outcome{}, errors.New("provider request canceled")
+		return Outcome{}, ErrNotSent
 	}
 	if err := validateRequest(request); err != nil {
-		return Outcome{}, err
+		return Outcome{}, errors.Join(ErrNotSent, err)
 	}
 	if g == nil || g.client == nil || g.token == "" || (g.push == nil && g.pushWithToken == nil) || validateProviderURL(g.apiURL) != nil {
-		return Outcome{}, errors.New("GitHub provider is not configured")
+		return Outcome{}, ErrNotSent
 	}
 	branch := JobBranch(request.JobID)
 	if request.PullNumber > 0 {
@@ -132,6 +132,12 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		pushErr = g.push(ctx, request.Repository, request.Worktree, branch)
 	}
 	if pushErr != nil {
+		if errors.Is(pushErr, ErrNotSent) {
+			return Outcome{}, ErrNotSent
+		}
+		if errors.Is(pushErr, ErrWorkflowPermission) {
+			return Outcome{}, ErrWorkflowPermission
+		}
 		if errors.Is(pushErr, ErrPushRefused) {
 			if request.PullNumber > 0 {
 				pr, err := g.readContinuation(ctx, request)

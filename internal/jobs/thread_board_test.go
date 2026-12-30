@@ -23,6 +23,15 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 	return len(files)
 }
 
+func rewindLastUpdated(postgres bool) []string {
+	trigger := `DROP TRIGGER factory_job_status_time`
+	if postgres {
+		trigger = `DROP FUNCTION factory_job_status_changed CASCADE`
+	}
+	return []string{trigger, `ALTER TABLE factory_jobs DROP COLUMN status_changed_at`, `ALTER TABLE factory_threads DROP COLUMN changed_at`,
+		`ALTER TABLE factory_threads DROP COLUMN changed_by`, `ALTER TABLE factory_threads DROP COLUMN changed_by_kind`}
+}
+
 // rewindBoardMigration removes everything the board migration and the later ones added, so a test can write
 // rows as an older version did and migrate them again.
 func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
@@ -30,6 +39,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	t.Helper()
 	statements := []string{`DROP TABLE factory_work_copies`, `DROP TABLE factory_asset_ids`, `DROP TABLE factory_files`, `ALTER TABLE factory_schedules DROP COLUMN time_zone`, `DROP TABLE factory_events`, `DROP TABLE factory_canvas_places`, `DROP TABLE factory_agent_keys`, `ALTER TABLE factory_threads DROP COLUMN via`, `ALTER TABLE factory_thread_entries DROP COLUMN via`, `DROP TABLE factory_project_group_folders`, `DROP TABLE factory_project_groups`, `ALTER TABLE factory_threads DROP COLUMN kept_job_id`, `ALTER TABLE factory_schedules DROP COLUMN pause_reason`, `DROP TABLE factory_project_members`, `DROP TABLE factory_project_access`, `ALTER TABLE factory_goals DROP COLUMN owner`, `ALTER TABLE factory_goals DROP COLUMN due_date`, `DROP TABLE factory_dashboard_links`, `DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
 	statements = append(statements, `DROP INDEX factory_plans`, `ALTER TABLE factory_threads DROP COLUMN plan_goal`)
+	statements = append(statements, rewindLastUpdated(postgres)...)
 	collect := func(query, format string) {
 		rows, err := db.Query(query)
 		if err != nil {

@@ -14,6 +14,12 @@ Feature: Find things again
     And I choose the note "Seeds to buy"
     Then the note says "Tomatoes and basil."
 
+  Scenario: See when a note found by its text changed
+    Given the note "Seeds to buy" that says "Tomatoes and basil."
+    When I open Assets
+    And I show "All" and search for "tomatoes"
+    Then the list shows when "Seeds to buy" changed
+
   Scenario: Open a note by its ID
     Given the note "Seeds to buy" that says "Tomatoes and basil."
     When I write down the ID of the note

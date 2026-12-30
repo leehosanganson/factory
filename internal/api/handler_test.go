@@ -1198,7 +1198,8 @@ func TestDashboardOperatorThreadListUsesSafeProjectionAndPagination(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.AssignThreadOwnerAs(current.Thread.ID, "bob", false, ""); err != nil {
+	current, err = manager.AssignThreadOwnerAs(current.Thread.ID, "bob", false, "")
+	if err != nil {
 		t.Fatal(err)
 	}
 

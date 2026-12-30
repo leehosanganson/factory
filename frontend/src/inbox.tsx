@@ -1,6 +1,6 @@
 import { SlidingList } from './sliding';
 import { useClockWords } from './card-clock';
-import { date, shortAgo } from './dates';
+import { date, shortAge } from './dates';
 import { Face } from './face';
 import { useFolderLabel } from './folder-names';
 import { Icon, type IconName } from './icons';
@@ -17,7 +17,7 @@ const timed: Record<string, string> = { comment: 'Commented ', assigned: 'Assign
 function NoticeRow({ item, thread, asked, unread, agent, canAnswer, open }: {
   item: Notification; thread?: Thread; asked: boolean; unread: boolean; agent?: string; canAnswer: boolean; open: SelectCard;
 }) {
-  const ago = useClockWords(() => shortAgo(item.created_at));
+  const ago = useClockWords(() => shortAge(Date.parse(item.created_at)));
   const folder = useFolderLabel();
   const title = thread ? threadLabel(thread) : item.title || `Ticket from ${date(item.created_at)}`;
   const question = thread ? answerPending(thread) : asked;

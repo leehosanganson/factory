@@ -23,7 +23,7 @@ func (s *SQLiteStore) FinishKeptThreadAs(id, principalID string, operator bool, 
 }
 
 func (s *SQLiteStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
-	return s.changeThreadAs(id, principalID, operator, reopenKeptThread(keptID, false))
+	return s.changeThreadAs(id, principalID, operator, reopenKeptThread(principalID, keptID, false))
 }
 
 func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
@@ -101,7 +101,7 @@ func (s *PostgresStore) FinishKeptThreadAs(id, principalID string, operator bool
 
 func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool, keptID string) (ThreadSnapshot, error) {
 	// The admission lock decides whether a waiting ticket starts first or is held again.
-	return s.changeThreadAs(id, principalID, operator, true, reopenKeptThread(keptID, true))
+	return s.changeThreadAs(id, principalID, operator, true, reopenKeptThread(principalID, keptID, true))
 }
 
 func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string) (ThreadSnapshot, error) {
@@ -166,7 +166,7 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 }
 
 // reopenKeptThread opens a Thread that keeping this Job's pages finished, and leaves every other Thread as it is.
-func reopenKeptThread(keptID string, postgres bool) func(context.Context, *sql.Tx, string) error {
+func reopenKeptThread(actorID, keptID string, postgres bool) func(context.Context, *sql.Tx, string) error {
 	return func(ctx context.Context, tx *sql.Tx, id string) error {
 		goal, err := readPlan(tx.QueryRowContext(ctx, planningGoalSQL+` AND kept_job_id=$2 AND kept_job_id<>''`, id, keptID))
 		if err != nil {
@@ -192,6 +192,9 @@ func reopenKeptThread(keptID string, postgres bool) func(context.Context, *sql.T
 			return errors.New("reopen Thread")
 		}
 		if reopened, err := result.RowsAffected(); err != nil || reopened == 0 {
+			return err
+		}
+		if err := markThreadChanged(ctx, tx, id, Changer{ChangerPerson, actorID}); err != nil {
 			return err
 		}
 		dialect := sqliteProjectSQL

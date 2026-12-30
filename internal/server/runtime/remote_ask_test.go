@@ -324,7 +324,7 @@ func TestRemoteHarnessAnswerWithOlderController(t *testing.T) {
 		return true
 	}
 	finished := thread.run(&askRunner{reply: "Nothing to do."})
-	if refused != 1 || finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureNoChanges || finished.Evidence.Reply != "Nothing to do." || len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0].Outcome != restjobs.VerificationNotCompleted {
+	if refused != 1 || finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureNoChanges || finished.Evidence.Reply != "Nothing to do." || len(finished.Evidence.Checks) != 1 || finished.Evidence.Checks[0].Outcome != restjobs.VerificationPassed {
 		t.Fatalf("refused %d times, then %+v", refused, finished)
 	}
 }

@@ -2,9 +2,10 @@ import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, IconButton } from './icons';
 import { Sheet } from './layer';
-import { PageLinkContext } from './page-links';
+import { PageLinkContext, usePictureTime } from './page-links';
 import { AssetLinks } from './asset-links';
 import { linkedPicture } from './page-names';
+import { UpdatedLine } from './updated';
 import './styles/pictures.css';
 
 // PictureFolder is where the pictures of the Markdown under it are read, below the notebook's address. A review sets it.
@@ -12,7 +13,7 @@ export const PictureFolder = createContext('pictures');
 
 export const ProjectPictures = createContext<ReadonlyMap<string, string | null> | null>(null);
 
-export function Picture({ address, alt, notebook }: { address: string; alt: string; notebook?: string }) {
+export function Picture({ address, alt, notebook, updated }: { address: string; alt: string; notebook?: string; updated?: string }) {
   const context = useContext(PageLinkContext);
   const folder = useContext(PictureFolder);
   const pictures = useContext(ProjectPictures);
@@ -26,10 +27,22 @@ export function Picture({ address, alt, notebook }: { address: string; alt: stri
   }
   if (!name || !file) return <>{alt || 'Picture'}</>;
   const src = `/ui/api/v1/folder/notebooks/${encodeURIComponent(name)}/${folder}/${encodeURIComponent(file)}`;
-  return <PagePicture key={src} src={src} alt={alt} />;
+  return <PagePicture key={src} src={src} alt={alt} updated={updated} notebook={folder === 'pictures' ? name : undefined} file={file} />;
 }
 
-function PagePicture({ src, alt, original }: { src: string; alt: string; original?: string }) {
+type PictureProps = { src: string; alt: string; updated?: string; notebook?: string; file?: string; original?: string };
+
+export function PictureViewer({ src, alt, updated, notebook, file, close }: PictureProps & { close: () => void }) {
+  const time = usePictureTime(notebook, file, !updated);
+  return createPortal(<Sheet open label={alt || 'Picture'} className="picture-view" onClose={close}>
+    <IconButton icon="close" label="Close" onClick={close} />
+    <img src={src} alt={alt} />
+    <UpdatedLine time={updated ?? time}/>
+  </Sheet>, document.body);
+}
+
+function PagePicture(props: PictureProps) {
+  const { src, alt, original } = props;
   const [loaded, setLoaded] = useState<'waiting' | 'missing' | 'ready'>('waiting');
   const [open, setOpen] = useState(false);
   if (loaded === 'missing') return <a className="missing-picture" href={original ?? src} target="_blank" rel="noopener noreferrer"><span role="img" aria-label={`Missing picture: ${alt}`}><Icon name="warning" />{alt || 'Missing picture'}</span></a>;
@@ -37,10 +50,7 @@ function PagePicture({ src, alt, original }: { src: string; alt: string; origina
     <button type="button" className="page-picture" data-loading={loaded === 'waiting'} aria-label={alt || 'Picture'} aria-haspopup="dialog" onClick={() => setOpen(true)}>
       <img src={src} loading="lazy" decoding="async" alt={alt} onLoad={() => setLoaded('ready')} onError={() => setLoaded('missing')} />
     </button>
-    {open && createPortal(<Sheet open label={alt || 'Picture'} className="picture-view" onClose={() => setOpen(false)}>
-      <IconButton icon="close" label="Close" onClick={() => setOpen(false)} />
-      <img src={src} alt={alt} />
-    </Sheet>, document.body)}
+    {open && <PictureViewer {...props} close={() => setOpen(false)} />}
   </>;
 }
 

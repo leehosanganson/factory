@@ -35,14 +35,14 @@ type PageMatch struct {
 	Snippet string `json:"snippet"`
 }
 
-// SearchResult is a page found by a search, with its notebook.
+// SearchResult names the notebook and, on newer Workers, the page file's modification time.
 type SearchResult struct {
 	PageMatch
-	Notebook      string `json:"notebook"`
-	NotebookTitle string `json:"notebook_title"`
+	Notebook      string    `json:"notebook"`
+	NotebookTitle string    `json:"notebook_title"`
+	UpdatedAt     time.Time `json:"updated_at,omitzero"`
 	content       string
 	titleMatch    bool
-	updated       time.Time
 }
 
 // PageSearch is a search's answer. Truncated says that more pages may match than it returns.
@@ -100,7 +100,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 			content := PageBody(contents[page.Path])
 			found, titleMatch := matchWords(strings.ToLower(page.Title), strings.ToLower(content), words)
 			if found {
-				answer.Results = append(answer.Results, SearchResult{PageMatch: pageMatch(page), Notebook: name, NotebookTitle: meta.Title, content: content, titleMatch: titleMatch, updated: page.UpdatedAt})
+				answer.Results = append(answer.Results, SearchResult{PageMatch: pageMatch(page), Notebook: name, NotebookTitle: meta.Title, content: content, titleMatch: titleMatch, UpdatedAt: page.UpdatedAt})
 			}
 		}
 	}
@@ -116,7 +116,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 			}
 			return 1
 		}
-		return b.updated.Compare(a.updated)
+		return b.UpdatedAt.Compare(a.UpdatedAt)
 	})
 	if len(answer.Results) > maxSearchResults {
 		answer.Results = answer.Results[:maxSearchResults]

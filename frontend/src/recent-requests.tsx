@@ -3,7 +3,7 @@ import { announce } from './announcer';
 import { date, shortDate } from './dates';
 import type { Job } from './request-review';
 import { jobStatus, StatusChip } from './status';
-import { updatedAgo } from './thread-card';
+import { updatedAgo } from './dates';
 
 // recentRequestsStep is how many tickets Recent tickets shows at first, and how many more each Show more tickets adds.
 const recentRequestsStep = 10;

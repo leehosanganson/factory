@@ -1,4 +1,6 @@
 import { TicketHeader, useOpenColumn } from './request-peek';
+import { UpdatedLine } from './updated';
+import { updatedAgo } from './dates';
 import { ProjectPictureMark } from './project-pictures';
 import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
@@ -12,7 +14,7 @@ import { Icon, IconButton, IconLink } from './icons';
 import { useChangeRequest, type PublishingProvider } from './change-request';
 import { RunPlace, runPlaces, TrustLine, type RunDetails } from './trust-line';
 import { RunSteps, type AgentStep } from './live-step';
-import { AgentChip, updatedAgo, threadLabel, type CardAction, type Thread } from './thread-card';
+import { AgentChip, threadLabel, type CardAction, type Thread } from './thread-card';
 import { useTicketPresence } from './ticket-presence';
 import { answerPending, jobStatus, personWorking, requestStatus, StateMark, StatusChip } from './status';
 import { userHref } from './route';
@@ -323,7 +325,7 @@ function ReviewLine({ review, documents }: { review: PullRequestReview; document
   const { state, by, at } = review;
   const actor = review.factory_by ? ' by ' + review.factory_by : by ? ' by @' + by : '';
   const when = at && new Date(at);
-  const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).toLowerCase()}</time></>;
+  const time = when && <>, <time dateTime={at} title={when.toLocaleString()}>{updatedAgo(when).replace('Just', 'just')}</time></>;
   switch (state) {
     case 'approved': return <>Approved{actor} on GitHub{time}.</>;
     case 'changes_requested': return <>Changes requested{actor} on GitHub.</>;
@@ -897,8 +899,6 @@ export function RequestReview(props: ReviewProps) {
   const details = (
     <details className="request-details technical-details">
       <summary>Details</summary>
-      {/* A card leaves the time out when its row is full, so it is always here. */}
-      <p>Updated {date(thread.updated_at)}</p>
       {!canAssign && <p>Owner: {thread.owner ? <a href={userHref('person', thread.owner)}>{ownerLabel(thread)}</a> : ownerLabel(thread)}</p>}
       {/* The owner reviews the work, even when the run has no saved agent assignment. */}
       {canAssign && assignee && <span className="assignee-field is-quiet">
@@ -944,6 +944,7 @@ export function RequestReview(props: ReviewProps) {
       {threadLabel(thread)}
     </h2>
   );
+  const updated = <UpdatedLine time={thread.updated_at} by={thread.updated_by}/>;
   // One set of elements for both layouts: beside the discussion where there is room, and in line with it where there is not.
   const side = (
     <div className="ticket-side">
@@ -983,7 +984,7 @@ export function RequestReview(props: ReviewProps) {
       {ticketAssets.section}
     </div>
   );
-  const frame = { heading, side, details };
+  const frame = { heading: <>{heading}{updated}</>, side, details };
   return (
     <div className="thread-result" ref={ticket}>
       <TicketHeader>

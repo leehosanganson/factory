@@ -92,7 +92,7 @@ func TestChangeSummaryShowsWhatChangedAndHowItWasChecked(t *testing.T) {
 	for _, want := range []string{
 		"## Summary\n\nI moved the button above the fold.",
 		"## Task\n\n> fix the login button\n> it should work on phones\n",
-		"- ✅ `check-01` passed\n- ❌ `check-02` failed\n- ⚪ `check-03` did not run\n- ✅ `go test ./...` passed\n",
+		"- ✅ `check-01` passed\n- ❌ `check-02` failed\n- ⚪ `check-03` did not finish\n- ✅ `go test ./...` passed\n",
 		"Opened by Factory job `" + testJobID + "`.",
 	} {
 		if !strings.Contains(summary, want) {
