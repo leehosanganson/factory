@@ -132,9 +132,6 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if !validIssueStart(current.Thread.GitHub, agent, start, issueVersion) {
-		return AgentAssignment{}, ErrIssueChanged
-	}
 	jobID := ""
 	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=? WHERE id=?`, agent, id); err != nil {
@@ -144,7 +141,14 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
+	request, ok := assignmentRequest(current, agent)
+	run := ok && start && !deferred && !repeatsAssignment(current, key, agent)
+	if run || deferred {
+		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, issueVersion, deferred); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if run {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -174,12 +178,28 @@ func (s *SQLiteStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, op
 	return result, nil
 }
 
+// Only a person's explicit start supplies a review. A failed admission rolls it back.
+func prepareIssueStart(ctx context.Context, tx *sql.Tx, id string, issue *GitHubIssue, version []string, deferred bool) error {
+	if issue == nil {
+		return nil
+	}
+	if len(version) == 1 {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET github_reviewed=$1 WHERE id=$2`, version[0], id); err != nil {
+			return err
+		}
+	}
+	if deferred {
+		return checkIssueStartTx(ctx, tx, id)
+	}
+	return nil
+}
+
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of AdmitThreadAs.
 func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
 	if err := checkStart(ctx, tx, threadID); err != nil {
 		return "", err
 	}
-	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)
+	jobID, err := s.enqueueTicketJobTx(ctx, tx, threadID, submitter, request)
 	if err != nil {
 		return "", err
 	}
@@ -192,7 +212,10 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 	return jobID, recordStarterTx(ctx, tx, threadID, starter, false)
 }
 
-func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
+func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
+	if err := checkIssueStartTx(ctx, tx, threadID); err != nil {
+		return "", err
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return "", err
 	}
@@ -421,9 +444,6 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if !validIssueStart(current.Thread.GitHub, agent, start, issueVersion) {
-		return AgentAssignment{}, ErrIssueChanged
-	}
 	jobID := ""
 	// The factory_cancel_waiting_start trigger ends the earlier waiting start, so save the agent before a new one.
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, id); err != nil {
@@ -433,7 +453,14 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
+	request, ok := assignmentRequest(current, agent)
+	run := ok && start && !deferred && !repeatsAssignment(current, key, agent)
+	if run || deferred {
+		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, issueVersion, deferred); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if run {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -468,7 +495,7 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 	if err := checkStart(ctx, tx, threadID); err != nil {
 		return "", err
 	}
-	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)
+	jobID, err := s.enqueueTicketJobTx(ctx, tx, threadID, submitter, request)
 	if err != nil {
 		return "", err
 	}
@@ -481,7 +508,10 @@ func (s *PostgresStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID,
 	return jobID, recordStarterTx(ctx, tx, threadID, starter, true)
 }
 
-func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
+func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
+	if err := checkIssueStartTx(ctx, tx, threadID); err != nil {
+		return "", err
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return "", err
 	}

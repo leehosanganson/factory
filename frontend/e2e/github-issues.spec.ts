@@ -27,6 +27,7 @@ test('The project picker distinguishes setup, refusal and an empty list', async 
 
 test('Retry keeps a missing issue visible until explicitly deselected', async ({ page }) => {
   await openProjects(page, { projects: [project('p1', 'Bakery', ['bakery'])], address: '#project/p1', role: 'operator' });
+  await page.setViewportSize({ width: 390, height: 844 });
   let closed = false;
   await page.route('**/projects/bakery/github-issues*', route => {
     if (route.request().method() === 'POST') {
@@ -41,8 +42,14 @@ test('Retry keeps a missing issue visible until explicitly deselected', async ({
   await picker.getByLabel('Select #1').check();
   await picker.getByLabel('Select #2').check();
   await picker.getByText('Add to Backlog').click();
+  await expect(picker.getByText('#1: Issue closed or unavailable')).toBeVisible();
+  const missing = picker.locator('.issue-row').filter({ hasText: 'Report 1' });
+  await expect(missing.getByText('Not added')).toBeVisible();
+  await expect(picker.getByText('Not added')).toHaveCount(1);
+  if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: '../bin/pictures/failed390.png', animations: 'disabled' });
   await picker.getByText('Try again').click();
   await expect(picker.getByText('Try again')).toHaveCount(0);
+  await expect(missing.getByText('Not added')).toBeVisible();
   await expect(picker.getByLabel('Select #1')).toBeChecked();
   await picker.getByLabel('Select #1').uncheck();
   await expect(picker.locator('footer').getByText('1 selected')).toBeVisible();
@@ -53,7 +60,7 @@ for (const width of [390, 820, 1024, 1440]) test(`Choose GitHub issues across pa
   const state = await mockTickets(page, [todoRow('todo', 'Local ticket', { backlog: false })]);
   const repository = 'octo/fixture';
   const issues = ['Keep filters after reload', 'Show totals in exports', 'Sort dates newest first', 'Restore keyboard shortcuts', 'x'.repeat(140)].map((title, i) => ({
-    id: 100 - i, number: 42 - i, repository, title, body: 'Read **this report**. <script>alert(1)</script>', state: 'open', url: `https://github.com/${repository}/issues/${42 - i}`,
+    id: 100 - i, number: 42 - i, repository, title, version: 'v1', body: 'Read **this report**. <script>alert(1)</script>', state: 'open', url: `https://github.com/${repository}/issues/${42 - i}`,
   }));
   const imported: number[] = [];
   await page.route('**/projects/*/github-issues*', async route => {

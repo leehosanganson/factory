@@ -95,7 +95,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	return addThreadJobSQLite(context.Background(), s.db, s.config, threadID, key, principalID, request)
+	return s.addThreadJob(context.Background(), threadID, key, principalID, request)
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {

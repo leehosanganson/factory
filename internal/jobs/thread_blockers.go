@@ -51,8 +51,6 @@ type BlockerLinks struct {
 	Reason             string
 }
 type PendingStart struct {
-	// IssueVersion is supplied only after a fresh read at release time.
-	IssueVersion                               string
 	ThreadID, Agent, RequestedBy, AssignmentID string
 	// Repository is set by ReadyStarts.
 	Repository string
@@ -311,9 +309,6 @@ func (m *LocalManager) ReleaseStart(p PendingStart, reason string) error {
 	if t.agent != p.Agent || t.completedAt != nil || t.startedAt != nil || len(t.jobIDs) > 0 {
 		t.pending = nil
 		return nil
-	}
-	if t.ticket != nil && !t.ticket.GitHub.accepts(p.IssueVersion) {
-		reason = CannotStart
 	}
 	if !m.people.Load().mayStart(p.RequestedBy, t.submitter, t.owner) {
 		reason = CannotStart

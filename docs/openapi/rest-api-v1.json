@@ -598,14 +598,14 @@
       "parameters": [{"name":"alias","in":"path","required":true,"schema":{"type":"string"}}],
       "get": {
         "operationId": "browseGitHubIssues",
-        "summary": "List open issues in a connected public repository where this person can create tickets",
+        "summary": "List open issues in a connected public or private repository visible through project access",
         "security": [{"dashboardSession":[]}],
         "parameters": [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}}],
         "responses": {
           "200": {"description":"One GitHub page excluding pull requests. Even an empty page can have a next page.","content":{"application/json":{"schema":{"type":"object","required":["repository","issues","has_more"],"properties":{"repository":{"type":"string"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/GitHubIssue"}},"has_more":{"type":"boolean"}}}}}},
           "400": {"$ref":"#/components/responses/BadInput"},
           "401": {"$ref":"#/components/responses/AuthenticationRequired"},
-          "403": {"description":"Repository not confirmed public or Issues permission missing"},
+          "403": {"description":"Issues permission missing"},
           "404": {"$ref":"#/components/responses/HiddenOrMissing"},
           "405": {"description":"Method not allowed"},
           "409": {"description":"Connection needed or repository unavailable"},
@@ -615,14 +615,14 @@
       },
       "post": {
         "operationId": "importGitHubIssue",
-        "summary": "Recheck a public issue and return its existing ticket (including Issue intake) or a new idle Backlog ticket",
+        "summary": "Recheck an issue and return its existing ticket (including Issue intake) or a new idle Backlog ticket",
         "security": [{"dashboardSession":[]}],
         "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["repository","number","id"],"properties":{"repository":{"type":"string"},"number":{"type":"integer","minimum":1},"id":{"type":"integer","format":"int64","minimum":1}}}}}},
         "responses": {
-          "200": {"description":"Ticket identity. A replay leaves the ticket in its current state.","content":{"application/json":{"schema":{"type":"object","required":["ticket","replayed"],"properties":{"ticket":{"type":"string"},"replayed":{"type":"boolean"}}}}}},
+          "200": {"description":"Ticket identity. Concurrent imports wait for the repository reader and return the same ticket. A replay leaves it in its current state.","content":{"application/json":{"schema":{"type":"object","required":["ticket","replayed"],"properties":{"ticket":{"type":"string"},"replayed":{"type":"boolean"}}}}}},
           "400": {"$ref":"#/components/responses/BadInput"},
           "401": {"$ref":"#/components/responses/AuthenticationRequired"},
-          "403": {"description":"Repository not confirmed public, Issues permission missing or invalid dashboard request"},
+          "403": {"description":"Issues permission missing or invalid dashboard request"},
           "404": {"$ref":"#/components/responses/HiddenOrMissing"},
           "405": {"description":"Method not allowed"},
           "409": {"description":"Connection needed, issue unavailable, changed or closed"},
@@ -3354,7 +3354,7 @@
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The request does not exist or this principal may not set its agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
-          "409": { "description": "thread_closed when the request is completed, or idempotency_conflict when the key was used with another agent or start choice.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "issue_changed or issue_unavailable for an unreviewed or unreadable report, thread_closed when the request is completed, or idempotency_conflict when the key was used with another agent or start choice.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -4560,7 +4560,7 @@
           },
           "405": { "description": "Method not allowed." },
           "409": {
-            "description": "thread_blocked if this would start a waiting ticket, idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
+            "description": "issue_changed for a start without a current open reviewed issue, thread_blocked if this would start a waiting ticket, idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
           },
           "413": {
             "description": "Body too large"
@@ -4591,7 +4591,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The Thread does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "The ticket is waiting (thread_blocked), a Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "An imported issue is not open and reviewed at its current version (issue_changed), the ticket is waiting (thread_blocked), a Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "$ref": "#/components/responses/NotReady" },
@@ -5430,7 +5430,7 @@
       },
       "GitHubIssue": {
         "type":"object",
-        "description":"Read-only GitHub report. Title, body and labels are untrusted text. Ticket is present for an already imported issue in the picker when visible.",
+        "description":"Read-only GitHub report. Title, body and labels are untrusted text. If refreshed text exceeds the task limit, the state and link are current but the ticket shows the last saved text and an empty version. Ticket is present for an already imported issue in the picker when visible.",
         "required":["repository","id","number","title","body","state","url","version"],
         "properties": {
           "repository":{"type":"string"}, "id":{"type":"integer","format":"int64"}, "number":{"type":"integer"},
@@ -6941,7 +6941,7 @@
               "type": "object", "required": [ "agent", "reason" ],
               "properties": {
                 "agent": { "type": "string" },
-                "reason": { "type": "string", "enum": [ "pending", "ticket_limit", "person_limit", "comment_limit", "not_ready", "queue_full", "registry_full", "task_limit" ] }
+                "reason": { "type": "string", "enum": [ "pending", "ticket_limit", "person_limit", "comment_limit", "not_ready", "queue_full", "registry_full", "task_limit", "review_required" ] }
               }
             }
           },
@@ -7455,7 +7455,7 @@
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
-          "issue_version": { "type": "string", "description": "For a GitHub ticket, a person must send the version from the open report to start work. The server checks the public issue again and verifies the version under the admission lock. A stale report returns 409 issue_changed. A failed check returns 409 issue_unavailable. A blocked start also needs a fresh check when its last blocker clears." },
+          "issue_version": { "type": "string", "description": "When a person starts an imported ticket, provide the version shown on the ticket. The server reads GitHub again and records that review only if the start or waiting assignment succeeds. Agents cannot record a review. All job admissions, including handoffs, comments and released starts, require an open issue with the same reviewed version in the store. They do not fetch GitHub. A stale report returns 409 issue_changed; a failed read returns 409 issue_unavailable." },
           "start": { "type": "boolean", "default": true, "description": "Only people may set this. Set false to restore an assignment without starting work." },
           "agent": { "type": "string", "maxLength": 64, "pattern": "^([A-Za-z0-9][A-Za-z0-9_-]*)?$", "description": "A configured agent name, automatic to let Factory choose, or an empty string to clear the agent. Required." }
         }

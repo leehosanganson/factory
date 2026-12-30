@@ -252,7 +252,36 @@ export class Factory {
     return { oidc: { name: 'Authentik', issuer, client_id: 'factory-web', client_secret_file: this.file('client-secret', randomBytes(32).toString('hex')) } };
   }
 
+  private issues?: PlainServer;
+
+  // Terminate the Controller's HTTPS requests locally. No proxy request is forwarded.
+  private async githubIssues() {
+    const key = join(this.root, 'issues.key');
+    const cert = join(this.root, 'issues.crt');
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=api.github.com', '-addext', 'subjectAltName=DNS:api.github.com'], { stdio: 'ignore' });
+    const issue = { id: 101, number: 42, title: 'Restore the date filter', body: 'Keep the chosen month.', state: 'open', html_url: 'https://github.com/octo/gadgets/issues/42', updated_at: '2026-01-02T03:04:05Z' };
+    const replies = new Map<string, object>([
+      ['/user', { login: 'octo', id: 1 }],
+      ['/repos/octo/gadgets', { private: true, default_branch: 'main', permissions: { push: true } }],
+      ['/repos/octo/gadgets/issues', [issue]],
+      ['/repos/octo/gadgets/issues/42', issue],
+    ]);
+    const github = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+      const reply = req.method === 'GET' && replies.get(req.url?.split('?')[0] ?? '');
+      res.writeHead(reply ? 200 : 404, { 'Content-Type': 'application/json' }).end(JSON.stringify(reply));
+    });
+    const port = await freePort();
+    this.issues = createPlainServer().on('connect', (req, socket) => {
+      if (req.url !== 'api.github.com:443') return socket.destroy();
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      github.emit('connection', socket);
+    });
+    await new Promise<void>(done => this.issues?.listen(port, '127.0.0.1', done));
+    return { HTTPS_PROXY: 'http://127.0.0.1:' + port, SSL_CERT_FILE: cert };
+  }
+
   async start(tags: string[]) {
+    const github = tags.includes('@githubIssues') ? await this.githubIssues() : undefined;
     if (tags.includes('@refused')) await this.refusePushes();
     const signIn = tags.includes('@oidc') ? await this.teamService() : undefined;
     const database = this.folder('database');
@@ -275,7 +304,7 @@ export class Factory {
       remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', randomBytes(32).toString('hex')) },
       web_ui: { enabled: true, sign_in_providers: signIn, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
     }));
-    this.run('server', binary, ['server', '--config', config], { FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
+    this.run('server', binary, ['server', '--config', config], { ...github, FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
     await until('Factory did not start.', async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).ok, () => this.log('server') + this.log('postgres'));
     this.url = await this.front(port);
   }
@@ -407,6 +436,7 @@ export class Factory {
     this.gitlab?.close();
     this.chat?.close();
     this.identity?.close();
+    this.issues?.close();
     for (const child of this.running.reverse()) {
       if (child.exitCode !== null) continue;
       const ended = new Promise((done) => child.once('exit', done));

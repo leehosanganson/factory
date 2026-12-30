@@ -206,6 +206,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
+	var review []string
 	agent := *input.Agent
 	if agent != "" && agent != restjobs.AgentAutomatic {
 		if !restjobs.ValidAgentName(agent) {
@@ -223,33 +224,21 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			h.writeManagerError(w, err)
 			return
 		}
-		if old := current.Thread.GitHub; start && old != nil {
-			if input.IssueVersion != old.Version {
-				writeError(w, 409, "issue_changed", "Open the latest report before starting.")
-				return
-			}
-			if _, agentCall := actingAgent(r); agentCall || !h.refreshIssue(r.Context(), current, true) {
-				writeError(w, 409, "issue_unavailable", "Check the issue on GitHub before starting.")
-				return
-			}
-			fresh, err := h.viewer(r, caller).OwnThread(threadID)
-			if err != nil {
-				h.writeManagerError(w, err)
-				return
-			}
-			if fresh.Thread.GitHub.State != "open" || fresh.Thread.GitHub.Version != old.Version {
-				writeError(w, 409, "issue_changed", "Issue changed. Open the ticket again.")
-				return
-			}
-		}
 		if current.Thread.CompletedAt == nil {
 			if allowed, _ := h.assignmentIn(r.Context(), restjobs.ThreadRepository(current)); !allowed {
 				writeError(w, http.StatusBadRequest, "invalid_request", "You cannot start an agent in this project.")
 				return
 			}
 		}
+		if _, byAgent := actingAgent(r); !byAgent && start && input.IssueVersion != "" && current.Thread.GitHub != nil {
+			if !h.refreshIssue(r.Context(), current, true) {
+				writeError(w, 409, "issue_unavailable", "Check the issue on GitHub before starting.")
+				return
+			}
+			review = []string{input.IssueVersion}
+		}
 	}
-	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, input.IssueVersion)
+	result, err := threadStore.AssignThreadAgentAs(threadID, key, caller.ID, caller.Role == "operator", agent, start, review...)
 	if err != nil {
 		h.writeManagerError(w, err)
 		return

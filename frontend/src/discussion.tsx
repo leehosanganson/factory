@@ -53,6 +53,7 @@ function skippedNote(entry: Entry) {
   const name = entry.mentions?.find(item => item.kind === 'agent' && item.id === skip.agent)?.name || skip.agent;
   switch (skip.reason) {
     case 'pending': return name + ' is already replying.';
+    case 'review_required': return 'Start the latest GitHub issue before asking for a reply.';
     case 'ticket_limit': case 'person_limit': case 'comment_limit': return 'Reply limit reached; try later.';
     case 'not_ready': return name + " can't reply right now.";
     default: return name + " couldn't reply.";
@@ -496,7 +497,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     {heading}
     {(thread.github_issue || showRequest || todo) && <ol className="ticket-story">
       {thread.github_issue && <li className="thread-block issue-report">
-        {thread.github_issue.changed && <strong>Issue changed</strong>}
+        {!thread.github_issue.version ? <strong>Last saved report. Read the full issue on GitHub.</strong> : thread.github_issue.changed && <strong>Issue changed</strong>}
         <Markdown source={thread.github_issue.body} shift={3} breaks/>
         <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
       </li>}

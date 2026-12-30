@@ -66,8 +66,33 @@ func (i *GitHubIssue) openCriteria() int {
 
 var ErrIssueChanged = errors.New("GitHub issue changed")
 
-func (i *GitHubIssue) accepts(version string) bool {
-	return i == nil || version != "" && i.State == "open" && i.Version == version
+// checkStart is the admission rule for every job on an imported ticket.
+// An empty version means the current text could not be saved.
+func (i *GitHubIssue) checkStart(reviewed string) error {
+	if i != nil && (i.State != "open" || i.Version == "" || i.Version != reviewed) {
+		return ErrIssueChanged
+	}
+	return nil
+}
+
+// The caller holds the thread lock until the job or waiting assignment commits.
+func checkIssueStartTx(ctx context.Context, tx *sql.Tx, id string) error {
+	var data, reviewed string
+	if err := tx.QueryRowContext(ctx, `SELECT github_issue,github_reviewed FROM factory_threads WHERE id=$1`, id).Scan(&data, &reviewed); err != nil || data == "" {
+		return err
+	}
+	var issue GitHubIssue
+	if err := json.Unmarshal([]byte(data), &issue); err != nil {
+		return err
+	}
+	return issue.checkStart(reviewed)
+}
+
+func (t *threadRecord) checkIssueStart() error {
+	if t.ticket == nil {
+		return nil
+	}
+	return t.ticket.GitHub.checkStart(t.issueReviewed)
 }
 
 func (i *GitHubIssue) accepted() *GitHubIssue {
@@ -79,9 +104,27 @@ func (i *GitHubIssue) accepted() *GitHubIssue {
 type GitHubTicketStore interface {
 	ClaimReview(context.Context, string, string, time.Time, time.Time) (bool, error)
 	ReleaseIssueRead(context.Context, string, time.Time)
+	IssueReadsPaused(context.Context, time.Time) (bool, error)
 	GitHubTicket(context.Context, string, string) (string, error)
 	DueGitHubTickets(context.Context, time.Time) ([]string, error)
 	RefreshGitHubTicket(context.Context, string, GitHubIssue, GitHubIssue, string) error
+}
+
+func (m *LocalManager) IssueReadsPaused(_ context.Context, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return now.Before(m.reviewClaims["github"]), nil
+}
+func (s *SQLiteStore) IssueReadsPaused(ctx context.Context, now time.Time) (bool, error) {
+	return issueReadsPaused(ctx, s.db, now)
+}
+func (s *PostgresStore) IssueReadsPaused(ctx context.Context, now time.Time) (bool, error) {
+	return issueReadsPaused(ctx, s.db, now)
+}
+func issueReadsPaused(ctx context.Context, db *sql.DB, now time.Time) (bool, error) {
+	var paused bool
+	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_review_claims WHERE scope='github' AND until_ms>$1)`, now.UnixMilli()).Scan(&paused)
+	return paused, err
 }
 
 // Release only our claim: an expired lease may already belong to another Controller.
@@ -213,12 +256,14 @@ func refreshGitHubTicket(ctx context.Context, db *sql.DB, id string, old, next G
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET github_issue=$1,task=$2,github_checked=$3 WHERE id=$4 AND github_issue=$5`, string(data), task, time.Now().Unix(), id, string(previous))
+	invalidate := next.State != "open" || old.Version != next.Version
+	result, err := tx.ExecContext(ctx, `UPDATE factory_threads SET github_issue=$1,task=$2,github_checked=$3,
+ github_reviewed=CASE WHEN $6 THEN '' ELSE github_reviewed END WHERE id=$4 AND github_issue=$5`, string(data), task, time.Now().Unix(), id, string(previous), invalidate)
 	if err != nil {
 		return err
 	}
 	// A waiting assignment only covers the report that the person saw.
-	if next.State != "open" || old.Version != next.Version {
+	if invalidate {
 		if n, err := result.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
@@ -243,6 +288,7 @@ func (m *LocalManager) RefreshGitHubTicket(_ context.Context, id string, old, ne
 	}
 	if t.ticket.GitHub.Version == old.Version && t.ticket.GitHub.State == old.State && t.ticket.GitHub.Changed == old.Changed {
 		if next.State != "open" || old.Version != next.Version {
+			t.issueReviewed = ""
 			t.pending, t.reason = nil, ""
 		}
 		t.ticket.GitHub = &next

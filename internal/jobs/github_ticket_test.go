@@ -1,6 +1,9 @@
 package restjobs
 
 import (
+	"database/sql"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -98,27 +101,6 @@ func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 		if err != nil || len(ready) != 1 {
 			t.Fatalf("waiting starts: %v, %v", ready, err)
 		}
-		if err := store.ReleaseStart(ready[0], ""); err != nil {
-			t.Fatal(err)
-		}
-		if s, err := store.GetThread(id); err != nil || len(s.Jobs) != 0 {
-			t.Fatal("cached report started without release check")
-		}
-		// Reassign so the close/reopen check starts from a live waiting request.
-		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, true); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.AssignThreadAgentAs(id, "reassign", "alice", false, "codex", true, report.Version); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.SetBlockerAs(id, blocker.Thread.ID, "alice", false, false); err != nil {
-			t.Fatal(err)
-		}
-		ready, err = store.ReadyStarts(ctx)
-		if err != nil || len(ready) != 1 {
-			t.Fatal("missing reassignment")
-		}
-		ready[0].IssueVersion = report.Version
 		closed := report
 		closed.State = "closed"
 		github := store.(GitHubTicketStore)
@@ -134,6 +116,144 @@ func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 		snap, err := store.GetThread(id)
 		if err != nil || len(snap.Jobs) != 0 {
 			t.Fatalf("a reopened issue must not start from an earlier assignment: %v, %v", snap.Jobs, err)
+		}
+	})
+}
+
+func TestGitHubTicketStarts(t *testing.T) {
+	cfg := testConfig()
+	cfg.MaxRecords, cfg.QueueCapacity = 100, 40
+	eachBlockerStoreWith(t, cfg, func(t *testing.T, s blockerTestStore) {
+		ctx := t.Context()
+		pg, postgres := s.(*PostgresStore)
+		sqlite, isSQLite := s.(*SQLiteStore)
+		var number int
+		for _, kind := range []string{"assignment", "handoff", "comment", "direct", "release", "retry", "schedule"} {
+			if kind == "handoff" && !postgres || kind == "schedule" && !postgres && !isSQLite {
+				continue
+			}
+			for _, state := range []string{"never", "reviewed", "changed", "closed"} {
+				t.Run(kind+"/"+state, func(t *testing.T) {
+					number++
+					issue := GitHubIssue{ID: int64(number), Number: number, Repository: "octo/widget", State: "open", Version: "v1", Title: "Fix"}
+					create := func(key string, report *GitHubIssue) string {
+						ticket, _, err := s.CreateTicketAs(fmt.Sprintf("%s-%d", key, number), "alice", Ticket{Repository: "widget", Task: "quoted", GitHub: report})
+						if err != nil {
+							t.Fatal(err)
+						}
+						return ticket.Thread.ID
+					}
+					id := create("issue", &issue)
+					// A blocked assignment lets a person review without creating a first job.
+					var waiting PendingStart
+					if state != "never" || kind == "release" {
+						blocker := create("blocker", nil)
+						if err := s.SetBlockerAs(id, blocker, "alice", false, true); err != nil {
+							t.Fatal(err)
+						}
+						var review []string
+						if state != "never" {
+							review = []string{issue.Version}
+						}
+						_, err := s.AssignThreadAgentAs(id, "review", "alice", false, "codex", true, review...)
+						if state == "never" && errors.Is(err, ErrIssueChanged) {
+							return
+						}
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err := s.SetBlockerAs(id, blocker, "alice", false, false); err != nil {
+							t.Fatal(err)
+						}
+						ready, err := s.ReadyStarts(ctx)
+						if err != nil || len(ready) != 1 {
+							t.Fatalf("waiting: %v %v", ready, err)
+						}
+						waiting = ready[0]
+					}
+					if kind != "release" {
+						if _, err := s.AssignThreadAgentAs(id, "choose", "alice", false, "codex", false); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if state == "changed" || state == "closed" {
+						snap, err := s.GetThread(id)
+						if err != nil {
+							t.Fatal(err)
+						}
+						old := *snap.Thread.GitHub
+						next := old
+						if state == "changed" {
+							next.Version = "v2"
+						} else {
+							next.State = "closed"
+						}
+						if err := s.(GitHubTicketStore).RefreshGitHubTicket(ctx, id, old, next, "edited"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					var err error
+					switch kind {
+					case "assignment":
+						_, err = s.AssignThreadAgentAs(id, "assign", "alice", false, "codex", true)
+					case "handoff":
+						tx, e := pg.db.BeginTx(ctx, nil)
+						if e != nil {
+							t.Fatal(e)
+						}
+						defer tx.Rollback()
+						reason, e := pg.giveTicketTx(ctx, tx, HandInAssignment{ThreadID: id, Actor: "alice", Repository: "widget", Agent: "codex", Name: "Builder"}, 0)
+						if e != nil {
+							t.Fatal(e)
+						}
+						if reason != "" && reason != "a person must start a GitHub issue" {
+							t.Fatal(reason)
+						}
+						err = tx.Commit()
+					case "comment":
+						_, err = s.AddComment(ctx, Comment{ThreadID: id, Author: "alice", Via: "helper", Agent: "codex", Key: "comment", Body: "continue", CanStart: true})
+					case "direct", "retry":
+						req := Request{Repository: "widget", Task: "run"}
+						_, _, _, err = s.AdmitThreadJobAs(id, "direct", "alice", req)
+						if kind == "retry" {
+							_, _, _, err = s.AdmitThreadJobAs(id, "direct", "alice", req)
+						}
+					case "release":
+						err = s.ReleaseStart(waiting, "")
+					case "schedule":
+						// Schedules normally create a fresh ticket. Exercise their admission on an imported one.
+						var store scheduleTickets
+						var db *sql.DB
+						if postgres {
+							store, db = pg, pg.db
+						} else {
+							store, db = sqlite, sqlite.db
+						}
+						tx, e := db.BeginTx(ctx, nil)
+						if e != nil {
+							t.Fatal(e)
+						}
+						defer tx.Rollback()
+						_, err = store.admitMemberTx(ctx, tx, id, "alice", "alice", ticketRequest("widget", "run", "codex"), 1)
+						if err == nil {
+							err = tx.Commit()
+						} else {
+							tx.Rollback()
+						}
+					}
+					if err != nil && !errors.Is(err, ErrIssueChanged) {
+						t.Fatal(err)
+					}
+					want := 0
+					if state == "reviewed" {
+						want = 1
+					}
+					snap, e := s.GetThread(id)
+					if e != nil || len(snap.Jobs) != want {
+						t.Fatalf("jobs=%d, want %d, admission=%v read=%v", len(snap.Jobs), want, err, e)
+					}
+				})
+			}
 		}
 	})
 }

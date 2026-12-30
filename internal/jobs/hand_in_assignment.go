@@ -86,8 +86,6 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 		return "the ticket is not available", nil
 	}
 	switch {
-	case t.GitHub != nil && a.Agent != "":
-		return "a person must start a GitHub issue", nil
 	case t.CompletedAt != nil:
 		return "the ticket is complete", nil
 	case t.Status == ThreadStatusNeedsAnswer:
@@ -119,6 +117,9 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 			}
 		}
 		jobID, err = s.admitMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
+		if errors.Is(err, ErrIssueChanged) {
+			return "a person must start a GitHub issue", nil
+		}
 		if errors.Is(err, ErrQueueFull) {
 			return "the queue is full", nil
 		}

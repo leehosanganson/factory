@@ -353,9 +353,6 @@ func releaseStart(s blockerWriter, admin *projectAdmin, p PendingStart, reason s
 		if err != nil {
 			return err
 		}
-		if !t.GitHub.accepts(p.IssueVersion) {
-			reason = CannotStart
-		}
 		if !canOpen(p.RequestedBy) || !admin.people.Load().mayStart(p.RequestedBy, t.Submitter, t.Owner) {
 			reason = CannotStart
 		}

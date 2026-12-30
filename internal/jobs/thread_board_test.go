@@ -45,6 +45,14 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 	statements := []string{`DROP TABLE factory_work_copies`, `DROP TABLE factory_asset_ids`, `DROP TABLE factory_files`, `ALTER TABLE factory_schedules DROP COLUMN time_zone`, `DROP TABLE factory_events`, `DROP TABLE factory_canvas_places`, `DROP TABLE factory_agent_keys`, `ALTER TABLE factory_threads DROP COLUMN via`, `ALTER TABLE factory_thread_entries DROP COLUMN via`, `DROP TABLE factory_project_group_folders`, `DROP TABLE factory_project_groups`, `ALTER TABLE factory_threads DROP COLUMN kept_job_id`, `ALTER TABLE factory_schedules DROP COLUMN pause_reason`, `DROP TABLE factory_project_members`, `DROP TABLE factory_project_access`, `ALTER TABLE factory_goals DROP COLUMN owner`, `ALTER TABLE factory_goals DROP COLUMN due_date`, `DROP TABLE factory_dashboard_links`, `DROP TABLE factory_dashboard_sessions`, `DROP INDEX factory_threads_list_sequence_idx`, `DROP TABLE factory_live_page_comments`}
 	statements = append(statements, `DROP INDEX factory_plans`, `ALTER TABLE factory_threads DROP COLUMN plan_goal`)
 	statements = append(statements, rewindLastUpdated(postgres)...)
+	statements = append(statements,
+		`DROP INDEX factory_github_ticket`,
+		`DROP INDEX factory_github_due`,
+		`ALTER TABLE factory_threads DROP COLUMN github_key`,
+		`ALTER TABLE factory_threads DROP COLUMN github_issue`,
+		`ALTER TABLE factory_threads DROP COLUMN github_reviewed`,
+		`ALTER TABLE factory_threads DROP COLUMN github_checked`,
+	)
 	collect := func(query, format string) {
 		rows, err := db.Query(query)
 		if err != nil {

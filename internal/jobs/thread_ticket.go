@@ -222,10 +222,6 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	return m.threadSnapshotLocked(thread), false, nil
 }
 
-func validIssueStart(i *GitHubIssue, agent string, start bool, versions []string) bool {
-	return !start || agent == "" || i == nil || len(versions) == 1 && i.accepts(versions[0])
-}
-
 // Assignment starts idle work. During a run or a question it only selects the agent for the next run.
 func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 	if agent == "" || snapshot.Thread.CompletedAt != nil {
@@ -236,9 +232,6 @@ func assignmentRequest(snapshot ThreadSnapshot, agent string) (Request, bool) {
 		return Request{}, false
 	}
 	task := snapshot.Thread.Task
-	if snapshot.Thread.GitHub != nil && snapshot.Thread.GitHub.State != "open" {
-		return Request{}, false
-	}
 	if len(snapshot.Jobs) > 0 && snapshot.Thread.GitHub == nil {
 		task = snapshot.Jobs[0].Request.Task
 	}
@@ -290,17 +283,29 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	}
 	var started *Snapshot
 	current := m.threadSnapshotLocked(thread)
-	if !validIssueStart(current.Thread.GitHub, agent, start, issueVersion) {
-		return AgentAssignment{}, ErrIssueChanged
-	}
+	request, canStart := assignmentRequest(current, agent)
+	deferStart := agent != "" && start && m.blocked(thread)
+	run := canStart && start && !repeatsAssignment(current, key, agent)
 	var pending *PendingStart
-	if agent != "" && start && m.blocked(thread) {
+	if (deferStart || run) && current.Thread.GitHub != nil && len(issueVersion) == 1 {
+		previous := thread.issueReviewed
+		thread.issueReviewed = issueVersion[0]
+		defer func() {
+			if started == nil && pending == nil {
+				thread.issueReviewed = previous
+			}
+		}()
+	}
+	if deferStart {
+		if err := thread.checkIssueStart(); err != nil {
+			return AgentAssignment{}, err
+		}
 		assignmentID, err := newJobID()
 		if err != nil {
 			return AgentAssignment{}, err
 		}
 		pending = &PendingStart{ThreadID: id, Agent: agent, RequestedBy: actorID, AssignmentID: assignmentID}
-	} else if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
+	} else if run {
 		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
@@ -326,7 +331,7 @@ func (m *LocalManager) AssignThreadAgentAs(id, idempotencyKey, actorID string, o
 	return AgentAssignment{Thread: m.threadSnapshotLocked(thread), Job: started}, nil
 }
 
-func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request) (Snapshot, error) {
+func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request, key ...string) (Snapshot, error) {
 	if m.blocked(thread) {
 		return Snapshot{}, ErrThreadBlocked
 	}
@@ -334,7 +339,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create job ID: %w", err)
 	}
-	created, err := m.enqueueTicketJobLocked(thread, jobID, submitter, request)
+	created, err := m.enqueueTicketJobLocked(thread, jobID, submitter, request, key...)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -350,7 +355,10 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	return created, nil
 }
 
-func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request) (Snapshot, error) {
+func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request, key ...string) (Snapshot, error) {
+	if err := thread.checkIssueStart(); err != nil {
+		return Snapshot{}, err
+	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return Snapshot{}, ErrQueueFull
 	}
@@ -358,7 +366,12 @@ func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submi
 	created := Snapshot{ID: jobID, Submitter: submitter, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1}
 	initialEvent := Event{Type: "queued", Message: "Job admitted"}
-	recordCharge := recordBytes(request, "", submitter) + threadRecordOverheadBytes
+	var identity string
+	if len(key) > 0 {
+		identity = key[0]
+		initialEvent.Message = "Job admitted to Thread"
+	}
+	recordCharge := recordBytes(request, identity, submitter) + threadRecordOverheadBytes
 	if !m.makeThreadRoomLocked(recordCharge+eventBytes(initialEvent), m.jobs[thread.initialJobID]) {
 		return Snapshot{}, ErrRegistryFull
 	}

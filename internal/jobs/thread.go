@@ -398,7 +398,8 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
-	issueChecked time.Time
+	issueChecked  time.Time
+	issueReviewed string
 	// changed is the last change of the fields; see threadChange for what else counts.
 	changed threadChange
 	ticketWait

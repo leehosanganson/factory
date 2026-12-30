@@ -52,6 +52,7 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
   const [attempt, retry] = useState(0);
   const [data, setData] = useState<IssuePage>();
   const [problem, setProblem] = useState<Failure>();
+  const [failedIssue, setFailedIssue] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState<number[]>([]);
@@ -67,6 +68,7 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
     call<IssuePage>(alias, page, request.signal).then(result => {
       if (request.signal.aborted) return;
       if (!Array.isArray(result.issues)) throw failed;
+      setFailedIssue(id => result.issues.some(item => item.id === id) ? undefined : id);
       setSelected(ids => ids.filter(id => !result.issues.some(item => item.id === id && item.ticket)));
       setData(previous => {
         if (!previous || previous.repository !== result.repository) return result;
@@ -90,14 +92,16 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
     if (!signal || !data || saving) return;
     setSaving(true);
     setProblem(undefined);
+    let issue: GitHubIssue | undefined;
     try {
       for (const id of selected) {
-        const issue = data.issues.find(item => item.id === id);
+        issue = data.issues.find(item => item.id === id);
         if (!issue) throw failed;
         const { ticket } = await call<{ ticket: string }>(alias, page, signal, { csrf, issue });
         if (!ticket) throw failed;
-        setData(previous => previous && { ...previous, issues: previous.issues.map(item => item.id === issue.id ? { ...item, ticket } : item) });
-        setSelected(ids => ids.filter(id => id !== issue.id));
+        setData(previous => previous && { ...previous, issues: previous.issues.map(item => item.id === id ? { ...item, ticket } : item) });
+        setSelected(ids => ids.filter(other => other !== id));
+        setFailedIssue(previous => previous === id ? undefined : previous);
       }
       if (!signal.aborted) added();
     } catch (error) {
@@ -107,7 +111,9 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
         setData(undefined);
         setSelected([]);
       }
-      setProblem(refusal.code && refusal.message ? refusal : { message: 'Could not add tickets.' });
+      const message = refusal.code && refusal.message ? refusal.message : 'Could not add tickets.';
+      setFailedIssue(issue?.id);
+      setProblem({ code: refusal.code, message: issue ? `#${issue.number}: ${message}` : message });
     } finally { setSaving(false); }
   }
   const repair = operator && (problem?.code === 'github_token_refused' || problem?.code === 'github_not_connected');
@@ -124,7 +130,7 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
             announce(`${next.length} selected`, 'polite');
           }}/></label>}
           <button type="button" className="quiet" aria-expanded={expanded === issue.id} onClick={() => expand(expanded === issue.id ? undefined : issue.id)}>{issue.title}</button>
-          <span className="muted">#{issue.number}</span>
+          <span className="muted">#{issue.number}{failedIssue === issue.id && !issue.ticket && <span className="issue-failed">Not added</span>}</span>
           {issue.ticket && <a href={`#request/${encodeURIComponent(issue.ticket)}`} onClick={close}>Open ticket</a>}
         </div>
         {expanded === issue.id && <Markdown source={issue.body} shift={3} breaks/>}
@@ -136,7 +142,7 @@ function IssueList({ alias, csrf, operator, close, added }: { alias: string; csr
       {repair ? <button onClick={() => window.open(replace ? '#settings/code/github-token' : '#github', '_blank', 'noopener')}>{replace ? 'Replace token' : 'Connect GitHub'}</button> : null}
       <button className="secondary" onClick={() => retry(attempt + 1)}>Try again</button>
     </div>}
-    {!!data?.issues.length && <footer><span className="muted">{selected.length} selected</span>
+    {!repair && !!data?.issues.length && <footer><span className="muted">{selected.length} selected</span>
       <button type="button" aria-busy={saving} disabled={!selected.length || saving || loading} onClick={() => void submit()}>Add to Backlog</button></footer>}
   </>;
 }

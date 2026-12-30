@@ -229,6 +229,8 @@ func (entry *ThreadEntry) admitReplies(policy *ReplyPolicy, s ThreadSnapshot, hi
 			ref := &ReplyRef{ThreadID: s.Thread.ID, TriggerEntryID: entry.ID, Agent: a.ID, AgentName: name, RequestedBy: entry.Author}
 			err := enqueue(Request{Repository: policy.Repository, Agent: a.ID, Task: task, Reply: ref})
 			switch {
+			case errors.Is(err, ErrIssueChanged):
+				entry.skipReply(a.ID, "review_required")
 			case errors.Is(err, ErrQueueFull):
 				entry.skipReply(a.ID, "queue_full")
 			case errors.Is(err, ErrRegistryFull):
@@ -300,7 +302,7 @@ func admitReplyTx(ctx context.Context, store commentStore, tx *sql.Tx, config Co
 	}
 	slices.Reverse(history)
 	return entry.admitReplies(policy, s, history, replies, personCount, config.MaxTaskBytes, func(req Request) error {
-		id, err := store.enqueueTicketJobTx(ctx, tx, entry.Author, req)
+		id, err := store.enqueueTicketJobTx(ctx, tx, s.Thread.ID, entry.Author, req)
 		if err != nil {
 			return err
 		}

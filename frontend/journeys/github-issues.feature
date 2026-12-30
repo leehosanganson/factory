@@ -9,6 +9,14 @@ Feature: Choose GitHub issues for Backlog
     And I add the selected issues to Backlog
     Then both GitHub tickets are unassigned in Backlog
 
+  @githubIssues
+  Scenario: Read and start a private GitHub issue
+    Given I am signed in
+    And I connect the private gadgets repository
+    When I open GitHub issues from Backlog
+    And I import issue 42 from gadgets
+    Then I can read its report and queue work from the ticket
+
   Scenario: GitHub refuses the token
     Given a Factory that is ready for work
     And a project whose GitHub token is refused

@@ -21,7 +21,7 @@ type issueChoice struct {
 func (h *Handler) githubIssues(c routeCall) {
 	w, r, alias := c.w, c.r, c.params["alias"]
 	person := h.viewer(r, c.caller)
-	if !person.CanStartIn(alias) {
+	if !person.ReadsProject(alias) || r.Method == http.MethodPost && !person.CanStartIn(alias) {
 		writeError(w, 404, "not_found", "Resource not found.")
 		return
 	}
@@ -52,6 +52,22 @@ func (h *Handler) githubIssues(c routeCall) {
 		now := h.now()
 		key, until := "issue-picker:"+project.Repository, now.Add(45*time.Second)
 		allowed, err := store.ClaimReview(ctx, "github", key, now, until)
+		// Queue behind the current reader, but never wait through a provider pause.
+		for !allowed && err == nil {
+			var paused bool
+			paused, err = store.IssueReadsPaused(ctx, now)
+			if err != nil || paused {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+			now = h.now()
+			until = now.Add(45 * time.Second)
+			allowed, err = store.ClaimReview(ctx, "github", key, now, until)
+		}
 		if err != nil {
 			h.writeManagerError(w, err)
 			return
@@ -60,7 +76,7 @@ func (h *Handler) githubIssues(c routeCall) {
 			writeError(w, 429, "github_rate_limit", "GitHub is busy. Try again later.")
 			return
 		}
-		defer store.ReleaseIssueRead(ctx, key, until)
+		defer store.ReleaseIssueRead(context.WithoutCancel(ctx), key, until)
 	}
 	if r.Method == http.MethodPost {
 		var input struct {
@@ -118,7 +134,7 @@ func (h *Handler) githubIssues(c routeCall) {
 		h.issueError(w, err)
 		return
 	}
-	if current, _, ok := h.githubProject(alias); !ok || current != project || !h.viewerOf(c.caller).CanStartIn(alias) {
+	if current, _, ok := h.githubProject(alias); !ok || current != project || !h.viewerOf(c.caller).ReadsProject(alias) {
 		writeError(w, 404, "not_found", "Resource not found.")
 		return
 	}
@@ -228,9 +244,12 @@ func (h *Handler) refreshIssue(ctx context.Context, s restjobs.ThreadSnapshot, f
 		next = *old
 		next.State = "unavailable"
 		task = s.Thread.Task
-	case err != nil || len(task) > h.intakeTaskBytes():
+	case err != nil:
 		return false
+	case len(task) > h.intakeTaskBytes():
+		// Keep the confirmed state and link, but never let an old task stand in for this edit.
+		next.Title, next.Body, next.Version, task = old.Title, old.Body, "", s.Thread.Task
 	}
-	next.Changed = old.Changed || s.Thread.Status == restjobs.ThreadStatusInProgress && (old.Title != next.Title || old.Body != next.Body || old.State != next.State || !slices.Equal(old.Labels, next.Labels))
+	next.Changed = old.Changed || s.Thread.Status == restjobs.ThreadStatusInProgress && (old.Version != next.Version || old.Title != next.Title || old.Body != next.Body || old.State != next.State || !slices.Equal(old.Labels, next.Labels))
 	return store.RefreshGitHubTicket(ctx, s.Thread.ID, *old, next, task) == nil
 }

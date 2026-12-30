@@ -1,7 +1,34 @@
 import { expect, type Page } from '@playwright/test';
-import { Given, Then, When } from './shared.js';
+import { choose, Given, review, Then, When } from './shared.js';
 
-// Only the GitHub boundary is a fixture. Create idle tickets on the journey's Controller.
+Given('I connect the private gadgets repository', async ({ page, factory }) => {
+  const { csrf } = await (await page.request.get(factory.url + '/ui/session')).json();
+  const headers = { Origin: factory.url, 'X-CSRF-Token': csrf };
+  const github = factory.url + '/ui/api/v1/github';
+  await page.request.post(github + '/token', { headers, data: { token: 'journey-placeholder' }, failOnStatusCode: true });
+  await page.request.post(github + '/projects', { headers, data: { repository: 'octo/gadgets' }, failOnStatusCode: true });
+  await page.reload();
+});
+When('I import issue 42 from gadgets', async ({ page }) => {
+  await choose(page, page.locator('#issue-project'), 'gadgets');
+  await page.getByLabel('Select #42').check();
+  await page.getByRole('dialog', { name: 'GitHub issues' }).getByRole('button', { name: 'Add to Backlog' }).click();
+  await expect(page.getByRole('dialog', { name: 'GitHub issues' })).toHaveCount(0);
+  await page.locator('[data-lane="backlog"] .ticket-stack').getByText('Restore the date filter').click();
+});
+Then('I can read its report and queue work from the ticket', async ({ page }) => {
+  const ticket = review(page);
+  await expect(ticket.getByText('Keep the chosen month.')).toBeVisible();
+  await expect(ticket.getByRole('link', { name: 'GitHub #42' })).toBeVisible();
+  await ticket.getByRole('button', { name: 'Assignee: No one' }).click();
+  const assigned = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/agent'));
+  await page.getByRole('menuitemradio', { name: 'Any agent' }).click();
+  await expect(ticket.getByText('Queued', { exact: true }).first()).toBeVisible();
+  if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: `../bin/pictures/queued${page.viewportSize()?.width}.png`, animations: 'disabled' });
+  expect(await (await assigned).json()).toMatchObject({ job: { status: 'queued' }, thread: { github_issue: { number: 42 } } });
+});
+
+// Keep selection and repair scenarios independent of the repository fixture.
 async function issues(page: Page, refused: boolean) {
   const reports = ['Keep filters after reload', 'Show totals in exports', 'Sort dates newest first'].map((title, index) => ({
     id: 100 - index, number: 42 - index, repository: 'octo/local', title, state: 'open', body: 'A report to read.',
@@ -57,6 +84,9 @@ When('I replace the refused token and retry', async ({ page }) => {
   const settings = await opened;
   const field = settings.getByLabel('GitHub token', { exact: true });
   await expect(field).toBeVisible();
+  await expect(settings.getByText('Add a repository')).toHaveCount(0);
+  await expect(settings.getByRole('button', { name: 'Disconnect' })).toHaveCount(0);
+  expect(await settings.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   if (process.env.FACTORY_ISSUE_PICTURES) await settings.screenshot({ path: `../bin/pictures/replace${settings.viewportSize()?.width}.png`, animations: 'disabled' });
   await field.fill('journey-placeholder');
   await settings.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -70,7 +100,8 @@ When('I replace the refused token and retry', async ({ page }) => {
   await picker.getByRole('button', { name: 'Add to Backlog' }).click();
 });
 Then('I see the refused token and can replace it', async ({ page }) => {
-  await expect(page.locator('.github-picker [data-message="error"]')).toHaveText('GitHub refused the token.');
+  await expect(page.locator('.github-picker [data-message="error"]')).toHaveText('#42: GitHub refused the token.');
+  await expect(page.getByRole('dialog', { name: 'GitHub issues' }).getByRole('button', { name: 'Add to Backlog' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Replace token' })).toBeVisible();
   await expect(page.getByText('No open issues')).toHaveCount(0);
   if (process.env.FACTORY_ISSUE_PICTURES) await page.screenshot({ path: `../bin/pictures/refusal${page.viewportSize()?.width}.png`, animations: 'disabled' });
