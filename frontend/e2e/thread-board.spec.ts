@@ -375,7 +375,8 @@ test('follow-up fields have readable labels and text with visible hairlines', as
   const { url, submitterToken } = await fixture();
   await page.goto(url);
   await signIn(page, submitterToken);
-  await addDraft(page, 'Inspect follow-up field boundaries');
+  // Only this task passes the fixture's check. A failure replaces the comment prompt with Send back.
+  await addDraft(page, 'Change RELEASE_LABEL in release.py from draft to ready.');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   for (const name of ['Add a comment']) {
