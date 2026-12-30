@@ -34,6 +34,11 @@
 .discussion-byline time, .discussion-event { color: var(--muted); font: var(--type-small); font-variant-numeric: tabular-nums; }
 .discussion-event time { margin-left: auto; }
 .thread-block .ticket-agent { gap: var(--space-2); color: var(--ink); }
+.thread-block[data-send="pending"] .discussion-text { color: var(--ink-soft); }
+.workbench .thread-result .thread-block[data-send="failed"] { border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
+.comment-refused { color: var(--bad); font: var(--type-small); }
+.comment-retry { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; justify-content: flex-end; font: var(--type-small); }
+.comment-retry span { margin-right: auto; }
 .thread-block .discussion-text { margin: 0; white-space: pre-wrap; }
 .thread-block .task-reply + .decision-block:not(:has(> .decision-actions:only-child:is(:empty, :has(> .close-options:only-child)))) { margin-top: var(--space-1); padding-top: var(--space-3); border-top: 1px solid var(--divider); }
 .thread-block > .decision-block:has(> .decision-actions:only-child:empty) { display: none; }

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { ticketWrites } from './ticket-writes';
 import { runAction } from './actions';
 import type { ThreadAssign } from './assignee-picker';
 import { priorityName, type Priority } from './board-order';
@@ -22,80 +23,32 @@ export function boardLabels(threads: Thread[]) {
 // movable says whether the server keeps priority, labels and a shared order; older servers send no position.
 export const movable = (thread: Pick<Thread, 'position'>) => thread.position !== undefined;
 
-type Waiting = { id: string; fields: TicketFields };
-let waiting: Waiting[] = [];
-const listeners = new Set<() => void>();
-function setWaiting(next: Waiting[]) {
-  waiting = next;
-  for (const listener of listeners) listener();
-}
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-
 // useTicketFields returns a function that lays the changes still being saved over a ticket.
 export function useTicketFields() {
-  const rows = useSyncExternalStore(subscribe, () => waiting);
-  return useCallback((thread: Thread) => rows.reduce((shown, row) => row.id === thread.id ? { ...shown, ...row.fields } : shown, thread), [rows]);
-}
-
-const writeTimeoutMs = 15_000;
-let last: Promise<unknown> = Promise.resolve();
-// signedIn changes on sign-out. Changes still waiting their turn are then never sent, and one already on its way
-// reports nothing.
-let signedIn = 0;
-const never = new Promise<never>(() => {});
-
-// dropQueuedWrites forgets every change that was not sent yet, so none goes out after its person signs out.
-export function dropQueuedWrites() {
-  signedIn++;
-  last = Promise.resolve();
-  setWaiting([]);
+  const rows = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
+  return useCallback((thread: Thread) => rows.reduce((shown, row) => row.id === thread.id && 'fields' in row ? { ...shown, ...row.fields } : shown, thread), [rows]);
 }
 
 function write(id: string, path: 'priority' | 'labels' | 'position', body: object, fields: TicketFields, what: string, assign: ThreadAssign) {
-  const row: Waiting = { id, fields };
-  setWaiting([...waiting, row]);
-  const from = signedIn;
-  const send = async () => {
-    if (from !== signedIn) return never;
-    // A server that never answers must not hold up the changes waiting behind this one.
-    const timeout = new AbortController();
-    const timer = window.setTimeout(() => timeout.abort(), writeTimeoutMs);
+  return ticketWrites.enqueue({ id, fields }, async signal => {
+    let response: Response;
+    let saved: TicketFields;
     try {
-      let response: Response;
-      let saved: TicketFields;
-      try {
-        response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(id)}/${path}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': assign.csrf },
-          credentials: 'same-origin',
-          cache: 'no-store',
-          body: JSON.stringify(body),
-          signal: timeout.signal,
-        });
-        // An unset priority or empty label list is left out of the answer, so the field is read as cleared.
-        saved = response.ok ? await response.json() as TicketFields : {};
-      } catch {
-        throw new Error(`${what} Check your connection, then try again.`);
-      }
-      if (!response.ok) throw new Error(`${what} Try again.`);
-      if (from !== signedIn) return never;
-      assign.saved?.(id, { [path]: saved[path] });
-    } catch (error) {
-      if (from !== signedIn) return never;
-      // The board this change was made on may be out of date, so it is read again before the person tries once more.
-      assign.refused?.();
-      throw error;
-    } finally {
-      window.clearTimeout(timer);
-      setWaiting(waiting.filter((other) => other !== row));
+      response = await fetch(`/ui/api/v1/threads/${encodeURIComponent(id)}/${path}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': assign.csrf },
+        credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body), signal,
+      });
+      // An unset priority or empty label list is left out of the answer, so the field is read as cleared.
+      saved = response.ok ? await response.json() as TicketFields : {};
+    } catch {
+      throw new Error(`${what} Check your connection, then try again.`);
     }
-  };
-  const result = last.then(send, send);
-  last = result.catch(() => undefined);
-  return result;
+    if (!response.ok) throw new Error(`${what} Try again.`);
+    return saved;
+  }, {
+    saved: saved => { assign.saved?.(id, { [path]: saved[path] }); },
+    failed: () => { assign.refused?.(); },
+  });
 }
 
 export function savePriority(thread: Thread, priority: Priority | undefined, assign: ThreadAssign) {

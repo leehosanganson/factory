@@ -360,6 +360,30 @@ test('an approved document names who approved it, with the pull request as a sma
   await expect(review(page).locator('.decision-block').getByRole('link', { name: 'Review changes, pull request #3' })).toBeVisible();
 });
 
+test('Approve counts queued and refused notes until discarded', async ({ page }) => {
+  const mock = await open(page, [added('guide.md', guide)], unchecked);
+  await addNote(page, '“Rooms”', 'Which rooms?', 'guide.md');
+  let refuse!: () => void;
+  const held = new Promise<void>(resolve => { refuse = resolve; });
+  await page.route('**/threads/*/comments', async route => {
+    await held;
+    await route.fulfill({ status: 409, json: {} });
+  });
+  await page.getByRole('button', { name: 'Send back with 1 note' }).click();
+  const question = page.getByRole('group', { name: 'Approve anyway?' });
+  for (const state of ['pending', 'failed']) {
+    await expect(page.locator('[data-send="' + state + '"]')).toBeVisible();
+    await approve(page).click();
+    await expect(question).toContainText('Your note was not sent.');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    refuse();
+  }
+  expect(mock.merges).toBe(0);
+  await page.getByRole('button', { name: /^Discard comment/ }).click();
+  await approve(page).click();
+  await expect.poll(() => mock.merges).toBe(1);
+});
+
 test('a note that was not sent still makes Approve ask', async ({ page }) => {
   const mock = await open(page, [added('guide.md', guide)], unchecked);
   await addNote(page, '“Rooms”', 'Which rooms?', 'guide.md');
