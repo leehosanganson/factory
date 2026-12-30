@@ -19,7 +19,7 @@ For a copy, a correction or a removal request, contact your admin outside Factor
 
 When an admin [removes a member](rest-web-ui.md#user-accounts), Factory permanently blocks sign-in, ends sessions, cancels their open invites and clears the account email field. It keeps the account record, including the username, name and sign-in details. A linked sign-in can still contain an email address. The person's contributions and attribution stay. Removal sets no expiry for them.
 
-- **Used invitations.** The account file keeps who made each invitation and who accepted it. Used links count toward invitation limits. Their records stay until the links expire and Factory next clears expired invitations.
+- **Used invitations.** The account file keeps who made each invitation and who accepted it. Used links count toward invitation limits. Their records stay until the links expire and Factory next clears expired invitations. The new account also keeps who invited them, even after the invitation expires.
 - **Connected agents.** Factory stores a fingerprint of each key, the account and agent names, permissions, creation time and last use to manage access. Removing the account stops the keys working immediately. Factory tries to delete the key records, but they can remain if that fails.
 
 The following records also survive account removal. The table describes servers that use a database. Unless noted, there is no set expiry.
