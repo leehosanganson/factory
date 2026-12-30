@@ -32,12 +32,12 @@ func output(name string, args ...string) []byte {
 // testEvent is a line of `go test -json`.
 type testEvent struct{ Action, Package, ImportPath, Test, Output string }
 
-// report prints each package that passed with the names of its tests, and at the end everything that failed. The output of
-// passing tests is left out, because agents read this output. The names of the failed tests come last, for a check that keeps only the end.
+// report prints each package that passed with the names of its tests, and each failure as soon as it is known, so that
+// a check stopped by its time limit still shows it. The output of passing tests is left out, because agents read this.
+// The names of the failed tests come last, for a check that keeps only the end.
 func report(in io.Reader, out io.Writer) (tested bool, err error) {
-	held := map[string][]byte{}
-	var failed []byte
-	var names, passed []string
+	held, passed := map[string][]byte{}, map[string][]string{}
+	var names []string
 	lines := bufio.NewReader(in)
 	for {
 		line, readErr := lines.ReadBytes('\n')
@@ -50,10 +50,9 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		}
 		if event.Test == "" && strings.HasPrefix(event.Output, "ok ") {
 			fmt.Fprint(out, event.Output)
-			if len(passed) > 0 {
-				fmt.Fprintf(out, "Passed %d: %s\n", len(passed), shortList(passed, 20))
+			if tests := passed[event.Package]; len(tests) > 0 {
+				fmt.Fprintf(out, "Passed %d: %s\n", len(tests), shortList(tests, 20))
 			}
-			passed = nil
 		}
 		source := event.Package + event.ImportPath + " " + event.Test
 		switch event.Action {
@@ -64,21 +63,21 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		case "pass", "skip":
 			delete(held, source)
 			if event.Action == "pass" && event.Test != "" && !strings.Contains(event.Test, "/") {
-				passed = append(passed, event.Test)
+				passed[event.Package] = append(passed[event.Package], event.Test)
 			}
 		case "fail", "build-fail":
 			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
 			for _, stopped := range slices.Sorted(maps.Keys(held)) {
 				if stopped == source || event.Test == "" && strings.HasPrefix(stopped, source) {
 					names = append(names, strings.TrimSpace(stopped))
-					failed = append(failed, held[stopped]...)
+					fmt.Fprintf(out, "\nFailed: %s\n%s", names[len(names)-1], held[stopped])
 					delete(held, stopped)
 				}
 			}
 		}
 		if readErr != nil {
 			if len(names) > 0 {
-				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, shortList(names, 10))
+				fmt.Fprintf(out, "\nAll failed: %s\n", shortList(names, 10))
 			}
 			if readErr == io.EOF {
 				readErr = nil
