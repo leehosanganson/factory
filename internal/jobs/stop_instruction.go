@@ -22,7 +22,7 @@ func (p *stopPolicy) allowsStopRun(repository string) bool {
 
 // Reuse ordinary comment admission with the validated agent saved at submission.
 func (entry ThreadEntry) followup(snapshot ThreadSnapshot, config Config, allowed func(string) bool) *Request {
-	c := Comment{Author: entry.Author, Key: entry.Key, Body: entry.Body, Agent: entry.stopAgent, CanStart: allowed(ThreadRepository(snapshot))}
+	c := Comment{Author: entry.Author, Key: entry.Key, Body: entry.Body, Agent: entry.stopAgent, Stop: true, SteerJobID: entry.SteerJobID, CanStart: allowed(ThreadRepository(snapshot))}
 	request, _, err := c.followupRequest(snapshot, config.MaxTaskBytes)
 	if err != nil {
 		return nil

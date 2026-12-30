@@ -108,6 +108,18 @@ Feature: Build and check on one ticket
     Then the ticket is with "Tester"
     And there is no line of ticket steps
 
+  Scenario: Stop the builder and send new instructions without losing Check
+    When I give "Write the recipe slowly" to Claude Code and Tester
+    And I stop the builder and send "Write the recipe now"
+    Then the proof for the recipe says "Bread missing"
+
+  Scenario: Give a queued pair to any agent as ordinary work
+    When I pause the compute
+    And I give "Write the recipe" to Claude Code and Tester
+    And I give it to "Any agent"
+    Then the ticket is with "Any agent"
+    And there is no line of ticket steps
+
   Scenario: Skip both queued steps and leave the ticket in Todo
     When I pause the compute
     And I give "Write the recipe" to Claude Code and Tester

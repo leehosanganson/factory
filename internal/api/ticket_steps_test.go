@@ -286,12 +286,8 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 				if after.Thread.Agent != "tester" || after.Thread.Owner != before.Thread.Owner || after.Steps[i] != before.Steps[i] || len(after.Jobs) != i+1 || after.Jobs[i].Status != restjobs.StatusQueued || after.Jobs[i].Request.Agent != "tester" {
 					t.Fatal("refusal changed the queued check")
 				}
-			case "running", "automatic":
-				code := "step_running"
-				if action == "automatic" {
-					body, code = `{"agent":"automatic"}`, "step_named"
-				}
-				if !strings.Contains(put("alice", guard(body), "board", 409), code) {
+			case "running":
+				if !strings.Contains(put("alice", guard(body), "board", 409), "step_running") {
 					t.Fatal("missing reason")
 				}
 				after := read()
@@ -323,10 +319,12 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 					_, err := s.CompleteLatestThreadAs(id, owner, false, "")
 					must(err)
 				}
-			case "build", "partner":
+			case "build", "partner", "automatic":
 				chosen := other
 				if action == "partner" {
 					chosen = "builder"
+				} else if action == "automatic" {
+					chosen = restjobs.AgentAutomatic
 				}
 				body = guard(fmt.Sprintf(`{"agent":%q}`, chosen))
 				put("alice", body, "board", 200)
@@ -334,10 +332,14 @@ func TestPostgresTicketStepBoard(t *testing.T) {
 					t.Fatal("assignment not replayed")
 				}
 				after := read()
-				if len(after.Jobs) != i+1 || len(after.Steps) != 0 || after.Thread.Agent != chosen || after.Jobs[i].Request.Agent != chosen {
+				requested, workerAgent := chosen, chosen
+				if action == "automatic" {
+					requested, workerAgent = "", "builder"
+				}
+				if len(after.Jobs) != i+1 || len(after.Steps) != 0 || after.Thread.Agent != chosen || after.Jobs[i].Request.Agent != requested {
 					t.Fatal("assignment did not replace the queued pair with ordinary work")
 				}
-				must(s.FinishRemoteAttempt(claim(chosen), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Done"}))
+				must(s.FinishRemoteAttempt(claim(workerAgent), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Done"}))
 				if len(read().Jobs) != i+1 {
 					t.Fatal("unexpected automatic handoff")
 				}

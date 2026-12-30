@@ -202,7 +202,6 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 var (
 	ErrStepRunning = errors.New("This step is already running.")
 	ErrStepPartner = errors.New("Choose a different agent for each step.")
-	ErrStepNamed   = errors.New("Choose a named agent for this step.")
 )
 
 // Assignments hold the ticket lock. A Worker locks the job first, so never
@@ -232,8 +231,6 @@ func (s *PostgresStore) assignStepTx(ctx context.Context, tx *sql.Tx, snap Threa
 		agent = OwnerStep
 	case agent == "":
 		agent = SkipStep
-	case agent == AgentAutomatic:
-		return ErrStepNamed
 	default:
 		// A new assignee starts ordinary work, not a replacement step.
 		return s.handoffStep(ctx, tx, snap.Thread.ID, last.ID)
@@ -487,7 +484,7 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 		role = &step.Checker
 	}
 	last := snapshot.Jobs[len(snapshot.Jobs)-1]
-	if decision.Restart && !last.AwaitingAnswer() && snapshot.Thread.Task != "" {
+	if direct && decision.Restart && !last.AwaitingAnswer() && snapshot.Thread.Task != "" {
 		request.Task = snapshot.Thread.Task
 	}
 	if last.AwaitingAnswer() || request.Agent == "" || decision.Restart && step.Report != nil {

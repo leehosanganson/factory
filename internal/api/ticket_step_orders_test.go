@@ -152,6 +152,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		}
 	}
 	orders = append(orders,
+		order{path: []string{"automatic"}},
+		order{path: []string{"finish", "automatic"}},
+		order{path: []string{"instruct", "finish", "instruct", "ticket"}},
 		order{path: []string{"comment", "mention", "stop", "ticket"}},
 		order{path: []string{"assign-build", "assign-check", "finish", "board"}},
 		order{path: []string{"person", "start-later", "start", "ticket"}},
@@ -228,7 +231,23 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						t.Fatalf("%s %s: %d %s", resource, body, res.Code, res.Body.String())
 					}
 				}
+				oneLive := func(snap restjobs.ThreadSnapshot, agent string) {
+					t.Helper()
+					count := 0
+					for _, job := range snap.Jobs {
+						if job.Status == restjobs.StatusQueued || job.Status == restjobs.StatusRunning {
+							count++
+							if job.Request.Agent != agent {
+								t.Fatalf("live agent %q, want %q", job.Request.Agent, agent)
+							}
+						}
+					}
+					if count != 1 {
+						t.Fatalf("got %d live jobs, want one for %q", count, agent)
+					}
+				}
 				call(http.MethodPut, "agent", `{"agent":"builder","checker":"tester"}`, name+"-pair")
+				oneLive(read(), "builder")
 				var published *fakeGitHub
 				roles := map[string]string{"build": "builder", "check": "tester"}
 				for i, action := range path {
@@ -270,6 +289,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						}
 						call(http.MethodPut, "agent", fmt.Sprintf(`{"agent":%q,"step":{"job_id":%q,"kind":%q,"previous":%q,"action":"assign"},%s}`, chosen, step.JobID, kind, previous, shownAssignment(before)), "")
 						roles[kind] = chosen
+						oneLive(read(), roles[step.Kind])
 					case "person", "unassign":
 						person := ""
 						if action == "person" {
@@ -316,13 +336,20 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						must(err)
 						must(s.SetBlockerAs(id, other.Thread.ID, owner.ID, false, true))
 						must(s.SetBlockerAs(id, other.Thread.ID, owner.ID, false, false))
-					case "board", "ticket", "handover":
+					case "board", "ticket", "handover", "automatic":
+						chosen, requested := "audit", "audit"
+						if action == "automatic" {
+							chosen, requested = restjobs.AgentAutomatic, ""
+						}
 						// Both pickers send the assignment the person saw, not a step edit.
 						if action == "handover" {
 							source, _, err := s.CreateTicketAs(key, owner.ID, restjobs.Ticket{Repository: "widget", Task: "Delegate", Sessions: true})
 							must(err)
 							_, err = s.AssignThreadAgentAs(source.Thread.ID, key+"-start", owner.ID, false, "builder", true)
 							must(err)
+							source, err = s.GetThread(source.Thread.ID)
+							must(err)
+							oneLive(source, "builder")
 							c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []restjobs.HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
 							must(err)
 							files, err := s.BeginHandIn(c.Attempt, 1)
@@ -330,15 +357,16 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							plan := restjobs.HandInPlan{Results: files.Results, AddList: func(*restjobs.VerificationEvidence, []string) {}, Assignments: []restjobs.HandInAssignment{{ThreadID: id, SourceThreadID: source.Thread.ID, Repository: "widget", Actor: owner.ID, Agent: "audit", Name: "Audit"}}}
 							must(s.FinishHandInAttempt(c.Attempt, restjobs.VerificationEvidence{Reply: "Sent"}, nil, plan))
 						} else {
-							call(http.MethodPut, "agent", `{"agent":"audit",`+shownAssignment(before)+"}", key)
+							call(http.MethodPut, "agent", fmt.Sprintf(`{"agent":%q,%s}`, chosen, shownAssignment(before)), key)
 						}
 						after := read()
+						oneLive(after, requested)
 						want := len(before.Jobs) + 1
 						if row.ActiveStep != "" {
 							want--
 						}
-						if want < 1 || len(after.Jobs) != want || len(after.Steps) != 0 || after.Thread.Agent != "audit" || after.Jobs[want-1].Request.Agent != "audit" || after.Jobs[want-1].Status != restjobs.StatusQueued {
-							t.Fatal("assignment did not start ordinary work with audit")
+						if want < 1 || len(after.Jobs) != want || len(after.Steps) != 0 || after.Thread.Agent != chosen || after.Jobs[want-1].Request.Agent != requested || after.Jobs[want-1].Status != restjobs.StatusQueued {
+							t.Fatalf("assignment did not start ordinary work with %s", chosen)
 						}
 						res := keyedRequest(h, http.MethodPost, "/v1/jobs/"+after.Jobs[want-1].ID+"/cancel", "", namedPrincipalToken(owner.ID), "")
 						if res.Code != 200 {
@@ -389,9 +417,11 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						}
 					case "restart", "answer", "recheck":
 						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Continue"}`, key)
+						oneLive(read(), step.Agent)
 					case "finish", "fail", "instruct", "ask", "folder", "publish", "pass", "changes":
 						c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{step.Agent}, []restjobs.HarnessSelection{{Agent: step.Agent, Revision: 1, Provider: "local", Model: "test"}})
 						must(err)
+						oneLive(read(), step.Agent)
 						if c.Review != nil && c.Review.PendingBuild != "" {
 							must(s.PinCheck(t.Context(), &c, h.checkHead))
 							if c.Review.Commit != published.head {
@@ -403,6 +433,11 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						case "instruct":
 							call(http.MethodPost, "comments", fmt.Sprintf(`{"body":"Do this instead","steer_job_id":%q,"stop":true}`, step.JobID), key)
 							must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusCanceled, restjobs.VerificationEvidence{Limitations: []string{restjobs.LimitationAgentNotVerdict}}))
+							after := read()
+							oneLive(after, step.Agent)
+							if len(after.Jobs) != len(before.Jobs)+1 || after.Jobs[len(before.Jobs)].Request.Task != "Do this instead" || len(after.Steps) == 0 || after.Steps[len(after.Steps)-1].Kind != step.Kind {
+								t.Fatal("instruction did not repeat the same step with the new task")
+							}
 							continue
 						case "fail":
 							must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusFailed, e))
@@ -422,7 +457,6 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							github := httptest.NewServer(published)
 							defer github.Close()
 							h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(github.URL, mergeToken, github.Client(), nil)
-							continue
 						case "pass", "changes":
 							lines, err := s.ThreadCriteria(t.Context(), id)
 							must(err)
@@ -436,7 +470,15 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							}
 							e.Reply = fmt.Sprintf(`{"answer":%q,"results":[%s]}`, answer, strings.Join(results, ","))
 						}
-						must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusSucceeded, e))
+						if action != "publish" {
+							must(s.FinishRemoteAttempt(c.Attempt, restjobs.StatusSucceeded, e))
+						}
+						if (action == "publish" || action == "folder" || action == "finish" && step.Round == 1) && roles["check"] != "" && step.Checker != restjobs.SkipStep && step.Checker != restjobs.OwnerStep {
+							oneLive(read(), roles["check"])
+						}
+						if action == "changes" && step.Round == 1 && step.Builder != restjobs.SkipStep {
+							oneLive(read(), roles["build"])
+						}
 					default:
 						edit, kind, _ := strings.Cut(action, "-")
 						delete(roles, kind)
@@ -445,6 +487,11 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							previous = step.Builder
 						}
 						call(http.MethodPut, "agent", fmt.Sprintf(`{"agent":"","step":{"job_id":%q,"kind":%q,"previous":%q,"action":%q},"shown":{"agent":%q,"owner":%q,"step":%q,"revision":%d}}`, step.JobID, kind, previous, edit, row.AssignedAgent, before.Thread.Owner, row.ActiveStep, row.OwnerRevision), "")
+						if row.ActiveStep != "" && kind != step.Kind {
+							oneLive(read(), step.Agent)
+						} else if action == "skip-build" && roles["check"] != "" && step.Checker != restjobs.SkipStep && step.Checker != restjobs.OwnerStep {
+							oneLive(read(), roles["check"])
+						}
 					}
 				}
 				snap := read()
@@ -541,6 +588,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 				if v.stale && retry && !back {
 					call(http.MethodPost, "jobs", `{"repository":"widget","task":"Continue"}`, name+"-again")
 					after := read()
+					oneLive(after, "tester")
 					last := after.Steps[len(after.Steps)-1]
 					if len(after.Jobs) != len(snap.Jobs)+1 || last.JobID != after.Jobs[len(snap.Jobs)].ID || last.Agent != "tester" || last.Kind != "check" || last.State != restjobs.StatusQueued {
 						t.Fatalf("did not queue a fresh check: %+v", last)
@@ -564,6 +612,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 						if snap.Steps[len(snap.Steps)-1].Builder == restjobs.SkipStep {
 							agent = "tester"
 						}
+						oneLive(after, agent)
 						if len(after.Jobs) != len(snap.Jobs)+1 || after.Jobs[len(snap.Jobs)].Request.Agent != agent {
 							t.Fatal("send back did not start Build")
 						}
@@ -585,6 +634,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					} else if v.question || retry {
 						call(http.MethodPost, "jobs", `{"repository":"widget","task":"Continue"}`, name+"-continue")
 						after := read()
+						oneLive(after, v.turn)
 						if len(after.Jobs) != len(snap.Jobs)+1 || v.criteria == 0 && len(after.Steps) > 0 && after.Steps[len(after.Steps)-1].Kind == "check" {
 							t.Fatal("owner could not continue")
 						}

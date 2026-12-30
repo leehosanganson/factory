@@ -169,8 +169,15 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 			return nil, "next_run", nil
 		}
 	}
-	if c.NoStart || !back && turn.who == AgentTurn && s.threadStatus(nil) != ThreadStatusNeedsAnswer {
+	if c.NoStart {
 		return nil, "none", nil
+	}
+	if !back && turn.who == AgentTurn && s.threadStatus(nil) != ThreadStatusNeedsAnswer {
+		step := s.Steps[len(s.Steps)-1]
+		if !c.Stop || c.SteerJobID != step.JobID {
+			return nil, "none", nil
+		}
+		c.Agent = step.Agent
 	}
 	if !c.CanStart {
 		return nil, "", ErrCannotStart

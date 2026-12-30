@@ -24,7 +24,7 @@ While a ticket is open in a visible tab, the other people who have it open see y
 
 ## Stop and send new instructions
 
-This tab keeps your draft for that run even when a filter hides it. **Keep going** discards the draft. Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
+This tab keeps your draft for that run even when a filter hides it. **Keep going** discards the draft. Factory saves the instruction with the stop. You can leave the page once the instruction appears in the discussion. When the run ends, Factory starts the follow-up in your name on the same project with the usual follow-up agent. During Build or Check, it repeats the same step with the same agent and your new task. A Check cannot restart without a success criterion. If you send several instructions while the agent stops, the first is the task and the rest are notes for that run.
 
 If the ticket closes, you lose access as its holder, the project becomes unavailable or a limit prevents the follow-up, the old run still ends. The discussion says the new work has not started. The instruction stays as a note for the next run.
 

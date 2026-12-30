@@ -312,9 +312,6 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 	case errors.Is(err, restjobs.ErrStepPartner):
 		writeError(w, http.StatusConflict, "step_partner", err.Error())
 		return
-	case errors.Is(err, restjobs.ErrStepNamed):
-		writeError(w, http.StatusConflict, "step_named", err.Error())
-		return
 	case errors.Is(err, restjobs.ErrStepActive), errors.Is(err, restjobs.ErrInvalidTransition):
 		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")
 		return

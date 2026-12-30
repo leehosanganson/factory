@@ -510,16 +510,34 @@ func TestPostgresTicketStepDifferentWorkers(t *testing.T) {
 	if check.Review == nil || check.Review.PendingBuild != "" || check.Review.Commit != head || check.Review.Branch != out.Branch {
 		t.Fatal("wrong review")
 	}
+	must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Which title?", AwaitingAnswer: &AwaitingAnswer{Question: "Which title?"}}))
+	_, _, _, err = s.AdmitThreadJobAs(ticket.Thread.ID, "answer", "alice", Request{Repository: "widget", Task: "The first one"})
+	must(t, err)
+	check = claim("third", "tester")
+	must(t, s.PinCheck(t.Context(), &check, func(context.Context, Snapshot) string { return head }))
 	lines, err := s.ThreadCriteria(t.Context(), ticket.Thread.ID)
 	must(t, err)
 	must(t, s.FinishRemoteAttempt(check.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
 	snap, err := s.GetThread(ticket.Thread.ID)
 	must(t, err)
-	if r := snap.Steps[1].Report; r == nil || r.Commit != head {
+	if r := snap.Steps[2].Report; r == nil || r.Commit != head {
 		t.Fatal("report lost the claimed head")
 	}
-	if worker, err := s.FilesWorker(snap.Jobs[2].ID, false); err != nil || worker != "first" {
+	if worker, err := s.FilesWorker(snap.Jobs[3].ID, false); err != nil || worker != "first" {
 		t.Fatalf("return worker: %q %v", worker, err)
+	}
+	folders := FolderEligibility{TicketSteps: true, TicketStart: true, ReviewDestinations: map[string]RemotePublicationPolicy{"widget": {Provider: "github", Repository: out.Repository, BaseBranch: "main"}}}
+	take := func() (AttemptClaim, error) {
+		return s.ClaimRemoteAttemptWithFolders(t.Context(), "return", "third", "boot", []string{"widget"}, folders, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	}
+	if _, err := take(); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatalf("unmoved builder on checker computer: %v", err)
+	}
+	folders.MovedAgents = []string{"builder"}
+	correction, err := take()
+	must(t, err)
+	if correction.Job.ID != snap.Jobs[3].ID || correction.TicketStart != 4 || correction.StepPrompt == "" || correction.Review != nil {
+		t.Fatal("moved builder lost the correction or start record")
 	}
 }
 

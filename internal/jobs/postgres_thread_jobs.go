@@ -154,12 +154,16 @@ func postgresFilesSource(notebook string) string {
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
 		-- Checks discard their copies; a return still belongs to the builder's Worker.
 		AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=run.id AND kind='check')
-		-- A published check fetches its own copy, even on another Worker.
+		-- A published Check fetches its own copy. Like prepareStep, look past
+		-- prior Check attempts and questions to find the actual build.
 		AND NOT EXISTS (
 			SELECT 1 FROM factory_ticket_steps step
-			JOIN factory_thread_jobs prev ON prev.thread_id=m.thread_id AND prev.position=m.position-1
-			JOIN factory_job_provider_outcomes outcome ON outcome.job_id=prev.job_id
-			WHERE step.job_id=j.id AND step.kind='check' AND outcome.provider_json::jsonb->>'commit'<>''
+			JOIN factory_job_provider_outcomes result ON result.job_id=(
+				SELECT prev.job_id FROM factory_thread_jobs prev
+				WHERE prev.thread_id=m.thread_id AND prev.position<m.position
+				AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=prev.job_id AND kind='check')
+				ORDER BY prev.position DESC LIMIT 1)
+			WHERE step.job_id=j.id AND step.kind='check' AND result.provider_json::jsonb->>'commit'<>''
 		)
 		AND NOT (move.started AND move.pending AND NOT move.blocked) AND (run.status='succeeded' OR NOT ` + notebook + `)
 		WINDOW latest AS (ORDER BY move.work DESC NULLS LAST)
