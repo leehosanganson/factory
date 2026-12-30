@@ -647,10 +647,10 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
 				AND (COALESCE(files.worker_id=ANY($7::text[]),true)
-                 OR j.request_json::jsonb->>'_fresh'=ANY($11::text[])
-                 OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))
+                 OR (t.completed_at IS NULL AND NOT (j.id=ANY($14::text[])) AND (j.request_json::jsonb->>'_fresh'=ANY($11::text[])
+                 OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents)).Scan(&id, &sequence, &requestedAgent, &source, &move.Project)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), postgresTextArray(folders.WaitingReviews)).Scan(&id, &sequence, &requestedAgent, &source, &move.Project)
 		}
 		return id, sequence, err
 	})
@@ -863,6 +863,7 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 type FolderEligibility struct {
 	MovedAgents        []string
 	ReviewDestinations map[string]RemotePublicationPolicy
+	WaitingReviews     []string
 	CheckedReview      *ReviewMove
 	ReviewFailure      Failure
 	Notebooks          []string

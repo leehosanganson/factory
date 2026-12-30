@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
@@ -15,11 +16,15 @@ import (
 )
 
 func TestPostgresMovedReview(t *testing.T) {
-	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "different base"} {
+	for _, mode := range []string{"both", "gone", "unsent", "uncertain", "old", "closed", "merged", "changed", "offline", "rate limit", "different base", "gitlab"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFilesTicket(t)
 			h, s := f.h, f.store
 			dest := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+			if mode == "gitlab" {
+				dest.Provider = "gitlab"
+				dest.BaseURL = "https://gitlab.example.org"
+			}
 			h.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{"widget": dest}
 			f.follow("widget", "codex")
 			claim := func(worker, key string, code int) remoteClaimResponse {
@@ -62,9 +67,14 @@ func TestPostgresMovedReview(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			finish(initial, "published")
+			if mode == "gitlab" {
+				finish(initial, "uncertain")
+			} else {
+				finish(initial, "published")
+			}
+			var reads atomic.Int32
 			var offline atomic.Bool
-			offline.Store(mode == "offline")
+			offline.Store(mode == "offline" || mode == "rate limit")
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == "GET" && r.URL.Path == "/repos/acme/widget/pulls/3/reviews" {
 					json.NewEncoder(w).Encode([]any{})
@@ -74,6 +84,12 @@ func TestPostgresMovedReview(t *testing.T) {
 					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
 				}
 				if offline.Load() {
+					reads.Add(1)
+					if mode == "rate limit" {
+						w.Header().Set("X-RateLimit-Remaining", "0")
+						w.WriteHeader(403)
+						return
+					}
 					w.WriteHeader(503)
 					return
 				}
@@ -126,15 +142,40 @@ func TestPostgresMovedReview(t *testing.T) {
 				return w.Body.String()
 			}
 			switch mode {
-			case "unsent", "uncertain", "different base":
+			case "different base":
 				claim("two", "wait", 204)
 				body := detail()
-				if !strings.Contains(body, "Waiting for files on Birch") || mode != "different base" && !strings.Contains(body, `"destination":"Alder"`) {
+				if strings.Contains(body, `"fresh":`) || !strings.Contains(body, "The pull request changed.") {
+					t.Fatal("changed base offered fresh start or missing reason")
+				}
+				return
+			case "offline", "rate limit":
+				other, _, err := s.AdmitSessionThreadAs("other", "alice", restjobs.Request{Repository: "widget", Task: "unrelated", Agent: "codex"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				c := claim("two", "other", 200)
+				if c.Job.ID != other.Jobs[0].ID {
+					t.Fatal("did not skip unreadable review")
+				}
+				finish(c, "unsent")
+				claim("two", "backoff", 204)
+				if reads.Load() != 1 {
+					t.Fatal("repeated GitHub read")
+				}
+				offline.Store(false)
+				f.now = f.now.Add(6 * time.Second)
+				if claim("two", "retry", 200).Job.ID != f.next {
+					t.Fatal("lost correction")
+				}
+				return
+			case "unsent", "uncertain", "gitlab":
+				claim("two", "wait", 204)
+				body := detail()
+				if !strings.Contains(body, "Waiting for files on Birch") || !strings.Contains(body, `"destination":"Alder"`) {
 					t.Fatal("missing wait or confirmation")
 				}
-				if mode == "different base" {
-					return
-				}
+
 				var ticket struct {
 					Jobs []struct {
 						Fresh json.RawMessage `json:"fresh"`
@@ -150,24 +191,25 @@ func TestPostgresMovedReview(t *testing.T) {
 				if w.Code != 204 {
 					t.Fatal("fresh confirmation failed", w.Code)
 				}
+				if mode == "gitlab" {
+					claim("two", "fresh", 204)
+					if run, err := s.Get(f.next); err != nil || run.Status != restjobs.StatusFailed {
+						t.Fatal("did not stop uncertain send")
+					}
+					return
+				}
 				c := claim("two", "fresh", 200)
 				if c.Job.ThreadPosition < 2 || c.Publication == nil || c.Publication.PullNumber != 3 || c.Publication.PreviousCommit != strings.Repeat("a", 40) {
 					t.Fatal("fresh start lost original review or used unconfirmed commit")
 				}
 				return
-			case "old", "closed", "merged", "changed", "offline":
+			case "old", "closed", "merged", "changed":
 				claim("two", "blocked", 204)
 				body := detail()
 				if strings.Contains(body, `"fresh":`) || strings.Contains(body, "Waiting for files") {
 					t.Fatal("review treated as local")
 				}
-				if mode == "offline" {
-					if !strings.Contains(body, `"status":"queued"`) {
-						t.Fatal("lost queue position")
-					}
-					offline.Store(false)
-					claim("two", "retry", 200)
-				} else if mode == "closed" && !strings.Contains(body, "The pull request is closed.") {
+				if mode == "closed" && !strings.Contains(body, "The pull request is closed.") {
 					t.Fatal("missing closed reason")
 				} else if mode == "merged" && !strings.Contains(body, "The pull request was merged.") || mode == "changed" && !strings.Contains(body, "The pull request changed.") {
 					t.Fatal("missing review refusal")

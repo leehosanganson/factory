@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -66,11 +67,26 @@ func TestPostgresMovedTicketFresh(t *testing.T) {
 		t.Fatalf("stale choice %d", got.Code)
 	}
 	a.moved--
-	if got := call("alice", "POST", body); got.Code != 204 {
-		t.Fatalf("confirm %d %s", got.Code, got.Body)
+	var busy [2]postgresHTTPWorkerClaim
+	for i := range busy {
+		key := fmt.Sprint("busy-", i)
+		if _, _, err := f.store.AdmitSessionThreadAs(key, "alice", restjobs.Request{Repository: "widget", Task: key, Agent: "codex"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(claim(key, 200)), &busy[i]); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := call("alice", "POST", body); got.Code != 409 {
-		t.Fatalf("duplicate %d", got.Code)
+	answers := make(chan int, 2)
+	for range 2 {
+		go func() { answers <- call("alice", "POST", body).Code }()
+	}
+	if x, y := <-answers, <-answers; !(x == 204 && y == 409 || x == 409 && y == 204) {
+		t.Fatalf("confirmations: %d, %d", x, y)
+	}
+	claim("full", 204)
+	if got := finishPostgresHTTPWorkerJob(t, h, busy[0]); got.Code != 204 && got.Code != 200 {
+		t.Fatal(got.Code)
 	}
 	if after := call("alice", "GET", "").Body.String(); strings.Contains(after, "Waiting for files") || strings.Contains(after, "\"fresh\":") {
 		t.Fatal("still waiting for files after confirmation")

@@ -205,7 +205,7 @@ func localPush(t *testing.T, root string) string {
 	bin := t.TempDir()
 	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
 export GIT_ALLOW_PROTOCOL=file
-case " $* " in *' push --porcelain '*|*' clone --template='*)
+case " $* " in *' push --porcelain '*|*' clone --template='*|*' fetch --no-tags -- `+restprovider.GitHubWebOrigin+`/acme/widget.git '*)
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0='url.`+bare+`.insteadOf' GIT_CONFIG_VALUE_0='`+restprovider.GitHubWebOrigin+`/acme/widget.git' ;;
 esac
 exec '`+real+`' "$@"
@@ -217,6 +217,7 @@ exec '`+real+`' "$@"
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
 	worker                     string
+	freshHistory               string
 	review                     *restjobs.RemotePublicationPolicy
 	gitlab                     bool
 	secretCheck                bool
@@ -333,6 +334,10 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		client.workerID, claim.Attempt.WorkerID = controller.worker, controller.worker
 	}
 	claim.Published = controller.published
+	if controller.freshHistory != "" {
+		claim.Job.ThreadPosition = 1
+		claim.TicketHistory = controller.freshHistory
+	}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
 		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
@@ -358,6 +363,24 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestLocalFreshCopyWithDiscussion(t *testing.T) {
+	root, _ := newDownloadTestRepo(t)
+	birch, alder := resolvedTempDir(t), resolvedTempDir(t)
+	c := &agentGitController{worker: "birch"}
+	runScriptAttempt(t, c, 0, scriptAgent{script: "echo unsent > draft"}, []string{"true"}, root, birch, nil)
+	if c.finished.Status != restjobs.StatusSucceeded {
+		t.Fatal("first run failed")
+	}
+	before := folderSnapshot(t, birch)
+	c.worker = "alder"
+	c.freshHistory = "\nrequest by alice: first task\ncomment by alice: use the blue version\n"
+	var prompt string
+	runScriptAttempt(t, c, 1, scriptAgent{script: "test ! -e draft && test -f keep.txt", prompt: &prompt}, []string{"true"}, root, alder, nil)
+	if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(prompt, c.freshHistory) || before != folderSnapshot(t, birch) {
+		t.Fatal("lost discussion, reused a draft or changed the original files")
+	}
 }
 
 func TestMovedReviewCheckout(t *testing.T) {
@@ -410,7 +433,7 @@ func TestMovedReviewCheckout(t *testing.T) {
 }
 
 func TestReviewCheckout(t *testing.T) {
-	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten"} {
+	for _, mode := range []string{"fresh", "returning", "dirty", "dirty equal", "deleted", "tag", "rewritten"} {
 		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
@@ -429,8 +452,18 @@ func TestReviewCheckout(t *testing.T) {
 			mustWrite(t, filepath.Join(root, "keep.txt"), "human\n", 0600)
 			run("commit", "-qam", "human")
 			run("push", bare, "HEAD:refs/heads/"+branch)
+			if mode == "dirty equal" {
+				runScriptAttempt(t, c, 0, scriptAgent{script: "echo draft > keep.txt; exit 1"}, []string{"true"}, root, results, nil)
+				previous = strings.TrimSpace(run("rev-parse", "HEAD"))
+			}
+			if mode == "deleted" || mode == "tag" {
+				run("push", bare, ":refs/heads/"+branch)
+				if mode == "tag" {
+					run("push", bare, "HEAD:refs/tags/"+branch)
+				}
+			}
 			if mode == "rewritten" {
-				previous = strings.Repeat("d", 40)
+				previous = strings.Repeat("d", len(previous))
 			}
 			if mode == "returning" {
 				previous = strings.TrimSpace(run("rev-parse", "HEAD"))
@@ -439,14 +472,18 @@ func TestReviewCheckout(t *testing.T) {
 			var prompt string
 			runScriptAttempt(t, c, 1, scriptAgent{script: "grep -qx human keep.txt", prompt: &prompt}, []string{"true"}, root, results, p)
 			switch mode {
-			case "dirty", "rewritten":
-				want := "review_history"
-				if mode == "dirty" {
-					want = "review_local"
-					data, _ := os.ReadFile(filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree", "keep.txt"))
-					if string(data) != "draft\n" {
-						t.Fatal("lost draft")
-					}
+			case "dirty", "dirty equal":
+				data, _ := os.ReadFile(filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree", "keep.txt"))
+				if string(data) != "draft\n" {
+					t.Fatal("lost draft")
+				}
+				if c.finished.Status != restjobs.StatusSucceeded || prompt == "" {
+					t.Fatalf("did not start clean: %s", c.finished.Evidence.Failure)
+				}
+			case "deleted", "tag", "rewritten":
+				want := "review_fetch"
+				if mode == "rewritten" {
+					want = "review_history"
 				}
 				if prompt != "" || string(c.finished.Evidence.Failure) != want {
 					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)

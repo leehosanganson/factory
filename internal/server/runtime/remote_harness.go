@@ -23,8 +23,7 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
-// Only move a retained checkout forward. A local draft on top of the
-// fetched commit can stay; divergent or dirty work must not be reset.
+// Only move a clean retained checkout forward. Never reset divergent work.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
 	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
@@ -36,8 +35,7 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
 		return false
 	}
-	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
-	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+	return git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
 }
 
 func ticketHistory(prompt, history string) string {
@@ -113,7 +111,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		defer os.RemoveAll(reviewSource)
 		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
 		policy := claim.Publication
-		if github.CloneReview(ctx, policy.Repository, policy.Branch, reviewSource) != nil {
+		if github.CloneReview(ctx, policy.Repository, policy.Branch, policy.PreviousCommit, reviewSource) != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewFetch)
 		}
 		reviewHead, err = remoteChangesOutput(remoteChangesGit(ctx, reviewSource, nil, "rev-parse", "--verify", "HEAD^{commit}"))
@@ -138,8 +136,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	default:
 		ws, err = manager.CreateContext(ctx, id)
 	}
-	if err == nil && continuing && resume && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
-		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+	if err == nil && continuing && resume {
+		dirty, statusErr := remoteChangesOutput(remoteChangesGit(ctx, ws.WorktreePath, nil, "status", "--porcelain", "--untracked-files=all"))
+		if statusErr != nil || dirty == "" && !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead) {
+			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
+		}
+		if dirty != "" {
+			// Keep the original ticket copy at its old path, including its private session.
+			resume = false
+			manager, err = restworkspace.New(restworkspace.Config{RepositoryRoot: reviewSource, ResultsRoot: copies})
+			if err == nil {
+				ws, err = manager.CreateAgain(ctx, job.ID)
+			}
+		}
 	}
 	if err == nil && resume {
 		removeHeldDescriptions(ws.WorktreePath)

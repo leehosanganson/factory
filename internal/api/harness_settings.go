@@ -177,7 +177,8 @@ func (p recheckPlan) due(now time.Time) bool { return !p.next.IsZero() && !now.B
 func (a *agentHarness) standsConfirmed() bool { return a.settings.Confirmed || a.reconfirm }
 
 type harnessState struct {
-	mu sync.Mutex
+	mu          sync.Mutex
+	reviewRetry map[string]time.Time
 	// agents is keyed by agent name. The empty name is the agent of a Worker
 	// that predates named agents.
 	agents map[string]*agentHarness
@@ -792,7 +793,11 @@ func (h *Handler) filesWait(job, agent, project string) string {
 		if pg, ok := store.(*restjobs.PostgresStore); ok {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			if local, err := pg.LocalFilesWorker(job, false, h.reviewDestination(project)); err == nil && local == "" {
+			local, err := pg.LocalFilesWorker(job, false, h.reviewDestination(project))
+			if err == restjobs.ErrReviewChanged {
+				return restjobs.FailureReviewChanged.Reason()
+			}
+			if err == nil && local == "" {
 				if worker, _, there := h.filesWorker(target); there && !worker.continuePR {
 					return restjobs.FailureUpdateWorker.Reason()
 				}

@@ -80,6 +80,83 @@ func (w *filesWorld) files(job string, notebook bool, want string) {
 	}
 }
 
+func TestPostgresFreshRaces(t *testing.T) {
+	for _, other := range []string{"confirm", "return", "stop", "close", "confirmed then closed"} {
+		t.Run(other, func(t *testing.T) {
+			w := newFilesWorld(t)
+			s := w.store
+			thread, first := w.ticket("widget")
+			w.want("one", first)
+			w.finish(first, StatusSucceeded)
+			_, job, _, err := s.AdmitThreadJobAs(thread, w.key(), "alice", Request{Repository: "widget", Task: "next", Agent: "writer"})
+			must(t, err)
+			confirm := func() bool {
+				ok, err := s.FreshCopy(t.Context(), thread, job.ID, "alice", "two", "writer", 2, true)
+				if err != nil {
+					t.Error(err)
+				}
+				return ok
+			}
+			take := func(key, worker string, revision uint64) bool {
+				c, err := s.ClaimRemoteAttemptWithHarness(t.Context(), key, worker, "boot", []string{"widget"}, true, []string{"writer"}, []HarnessSelection{{Agent: "writer", SessionRevision: revision}})
+				if errors.Is(err, ErrNoQueuedJobs) {
+					return false
+				}
+				if err != nil || c.Job.ID != job.ID || c.FreshCopy != (worker == "two") {
+					t.Errorf("unexpected claim by %s: %v", worker, err)
+				}
+				return err == nil
+			}
+			done := make(chan bool, 1)
+			if other == "confirmed then closed" {
+				done <- confirm()
+			} else {
+				go func() { done <- confirm() }()
+			}
+			var second bool
+			switch other {
+			case "confirm":
+				second = confirm()
+			case "return":
+				second = take("return", "one", 3)
+			case "stop":
+				_, err = s.Cancel(job.ID)
+			case "close", "confirmed then closed":
+				_, err = s.CompleteThreadAs(thread, "alice", false)
+			}
+			accepted := <-done
+			must(t, err)
+			if other == "confirmed then closed" && !accepted {
+				t.Fatal("confirmation failed")
+			}
+			if confirm() {
+				t.Fatal("reused consent")
+			}
+			switch other {
+			case "confirm":
+				if second == accepted || take("moved", "three", 3) {
+					t.Fatal("consent was duplicated or transferred")
+				}
+				wins := make(chan bool, 2)
+				for _, key := range []string{"a", "b"} {
+					go func() { wins <- take(key, "two", 2) }()
+				}
+				if <-wins == <-wins {
+					t.Fatal("expected exactly one claim")
+				}
+			case "return":
+				if !second || take("duplicate", "two", 2) {
+					t.Fatal("return did not win exactly once")
+				}
+			case "stop", "close", "confirmed then closed":
+				if take("late", "two", 2) {
+					t.Fatal("claimed after " + other)
+				}
+			}
+		})
+	}
+}
+
 func TestPostgresFreshCorrectionStaysOnItsNewComputer(t *testing.T) {
 	for _, end := range []Status{StatusSucceeded, StatusFailed, StatusCanceled} {
 		t.Run(string(end), func(t *testing.T) {

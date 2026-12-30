@@ -276,5 +276,11 @@ func (s *PostgresStore) LocalFilesWorker(id string, notebook bool, destination R
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", errors.New("read PostgreSQL Thread files")
 	}
+	if worker != "" && destination.Provider != "" {
+		move := ReviewMove{Job: id, Destination: destination}
+		if err := move.savedReview(ctx, s.db); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+	}
 	return worker, nil
 }

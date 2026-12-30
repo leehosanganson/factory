@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -447,10 +448,35 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	h.claimReadyWorker(w, r, store, request, nil, "")
+	var checked *restjobs.ReviewMove
+	var blocked restjobs.Failure
+	var skipped []string
+	for {
+		move := h.claimReadyWorker(w, r, store, request, checked, blocked, skipped)
+		if move == nil {
+			return
+		}
+		prior := restjobs.Snapshot{Request: restjobs.Request{Repository: move.Project}, Provider: &move.Result}
+		blocked = restjobs.FailureReviewLookup
+		if reviewer := h.githubPublisherFor(prior); reviewer != nil {
+			blocked = reviewer.CheckContinuation(r.Context(), *move)
+		}
+		checked = move
+		if blocked == restjobs.FailureReviewLookup {
+			// A slow second lookup must not make this claim revisit the first one.
+			skipped = append(skipped, move.Job)
+			h.harness.mu.Lock()
+			if h.harness.reviewRetry == nil {
+				h.harness.reviewRetry = make(map[string]time.Time)
+			}
+			h.harness.reviewRetry[move.Job] = h.now().Add(restprovider.ReviewRetryDelay)
+			h.harness.mu.Unlock()
+			checked = nil
+		}
+	}
 }
 
-func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, request remoteClaimRequest, checked *restjobs.ReviewMove, blocked restjobs.Failure) {
+func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, request remoteClaimRequest, checked *restjobs.ReviewMove, blocked restjobs.Failure, skipped []string) (review *restjobs.ReviewMove) {
 	sort.Strings(request.Repositories)
 	projectsClaimable := request.GitHubProjects && h.config.GitHubProjectsRemote
 	gitProjectsClaimable := request.GitProjects && h.gitLinkOffered()
@@ -524,6 +550,15 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 			}
 		}
 		if len(folders.MovedAgents) > 0 {
+			now := h.now()
+			for job, until := range h.harness.reviewRetry {
+				if now.Before(until) {
+					folders.WaitingReviews = append(folders.WaitingReviews, job)
+				} else {
+					delete(h.harness.reviewRetry, job)
+				}
+			}
+			folders.WaitingReviews = append(folders.WaitingReviews, skipped...)
 			folders.CheckedReview = checked
 			folders.ReviewFailure = blocked
 			folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)
@@ -600,19 +635,7 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		prior := restjobs.Snapshot{Request: restjobs.Request{Repository: move.Project}, Provider: &move.Result}
-		reviewer := h.githubPublisherFor(prior)
-		if reviewer == nil {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		blocked = reviewer.CheckContinuation(r.Context(), *move)
-		if blocked == restjobs.FailureReviewLookup {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		h.claimReadyWorker(w, r, store, request, move, blocked)
-		return
+		return move
 	}
 	if err != nil {
 		writeRemoteWorkerStoreError(w, err)
@@ -865,6 +888,7 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},
 	})
+	return nil
 }
 
 // sharedFolders are folder itself and those in the same project that everyone who may open folder may open too, so a run

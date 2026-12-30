@@ -84,6 +84,8 @@ func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest
 	var pr PullRequest
 	code, _, err := g.callJSON(ctx, http.MethodGet, g.pullEndpoint(r.Repository, r.PullNumber), nil, &pr)
 	switch {
+	case err == errGitHubThrottle:
+		return PullRequest{}, ReviewRefusal(restjobs.FailureReviewLookup)
 	case code == 401 || code == 403:
 		return PullRequest{}, reviewPermission
 	case err != nil:

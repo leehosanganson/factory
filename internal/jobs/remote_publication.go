@@ -54,8 +54,12 @@ func (m ReviewMove) policy() RemotePublicationPolicy {
 	return p
 }
 
-// Even a confirmed fresh start may leave behind only local files, never the review.
-func (m *ReviewMove) check(ctx context.Context, tx *sql.Tx, folders FolderEligibility) (Failure, error) {
+var ErrReviewChanged = errors.New("review destination changed")
+
+// Use the same saved destination for the fresh-start choice and the claim.
+func (m *ReviewMove) savedReview(ctx context.Context, tx interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) error {
 	var raw, base string
 	err := tx.QueryRowContext(ctx, `SELECT o.provider_json, p.policy_json::jsonb->>'base_branch'
  FROM factory_thread_jobs j JOIN factory_thread_jobs prev ON prev.thread_id=j.thread_id AND prev.position<j.position
@@ -64,22 +68,31 @@ func (m *ReviewMove) check(ctx context.Context, tx *sql.Tx, folders FolderEligib
  JOIN factory_rest_remote_publication_policy p ON p.job_id=prev.job_id AND p.generation=owner.generation
  WHERE j.job_id=$1 AND o.provider_json::jsonb->>'provider'='github'
  ORDER BY prev.position DESC LIMIT 1`, m.Job).Scan(&raw, &base)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal([]byte(raw), &m.Result) != nil || !m.policy().ValidContinuation() || m.Destination.Repository != m.Result.Repository || m.Destination.BaseBranch != base {
+		return ErrReviewChanged
+	}
+	return nil
+}
+
+// Even a confirmed fresh start may leave behind only local files, never the review.
+func (m *ReviewMove) check(ctx context.Context, tx *sql.Tx, folders FolderEligibility) (Failure, error) {
+	err := m.savedReview(ctx, tx)
 	if errors.Is(err, sql.ErrNoRows) {
-		if m.Destination.Provider == ProviderGitHub {
-			// An unanswered first send could already have opened a pull request.
-			if err := refuseUnsettledAnswer(ctx, tx, m.Job, postgresSentAgain); errors.Is(err, ErrInvalidTransition) {
-				return FailureReviewLookup, nil
-			} else if err != nil {
-				return "", err
-			}
+		// An unanswered first send could already have opened a review on either host.
+		err = refuseUnsettledAnswer(ctx, tx, m.Job, postgresSentAgain)
+		if errors.Is(err, ErrInvalidTransition) {
+			return FailurePublish, nil
 		}
-		return "", nil
+		return "", err
+	}
+	if errors.Is(err, ErrReviewChanged) {
+		return FailureReviewChanged, nil
 	}
 	if err != nil {
 		return "", err
-	}
-	if json.Unmarshal([]byte(raw), &m.Result) != nil || !m.policy().ValidContinuation() || m.Destination.Repository != m.Result.Repository || m.Destination.BaseBranch != base {
-		return FailureReviewChanged, nil
 	}
 	if folders.CheckedReview == nil || *folders.CheckedReview != *m {
 		return "", m

@@ -20,6 +20,8 @@ type PullRequestReview struct {
 	Head      string     `json:"-"`
 }
 
+const ReviewRetryDelay = 5 * time.Second
+
 type reviewCache struct {
 	sync.Mutex
 	entries map[string]*cachedReview
@@ -91,7 +93,7 @@ func (c *reviewCache) lookup(ctx context.Context, endpoint, run string, fresh bo
 	entry.review = read(ctx, endpoint)
 	ttl := time.Minute
 	if entry.review == nil {
-		ttl = 5 * time.Second
+		ttl = ReviewRetryDelay
 	}
 	c.Lock()
 	entry.expires = time.Now().Add(ttl)

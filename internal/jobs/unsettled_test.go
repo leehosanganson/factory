@@ -95,6 +95,7 @@ func runLocalAnswers(t *testing.T, open func(*testing.T) localAttemptStore) {
 		refused bool
 	}{
 		{"stopped without a reason", []string{"crashed"}, true},
+		{"uncertain GitLab send", []string{"gitlab"}, true},
 		{"uncertain, whatever reason it saved", []string{"uncertain refusal"}, true},
 	}...)
 	for _, tc := range cases {
@@ -110,6 +111,9 @@ func runLocalAnswers(t *testing.T, open func(*testing.T) localAttemptStore) {
 				a, status := claim.Attempt, StatusFailed
 				if end != "failed" {
 					out := testDelivery(job)
+					if end == "gitlab" {
+						out.Provider = "gitlab"
+					}
 					must(t, store.RecordProviderAttemptForAttempt(a, ProviderAttempt{Generation: a.Generation, Provider: out.Provider, Repository: out.Repository, Branch: out.Branch, Commit: out.Commit}))
 					if end == "delivered" {
 						status = StatusSucceeded

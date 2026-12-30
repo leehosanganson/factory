@@ -705,9 +705,10 @@ function DecisionRow({ thread, job, earlier, approval, checks, changes, children
   );
 }
 
-function FreshStart({ choice, waiting, review }: { choice: NonNullable<Job['fresh']>; waiting?: string; review: Pick<OwnerProps, 'session' | 'ticketChanged' | 'thread' | 'threadPending'> }) {
+function FreshStart({ choice, waiting, review, onStarted }: { onStarted: () => void; choice: NonNullable<Job['fresh']>; waiting?: string; review: Pick<OwnerProps, 'session' | 'ticketChanged' | 'thread' | 'threadPending'> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useAnnounce(error, 'assertive');
   async function start() {
     const accepted = await confirmLayer({ title: 'Start afresh?', action: 'Start afresh',
       body: `On ${choice.destination}, the agent will use a clean project copy and the ticket discussion. Changes only on ${choice.source} will stay there and won't be included.` });
@@ -716,6 +717,7 @@ function FreshStart({ choice, waiting, review }: { choice: NonNullable<Job['fres
     setError('');
     try {
       await api(`/v1/threads/${encodeURIComponent(review.thread.id)}/fresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(choice) }, review.session.csrf);
+      if (focusLost()) onStarted();
     } catch (cause) {
       setError((cause as Error).message);
     } finally {
@@ -726,7 +728,7 @@ function FreshStart({ choice, waiting, review }: { choice: NonNullable<Job['fres
   return <div className="fresh-start">
     <span>{waiting}</span>
     <button type="button" aria-busy={busy} disabled={busy || review.threadPending} onClick={() => void start()}>Start afresh</button>
-    {error && <span role="alert">{error}</span>}
+    {error && <span data-message="error">{error}</span>}
   </div>;
 }
 
@@ -1006,7 +1008,7 @@ export function RequestReview(props: ReviewProps) {
           </div>
         </div>
         {continued && <div className="fresh-start"><span>On {latest?.computer}</span><ChangesLink job={continued}/></div>}
-        {latest?.fresh && latest.status === 'queued' && !threadReadOnly && <FreshStart key={latest.id} choice={latest.fresh} waiting={latest.waiting} review={props}/>}
+        {latest?.fresh && latest.status === 'queued' && !threadReadOnly && <FreshStart key={latest.id} choice={latest.fresh} waiting={latest.waiting} review={props} onStarted={() => outcome.current?.focus()}/>}
         {editing === 'dates' && <ThreadDatesControl threadID={thread.id} start={thread.start_date} due={thread.due_date} canChange={threadMetaEditable} csrf={session.csrf || ''} changed={(fields) => applyDates(thread.id, fields)}/>}
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>
