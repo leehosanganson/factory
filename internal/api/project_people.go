@@ -74,6 +74,8 @@ func (h *Handler) knownProjects() (projects []knownProject, complete bool) {
 		projects = append(projects, knownProject{alias: alias})
 	}
 	folders, complete := h.folders.known(h.folderWorkers())
+	kept, err := h.databaseNotebooks(context.Background())
+	folders, complete = append(kept, folders...), complete && err == nil
 	for _, folder := range folders {
 		if !slices.ContainsFunc(projects, func(known knownProject) bool { return known.alias == folder.Name }) {
 			projects = append(projects, knownProject{alias: folder.Name, title: folder.Title, notebook: folder.Kind == projectsfolder.NotebookKind})

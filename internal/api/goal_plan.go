@@ -35,7 +35,8 @@ func canSendBackPlan(s restjobs.ThreadSnapshot, caller string) bool {
 
 // canPlan reports whether an agent can plan here now. As with any ticket, the project may still have to reach the Worker.
 func (h *Handler) canPlan(v viewer, alias, agent string) bool {
-	if _, ok := v.proposalStore(); !ok || !h.assignmentAllowed(alias) {
+	allowed, _ := h.assignmentIn(v.notebookContext(), alias)
+	if _, ok := v.proposalStore(); !ok || !allowed {
 		return false
 	}
 	statuses := h.agentStatuses()

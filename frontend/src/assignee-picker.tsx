@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
-import { Icon } from './icons';
+import { Icon, IconButton } from './icons';
+import { ToolsAndSkills, useAgentProfile } from './agent-tools';
 import { Sheet, useLayer } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './layout';
@@ -24,7 +25,7 @@ export function parseAssignee(value: string): { kind: 'none' } | { kind: 'person
 // A short place cuts a long name, so the trigger shows this end of it apart from the name.
 const notReady = / \(not ready\)$/;
 
-export type AssigneeOption = { role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
+export type AssigneeOption = { choice?: AgentChoice; role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
 
 // assigneeOptions lists No one, then the people, then the agents. With two or more agents, or none known, Any agent
 // comes first among them. A known agent can take a ticket even while offline.
@@ -33,7 +34,7 @@ export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefi
   options.push(...people.map((person) => ({ value: personValue(person.id), name: person.name || person.id, agent: false })));
   if (withAgents) {
     if ((agents?.length ?? 0) !== 1) options.push({ value: agentValue(anyAgent), name: 'Any agent', agent: true });
-    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true })));
+    options.push(...(agents ?? []).map((agent) => ({ value: agentValue(agent.name), choice: agent, role: agent.role, name: agent.ready ? agent.label : `${agent.label} (not ready)`, agent: true })));
   }
   // A current value that is no longer offered, such as a disabled owner, still shows so the trigger names it.
   for (const option of keep) if (option.value && !options.some((known) => known.value === option.value)) options.push(option);
@@ -51,6 +52,62 @@ function AssigneeFace({ option }: { option: AssigneeOption; }) {
   return <Face name={option.name.replace(notReady, '')} agent={option.agent} captioned/>;
 }
 
+type OptionProps = { option: AssigneeOption; checked: boolean; pick: () => void };
+
+function PickOption({ option, checked, pick }: OptionProps) {
+  return <button type="button" role="menuitemradio" aria-checked={checked} className="assignee-option" disabled={option.disabled} onClick={pick}>
+    {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}
+    <span className="assignee-option-name">{option.name}{option.role && <small className="agent-role">{option.role}</small>}</span>
+    {checked && <Icon name="check"/>}
+  </button>;
+}
+
+function inspectButton(button: HTMLButtonElement | null) {
+  if (!button) return;
+  return () => {
+    // A refresh can remove this button just before Enter. Never redirect it to an assignment.
+    if (button === document.activeElement) button.closest<HTMLElement>('.assignee-menu')?.focus({ preventScroll: true });
+  };
+}
+
+function AgentOption({ agent, option, checked, pick, inspecting, inspect }: OptionProps & {
+  agent: AgentChoice; inspecting: boolean; inspect: (open: boolean) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const [visible, setVisible] = useState(false);
+  // A long directory should not poll profiles outside the scroll window.
+  useEffect(() => {
+    if (inspecting || !row.current) return;
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    observer.observe(row.current);
+    return () => observer.disconnect();
+  }, [inspecting]);
+  const { report, profileFailed } = useAgentProfile(agent.name, visible || inspecting);
+  const missing = report?.stale || profileFailed ? 0 : report?.items?.filter(item => item.state === 'missing').length;
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (inspecting) back.current?.focus();
+    else if (returning.current) row.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    returning.current = inspecting;
+  }, [inspecting]);
+  if (inspecting) return <div className="assignee-details">
+    <div className="assignee-heading">
+      <IconButton ref={back} icon="back" label="Back" onClick={() => inspect(false)}/>
+      <strong>{agent.label}</strong><span className="muted">{agent.ready ? 'Ready' : 'Not ready'}</span>
+    </div>
+    <ToolsAndSkills compact report={report} failed={profileFailed || !report} loading={false}/>
+    <button type="button" className="main" disabled={option.disabled || checked} onClick={pick}>Assign</button>
+  </div>;
+  return <div ref={row} className="assignee-agent">
+    <PickOption option={option} checked={checked} pick={pick}/>
+    {report && <IconButton ref={inspectButton} role="menuitem" icon="info" label={'Tools and skills for ' + agent.label}
+      aria-description={missing ? missing + ' missing' : undefined} onClick={() => inspect(true)}>
+      {!!missing && <small className="assignee-missing">{missing} missing</small>}
+    </IconButton>}
+  </div>;
+}
+
 // AdminInvites is true for a member who may not invite people. The People list is where a member sees the team, so it
 // says who can.
 export const AdminInvites = createContext(false);
@@ -58,7 +115,7 @@ const adminInvites = 'Only the admin can invite';
 
 // AssigneePicker is the one Assignee control: a button that shows the current assignee and opens the list. On a
 // desktop the list drops down under the button; on a phone it opens as a sheet. Arrow keys, Home and End move through
-// it, Enter or Space picks, and Escape closes it and returns to the button.
+// it, Enter or Space activates the focused control, and Escape closes it and returns to the button.
 export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, busy, compact = false, quiet = false, label = 'Assignee', note, runAgent }: {
   id: string;
   value: string;
@@ -79,6 +136,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
   const phone = useNarrowScreen(phoneLayout);
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
   const [open, setOpen] = useState(false);
+  const [inspected, setInspected] = useState('');
   const [query, setQuery] = useState('');
   const recent = useRef<string[]>([]);
   const searchable = options.some(item => item.agent) && options.some(item => !item.agent);
@@ -87,7 +145,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
   const menu = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
   const selected = options.find((option) => option.value === value) ?? options[0];
-  const close = () => { setOpen(false); setQuery(''); };
+  const close = () => { setOpen(false); setQuery(''); setInspected(''); };
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
   // lie above the dialog, so it goes to the browser's top layer.
@@ -152,7 +210,7 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
     }
     if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     if (event.target instanceof HTMLInputElement && (event.key === 'Home' || event.key === 'End')) return;
-    const items = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)'));
+    const items = Array.from(root.querySelectorAll<HTMLButtonElement>(':is([role="menuitemradio"], [role="menuitem"]):not(:disabled)'));
     if (!items.length) return;
     event.preventDefault();
     const index = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -160,7 +218,14 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
       : event.key === 'ArrowDown' ? (index + 1) % items.length : (index <= 0 ? items.length - 1 : index - 1);
     items[next].focus();
   }
-  const matching = options.filter(item => item.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const inspecting = options.some(option => option.choice && option.value === inspected);
+  useLayoutEffect(() => {
+    if (inspected && !inspecting) {
+      setInspected('');
+      menu.current?.focus({ preventScroll: true });
+    }
+  }, [inspected, inspecting]);
+  const matching = options.filter(item => inspecting ? item.value === inspected : item.name.toLowerCase().includes(query.trim().toLowerCase()));
   const rank = (option: AssigneeOption) => {
     const index = recent.current.indexOf(option.value);
     return index === -1 ? recent.current.length : index;
@@ -171,26 +236,26 @@ export function AssigneePicker({ id, value, options, onPick, onOpen, disabled, b
     { name: 'Agents', note: undefined, rows: matching.filter((option) => option.agent) },
   ].filter((group) => group.rows.length);
   useAnnounce(open && !groups.length && 'No matches');
-  const list = <div ref={menu} className="assignee-menu" data-search={searchable || undefined} onKeyDown={move}
+  const list = <div ref={menu} className="assignee-menu" tabIndex={-1} data-search={searchable || undefined} onKeyDown={move}
     onBlur={(event) => { if (!phone && open && !wrapper.current?.contains(event.relatedTarget)) close(); }}>
-    {searchable && <input type="search" aria-label="Find people or agents" placeholder="Find people or agents" value={query}
+    {!inspecting && searchable && <input type="search" aria-label="Find people or agents" placeholder="Find people or agents" value={query}
       onChange={event => setQuery(event.target.value)} onKeyDown={event => {
         if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
         event.preventDefault();
-        const matches = menu.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
+        const matches = menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)');
         // An agent starts work. Never infer that choice from ambiguous search results.
         if (matches?.length === 1) matches[0].click();
         else matches?.[0]?.focus();
       }}/>}
     {!groups.length && <p className="muted">No matches</p>}
-    <div role="menu" aria-label={label} className="assignee-groups">
-    {groups.map((group) => <div role="group" aria-label={group.name} aria-description={group.note} key={group.name} className="assignee-group">
-      <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>
-      {group.rows.map((option) => <button key={option.value} type="button" role="menuitemradio" aria-checked={option.value === selected.value}
-        className="assignee-option" disabled={option.disabled} onClick={() => pick(option)}>
-        {option.value ? <AssigneeFace option={option}/> : <span className="assignee-no-face"/>}<span className="assignee-option-name">{option.name}{option.role && <small className="agent-role">{option.role}</small>}</span>
-        {option.value === selected.value && <Icon name="check"/>}
-      </button>)}
+    <div role={inspecting ? undefined : 'menu'} aria-label={inspecting ? undefined : label} className="assignee-groups">
+    {groups.map((group) => <div role={inspecting ? undefined : 'group'} aria-label={inspecting ? undefined : group.name} aria-description={group.note} key={group.name} className="assignee-group">
+      {!inspecting && <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>}
+      {group.rows.map((option) => option.choice ? <AgentOption key={option.value} option={option} agent={option.choice}
+        checked={option.value === selected.value} pick={() => pick(option)} inspecting={inspecting} inspect={show => {
+          menu.current?.focus({ preventScroll: true });
+          setInspected(show ? option.value : '');
+        }}/> : <PickOption key={option.value} option={option} checked={option.value === selected.value} pick={() => pick(option)}/>)}
     </div>)}
     </div>
   </div>;

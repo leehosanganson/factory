@@ -60,7 +60,7 @@ const owned = (id: string) => {
   return person ? { owner: person.id, owner_name: person.name, owner_mine: person.id === self } : { owner: undefined, owner_name: undefined, owner_mine: false };
 };
 
-export async function mockTickets(page: Page, rows: Row[], principal?: string): Promise<Ticketing> {
+export async function mockTickets(page: Page, rows: Row[], principal?: string, choices = agents): Promise<Ticketing> {
   const state: Ticketing = { rows, created: [], agentPuts: [], ownerPuts: [], cancels: [], completes: [], fieldPuts: [] };
   const jobs = new Map<string, Job[]>();
   const find = (id: string) => state.rows.find((row) => row.id === id);
@@ -70,7 +70,7 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string): 
       let response, body;
       try { response = await route.fetch(); body = await response.json(); }
       catch { return; } // The page closed or navigated while this read was in flight.
-      await route.fulfill({ response, json: { ...body, principal_id: principal ?? body.principal_id, agents, execution_ready: true } });
+      await route.fulfill({ response, json: { ...body, principal_id: principal ?? body.principal_id, agents: choices, execution_ready: true } });
     });
   }
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people } }));
@@ -114,7 +114,7 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string): 
       job = { id: `job-${id}`, status: 'running', created_at: row.updated_at, updated_at: row.updated_at, specification: { repository: row.project ?? 'fixture', task: row.task ?? '' }, agent_name: agent, requested_agent: agent };
       jobs.set(id, [job]);
       // agent is the latest run's agent label; assigned_agent is the pick.
-      Object.assign(row, { status: 'in_progress', job_ids: [job.id], agent: agents.find((candidate) => candidate.name === agent)?.label ?? agent });
+      Object.assign(row, { status: 'in_progress', job_ids: [job.id], agent: choices.find((candidate) => candidate.name === agent)?.label ?? agent });
     }
     return route.fulfill({ json: { thread: row, job, replayed: false } });
   });
