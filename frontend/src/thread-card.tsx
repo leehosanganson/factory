@@ -36,7 +36,7 @@ export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'
 const passedCheck = 'passed';
 // A change saved in the projects folder is not checked again: a run that only tests it saves no new change, so the request
 // would lose the one that Approve applies.
-const canAskCheck = (thread: Thread) => thread.delivery !== 'folder' && requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
+const canAskCheck = (thread: Thread) => !thread.step_turn && thread.delivery !== 'folder' && requestStatus(thread).key === 'review' && thread.mine !== false && !!thread.check && thread.check !== passedCheck;
 
 export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
@@ -48,9 +48,9 @@ export function cardReason(thread: Thread) {
   if (thread.delivery && typeof thread.delivery === 'object') return deliveryWords(thread.delivery);
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
-  if (thread.ticket_turn && !thread.completed_at && !thread.stopping) {
+  if ((thread.ticket_turn || thread.step_turn === 'nobody') && !thread.completed_at && !thread.stopping) {
     if (requestStatus(thread).key === 'review') return thread.owner && !thread.owner_mine ? 'Waiting for approval' : 'You approve';
-    if (threadLane(thread) === 'work' && !thread.queued && thread.run_agent) {
+    if (thread.ticket_turn && threadLane(thread) === 'work' && !thread.queued && thread.run_agent) {
       const action = { build: 'building', check: 'checking', fix: 'fixing a fault', recheck: 'checking again' }[thread.ticket_turn];
       return `${thread.run_agent} is ${action}`;
     }

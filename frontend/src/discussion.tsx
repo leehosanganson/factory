@@ -179,12 +179,12 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   const canReadNow = !!running && steerableNow;
   const steerJob = canReadNow && readNow === 'now' ? running : undefined;
   const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
-  const eligible = !thread.steps?.length && canSendBack(thread, threadJobs, threadReadOnly);
+  const eligible = canSendBack(thread, threadJobs, threadReadOnly);
   // A running job can finish before the server receives an ordinary comment.
   const ordinary = !answering && !steerJob;
   const replyOnly = ordinary && mentionsAgent(linked, [...choices, ...unavailable]);
   const canStart = eligible && !replyOnly;
-  const hasAgent = !!(thread.agent || thread.assigned_agent || latest?.agent);
+  const hasAgent = thread.step_turn ? thread.step_turn === 'agent' : !!(thread.agent || thread.assigned_agent || latest?.agent);
   // Keep focus in the field when a question is settled.
   const held = composer.current?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   useLayoutEffect(() => {

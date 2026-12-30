@@ -579,7 +579,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	if !snapshot.PersonalWork() && len(snapshot.Jobs) > 0 {
 		latest := snapshot.Jobs[len(snapshot.Jobs)-1]
 		summary.LatestJob = latest.ID
-		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn || summary.StepTurn == NobodyTurn {
+		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn {
 			step := snapshot.Steps[n-1]
 			summary.TicketTurn = step.Kind
 			if step.Round == 2 {
@@ -601,8 +601,11 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 			summary.LatestAgent = latest.Request.Agent
 		}
 		summary.Failure = latest.Failure()
-		if summary.StepTurn == NobodyTurn && latest.Status != StatusSucceeded {
-			summary.LatestStatus, summary.Failure = "", ""
+		if summary.StepTurn == NobodyTurn {
+			summary.LatestAgent = ""
+			if latest.Status != StatusSucceeded {
+				summary.LatestStatus, summary.Failure = "", ""
+			}
 		}
 	}
 	summary.Question = threadQuestion(snapshot)

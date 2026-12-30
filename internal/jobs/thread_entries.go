@@ -156,7 +156,11 @@ func (c Comment) prepare(s ThreadSnapshot, maxBytes int) (ThreadEntry, *Request,
 }
 
 func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, string, error) {
-	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil || len(s.Jobs) == 0 && s.Thread.Agent == "" {
+	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil {
+		return nil, "none", nil
+	}
+	turn := s.turn()
+	if turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "" {
 		return nil, "none", nil
 	}
 	for _, job := range s.Jobs {
@@ -164,7 +168,7 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 			return nil, "next_run", nil
 		}
 	}
-	if c.NoStart {
+	if c.NoStart || turn.who == AgentTurn && s.threadStatus(nil) != ThreadStatusNeedsAnswer {
 		return nil, "none", nil
 	}
 	if !c.CanStart {

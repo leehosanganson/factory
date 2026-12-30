@@ -499,7 +499,11 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	holds := restjobs.HoldsThread(caller.ID, snapshot.Thread.Submitter, snapshot.Thread.Owner)
 	folderJob, folderResult := h.threadFolderResult(snapshot)
 	pr, checkErr := h.mergeTarget(snapshot)
+	if folderResult != nil && (checkErr != nil || !mayApprove(snapshot.Thread, caller)) {
+		folderResult.CanApprove = false
+	}
 	offerPR := pr != nil && snapshot.Thread.CompletedAt == nil && mayApprove(snapshot.Thread, caller) && restprovider.ValidHeadSHA(pr.Provider.Commit)
+	answer := answerIndex(snapshot)
 	acceptable := checkErr == nil && pr == nil && mayApprove(snapshot.Thread, caller) && h.waitingFolderChange(snapshot) == nil &&
 		restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) == restjobs.ThreadStateReview
 	// An earlier GitLab result can still show its head, but is never a merge target.
@@ -519,14 +523,14 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			folder = folderResult
 		}
 		var delivery *deliveryView
-		if latest && holds && job.Status == restjobs.StatusFailed {
+		if latest && holds && !snapshot.PersonalWork() && snapshot.StepTurn() != restjobs.NobodyTurn && job.Status == restjobs.StatusFailed {
 			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
 			if delivery != nil && snapshot.Thread.CompletedAt != nil {
 				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
 				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false
 			}
 		}
-		canAccept := latest && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
+		canAccept := index == answer && acceptable && job.Status == restjobs.StatusSucceeded && h.acceptOnly(job)
 		switch {
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)

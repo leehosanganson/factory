@@ -46,7 +46,7 @@ export const clearSentNotes = (threadID: string, sent: LineNote[]) => save(threa
 
 // canSendBack is true when a comment from this person starts a follow-up on the result, which is when notes can go along.
 export const canSendBack = (thread: Thread, jobs: Job[], readOnly: boolean) =>
-  !readOnly && thread.mine !== false && requestStatus(thread).key !== 'done' && !!jobs.length &&
+  !readOnly && thread.mine !== false && !thread.step_turn && !thread.steps?.length && requestStatus(thread).key !== 'done' && !!jobs.length &&
   !answerPending(thread) && !jobs.some((job) => job.status === 'running' || job.status === 'queued');
 
 export const lineName = ({ side, line }: Pick<Line, 'side' | 'line'>) => (side === 'old' ? `removed line ${line}` : `line ${line}`);

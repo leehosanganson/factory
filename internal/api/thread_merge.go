@@ -81,6 +81,21 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
+// A withdrawn check has no job. Skip earlier attempts of that same check,
+// but keep the latest job ID as the concurrency guard when accepting the answer.
+func answerIndex(s restjobs.ThreadSnapshot) int {
+	i := len(s.Jobs) - 1
+	if s.StepTurn() == restjobs.NobodyTurn && !s.PersonalWork() {
+		step := s.Steps[len(s.Steps)-1]
+		if step.Kind == "check" && step.Checker == restjobs.SkipStep {
+			for j := len(s.Steps) - 2; j >= 0 && s.Steps[j].Kind == "check"; j-- {
+				i--
+			}
+		}
+	}
+	return i
+}
+
 // A missing merge target can mean an answer is ready to accept. Never let
 // an invalid check take that path.
 func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, error) {
@@ -91,18 +106,24 @@ func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, er
 		}
 		// Taking Check is personal work, not approval of a skipped check.
 		manual := step.Checker == restjobs.SkipStep
-		index := len(s.Jobs) - 1
+		index := answerIndex(s)
 		if manual && step.Kind == "check" {
-			// The withdrawn check has no run. Find its build past earlier attempts.
-			for i := n - 2; i >= 0 && s.Steps[i].Kind == "check"; i-- {
-				index--
+			if s.StepTurn() != restjobs.NobodyTurn {
+				return nil, errStaleCheck
 			}
 		} else if step.JobID != s.Jobs[index].ID {
 			return nil, errStaleCheck
 		} else if step.Kind == "check" {
-			// A checker may have resumed after one or more questions.
-			for i := n - 1; i >= 0 && s.Steps[i].Kind == "check"; i-- {
-				index--
+			// A check of the project itself has no build to merge. Only
+			// accept its own answer, never an unrelated earlier change.
+			if step.Builder == restjobs.SkipStep {
+				if s.StepTurn() != restjobs.NobodyTurn {
+					return nil, errStaleCheck
+				}
+			} else {
+				for i := n - 1; i >= 0 && s.Steps[i].Kind == "check"; i-- {
+					index--
+				}
 			}
 		} else if !manual {
 			return nil, errStaleCheck
@@ -114,6 +135,9 @@ func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, er
 		if !manual {
 			r := step.Report
 			if r == nil || len(r.Results) == 0 || r.Stale || r.Answer != "good" {
+				return nil, errStaleCheck
+			}
+			if step.Builder == restjobs.SkipStep && build.Provider != nil {
 				return nil, errStaleCheck
 			}
 			if build.Provider == nil && r.Commit != "" || build.Provider != nil && (r.Commit == "" || !strings.EqualFold(r.Commit, build.Provider.Commit)) {
@@ -243,6 +267,8 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	pr, checkErr := h.mergeTarget(snapshot)
 	if pr != nil {
 		job = *pr
+	} else if checkErr == nil {
+		job = snapshot.Jobs[answerIndex(snapshot)]
 	}
 	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
 	case restjobs.ThreadStateDone:
@@ -285,7 +311,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			h.approveFolder(w, r, snapshot, *change, person, store)
 			return
 		}
-		h.acceptResult(w, r, store, caller, threadID, job.ID)
+		h.acceptResult(w, r, store, caller, threadID, latest.ID)
 		return
 	}
 	publisher := h.githubPublisherFor(job)

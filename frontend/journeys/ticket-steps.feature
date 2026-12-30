@@ -121,6 +121,7 @@ Feature: Build and check on one ticket
     Then Tester has the next turn
     When I change the next check from "Tester" to "Skip step"
     Then the ticket is ready to start in Todo
+    And the ticket is with "Admin"
     When I complete my own work
     Then the ticket is done
 

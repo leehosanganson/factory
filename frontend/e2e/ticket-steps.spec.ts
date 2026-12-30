@@ -95,6 +95,19 @@ test('phone keeps the turn under the status and tools', async ({ page }) => {
   }
 });
 
+test('approve a passing check without a build only when offered', async ({ page }) => {
+  const mock = await open(page, [{ ...check, builder: '@skip', report: report(true) }], 'done');
+  mock.thread.step_turn = 'nobody';
+  await page.reload();
+  const approve = review(page).getByRole('button', { name: 'Approve', exact: true });
+  await expect(approve).toHaveCount(0);
+  mock.jobs[0].can_accept = true;
+  await page.reload();
+  await expect(review(page).getByRole('button', { name: 'Start again' })).toHaveCount(0);
+  await approve.click({ timeout: 5000 });
+  await expect.poll(() => mock.merges).toBe(1);
+});
+
 test('paired approval asks about the builder checks and destination', async ({ page }) => {
   const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
   mock.jobs[0].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, can_merge: true, review: { state: 'waiting', base: 'main' } };
@@ -323,7 +336,10 @@ for (const state of ['failed', 'canceled']) test(`a ${state} check is not a pass
 });
 
 test('refused merge keeps the decision and shows the reason', async ({ page }) => {
-  await open(page, [build, { ...check, report: report(true) }], 'done');
+  const mock = await open(page, [build, { ...check, report: report(true) }], 'done');
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  mock.jobs[0].pull_request = { url: 'https://github.com/example/site/pull/42', number: 42, can_merge: true };
+  await page.reload();
   await page.route('**/threads/*/merge', route => route.fulfill({ status: 409, json: { error: { code: 'checks_failed', message: 'Checks failed on GitHub.' } } }));
   await choice(page).getByRole('button', { name: 'Approve' }).click();
   await expect(choice(page)).toContainText('Checks failed on GitHub.');

@@ -319,15 +319,15 @@ func (h *Handler) inheritedAgent(threadID string, person viewer) string {
 		return ""
 	}
 	name := thread.Thread.Agent
+	if thread.StepTurn() == restjobs.AgentTurn {
+		name = thread.Steps[len(thread.Steps)-1].Agent
+	}
 	if name == restjobs.AgentAutomatic {
 		return ""
 	}
-	if name == "" && !thread.PersonalWork() && len(thread.Jobs) > 0 {
+	if name == "" && thread.StepTurn() == "" && len(thread.Jobs) > 0 {
 		last := thread.Jobs[len(thread.Jobs)-1]
 		name = last.Request.Agent
-		if n := len(thread.Steps); n != 0 && thread.Steps[n-1].JobID == last.ID {
-			name = thread.Steps[n-1].Agent
-		}
 	}
 	if h.agentChoiceError(name) != "" {
 		return ""
