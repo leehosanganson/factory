@@ -407,6 +407,13 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 			return Snapshot{}, false, errors.New("read PostgreSQL issue provenance")
 		}
 	}
+	if p := request.IssueProvenance; p != nil {
+		if id, err := githubTicket(ctx, tx, p.issueKey()); err != nil {
+			return Snapshot{}, false, err
+		} else if id != "" {
+			return Snapshot{}, false, ErrProvenanceConflict
+		}
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return Snapshot{}, false, err
 	}

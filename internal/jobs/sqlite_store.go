@@ -457,6 +457,13 @@ func (s *SQLiteStore) AdmitAs(key, principalID string, request Request) (Snapsho
 			return Snapshot{}, false, errors.New("read SQLite issue provenance")
 		}
 	}
+	if p := normalized.IssueProvenance; p != nil {
+		if id, err := githubTicket(ctx, tx, p.issueKey()); err != nil {
+			return Snapshot{}, false, err
+		} else if id != "" {
+			return Snapshot{}, false, ErrProvenanceConflict
+		}
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return Snapshot{}, false, err
 	}

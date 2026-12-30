@@ -18,6 +18,13 @@ Feature: Choose GitHub issues for Backlog
     And I import issue 42 from gadgets
     Then I can read its report and queue work from the ticket
 
+  Scenario: Issue intake already made a ticket
+    Given a Factory that is ready for work
+    And Issue intake already made a ticket for issue 42
+    And I am signed in
+    When I open GitHub issues from Backlog
+    Then issue 42 links to its ticket instead of offering another import
+
   Scenario: GitHub refuses the token
     Given a Factory that is ready for work
     And a project whose GitHub token is refused

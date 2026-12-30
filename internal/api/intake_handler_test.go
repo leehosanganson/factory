@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -49,6 +50,8 @@ func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
 		switch {
 		case r.URL.Path == "/user":
 			writeJSON(w, http.StatusOK, map[string]any{"login": "octo-user", "id": 4242, "name": "Octo User"})
+		case r.Method == http.MethodGet && strings.EqualFold(r.URL.Path, "/repos/octo/gadgets/issues") && r.URL.Query().Get("labels") == "":
+			_, _ = w.Write([]byte("[" + issueOneJSON + "]"))
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/gadgets/issues":
 			if status := int(fake.issueStatus.Load()); status != 0 {
 				if fake.issueRateLimited.Load() {
@@ -71,7 +74,7 @@ func newIntakeIssueFake(t *testing.T) *intakeIssueFake {
 			}
 			_, _ = w.Write([]byte("[" + issueOneJSON + "]"))
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/octo/gadgets/issues/1":
-			_, _ = w.Write([]byte(issueOneJSON))
+			_, _ = w.Write([]byte(strings.ReplaceAll(issueOneJSON, "octo/gadgets", "Octo/Gadgets")))
 		case r.Method == http.MethodDelete && r.URL.Path == "/repos/octo/gadgets/issues/1/labels/factory":
 			fake.mu.Lock()
 			fake.removed = append(fake.removed, r.URL.Path)
@@ -207,6 +210,88 @@ func newPostgresIntakeFixtureDB(t *testing.T) (*restjobs.PostgresStore, *Handler
 		t.Fatal(err)
 	}
 	return store, h, db
+}
+
+func TestPostgresGitHubWebhookPicker(t *testing.T) {
+	store, h := newPostgresIntakeFixture(t)
+	h.config.GitHubProjectsRemote = true
+	fake := newIntakeIssueFake(t)
+	h.github.apiBase = fake.server.URL
+	connectGitHub(t, h, githubTestToken)
+	if response := addGitHubProject(h, "octo/gadgets"); response.Code != 201 {
+		t.Fatal(response.Code)
+	}
+	owner, err := store.RegisterIntakeOwner(t.Context(), "octo/gadgets", "factory", restjobs.IntakeOwnerWebhook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.config.GitHubWebhook = GitHubWebhookConfig{Secret: []byte(webhookTestSecret), TriggerLabel: "factory", Sources: map[string]string{"octo/gadgets": "gadgets"}, Owners: map[string]string{"octo/gadgets": "admin"}, Generations: map[string]int64{"octo/gadgets": owner.Generation}}
+	body := `{"action":"labeled","label":{"name":"factory"},"repository":{"full_name":"Octo/Gadgets"},"issue":` + issueOneJSON + "}"
+	first := githubWebhookRequest(h, body, "first", "issues", true)
+	if first.Code != 202 || !strings.Contains(first.Body.String(), `"replayed":false`) {
+		t.Fatalf("delivery: %d %s", first.Code, first.Body.String())
+	}
+	second := githubWebhookRequest(h, body, "second", "issues", true)
+	if second.Code != 202 || !strings.Contains(second.Body.String(), "ignored") {
+		t.Fatalf("repeat: %d %s", second.Code, second.Body.String())
+	}
+	path := "/v1/projects/gadgets/github-issues"
+	existing := intakeCall(h, "POST", path, `{"repository":"octo/gadgets","number":1,"id":101}`)
+	if existing.Code != 200 || !strings.Contains(existing.Body.String(), `"replayed":true`) {
+		t.Fatalf("import: %d %s", existing.Code, existing.Body.String())
+	}
+	checkIssuePicker(t, h, store)
+}
+
+func checkIssuePicker(t *testing.T, h *Handler, store *restjobs.PostgresStore) {
+	t.Helper()
+	page, err := store.ListThreads(t.Context(), 0, 0, 10)
+	if err != nil || len(page.Threads) != 1 {
+		t.Fatalf("tickets: %v %v", len(page.Threads), err)
+	}
+	listed := intakeCall(h, "GET", "/v1/projects/gadgets/github-issues", "")
+	if listed.Code != 200 || !strings.Contains(listed.Body.String(), `"ticket":"`+page.Threads[0].ID+`"`) {
+		t.Fatalf("picker: %d %s", listed.Code, listed.Body.String())
+	}
+}
+
+func TestPostgresIssueIntakeReconnect(t *testing.T) {
+	store, h := newPostgresIntakeFixture(t)
+	ctx := t.Context()
+	old, err := store.EnablePollerIntakeSource(ctx, "octo/gadgets", "factory", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newIntakeIssueFake(t)
+	h.github.apiBase = fake.server.URL
+	connectGitHub(t, h, githubTestToken)
+	if response := addGitHubProject(h, "Octo/Gadgets"); response.Code != http.StatusCreated {
+		t.Fatal(response.Code)
+	}
+	if response := intakeCall(h, http.MethodGet, "/v1/intake", ""); !strings.Contains(response.Body.String(), `"enabled":true`) {
+		t.Errorf("setting lost: %s", response.Body.String())
+	}
+	if err := h.pollIssueIntake(ctx); err != nil || threadCount(t, store) != 1 {
+		t.Errorf("poll: %v", err)
+	}
+	checkIssuePicker(t, h, store)
+	for _, enabled := range []bool{false, true} {
+		response := intakeCall(h, http.MethodPut, "/v1/intake/gadgets", fmt.Sprintf(`{"enabled":%t,"label":"factory"}`, enabled))
+		rows, err := store.ListIntakeSources(ctx)
+		if response.Code != 200 || err != nil || len(rows) != 1 || rows[0].ID != old.ID || rows[0].Enabled != enabled {
+			t.Fatalf("update %t: %v %+v", enabled, err, rows)
+		}
+	}
+	if _, err := store.RegisterIntakeOwner(ctx, "Octo/Gadgets", "factory", restjobs.IntakeOwnerWebhook); err == nil {
+		t.Error("second owner")
+	}
+	if _, err := store.EnablePollerIntakeSource(ctx, "Octo/Gadgets", "Factory", "admin"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := store.GetIntakeSource(ctx, "OCTO/GADGETS", "factory")
+	if err != nil || row.Enabled {
+		t.Errorf("old label not disabled: %+v %v", row, err)
+	}
 }
 
 func TestPostgresIssueIntakeAdmitsLabelledIssueOnceAsOperator(t *testing.T) {

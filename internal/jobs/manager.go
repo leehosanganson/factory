@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -1125,6 +1124,9 @@ func (m *LocalManager) AdmitAs(idempotencyKey, principalID string, request Reque
 		m.registryBytes += keyBytes
 		m.idempotency[identity] = provenanceEntry.snapshot.ID
 		return cloneSnapshot(provenanceEntry.snapshot), true, nil
+	}
+	if p := normalized.IssueProvenance; p != nil && m.githubTicketLocked(p.issueKey()) != "" {
+		return Snapshot{}, false, ErrProvenanceConflict
 	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return Snapshot{}, false, ErrQueueFull
@@ -2406,9 +2408,9 @@ func validIssueProvenanceFields(provenance IssueProvenance) bool {
 }
 
 func validIssueProvenanceURL(provenance IssueProvenance) bool {
-	wantURL := fmt.Sprintf("https://github.com/%s/issues/%d", provenance.SourceRepository, provenance.IssueNumber)
-	parsed, err := url.Parse(provenance.URL)
-	return err == nil && provenance.URL == wantURL && parsed.Scheme == "https" && parsed.Host == "github.com" && parsed.User == nil && parsed.RawPath == "" && parsed.Path == fmt.Sprintf("/%s/issues/%d", provenance.SourceRepository, provenance.IssueNumber) && parsed.RawQuery == "" && parsed.Fragment == ""
+	path, ok := strings.CutPrefix(provenance.URL, "https://github.com/")
+	source, matched := strings.CutSuffix(path, fmt.Sprintf("/issues/%d", provenance.IssueNumber))
+	return ok && matched && len(source) == len(provenance.SourceRepository) && strings.EqualFold(source, provenance.SourceRepository)
 }
 
 func validIssueProvenance(provenance IssueProvenance) bool {

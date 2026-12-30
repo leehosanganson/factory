@@ -27,11 +27,8 @@ func (s *SQLiteStore) GitHubTicketProjects(ctx context.Context) (map[string]stri
 
 func (s *PostgresStore) GitHubTicketProjects(ctx context.Context) (map[string]string, error) {
 	// Tickets created by Issue intake keep the source on the job.
-	return githubTicketProjects(ctx, s.db, `SELECT repository,split_part(github_key,'#',1)
-		FROM factory_threads WHERE github_key IS NOT NULL
-		UNION SELECT j.request_json::jsonb->>'repository',lower(p.source_repository)
-		FROM factory_job_issue_provenance p JOIN factory_jobs j ON j.id=p.job_id
-		JOIN factory_thread_jobs m ON m.job_id=j.id WHERE p.tracker='github' AND j.submitter <> 'github-issue-poller'`)
+	return githubTicketProjects(ctx, s.db, `SELECT COALESCE(NULLIF(t.repository,''),j.request_json::jsonb->>'repository'),split_part(t.github_key,'#',1)
+ FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.github_key IS NOT NULL AND t.submitter <> 'github-issue-poller'`)
 }
 
 func githubTicketProjects(ctx context.Context, db *sql.DB, query string) (map[string]string, error) {

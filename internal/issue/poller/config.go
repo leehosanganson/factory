@@ -79,7 +79,12 @@ func (c Config) Validate() error {
 	if len(c.Sources) == 0 {
 		return errors.New("sources must map at least one exact owner/repo to a destination alias")
 	}
+	seen := map[string]bool{}
 	for source, alias := range c.Sources {
+		if seen[strings.ToLower(source)] {
+			return errors.New("duplicate GitHub source repository")
+		}
+		seen[strings.ToLower(source)] = true
 		parts := strings.Split(source, "/")
 		if !repoPattern.MatchString(source) || len(parts) != 2 || parts[1] == "." || parts[1] == ".." || !aliasPattern.MatchString(alias) || strings.ContainsAny(alias, ".:/\\") {
 			return fmt.Errorf("sources must contain exact owner/repo keys and valid destination aliases")

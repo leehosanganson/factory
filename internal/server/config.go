@@ -316,6 +316,24 @@ func LoadWorkerConfig(path string) (Config, error) {
 	return config, nil
 }
 
+// Keep the configured source spelling as the key for all three webhook maps.
+func matchWebhookSources[T any](sources map[string]string, settings map[string]T) bool {
+	names := make(map[string]string, len(sources))
+	for source := range sources {
+		names[strings.ToLower(source)] = source
+	}
+	for key, value := range settings {
+		if source, ok := names[strings.ToLower(key)]; ok && key != source {
+			if _, duplicate := settings[source]; duplicate {
+				return false
+			}
+			settings[source] = value
+			delete(settings, key)
+		}
+	}
+	return true
+}
+
 func loadConfig(path string, requireAuth bool) (Config, error) {
 	if path == "" {
 		return Config{}, errors.New("REST server config path must not be empty")
@@ -373,6 +391,11 @@ func loadConfig(path string, requireAuth bool) (Config, error) {
 	}
 	if !requireAuth {
 		config.APIKeyFile = ""
+	}
+	if hook := &config.GitHubWebhook; hook.Enabled() {
+		if !matchWebhookSources(hook.Sources, hook.Owners) || !matchWebhookSources(hook.Sources, hook.Generations) {
+			return Config{}, errors.New("duplicate github_webhook repository setting")
+		}
 	}
 	if err := config.Validate(); err != nil {
 		return Config{}, fmt.Errorf("invalid REST server config: %w", err)
@@ -597,7 +620,12 @@ func (c Config) Validate() error {
 				principalIDs[principal.ID] = principal
 			}
 		}
+		seen := map[string]bool{}
 		for source, alias := range c.GitHubWebhook.Sources {
+			if seen[strings.ToLower(source)] {
+				return errors.New("duplicate github_webhook source repository")
+			}
+			seen[strings.ToLower(source)] = true
 			parts := strings.Split(source, "/")
 			if len(parts) != 2 || !validGitHubRepository(source) || parts[0] == "." || parts[0] == ".." || parts[1] == "." || parts[1] == ".." {
 				return errors.New("github_webhook.sources must use exact owner/repository names")

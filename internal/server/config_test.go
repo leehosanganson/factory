@@ -517,6 +517,10 @@ func TestGitHubWebhookRequiresPostgresAndOwnerGenerations(t *testing.T) {
 func TestLoadConfigValidatesGitHubIssueWebhookPrincipalMappingAndDurability(t *testing.T) {
 	base := `{"mode":"local_process","repositories":{"widget":"/srv/widget"},"harness":{"executable":"pi","args":["{system_prompt}","{task}"]},"api_key_file":"/run/key","principals":[{"id":"issue-owner","role":"submitter","token_file":"/run/owner-verifier","enabled":true},{"id":"admin","role":"operator","token_file":"/run/admin-verifier","enabled":true}],"persistence":{"backend":"postgres","dsn":"postgres://localhost/factory"},"github_webhook":{"secret_file":"/run/secrets/github-webhook","trigger_label":"factory:ready","sources":{"acme/issues":"widget"},"owners":{"acme/issues":"issue-owner"},"owner_generations":{"acme/issues":1}}}`
 	config, err := LoadConfig(writeConfig(t, base))
+	mixed, mixedErr := LoadConfig(writeConfig(t, strings.Replace(base, `"sources":{"acme/issues"`, `"sources":{"Acme/Issues"`, 1)))
+	if mixedErr != nil || mixed.GitHubWebhook.Owners["Acme/Issues"] != "issue-owner" || mixed.GitHubWebhook.Generations["Acme/Issues"] != 1 {
+		t.Fatalf("mixed spelling: %v", mixedErr)
+	}
 	if err != nil || config.GitHubWebhook.Owners["acme/issues"] != "issue-owner" || config.GitHubWebhook.Sources["acme/issues"] != "widget" {
 		t.Fatalf("valid GitHub webhook config=(%+v,%v)", config.GitHubWebhook, err)
 	}

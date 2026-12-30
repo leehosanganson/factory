@@ -42,7 +42,7 @@ func TestLoadConfigRequiresAllMappingAndStorageSettings(t *testing.T) {
 	if err != nil || len(config.Sources) != 1 {
 		t.Fatalf("LoadConfig=(%+v,%v)", config, err)
 	}
-	for _, bad := range []string{strings.Replace(data, `"poll_interval":"1s"`, `"poll_interval":"0s"`, 1), strings.Replace(data, `"sources":{"acme/repo":"dest"}`, `"sources":{"acme/repo/extra":"dest"}`, 1), strings.Replace(data, `"trigger_label":"ready"`, `"trigger_label":" ready"`, 1)} {
+	for _, bad := range []string{strings.Replace(data, `"acme/repo":"dest"`, `"acme/repo":"dest","ACME/Repo":"other"`, 1), strings.Replace(data, `"poll_interval":"1s"`, `"poll_interval":"0s"`, 1), strings.Replace(data, `"sources":{"acme/repo":"dest"}`, `"sources":{"acme/repo/extra":"dest"}`, 1), strings.Replace(data, `"trigger_label":"ready"`, `"trigger_label":" ready"`, 1)} {
 		if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -188,25 +188,32 @@ func (s *SQLiteStore) GitHubTicket(ctx context.Context, key string) (string, err
 	return githubTicket(ctx, s.db, key)
 }
 func (s *PostgresStore) GitHubTicket(ctx context.Context, key string) (string, error) {
-	return postgresGitHubTicket(ctx, s.db, key)
+	return githubTicket(ctx, s.db, key)
 }
 
-// Older intake tickets store their source on the job rather than the thread.
-func postgresGitHubTicket(ctx context.Context, db issueLookup, key string) (string, error) {
-	id, err := githubTicket(ctx, db, key)
-	if err != nil || id != "" {
-		return id, err
+// A standalone REST dispatch has no ticket. Do not start a second job from a label.
+func checkAutomaticIssue(ctx context.Context, tx *sql.Tx, issue GitHubIssue) error {
+	id, err := githubTicket(ctx, tx, issue.Key())
+	if err != nil {
+		return err
 	}
-	source, number, _ := strings.Cut(key, "#")
-	err = db.QueryRowContext(ctx, `SELECT m.thread_id FROM factory_job_issue_provenance p
- JOIN factory_jobs j ON j.id=p.job_id JOIN factory_thread_jobs m ON m.job_id=j.id
- WHERE p.tracker='github' AND lower(p.source_repository)=$1 AND p.issue_number=$2
- ORDER BY j.created_at,m.thread_id LIMIT 1`, source, number).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+	if id != "" {
+		return ErrProvenanceConflict
 	}
-	return id, err
+	var dispatched bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_job_issue_provenance WHERE tracker='github' AND lower(source_repository)=lower($1) AND issue_number=$2)`, issue.Repository, issue.Number).Scan(&dispatched); err != nil {
+		return err
+	}
+	if dispatched {
+		return ErrProvenanceConflict
+	}
+	return nil
 }
+
+func (p IssueProvenance) issueKey() string {
+	return GitHubIssue{Repository: p.SourceRepository, Number: p.IssueNumber}.Key()
+}
+
 func (m *LocalManager) GitHubTicket(_ context.Context, key string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -232,7 +239,7 @@ func attachIssue(ctx context.Context, tx *sql.Tx, id string, i *GitHubIssue) err
 	return err
 }
 func dueGitHubTickets(ctx context.Context, db *sql.DB, before time.Time) ([]string, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id FROM factory_threads WHERE github_key IS NOT NULL AND github_checked<$1 ORDER BY github_checked,id LIMIT 10`, before.Unix())
+	rows, err := db.QueryContext(ctx, `SELECT id FROM factory_threads WHERE github_key IS NOT NULL AND github_issue<>'' AND github_checked<$1 ORDER BY github_checked,id LIMIT 10`, before.Unix())
 	if err != nil {
 		return nil, err
 	}

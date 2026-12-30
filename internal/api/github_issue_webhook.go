@@ -99,8 +99,15 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
 	}
-	alias, sourceAllowed := policy.Sources[event.Repository.FullName]
-	owner, ownerAllowed := policy.Owners[event.Repository.FullName]
+	source := ""
+	for configured := range policy.Sources {
+		if strings.EqualFold(configured, event.Repository.FullName) {
+			source = configured
+			break
+		}
+	}
+	alias, sourceAllowed := policy.Sources[source]
+	owner, ownerAllowed := policy.Owners[source]
 	if !sourceAllowed || !ownerAllowed || owner == "" {
 		writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
 		return
@@ -135,9 +142,11 @@ func (h *Handler) receiveGitHubIssueWebhook(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	digest := sha256.Sum256(body)
-	snapshot, replay, err := store.AdmitGitHubIssueWebhook(r.Context(), deliveryIDs[0], hex.EncodeToString(digest[:]), owner, restjobs.Request{Repository: alias, Task: task, Issue: &event.Issue.Number}, restjobs.IntakeOwner{SourceRepository: event.Repository.FullName, TriggerLabel: policy.TriggerLabel, Kind: restjobs.IntakeOwnerWebhook, Generation: policy.Generations[event.Repository.FullName]})
+	snapshot, replay, err := store.AdmitGitHubIssueWebhook(r.Context(), deliveryIDs[0], hex.EncodeToString(digest[:]), owner, restjobs.Request{Repository: alias, Task: task, Issue: &event.Issue.Number}, restjobs.IntakeOwner{SourceRepository: event.Repository.FullName, TriggerLabel: policy.TriggerLabel, Kind: restjobs.IntakeOwnerWebhook, Generation: policy.Generations[source]})
 	if err != nil {
-		if errors.Is(err, restjobs.ErrIdempotencyConflict) {
+		if errors.Is(err, restjobs.ErrProvenanceConflict) {
+			writeJSON(w, http.StatusAccepted, map[string]string{"status": "ignored"})
+		} else if errors.Is(err, restjobs.ErrIdempotencyConflict) {
 			writeError(w, http.StatusConflict, "delivery_conflict", "GitHub delivery identity conflicts with a prior request.")
 		} else if errors.Is(err, restjobs.ErrIntakeOwnerNoAccess) {
 			writeError(w, http.StatusConflict, "owner_no_access", "The person these issues are for cannot open this project.")

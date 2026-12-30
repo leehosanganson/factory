@@ -306,7 +306,7 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	}
 	var threadID, raw string
 	if ticket.GitHub != nil {
-		id, err := postgresGitHubTicket(ctx, tx, ticket.GitHub.Key())
+		id, err := githubTicket(ctx, tx, ticket.GitHub.Key())
 		if err != nil {
 			return ThreadSnapshot{}, false, err
 		}

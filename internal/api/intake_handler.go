@@ -121,7 +121,7 @@ func (h *Handler) listIntake(w http.ResponseWriter, r *http.Request, store intak
 func intakeViewFor(project GitHubProject, sources []restjobs.IntakeSource) intakeSourceView {
 	var chosen *restjobs.IntakeSource
 	for _, source := range sources {
-		if source.SourceRepository != project.Repository {
+		if !strings.EqualFold(source.SourceRepository, project.Repository) {
 			continue
 		}
 		if chosen == nil || source.Enabled || !chosen.Enabled {
@@ -293,7 +293,7 @@ func (h *Handler) pollIntakeSource(ctx context.Context, store intakeStore, provi
 	code := intakeCheckCode
 	alias := ""
 	for _, project := range projects {
-		if project.Repository == source.SourceRepository {
+		if strings.EqualFold(project.Repository, source.SourceRepository) {
 			alias = project.Alias
 		}
 	}

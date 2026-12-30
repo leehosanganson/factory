@@ -602,7 +602,7 @@
         "security": [{"dashboardSession":[]}],
         "parameters": [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}}],
         "responses": {
-          "200": {"description":"One GitHub page excluding pull requests. Even an empty page can have a next page.","content":{"application/json":{"schema":{"type":"object","required":["repository","issues","has_more"],"properties":{"repository":{"type":"string"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/GitHubIssue"}},"has_more":{"type":"boolean"}}}}}},
+          "200": {"description":"One GitHub page excluding pull requests. Visible tickets from manual import, webhook and either poller are linked even while intake is enabled. Even an empty page can have a next page.","content":{"application/json":{"schema":{"type":"object","required":["repository","issues","has_more"],"properties":{"repository":{"type":"string"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/GitHubIssue"}},"has_more":{"type":"boolean"}}}}}},
           "400": {"$ref":"#/components/responses/BadInput"},
           "401": {"$ref":"#/components/responses/AuthenticationRequired"},
           "403": {"description":"Issues permission missing"},
@@ -616,7 +616,7 @@
       "post": {
         "operationId": "importGitHubIssue",
         "description": "An import is identified by GitHub.com owner and repository name (case-insensitive) and issue number. Reconnecting the repository reuses the same alias and ticket, including its previous runs. Project access controls visibility.",
-        "summary": "Recheck an issue and return its existing ticket (including Issue intake) or a new idle Backlog ticket",
+        "summary": "Recheck an issue and return its existing ticket (including Issue intake, CLI poller and webhook) or a new idle Backlog ticket",
         "security": [{"dashboardSession":[]}],
         "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["repository","number","id"],"properties":{"repository":{"type":"string"},"number":{"type":"integer","minimum":1},"id":{"type":"integer","format":"int64","minimum":1}}}}}},
         "responses": {
@@ -637,7 +637,7 @@
       "get": {
         "operationId": "listIssueSources",
         "summary": "List issue intake sources",
-        "description": "Operator only. Requires PostgreSQL persistence.",
+        "description": "Operator only. Requires PostgreSQL persistence. Repository names ignore case across reconnects; labels match exactly.",
         "security": [{"dashboardSession": []}],
         "responses": {
           "200": {
@@ -672,7 +672,7 @@
       "put": {
         "operationId": "setIssueSource",
         "summary": "Configure issue intake for a project",
-        "description": "Operator only. Requires PostgreSQL persistence.",
+        "description": "Operator only. Requires PostgreSQL persistence. Updating a label reuses the registration regardless of repository capitalization.",
         "security": [{"dashboardSession": []}],
         "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetIssueSourceInput"}}}},
@@ -2244,7 +2244,7 @@
       "post": {
         "operationId": "receiveGitHubIssueWebhook",
         "summary": "Admit a configured labeled GitHub issue",
-        "description": "Optional unauthenticated GitHub issues webhook at the REST control-plane admission boundary. The exact raw request body is authenticated using X-Hub-Signature-256 HMAC; event action, issue state, PR marker, repository, and exact configured trigger label are checked before admission. Only configured source-to-repository-alias and source-to-owner-principal mappings are trusted; the event cannot select an owner. Requires PostgreSQL persistence and a current database-registered webhook owner for the exact source/trigger-label pair; SQLite admission is unavailable. The stable X-GitHub-Delivery ID and body SHA-256 digest are committed atomically with one canonical Thread and queued Job. Exact same-body retries replay, and a changed-body reuse conflicts. No raw body or secret is retained. The adapter and issue-poller share the PostgreSQL intake-owner registry, which prevents both from owning the same exact source/label pair in that database. Separate databases and older binaries are outside this coordination.",
+        "description": "Optional unauthenticated GitHub issues webhook at the REST control-plane admission boundary. The exact raw request body is authenticated using X-Hub-Signature-256 HMAC; event action, issue state, PR marker, repository, and exact configured trigger label are checked before admission. Only configured source-to-repository-alias and source-to-owner-principal mappings are trusted; the event cannot select an owner. Requires PostgreSQL persistence and a current database-registered webhook owner for the source (case-insensitive) and exact trigger label; SQLite admission is unavailable. A new delivery for an existing ticket or previously dispatched issue is ignored without starting a job. The stable X-GitHub-Delivery ID and body SHA-256 digest are committed atomically with one canonical Thread and queued Job. Exact same-body retries replay, and a changed-body reuse conflicts. No raw body or secret is retained. The adapter and issue-poller share the PostgreSQL intake-owner registry, which prevents both from owning the same exact source/label pair in that database. Separate databases and older binaries are outside this coordination.",
         "security": [],
         "parameters": [
           { "name": "X-GitHub-Delivery", "in": "header", "required": true, "schema": { "type": "string", "maxLength": 256 } },
@@ -3887,7 +3887,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "409": {
-            "description": "The principal-scoped idempotency key conflicts with a different request, or the globally unique issue-provenance tuple is already reserved by another principal/job. Provenance conflicts are generic and do not disclose the existing owner or job.",
+            "description": "The principal-scoped idempotency key conflicts with a different request, the globally unique issue-provenance tuple is already reserved by another principal/job, or a new issue dispatch targets an issue that already has a ticket. Provenance conflicts are generic and do not disclose the existing owner or job.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
           },
           "413": {

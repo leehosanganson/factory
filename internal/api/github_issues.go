@@ -31,17 +31,6 @@ func (h *Handler) githubIssues(c routeCall) {
 		writeError(w, 409, "github_not_connected", "Connection needed")
 		return
 	}
-	if intake, ok := h.issueStore().(restjobs.IntakeSourceStore); ok {
-		sources, err := intake.ListIntakeSources(r.Context())
-		if err != nil {
-			h.writeManagerError(w, err)
-			return
-		}
-		if source := intakeViewFor(project, sources); source.Enabled {
-			writeError(w, 409, "intake_enabled", "Starts directly: "+source.Label+". Pause automatic intake first.")
-			return
-		}
-	}
 	client, err := poller.NewGitHubAt(h.github.apiBase, token)
 	if err != nil {
 		h.issueError(w, err)

@@ -54,6 +54,16 @@ async function issues(page: Page, refused: boolean) {
   });
 }
 Given('a project with open GitHub issues', ({ page }) => issues(page, false));
+Given('Issue intake already made a ticket for issue 42', async ({ page }) => {
+  await page.route('**/projects/*/github-issues*', route => route.fulfill({ json: {
+    repository: 'octo/local', has_more: false,
+    issues: [{ id: 100, number: 42, title: 'Keep filters after reload', repository: 'octo/local', state: 'open', ticket: 'existing' }],
+  } }));
+});
+Then('issue 42 links to its ticket instead of offering another import', async ({ page }) => {
+  await expect(page.getByRole('link', { name: 'Open ticket' })).toHaveAttribute('href', '#request/existing');
+  await expect(page.getByLabel('Select #42')).toHaveCount(0);
+});
 Given('a project whose GitHub token is refused', ({ page }) => issues(page, true));
 When('I filter the Board to overdue tickets', async ({ page }) => {
   await page.getByRole('button', { name: 'Filter', exact: true }).click();
