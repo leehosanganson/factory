@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // State is the readiness of one project, shown as a chip in the dashboard.
@@ -30,6 +31,7 @@ const (
 type Project struct {
 	Name      string
 	Alias     string
+	UpdatedAt time.Time
 	Versioned bool
 	State     State
 	Reason    string
@@ -132,6 +134,8 @@ func (f *Folder) inspect(ctx context.Context, name string, taken func(string) bo
 		if meta, ok := readNotebookMeta(dir); ok {
 			project.Kind = NotebookKind
 			project.Title = meta.Title
+		} else if stamp, err := git(ctx, dir, "log", "-1", "--format=%cI", "HEAD", "--"); err == nil {
+			project.UpdatedAt, _ = time.Parse(time.RFC3339, stamp)
 		}
 		return project
 	}

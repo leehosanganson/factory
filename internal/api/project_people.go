@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -65,6 +66,7 @@ type ProjectLimitingStatus struct {
 type knownProject struct {
 	alias, title string
 	notebook     bool
+	updatedAt    time.Time
 }
 
 // knownProjects lists every project this server knows by name. complete is false when a source of names could not be
@@ -78,7 +80,7 @@ func (h *Handler) knownProjects() (projects []knownProject, complete bool) {
 	folders, complete = append(kept, folders...), complete && err == nil
 	for _, folder := range folders {
 		if !slices.ContainsFunc(projects, func(known knownProject) bool { return known.alias == folder.Name }) {
-			projects = append(projects, knownProject{alias: folder.Name, title: folder.Title, notebook: folder.Kind == projectsfolder.NotebookKind})
+			projects = append(projects, knownProject{alias: folder.Name, title: folder.Title, updatedAt: folder.UpdatedAt, notebook: folder.Kind == projectsfolder.NotebookKind})
 		}
 	}
 	return projects, complete
