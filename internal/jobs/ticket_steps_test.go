@@ -827,6 +827,36 @@ func TestPostgresTicketSteps(t *testing.T) {
 			if scenario == "good" && (snap.Steps[1].Report == nil || snap.Steps[1].Report.Answer != "good" || snap.Thread.CompletedAt != nil) {
 				t.Fatal("expected proof awaiting human approval")
 			}
+			if scenario == "good" {
+				send := func(body string) (AgentAssignment, error) {
+					return s.StartTicketStepsWithFeedback(id, "send-back", "alice", false, "builder", "tester", body, nil)
+				}
+				if _, err := send(""); !errors.Is(err, ErrInvalidTransition) {
+					t.Fatalf("empty send back: %v", err)
+				}
+				const feedback = "Add a title."
+				sent, err := send(feedback)
+				must(t, err)
+				again, err := send(feedback)
+				must(t, err)
+				if !again.Replayed || again.Job.ID != sent.Job.ID || len(get().Jobs) != 3 {
+					t.Fatal("retry started a second round")
+				}
+				if _, err := send("Different instructions"); !errors.Is(err, ErrIdempotencyConflict) {
+					t.Fatalf("changed feedback: %v", err)
+				}
+				build, err := claim(2, "builder", true)
+				must(t, err)
+				if build.Job.Request.Task != feedback {
+					t.Fatal("builder did not receive feedback")
+				}
+				must(t, s.FinishRemoteAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Added title"}))
+				check, err := claim(3, "tester", true)
+				must(t, err)
+				if check.Review == nil {
+					t.Fatal("missing check after feedback")
+				}
+			}
 		})
 	}
 }

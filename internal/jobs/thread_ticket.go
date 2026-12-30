@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -308,16 +309,20 @@ func (v *ShownAssignment) matchesOwnerChange(s ThreadSnapshot) bool {
 }
 
 type AssignmentChange struct {
-	Shown   *ShownAssignment
-	Owner   *OwnerChoice
-	Restore bool
-	checker string
+	Shown    *ShownAssignment
+	Owner    *OwnerChoice
+	Restore  bool
+	checker  string
+	feedback string
 }
 
 func (c AssignmentChange) identity(agent string, start bool) string {
 	key := assignmentIdentity(agent, start)
 	if c.checker != "" {
 		key += "/check/" + c.checker
+		if c.feedback != "" {
+			key += fmt.Sprintf("/feedback/%x", sha256.Sum256([]byte(c.feedback)))
+		}
 	}
 	if c.Shown != nil && !c.Shown.omitted || c.Owner != nil {
 		data, _ := json.Marshal(c)
@@ -327,7 +332,12 @@ func (c AssignmentChange) identity(agent string, start bool) string {
 }
 
 func (c AssignmentChange) check(s ThreadSnapshot) error {
-	if c.checker != "" && len(s.Steps) > 0 && !s.ReviewDecision().SendBack {
+	if c.checker != "" && len(s.Steps) > 0 {
+		report := s.Steps[len(s.Steps)-1].Report
+		if !s.ReviewDecision().SendBack || report != nil && report.Answer == "good" && c.feedback == "" {
+			return ErrInvalidTransition
+		}
+	} else if c.feedback != "" {
 		return ErrInvalidTransition
 	}
 	if s.activeStep() != "" && (c.Shown == nil || c.Shown.omitted) {

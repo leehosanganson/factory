@@ -997,7 +997,7 @@ func (v viewer) seesThreadsIn(projects []string) func(restjobs.ThreadReaders) bo
 // one who does not hold the ticket. threadChanges first refuses one who may not open it.
 type threadWriter interface {
 	ChangeTicketStep(context.Context, string, string, bool, string, string, string, string, *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
-	StartTicketSteps(id, key, actor string, operator bool, builder, checker string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
+	StartTicketSteps(id, key, actor string, operator bool, builder, checker, feedback string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
 	ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error)
 	AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error)
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
@@ -1111,17 +1111,17 @@ func (t threadChanges) ChangeTicketStep(ctx context.Context, id, actor string, o
 	return store.ChangeTicketStep(ctx, id, actor, operator, job, kind, previous, next, shown)
 }
 
-func (t threadChanges) StartTicketSteps(id, key, actor string, operator bool, builder, checker string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error) {
+func (t threadChanges) StartTicketSteps(id, key, actor string, operator bool, builder, checker, feedback string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error) {
 	if err := t.check(id); err != nil {
 		return restjobs.AgentAssignment{}, err
 	}
 	store, ok := t.store.(interface {
-		StartTicketSteps(string, string, string, bool, string, string, ...*restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
+		StartTicketStepsWithFeedback(string, string, string, bool, string, string, string, *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
 	})
 	if !ok {
 		return restjobs.AgentAssignment{}, errThreadsUnavailable
 	}
-	return store.StartTicketSteps(id, key, actor, operator, builder, checker, shown)
+	return store.StartTicketStepsWithFeedback(id, key, actor, operator, builder, checker, feedback, shown)
 }
 
 func (t threadChanges) AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change restjobs.AssignmentChange) (restjobs.AgentAssignment, error) {

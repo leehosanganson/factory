@@ -735,7 +735,13 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 					return
 				}
 				if back || offer == "" {
-					res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", `{"agent":"builder","checker":"tester"}`, namedPrincipalToken(owner.ID), name+"-send")
+					body := `{"agent":"builder","checker":"tester"}`
+					if len(snap.Steps) > 0 {
+						if report := snap.Steps[len(snap.Steps)-1].Report; report != nil && report.Answer == "good" {
+							body = `{"agent":"builder","checker":"tester","feedback":"Fix the title"}`
+						}
+					}
+					res := keyedRequest(h, http.MethodPut, "/v1/threads/"+id+"/agent", body, namedPrincipalToken(owner.ID), name+"-send")
 					if res.Code >= 500 || (res.Code/100 == 2) != wantBack {
 						t.Fatalf("send back: %d %s", res.Code, res.Body)
 					}

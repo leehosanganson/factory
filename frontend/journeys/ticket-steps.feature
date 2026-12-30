@@ -5,6 +5,7 @@ Feature: Build and check on one ticket
     And a computer with two agent setups
     And I am signed in
     When I set up the folder "kitchen" in the settings
+    And I press "Done"
     And I open Users
     And I add the agent "Tester"
     Then the agent "Tester" is ready
@@ -38,6 +39,27 @@ Feature: Build and check on one ticket
     When I approve the result
     Then the ticket is done
 
+  @issue-1214 @phone
+  Scenario: Send corrections directly to the builder after a pass
+    When I give "Write the recipe" to Claude Code and Tester
+    Then the proof for the recipe says "Bread in recipe.md"
+    When I write "" and send the ticket back
+    Then the empty comment field has focus and no work started
+    When I write "Add rye to the recipe." and send the ticket back
+    Then I see "Add rye to the recipe." in the discussion
+    And the proof for the recipe says "Rye bread in recipe.md"
+    And I see Build, Check and Approve in order
+
+  @issue-1214 @phone
+  Scenario: Send a line note without a comment after a pass
+    When I give "Write the recipe" to Claude Code and Tester
+    Then the proof for the recipe says "Bread in recipe.md"
+    When I note "Add rye to the recipe." on the bread line
+    And I write "" and send the ticket back
+    Then I see "Add rye to the recipe." in the discussion
+    And the proof for the recipe says "Rye bread in recipe.md"
+
+  @issue-1214 @phone
   Scenario: Two failed checks leave the next move to me
     When I give "Write the recipe without bread" to Claude Code and Tester
     Then the proof for the recipe says "Round 2"

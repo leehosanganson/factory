@@ -590,7 +590,7 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				t.Fatalf("stale check closed or merged the ticket: %d", res.Code)
 			}
 			wantMergeError(t, res, http.StatusConflict, "stale_check")
-			_, err = s.StartTicketSteps(id, "retry", "alice", false, "builder", "tester")
+			_, err = s.StartTicketStepsWithFeedback(id, "retry", "alice", false, "builder", "tester", "Update the title", nil)
 			must(err)
 		})
 	}
