@@ -3,9 +3,12 @@ package restworker
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -31,7 +34,58 @@ func abortReviewMerge(ctx context.Context, dir, guard string) error {
 			return err
 		}
 	}
+	if err := forgetDraft(ctx, dir, draft); err != nil {
+		return err
+	}
 	return os.Remove(guard)
+}
+
+// forgetDraft takes the draft out of the reflogs. The cleanup of a finished ticket counts every commit there as work
+// that was never sent, and the draft is only a step of the merge.
+func forgetDraft(ctx context.Context, dir, draft string) error {
+	if draft == "" {
+		return nil
+	}
+	branch, err := RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "rev-parse", "--symbolic-full-name", "HEAD"))
+	if err != nil {
+		return err
+	}
+	for _, ref := range slices.Compact([]string{"HEAD", branch}) {
+		log, err := RemoteChangesOutput(RemoteChangesGit(ctx, dir, nil, "reflog", "show", "--format=%H", ref, "--"))
+		if err != nil {
+			return err
+		}
+		// The newest entry comes first. Deleting the oldest one first keeps the other numbers right.
+		for i, commit := range slices.Backward(strings.Fields(log)) {
+			if commit != draft {
+				continue
+			}
+			if err := RemoteChangesGit(ctx, dir, nil, "reflog", "delete", "--rewrite", fmt.Sprintf("%s@{%d}", ref, i)).Run(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// removeAbandonedLocks clears what a killed Git left behind. Only one run at a time uses a ticket's checkout, so no
+// other Git holds these locks. Git allows no ref whose name ends in .lock.
+func removeAbandonedLocks(gitDir string) error {
+	return filepath.WalkDir(gitDir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if path == filepath.Join(gitDir, "objects") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(path, ".lock") {
+			return os.Remove(path)
+		}
+		return nil
+	})
 }
 
 func reviewDraftCommit(ctx context.Context, dir string) (string, error) {
@@ -67,6 +121,9 @@ func SettleReviewMerge(ctx context.Context, dir, name, email string) error {
 	git := func(args ...string) *exec.Cmd { return RemoteChangesGit(ctx, dir, nil, args...) }
 	gitDir, err := RemoteChangesOutput(git("rev-parse", "--absolute-git-dir"))
 	if err != nil {
+		return err
+	}
+	if err := removeAbandonedLocks(gitDir); err != nil {
 		return err
 	}
 	// A guarded merge never reached the agent. Finish any interrupted abort.
@@ -241,6 +298,9 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	}
 	if draft != "" {
 		if err := git("update-ref", "HEAD", head).Run(); err != nil {
+			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
+		}
+		if err := forgetDraft(ctx, dir, draft); err != nil {
 			return false, "", errors.Join(err, abortReviewMerge(ctx, dir, guard))
 		}
 	}

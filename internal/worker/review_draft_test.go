@@ -1,12 +1,14 @@
 package restworker
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -81,6 +83,10 @@ func TestReviewKeepsUndeliveredEdits(t *testing.T) {
 			}
 			if got := nestedGit(t, dir, "for-each-ref", reviewDraft); got != "" {
 				t.Fatal("draft left behind", got)
+			}
+			// The cleanup of a finished ticket asks this question.
+			if got := nestedGit(t, dir, "rev-list", "--reflog", "--not", tip); got != "" {
+				t.Fatal("unsent commits in the reflog", got)
 			}
 		})
 	}
@@ -162,5 +168,57 @@ func TestReviewMergeStoppedAtEveryStep(t *testing.T) {
 		if stops < 10 {
 			t.Fatalf("only %d stops tried", stops)
 		}
+	}
+}
+
+func TestReviewMergeAfterKilledGit(t *testing.T) {
+	source, dir, _, base := draftTicket(t, true)
+	prepare := func() error {
+		if err := SettleReviewMerge(t.Context(), dir, "Test", "test@example.invalid"); err != nil {
+			return err
+		}
+		_, _, err := BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid")
+		return err
+	}
+	if err := prepare(); err != nil {
+		t.Fatal(err)
+	}
+	for _, lock := range []string{"index.lock", "HEAD.lock", "packed-refs.lock", reviewDraft + ".lock", "refs/heads/main.lock"} {
+		path := filepath.Join(dir, ".git", lock)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		nestedWrite(t, path, "")
+	}
+	if err := prepare(); err != nil {
+		t.Fatal("stuck", err)
+	}
+	if got := readText(t, filepath.Join(dir, "list")); got != mergedText {
+		t.Fatal(got)
+	}
+}
+
+func TestStoppedGitRemovesItsLock(t *testing.T) {
+	_, dir, _, _ := draftTicket(t, false)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd := RemoteChangesGit(ctx, dir, nil, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "core.editor=sleep 5 #", "commit", "-a")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, ".git", "index.lock")
+	for deadline := time.Now().Add(4 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(lock); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("Git took no lock")
+		}
+	}
+	cancel()
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("Git was not stopped")
+	}
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Fatal("lock left behind", err)
 	}
 }
