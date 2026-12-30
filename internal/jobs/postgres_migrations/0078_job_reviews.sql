@@ -8,3 +8,8 @@ CREATE TABLE factory_job_reviews (
     reviewed_at TEXT NOT NULL,
     PRIMARY KEY (job_id, number)
 );
+
+CREATE TABLE factory_review_claims (
+    scope TEXT PRIMARY KEY,
+    until_ms BIGINT NOT NULL
+);

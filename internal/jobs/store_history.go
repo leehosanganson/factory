@@ -215,6 +215,12 @@ func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSe
 		args = append(args, filter.dates.To, filter.dates.From)
 		query += fmt.Sprintf(` AND COALESCE(NULLIF(t.start_date,''),NULLIF(t.due_date,''))<$%d AND COALESCE(NULLIF(t.due_date,''),NULLIF(t.start_date,''))>=$%d`, len(args)-1, len(args))
 	}
+	if filter.pendingReview {
+		query += ` AND t.completed_at IS NULL AND t.completed_by IS NULL
+			AND NOT EXISTS (SELECT 1 FROM factory_thread_criteria c WHERE c.thread_id=t.id AND NOT c.checked)
+			AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads blocker ON blocker.id=b.blocker_thread_id WHERE b.thread_id=t.id AND blocker.completed_at IS NULL)
+			AND ` + threadLatestSQL(`latest.status='succeeded' AND EXISTS (SELECT 1 FROM factory_job_provider_outcomes o WHERE o.job_id=latest.id)`)
+	}
 	var scopes []string
 	if filter.holder != "" {
 		args = append(args, filter.holder)

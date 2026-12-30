@@ -55,7 +55,7 @@ func validateProviderOutcome(outcome ProviderOutcome) error {
 	}
 	seen := map[int]bool{outcome.Number: true}
 	for _, request := range outcome.Additional {
-		if request.Number <= 0 || seen[request.Number] || request.Commit == "" || !ProviderOutcomeURLMatches(outcome.Provider, outcome.Repository, request.Number, request.URL) {
+		if request.Number <= 0 || seen[request.Number] || request.Commit == "" || request.Branch == "" || !ProviderOutcomeURLMatches(outcome.Provider, outcome.Repository, request.Number, request.URL) {
 			return ErrInvalidInput
 		}
 		seen[request.Number] = true
@@ -254,6 +254,7 @@ type ProviderOutcome struct {
 }
 
 type DeliveredRequest struct {
+	Branch string `json:"branch"`
 	Number int    `json:"number"`
 	URL    string `json:"url"`
 	Commit string `json:"commit"`
@@ -954,6 +955,7 @@ const legacySharedPrincipalID = "legacy-shared"
 
 // LocalManager is an in-memory bounded registry and pending queue.
 type LocalManager struct {
+	reviewClaims map[string]time.Time
 	projectAdmin
 	files map[string]JobFile
 	// assetRefs holds the asset numbered n at n-1; assetNumbers is the way back.

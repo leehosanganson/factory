@@ -7,9 +7,83 @@ import (
 	"time"
 )
 
+const ReviewSweep = "sweep"
+
 type ReviewStore interface {
+	ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error)
+	ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error)
 	SavedReview(ctx context.Context, jobID string, number int) (ReviewRecord, error)
 	SaveReview(ctx context.Context, jobID string, number int, record ReviewRecord) error
+}
+
+func (s *LocalManager) ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{pendingReview: true, open: OpenProjects{All: true}}, before, sequence, MaxThreadListLimit)
+}
+
+func (s *SQLiteStore) ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{pendingReview: true, open: OpenProjects{All: true}}, before, sequence, MaxThreadListLimit)
+}
+
+func (s *PostgresStore) ListPendingReviews(ctx context.Context, before, sequence uint64) (ThreadPage, error) {
+	return s.listThreads(ctx, threadFilter{pendingReview: true, open: OpenProjects{All: true}}, before, sequence, MaxThreadListLimit)
+}
+
+// ClaimReview reserves one request across Controllers. An empty link extends
+// the provider-wide pause after a rate limit response.
+func (m *LocalManager) ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if m.reviewClaims == nil {
+		m.reviewClaims = make(map[string]time.Time)
+	}
+	if link == "" {
+		if until.After(m.reviewClaims[provider]) {
+			m.reviewClaims[provider] = until
+		}
+		return true, nil
+	}
+	if now.Before(m.reviewClaims[provider]) || now.Before(m.reviewClaims[link]) {
+		return false, nil
+	}
+	if link == ReviewSweep {
+		for k, deadline := range m.reviewClaims {
+			if !now.Before(deadline) {
+				delete(m.reviewClaims, k)
+			}
+		}
+	}
+	m.reviewClaims[link] = until
+	return true, nil
+}
+
+func (s *SQLiteStore) ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error) {
+	return claimReview(ctx, s.db, provider, link, now, until)
+}
+
+func (s *PostgresStore) ClaimReview(ctx context.Context, provider, link string, now, until time.Time) (bool, error) {
+	return claimReview(ctx, s.db, provider, link, now, until)
+}
+
+func claimReview(ctx context.Context, db *sql.DB, provider, link string, now, until time.Time) (bool, error) {
+	if link == "" {
+		_, err := db.ExecContext(ctx, `INSERT INTO factory_review_claims(scope,until_ms) VALUES ($1,$2)
+			ON CONFLICT(scope) DO UPDATE SET until_ms=excluded.until_ms WHERE factory_review_claims.until_ms<excluded.until_ms`, provider, until.UnixMilli())
+		return err == nil, err
+	}
+	result, err := db.ExecContext(ctx, `INSERT INTO factory_review_claims(scope,until_ms)
+		SELECT $1,$2 WHERE NOT EXISTS(SELECT 1 FROM factory_review_claims WHERE scope=$3 AND until_ms>$4)
+		ON CONFLICT(scope) DO UPDATE SET until_ms=excluded.until_ms WHERE factory_review_claims.until_ms<=$4`, link, until.UnixMilli(), provider, now.UnixMilli())
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	if err == nil && count == 1 && link == ReviewSweep {
+		_, err = db.ExecContext(ctx, `DELETE FROM factory_review_claims WHERE until_ms<=$1`, now.UnixMilli())
+	}
+	return count == 1, err
 }
 
 type ReviewRecord struct {

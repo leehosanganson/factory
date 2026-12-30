@@ -9,12 +9,104 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
+
+func TestMergedReviewRequiresPublishedIdentity(t *testing.T) {
+	for _, tc := range []struct{ host, from, to string }{
+		{"github", `"number":21`, `"number":23`},
+		{"github", `"base":{"repo":{"full_name":"example/widget"}}`, `"base":{"repo":{"full_name":"other/widget"}}`},
+		{"github", `"head":{"repo":{"full_name":"example/widget"}`, `"head":{"repo":{"full_name":"fork/widget"}`},
+		{"github", "factory/branch", "other"},
+		{"gitlab", `"iid":21`, `"iid":23`},
+		{"gitlab", `"target_project_id":1`, `"target_project_id":2`},
+		{"gitlab", `"source_project_id":1`, `"source_project_id":2`},
+		{"gitlab", "factory/branch", "other"},
+	} {
+		t.Run(tc.host+tc.from, func(t *testing.T) {
+			start := httptest.NewServer
+			if tc.host == "gitlab" {
+				start = httptest.NewTLSServer
+			}
+			host := start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := `{"number":21,"merged":true,"base":{"repo":{"full_name":"example/widget"}},"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch","sha":"abc1234"}}`
+				if tc.host == "gitlab" {
+					body = fmt.Sprintf(`{"web_url":"https://%s/example/widget/-/merge_requests/21","iid":21,"project_id":1,"target_project_id":1,"source_project_id":1,"source_branch":"factory/branch","state":"merged","sha":"abc1234"}`, r.Host)
+				}
+				fmt.Fprint(w, strings.Replace(body, tc.from, tc.to, 1))
+			}))
+			defer host.Close()
+			outcome := githubOutcome("abc1234")
+			if tc.host == "gitlab" {
+				outcome.Provider = "gitlab"
+				outcome.URL = host.URL + "/example/widget/-/merge_requests/21"
+			}
+			f := newMergeFixture(t, outcome, restjobs.StatusSucceeded)
+			if tc.host == "gitlab" {
+				roots := x509.NewCertPool()
+				roots.AddCert(host.Certificate())
+				publisher, err := restprovider.NewGitLabPublisher(restprovider.GitLabConfig{BaseURL: host.URL, RootCAs: roots, Token: mergeToken})
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.handler.config.GitLabReviewer = publisher
+			}
+			f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
+			f.handler.checkMergedReviews(t.Context(), f.manager)
+			if got, err := f.manager.GetThread(f.threadID); err != nil || got.Thread.CompletedAt != nil {
+				t.Fatal("wrong request finished ticket")
+			}
+		})
+	}
+}
+
+func TestReviewPollControllersShareLimits(t *testing.T) {
+	for _, limit := range []string{"open", "retry", "reset"} {
+		t.Run(limit, func(t *testing.T) {
+			fixture := newGitHubMergeFixture(t)
+			var calls atomic.Int32
+			start := time.Now()
+			host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				switch limit {
+				case "retry":
+					w.Header().Set("Retry-After", "600")
+					w.WriteHeader(429)
+					return
+				case "reset":
+					w.Header().Set("X-RateLimit-Remaining", "0")
+					w.Header().Set("X-RateLimit-Reset", fmt.Sprint(start.Add(10*time.Minute).Unix()))
+				}
+				fixture.github.ServeHTTP(w, r)
+			}))
+			defer host.Close()
+			run := func(after time.Duration, want int32) {
+				t.Helper()
+				h := newTestHandler(t, fixture.manager, nil)
+				h.now = func() time.Time { return start.Add(after) }
+				h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
+				h.checkMergedReviews(t.Context(), fixture.manager)
+				if calls.Load() != want {
+					t.Fatalf("after %v: %d host calls, want %d", after, calls.Load(), want)
+				}
+			}
+			run(0, 1)
+			run(0, 1)
+			run(4*time.Minute, 1)
+			if limit == "open" {
+				run(5*time.Minute, 2)
+			} else {
+				run(5*time.Minute, 1)
+				run(11*time.Minute, 2)
+			}
+		})
+	}
+}
 
 func TestPendingMergeAfterControllerRestart(t *testing.T) {
 	dir := t.TempDir()
@@ -53,6 +145,7 @@ func TestPendingMergeAfterControllerRestart(t *testing.T) {
 	defer host.Close()
 	handler = newTestHandler(t, store, nil)
 	handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
+	handler.now = func() time.Time { return time.Now().Add(6 * time.Minute) }
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go handler.RunMergedReviews(ctx, done)
@@ -72,11 +165,16 @@ func TestPendingMergeAfterControllerRestart(t *testing.T) {
 }
 
 func TestCurrentResultNeedsBothMerges(t *testing.T) {
+	t.Run("approve first", func(t *testing.T) { checkBothMerges(t, true) })
+	t.Run("external first", func(t *testing.T) { checkBothMerges(t, false) })
+}
+
+func checkBothMerges(t *testing.T, approve bool) {
 	outcome := githubOutcome("abc1234")
-	outcome.Additional = []restjobs.DeliveredRequest{{Number: 22, URL: "https://github.com/example/widget/pull/22", Commit: "def5678"}}
+	outcome.Additional = []restjobs.DeliveredRequest{{Number: 22, Branch: "factory/second", URL: "https://github.com/example/widget/pull/22", Commit: "def5678"}}
 	fixture := newMergeFixture(t, outcome, restjobs.StatusSucceeded)
-	fixture.github.head, fixture.github.merged = "abc1234", true
-	second := &fakeGitHub{head: "def5678"}
+	fixture.github.head = "abc1234"
+	second := &fakeGitHub{head: "def5678", number: 22, branch: "factory/second"}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.Path, "/22") {
 			r.URL.Path = strings.Replace(r.URL.Path, "/22", "/21", 1)
@@ -100,8 +198,17 @@ func TestCurrentResultNeedsBothMerges(t *testing.T) {
 			t.Fatalf("completion %v, %v", snapshot.Thread.CompletedAt, err)
 		}
 	}
+	fixture.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
+	if approve {
+		if response := fixture.merge(t, alice, false); response.Code != 200 || fixture.github.puts.Load() != 1 || second.puts.Load() != 0 {
+			t.Fatalf("approve: %d %s", response.Code, response.Body)
+		}
+	} else {
+		fixture.github.merged = true
+	}
 	check(false)
 	second.merged = true
+	fixture.handler.now = func() time.Time { return time.Now().Add(6 * time.Minute) }
 	check(true)
 	second.merged = false
 	check(true)
@@ -128,7 +235,12 @@ func TestMergeWaitsForCriteriaAndKeepsCreditDuringOutage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var calls atomic.Int32
+	fixture.github.onRead = func() { calls.Add(1) }
 	fixture.handler.checkMergedReviews(t.Context(), fixture.manager)
+	if calls.Load() != 0 {
+		t.Fatal("polled before criteria were satisfied")
+	}
 	path := "/v1/threads/" + fixture.threadID
 	if body := teammateGet(t, fixture.handler, path, alice).Body.String(); !strings.Contains(body, `"merge_blocked":"criteria"`) || !strings.Contains(body, `"open":1`) {
 		t.Fatal("missing open criterion")
@@ -176,7 +288,7 @@ func TestOldMergeCannotFinishCorrection(t *testing.T) {
 
 func TestGitLabMergedReview(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"state":"merged","sha":"abc1234","author":{"username":"author"},"merge_user":{"username":"fern"}}`, r.Host)
+		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"source_branch":"factory/branch","state":"merged","sha":"abc1234","author":{"username":"author"},"merge_user":{"username":"fern"}}`, r.Host)
 	}))
 	defer server.Close()
 	roots := x509.NewCertPool()

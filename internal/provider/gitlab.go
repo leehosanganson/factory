@@ -102,7 +102,7 @@ func (g *GitLabPublisher) Review(ctx context.Context, repository string, number 
 		if g.doJSON(ctx, http.MethodGet, endpoint, nil, &mr) != nil || mr.IID != number || mr.WebURL != link || mr.ProjectID <= 0 || mr.ProjectID != mr.TargetProjectID || mr.SourceProjectID != mr.ProjectID {
 			return nil
 		}
-		review := &PullRequestReview{Base: mr.TargetBranch}
+		review := &PullRequestReview{Base: mr.TargetBranch, number: mr.IID, project: repository, sourceProject: repository, branch: mr.SourceBranch}
 		if ValidHeadSHA(mr.SHA) {
 			review.Head = mr.SHA
 		}
@@ -301,6 +301,7 @@ func (g *GitLabPublisher) doJSON(ctx context.Context, method, endpoint string, b
 		return errors.New("GitLab request transport failed")
 	}
 	defer resp.Body.Close()
+	observeReviewLimit(ctx, resp)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("GitLab API returned HTTP %d", resp.StatusCode)
 	}

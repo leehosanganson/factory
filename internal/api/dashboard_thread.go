@@ -213,6 +213,7 @@ func agentLabel(name string, statuses map[string]agentStatus) string {
 type ownerPullRequest struct {
 	MergeBlocked string `json:"merge_blocked,omitempty"`
 	additional   []ownerPullRequest
+	branch       string
 	lastOpen     bool
 	Commit       string                          `json:"commit,omitempty"`
 	Head         string                          `json:"head,omitempty"`
@@ -224,11 +225,11 @@ type ownerPullRequest struct {
 }
 
 // Read only the latest or selected result, never board rows or shared links.
-func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest) {
+func (h *Handler) loadReview(ctx context.Context, job restjobs.Snapshot, pr *ownerPullRequest, background bool) {
 	if pr == nil || job.Provider == nil {
 		return
 	}
-	pr.Review = h.savedReview(ctx, job, pr)
+	pr.Review = h.savedReview(ctx, job, pr, background)
 	if pr.Review != nil {
 		pr.Head = pr.Review.Head
 	}

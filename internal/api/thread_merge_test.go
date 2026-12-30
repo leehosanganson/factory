@@ -21,6 +21,8 @@ const mergeToken = "ghp-merge-secret-token"
 
 // fakeGitHub answers the pull request, review and merge calls for example/widget#21.
 type fakeGitHub struct {
+	number    int
+	branch    string
 	onRead    func()
 	head      string
 	base      string
@@ -45,11 +47,19 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.onRead != nil {
 			f.onRead()
 		}
-		if f.closed {
-			fmt.Fprint(w, `{"state":"closed","merged":false}`)
-			return
+		number := f.number
+		if number == 0 {
+			number = 21
 		}
-		fmt.Fprintf(w, `{"state":"open","merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"ref":%q},"head":{"sha":%q}}`, f.merged, f.base, f.head)
+		branch := f.branch
+		if branch == "" {
+			branch = "factory/branch"
+		}
+		state := "open"
+		if f.closed {
+			state = "closed"
+		}
+		fmt.Fprintf(w, `{"number":%d,"state":%q,"merged":%t,"merged_by":{"login":"hosting-login"},"merge_commit_sha":"feedbeef","mergeable_state":"clean","base":{"repo":{"full_name":"example/widget"},"ref":%q},"head":{"repo":{"full_name":"example/widget"},"ref":%q,"sha":%q}}`, number, state, f.merged, f.base, branch, f.head)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -654,7 +664,7 @@ func TestMergeThreadBehindAndClosed(t *testing.T) {
 		case r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 			fmt.Fprint(w, `[]`)
 		case r.URL.Path == "/repos/example/widget/pulls/21" && r.Method == http.MethodGet:
-			fmt.Fprint(w, `{"state":"open","merged":false,"mergeable_state":"behind"}`)
+			fmt.Fprint(w, `{"number":21,"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch"},"base":{"repo":{"full_name":"example/widget"}},"state":"open","merged":false,"mergeable_state":"behind"}`)
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			fmt.Fprint(w, `{"message":"Base branch was modified."}`)
@@ -665,7 +675,7 @@ func TestMergeThreadBehindAndClosed(t *testing.T) {
 	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "behind")
 
 	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"state":"closed","merged":false}`)
+		fmt.Fprint(w, `{"number":21,"head":{"repo":{"full_name":"example/widget"},"ref":"factory/branch"},"base":{"repo":{"full_name":"example/widget"}},"state":"closed","merged":false}`)
 	}))
 	defer closed.Close()
 	f.handler.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(closed.URL, mergeToken, closed.Client(), nil)
@@ -772,7 +782,7 @@ func TestSuccessivePullRequestResults(t *testing.T) {
 
 func TestEarlierGitLabResult(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"state":"opened","sha":"def5678"}`, r.Host)
+		fmt.Fprintf(w, `{"web_url":"https://%s/group/widget/-/merge_requests/7","iid":7,"project_id":1,"target_project_id":1,"source_project_id":1,"source_branch":"factory/branch","state":"opened","sha":"def5678"}`, r.Host)
 	}))
 	defer srv.Close()
 	roots := x509.NewCertPool()

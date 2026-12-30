@@ -319,9 +319,10 @@ type ThreadStore interface {
 // first Job names one of its repository aliases; a nil set does not filter, and
 // an empty non-nil set matches nothing. open keeps only Threads whose own project and those of all their Jobs are open.
 type threadFilter struct {
-	holder   string
-	projects map[string]struct{}
-	open     OpenProjects
+	pendingReview bool
+	holder        string
+	projects      map[string]struct{}
+	open          OpenProjects
 	// dates keeps only Threads with a start or due date in the range. Then a holder and projects widen each other: a
 	// Thread needs to match one of them.
 	dates *ThreadDates
@@ -451,6 +452,18 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, limit), SnapshotSequence: snapshotSequence}
 	entries := make([]*threadRecord, 0, limit+1)
 	for _, thread := range m.threads {
+		if filter.pendingReview {
+			if thread.completedAt != nil || thread.reopened || len(thread.jobIDs) == 0 || m.blocked(thread) {
+				continue
+			}
+			if criteria := SummarizeCriteria(thread.criteria); criteria != nil && criteria.Open > 0 {
+				continue
+			}
+			latest := m.jobs[thread.jobIDs[len(thread.jobIDs)-1]]
+			if latest == nil || latest.snapshot.Status != StatusSucceeded || latest.snapshot.Provider == nil {
+				continue
+			}
+		}
 		sequence, repository, ok := m.threadOrderLocked(thread)
 		if !ok || sequence > snapshotSequence || before != 0 && uint64(thread.position) >= before || !filter.matches(thread, repository) || !m.threadOpenLocked(thread, filter.open) {
 			continue

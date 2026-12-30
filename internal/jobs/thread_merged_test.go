@@ -1,6 +1,7 @@
 package restjobs
 
 import (
+	"database/sql"
 	"errors"
 	"testing"
 )
@@ -41,6 +42,30 @@ func TestCompleteMergedThread(t *testing.T) {
 				t.Fatalf("expected open thread: %v, %v", current.Thread.CompletedAt, err)
 			}
 		}
+		blocked, run := admit("blocked")
+		finish(StatusSucceeded, false)
+		blocker, _ := admit("blocker")
+		// Simulate a legacy link left in place after work began.
+		var db *sql.DB
+		switch s := threads.(type) {
+		case *LocalManager:
+			s.mu.Lock()
+			s.threads[blocked].blockers = map[string]blockerEdge{blocker: {}}
+			s.mu.Unlock()
+		case *SQLiteStore:
+			db = s.db
+		case *PostgresStore:
+			db = s.db
+		}
+		if db != nil {
+			if _, err := db.Exec(`INSERT INTO factory_thread_blockers(thread_id,blocker_thread_id,relation_id,added_by,added_at) VALUES($1,$2,'legacy','alice',1)`, blocked, blocker); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := store.CompleteMergedThread(blocked, run); !errors.Is(err, ErrThreadBlocked) {
+			t.Fatalf("blocked: %v", err)
+		}
+		finish(StatusSucceeded, false)
 		id, first := admit("review", "Check it")
 		stale(id, first)
 		finish(StatusSucceeded, false)

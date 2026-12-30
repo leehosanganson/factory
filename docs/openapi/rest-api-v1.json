@@ -8438,8 +8438,9 @@
             "maxItems": 9,
             "items": {
               "type": "object",
-              "required": [ "number", "url", "commit" ],
+              "required": [ "number", "url", "branch", "commit" ],
               "properties": {
+                "branch": { "type": "string", "minLength": 1 },
                 "number": { "type": "integer", "minimum": 1 },
                 "url": { "type": "string", "format": "uri" },
                 "commit": { "type": "string", "minLength": 1 }

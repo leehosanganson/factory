@@ -117,8 +117,8 @@ func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot 
 
 // approvablePullRequest is the only pull request an otherwise redacted Job may expose.
 func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapshot) *ownerPullRequest {
-	pr := &ownerPullRequest{URL: job.Provider.URL, Number: job.Provider.Number, Commit: job.Provider.Commit}
-	h.loadReview(ctx, job, pr)
+	pr := &ownerPullRequest{branch: job.Provider.Branch, URL: job.Provider.URL, Number: job.Provider.Number, Commit: job.Provider.Commit}
+	h.loadReview(ctx, job, pr, false)
 	if !h.canMerge(job, pr) {
 		return nil
 	}
@@ -236,7 +236,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	defer cancel()
 	repository, number := job.Provider.Repository, job.Provider.Number
 	review := publisher.ReviewFresh(ctx, repository, number, job.ID)
-	if review == nil {
+	if !review.MatchesDelivery(repository, number, job.Provider.Branch) {
 		writeMergeError(w, restprovider.ErrMergeUnavailable)
 		return
 	}
@@ -302,6 +302,15 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	}
 
+	if len(job.Provider.Additional) > 0 && h.resultReviews(ctx, job)[0].MergeBlocked != "" {
+		if !result.AlreadyMerged {
+			if err := h.recordMerge(r.Context(), store, threadID, caller.ID, number, result); err != nil {
+				log.Printf("approve: could not record merge of #%d: %v", number, err)
+			}
+		}
+		writeJSON(w, http.StatusOK, mergeThreadResponse{Thread: h.completedThreadView(r, snapshot, caller), Merged: true, AlreadyMerged: result.AlreadyMerged})
+		return
+	}
 	completed, err := store.CompleteLatestThreadAs(threadID, caller.ID, caller.Role == "operator", latest.ID)
 	if err != nil {
 		// A newer run or owner arrived while GitHub merged. The merge cannot be undone, so say it happened.
