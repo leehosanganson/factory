@@ -98,7 +98,7 @@ Prove every requirement of the issue in **End-to-end test evidence**. Use one ro
 - Something that happens in steps or moves: add a short video of the whole step, about 5 to 20 seconds, that ends with the result.
 - Nothing to see, such as an API or a command: add the command and its output.
 
-Take pictures and videos from the running app with the final commit, not from a mock-up. Put each one beside its requirement with a one-line caption. Use test data only, because this repository is public. Do not commit these files to the branch; upload them in the description or link to them. Say openly which requirement is not done, not tried or has no picture yet.
+Take pictures and videos from the running app with the final commit, not from a mock-up. Put each one beside its requirement with a one-line caption. Use test data only, because this repository is public. Do not commit these files to the branch; upload them in the description or link to them. Say openly which requirement is not done, not tried or has no picture yet. If there is nothing to see at all, add the line `No picture: <reason>`; the format check needs a picture, a video or this line.
 
 Keep each pull request scoped and reviewable; split unrelated work into separate pull requests where practical.
 
