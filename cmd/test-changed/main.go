@@ -33,9 +33,11 @@ func output(name string, args ...string) []byte {
 type testEvent struct{ Action, Package, ImportPath, Test, Output string }
 
 // report streams the text in `go test -json` and repeats everything that failed at the end, so that a check
-// that keeps only the end of long output still shows it.
+// that keeps only the end of long output still shows it. The names of the failed tests come last.
 func report(in io.Reader, out io.Writer) (tested bool, err error) {
-	held, failed := map[string]string{}, ""
+	held := map[string][]byte{}
+	var failed []byte
+	var names []string
 	lines := bufio.NewReader(in)
 	for {
 		line, readErr := lines.ReadBytes('\n')
@@ -47,23 +49,24 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		source := event.Package + event.ImportPath + " " + event.Test
 		switch event.Action {
 		case "output", "build-output":
-			held[source] += event.Output
+			held[source] = append(held[source], event.Output...)
 		case "run":
 			tested = true
 		case "pass", "skip":
 			delete(held, source)
 		case "fail", "build-fail":
+			names = append(names, strings.TrimSpace(source))
 			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
 			for _, stopped := range slices.Sorted(maps.Keys(held)) {
 				if stopped == source || event.Test == "" && strings.HasPrefix(stopped, source) {
-					failed += held[stopped]
+					failed = append(failed, held[stopped]...)
 					delete(held, stopped)
 				}
 			}
 		}
 		if readErr != nil {
-			if failed != "" {
-				fmt.Fprint(out, "\nFailed:\n", failed)
+			if len(names) > 0 {
+				fmt.Fprintf(out, "\nFailed:\n%s\nFailed: %s\n", failed, strings.Join(names, ", "))
 			}
 			if readErr == io.EOF {
 				readErr = nil
