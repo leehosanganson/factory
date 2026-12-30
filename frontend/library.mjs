@@ -6,7 +6,7 @@ import { captureScreens } from './library-screens.mjs';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { build, createServer, loadConfigFromFile } from 'vite';
 import { chromium } from '@playwright/test';
 
@@ -138,7 +138,8 @@ if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {
   const io = new IORegistry(BUILTIN_IO_FORMATS);
   const { data } = await io.writeDocument('fig', graph, {});
   const temp = `${output}.${process.pid}.tmp`;
-  await writeFile(temp, data);
-  await rename(temp, output);
-  console.log(`${output}  ${revision.manifest.assets.length} parts  ${graph.getChildren(graph.getPages()[1].id).length} screens  from main ${commit}`);
+  // Never write through a file or link that is already there.
+  await writeFile(temp, data, { flag: 'wx' });
+  await rename(temp, output).catch(async error => { await rm(temp); throw error; });
+  console.log(`${output}  ${revision.manifest.assets.length} parts  ${graph.getChildren(graph.getPages()[1].id).length} screens  from commit ${commit}`);
 }

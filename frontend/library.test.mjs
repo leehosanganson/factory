@@ -51,16 +51,18 @@ test('screen measurements follow Chromium paint, lines and clipping', async t =>
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.setContent(`<style>
-    body { font: 500 16px/20px monospace }
+    @font-face { font-family:Inter; font-weight:100 900; src:url(data:font/woff2;base64,${readFileSync('public/InterVariable.woff2', 'base64')}) }
+    body { font: 500 16px/20px Inter }
     span { display:inline-block }
     .tab { position:relative; width:50px; height:50px; border-radius:28% 0 6px 0 }
     .tab::after { content:''; position:absolute; inset:auto 0 0; height:3px; background:red; border-radius:2px }
     .tab::before { content:'5' }
   </style><div class="tab"></div><a style="position:absolute;top:-80px">Hidden</a>
   <div><span>Buy</span> <span>tape</span></div><div style="width:70px">First second</div>
-  <div style="width:4ch;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">asking</div>
+  <div style="width:45px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">asking</div>
   <div style="display:flex"><b style="display:contents">Loose words</b></div>
   <svg width="12" height="12" style="transform:rotate(180deg)"><g><rect width="5" height="5"/></g></svg>`);
+  await page.evaluate(() => document.fonts.ready);
   const layout = await page.evaluate(measure, {});
   const layers = node => [node, ...(node.children ?? []).flatMap(layers)];
   const all = layers(layout);
@@ -86,7 +88,7 @@ test('the saved library has repeatable editable screens and survives capture fai
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const name = resolve(dir, 'sample.fig');
   const run = (...args) => execFileSync(process.execPath, ['library.mjs', name, ...args], { encoding: 'utf8', stdio: 'pipe' });
-  assert.match(run(), /276 parts {2}24 screens {2}from main [a-f0-9]+/);
+  assert.match(run(), /276 parts {2}24 screens {2}from commit [a-f0-9]+/);
   const data = readFileSync(name);
   const require = createRequire(resolve(tool, 'package.json'));
   const { IORegistry, BUILTIN_IO_FORMATS } = await import(require.resolve('@open-pencil/core/io'));
@@ -105,6 +107,8 @@ test('the saved library has repeatable editable screens and survives capture fai
     if (frame.name.startsWith('Ticket')) for (const word of ['Send back', 'Approve', 'Check passed', 'Changed', 'Mentioned', 'Print the signs', '1 of 2', 'Use the new prices.', 'The list is ready.', 'I prepared five signs for the market.']) {
       assert.ok(layers.some(n => n.text === word), frame.name + ': ' + word);
     }
+    // A touch screen always shows the button that removes a criterion; a mouse has to point at it.
+    if (frame.name.startsWith('Ticket page')) assert.equal(layers.filter(n => n.name === 'Icon/close').length, frame.name.includes(' 390 ') ? 2 : 0, frame.name);
     if (frame.name === 'Board 1440 light') {
       assert.ok(layers.some(n => n.text === 'Buy tape' && n.fontWeight === 500));
       assert.ok(layers.some(n => n.text === 'New ticket' && n.fontWeight === 600));

@@ -4,7 +4,7 @@ const screens = {
   'Ticket pop-up': ['#request/review-plain', '.ticket-body'],
   Board: ['#threads-title', '[data-thread-id="plain"]'],
   Inbox: ['#inbox-title', '.notice-row'],
-  Project: ['#project/market', '#project-title'],
+  Project: ['#project/market', 'main :text("Print the signs")'],
   'New ticket': ['#threads-title', '.request-composer'],
 };
 
@@ -57,6 +57,8 @@ async function sample(page, server, assets, screen) {
   await page.locator(ready).first().waitFor();
   if (screen.startsWith('Ticket')) await page.getByText('The list is ready.', { exact: true }).first().waitFor();
   await page.evaluate(async () => {
+    // Another font would give every word the wrong size.
+    if (!(await document.fonts.load('500 16px Inter')).length) throw Error('Inter did not load');
     await document.fonts.ready;
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   });
@@ -211,7 +213,7 @@ export function measure(icons) {
             if (range.getBoundingClientRect().y > line.y + 1) break;
             end++;
           }
-          let text = child.data.slice(start, end);
+          let cut = false, text = child.data.slice(start, end);
           if (end < child.length || !child.nextSibling) text = text.trimEnd();
           if ((s.textOverflow === 'ellipsis' && line.right > rect.right + 1) ||
               (px(s.webkitLineClamp) && end < child.length && line.bottom + px(s.lineHeight) > rect.bottom + 1)) {
@@ -219,9 +221,10 @@ export function measure(icons) {
             canvas.letterSpacing = s.letterSpacing === 'normal' ? '0px' : s.letterSpacing;
             while (text && canvas.measureText(text + '…').width > rect.right - line.x + .1) text = text.slice(0, -1);
             text += '…';
+            cut = true;
           }
           if (text && line.right > 0 && line.x < innerWidth && line.bottom > 0 && line.y < bottom) children.push(label(text, line, rect, s));
-          if (text.endsWith('…')) break;
+          if (cut) break;
           start = end;
         }
       }
@@ -299,7 +302,7 @@ export async function captureScreens(browser, server, graph, assets, { layerId, 
     for (const width of [1440, 390]) for (const theme of ['light', 'dark']) {
       const name = `${screen} ${width} ${theme}`;
       const height = width === 390 ? 844 : 900;
-      const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'UTC' });
+      const page = await browser.newPage({ viewport: { width, height }, colorScheme: theme, hasTouch: width === 390, isMobile: width === 390, reducedMotion: 'reduce', serviceWorkers: 'block', timezoneId: 'UTC' });
       page.setDefaultTimeout(5000);
       try {
         await sample(page, server, assets, screen);
