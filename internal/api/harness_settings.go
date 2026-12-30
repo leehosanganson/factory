@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -774,6 +775,26 @@ func (h *Handler) filesWait(job, agent, project string) string {
 	id, err := store.FilesWorker(job, h.folders.isNotebook(project))
 	if err != nil || id == "" {
 		return ""
+	}
+	h.harness.mu.Lock()
+	var target, source string
+	var revision uint64
+	if a := h.harness.agents[agent]; a != nil && a.moved != 0 {
+		target, revision = a.created.worker, a.moved
+		source = cmp.Or(h.harness.compute[id].name, id)
+	}
+	h.harness.mu.Unlock()
+	if target != "" && target != id {
+		if pg, ok := store.(*restjobs.PostgresStore); ok {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if fresh, err := pg.ConfirmedFreshCopy(ctx, job, target, agent, revision); err == nil && fresh {
+				return ""
+			}
+		}
+		if targetWorker, _, connected := h.filesWorker(target); !connected || !slices.Contains(targetWorker.former, id) {
+			return "Waiting for files on " + source
+		}
 	}
 	worker, paused, there := h.filesWorker(id)
 	const place = " on the computer with this ticket's files. This starts when "

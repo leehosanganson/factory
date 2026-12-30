@@ -258,7 +258,8 @@ type ownerSpecification struct {
 }
 
 type submitterThreadJobResponse struct {
-	CanAccept bool `json:"can_accept,omitempty"`
+	Fresh     *freshChoice `json:"fresh,omitempty"`
+	CanAccept bool         `json:"can_accept,omitempty"`
 	submitterDashboardJobResponse
 	Specification ownerSpecification `json:"specification"`
 	// Interrupted is true while a running Job that a restart cut off waits for an operator.
@@ -471,6 +472,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 		case seesWholeJob(snapshot.Thread, job, caller.ID):
 			full := projectSubmitterThreadJob(job, statuses)
 			full.Waiting = h.waitingRun(job, full.Waiting)
+			if latest && job.Status == restjobs.StatusQueued {
+				full.Fresh = h.freshChoice(ctx, snapshot, caller.ID, nil)
+				if full.Fresh != nil {
+					full.Waiting = "Waiting for files on " + full.Fresh.Source
+				}
+			}
 			full.CanAccept = canAccept
 			full.FolderResult = folder
 			full.CanStop = !job.Status.Terminal()

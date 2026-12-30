@@ -1,0 +1,88 @@
+package restapi
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+func TestPostgresMovedTicketFresh(t *testing.T) {
+	f := newFilesTicket(t)
+	f.follow("widget", "codex")
+	h := f.h
+	h.harness.compute["one"] = computeRecord{name: "Birch", paused: true}
+	h.harness.compute["two"] = computeRecord{name: "Alder"}
+	a := h.harness.agents["codex"]
+	a.created = createdAgent{worker: "two", harness: "codex"}
+	a.moved = 2
+	h.harness.isolation["two"] = workerIsolation{moveAgents: true, seen: f.now}
+	claim := func(key string, status int) string {
+		t.Helper()
+		req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(fmt.Sprintf(`{"claim_id":%q,"worker_id":"two","boot_id":"boot","repositories":["widget"],"thread_sessions":true,"sandboxed":true,"ready_agents":["codex"]}`, key)))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+		req.Header.Set("Factory-Agent-Sessions", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != status {
+			t.Fatalf("claim %s = %d", key, w.Code)
+		}
+		return w.Body.String()
+	}
+	claim("before", 204)
+	call := func(person, method, body string) *httptest.ResponseRecorder {
+		path := "/v1/threads/" + f.thread
+		if method == "POST" {
+			path += "/fresh"
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeAsDashboardSubmitter(w, req, restserver.Principal{ID: person, Role: "submitter"})
+		return w
+	}
+	detail := call("alice", "GET", "").Body.String()
+	if !strings.Contains(detail, "Waiting for files on Birch") || !strings.Contains(detail, `"destination":"Alder"`) {
+		t.Fatalf("missing choice: %s", detail)
+	}
+	var ticket struct {
+		Jobs []struct {
+			Fresh json.RawMessage `json:"fresh"`
+		}
+	}
+	if err := json.Unmarshal([]byte(detail), &ticket); err != nil {
+		t.Fatal(err)
+	}
+	body := string(ticket.Jobs[1].Fresh)
+	if call("bob", "POST", body).Code < 400 {
+		t.Fatal("non-owner started work")
+	}
+	a.moved++
+	if got := call("alice", "POST", body); got.Code != 409 {
+		t.Fatalf("stale choice %d", got.Code)
+	}
+	a.moved--
+	if got := call("alice", "POST", body); got.Code != 204 {
+		t.Fatalf("confirm %d %s", got.Code, got.Body)
+	}
+	if got := call("alice", "POST", body); got.Code != 409 {
+		t.Fatalf("duplicate %d", got.Code)
+	}
+	if after := call("alice", "GET", "").Body.String(); strings.Contains(after, "Waiting for files") || strings.Contains(after, "\"fresh\":") {
+		t.Fatal("still waiting for files after confirmation")
+	}
+	for range 2 {
+		got := claim("after", 200)
+		if !strings.Contains(got, `"thread_position":1`) || !strings.Contains(got, "first") || !strings.Contains(got, "next") || !strings.Contains(got, f.next) {
+			t.Fatal("missing history, fresh copy or correction")
+		}
+	}
+	claim("duplicate", 204)
+	if call("alice", "POST", body).Code != 409 {
+		t.Fatal("confirmed while running")
+	}
+}

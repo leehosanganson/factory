@@ -792,6 +792,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	if claim.FreshCopy {
+		// Keep the real position for history, but provision a new workspace like a first run.
+		job.ThreadPosition = 1
+	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
 		TicketHistory:    history,
 		Published:        published,

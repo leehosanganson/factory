@@ -164,6 +164,7 @@ var routes = append([]route{
 	{path: "/v1/threads/{id}/comments", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) { h.discussion(c.w, c.r, c.params["id"], "comments", c.caller, "") }},
 	{path: "/v1/threads/{id}/jobs", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).addThreadJob)},
 	{path: "/v1/threads/{id}/complete", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).completeThread)},
+	{path: "/v1/threads/{id}/fresh", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).startFresh)},
 	{path: "/v1/threads/{id}/merge", methods: "POST", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).mergeThread)},
 	{path: "/v1/threads/{id}/goal", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadGoal)},
 	{path: "/v1/threads/{id}/working", methods: "PUT", callers: signedIn, access: accessTicket, handle: ticketRoute((*Handler).setThreadWorking)},

@@ -4358,6 +4358,23 @@
         }
       }
     },
+    "/v1/threads/{id}/fresh": {
+      "post": {
+        "operationId": "startFresh",
+        "summary": "Allow a returned ticket to start without local changes",
+        "x-allowed-roles": [ "submitter or owner who can read the run", "operator who holds the ticket" ],
+        "description": "Send the fresh object shown on the latest queued job in the dashboard ticket detail unchanged. Consent applies only to that run and move. No files are deleted and the job keeps its queue position. A successful response does not mean the Worker has started.",
+        "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "additionalProperties": false, "required": ["job", "source", "destination", "revision"], "properties": { "job": { "type": "string" }, "source": { "type": "string" }, "destination": { "type": "string" }, "revision": { "type": "integer", "minimum": 1 } } } } } },
+        "responses": {
+          "204": { "description": "The clean copy is allowed." },
+          "400": { "description": "Invalid confirmation." },
+          "401": { "description": "Authentication required." },
+          "404": { "description": "Ticket not found or not visible." },
+          "409": { "description": "Refresh the ticket. The choice no longer applies." }
+        }
+      }
+    },
     "/v1/threads/{id}/merge": {
       "post": {
         "operationId": "mergeThread",
