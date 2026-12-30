@@ -63,6 +63,18 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 	}
 	before, rest, _ := strings.Cut(pr.Body, reviewStart)
 	old, after, _ := strings.Cut(rest, reviewEnd)
+	newline := "\n"
+	if strings.HasPrefix(old, "\r\n") {
+		newline = "\r\n"
+	}
+	previous := strings.TrimPrefix(old, newline)
+	if marker := strings.LastIndex(previous, newline+newline+"<!-- factory-job:"); marker >= 0 {
+		previous = previous[:marker]
+	}
+	separator := newline + newline + "---"
+	header, description, separated := strings.Cut(previous, separator)
+	agentHeader := separated && strings.Contains(header, "\nOpened by Factory job `") &&
+		(strings.HasPrefix(header, "## Checks"+newline) || strings.HasPrefix(header, "From issue "))
 	title, summary := r.Title, r.Summary
 	if r.agentText != nil {
 		c := *r.agentText
@@ -70,21 +82,22 @@ func (r PublishRequest) reviewPatch(pr PullRequest) []byte {
 		title = strings.ReplaceAll(c.AgentTitle, numberSlot, n)
 		c.AgentBody = strings.ReplaceAll(c.AgentBody, numberSlot, n)
 		summary = c.Summary()
+	} else if agentHeader && r.reviewHeader != "" {
+		title, summary = pr.Title, r.reviewHeader+description
 	}
 	fields := map[string]string{}
 	// Do not claim a person's title as ours on the next correction.
 	marker := ""
 	if pr.Title != "" && strings.HasSuffix(strings.TrimSpace(old), titleMarker(pr.Title)) {
-		fields["title"] = title
+		if title != pr.Title {
+			fields["title"] = title
+		}
 		marker = title
 	}
 	if r.PullNumber > 0 && r.Commit == r.PreviousCommit && r.agentText != nil {
 		// Keep the checked commit's header. A new job marker alone is not an edit.
-		previous, _, _ := strings.Cut(strings.TrimPrefix(old, "\n"), "\n\n<!-- factory-job:")
-		const separator = "\n\n---"
-		header, _, managed := strings.Cut(previous, separator)
-		_, body, supplied := strings.Cut(summary, separator)
-		if managed && supplied && strings.Contains(header, "\nOpened by Factory job `") {
+		_, body, supplied := strings.Cut(summary, "\n\n---")
+		if agentHeader && supplied {
 			summary = header + separator + body
 		}
 		if (marker == "" || marker == pr.Title) && previous == strings.ReplaceAll(summary, "<!-- factory:", "&lt;!-- factory:") {
