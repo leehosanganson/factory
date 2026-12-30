@@ -110,6 +110,31 @@ func TestDetectChecksFromProjectFiles(t *testing.T) {
 			},
 		},
 		{
+			name:  "changed tests beat test and the module, keep quick check",
+			files: map[string]string{"Makefile": "test:\ntest-changed:\ncheck:\n\tgo vet ./...\n", "go.mod": "module example\n"},
+			tools: []string{"make", "go"},
+			want: map[string][]string{
+				restjobs.VerificationCheckTests: {"make", "test-changed"},
+				restjobs.VerificationCheckLint:  {"make", "check"},
+				restjobs.VerificationCheckVet:   {"go", "vet", "./..."},
+			},
+		},
+		{
+			name:  "changed tests alone are enough",
+			files: map[string]string{"Makefile": "test-changed:\n"},
+			tools: []string{"make"},
+			want:  map[string][]string{restjobs.VerificationCheckTests: {"make", "test-changed"}},
+		},
+		{
+			name:  "legacy check still runs even with a test prerequisite",
+			files: map[string]string{"Makefile": "test:\ncheck: test\n"},
+			tools: []string{"make"},
+			want: map[string][]string{
+				restjobs.VerificationCheckTests: {"make", "test"},
+				restjobs.VerificationCheckLint:  {"make", "check"},
+			},
+		},
+		{
 			name:  "makefile without matching targets yields nothing",
 			files: map[string]string{"Makefile": "build:\n\tgo build\n.PHONY: test\ntest:=1\n"},
 			tools: []string{"make"},
@@ -143,6 +168,26 @@ func TestDetectChecksFromProjectFiles(t *testing.T) {
 				t.Fatalf("detected checks = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestDetectChecksAvoidsFullSuiteThroughCheck(t *testing.T) {
+	fakeToolPath(t, "make", "npm", "node")
+	for _, rule := range []string{
+		"check:\nifeq (1,1)\n\tnpm test\nendif",
+		"check:\ninclude checks.mk",
+		"define suite\ncheck:\n\ttrue\nendef",
+		"check:\n\t$(RUN)",
+		"check:\n\techo \"Step #1\"; npm test",
+		"check:\n\t# $(shell npm test)\n\ttrue",
+		"lint:\n\t$(RUN)",
+		"check:\n\tnpm run lint", "check: test", "check:\n\t$(MAKE) test", "check:\n\tgo test ./...", "check: all\nall: test", "check:\n\ttrue\n\n\tnpm test"} {
+		dir := t.TempDir()
+		writeProjectFiles(t, dir, map[string]string{"Makefile": "test:\ntest-changed:\n" + rule + "\n", "package.json": `{"scripts":{"lint":"npm test"}}`, "node_modules/.keep": ""})
+		got := detectedIDs(detectChecks(dir))
+		if !reflect.DeepEqual(got, map[string][]string{restjobs.VerificationCheckTests: {"make", "test-changed"}}) {
+			t.Errorf("%q: got %v", rule, got)
+		}
 	}
 }
 

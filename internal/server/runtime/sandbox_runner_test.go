@@ -690,6 +690,20 @@ func TestSandboxedAnswerWithoutChanges(t *testing.T) {
 	}
 }
 
+func TestSandboxedSkippedCheck(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		result := succeeded("Nothing to test.")
+		result.checks = []sandbox.CheckResult{{Name: "check-01", Outcome: sandbox.CheckNotCompleted, Reason: sandbox.CheckNotRun, CheckOutput: sandbox.CheckOutput{DurationMS: 1, Output: "No tests were run."}}}
+		return result.write(t, resultDir)
+	}
+	config := configRemoteWithChecks([][]string{{"make", "test-changed"}}, nil)
+	finished, _, _, err, _ := runSandboxedHarness(t, config, remoteHeartbeatResult{}, t.Context(), agent)
+	checks := finished.Evidence.Checks
+	if err != nil || finished.Status != restjobs.StatusSucceeded || len(checks) != 1 || checks[0].Detail != restjobs.VerificationSkippedDetail || checks[0].Output != "No tests were run." {
+		t.Fatalf("status=%s checks=%+v err=%v", finished.Status, checks, err)
+	}
+}
+
 func TestSandboxedConfiguredCheckFailureFailsTheJob(t *testing.T) {
 	var sent []sandbox.CheckSpec
 	finished, publisher, _, err, ranOnHost := runSandboxedHarness(t, configRemoteWithChecks([][]string{{"make", "test"}}, nil), remoteHeartbeatResult{}, context.Background(), checkingAgent(t, sandbox.CheckFailed, &sent))

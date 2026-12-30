@@ -1,4 +1,4 @@
-.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-frontend-unit test-dashboard-e2e e2e-spec container-build test test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
+.PHONY: up watch down logs frontend-dev build frontend-build frontend-check test-frontend-unit test-dashboard-e2e e2e-spec container-build test test-changed test-coverage fmt fmt-check check vet lint vulncheck test-postgres-up test-postgres test-postgres-run test-postgres-down clean help
 
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
@@ -469,6 +469,14 @@ PKG ?= ./...
 TEST_TMPDIR ?= $(shell test -w /dev/shm && test "$$(df -Pk /dev/shm | awk 'NR == 2 { print $$4 }')" -ge 4194304 && echo /dev/shm)
 IN_MEMORY = $(if $(TEST_TMPDIR),GOTMPDIR="$${GOTMPDIR:-$${TMPDIR:-/tmp}}" TMPDIR="$(TEST_TMPDIR)")
 
+test-changed:
+	@set -e; export $(IN_MEMORY) GOPROXY=off GONOPROXY=none GOTOOLCHAIN=local GIT_NO_LAZY_FETCH=1 \
+	  FACTORY_TEST_POSTGRES_URL= FACTORY_REQUIRE_POSTGRES_TEST=; \
+	  tmp=$$(mktemp -d "$${GOTMPDIR:-$${TMPDIR:-/tmp}}/test-changed.XXXXXXXX"); trap 'rm -rf "$$tmp"' EXIT; \
+	  go build -buildvcs=false -o "$$tmp/tests" ./cmd/test-changed; \
+	  "$$tmp/tests" || { code=$$?; \
+	    if [ "$$code" = 77 ] && [ -n "$$FACTORY_CHECK_SKIPPED" ]; then mkdir "$$FACTORY_CHECK_SKIPPED"; else exit "$$code"; fi; }
+
 test: $(DASHBOARD)
 	$(IN_MEMORY) go test $(GO_DASHBOARD) $(PKG)
 
@@ -599,6 +607,7 @@ help:
 		e2e-down 'Remove the end-to-end stack and its runtime' \
 		e2e-logs 'Print the end-to-end stack'"'"'s service logs' \
 		e2e-tour 'Run the end-to-end suite and save screenshots of each step to .local/tour' \
+		test-changed 'Run affected unit tests offline' \
 		test 'Run all Go tests' \
 		sandbox-helper-image 'Build the per-job sandbox helper image' \
 		sandbox-agent-image 'Build the per-job agent sandbox image' \
