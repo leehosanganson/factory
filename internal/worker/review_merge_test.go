@@ -2,10 +2,36 @@ package restworker
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestReviewMergeCommandFailure(t *testing.T) {
+	source, dir := t.TempDir(), t.TempDir()
+	nestedGit(t, source, "init", "-b", "main")
+	nestedGit(t, source, "commit", "--allow-empty", "-m", "start")
+	nestedGit(t, source, "clone", source, dir)
+	nestedGit(t, source, "commit", "--allow-empty", "-m", "advance")
+	base := nestedGit(t, source, "rev-parse", "HEAD")
+
+	// Fail after Git writes MERGE_HEAD but without any conflicted files.
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	nestedWrite(t, filepath.Join(bin, "git"), fmt.Sprintf(`#!/bin/sh
+"%s" "$@" || exit $?
+case " $* " in *" merge "*) exit 2;; esac
+`, git))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, _, err := BeginReviewMerge(t.Context(), dir, source, base, "Test", "test@example.invalid"); err == nil {
+		t.Fatal("reported a clean merge after git merge failed")
+	}
+}
 
 func TestReviewMerge(t *testing.T) {
 	for _, conflict := range []bool{false, true} {

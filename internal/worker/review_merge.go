@@ -26,6 +26,7 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 	if pending != "" && pending != base {
 		return false, "", errors.New("another merge is pending")
 	}
+	var mergeErr error
 	if pending == "" {
 		if git("merge-base", "--is-ancestor", base, "HEAD").Run() == nil {
 			return false, "", nil
@@ -34,7 +35,12 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		if err != nil || dirty != "" {
 			return false, "", errors.New("local changes")
 		}
-		err = git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
+		mergeErr = git("-c", "user.name="+name, "-c", "user.email="+email, "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", "--", base).Run()
+		// Git exits 1 for conflicts. Only accept that exit if the index confirms it below.
+		var exit *exec.ExitError
+		if mergeErr != nil && (!errors.As(mergeErr, &exit) || exit.ExitCode() != 1) {
+			return false, "", mergeErr
+		}
 		pending, _ = RemoteChangesOutput(git("rev-parse", "--verify", "MERGE_HEAD"))
 		if pending != base {
 			return false, "", errors.New("could not start merge")
@@ -45,7 +51,7 @@ func BeginReviewMerge(ctx context.Context, dir, source, base, name, email string
 		return false, "", readErr
 	}
 	if len(files) == 0 {
-		return true, "", err
+		return true, "", mergeErr
 	}
 	// Only text conflicts with both edits visible can be handed to the agent.
 	for _, file := range strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00") {
