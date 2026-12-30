@@ -107,7 +107,7 @@ strict {
   worker_id = req types.str "Worker identity, 1-128 characters of [A-Za-z0-9._:-].";
   former_worker_ids = opt (types.listOf types.str) "Up to 16 IDs this Worker had before, oldest first. It still gets the next runs of the tickets whose files it has.";
   workspace_retention = opt types.str "How long the files of a finished ticket stay (default 24h, 0 for no wait).";
-  max_concurrent_jobs = opt (types.ints.between 1 2) "Jobs run at once (1 or 2).";
+  max_concurrent_jobs = opt (types.ints.between 1 8) "Jobs run at once (1 to 8, default 1). Generic harnesses require 1.";
   commit_name = opt types.str "Human commit author name, required with a provider.";
   commit_email = opt types.str "Human commit author email, required with a provider.";
   require_harness_credentials = opt types.bool "Report the Worker unready until its agents have credentials.";
