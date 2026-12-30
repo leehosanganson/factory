@@ -125,9 +125,10 @@ func markReviewChecked(ctx context.Context, db *sql.DB, jobID string, number int
 
 // ApprovedReview may refer to an earlier run when a follow-up failed.
 type ApprovedReview struct {
-	JobID  string
-	Number int
-	Record ReviewRecord
+	IssueVersion string
+	JobID        string
+	Number       int
+	Record       ReviewRecord
 }
 
 type ReviewRecord struct {

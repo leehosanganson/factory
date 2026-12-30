@@ -28,6 +28,7 @@ const AgentAutomatic = "automatic"
 // Thread is an ordered user-facing work context. Its status comes from retained Jobs.
 // Fields, comments, criteria, replies and run transitions count as changes.
 type Thread struct {
+	GitHub *GitHubIssue `json:"-"`
 	BlockerFields
 	ID        string    `json:"id"`
 	Submitter string    `json:"submitted_by"`
@@ -85,6 +86,7 @@ type ThreadSnapshot struct {
 // ThreadSummary is the safe, compact representation returned by Thread listing.
 // Fields marked json:"-" are projection inputs: the API layer decides who sees each.
 type ThreadSummary struct {
+	GitHub *GitHubIssue `json:"-"`
 	BlockerFields
 	CriteriaSummary *CriteriaSummary `json:"criteria_summary,omitempty"`
 	State           ThreadState      `json:"state,omitempty"`
@@ -244,6 +246,9 @@ func ThreadPublicTitle(jobs []Snapshot) string {
 
 // SnapshotTitle is ThreadTitle, or the ticket's title while the Thread has no Job.
 func SnapshotTitle(snapshot ThreadSnapshot) string {
+	if snapshot.Thread.GitHub != nil {
+		return snapshot.Thread.GitHub.Title
+	}
 	if len(snapshot.Jobs) == 0 {
 		return TaskTitle(snapshot.Thread.Task)
 	}
@@ -252,6 +257,9 @@ func SnapshotTitle(snapshot ThreadSnapshot) string {
 
 // SnapshotPublicTitle is ThreadPublicTitle, applying the same rule to the ticket while the Thread has no Job.
 func SnapshotPublicTitle(snapshot ThreadSnapshot) string {
+	if snapshot.Thread.GitHub != nil {
+		return ""
+	}
 	if len(snapshot.Jobs) == 0 {
 		title := TaskTitle(snapshot.Thread.Task)
 		if title == strings.TrimSpace(snapshot.Thread.Task) {
@@ -319,7 +327,7 @@ type ThreadStore interface {
 	ListThreadWork(ctx context.Context, query ThreadWorkQuery) (ThreadWork, error)
 	CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error)
 	// A nonempty jobID requires that run to still be the latest at commit, and NoRun that there is still none.
-	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error)
+	CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (ThreadSnapshot, error)
 	CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error)
 	CompleteMergedThread(id, jobID string) (ThreadSnapshot, error)
 	// FinishKeptThreadAs is CompleteLatestThreadAs for a person who kept the pages of keptID. ReopenKeptThreadAs undoes
@@ -346,7 +354,7 @@ type ThreadStore interface {
 	// RemoveThreadAssetAs takes an asset off a Thread. The asset itself stays.
 	RemoveThreadAssetAs(id, actorID string, operator bool, number int64) error
 	CreateTicketAs(idempotencyKey, principalID string, ticket Ticket) (ThreadSnapshot, bool, error)
-	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error)
+	AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error)
 	// AssignTicketAs checks the displayed assignment under the ticket lock.
 	AssignTicketAs(id, key, actor string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error)
 }
@@ -398,6 +406,8 @@ func (f threadFilter) matchesProject(alias string) bool {
 }
 
 type threadRecord struct {
+	issueChecked  time.Time
+	issueReviewed string
 	// changed is the last change of the fields; see threadChange for what else counts.
 	changed threadChange
 	ticketWait
@@ -525,7 +535,9 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	changes := m.threadChangesLocked(entries)
 	for _, entry := range entries {
 		summary := threadSummary(m.threadWithChangeLocked(entry, changes[entry.id]))
-		summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
+		if summary.GitHub == nil {
+			summary.CriteriaSummary = SummarizeCriteria(entry.criteria)
+		}
 		page.Threads = append(page.Threads, summary)
 		page.NextSequence = uint64(entry.position)
 	}
@@ -576,7 +588,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(history), Queued: ThreadQueued(history),
-		Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
+		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if !snapshot.PersonalWork() && len(history) > 0 {
 		latest := history[len(history)-1]
@@ -671,12 +683,12 @@ func (m *LocalManager) CompleteThreadAs(id, principalID string, operator bool) (
 	return m.CompleteLatestThreadAs(id, principalID, operator, "")
 }
 
-func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, jobID, "", false, nil)
+func (m *LocalManager) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (ThreadSnapshot, error) {
+	return m.completeThread(id, principalID, operator, jobID, "", false, nil, issueVersion...)
 }
 
 func (m *LocalManager) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
-	return m.completeThread(id, principalID, operator, jobID, "", false, &approval)
+	return m.completeThread(id, principalID, operator, jobID, "", false, &approval, approval.IssueVersion)
 }
 
 func (m *LocalManager) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
@@ -687,7 +699,7 @@ func (m *LocalManager) FinishKeptThreadAs(id, principalID string, operator bool,
 	return m.completeThread(id, principalID, operator, latestID, keptID, false, nil)
 }
 
-func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
+func (m *LocalManager) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview, issueVersion ...string) (ThreadSnapshot, error) {
 	principalID, err := completionPrincipal(principalID, merged)
 	if err != nil {
 		return ThreadSnapshot{}, err
@@ -712,14 +724,28 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	if summary := SummarizeCriteria(thread.criteria); summary != nil {
 		open = summary.Open
 	}
+	if thread.ticket != nil && thread.ticket.GitHub != nil {
+		open = thread.ticket.GitHub.openCriteria()
+	}
 	if merged && (thread.reopened || open != 0 || !readyForMerge(m.threadSnapshotLocked(thread), jobID)) {
 		return ThreadSnapshot{}, ErrNotFound
 	}
 	if m.blocked(thread) {
 		return ThreadSnapshot{}, ErrThreadBlocked
 	}
+	var previous *GitHubIssue
+	if thread.ticket != nil {
+		previous = thread.ticket.GitHub
+	}
+	priorVersion := thread.issueReviewed
+	if err := thread.reviewIssue(issueVersion); err != nil {
+		return ThreadSnapshot{}, err
+	}
 	if approval != nil {
 		if err := m.saveReviewLocked(approval.JobID, approval.Number, approval.Record); err != nil {
+			if previous != nil {
+				thread.issueReviewed, thread.ticket.GitHub = priorVersion, previous
+			}
 			return ThreadSnapshot{}, err
 		}
 	}
@@ -1064,6 +1090,9 @@ func (m *LocalManager) threadWithChangeLocked(thread *threadRecord, row *threadR
 			Priority: thread.priority, Labels: append([]string(nil), thread.labels...), Position: thread.position, Backlog: thread.backlog,
 		},
 		Jobs: make([]Snapshot, 0, len(thread.jobIDs)),
+	}
+	if thread.ticket != nil {
+		result.Thread.GitHub = thread.ticket.GitHub
 	}
 	if thread.startedAt != nil {
 		started := *thread.startedAt

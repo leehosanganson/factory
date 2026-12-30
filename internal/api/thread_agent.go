@@ -114,10 +114,11 @@ type threadAgentInput struct {
 		Previous string `json:"previous"`
 		Action   string `json:"action"`
 	} `json:"step"`
-	Owner   json.RawMessage `json:"owner"`
-	Checker json.RawMessage `json:"checker"`
-	Agent   *string         `json:"agent"`
-	Start   json.RawMessage `json:"start"`
+	Owner        json.RawMessage `json:"owner"`
+	Checker      json.RawMessage `json:"checker"`
+	Agent        *string         `json:"agent"`
+	Start        json.RawMessage `json:"start"`
+	IssueVersion string          `json:"issue_version,omitempty"`
 }
 
 type threadAgentResponse struct {
@@ -216,6 +217,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
+	var review []string
 	agent := *input.Agent
 	if agent != "" && agent != restjobs.AgentAutomatic {
 		if !restjobs.ValidAgentName(agent) {
@@ -227,7 +229,7 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 			return
 		}
 	}
-	if agent != "" {
+	if agent != "" || input.Step != nil {
 		current, err := h.viewer(r, caller).OwnThread(threadID)
 		if err != nil {
 			h.writeManagerError(w, err)
@@ -239,7 +241,17 @@ func (h *Handler) assignThreadAgent(w http.ResponseWriter, r *http.Request, thre
 				return
 			}
 		}
+		if start {
+			version, ok := h.issueReview(w, r, h.viewer(r, caller), current, input.IssueVersion)
+			if !ok {
+				return
+			}
+			if version != "" {
+				review = []string{version}
+			}
+		}
 	}
+	input.Shown = input.Shown.WithIssueReview(review...)
 	var result restjobs.AgentAssignment
 	_, byAgent := actingAgent(r)
 	if byAgent && (input.Owner != nil || input.Step != nil || input.Shown != nil && input.Shown.Step != "") {

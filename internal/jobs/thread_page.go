@@ -18,7 +18,7 @@ func threadRows(postgres bool) string {
 		// fraction sorts before its extensions. Only old replies need this.
 		replyTime = `CASE WHEN y.status_changed_at IS NULL THEN rtrim(y.updated_at,'Z') ELSE y.updated_at END`
 	}
-	return `SELECT t.id,t.submitter,t.created_at,t.completed_at,t.completed_by,COALESCE(t.owner,''),t.owner_changed_by,t.owner_changed_at,t.started_at,COALESCE(t.due_date,''),t.start_date,t.task,t.repository,t.agent,t.priority,t.labels,t.position,t.backlog,t.kept_job_id,t.via,
+	return `SELECT t.id,t.submitter,t.created_at,t.completed_at,t.completed_by,COALESCE(t.owner,''),t.owner_changed_by,t.owner_changed_at,t.started_at,COALESCE(t.due_date,''),t.start_date,t.task,t.repository,t.agent,t.priority,t.labels,t.position,t.backlog,t.kept_job_id,t.via,t.github_issue,
  t.changed_at,t.changed_by,t.changed_by_kind,
  e.created_at,COALESCE(e.author,''),COALESCE(e.author_kind,''),COALESCE(e.via,''),COALESCE(e.job_id,''),
  COALESCE(c.checked,false),COALESCE(c.checked_by,''),COALESCE(c.checked_by_kind,''),c.checked_at,COALESCE(c.created_by,''),COALESCE(c.created_by_kind,''),c.created_at,c.updated_at,
@@ -41,14 +41,19 @@ func (row *threadRow) scan(rows *sql.Rows) error {
 	var created string
 	var completed, completedBy, ownerBy, ownerAt, written, answered sql.NullString
 	var field, comment, reply threadChange
-	var via string
+	var via, source string
 	var line Criterion
-	if err := rows.Scan(&t.ID, &t.Submitter, &created, &completed, &completedBy, &t.Owner, &ownerBy, &ownerAt, startedColumn{&t.StartedAt}, &t.DueDate, &t.StartDate, &t.Task, &t.Repository, &t.Agent, &t.Priority, (*threadLabelsColumn)(&t.Labels), &t.Position, &t.Backlog, &t.KeptJobID, &t.Via,
+	if err := rows.Scan(&t.ID, &t.Submitter, &created, &completed, &completedBy, &t.Owner, &ownerBy, &ownerAt, startedColumn{&t.StartedAt}, &t.DueDate, &t.StartDate, &t.Task, &t.Repository, &t.Agent, &t.Priority, (*threadLabelsColumn)(&t.Labels), &t.Position, &t.Backlog, &t.KeptJobID, &t.Via, &source,
 		microsColumn{&field.at}, &field.by.ID, &field.by.Kind,
 		&written, &comment.by.ID, &comment.by.Kind, &via, &row.commentJob,
 		&line.Checked, &line.CheckedBy, &line.CheckedByKind, microsColumn{&line.CheckedAt}, &line.createdBy, &line.createdByKind, microsColumn{&line.createdAt}, microsColumn{&line.updatedAt},
 		&reply.by.ID, microsColumn{&reply.at}, &answered); err != nil {
 		return err
+	}
+	if source != "" {
+		if err := json.Unmarshal([]byte(source), &t.GitHub); err != nil {
+			return err
+		}
 	}
 	var err error
 	t.CreatedAt, err = time.Parse(time.RFC3339Nano, created)
@@ -70,7 +75,7 @@ func (row *threadRow) scan(rows *sql.Rows) error {
 		}
 		t.OwnerChangedAt = &at
 	}
-	row.hasCriteria = !line.createdAt.IsZero()
+	row.hasCriteria = !line.createdAt.IsZero() || len(t.GitHub.Criteria()) > 0
 	row.change.noteCriterion(line)
 	row.change.note(field.at, field.by)
 	if written.Valid {
@@ -252,7 +257,7 @@ func threadMembers(ctx context.Context, tx *sql.Tx, id, principal string, postgr
 	}
 	snapshot := items[0].ThreadSnapshot
 	if postgres {
-		err = refreshStepReports(ctx, tx, id, snapshot.Steps)
+		err = refreshStepReports(ctx, tx, snapshot)
 	}
 	return snapshot, err
 }

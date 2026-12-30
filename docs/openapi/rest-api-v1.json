@@ -463,7 +463,7 @@
       "post": {
         "operationId": "addGitHubProject",
         "summary": "Add a GitHub repository",
-        "description": "Operator only.",
+        "description": "Operator only. Owner and repository names match without regard to case. Factory saves the spelling returned by GitHub. Imported tickets reserve the project alias after removal. Reconnecting the same repository reuses that alias; other repositories get the next free name.",
         "security": [{"dashboardSession": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AddGitHubProjectInput"}}}},
         "responses": {
@@ -594,11 +594,50 @@
         }
       }
     },
+    "/v1/projects/{alias}/github-issues": {
+      "parameters": [{"name":"alias","in":"path","required":true,"schema":{"type":"string"}}],
+      "get": {
+        "operationId": "browseGitHubIssues",
+        "summary": "List open issues in a connected public or private repository visible through project access",
+        "security": [{"dashboardSession":[]}],
+        "parameters": [{"name":"page","in":"query","schema":{"type":"integer","minimum":1,"default":1}}],
+        "responses": {
+          "200": {"description":"One GitHub page excluding pull requests. Visible tickets from manual import, webhook and either poller are linked even while intake is enabled. Even an empty page can have a next page.","content":{"application/json":{"schema":{"type":"object","required":["repository","issues","has_more"],"properties":{"repository":{"type":"string"},"issues":{"type":"array","items":{"$ref":"#/components/schemas/GitHubIssue"}},"has_more":{"type":"boolean"}}}}}},
+          "400": {"$ref":"#/components/responses/BadInput"},
+          "401": {"$ref":"#/components/responses/AuthenticationRequired"},
+          "403": {"description":"Issues permission missing"},
+          "404": {"$ref":"#/components/responses/HiddenOrMissing"},
+          "405": {"description":"Method not allowed"},
+          "409": {"description":"Connection needed or repository unavailable"},
+          "429": {"description":"GitHub rate limit"},
+          "502": {"description":"GitHub refused the token or did not return a valid page"}
+        }
+      },
+      "post": {
+        "operationId": "importGitHubIssue",
+        "description": "An import is identified by GitHub.com owner and repository name (case-insensitive) and issue number. Dashboard imports reserve their alias for reconnection. Configured webhook destinations do not reserve a dashboard alias. Both reads and imports require access to the projects sharing the source.",
+        "summary": "Recheck an issue and return its existing ticket (including Issue intake, CLI poller and webhook) or a new idle Backlog ticket",
+        "security": [{"dashboardSession":[]}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","additionalProperties":false,"required":["repository","number","id"],"properties":{"repository":{"type":"string"},"number":{"type":"integer","minimum":1},"id":{"type":"integer","format":"int64","minimum":1}}}}}},
+        "responses": {
+          "200": {"description":"Ticket identity. Concurrent imports wait for the repository reader and return the same ticket. A replay leaves it in its current state.","content":{"application/json":{"schema":{"type":"object","required":["ticket","replayed"],"properties":{"ticket":{"type":"string"},"replayed":{"type":"boolean"}}}}}},
+          "400": {"$ref":"#/components/responses/BadInput"},
+          "401": {"$ref":"#/components/responses/AuthenticationRequired"},
+          "403": {"description":"Issues permission missing or invalid dashboard request"},
+          "404": {"$ref":"#/components/responses/HiddenOrMissing"},
+          "405": {"description":"Method not allowed"},
+          "409": {"description":"Connection needed, issue unavailable, changed or closed"},
+          "429": {"description":"GitHub rate limit"},
+          "502": {"description":"GitHub refused the token or did not return a valid issue"},
+          "503": {"description":"Ticket store unavailable or full"}
+        }
+      }
+    },
     "/v1/intake": {
       "get": {
         "operationId": "listIssueSources",
         "summary": "List issue intake sources",
-        "description": "Operator only. Requires PostgreSQL persistence.",
+        "description": "Operator only. Requires PostgreSQL persistence. Repository names ignore case across reconnects; labels match exactly.",
         "security": [{"dashboardSession": []}],
         "responses": {
           "200": {
@@ -633,7 +672,7 @@
       "put": {
         "operationId": "setIssueSource",
         "summary": "Configure issue intake for a project",
-        "description": "Operator only. Requires PostgreSQL persistence.",
+        "description": "Operator only. Requires PostgreSQL persistence. Updating a label reuses the registration regardless of repository capitalization.",
         "security": [{"dashboardSession": []}],
         "parameters": [{"name": "alias", "in": "path", "required": true, "schema": {"type": "string"}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SetIssueSourceInput"}}}},
@@ -2205,7 +2244,7 @@
       "post": {
         "operationId": "receiveGitHubIssueWebhook",
         "summary": "Admit a configured labeled GitHub issue",
-        "description": "Optional unauthenticated GitHub issues webhook at the REST control-plane admission boundary. The exact raw request body is authenticated using X-Hub-Signature-256 HMAC; event action, issue state, PR marker, repository, and exact configured trigger label are checked before admission. Only configured source-to-repository-alias and source-to-owner-principal mappings are trusted; the event cannot select an owner. Requires PostgreSQL persistence and a current database-registered webhook owner for the exact source/trigger-label pair; SQLite admission is unavailable. The stable X-GitHub-Delivery ID and body SHA-256 digest are committed atomically with one canonical Thread and queued Job. Exact same-body retries replay, and a changed-body reuse conflicts. No raw body or secret is retained. The adapter and issue-poller share the PostgreSQL intake-owner registry, which prevents both from owning the same exact source/label pair in that database. Separate databases and older binaries are outside this coordination.",
+        "description": "Optional unauthenticated GitHub issues webhook at the REST control-plane admission boundary. The exact raw request body is authenticated using X-Hub-Signature-256 HMAC; event action, issue state, PR marker, repository, and exact configured trigger label are checked before admission. Only configured source-to-repository-alias and source-to-owner-principal mappings are trusted; the event cannot select an owner. Requires PostgreSQL persistence and a current database-registered webhook owner for the source (case-insensitive) and exact trigger label; SQLite admission is unavailable. A new delivery for an existing ticket or previously dispatched issue is ignored without starting a job. The stable X-GitHub-Delivery ID and body SHA-256 digest are committed atomically with one canonical Thread and queued Job. Exact same-body retries replay, and a changed-body reuse conflicts. No raw body or secret is retained. The adapter and issue-poller share the PostgreSQL intake-owner registry, which prevents both from owning the same exact source/label pair in that database. Separate databases and older binaries are outside this coordination.",
         "security": [],
         "parameters": [
           { "name": "X-GitHub-Delivery", "in": "header", "required": true, "schema": { "type": "string", "maxLength": 256 } },
@@ -2220,7 +2259,7 @@
           "202": { "description": "Delivery was admitted into the existing Thread/Job lifecycle or safely ignored." },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "409": { "description": "Delivery ID was previously accepted with a different body, or `owner_no_access`: the configured owner cannot open the project, so nothing was made.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "Delivery ID was previously accepted with a different body, or `owner_no_access`: the configured owner cannot open the destination or source project, including on replay.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "Webhook body exceeds the configured limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
           "503": { "$ref": "#/components/responses/NotReady" },
@@ -3213,7 +3252,7 @@
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
         "description": "Only a person can start work. The owner starts it, or an enabled person allowed to assign an unowned ticket takes it in the same call. The owner, submitter or an operator may stop it without removing the owner. Repeating the call changes nothing. This also applies to a person who took a step, even with earlier runs. A change of owner, completion or a new run clears started_at.",
         "security": [{ "bearerAuth": [] }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["working"], "additionalProperties": false, "properties": { "shown": { "$ref": "#/components/schemas/ShownAssignment" }, "working": { "type": "boolean" } } } } } },
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["working"], "additionalProperties": false, "properties": { "shown": { "$ref": "#/components/schemas/ShownAssignment" }, "working": { "type": "boolean" }, "issue_version": { "type": "string", "description": "When taking an imported ticket to work on yourself, send the displayed version to review it with the move. A stale or unavailable report returns 409." } } } } } },
         "responses": {
           "200": { "description": "The request ID and its owner label; owner is omitted when the request is unassigned.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadOwnerResponse" } } } },
           "400": { "description": "Supply only working as true or false.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
@@ -3317,7 +3356,7 @@
           "403": { "description": "agent_not_allowed when a connected agent tries to start or change steps, including assigning or clearing the agent during an active step, or supplies start.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The request does not exist or this principal may not set its agent.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Only PUT is supported on this path." },
-          "409": { "description": "thread_closed when completed, idempotency_conflict for a changed choice, step_running for a running turn, step_partner for an explicit step edit that would duplicate a named agent, or step_changed for a stale choice.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "issue_changed or issue_unavailable for an unreviewed or unreadable report, thread_closed when completed, idempotency_conflict for a changed choice, step_running for a running turn, step_partner for an explicit step edit that would duplicate a named agent, or step_changed for a stale choice.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "500": { "$ref": "#/components/responses/InternalError" }
         }
       }
@@ -3823,7 +3862,7 @@
         "operationId": "createJob",
         "summary": "Submit a job",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "Admits a bounded request for an operator-configured repository alias. Idempotency-Key retries are scoped to the authenticated principal: same-principal retries with the same normalized payload return the retained job, while reuse for different payload conflicts; different principals may use the same key independently. Optional issue_provenance stores bounded GitHub source identity, exact snapshot version, canonical issue URL, and sanitized title only; the submitted task remains ordinary visible request.task content. Across principals and idempotency keys, the tuple (tracker, source_repository, issue_number, version) maps to one retained job. A tuple already reserved by another principal/job returns a generic sanitized conflict that does not reveal the owner or job; changed complete content also conflicts. A changed version is a distinct identity. Provenance is caller-supplied metadata and the server does not fetch GitHub or verify snapshot authenticity. Named submitters may submit but can inspect only their own jobs; operators can inspect all jobs. Memory persistence is volatile and jobs are lost on process restart. With SQLite or PostgreSQL, queued jobs resume after restart, but interrupted running jobs are not replayed and require operator investigation. Configured PR publication is a delivery condition, not proof of correctness; agent-reported completion is not an independent correctness verdict. Responses omit credentials, host paths, raw logs, and agent transcripts, but include the submitted request fields.",
+        "description": "Admits a bounded request for an operator-configured repository alias. Idempotency-Key retries are scoped to the authenticated principal: same-principal retries with the same normalized payload return the retained job, while reuse for different payload conflicts; different principals may use the same key independently. Optional issue_provenance stores bounded GitHub source identity, exact snapshot version, canonical issue URL, and sanitized title only; the submitted task remains ordinary visible request.task content. Across principals and idempotency keys, the tuple (tracker, source_repository, issue_number, version) maps to one retained job. A tuple already reserved by another principal/job returns a generic sanitized conflict that does not reveal the owner or job; changed complete content also conflicts. A changed version is a distinct identity. A new dispatch for an issue with a ticket returns 409 issue_provenance_conflict. When project access is restricted, submitters need a known source and access to its projects and the destination. A hidden source returns 400 invalid_request before any issue lookup, including on retries. Provenance is caller-supplied metadata and the server does not fetch GitHub or verify snapshot authenticity. Named submitters may submit but can inspect only their own jobs; operators can inspect all jobs. Memory persistence is volatile and jobs are lost on process restart. With SQLite or PostgreSQL, queued jobs resume after restart, but interrupted running jobs are not replayed and require operator investigation. Configured PR publication is a delivery condition, not proof of correctness; agent-reported completion is not an independent correctness verdict. Responses omit credentials, host paths, raw logs, and agent transcripts, but include the submitted request fields.",
         "security": [ { "bearerAuth": [] } ],
         "parameters": [
           { "$ref": "#/components/parameters/IdempotencyKey" }
@@ -3849,7 +3888,7 @@
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "409": {
-            "description": "The principal-scoped idempotency key conflicts with a different request, or the globally unique issue-provenance tuple is already reserved by another principal/job. Provenance conflicts are generic and do not disclose the existing owner or job.",
+            "description": "The principal-scoped idempotency key conflicts with a different request, the globally unique issue-provenance tuple is already reserved by another principal/job, or a new issue dispatch targets an issue that already has a ticket. Provenance conflicts are generic and do not disclose the existing owner or job.",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } }
           },
           "413": {
@@ -4388,7 +4427,7 @@
         "summary": "Approve the latest result of a Thread",
         "x-allowed-roles": [ "submitter (Threads they submitted or own)", "operator" ],
         "description": "For viewers already allowed to see the latest review, review.base names the branch the pull request goes into, and a Factory merge sets review.factory_by to the public name of the recorded approver instead of returning the GitHub login in review.by. If a saved merge lacks review.at, a connected Thread read can fill missing details without replacing the confirmed commit or credit. These checks share the five-minute polling limit and host pauses. Mark done alone is not a merge. For a paired ticket the latest check must pass on the current criteria and published commit unless a person skipped the check or removed all criteria. A passing Check pins approval to the pull request head it checked, not the original build commit. Taking a step is personal work, not approval. With Build skipped, a passing current Check can be accepted as an answer without merging or applying earlier changes. A skipped Check and its answered questions do not replace or block the current build. Bodyless action behind the dashboard's Approve button. The server selects the action. For the latest successful Job awaiting review with no pull request or projects-folder change, it completes the Thread, records who approved in a comment and returns merged=false and already_merged=false. Files and downloads are unchanged. An unavailable destination never falls back to this action. For projects-folder work, the server queues the newest saved change that is not applied and completes the Thread only after Worker success. That change can come from an earlier Job than the latest one, when every later Job only answered, failed or was stopped; it is refused while a later Job is queued or running or waits for an answer. A change that is already in the project completes the Thread without a new commit. Failure leaves the Thread open. The queue is not replayed on restart; check the project before retrying. Notebook results are excluded. For GitHub it merges the newest pull request published by a successful Job with the server's configured GitHub access, completes the Thread and records one Thread entry, \"Merged pull request #N\" with the merge method. The Thread's submitter, its owner and operators may approve; anyone else gets 404. A later successful answer without file changes leaves an earlier pull request linked but does not merge it on approval. Every GitHub merge requires the valid recorded commit of the Job or its Check (422 not_available if missing) and sends it as a merge condition (409 branch_changed if it moved). This also applies to an earlier result when later Jobs failed, were stopped, or ended without an answer, a pull request or changed files and no answer is pending. If-Match and completion still use the latest Job ID. Opening a review never schedules work. Factory compares files only if the ticket does not include the latest target commit. Only a shared path on mergeable branches with an Update available to this caller requires Update (409 behind). A failed or stopped ordinary correction, no right to start work, or no capable Worker leaves the usual approval path available. Conflicts use the ordinary GitHub refusal and Send back flow. Oversized file lists count as missing comparison data. A target commit change during approval stops the merge. Missing comparison data (including missing or unknown file status or a rename without its previous name) sets review.comparison_unavailable and is read again on refresh. Approval can still proceed with the checked head pinned. The review is read fresh from GitHub first, and a reviewer's request for changes stops the merge. One approval runs per Thread at a time. Repeating it after a merge converges without a second entry and reports already_merged. Even after an uncertain merge response, an already merged request must have the recorded source commit (409 branch_changed for a mismatch, 422 not_available for a missing or invalid commit). With several delivered requests, approval merges only the displayed request and leaves the Thread open unless all merged at their recorded source commits. Every refusal carries a plain message that is safe to show.",
-        "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "in": "header", "name": "If-Match", "description": "Quoted latest Job ID seen by the reviewer, also when the approved pull request or projects-folder change comes from an earlier Job. A mismatch refuses approval; this never selects a Job. Without this header, the caller approves whatever change is newest when the request arrives.", "schema": { "type": "string" } }, { "in": "header", "name": "Factory-Open-Branch", "description": "The percent-encoded name from folder_result.other_branch.open. A name not reported for this approval returns 409 branch_changed. The Worker refuses if a different branch is now open and reports the new name. Factory never switches branches.", "schema": { "type": "string", "minLength": 1 } }, { "in": "header", "name": "Factory-Expected-Base", "description": "The percent-encoded review.base the reviewer was shown. If GitHub reports another base for the open pull request, nothing is merged and the answer is 409 base_changed. Without this header, or when GitHub reports no base, the base is not compared. Ignored when no GitHub pull request is merged.", "schema": { "type": "string", "minLength": 1 } } ],
+        "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "in": "header", "name": "If-Match", "description": "Quoted latest Job ID seen by the reviewer, also when the approved pull request or projects-folder change comes from an earlier Job. A mismatch refuses approval; this never selects a Job. Without this header, the caller approves whatever change is newest when the request arrives.", "schema": { "type": "string" } }, { "in": "header", "name": "Factory-Open-Branch", "description": "The percent-encoded name from folder_result.other_branch.open. A name not reported for this approval returns 409 branch_changed. The Worker refuses if a different branch is now open and reports the new name. Factory never switches branches.", "schema": { "type": "string", "minLength": 1 } }, { "in": "header", "name": "Factory-Issue-Version", "description": "For an imported ticket, send the issue version shown to the person approving the result. Factory checks GitHub before approval and records the review on completion. An agent cannot review an issue.", "schema": { "type": "string" } }, { "in": "header", "name": "Factory-Expected-Base", "description": "The percent-encoded review.base the reviewer was shown. If GitHub reports another base for the open pull request, nothing is merged and the answer is 409 base_changed. Without this header, or when GitHub reports no base, the base is not compared. Ignored when no GitHub pull request is merged.", "schema": { "type": "string", "minLength": 1 } } ],
         "responses": {
           "202": { "description": "Folder change queued. Refresh the Thread for completion.", "content": { "application/json": { "schema": { "type": "object", "required": [ "applying" ], "properties": { "applying": { "type": "boolean", "enum": [ true ] } } } } } },
           "200": { "description": "Accepted or merged. thread is the current Thread in the shape POST /v1/threads/{id}/complete returns to this caller; a dashboard caller who did not submit it gets the card projection.", "content": { "application/json": { "schema": { "type": "object", "required": [ "thread", "merged", "already_merged" ], "properties": { "thread": { "type": "object" }, "merged": { "type": "boolean" }, "already_merged": { "type": "boolean" } } } } } },
@@ -4396,7 +4435,7 @@
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The Thread does not exist or this principal may not approve it (not_found).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, base_changed, pr_closed, changes_requested or merge_in_progress. Approval: stale_check, newer_run, run_in_progress or thread_closed. merged_not_done means the pull request was merged but Factory could not finish the Thread because it changed or the save failed. Refresh to check the result. Folder approval: folder_state, already_applied or folder_busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, base_changed, pr_closed, changes_requested or merge_in_progress. Approval: stale_check, newer_run, run_in_progress, thread_closed, issue_changed or issue_unavailable. merged_not_done means the pull request was merged but Factory could not finish the Thread because it changed or the save failed. Refresh to check the result. Folder approval: folder_state, already_applied or folder_busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "422": { "description": "There is no finished result to approve, or Approve is not available for this project (not_available), or Factory's GitHub access may not merge it (not_permitted).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "GitHub is not responding (provider_unavailable), the projects folder is unavailable (folder_unavailable), or Thread operations are unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -4541,7 +4580,7 @@
           },
           "405": { "description": "Method not allowed." },
           "409": {
-            "description": "thread_blocked if this would start a waiting ticket, idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
+            "description": "issue_changed for a stale review or a start without a current open reviewed issue, issue_unavailable for a failed review read, thread_blocked if this would start a waiting ticket, idempotency key conflict, ineligible target, or ordinary steer target not running on this ticket"
           },
           "413": {
             "description": "Body too large"
@@ -4565,14 +4604,14 @@
         "x-allowed-roles": [ "legacy-shared operator (Threads they own)", "named operator (Threads they own)", "submitter (own Threads only)" ],
         "description": "Atomically admits a new direct-request Job as the next ordered member of a Thread the authenticated principal created or currently owns. Operators may inspect any Thread but may append only to those they created or own. An answer on a paired ticket resumes the waiting step with its assigned agent. With review.restart and a stale report, the owner or submitter can post the ticket text to run only the checker against current criteria. No earlier Job task is required. Removing the last criterion skips pending checks, ends running checks without a question when the Worker returns and disables check restarts. A finished check with current proof cannot be restarted this way. A retry compares the agent choice as sent, including omission, even after handover. Only one paired step may be queued or running. The first Job of a todo ticket must use the ticket's repository or admission returns 400 invalid_request. Idempotency-Key is scoped to the authenticated principal and Thread; a retained retry with the same normalized body returns the same Job without duplicating membership, while changed content conflicts. Adding a Job to an open Done Thread reopens its derived status as In Progress. New Jobs cannot be added after explicit completion; exact retained retries remain idempotent. Each scheduled run has a Thread of its own; standalone Jobs remain outside Threads.",
         "security": [ { "bearerAuth": [] } ],
-        "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "$ref": "#/components/parameters/IdempotencyKey" } ],
+        "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "$ref": "#/components/parameters/IdempotencyKey" }, { "in": "header", "name": "Factory-Issue-Version", "description": "On an imported ticket, send the version the person saw before starting a check, retry or update. Factory reads GitHub and saves the review with a new Job. Without this header the saved review must still match.", "schema": { "type": "string" } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadJobRequest" } } } },
         "responses": {
           "202": { "description": "The Job was added to the Thread, or an identical retained retry was replayed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadJobResponse" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "The Thread does not exist or is not visible to this principal.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "A paired step is queued or running (step_active), the ticket is waiting (thread_blocked), a Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "An imported issue is not open and reviewed at its current version (issue_changed), the review read failed (issue_unavailable), a paired step is queued or running (step_active), the ticket is waiting (thread_blocked), a Worker is sending or checking (delivery_busy), the Thread is completed, or the member idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "$ref": "#/components/responses/NotReady" },
@@ -5408,6 +5447,17 @@
         "type": "object",
         "required": ["available", "projects"],
         "properties": {"available": {"type": "boolean"}, "projects": {"type": "array", "items": {"$ref": "#/components/schemas/GitLinkProject"}}}
+      },
+      "GitHubIssue": {
+        "type":"object",
+        "description":"Read-only GitHub report. Title, body and labels are untrusted text. Bulleted and numbered task lists outside code blocks supply read-only success criteria, including nested tasks. If refreshed text exceeds the task limit, the state and link are current but the ticket shows the last saved text and an empty version. Work cannot start with an empty version. Ticket is present for an already imported issue in the picker when visible.",
+        "required":["repository","id","number","title","body","state","url","version"],
+        "properties": {
+          "repository":{"type":"string"}, "id":{"type":"integer","format":"int64"}, "number":{"type":"integer"},
+          "title":{"type":"string"}, "body":{"type":"string"}, "url":{"type":"string","format":"uri"}, "version":{"type":"string"},
+          "state":{"enum":["open","closed","unavailable"]}, "labels":{"type":"array","items":{"type":"string"}},
+          "ticket":{"type":"string"}, "changed":{"type":"boolean","description":"The report changed during work. Cleared when a person starts another run with the current version."}
+        }
       },
       "IntakeSourceView": {
         "type": "object",
@@ -6443,7 +6493,7 @@
         "type": "object", "additionalProperties": false, "required": [ "repository", "task" ],
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Configured repository alias, not a path." },
-          "task": { "type": "string", "maxLength": 262144, "x-maxBytes": 262144, "description": "UTF-8 task text bounded to 256 KiB by byte length." },
+          "task": { "type": "string", "maxLength": 262144, "x-maxBytes": 262144, "description": "UTF-8 task text bounded to 256 KiB by byte length. For an imported ticket this includes the report quoted at admission alongside any follow-up. A mention uses the frozen title, and includes the report only when the requester can read it." },
           "issue": { "type": "integer", "minimum": 1 },
           "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
           "reply": { "type": "boolean", "description": "Run only the supplied thread prompt without tools, project access, retained state or publication." },
@@ -6918,7 +6968,7 @@
               "type": "object", "required": [ "agent", "reason" ],
               "properties": {
                 "agent": { "type": "string" },
-                "reason": { "type": "string", "enum": [ "pending", "ticket_limit", "person_limit", "comment_limit", "not_ready", "queue_full", "registry_full", "task_limit" ] }
+                "reason": { "type": "string", "enum": [ "pending", "ticket_limit", "person_limit", "comment_limit", "not_ready", "queue_full", "registry_full", "task_limit", "review_required" ] }
               }
             }
           },
@@ -6992,6 +7042,7 @@
           "steer_job_id": { "type": "string", "format": "uuid", "description": "Target a Job on this ticket. Without stop=true it must be running. Limits the cleaned body to 8192 UTF-8 bytes." },
           "stop": { "type": "boolean", "default": false, "description": "Requires steer_job_id. Save the instruction and request a stop together." },
           "start": { "type": "boolean", "default": true, "description": "With false the comment never starts work or a reply. The next run still reads it. Not allowed with steer_job_id." },
+          "issue_version": { "type": "string", "description": "On an imported ticket, a submitter or owner can send the version seen when beginning an answer, follow-up, instruction or agent mention. Factory checks GitHub and records the review with the comment only when it can reach an agent. The Worker receives the reviewed report alongside the follow-up. Plain comments without work, start=false and connected agents cannot record a review." },
           "reply_only": { "type": "boolean", "default": false, "description": "Allow replies to agent mentions without starting a follow-up, even on an idle ticket. The reply can assign new tickets and other tickets the person may assign, but not this ticket. Only for a person's comment without start or steer_job_id." },
           "body": {
             "type": "string",
@@ -7020,7 +7071,8 @@
       "AddThreadJobRequest": {
         "type": "object",
         "additionalProperties": false,
-        "required": [ "repository", "task" ],
+        "description": "Task is required except to restart an imported ticket with a prior run. To restart, omit task and update_of and send Factory-Issue-Version. The server freezes the reviewed report and carries forward the person's prior instructions in order. Send only new instructions as task, never the issue report.",
+        "required": [ "repository" ],
         "properties": {
           "repository": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Operator-configured repository alias; not a URL or filesystem path." },
           "task": { "type": "string", "minLength": 1, "maxLength": 262144, "description": "UTF-8 task text, at most 256 KiB by byte length; operator configuration may impose a smaller limit." },
@@ -7225,6 +7277,7 @@
         "required": [ "id", "position", "status", "state", "created_at", "updated_at" ],
         "additionalProperties": false,
         "properties": {
+          "github_number": {"type":"integer","description":"Source issue number on dashboard cards."},
           "blocked_count": {"type":"integer","minimum":0},
           "blocked_by_title": {"type":"string","description":"Only for one visible blocker."},
           "start_pending": {"type":"boolean"},
@@ -7475,6 +7528,7 @@
         "required": [ "agent" ],
         "additionalProperties": false,
         "properties": {
+          "issue_version": { "type": "string", "description": "When a person assigns an agent on an imported ticket with start=true, provide the displayed issue version. The server reads GitHub again and records the review with the assignment even if the ticket is working, waiting for an answer or blocked. Agents cannot record a review. All job admissions, including handoffs, comments and released starts, require an open issue at the reviewed version. Without an explicit review they use the stored review. Each job freezes the reviewed title and quoted report at admission. Worker claims use that copy, including for mentions and follow-ups, even if GitHub changes before the claim. A stale report returns 409 issue_changed; a failed read returns 409 issue_unavailable." },
           "step": {
             "type": "object", "additionalProperties": false,
             "description": "Only a person. Change a queued step or the next check during a build. Send the latest job_id and previous choice from the ticket, including @skip and @owner. For assign send a different named agent in agent; for skip or take send an empty agent. Take assigns ownership to the caller and requires matching shown alongside step. Only named agents must differ. Edit queued steps in either order. Skipping build gives check the turn. A person on the current step gets a working ticket with manual completion; skipping both gives an unstarted ticket. Neither action counts as a stopped run. Omit checker, start and Idempotency-Key. A changed or started step returns 409 step_changed.",
@@ -7708,6 +7762,8 @@
         "type": "object",
         "required": [ "id", "position", "submitted_by", "created_at", "updated_at", "job_ids", "status" ],
         "properties": {
+          "github_number": {"type":"integer","description":"Source issue number in the dashboard."},
+          "github_issue": {"$ref":"#/components/schemas/GitHubIssue"},
           "review": {"$ref":"#/components/schemas/TicketReview"},
           "step_turn": {"$ref":"#/components/schemas/StepTurn"},
           "steps": {"type":"array","description":"Dashboard ticket detail for the submitter or owner, in admission order.","items":{"$ref":"#/components/schemas/TicketStep"}},

@@ -26,7 +26,7 @@ import { caught, glide, Tracker } from './motion';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { review?: { latest_id?: string; job_id?: string; paired?: boolean; send_back?: boolean; comment_back?: boolean; take_over?: boolean; restart?: boolean }; step_turn?: 'agent' | 'person' | 'nobody'; active_step?: string; owner_revision?: number; steps?: import('./ticket-steps').TicketStep[]; ticket_turn?: 'build' | 'check' | 'fix' | 'recheck'; backlog?: boolean; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; updated_by?: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { github_number?: number; github_issue?: import('./github-issues').GitHubIssue; review?: { latest_id?: string; job_id?: string; paired?: boolean; send_back?: boolean; comment_back?: boolean; take_over?: boolean; restart?: boolean }; step_turn?: 'agent' | 'person' | 'nobody'; active_step?: string; owner_revision?: number; steps?: import('./ticket-steps').TicketStep[]; ticket_turn?: 'build' | 'check' | 'fix' | 'recheck'; backlog?: boolean; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; updated_by?: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -105,7 +105,7 @@ export function useCardTools(thread: Thread, { submitter, asking, sending, onSel
     open && answer && submitter && { icon: 'reply', name: 'Answer', run: () => onSelect(thread.id, 'answer') },
     open && !answer && key !== 'todo' && !personWorking(thread) && { icon: 'reply', name: 'Send back', run: () => onSelect(thread.id, 'followup') },
     open && running && thread.can_stop && !stopChip && { icon: 'stop', name: 'Stop', run: () => onSelect(thread.id, 'stop') },
-    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Sending…' : 'Check this work', title: 'Check this work', disabled: sending, run: () => { if (!sending) onCheck(thread.id); } },
+    onCheck && canAskCheck(thread) && { icon: 'checkCircle', name: asking === thread.id ? 'Sending…' : 'Check this work', title: 'Check this work', disabled: sending, run: () => { if (!sending) { if (thread.github_number) onSelect(thread.id); else onCheck(thread.id); } } },
     { icon: 'digest', name: 'Set due date', run: () => onSelect(thread.id, 'due') },
   ];
   return tools.filter((tool): tool is CardTool => !!tool);
@@ -248,7 +248,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
       // A touch swipe can still produce a click on the title or newly revealed tray.
       if (swiped.current && event.detail) { event.preventDefault(); event.stopPropagation(); }
     }}>
-    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span>{thread.backlog ? threadLabel(thread) : <TitleWords text={cardTitle(threadLabel(thread))}/>}</span></button>
+    <button type="button" className="ticket-open thread-select" data-thread-id={thread.id} aria-pressed={selected} ref={registerTicket} onClick={() => select()}><span>{thread.backlog ? threadLabel(thread) : <TitleWords text={cardTitle(threadLabel(thread))}/>}</span>{thread.github_number && <small className="issue-number muted">GitHub #{thread.github_number}</small>}</button>
     {!thread.backlog && tools.length > 0 && <div className="card-tools" role="group" aria-label="Ticket actions">
       {!menuTools && tools.filter(({ name }) => name !== 'Answer').map(({ icon, name, title = name, href, disabled, run }) => href
         ? <IconLink key={icon} icon={icon} className="ticket-pr-link" label={name} title={title} href={href} target="_blank" rel="noreferrer noopener"/>
@@ -263,7 +263,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
       <span className="ticket-progress" data-live={live} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined}>
         {status.key !== laneStatus && <StatusChip status={status} className="ticket-state" title={!teammate && thread.failure_reason || undefined}/>}
         {row && checks}
-        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={assign} runAgent={runAgent} turnNote={faceNote}/>
+        {canAssign ? <ThreadAssigneePicker id={`assignee-${thread.id}`} compact thread={thread} assign={thread.github_number ? { ...assign, reviewIssue: () => { select(); return false; } } : assign} runAgent={runAgent} turnNote={faceNote}/>
           : runAgent ? <AgentChip link name={runAgent} id={teammate ? undefined : thread.agent} avatarOnly note={faceNote}/>
           : thread.assigned_agent ? <AgentChip link id={teammate ? undefined : thread.assigned_agent} name={assignedAgentLabel(assign?.agents, thread) ?? thread.assigned_agent} avatarOnly note={faceNote}/>
             : owner ? <a className="ticket-owner assignee-link" href={userHref('person', thread.owner!)} title={ownerWords} aria-label={ownerWords}><Face name={owner} captioned/></a>

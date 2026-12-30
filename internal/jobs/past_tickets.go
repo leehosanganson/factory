@@ -29,6 +29,7 @@ type PastTicket struct {
 // there. OFFSET 0 keeps PostgreSQL from reading every run first: it goes down the index until it has enough tickets.
 const pastTicketsSQL = `SELECT t.id,t.submitter,COALESCE(t.owner,''),t.completed_at,left(COALESCE(first.request_json::jsonb->>'task',t.task),$5),COALESCE(last.answer,''),COALESCE(last.question,'')
 	FROM (SELECT * FROM factory_threads t WHERE t.completed_at IS NOT NULL AND t.id<>$3
+  AND (t.github_issue='' OR t.initial_job_id IS NOT NULL)
 		AND t.id IS DISTINCT FROM (SELECT thread_id FROM factory_thread_jobs WHERE job_id=$2)
 		AND (t.repository='' AND t.initial_job_id IS NOT NULL OR t.repository IN (SELECT jsonb_array_elements_text($1::jsonb)))
 		AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs run JOIN factory_jobs named ON named.id=run.job_id

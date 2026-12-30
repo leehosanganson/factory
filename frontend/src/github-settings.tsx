@@ -254,10 +254,11 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
     </section>;
   }
 
+  const replacing = window.location.hash === '#settings/code/github-token' && status?.connected && !note;
   return <section id="github-connection" className="panel narrow github-settings" aria-labelledby="settings-title">
     {!status && !loadError && <p data-message="note">Loading GitHub settings...</p>}
     {loadError && <ListError message={loadError} retry={() => setAttempt(value => value + 1)}/>}
-    {status && !status.connected && <>
+    {status && (!status.connected || replacing) && <>
       {!rejected && <>
         <ConnectPicture/>
         <div className="actions github-new-token"><NewTokenLink label="Create a GitHub token"/><span className="muted">Pick your repositories. Shown only once.</span></div>
@@ -276,7 +277,7 @@ export function GitHubSettings({ csrf, onRepositoriesChanged }: { csrf: string; 
         <ul>{['Contents', 'Issues', 'Pull requests'].map((name) => <li key={name}><span>{name}</span><span className="muted">Read and write</span></li>)}</ul>
       </details>}
     </>}
-    {status?.connected && <>
+    {status?.connected && !replacing && <>
       <p>{status.login ? <>Connected as <strong>{status.login}</strong>.</> : 'Connected to GitHub.'} Factory uses the GitHub token ending in {status.token_last_four}.</p>
       {confirm?.kind === 'disconnect' ? <div className="github-confirm" role="group" aria-label="Confirm disconnect">
         <p><strong>Disconnect GitHub?</strong> Factory forgets the token. Queued tickets for these projects will be cancelled. Tickets already running are not stopped.</p>

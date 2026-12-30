@@ -167,6 +167,9 @@ func (s *PostgresStore) ChangeTicketStep(ctx context.Context, id, actor string, 
 		return AgentAssignment{}, err
 	}
 	expected := expectedAssignment(shown)
+	if err := prepareIssueStart(ctx, tx, id, snap.Thread.GitHub, expected.review(), true); err != nil {
+		return AgentAssignment{}, err
+	}
 	if next == OwnerStep && !expected.matchesOwnerChange(snap) {
 		return AgentAssignment{}, ErrInvalidTransition
 	}
@@ -361,17 +364,29 @@ func (s *PostgresStore) MarkCheckedHead(ctx context.Context, step TicketStep, he
 	}
 }
 
-func refreshStepReports(ctx context.Context, tx *sql.Tx, id string, steps []TicketStep) error {
+func stepCriteria(ctx context.Context, tx *sql.Tx, thread Thread) ([]Criterion, error) {
+	if thread.GitHub != nil {
+		return thread.GitHub.Criteria(), nil
+	}
+	return readCriteria(ctx, tx, thread.ID)
+}
+
+func refreshStepReports(ctx context.Context, tx *sql.Tx, snapshot ThreadSnapshot) error {
+	steps := snapshot.Steps
 	if !slices.ContainsFunc(steps, func(s TicketStep) bool { return s.Report != nil }) {
 		return nil
 	}
-	lines, err := readCriteria(ctx, tx, id)
+	lines, err := stepCriteria(ctx, tx, snapshot.Thread)
 	if err != nil {
 		return err
 	}
 	for _, step := range steps {
 		if r := step.Report; r != nil {
 			r.Stale = r.Stale || !r.matches(lines)
+			if issue := snapshot.Thread.GitHub; issue != nil {
+				i := slices.IndexFunc(snapshot.Jobs, func(j Snapshot) bool { return j.ID == step.JobID })
+				r.Stale = r.Stale || i < 0 || snapshot.Jobs[i].Request.ReviewedVersion != issue.Version
+			}
 		}
 	}
 	return nil
@@ -531,6 +546,9 @@ func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *Atte
 		return err
 	}
 	settings.Step = &step
+	if req := claim.Job.Request; step.Kind == "check" && req.ReviewedVersion != "" {
+		settings.Criteria = newCriteriaRun(claim.ThreadID, (&GitHubIssue{Body: req.ReviewedBody}).Criteria(), req.Agent)
+	}
 	if step.Kind == "build" && step.Round == 1 {
 		return nil
 	}
@@ -696,12 +714,12 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 				e.AwaitingAnswer = &AwaitingAnswer{Question: "The check did not give a clear answer and proof. What should we do?"}
 				break
 			}
-			lines, err := readCriteria(ctx, tx, thread)
+			lines, err := stepCriteria(ctx, tx, current.Thread)
 			if err != nil {
 				return err
 			}
 			r.Commit = settings.Review.Commit
-			r.Stale = !r.matches(lines)
+			r.Stale = !r.matches(lines) || current.Thread.GitHub != nil && last.Request.ReviewedVersion != current.Thread.GitHub.Version
 			raw, err := json.Marshal(r)
 			if err != nil {
 				return err
@@ -739,6 +757,14 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		if closed {
 			next = ""
 			e.AwaitingAnswer = &AwaitingAnswer{Question: "The goal is closed. What should we do next?"}
+		}
+	}
+	if next != "" && current.Thread.GitHub != nil {
+		if err := checkIssueStartTx(ctx, tx, thread, &Request{}); errors.Is(err, ErrIssueChanged) {
+			next = ""
+			e.AwaitingAnswer = &AwaitingAnswer{Question: "The issue changed. Review the report before continuing."}
+		} else if err != nil {
+			return err
 		}
 	}
 	if next != "" {

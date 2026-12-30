@@ -8,6 +8,7 @@ import (
 	"io"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/leehosanganson/factory/internal/jobs"
 )
@@ -63,6 +64,12 @@ func OperatorCommand(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if args[0] == "resolve" {
+		for configured := range config.Sources {
+			if strings.EqualFold(configured, source) {
+				source = configured
+				break
+			}
+		}
 		if _, allowed := config.Sources[source]; !allowed {
 			return errors.New("issue-poller source is not allowlisted")
 		}

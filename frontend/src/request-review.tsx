@@ -491,7 +491,7 @@ type ReviewProps = DiscussionProps & {
   repeatOnSchedule: (repo: string, task: string) => void;
   cancel: (id: string) => Promise<void>;
   readStatus: (id: string) => Promise<string>;
-  sendFollowup: (input: { repository: string; task: string; agent?: string }, notice?: string, updateOf?: string) => Promise<boolean>;
+  sendFollowup: (input: { repository: string; task?: string; agent?: string }, notice?: string, updateOf?: string) => Promise<boolean>;
   completeThread: () => void;
   approveThread: (wanted: () => boolean, job: Job, latestID: string) => Promise<ApproveOutcome>;
 };
@@ -539,7 +539,7 @@ function useApprove({ thread, approveThread }: ReviewProps, job?: Job, latestID 
   const folder = job?.folder_result;
   const pull = job?.pull_request;
   // A refresh can change what Approve does without changing either run ID.
-  const result = JSON.stringify([thread.id, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.commit, pull?.head, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
+  const result = JSON.stringify([thread.id, thread.github_issue?.version, thread.owner, thread.owner_mine, job?.id, latestID, pull?.number, pull?.commit, pull?.head, pull?.review?.base, pull?.review?.by, pull?.can_merge, folder?.project, folder?.branch, folder?.other_branch?.open, folder?.can_approve]);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{ code: string; message: string; keep?: string } | null>(null);
   const run = JSON.stringify([thread.id, job?.id, latestID, pull?.number]);
@@ -898,10 +898,36 @@ export function RequestReview(props: ReviewProps) {
   const newest = useRef(latest?.id);
   useLayoutEffect(() => { newest.current = latest?.id; });
   const ticket = useRef<HTMLDivElement>(null);
+  // The ticket is keyed by ID. Only a person's action can advance this version,
+  // not a quiet read while a picker, a confirmation or a draft is open.
+  const visibleIssue = useRef(thread.github_issue);
+  useLayoutEffect(() => { visibleIssue.current = thread.github_issue; });
+  const seen = useRef(thread.github_issue?.version);
+  const [issueNotice, setIssueNotice] = useState('');
+  function reviewIssue() {
+    const issue = visibleIssue.current;
+    if (!issue) return true;
+    if (issue.version && issue.version === seen.current && issue.state === 'open') {
+      setIssueNotice('');
+      return true;
+    }
+    const report = ticket.current?.querySelector<HTMLElement>('.issue-report');
+    if (report) {
+      seen.current = issue.version;
+      // A phone picker must release its focus trap first.
+      requestAnimationFrame(() => {
+        report.focus({ preventScroll: true });
+        report.scrollIntoView({ block: 'start' });
+      });
+    }
+    setIssueNotice(issue.state !== 'open' || !issue.version ? 'Check the issue on GitHub.' : 'Issue changed. Read the new report.');
+    return false;
+  }
   const outcome = useRef<HTMLSpanElement>(null);
   const openColumn = useOpenColumn();
   async function approveThread(wanted: () => boolean, job: Job, latestID: string) {
     const run = latest?.id;
+    if (!reviewIssue()) return { ok: false, code: 'issue_changed', message: 'Check the issue before approving.' };
     const answer = await props.approveThread(wanted, job, latestID);
     if (answer.ok && newest.current === run) setApproved(run);
     return answer;
@@ -937,10 +963,15 @@ export function RequestReview(props: ReviewProps) {
   useAnnounceChange(updateLine);
   const pullURL = [...threadJobs].reverse().find(row => row.pull_request)?.pull_request?.url;
   const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine } : undefined);
-  const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged, thread.steps);
+  const criteria = useCriteria(thread.id, thread.criteria ?? [], !thread.github_number && threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged, thread.steps);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
-  const review = { ...props, threadRepository, answering, approveThread, notes };
+  const review = { ...props, threadRepository, answering, approveThread, notes,
+    issueNotice, assign: { ...assign, reviewIssue },
+    sendComment: (comment) => (!comment.starting || reviewIssue()) && props.sendComment(comment),
+    sendInstruction: async (...args) => reviewIssue() && props.sendInstruction(...args),
+    sendFollowup: async (...args) => reviewIssue() && props.sendFollowup(...args),
+  } satisfies OwnerProps;
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -952,7 +983,7 @@ export function RequestReview(props: ReviewProps) {
   const ownerTurn = canAssign && turn?.owner && !thread.assigned_agent && !agent ? turn : undefined;
   const assignment = canAssign ? (
     <span className="assignee-field" data-unassigned={!thread.owner && !assignee || undefined} data-turn={ownerTurn?.tone} data-mine={ownerTurn?.mine || undefined} data-live={working && showingAgent ? 'true' : undefined}>
-      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={assign} runAgent={agent}
+      <ThreadAssigneePicker id="thread-assignee" thread={thread} assign={review.assign} runAgent={agent}
         turnNote={ownerTurn && (ownerTurn.mine ? 'waiting for you' : 'waiting for them')}/>
     </span>
   ) : assignee && <AgentChip link id={threadReadOnly ? undefined : thread.assigned_agent || latest?.agent_name || thread.agent} name={assignee}/>;
@@ -1044,6 +1075,12 @@ export function RequestReview(props: ReviewProps) {
         {editing === 'goal' && !threadReadOnly && <ThreadGoalControl threadID={thread.id} repository={threadRepository} goal={threadGoal} csrf={session.csrf || ''} changed={props.setThreadGoal}/>}
       </div>
       {criteria.section}
+      {thread.github_issue && <section className="issue-related"><h3>Related</h3>
+        <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">GitHub #{thread.github_issue.number}</a>
+        <span className="muted">{thread.github_issue.state === 'open' ? 'Open' : thread.github_issue.state === 'closed' ? 'Closed' : 'Unavailable'}</span>
+        <div>{thread.github_issue.title}</div>
+        {!!thread.github_issue.labels?.length && <small className="muted">{thread.github_issue.labels.join(' · ')}</small>}
+      </section>}
       {ticketAssets.section}
     </div>
   );
@@ -1060,7 +1097,7 @@ export function RequestReview(props: ReviewProps) {
       </MoreMenu>}
       <ShownResults value={shown}>
         {threadReadOnly ? <TeammateReview review={review} frame={frame}/>
-          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={todo && <TodoTicket key="todo" review={props}/>}/>}
+          : <Decision review={review} frame={frame} job={latest} agent={agent} todo={todo && <TodoTicket key="todo" review={review}/>}/>}
       </ShownResults>
     </div>
   );
@@ -1070,7 +1107,7 @@ export function RequestReview(props: ReviewProps) {
 function TodoTicket({ review }: { review: ReviewProps }) {
   const { thread, threadPending, completeThread, assign } = review;
   const started = personWorking(thread);
-  const start = !started && assign.work && (!thread.owner || thread.owner_mine);
+  const start = (!thread.github_issue || (thread.github_issue.state === 'open' && thread.github_issue.version)) && !started && assign.work && (!thread.owner || thread.owner_mine);
   const busy = threadPending || assign.pending?.has(thread.id);
   // The sheet's title is often the text's own first line, so the text below it starts after that line.
   const [first, ...rest] = (thread.task ?? '').trim().split('\n');
@@ -1078,11 +1115,11 @@ function TodoTicket({ review }: { review: ReviewProps }) {
   return (
     <article className="thread-job current-attempt todo-ticket">
       <section className="decision-block" aria-label="Ticket">
-        {text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
+        {thread.github_issue ? null : text ? <div className="ticket-task"><Markdown source={text} shift={3} breaks /></div> : !thread.task && <p className="muted">No description.</p>}
         {(started || requestStatus(thread).key === 'todo') && <div className="decision-actions">
           <OpenCriteria thread={thread}/>
           <button type="button" className={started ? undefined : 'secondary'} disabled={busy} onClick={event => { if (event.detail < 2) void completeThread(); }}>Complete</button>
-          {start && <button type="button" disabled={busy} onClick={() => void assign.work?.(thread, true)}>Start</button>}
+          {start && <button type="button" disabled={busy} onClick={() => { if (assign.reviewIssue?.() !== false) void assign.work?.(thread, true); }}>Start</button>}
         </div>}
       </section>
     </article>
@@ -1154,7 +1191,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // The row belongs to the notes, also to say that they were refused, unless Approve needs it.
   const notesRow = notesWait || (notesRefused && !approvable);
   const restart = !delivery && canStartAgain && <StartAgain key={job.id} check={recheck} busy={threadPending} secondary={approvable || notesWait}
-    start={() => sendFollowup({ repository: threadRepository, task: restartTask })}/>;
+    start={() => sendFollowup({ repository: threadRepository, task: thread.github_issue ? undefined : restartTask })}/>;
   const running = key === 'working' && job?.status === 'running' && !job.interrupted && !job.stopping;
   const step = running && (job.recorded_progress ?? job.progress);
   const firstQueued = thread.id === firstRequestID && key === 'queued' && job?.status === 'queued';
@@ -1194,7 +1231,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   // A choice in the menu puts focus back on its button first, so the form opens after that and takes it.
   const show = (name: 'save' | 'checks') => () => { requestAnimationFrame(() => setPanel(name)); };
   const more = [
-    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: restartTask })}>Start again</button>,
+    delivery && canStartAgain && <button key="restart" type="button" disabled={threadPending} onClick={() => void sendFollowup({ repository: threadRepository, task: thread.github_issue ? undefined : restartTask })}>Start again</button>,
     finished && <button key="save" type="button" onClick={show('save')}>Save for reuse</button>,
     finished && operator && !isNotebookJob(finished) && (
       <button key="repeat" type="button" onClick={() => repeatOnSchedule(finished.specification!.repository, (threadJobs[0].specification ?? finished.specification!).task)}>Repeat on a schedule</button>

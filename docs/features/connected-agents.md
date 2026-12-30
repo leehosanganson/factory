@@ -66,6 +66,8 @@ An agent reads text that other people wrote, and such text can try to mislead it
 
 ## Backlog
 
+For an imported issue, a connected agent sees “GitHub issue” instead of the live title. The current report and its checkboxes are for a person to review. Earlier run requests can contain the version already reviewed.
+
 Use `create_ticket` with `backlog: true` to keep an idea for later. The ticket still has state `todo`. Look for `backlog: true` in `list_tickets` or `get_ticket`. Use `update_ticket` with `backlog: false` to put it in Todo, or `true` to put it back. Only unstarted tickets that you own or that have no owner can move this way. When you set `assignee` and `backlog` together in `update_ticket`, both changes succeed together or neither is saved. Assigning an agent starts work and takes the ticket out of Backlog.
 
 ## Success criteria on a ticket

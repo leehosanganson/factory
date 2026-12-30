@@ -432,6 +432,24 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		request.AgentOmitted = true
 		request.Agent = h.inheritedAgent(threadID, person)
 	}
+	if version := r.Header.Get("Factory-Issue-Version"); version != "" {
+		current, err := person.OwnThread(threadID)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+		// Start again carries no task. Older pages copied the last specification.
+		if current.Thread.GitHub != nil && len(current.Jobs) > 0 && request.UpdateOf == "" {
+			last := current.Jobs[len(current.Jobs)-1]
+			if _, sent := fields["task"]; !sent || (last.Status == restjobs.StatusFailed || last.Status == restjobs.StatusCanceled) && request.Task == last.Request.Task {
+				request.Task = current.Thread.Task
+			}
+		}
+		request.IssueVersion, ok = h.issueReview(w, r, person, current, version)
+		if !ok {
+			return
+		}
+	}
 	snapshot, job, replayed, err := threadStore.AdmitThreadJobAs(threadID, keys[0], principalID, request)
 	if errors.Is(err, restjobs.ErrInvalidTransition) {
 		writeError(w, http.StatusConflict, "step_changed", "The step changed. Refresh the ticket.")

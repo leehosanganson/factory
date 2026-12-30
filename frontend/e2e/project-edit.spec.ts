@@ -477,8 +477,8 @@ for (const width of [1280, 390]) test.describe(`projects at ${width}`, () => {
     await expect(page.locator('h1')).toHaveText('Bakery');
     await expect(cardNames(page)).toHaveCount(3);
     const controls = main(page).locator('.page-head, .folder-caption').getByRole('button');
-    await expect(controls).toHaveCount(2);
-    for (const name of [phone(page) ? 'Project options' : 'Show canvas', 'Add to project']) await expect(controls.and(page.getByRole('button', { name, exact: true }))).toBeVisible();
+    await expect(controls).toHaveCount(3);
+    for (const name of [phone(page) ? 'Project options' : 'Show canvas', 'GitHub issues', 'Add to project']) await expect(controls.and(page.getByRole('button', { name, exact: true }))).toBeVisible();
   });
 
   test('projects that cannot be read are not called missing', async ({ page }) => {

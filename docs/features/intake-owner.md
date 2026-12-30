@@ -1,6 +1,6 @@
 # GitHub issue intake ownership
 
-The GitHub webhook and issue poller use a PostgreSQL registry to enforce one owner for each exact, case-sensitive `(source_repository, trigger_label)` pair. Both adapters must use the same PostgreSQL job database. A pair must be registered before an adapter starts. A missing database registration, wrong owner kind, stale generation, or unavailable database makes startup or admission fail closed. Multiple webhook server replicas can use the same registration. The issue poller keeps its existing single-instance database guard.
+The GitHub webhook and issue poller use a PostgreSQL registry to enforce one owner for each `(source_repository, trigger_label)` pair. GitHub repository names ignore case; labels are case-sensitive. Both adapters must use the same PostgreSQL job database. A pair must be registered before an adapter starts. A missing database registration, wrong owner kind, stale generation, or unavailable database makes startup or admission fail closed. Multiple webhook server replicas can use the same registration. The issue poller keeps its existing single-instance database guard.
 
 Register an owner with a small private config file containing the canonical job database DSN:
 

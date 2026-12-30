@@ -15,6 +15,8 @@ import (
 // dashboardThreadResponse is the Thread projection for dashboard callers. Everyone who may open the Thread
 // sees its title. "Holders" below are its submitter and the person it is assigned to; see restjobs.HoldsThread.
 type dashboardThreadResponse struct {
+	GitHub        *restjobs.GitHubIssue  `json:"github_issue,omitempty"`
+	GitHubNumber  int                    `json:"github_number,omitempty"`
 	Review        *restjobs.TicketReview `json:"review,omitempty"`
 	StepTurn      restjobs.StepTurn      `json:"step_turn,omitempty"`
 	ActiveStep    string                 `json:"active_step,omitempty"`
@@ -383,6 +385,10 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 		h.setLatestJob(&row, thread, mine, holds)
 		h.setTicketFields(&row, thread.Task, thread.Agent, holds)
+		if thread.GitHub != nil {
+			row.GitHubNumber = thread.GitHub.Number
+			row.Task = ""
+		}
 		if holds {
 			row.UpdatedBy = h.changerName(thread.UpdatedBy, callerID)
 			row.Mine = true
@@ -458,6 +464,11 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 	h.setLatestJob(&row, summary, mine, holds)
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
+	if thread.GitHub != nil {
+		row.GitHubNumber = thread.GitHub.Number
+		row.GitHub = thread.GitHub
+		row.Task = ""
+	}
 	if holds {
 		row.Steps = snapshot.Steps
 		if len(snapshot.Steps) > 0 {

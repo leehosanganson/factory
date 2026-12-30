@@ -24,11 +24,26 @@ func latestVersion(t *testing.T, names func() ([]string, error)) int {
 }
 
 func rewindTicketSteps(postgres bool) []string {
+	ledger := "factory_schema_migrations"
 	if postgres {
-		return []string{`DROP TABLE factory_ticket_steps`, `ALTER TABLE factory_threads DROP COLUMN personal_step`,
-			`ALTER TABLE factory_threads ADD CONSTRAINT factory_threads_check CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL))`}
+		ledger = "factory_rest_schema_migrations"
 	}
-	return []string{`DROP TABLE factory_ticket_steps`}
+	stmts := []string{
+		`DROP TABLE IF EXISTS factory_github_connections`,
+		`DROP INDEX factory_github_ticket`,
+		`DROP INDEX factory_github_due`,
+		`ALTER TABLE factory_threads DROP COLUMN github_key`,
+		`ALTER TABLE factory_threads DROP COLUMN github_issue`,
+		`ALTER TABLE factory_threads DROP COLUMN github_reviewed`,
+		`ALTER TABLE factory_threads DROP COLUMN github_checked`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_issues.sql'`,
+		`DROP TABLE factory_ticket_steps`,
+	}
+	if postgres {
+		stmts = append(stmts, `ALTER TABLE factory_threads DROP COLUMN personal_step`,
+			`ALTER TABLE factory_threads ADD CONSTRAINT factory_threads_check CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL))`)
+	}
+	return stmts
 }
 
 func rewindReviews(postgres bool) []string {

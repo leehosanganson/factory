@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -147,6 +146,10 @@ type Request struct {
 	Task            string           `json:"task"`
 	Issue           *int             `json:"issue,omitempty"`
 	IssueProvenance *IssueProvenance `json:"issue_provenance,omitempty"`
+	// ReviewedTask and ReviewedTitle are set only by ticket admission. The task includes the issue version and quoted report.
+	reviewedIssue `json:"-"`
+	// IssueVersion is the person's review for this admission, never a Worker input.
+	IssueVersion string `json:"-"`
 	// UpdateOf pins an explicit pull request update to the reviewed job.
 	UpdateOf string `json:"update_of,omitempty"`
 	// Agent names the Worker agent that must run the Job. Empty means the
@@ -1134,6 +1137,9 @@ func (m *LocalManager) AdmitAs(idempotencyKey, principalID string, request Reque
 		m.registryBytes += keyBytes
 		m.idempotency[identity] = provenanceEntry.snapshot.ID
 		return cloneSnapshot(provenanceEntry.snapshot), true, nil
+	}
+	if p := normalized.IssueProvenance; p != nil && m.githubTicketLocked(p.issueKey()) != "" {
+		return Snapshot{}, false, ErrProvenanceConflict
 	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return Snapshot{}, false, ErrQueueFull
@@ -2287,7 +2293,7 @@ func (m *LocalManager) removeOldestEventLocked(entry *job) {
 }
 
 func recordBytes(request Request, key, principalID string) uint64 {
-	size := uint64(recordOverheadBytes) + uint64(len(request.Task)) + uint64(len(request.Repository)) + uint64(len(key)) + uint64(len(principalID))
+	size := uint64(recordOverheadBytes) + uint64(len(request.ReviewedTask)+len(request.ReviewedTitle)+len(request.PriorInstructions)) + uint64(len(request.Task)) + uint64(len(request.Repository)) + uint64(len(key)) + uint64(len(principalID))
 	if request.IssueProvenance != nil {
 		provenance := request.IssueProvenance
 		size += uint64(len(provenance.Tracker) + len(provenance.SourceRepository) + len(provenance.Version) + len(provenance.URL) + len(provenance.Title) + 32)
@@ -2351,6 +2357,7 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 		return "", Request{}, err
 	}
 	request.InitialCriteria = criteria
+	request.reviewedIssue = reviewedIssue{}
 	if request.IssueProvenance == nil {
 		request.Task = strings.TrimSpace(request.Task)
 	}
@@ -2415,9 +2422,9 @@ func validIssueProvenanceFields(provenance IssueProvenance) bool {
 }
 
 func validIssueProvenanceURL(provenance IssueProvenance) bool {
-	wantURL := fmt.Sprintf("https://github.com/%s/issues/%d", provenance.SourceRepository, provenance.IssueNumber)
-	parsed, err := url.Parse(provenance.URL)
-	return err == nil && provenance.URL == wantURL && parsed.Scheme == "https" && parsed.Host == "github.com" && parsed.User == nil && parsed.RawPath == "" && parsed.Path == fmt.Sprintf("/%s/issues/%d", provenance.SourceRepository, provenance.IssueNumber) && parsed.RawQuery == "" && parsed.Fragment == ""
+	path, ok := strings.CutPrefix(provenance.URL, "https://github.com/")
+	source, matched := strings.CutSuffix(path, fmt.Sprintf("/issues/%d", provenance.IssueNumber))
+	return ok && matched && len(source) == len(provenance.SourceRepository) && strings.EqualFold(source, provenance.SourceRepository)
 }
 
 func validIssueProvenance(provenance IssueProvenance) bool {

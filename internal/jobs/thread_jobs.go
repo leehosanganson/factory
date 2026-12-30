@@ -51,58 +51,32 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 	if thread.completedAt != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := m.checkMemberStartLocked(thread); err != nil {
+	if normalized.IssueVersion != "" && thread.ticket != nil {
+		previous, reviewed := thread.ticket.GitHub, thread.issueReviewed
+		if err := thread.reviewIssue([]string{normalized.IssueVersion}); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
+		defer func() {
+			if err != nil {
+				thread.ticket.GitHub, thread.issueReviewed = previous, reviewed
+			}
+		}()
+		normalized.IssueVersion = ""
+	}
+	created, err := m.admitMemberLocked(thread, principalID, normalized, key)
+	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	if len(m.queue) >= m.config.QueueCapacity {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrQueueFull
-	}
-	jobID, err := newJobID()
-	if err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, fmt.Errorf("create job ID: %w", err)
-	}
-	now := time.Now().UTC()
-	created := Snapshot{ID: jobID, Submitter: principalID, Request: normalized, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
-	entry := &job{snapshot: created, sequence: m.nextSequence + 1, threadID: threadID}
-	initialEvent := Event{Type: "queued", Message: "Job admitted to Thread"}
-	charge := recordBytes(normalized, key, principalID) + threadRecordOverheadBytes + eventBytes(initialEvent)
-	if !m.makeThreadRoomLocked(charge, m.jobs[thread.initialJobID]) {
-		return ThreadSnapshot{}, Snapshot{}, false, ErrRegistryFull
-	}
-	entry.accountedBytes = charge
-	m.registryBytes += charge
-	m.nextSequence++
-	m.jobs[jobID] = entry
-	thread.jobIDs = append(thread.jobIDs, jobID)
 	thread.reopened = false
-	m.touchThreadLocked(thread.id)
-	// The first Job of a Thread created without a run becomes its initial Job.
-	first := thread.initialJobID == ""
-	if first {
-		thread.initialJobID = jobID
-	}
-	m.threadJobKeys[identity] = jobID
-	if !m.appendEventLocked(entry, initialEvent.Type, initialEvent.Message) {
-		delete(m.jobs, jobID)
-		thread.jobIDs = thread.jobIDs[:len(thread.jobIDs)-1]
-		if first {
-			thread.initialJobID = ""
-		}
-		delete(m.threadJobKeys, identity)
-		m.registryBytes -= entry.accountedBytes
-		m.nextSequence--
-		return ThreadSnapshot{}, Snapshot{}, false, ErrRegistryFull
-	}
 	thread.backlog = false
-	m.startedLocked(thread)
-	thread.recordStarter(principalID, now)
 	thread.startedAt = nil
-	m.queue = append(m.queue, jobID)
-	m.signalLocked()
-	return m.threadSnapshotLocked(thread), cloneSnapshot(created), false, nil
+	m.touchThreadLocked(thread.id)
+	m.threadJobKeys[identity] = created.ID
+	return m.threadSnapshotLocked(thread), created, false, nil
 }
 
-func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
+func (s *SQLiteStore) addThreadJob(ctx context.Context, threadID, key, principalID string, request Request) (ThreadSnapshot, Snapshot, bool, error) {
+	db, config := s.db, s.config
 	key, request, err := normalizeThreadJobAdmission(config, threadID, key, principalID, request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
@@ -167,56 +141,29 @@ func addThreadJobSQLite(ctx context.Context, db *sql.DB, config Config, threadID
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := checkMemberStart(ctx, tx, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
-	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
 	var position int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=?`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite Thread member position")
 	}
-	var sequence int64
-	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate SQLite job queue position")
+	if err := reviewIssueTx(ctx, tx, threadID, []string{request.IssueVersion}); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	if position == 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("SQLite Thread has no initial membership")
 	}
-	jobID, err = newJobID()
+	jobID, err = s.admitMemberTx(ctx, tx, threadID, principalID, principalID, request, position)
 	if err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("create SQLite Thread member Job ID")
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	now := time.Now().UTC()
-	stamp := now.Format(time.RFC3339Nano)
 	encoded, err := json.Marshal(request)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES(?,?,?,?,?,?,0,?)`, jobID, string(encoded), StatusQueued, stamp, stamp, sequence, principalID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread member Job")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, stamp); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread membership")
-	}
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=? AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	if err := recordStarterTx(ctx, tx, threadID, principalID, false); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
-	// The first Job of a Thread created without a run becomes its initial Job.
-	if position == 1 {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=? WHERE id=?`, jobID, threadID); err != nil {
-			return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread initial Job")
-		}
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_job_idempotency(principal_id,thread_id,key,job_id,request_json) VALUES(?,?,?,?,?)`, principalID, threadID, key, jobID, string(encoded)); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread member idempotency key")
-	}
-	if err := insertEvent(ctx, tx, jobID, "queued", "Job admitted to Thread", now, config.MaxEventsPerJob); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist SQLite Thread member history")
 	}
 	snapshot, _, err := readThreadSnapshot(ctx, tx, threadID, false)
 	if err != nil {
@@ -296,34 +243,28 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 			return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 		}
 	}
-	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
 	if !initialJob.Valid && request.Repository != repository {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
 	if completedAt.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrThreadClosed
 	}
-	if err := checkMemberStart(ctx, tx, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
-	if err := checkQueueCapacityTx(ctx, tx, config); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
-	}
 	var position int
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(position),0)+1 FROM factory_thread_jobs WHERE thread_id=$1`, threadID).Scan(&position); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate PostgreSQL Thread member position")
 	}
+	if err := reviewIssueTx(ctx, tx, threadID, []string{request.IssueVersion}); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	if position <= 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread has no initial membership")
 	}
-	jobID, err = newJobID()
-	if err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("create PostgreSQL Thread member Job ID")
-	}
 	original := request
 	step, err := followupStep(ctx, tx, threadID, &request, true)
+	if err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
+	jobID, err = s.admitStepMemberTx(ctx, tx, threadID, principalID, principalID, request, position)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
@@ -331,24 +272,8 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
-	var queueSequence int64
-	if err := tx.QueryRowContext(ctx, `SELECT nextval('factory_rest_job_sequence')`).Scan(&queueSequence); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("allocate PostgreSQL queue position")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES($1,$2,'queued',clock_timestamp(),clock_timestamp(),$3,false,$4)`, jobID, string(encoded), queueSequence, principalID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread member Job")
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread membership")
-	}
 	if request.UpdateOf == "" {
-		if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
-			return ThreadSnapshot{}, Snapshot{}, false, err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULLIF(completed_by,''),started_at=NULL,personal_step=false,backlog=false WHERE id=$1 AND completed_at IS NULL AND (completed_by='' OR started_at IS NOT NULL OR personal_step OR backlog)`, threadID); err != nil {
-			return ThreadSnapshot{}, Snapshot{}, false, err
-		}
-		if err := recordStarterTx(ctx, tx, threadID, principalID, true); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=$1 AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
 			return ThreadSnapshot{}, Snapshot{}, false, err
 		}
 	}
@@ -364,17 +289,8 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 			return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 		}
 	}
-	// The first Job of a Thread created without a run becomes its initial Job.
-	if position == 1 {
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=$1 WHERE id=$2`, jobID, threadID); err != nil {
-			return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread initial Job")
-		}
-	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_job_idempotency(principal_id,thread_id,key,job_id,request_json) VALUES($1,$2,$3,$4,$5)`, principalID, threadID, key, jobID, string(encoded)); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread member idempotency key")
-	}
-	if err := insertPostgresEvent(ctx, tx, jobID, "queued", "Job admitted to Thread", config.MaxEventsPerJob); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, errors.New("persist PostgreSQL Thread member history")
 	}
 	return s.finishThreadJob(ctx, tx, threadID, jobID, false)
 }

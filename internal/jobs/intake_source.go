@@ -12,8 +12,7 @@ import (
 const maxIntakeSourceErrorBytes = 64
 const maxIntakeSourceRows = 200
 
-// IntakeSource is the UI-managed GitHub issue intake setting for one exact
-// source repository and trigger label. Owner is the operator who turned it on.
+// IntakeSource is the UI-managed setting for a GitHub repository and exact label. Owner is the operator who turned it on.
 type IntakeSource struct {
 	ID               string     `json:"id"`
 	Tracker          string     `json:"tracker"`
@@ -65,7 +64,7 @@ func (s *PostgresStore) GetIntakeSource(ctx context.Context, source, label strin
 	if ctx == nil || s == nil || s.db == nil || validateIntakeOwner(source, label, IntakeOwnerPoller, 1) != nil {
 		return IntakeSource{}, ErrInvalidInput
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id,tracker,source,label,owner,enabled,created_at,last_checked_at,last_error FROM factory_intake_sources WHERE tracker='github' AND source=$1 AND label=$2`, source, label)
+	row := s.db.QueryRowContext(ctx, `SELECT id,tracker,source,label,owner,enabled,created_at,last_checked_at,last_error FROM factory_intake_sources WHERE tracker='github' AND lower(source)=lower($1) AND label=$2`, source, label)
 	item, err := scanIntakeSource(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return IntakeSource{}, ErrNotFound
@@ -86,6 +85,11 @@ func (s *PostgresStore) SaveIntakeSource(ctx context.Context, source, label, own
 	id, err := newIntakeSourceID()
 	if err != nil {
 		return IntakeSource{}, errors.New("create issue intake setting identity")
+	}
+	if prior, err := s.GetIntakeSource(ctx, source, label); err == nil {
+		source = prior.SourceRepository
+	} else if !errors.Is(err, ErrNotFound) {
+		return IntakeSource{}, err
 	}
 	row := s.db.QueryRowContext(ctx, `INSERT INTO factory_intake_sources(id,tracker,source,label,owner,enabled,created_at) VALUES($1,'github',$2,$3,$4,$5,clock_timestamp())
 ON CONFLICT (tracker,source,label) DO UPDATE SET owner=EXCLUDED.owner, enabled=EXCLUDED.enabled
@@ -121,12 +125,12 @@ func (s *PostgresStore) EnablePollerIntakeSource(ctx context.Context, source, la
 		return IntakeSource{}, errors.New("begin PostgreSQL issue intake change")
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1 || chr(31) || $2, 0))`, source, label); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(lower($1) || chr(31) || $2, 0))`, source, label); err != nil {
 		return IntakeSource{}, errors.New("lock PostgreSQL intake-owner pair")
 	}
 	var kind IntakeOwnerKind
 	registered := false
-	err = tx.QueryRowContext(ctx, `SELECT owner_kind FROM factory_intake_owners WHERE source_repository=$1 AND trigger_label=$2 FOR UPDATE`, source, label).Scan(&kind)
+	err = tx.QueryRowContext(ctx, `SELECT source_repository,owner_kind FROM factory_intake_owners WHERE lower(source_repository)=lower($1) AND trigger_label=$2 FOR UPDATE`, source, label).Scan(&source, &kind)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		registered = true
@@ -143,14 +147,14 @@ func (s *PostgresStore) EnablePollerIntakeSource(ctx context.Context, source, la
 	}
 	if !registered {
 		var managed bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_intake_sources WHERE tracker='github' AND source=$1 AND label=$2)`, source, label).Scan(&managed); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_intake_sources WHERE tracker='github' AND lower(source)=lower($1) AND label=$2)`, source, label).Scan(&managed); err != nil {
 			return IntakeSource{}, errors.New("read PostgreSQL issue intake setting")
 		}
 		if !managed {
 			return IntakeSource{}, ErrIntakeOwnerConflict
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_intake_sources SET enabled=false WHERE tracker='github' AND source=$1 AND label<>$2 AND enabled`, source, label); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_intake_sources SET enabled=false WHERE tracker='github' AND lower(source)=lower($1) AND label<>$2 AND enabled`, source, label); err != nil {
 		return IntakeSource{}, errors.New("save PostgreSQL issue intake setting")
 	}
 	row := tx.QueryRowContext(ctx, `INSERT INTO factory_intake_sources(id,tracker,source,label,owner,enabled,created_at) VALUES($1,'github',$2,$3,$4,true,clock_timestamp())
@@ -171,7 +175,7 @@ func (s *PostgresStore) RecordIntakeSourceCheck(ctx context.Context, source, lab
 	if ctx == nil || s == nil || s.db == nil || validateIntakeOwner(source, label, IntakeOwnerPoller, 1) != nil || checkedAt.IsZero() || len(lastError) > maxIntakeSourceErrorBytes {
 		return ErrInvalidInput
 	}
-	result, err := s.db.ExecContext(ctx, `UPDATE factory_intake_sources SET last_checked_at=$3,last_error=$4 WHERE tracker='github' AND source=$1 AND label=$2`, source, label, checkedAt.UTC(), lastError)
+	result, err := s.db.ExecContext(ctx, `UPDATE factory_intake_sources SET last_checked_at=$3,last_error=$4 WHERE tracker='github' AND lower(source)=lower($1) AND label=$2`, source, label, checkedAt.UTC(), lastError)
 	if err != nil {
 		return errors.New("record PostgreSQL issue intake check")
 	}

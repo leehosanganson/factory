@@ -57,8 +57,11 @@ func (h *Handler) changeCriterion(c routeCall) {
 	if !ok {
 		return
 	}
-	if _, err := person.OwnThread(id); err != nil {
+	if ticket, err := person.OwnThread(id); err != nil {
 		h.writeManagerError(w, err)
+		return
+	} else if ticket.Thread.GitHub != nil {
+		writeError(w, 409, "github_owned", "Edit success criteria on GitHub.")
 		return
 	}
 	change := restjobs.CriterionChange{ID: c.params["cid"]}

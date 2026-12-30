@@ -485,6 +485,9 @@ func (h *Handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/ui/api/v1/notifications" && r.URL.RawQuery != "" {
 		queryAllowed = notificationListQueryAllowed(query)
 	}
+	if strings.HasPrefix(r.URL.Path, "/ui/api/v1/projects/") && strings.HasSuffix(r.URL.Path, "/github-issues") && r.URL.RawQuery != "" {
+		queryAllowed = r.Method == http.MethodGet && len(query) == 1 && len(query["page"]) == 1
+	}
 	if r.URL.Path == "/ui/api/v1/templates" && r.URL.RawQuery != "" {
 		queryAllowed = r.Method == http.MethodGet && templateListQueryAllowed(query)
 	}

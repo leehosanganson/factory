@@ -119,6 +119,9 @@ func (s *PostgresStore) giveTicketTx(ctx context.Context, tx *sql.Tx, a HandInAs
 			}
 		}
 		jobID, err = s.admitStepMemberTx(ctx, tx, t.ID, a.Actor, starter, request, len(current.Jobs)+1)
+		if errors.Is(err, ErrIssueChanged) {
+			return "a person must start a GitHub issue", nil
+		}
 		if errors.Is(err, ErrQueueFull) {
 			return "the queue is full", nil
 		}

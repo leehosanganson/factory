@@ -43,7 +43,7 @@ func (s *PostgresStore) GetThreadForRepositories(id string, repositories []strin
 	}
 	defer tx.Rollback()
 	var alias sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE((j.request_json::jsonb)->>'repository',NULLIF(t.repository,'')) FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=$1`, id).Scan(&alias)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(t.repository,''),(j.request_json::jsonb)->>'repository') FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=$1`, id).Scan(&alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {

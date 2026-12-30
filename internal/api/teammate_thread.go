@@ -61,6 +61,9 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 	mine := thread.Submitter == callerID
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
 	row := dashboardThreadResponse{BlockerFields: thread.BlockerFields, AssetID: assetID, ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
+	if thread.GitHub != nil {
+		row.GitHubNumber = thread.GitHub.Number
+	}
 	row.Project = thread.Repository
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if !holds {
@@ -94,6 +97,10 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 			threadDueDateFields: threadDueDateFields{DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate},
 			threadBoardFields:   boardFields(snapshot.Thread),
 		},
+	}
+	row.GitHub = snapshot.Thread.GitHub
+	if row.GitHub != nil {
+		row.GitHubNumber = row.GitHub.Number
 	}
 	row.Project = restjobs.ThreadRepository(snapshot)
 	h.setLatestJob(&row.dashboardThreadResponse, summary, false, false)

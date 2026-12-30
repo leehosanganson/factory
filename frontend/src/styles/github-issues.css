@@ -1,0 +1,31 @@
+.github-picker[open] { display: flex; flex-direction: column; gap: var(--space-3); text-align: left; padding-inline: var(--space-4); overflow-wrap: anywhere; }
+.github-picker header, .github-picker footer, .issue-row, .issue-entry { display: flex; align-items: center; gap: var(--space-2); }
+.github-picker .select-picker > .select-list { position: static; margin-top: var(--space-1); }
+.github-picker header { justify-content: space-between; }
+.github-picker header h2 { margin: 0; }
+.github-picker h3 { margin: 0; padding-block: var(--space-3); color: var(--accent); font-size: var(--text); border-bottom: 1px solid var(--line); }
+.issue-scroll { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+.issue-item { border-bottom: 1px solid var(--divider); }
+.issue-row { min-height: 60px; padding-block: var(--space-2); }
+.issue-failed { display: block; color: var(--bad); font-size: .875rem; }
+.issue-row label { display: grid; place-items: center; min-height: 44px; min-width: 44px; cursor: pointer; }
+.issue-row input[type=checkbox] { accent-color: var(--action); width: 16px; height: 16px; margin: 0; }
+.issue-row .quiet { flex: 1; text-align: left; justify-content: start; white-space: normal; min-width: 0; height: auto; min-height: 44px; padding-inline: var(--space-1); overflow-wrap: anywhere; }
+.issue-row .muted, .issue-row a { white-space: nowrap; }
+.issue-empty { text-align: center; padding: var(--space-6) 0; }
+.issue-empty button + button { margin-left: var(--space-2); }
+.issue-entry, .github-picker footer { justify-content: end; padding-block: var(--space-2); }
+.github-picker footer button { flex: 1; }
+.issue-related, .issue-report { overflow-wrap: anywhere; }
+.issue-related { padding-block: var(--space-3); }
+.issue-related > span { margin-left: var(--space-3); }
+.issue-report > strong { color: var(--warn); }
+.issue-report > a { display: inline-block; margin-top: var(--space-3); }
+.issue-report > a, .issue-related > a, .issue-row a { color: var(--accent); text-decoration: none; }
+.issue-report > a:hover, .issue-related > a:hover, .issue-row a:hover { text-decoration: underline; }
+.issue-entry { padding-bottom: var(--space-4); }
+.issue-number { display: block; font-weight: normal; }
+@media (width >= 640px) {
+  .assignee-sheet.github-picker { width: min(560px, 90vw); margin: auto; border-radius: var(--radius-lg); padding: var(--space-6); }
+  .github-picker footer button { flex: none; }
+}

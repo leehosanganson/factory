@@ -43,6 +43,11 @@ func (m *LocalManager) SetThreadWorkingAs(id, actorID string, operator, working 
 	if working && m.blocked(t) {
 		return ThreadSnapshot{}, ErrThreadBlocked
 	}
+	if working {
+		if err := t.reviewIssue(expectedAssignment(shown).review()); err != nil {
+			return ThreadSnapshot{}, err
+		}
+	}
 	if working != (t.startedAt != nil) {
 		t.backlog = false
 		t.startedAt = nil
@@ -98,6 +103,9 @@ func setWorking(store interface {
 			return err
 		}
 		if working {
+			if err := reviewIssueTx(ctx, tx, id, expectedAssignment(expected).review()); err != nil {
+				return err
+			}
 			if err := checkStart(ctx, tx, id); err != nil {
 				return err
 			}

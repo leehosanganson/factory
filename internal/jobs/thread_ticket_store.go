@@ -26,6 +26,16 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	}
 	defer tx.Rollback()
 	var threadID, raw string
+	if ticket.GitHub != nil {
+		id, err := githubTicket(ctx, tx, ticket.GitHub.Key())
+		if err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		if id != "" {
+			snap, err := s.threadSnapshotTx(ctx, tx, id, "")
+			return snap, true, err
+		}
+	}
 	err = tx.QueryRowContext(ctx, `SELECT thread_id,request_json FROM factory_thread_idempotency WHERE principal_id=? AND key=?`, principalID, key).Scan(&threadID, &raw)
 	if err == nil {
 		if !sameTicket(raw, ticket, false) {
@@ -76,8 +86,8 @@ func (s *SQLiteStore) CreateTicketAs(idempotencyKey, principalID string, ticket 
 	return snapshot, false, nil
 }
 
-func (s *SQLiteStore) AssignThreadAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return s.AssignTicketAs(id, key, actor, operator, agent, start, AssignmentChange{})
+func (s *SQLiteStore) AssignThreadAgentAs(id, key, actor string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
+	return s.AssignTicketAs(id, key, actor, operator, agent, start, AssignmentChange{Shown: (*ShownAssignment)(nil).WithIssueReview(issueVersion...)})
 }
 func (s *SQLiteStore) AssignTicketAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error) {
 	key, actorID, err := normalizeAgentAssignment(idempotencyKey, actorID, agent)
@@ -142,7 +152,14 @@ func (s *SQLiteStore) AssignTicketAs(id, idempotencyKey, actorID string, operato
 	if err != nil {
 		return AgentAssignment{}, err
 	}
-	if request, ok := assignmentRequest(current, agent); ok && start && !deferred && !repeatsAssignment(current, key, agent) {
+	request, ok := assignmentRequest(current, agent)
+	run := ok && start && !deferred && !repeatsAssignment(current, key, agent)
+	if start && agent != "" {
+		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, change.Shown.review(), deferred); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
+	if run {
 		if jobID, err = s.admitMemberTx(ctx, tx, id, actorID, actorID, request, len(current.Jobs)+1); err != nil {
 			return AgentAssignment{}, err
 		}
@@ -167,12 +184,26 @@ func (s *SQLiteStore) AssignTicketAs(id, idempotencyKey, actorID string, operato
 	return result, nil
 }
 
+// Only an explicit action by a person supplies a review. Admission failure rolls it back.
+func prepareIssueStart(ctx context.Context, tx *sql.Tx, id string, issue *GitHubIssue, version []string, deferred bool) error {
+	if issue == nil {
+		return nil
+	}
+	if err := reviewIssueTx(ctx, tx, id, version); err != nil {
+		return err
+	}
+	if deferred {
+		return checkIssueStartTx(ctx, tx, id, &Request{})
+	}
+	return nil
+}
+
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of AdmitThreadAs.
 func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
 	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return "", err
 	}
-	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)
+	jobID, err := s.enqueueTicketJobTx(ctx, tx, threadID, submitter, request)
 	if err != nil {
 		return "", err
 	}
@@ -185,7 +216,10 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 	return jobID, recordStarterTx(ctx, tx, threadID, starter, false)
 }
 
-func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
+func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
+	if err := checkIssueStartTx(ctx, tx, threadID, &request); err != nil {
+		return "", err
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return "", err
 	}
@@ -197,7 +231,7 @@ func (s *SQLiteStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submit
 	if err := tx.QueryRowContext(ctx, sqliteNextSequenceSQL).Scan(&sequence); err != nil {
 		return "", errors.New("allocate SQLite queue position")
 	}
-	requestJSON, err := json.Marshal(request)
+	requestJSON, err := json.Marshal(storedTicketRequest{request, request.reviewedIssue})
 	if err != nil {
 		return "", ErrInvalidInput
 	}
@@ -275,6 +309,16 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 		return ThreadSnapshot{}, false, errors.New("lock PostgreSQL admission")
 	}
 	var threadID, raw string
+	if ticket.GitHub != nil {
+		id, err := githubTicket(ctx, tx, ticket.GitHub.Key())
+		if err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		if id != "" {
+			snap, err := s.threadSnapshotTx(ctx, tx, id, "")
+			return snap, true, err
+		}
+	}
 	var existingSessions bool
 	err = tx.QueryRowContext(ctx, `SELECT i.thread_id,i.request_json,t.thread_sessions FROM factory_thread_idempotency i JOIN factory_threads t ON t.id=i.thread_id WHERE i.principal_id=$1 AND i.key=$2`, principalID, key).Scan(&threadID, &raw, &existingSessions)
 	if err == nil {
@@ -334,8 +378,8 @@ func (s *PostgresStore) CreateTicketAs(idempotencyKey, principalID string, ticke
 	return snapshot, false, nil
 }
 
-func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return s.AssignTicketAs(id, idempotencyKey, actorID, operator, agent, start, AssignmentChange{})
+func (s *PostgresStore) AssignThreadAgentAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
+	return s.AssignTicketAs(id, idempotencyKey, actorID, operator, agent, start, AssignmentChange{Shown: (*ShownAssignment)(nil).WithIssueReview(issueVersion...)})
 }
 
 func (s *PostgresStore) StartTicketSteps(id, key, actor string, operator bool, builder, checker string, expected ...*ShownAssignment) (AgentAssignment, error) {
@@ -420,6 +464,11 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if err := step.check(current); err != nil {
 		return AgentAssignment{}, err
 	}
+	if start && agent != "" {
+		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, step.Shown.review(), true); err != nil {
+			return AgentAssignment{}, err
+		}
+	}
 	var jobID string
 	replacing := current.activeStep() != ""
 	if replacing {
@@ -456,7 +505,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			request, ok = ticketRequest(ThreadRepository(current), current.assignmentTask(), agent), true
 		}
 		if checker != "" {
-			lines, err := readCriteria(ctx, tx, id)
+			lines, err := stepCriteria(ctx, tx, current.Thread)
 			if err != nil {
 				return AgentAssignment{}, err
 			}
@@ -526,26 +575,35 @@ func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threa
 	if err := cancelQueuedDelivery(ctx, tx, threadID); err != nil {
 		return "", err
 	}
-	if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
-		return "", err
+	// An update of the pull request is not a new turn.
+	if request.UpdateOf == "" {
+		if err := clearWithdrawnStep(ctx, tx, threadID); err != nil {
+			return "", err
+		}
 	}
 	if err := checkMemberStart(ctx, tx, threadID); err != nil {
 		return "", err
 	}
-	jobID, err := s.enqueueTicketJobTx(ctx, tx, submitter, request)
+	jobID, err := s.enqueueTicketJobTx(ctx, tx, threadID, submitter, request)
 	if err != nil {
 		return "", err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,personal_step=false,initial_job_id=COALESCE(initial_job_id,$1) WHERE id=$2 AND (initial_job_id IS NULL OR started_at IS NOT NULL OR personal_step OR backlog)`, jobID, threadID); err != nil {
-		return "", errors.New("persist PostgreSQL Thread initial Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
 		return "", errors.New("persist PostgreSQL Thread membership")
 	}
+	if request.UpdateOf != "" {
+		return jobID, nil
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,personal_step=false,initial_job_id=COALESCE(initial_job_id,$1) WHERE id=$2 AND (initial_job_id IS NULL OR started_at IS NOT NULL OR personal_step OR backlog)`, jobID, threadID); err != nil {
+		return "", errors.New("persist PostgreSQL Thread initial Job")
+	}
 	return jobID, recordStarterTx(ctx, tx, threadID, starter, true)
 }
 
-func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, submitter string, request Request) (string, error) {
+func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, threadID, submitter string, request Request) (string, error) {
+	if err := checkIssueStartTx(ctx, tx, threadID, &request); err != nil {
+		return "", err
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return "", err
 	}
@@ -553,7 +611,7 @@ func (s *PostgresStore) enqueueTicketJobTx(ctx context.Context, tx *sql.Tx, subm
 	if err != nil {
 		return "", errors.New("create PostgreSQL job identifier")
 	}
-	requestJSON, err := json.Marshal(request)
+	requestJSON, err := json.Marshal(storedTicketRequest{request, request.reviewedIssue})
 	if err != nil {
 		return "", ErrInvalidInput
 	}
@@ -579,6 +637,9 @@ func (s *SQLiteStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, pr
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via,backlog) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, threadID, principalID, stamp, ticket.Task, ticket.Repository, sequence, owner, ownerBy, ownerAt, ticket.Via, ticket.Backlog); err != nil {
 		return errors.New("persist SQLite Thread")
 	}
+	if err := attachIssue(ctx, tx, threadID, ticket.GitHub); err != nil {
+		return err
+	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, false); err != nil {
 		return errors.New("persist SQLite Thread assignment notice")
 	}
@@ -592,6 +653,9 @@ func (s *PostgresStore) insertTicket(ctx context.Context, tx *sql.Tx, threadID, 
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,thread_sessions,task,repository,list_sequence,owner,owner_changed_by,owner_changed_at,via,backlog) VALUES($1,$2,clock_timestamp(),$3,$4,$5,nextval('factory_rest_job_sequence'),$6::text,$7::text,CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() END,$8,$9)`, threadID, principalID, ticket.Sessions, ticket.Task, ticket.Repository, owner, ownerBy, ticket.Via, ticket.Backlog); err != nil {
 		return errors.New("persist PostgreSQL Thread")
+	}
+	if err := attachIssue(ctx, tx, threadID, ticket.GitHub); err != nil {
+		return err
 	}
 	if err := s.notifyAssignedTx(ctx, tx, threadID, principalID, ticket.Owner, true); err != nil {
 		return errors.New("persist PostgreSQL Thread assignment notice")

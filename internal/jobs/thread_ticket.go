@@ -11,10 +11,11 @@ import (
 // Ticket creates a Todo without a run, except when PlanAgent starts an agent in the same transaction.
 // Its first Job runs Task in Repository once an agent is assigned.
 type Ticket struct {
-	Backlog    bool     `json:"backlog,omitempty"`
-	Criteria   []string `json:"criteria,omitempty"`
-	Repository string   `json:"repository"`
-	Task       string   `json:"task"`
+	GitHub     *GitHubIssue `json:"-"`
+	Backlog    bool         `json:"backlog,omitempty"`
+	Criteria   []string     `json:"criteria,omitempty"`
+	Repository string       `json:"repository"`
+	Task       string       `json:"task"`
 	// Owner is the person responsible; empty leaves the ticket unassigned.
 	Owner string `json:"owner,omitempty"`
 	// Via names the connected agent that filed the ticket for its submitter; see Thread.Via.
@@ -167,6 +168,11 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if m.closed {
 		return ThreadSnapshot{}, false, ErrManagerClosed
 	}
+	if ticket.GitHub != nil {
+		if id := m.githubTicketLocked(ticket.GitHub.Key()); id != "" {
+			return m.threadSnapshotLocked(m.threads[id]), true, nil
+		}
+	}
 	identity := idempotencyIdentity{principalID: principalID, key: key}
 	if threadID, ok := m.threadIdempotency[identity]; ok {
 		if thread := m.threads[threadID]; thread != nil {
@@ -204,7 +210,7 @@ func (m *LocalManager) CreateTicketAs(idempotencyKey, principalID string, ticket
 	if err != nil {
 		return ThreadSnapshot{}, false, err
 	}
-	thread := &threadRecord{backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
+	thread := &threadRecord{issueChecked: now, backlog: ticket.Backlog, criteria: lines, id: threadID, submitter: principalID, createdAt: now, task: ticket.Task, repository: ticket.Repository, via: ticket.Via, sequence: m.nextSequence, ticket: &input, position: m.newThreadPositionLocked(now)}
 	if ticket.Owner != "" {
 		thread.owner, thread.ownerBy, thread.ownerAt = ticket.Owner, principalID, &now
 		m.notifyAssignedLocked(threadID, principalID, ticket.Owner, now)
@@ -250,10 +256,32 @@ func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
 // ShownAssignment is compared only after locking the ticket. The job ID distinguishes
 // successive turns even if the same agent is picked again.
 type ShownAssignment struct {
-	Agent    string `json:"agent"`
-	Owner    string `json:"owner"`
-	Step     string `json:"step"`
-	Revision int64  `json:"revision"`
+	issueVersion string
+	omitted      bool
+	Agent        string `json:"agent"`
+	Owner        string `json:"owner"`
+	Step         string `json:"step"`
+	Revision     int64  `json:"revision"`
+}
+
+// WithIssueReview carries the person’s review into the same transaction as the displayed assignment.
+func (v *ShownAssignment) WithIssueReview(version ...string) *ShownAssignment {
+	if len(version) != 1 || version[0] == "" {
+		return v
+	}
+	shown := ShownAssignment{omitted: true}
+	if v != nil {
+		shown = *v
+	}
+	shown.issueVersion = version[0]
+	return &shown
+}
+
+func (v *ShownAssignment) review() []string {
+	if v == nil || v.issueVersion == "" {
+		return nil
+	}
+	return []string{v.issueVersion}
 }
 
 func expectedAssignment(shown []*ShownAssignment) *ShownAssignment {
@@ -271,12 +299,12 @@ func (s ThreadSnapshot) activeStep() string {
 }
 
 func (v *ShownAssignment) matches(s ThreadSnapshot) bool {
-	return v == nil || v.Agent == s.Thread.Agent && v.Owner == s.Thread.Owner && v.Step == s.activeStep() && v.Revision == s.Thread.OwnerRevision()
+	return v == nil || v.omitted || v.Agent == s.Thread.Agent && v.Owner == s.Thread.Owner && v.Step == s.activeStep() && v.Revision == s.Thread.OwnerRevision()
 }
 
 // Older callers may omit the assignment only outside an active build or check.
 func (v *ShownAssignment) matchesOwnerChange(s ThreadSnapshot) bool {
-	return (v != nil || s.activeStep() == "") && v.matches(s)
+	return (v != nil && !v.omitted || s.activeStep() == "") && v.matches(s)
 }
 
 type AssignmentChange struct {
@@ -291,7 +319,7 @@ func (c AssignmentChange) identity(agent string, start bool) string {
 	if c.checker != "" {
 		key += "/check/" + c.checker
 	}
-	if c.Shown != nil || c.Owner != nil {
+	if c.Shown != nil && !c.Shown.omitted || c.Owner != nil {
 		data, _ := json.Marshal(c)
 		key += "/" + string(data)
 	}
@@ -302,7 +330,7 @@ func (c AssignmentChange) check(s ThreadSnapshot) error {
 	if c.checker != "" && len(s.Steps) > 0 && !s.ReviewDecision().SendBack {
 		return ErrInvalidTransition
 	}
-	if s.activeStep() != "" && c.Shown == nil {
+	if s.activeStep() != "" && (c.Shown == nil || c.Shown.omitted) {
 		return ErrStepActive
 	}
 	if c.Owner != nil && c.Shown != nil && c.Shown.Owner != c.Owner.Owner && c.Shown.Revision > 0 && c.Restore {
@@ -316,8 +344,8 @@ func (c AssignmentChange) check(s ThreadSnapshot) error {
 	return nil
 }
 
-func (m *LocalManager) AssignThreadAgentAs(id, key, actor string, operator bool, agent string, start bool) (AgentAssignment, error) {
-	return m.AssignTicketAs(id, key, actor, operator, agent, start, AssignmentChange{})
+func (m *LocalManager) AssignThreadAgentAs(id, key, actor string, operator bool, agent string, start bool, issueVersion ...string) (AgentAssignment, error) {
+	return m.AssignTicketAs(id, key, actor, operator, agent, start, AssignmentChange{Shown: (*ShownAssignment)(nil).WithIssueReview(issueVersion...)})
 }
 
 func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operator bool, agent string, start bool, change AssignmentChange) (AgentAssignment, error) {
@@ -359,14 +387,32 @@ func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operat
 	if current.activeStep() != "" {
 		return AgentAssignment{}, ErrStepActive
 	}
+	request, canStart := assignmentRequest(current, agent)
+	deferStart := agent != "" && start && m.blocked(thread)
+	run := canStart && start && !repeatsAssignment(current, key, agent)
+	issueVersion := change.Shown.review()
 	var pending *PendingStart
-	if agent != "" && start && m.blocked(thread) {
+	if current.Thread.GitHub != nil && agent != "" && start && len(issueVersion) == 1 {
+		previous := thread.issueReviewed
+		if err := thread.reviewIssue(issueVersion); err != nil {
+			return AgentAssignment{}, err
+		}
+		defer func() {
+			if (run || deferStart) && started == nil && pending == nil {
+				thread.issueReviewed, thread.ticket.GitHub = previous, current.Thread.GitHub
+			}
+		}()
+	}
+	if deferStart {
+		if err := thread.checkIssueStart(""); err != nil {
+			return AgentAssignment{}, err
+		}
 		assignmentID, err := newJobID()
 		if err != nil {
 			return AgentAssignment{}, err
 		}
 		pending = &PendingStart{ThreadID: id, Agent: agent, RequestedBy: actorID, AssignmentID: assignmentID}
-	} else if request, ok := assignmentRequest(current, agent); ok && start && !repeatsAssignment(current, key, agent) {
+	} else if run {
 		job, err := m.admitMemberLocked(thread, actorID, request)
 		if err != nil {
 			return AgentAssignment{}, err
@@ -392,7 +438,7 @@ func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operat
 	return AgentAssignment{Thread: m.threadSnapshotLocked(thread), Job: started}, nil
 }
 
-func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request) (Snapshot, error) {
+func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request, key ...string) (Snapshot, error) {
 	if err := m.checkMemberStartLocked(thread); err != nil {
 		return Snapshot{}, err
 	}
@@ -400,7 +446,7 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("create job ID: %w", err)
 	}
-	created, err := m.enqueueTicketJobLocked(thread, jobID, submitter, request)
+	created, err := m.enqueueTicketJobLocked(thread, jobID, submitter, request, key...)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -416,7 +462,16 @@ func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string,
 	return created, nil
 }
 
-func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request) (Snapshot, error) {
+func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submitter string, request Request, key ...string) (Snapshot, error) {
+	if thread.ticket != nil {
+		var previous Request
+		if thread.ticket.GitHub != nil && len(thread.jobIDs) > 0 {
+			previous = m.jobs[thread.jobIDs[len(thread.jobIDs)-1]].snapshot.Request
+		}
+		if err := thread.ticket.GitHub.freeze(&request, thread.issueReviewed, thread.repository, thread.task, previous); err != nil {
+			return Snapshot{}, err
+		}
+	}
 	if len(m.queue) >= m.config.QueueCapacity {
 		return Snapshot{}, ErrQueueFull
 	}
@@ -424,7 +479,12 @@ func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submi
 	created := Snapshot{ID: jobID, Submitter: submitter, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1}
 	initialEvent := Event{Type: "queued", Message: "Job admitted"}
-	recordCharge := recordBytes(request, "", submitter) + threadRecordOverheadBytes
+	var identity string
+	if len(key) > 0 {
+		identity = key[0]
+		initialEvent.Message = "Job admitted to Thread"
+	}
+	recordCharge := recordBytes(request, identity, submitter) + threadRecordOverheadBytes
 	if !m.makeThreadRoomLocked(recordCharge+eventBytes(initialEvent), m.jobs[thread.initialJobID]) {
 		return Snapshot{}, ErrRegistryFull
 	}

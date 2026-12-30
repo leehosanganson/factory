@@ -80,11 +80,11 @@ type leakStore struct {
 	beforeClose func()
 }
 
-func (s *leakStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (restjobs.ThreadSnapshot, error) {
+func (s *leakStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (restjobs.ThreadSnapshot, error) {
 	if s.beforeClose != nil {
 		s.beforeClose()
 	}
-	return s.leakDatabase.CompleteLatestThreadAs(id, principalID, operator, jobID)
+	return s.leakDatabase.CompleteLatestThreadAs(id, principalID, operator, jobID, issueVersion...)
 }
 
 func (s *leakStore) EventStreamState(ctx context.Context, id string) (restjobs.Snapshot, restjobs.History, error) {
@@ -609,6 +609,9 @@ var leakReaders = map[string]func(*testing.T){
 // leakExamples has the calls of every other route, by method and path. A change to a route adds its calls here, and a
 // new route that is in neither list fails TestLimitedProjectsAnswerLikeMissingOnes.
 var leakExamples = map[string][]leakCall{
+	"GET /v1/projects/{alias}/github-issues":  {{path: "/v1/projects/{project}/github-issues"}},
+	"POST /v1/projects/{alias}/github-issues": {{path: "/v1/projects/{project}/github-issues", body: `{"repository":"octo/gadgets","id":101,"number":1}`}},
+
 	// Anyone.
 	"GET /healthz": {{}},
 	"GET /readyz":  {{}},

@@ -66,6 +66,29 @@ func (test *handInTest) pastTickets(body string) []remotePastTicketDTO {
 	return answer.PastTickets
 }
 
+func TestGitHubIssueWithoutRunIsNotInProjectNotes(t *testing.T) {
+	test := newHandInTest(t)
+	report := restjobs.GitHubIssue{Repository: "octo/widget", Number: 12, Title: "August", Version: "v1", State: "open"}
+	ticket, _, err := test.store.CreateTicketAs("import", "alice", restjobs.Ticket{Repository: "widget", Task: "August", GitHub: &report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ticket.Thread.ID
+	if _, err := test.store.CompleteThreadAs(id, "alice", false); err != nil {
+		t.Fatal(err)
+	}
+	edited := report
+	edited.Title, edited.Version = "September", "v2"
+	if err := test.store.RefreshGitHubTicket(t.Context(), id, report, edited, "September"); err != nil {
+		t.Fatal(err)
+	}
+	claim, tickets := test.admit("alice", pastWorker)
+	if len(tickets) != 0 {
+		t.Errorf("claim contains imported ticket without a reviewed run: %+v", tickets)
+	}
+	test.end(claim)
+}
+
 // Everyone of the project reads the title and the answer of a finished ticket. What was asked is for its people and
 // administrators, as it is on the ticket itself.
 func TestPastTicketsInTheClaim(t *testing.T) {

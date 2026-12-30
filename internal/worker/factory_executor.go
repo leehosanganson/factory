@@ -460,7 +460,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		result.Err = errExecutionFailed
 		return result
 	}
-	runErr := pipeline.RunContext(jobCtx, job.Comments.Prompt(job.Request.Task)+criteria)
+	runErr := pipeline.RunContext(jobCtx, job.Comments.Prompt(job.Request.WorkerTask())+criteria)
 	flushErr := capture.Flush()
 	closeErr := outputFile.Close()
 	if runErr != nil || flushErr != nil || closeErr != nil || jobCtx.Err() != nil {

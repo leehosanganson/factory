@@ -17,7 +17,7 @@ export type TicketStep = {
 
 export function startPair(id: string, agent: string, checker: string, key: string, csrf: string, thread?: Thread) {
   return api(`/v1/threads/${encodeURIComponent(id)}/agent`, {
-    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ agent, checker, shown: thread ? shownAssignment(thread) : { agent: '', owner: '', step: '', revision: 0 } }),
+    method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ agent, checker, issue_version: thread?.github_issue?.version, shown: thread ? shownAssignment(thread) : { agent: '', owner: '', step: '', revision: 0 } }),
   }, csrf);
 }
 
@@ -87,7 +87,7 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
   const label = (name: string) => name === '@skip' ? 'Skipped' : name === '@owner' ? person : agentLabel(agents, name);
   const names = [label(step.builder), label(step.checker), person];
   async function change(turn: TicketStep, kind: TicketStep['kind'], value: string) {
-    if (busy) return;
+    if (busy || assign.reviewIssue?.() === false) return;
     const pick = parseAssignee(value);
     const action = pick.kind === 'agent' ? 'assign' : value === '@owner' ? 'take' : 'skip';
     const previous = kind === 'check' ? turn.checker : turn.builder;
@@ -96,7 +96,7 @@ export function StepLine({ thread, assign, refresh }: { thread: Thread; assign: 
     try {
       await api(`/v1/threads/${encodeURIComponent(thread.id)}/agent`, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ agent: pick.kind === 'agent' ? pick.name : '', shown: shownAssignment(thread), step: { kind, job_id: turn.job_id, previous, action } }),
+        body: JSON.stringify({ agent: pick.kind === 'agent' ? pick.name : '', issue_version: thread.github_issue?.version, shown: shownAssignment(thread), step: { kind, job_id: turn.job_id, previous, action } }),
       }, assign.csrf);
       if (await refresh(thread.id)) announce('Step changed.');
       else setError('Reload to see the latest turn.');
@@ -160,7 +160,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   const good = !!thread.review?.job_id;
   const dispute = thread.review?.take_over;
   async function decide(action: string) {
-    if (busy || pending) return;
+    if (busy || pending || assign.reviewIssue?.() === false) return;
     setBusy(action);
     setError('');
     try {

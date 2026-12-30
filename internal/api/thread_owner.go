@@ -162,10 +162,11 @@ type threadOwnerResponse struct {
 
 func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id string, caller restserver.Principal) {
 	var input struct {
-		Working *bool                     `json:"working"`
-		Shown   *restjobs.ShownAssignment `json:"shown"`
+		Working      *bool                     `json:"working"`
+		IssueVersion string                    `json:"issue_version"`
+		Shown        *restjobs.ShownAssignment `json:"shown"`
 	}
-	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working", "shown"}, &input) {
+	if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, []string{"working", "shown", "issue_version"}, &input) {
 		return
 	}
 	if input.Working == nil {
@@ -194,7 +195,14 @@ func (h *Handler) setThreadWorking(w http.ResponseWriter, r *http.Request, id st
 	case *input.Working && !h.assignableOwner(r, caller.ID, restjobs.ThreadRepository(thread)):
 		err = restjobs.ErrNotFound
 	default:
-		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working, input.Shown)
+		var version string
+		if *input.Working {
+			version, ok = h.issueReview(w, r, person, thread, input.IssueVersion)
+			if !ok {
+				return
+			}
+		}
+		thread, err = store.SetThreadWorkingAs(id, caller.ID, caller.Role == "operator", *input.Working, input.Shown.WithIssueReview(version))
 	}
 	switch {
 	case errors.Is(err, restjobs.ErrNotPlain):

@@ -278,7 +278,65 @@ export class Factory {
     return { oidc: { name: 'Authentik', issuer, client_id: 'factory-web', client_secret_file: this.file('client-secret', randomBytes(32).toString('hex')) } };
   }
 
+  private issues?: PlainServer;
+
+  // Terminate the Controller's HTTPS requests locally. No proxy request is forwarded.
+  private report?: { body: string; updated_at: string };
+
+  // Stand in for the remote Worker in this private GitHub fixture. The Controller handles the answer.
+  failIssueRun() {
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
+      "UPDATE factory_jobs SET status='failed', updated_at=clock_timestamp() WHERE status='queued'"]);
+  }
+
+  askAboutMonth() {
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
+      `WITH asked AS (UPDATE factory_jobs SET status='succeeded', updated_at=clock_timestamp() WHERE status='queued' RETURNING id)
+       INSERT INTO factory_job_verification_evidence(job_id, evidence_json)
+       SELECT id, '{"checks":[],"limitations":["Agent-reported completion is not an independent correctness verdict."],"awaiting_answer":{"question":"Which month?"}}' FROM asked`]);
+  }
+
+  queuedIssueReport() {
+    return execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-Atc',
+      `SELECT request_json::jsonb->>'_reviewed_task' FROM factory_jobs WHERE status='queued' AND request_json::jsonb->>'task'='Use the month in the report.'`], { encoding: 'utf8' });
+  }
+
+  editIssue() {
+    if (!this.report) throw new Error('No GitHub report');
+    this.report.body = 'Use September for the date filter.';
+    this.report.updated_at = '2026-01-03T03:04:05Z';
+    // Expire the read cooldown instead of waiting 30 seconds.
+    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c', 'DELETE FROM factory_review_claims']);
+  }
+
+  private async githubIssues() {
+    const key = join(this.root, 'issues.key');
+    const cert = join(this.root, 'issues.crt');
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1', '-subj', '/CN=api.github.com', '-addext', 'subjectAltName=DNS:api.github.com'], { stdio: 'ignore' });
+    const issue = { id: 101, number: 42, title: 'Restore the date filter', body: 'Keep the chosen month.', state: 'open', html_url: 'https://github.com/Octo/Gadgets/issues/42', updated_at: '2026-01-02T03:04:05Z' };
+    this.report = issue;
+    const replies = new Map<string, object>([
+      ['/user', { login: 'octo', id: 1 }],
+      ['/repos/octo/gadgets', { full_name: 'Octo/Gadgets', private: true, default_branch: 'main', permissions: { push: true } }],
+      ['/repos/Octo/Gadgets/issues', [issue]],
+      ['/repos/Octo/Gadgets/issues/42', issue],
+    ]);
+    const github = createSecureServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+      const reply = req.method === 'GET' && replies.get(req.url?.split('?')[0] ?? '');
+      res.writeHead(reply ? 200 : 404, { 'Content-Type': 'application/json' }).end(JSON.stringify(reply));
+    });
+    const port = await freePort();
+    this.issues = createPlainServer().on('connect', (req, socket) => {
+      if (req.url !== 'api.github.com:443') return socket.destroy();
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      github.emit('connection', socket);
+    });
+    await new Promise<void>(done => this.issues?.listen(port, '127.0.0.1', done));
+    return { HTTPS_PROXY: 'http://127.0.0.1:' + port, SSL_CERT_FILE: cert };
+  }
+
   async start(tags: string[]) {
+    const github = tags.includes('@githubIssues') ? await this.githubIssues() : undefined;
     if (tags.includes('@refused')) await this.refusePushes();
     const signIn = tags.includes('@oidc') ? await this.teamService() : undefined;
     const database = this.folder('database');
@@ -301,7 +359,7 @@ export class Factory {
       remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', randomBytes(32).toString('hex')) },
       web_ui: { enabled: true, sign_in_providers: signIn, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
     }));
-    this.run('server', binary, ['server', '--config', config], { FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
+    this.run('server', binary, ['server', '--config', config], { ...github, FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
     await until('Factory did not start.', async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).ok, () => this.log('server') + this.log('postgres'));
     this.url = await this.front(port);
   }
@@ -398,7 +456,7 @@ export class Factory {
       },
       limits: { job_timeout: '1m', harness_output_bytes: 65536 },
     }));
-    this.run('worker', binary, ['worker', 'remote', '--config', config], {
+    return this.run('worker', binary, ['worker', 'remote', '--config', config], {
       ...(login && { CLAUDE_CODE_OAUTH_TOKEN: login }),
       ...(secondSetup && { PATH: this.folder('tools') + ':' + process.env.PATH }),
     });
@@ -441,6 +499,7 @@ export class Factory {
     this.gitlab?.close();
     this.chat?.close();
     this.identity?.close();
+    this.issues?.close();
     for (const child of this.running.reverse()) {
       if (child.exitCode !== null) continue;
       const ended = new Promise((done) => child.once('exit', done));

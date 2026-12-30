@@ -19,19 +19,19 @@ func completionPrincipal(principalID string, merged bool) (string, error) {
 
 func readyForMerge(snapshot ThreadSnapshot, jobID string) bool {
 	summary := SummarizeThread(snapshot)
-	return summary.ActiveStep == "" && jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
+	return summary.ActiveStep == "" && (summary.CriteriaSummary == nil || summary.CriteriaSummary.Open == 0) && jobID != "" && summary.LatestJob == jobID && summary.LatestStatus == StatusSucceeded && DeriveThreadState(summary) == ThreadStateReview
 }
 
 func (s *SQLiteStore) CompleteThreadAs(id, principalID string, operator bool) (ThreadSnapshot, error) {
 	return s.CompleteLatestThreadAs(id, principalID, operator, "")
 }
 
-func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "", false, nil)
+func (s *SQLiteStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, jobID, "", false, nil, issueVersion...)
 }
 
 func (s *SQLiteStore) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "", false, &approval)
+	return s.completeThread(id, principalID, operator, jobID, "", false, &approval, approval.IssueVersion)
 }
 
 func (s *SQLiteStore) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
@@ -46,7 +46,7 @@ func (s *SQLiteStore) ReopenKeptThreadAs(id, principalID string, operator bool, 
 	return s.changeThreadAs(id, principalID, operator, reopenKeptThread(principalID, keptID, false))
 }
 
-func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
+func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview, issueVersion ...string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -96,6 +96,9 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 		}
 	}
 	if !completedAt.Valid {
+		if err := reviewIssueTx(ctx, tx, id, issueVersion); err != nil {
+			return ThreadSnapshot{}, err
+		}
 		if err := releaseDependents(ctx, tx, id, sqliteProjectSQL); err != nil {
 			return ThreadSnapshot{}, err
 		}
@@ -110,6 +113,9 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
 		return ThreadSnapshot{}, errCriteria
+	}
+	if snapshot.Thread.GitHub != nil {
+		snapshot.OpenCriteria = snapshot.Thread.GitHub.openCriteria()
 	}
 	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound
@@ -129,12 +135,12 @@ func (s *PostgresStore) CompleteThreadAs(id, principalID string, operator bool) 
 	return s.CompleteLatestThreadAs(id, principalID, operator, "")
 }
 
-func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "", false, nil)
+func (s *PostgresStore) CompleteLatestThreadAs(id, principalID string, operator bool, jobID string, issueVersion ...string) (ThreadSnapshot, error) {
+	return s.completeThread(id, principalID, operator, jobID, "", false, nil, issueVersion...)
 }
 
 func (s *PostgresStore) CompleteApprovedThreadAs(id, principalID string, operator bool, jobID string, approval ApprovedReview) (ThreadSnapshot, error) {
-	return s.completeThread(id, principalID, operator, jobID, "", false, &approval)
+	return s.completeThread(id, principalID, operator, jobID, "", false, &approval, approval.IssueVersion)
 }
 
 func (s *PostgresStore) CompleteMergedThread(id, jobID string) (ThreadSnapshot, error) {
@@ -150,7 +156,7 @@ func (s *PostgresStore) ReopenKeptThreadAs(id, principalID string, operator bool
 	return s.changeThreadAs(id, principalID, operator, true, reopenKeptThread(principalID, keptID, true))
 }
 
-func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview) (ThreadSnapshot, error) {
+func (s *PostgresStore) completeThread(id, principalID string, operator bool, jobID, keptID string, merged bool, approval *ApprovedReview, issueVersion ...string) (ThreadSnapshot, error) {
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, err
 	}
@@ -205,6 +211,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 		}
 	}
 	if !completedAt.Valid {
+		if err := reviewIssueTx(ctx, tx, id, issueVersion); err != nil {
+			return ThreadSnapshot{}, err
+		}
 		if err := releaseDependents(ctx, tx, id, postgresProjectSQL); err != nil {
 			return ThreadSnapshot{}, err
 		}
@@ -219,6 +228,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_thread_criteria WHERE thread_id=$1 AND NOT checked`, id).Scan(&snapshot.OpenCriteria); err != nil {
 		return ThreadSnapshot{}, errCriteria
+	}
+	if snapshot.Thread.GitHub != nil {
+		snapshot.OpenCriteria = snapshot.Thread.GitHub.openCriteria()
 	}
 	if jobID != "" && jobID != latest || merged && snapshot.OpenCriteria != 0 {
 		return ThreadSnapshot{}, ErrNotFound

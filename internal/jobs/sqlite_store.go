@@ -457,6 +457,13 @@ func (s *SQLiteStore) AdmitAs(key, principalID string, request Request) (Snapsho
 			return Snapshot{}, false, errors.New("read SQLite issue provenance")
 		}
 	}
+	if p := normalized.IssueProvenance; p != nil {
+		if id, err := githubTicket(ctx, tx, p.issueKey()); err != nil {
+			return Snapshot{}, false, err
+		} else if id != "" {
+			return Snapshot{}, false, ErrProvenanceConflict
+		}
+	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 		return Snapshot{}, false, err
 	}
@@ -2389,7 +2396,7 @@ func scanSnapshot(row interface{ Scan(...any) error }) (Snapshot, error) {
 	if err := row.Scan(&snapshot.ID, &raw, &status, &created, &updated, &truncated, &cancellationRequested, &snapshot.Submitter, &providerJSON, &evidenceJSON, (*stepList)(&snapshot.Steps), microsColumn{&snapshot.statusChangedAt}); err != nil {
 		return Snapshot{}, err
 	}
-	if err := json.Unmarshal([]byte(raw), &snapshot.Request); err != nil {
+	if err := snapshot.Request.readStored(raw); err != nil {
 		return Snapshot{}, err
 	}
 	snapshot.Status = Status(status)

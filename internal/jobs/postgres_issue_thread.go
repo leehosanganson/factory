@@ -5,10 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 )
 
-// AdmitIssuePollerThread atomically admits one source/version as a canonical
+// AdmitIssuePollerThread atomically admits one source issue as a canonical
 // Thread and its Job, or attaches the exact retained poller Job to its Thread.
 func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, principalID string, request Request, triggerLabel string, owners ...IntakeOwner) (ThreadSnapshot, bool, error) {
 	s.admitMu.Lock()
@@ -32,7 +33,7 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if len(owners) != 1 || owners[0].SourceRepository != request.IssueProvenance.SourceRepository || owners[0].TriggerLabel != triggerLabel || owners[0].Kind != IntakeOwnerPoller || validateIntakeOwner(owners[0].SourceRepository, owners[0].TriggerLabel, IntakeOwnerPoller, owners[0].Generation) != nil {
+	if len(owners) != 1 || !strings.EqualFold(owners[0].SourceRepository, request.IssueProvenance.SourceRepository) || owners[0].TriggerLabel != triggerLabel || owners[0].Kind != IntakeOwnerPoller || validateIntakeOwner(owners[0].SourceRepository, owners[0].TriggerLabel, IntakeOwnerPoller, owners[0].Generation) != nil {
 		return ThreadSnapshot{}, false, errors.New("intake-owner registration is missing, mismatched, or stale")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -51,11 +52,14 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	// by that operator, may stand in for the CLI poller principal.
 	if principalID != "github-issue-poller" {
 		var enabled bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_intake_sources WHERE tracker='github' AND source=$1 AND label=$2 AND owner=$3 AND enabled)`, owners[0].SourceRepository, triggerLabel, principalID).Scan(&enabled); err != nil || !enabled {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_intake_sources WHERE tracker='github' AND lower(source)=lower($1) AND label=$2 AND owner=$3 AND enabled)`, owners[0].SourceRepository, triggerLabel, principalID).Scan(&enabled); err != nil || !enabled {
 			return ThreadSnapshot{}, false, ErrInvalidInput
 		}
 	}
 
+	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository, request.IssueProvenance.SourceRepository); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	p := request.IssueProvenance
 	var jobID, raw, submitter string
 	err = tx.QueryRowContext(ctx, `SELECT j.id,j.request_json,j.submitter
@@ -169,10 +173,10 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 		return snapshot, true, nil
 	}
 
-	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository); err != nil {
-		return ThreadSnapshot{}, false, err
-	}
 	if !existingJob {
+		if err := checkAutomaticIssue(ctx, tx, GitHubIssue{Repository: p.SourceRepository, Number: p.IssueNumber}); err != nil {
+			return ThreadSnapshot{}, false, err
+		}
 		if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {
 			return ThreadSnapshot{}, false, err
 		}
@@ -207,6 +211,13 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 			return ThreadSnapshot{}, false, errors.New("persist PostgreSQL issue Job idempotency key")
 		}
 	}
+	if existingJob {
+		if id, err := githubTicket(ctx, tx, p.issueKey()); err != nil {
+			return ThreadSnapshot{}, false, err
+		} else if id != "" {
+			return ThreadSnapshot{}, false, ErrProvenanceConflict
+		}
+	}
 	threadID, err = newJobID()
 	if err != nil {
 		return ThreadSnapshot{}, false, errors.New("create PostgreSQL issue Thread identifier")
@@ -217,7 +228,7 @@ func (s *PostgresStore) AdmitIssuePollerThread(ctx context.Context, key, princip
 	}
 	// Dashboard Threads in remote-worker mode are admitted as session Threads, and a native-adapter Worker
 	// claims only session Threads; an intake Thread without this flag would stay queued forever.
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,thread_sessions) VALUES($1,$2,clock_timestamp(),$3,true)`, threadID, principalID, jobID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,thread_sessions,github_key) VALUES($1,$2,clock_timestamp(),$3,true,$4)`, threadID, principalID, jobID, p.issueKey()); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL issue Thread")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,1)`, threadID, jobID); err != nil {

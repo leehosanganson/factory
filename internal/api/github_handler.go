@@ -200,19 +200,43 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "github_not_connected", "Connect GitHub before adding a repository.")
 		return
 	}
-	baseBranch, err := h.github.checkRepository(r.Context(), token, repository)
+	repo, err := h.github.checkRepository(r.Context(), token, repository)
 	if err != nil {
 		writeGitHubFailure(w, err)
 		return
 	}
 	h.projectAddMu.Lock()
-	project, err := h.github.addProject(token, repository, baseBranch, h.now().UTC(), h.takenProjectAliases(), h.closeNewProjectName(r.Context()))
+	_, _, _, projects := h.github.snapshot()
+	project, err := h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), h.takenProjectAliases(), func(alias string) error {
+		if err := h.closeNewProjectName(r.Context())(alias); err != nil {
+			return err
+		}
+		return h.syncGitHubConnections(r.Context(), append(projects, GitHubProject{Alias: alias, Repository: repo.FullName}))
+	})
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, GitHubProjectView{Alias: project.Alias, Repository: project.Repository, BaseBranch: project.BaseBranch})
+}
+
+// While a project is connected its registry entry already protects its name.
+// Read the ticket reservations at startup and before removing that entry,
+// under projectAddMu so an import cannot slip between the two operations.
+func (h *Handler) reserveGitHubNames(ctx context.Context) error {
+	store := h.issueStore()
+	if store == nil {
+		return nil
+	}
+	projects, err := store.GitHubTicketProjects(ctx)
+	if err != nil {
+		return err
+	}
+	h.github.mu.Lock()
+	h.github.reserved = projects
+	h.github.mu.Unlock()
+	return nil
 }
 
 func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, alias string) {
@@ -223,6 +247,10 @@ func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, al
 	h.projectAddMu.Lock()
 	defer h.projectAddMu.Unlock()
 	if _, _, _, projects := h.github.snapshot(); slices.ContainsFunc(projects, func(project GitHubProject) bool { return project.Alias == alias }) {
+		if err := h.reserveGitHubNames(r.Context()); err != nil {
+			h.writeManagerError(w, errProjectsUnavailable)
+			return
+		}
 		if err := h.closeProjectName(r.Context(), alias); err != nil {
 			h.writeManagerError(w, errProjectsUnavailable)
 			return
@@ -238,6 +266,11 @@ func (h *Handler) removeGitHubProject(w http.ResponseWriter, r *http.Request, al
 		return
 	}
 	h.cancelQueuedProjectJobs([]string{alias})
+	_, _, _, projects := h.github.snapshot()
+	if err := h.syncGitHubConnections(r.Context(), projects); err != nil {
+		h.writeManagerError(w, errProjectsUnavailable)
+		return
+	}
 	writeJSON(w, http.StatusOK, h.githubStatus())
 }
 

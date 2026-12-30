@@ -293,6 +293,8 @@ type AgentAnswer = { thread: Thread; job?: { id: string } | null };
 
 // agentRefusal turns the agent route's error into one plain sentence.
 function agentRefusal(status: number, code: string) {
+  if (code === 'issue_changed') return 'Open the latest issue on the ticket before starting.';
+  if (code === 'issue_unavailable') return 'The issue is unavailable. Check GitHub.';
   if (code === 'step_running') return 'This step is already running.';
   if (code === 'step_partner') return 'Choose a different agent for each step.';
   if (code === 'step_named') return 'Choose a named agent for this step.';
@@ -320,7 +322,7 @@ async function send(url: string, csrf: string, init: RequestInit, refusal: (stat
 async function writeAssignment(thread: Thread, fields: object, assign: ThreadAssign): Promise<AgentAnswer> {
   try {
     const answer: AgentAnswer = await send(`/ui/api/v1/threads/${encodeURIComponent(thread.id)}/agent`, assign.csrf, {
-      method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ ...fields, shown: shownAssignment(thread) }),
+      method: 'PUT', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: JSON.stringify({ ...fields, issue_version: thread.github_issue?.version, shown: shownAssignment(thread) }),
     }, agentRefusal);
     const saved = answer.thread;
     if (!saved) throw new Error('The assignee was not saved. Try again.');
@@ -341,6 +343,7 @@ function assignThread(thread: Thread, value: string, options: AssigneeOption[], 
   const name = options.find(option => option.value === value)?.name.replace(notReady, '') ?? '';
   const step = !!thread.active_step;
   const agent = choice.kind === 'agent' ? choice.name : '';
+  if (agent && assign.reviewIssue?.() === false) return;
   const owner = choice.kind === 'person' ? choice.id : '';
   const label = value ? `Assigned to ${name}.` : step ? 'Step skipped.' : 'Assignee cleared.';
   if (!agent && !thread.assigned_agent && !step) return assignOwner(thread, owner, label, assign);
@@ -390,6 +393,7 @@ export type ThreadAssign = { people: Person[]; agents?: AgentChoice[]; csrf: str
   pending?: ReadonlySet<string>;
   self?: string;
   movingToWork?: () => Thread | undefined;
+  reviewIssue?: () => boolean;
   // saved shows a saved priority, label list or place; labels are the names already used on the board.
   saved?: (id: string, fields: Partial<Thread>) => void; labels?: string[];
   // refused reads the board again after a change to one of those was not saved.
@@ -417,7 +421,7 @@ export function ThreadAssigneePicker({ id, thread, assign, compact = false, runA
       const started = assign.movingToWork?.();
       if (!started) return;
       return { value: threadAssignee(started), onPick(value) {
-        if (!started.ticket_turn && !started.owner && assign.self && value === personValue(assign.self) && assign.work) void assign.work(started, true);
+        if (!started.ticket_turn && !started.owner && assign.self && value === personValue(assign.self) && assign.work) { if (assign.reviewIssue?.() !== false) void assign.work(started, true); }
         else void assignThread(started, value, options, assign);
       } };
     }}/>;

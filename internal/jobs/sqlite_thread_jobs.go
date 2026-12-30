@@ -41,7 +41,7 @@ func (s *SQLiteStore) GetThreadForRepositories(id string, repositories []string)
 	}
 	defer tx.Rollback()
 	var alias sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(j.request_json,'$.repository'),NULLIF(t.repository,'')) FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=?`, id).Scan(&alias)
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(t.repository,''),json_extract(j.request_json,'$.repository')) FROM factory_threads t LEFT JOIN factory_jobs j ON j.id=t.initial_job_id WHERE t.id=?`, id).Scan(&alias)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, ErrNotFound
 	} else if err != nil {
@@ -95,7 +95,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 	if err := s.checkAccepting(); err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
-	return addThreadJobSQLite(context.Background(), s.db, s.config, threadID, key, principalID, request)
+	return s.addThreadJob(context.Background(), threadID, key, principalID, request)
 }
 
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {

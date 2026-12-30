@@ -293,6 +293,12 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 			return nil, err
 		}
 		h.github = github
+		if err := h.syncGitHubConnections(context.Background(), github.projects); err != nil {
+			return nil, err
+		}
+		if err := h.reserveGitHubNames(context.Background()); err != nil {
+			return nil, err
+		}
 	}
 	if config.GitLinkProjectsFile != "" {
 		links, err := newGitLinks(config.GitLinkProjectsFile)
@@ -968,6 +974,13 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
+	if !person.connectedAgent && snapshot.Thread.GitHub != nil && h.refreshIssue(r.Context(), snapshot, false) {
+		snapshot, teammateView, err = person.Thread(id)
+		if err != nil {
+			h.writeManagerError(w, err)
+			return
+		}
+	}
 	fields, err := person.blockerFields(r.Context(), []string{id})
 	if err != nil {
 		h.writeManagerError(w, err)
@@ -978,6 +991,9 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
+	}
+	if snapshot.Thread.GitHub != nil {
+		lines = snapshot.Thread.GitHub.Criteria()
 	}
 	criteria := h.criteriaFields(lines)
 	goal := threadGoalRef(person, snapshot.Thread.ID)
@@ -1099,7 +1115,7 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, caller rests
 		}
 	}
 	if rawProvenance, ok := fields["issue_provenance"]; ok {
-		if !validProvenanceShape(rawProvenance) {
+		if !validProvenanceShape(rawProvenance) || request.IssueProvenance == nil || !person.canOpenIssueSource(request.IssueProvenance.SourceRepository) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return
 		}
@@ -1768,6 +1784,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing schedule request.")
 	case errors.Is(err, restjobs.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+	case errors.Is(err, restjobs.ErrIssueChanged):
+		writeError(w, 409, "issue_changed", "Issue changed. Open the ticket again.")
 	case errors.Is(err, restjobs.ErrIdempotencyConflict):
 		writeError(w, http.StatusConflict, "idempotency_conflict", "Idempotency key conflicts with an existing request.")
 	case errors.Is(err, restjobs.ErrProvenanceConflict):

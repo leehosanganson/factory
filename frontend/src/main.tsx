@@ -930,7 +930,7 @@ function App() {
     try {
       // Like /owner, the reply only contains the owner. Read the actual state and start time back.
       const owner = await api<OwnerFields>('/v1/threads/' + encodeURIComponent(id) + '/working', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working, shown: shownAssignment(before) }), signal: AbortSignal.timeout(15000),
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ working, shown: shownAssignment(before), issue_version: working ? before.github_issue?.version : undefined }), signal: AbortSignal.timeout(15000),
       }, session.csrf);
       if (generation !== loginGeneration.current) return;
       // Keep the confirmed move if a list refresh is busy or this ticket is on an older page.
@@ -1077,7 +1077,7 @@ function App() {
     void ticketWrites.enqueue(row, signal => api<{ entry?: Entry; started_job_id?: string }>(
       '/v1/threads/' + encodeURIComponent(id) + '/comments', {
         signal, method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'comment:' + row.key },
-        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined }),
+        body: JSON.stringify({ body: row.body, steer_job_id: row.steerJob, reply_only: row.replyOnly || undefined, issue_version: row.starting ? thread.github_issue?.version : undefined, start: thread.github_issue && !row.starting ? false : undefined }),
       }, session.csrf), {
       retry,
       saved: result => {
@@ -1092,6 +1092,7 @@ function App() {
       },
       failed: error => {
         if (!ticketWrites.snapshot().includes(row)) return;
+        if ((error as ApiError).code === 'issue_changed' && activeThreadID.current === id) void inspectThread(id);
         const reason = commentFailure(error as ApiError);
         const failed = { ...row, reason };
         storeComment(failed);
@@ -1112,7 +1113,7 @@ function App() {
           return result.started_job_id ? 'Follow-up sent.' : 'Instructions saved.';
         },
         run: () => api<{ started_job_id?: string; already_finished?: boolean }>('/v1/threads/' + encodeURIComponent(id) + '/comments', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop: true }),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify({ body: text, steer_job_id: steerJob, stop: true, issue_version: thread.github_issue?.version }),
         }, session.csrf),
       });
       if (!outcome.ok) return false;
@@ -1125,7 +1126,7 @@ function App() {
     } finally { if (activeThreadID.current === id && mounted.current) setThreadPending(false); }
   }
   // postFollowup adds a follow-up Job to a request. body is the JSON follow-up; key keeps a retried send from adding a second Job.
-  const postFollowup = (id: string, body: string, key: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body }, session.csrf);
+  const postFollowup = (id: string, body: string, key: string, version?: string) => api<{ job: Job; replayed: boolean }>(`/v1/threads/${encodeURIComponent(id)}/jobs`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key, ...(version && { 'Factory-Issue-Version': version }) }, body }, session.csrf);
   // checkFromBoard asks for a check of a finished request from its card's menu, without opening it. The card has no
   // project, so the request is read first for it. A failed send keeps its key, so a retry cannot add a second Job.
   async function checkFromBoard(id: string) {
@@ -1145,7 +1146,7 @@ function App() {
     void ticketChanged(id);
   }
   // Start again, Check and Stop and send are explicit Job actions, not comments.
-  async function sendFollowup(input: { repository: string; task: string; agent?: string }, notice?: string, updateOf?: string): Promise<boolean> {
+  async function sendFollowup(input: { repository: string; task?: string; agent?: string }, notice?: string, updateOf?: string): Promise<boolean> {
     if (!thread || activeThreadID.current !== thread.id || requestStatus(thread).key === 'done' || threadPending) return false;
     const fingerprint = JSON.stringify({ ...input, update_of: updateOf });
     if (!appendAttempt.current || appendAttempt.current.thread !== thread.id || appendAttempt.current.fingerprint !== fingerprint) appendAttempt.current = { thread: thread.id, fingerprint, key: idempotency() };
@@ -1156,7 +1157,7 @@ function App() {
       const outcome = await runAction({
         label: (result) => notice ?? (result.replayed ? 'That follow-up was already sent.' : 'Follow-up sent.'),
         run: async () => {
-          try { return await postFollowup(id, fingerprint, key); }
+          try { return await postFollowup(id, fingerprint, key, thread.github_issue?.version); }
           catch (error) {
             if ((error as ApiError).code !== 'thread_closed') throw error;
             if (activeThreadID.current === id && mounted.current) await inspectThread(id);
@@ -1204,14 +1205,15 @@ function App() {
         run: async () => {
           const branch = result.folder_result?.other_branch?.open;
           const base = result.pull_request?.review?.base;
-          const headers = latestID ? { 'If-Match': '"' + latestID + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
+          const version = thread.github_issue?.version;
+          const headers = latestID ? { ...(version && { 'Factory-Issue-Version': version }), 'If-Match': '"' + latestID + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
           return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
         },
       });
       if (!outcome.ok) {
         const error = outcome.error as ApiError;
         // Not awaited, so the row has the refusal before it names the new destination.
-        if ((error.code === 'base_changed' || error.code === 'behind' || error.code === 'comparison_unavailable') && activeThreadID.current === id && mounted.current) void inspectThread(id);
+        if ((error.code === 'base_changed' || error.code === 'issue_changed' || error.code === 'behind' || error.code === 'comparison_unavailable') && activeThreadID.current === id && mounted.current) void inspectThread(id);
         return { ok: false, code: error.code ?? '', message: error.code ? error.message : result.folder_result?.can_approve ? 'Check the project before retrying. Factory did not respond.' : result.can_accept ? 'Factory did not respond. Refresh the ticket before trying again.' : 'Factory could not reach GitHub. Try again in a minute.' };
       }
       if (activeThreadID.current === id && mounted.current) {
@@ -1259,6 +1261,7 @@ function App() {
   useAnnounce(route === 'inbox' && !inboxError && !notifications && 'Loading Inbox', 'polite', 1000);
   useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading tickets', 'polite', 1000);
 
+  const [imported, setImported] = useState(false);
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
@@ -1370,7 +1373,7 @@ function App() {
     unread={unreadSince(visit?.seen ?? lastSeen)} threads={threads} agentOf={agentOf} error={inboxError} retry={() => void refreshInbox()}
     open={selectThread} canAnswer={!operator}/>;
   const notificationLink = <IconLink icon="notifications" label="Notification settings" href={notificationSettings} />;
-  if (current === 'project') return frame(<ProjectPage key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={checkSession} />);
+  if (current === 'project') return frame(<ProjectPage showBacklog={() => { setImported(true); window.location.hash = '#workbench'; void refreshBoard(); }} key={hash + directory.session} directory={directory} onNewRequest={(project, folders) => { startNextRequestFrom({ project, folders }); openNewRequest(); }} role={session.role ?? ''} csrf={session.csrf ?? ''} changed={checkSession} />);
   if (current === 'everything') return frame(<EverythingPage key={session.principal_id ?? ''} folders={projectsOf(session)} changed={checkSession} csrf={session.csrf ?? ''} directory={directory} role={session.role ?? ''} hash={hash} onNewRequest={openNewRequest} />);
   if (current === 'asset') return frame(<AssetAddress hash={hash} open={replaceAddress}/>);
   if (current === 'inbox') return frame(<Page id="inbox" title="Inbox" tools={<><a className="inbox-week" href="#digest">This week</a>{notificationLink}</>}>{inbox}</Page>);
@@ -1423,6 +1426,7 @@ function App() {
   const firstRun = emptyBoard && session.role === 'operator' && (Boolean(firstRequest) || (!directory.stored.length && !session.repositories?.some(name => name !== practiceProject)));
   if (current === 'workbench') return frame(
     <ThreadBoard
+      operator={session.role === 'operator'} imported={imported} onImported={() => setImported(false)}
       supportsBacklog={threadPagination.page.supports_backlog}
       loading={initialLoad}
       messages={!requestID && notice && <div className="notice error" data-message="error">{notice}</div>}

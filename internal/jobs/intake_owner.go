@@ -16,7 +16,7 @@ const (
 	IntakeOwnerPoller  IntakeOwnerKind = "poller"
 )
 
-// IntakeOwner is the current, sticky owner of one exact GitHub source/label pair.
+// IntakeOwner is the current, sticky owner of one GitHub repository and exact label.
 type IntakeOwner struct {
 	SourceRepository string          `json:"source_repository"`
 	TriggerLabel     string          `json:"trigger_label"`
@@ -30,15 +30,24 @@ var ErrIntakeOwnerConflict = errors.New("intake-owner pair is already assigned t
 // ErrIntakeOwnerNoAccess reports that the person whose work the issues of a source become may not open its project.
 var ErrIntakeOwnerNoAccess = errors.New("the person the issues are for cannot open the project")
 
-// checkIntakeAccess refuses new work from an issue for a person who may not open the project. A poller process of its
+// checkIntakeAccess refuses admission and replay for a person who may not open the project. A poller process of its
 // own admits as no person, so it admits nothing into a limited project.
-func (p *projectAdmin) checkIntakeAccess(ctx context.Context, tx *sql.Tx, personID, project string) error {
+func (p *projectAdmin) checkIntakeAccess(ctx context.Context, tx *sql.Tx, personID, project, source string) error {
 	rule, err := p.readProjectRule(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if !rule.mayOpen(personID, project) {
 		return ErrIntakeOwnerNoAccess
+	}
+	if !rule.access.AllOpen {
+		aliases, err := githubSourceProjects(ctx, tx, source)
+		if err != nil {
+			return err
+		}
+		if !rule.mayOpen(personID, aliases...) {
+			return ErrIntakeOwnerNoAccess
+		}
 	}
 	return nil
 }
@@ -91,11 +100,11 @@ func (s *PostgresStore) changeIntakeOwner(ctx context.Context, source, label str
 		return IntakeOwner{}, errors.New("PostgreSQL intake-owner registry is unavailable")
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1 || chr(31) || $2, 0))`, source, label); err != nil {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(lower($1) || chr(31) || $2, 0))`, source, label); err != nil {
 		return IntakeOwner{}, errors.New("lock PostgreSQL intake-owner pair")
 	}
 	var current IntakeOwner
-	err = tx.QueryRowContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation FROM factory_intake_owners WHERE source_repository=$1 AND trigger_label=$2 FOR UPDATE`, source, label).Scan(&current.SourceRepository, &current.TriggerLabel, &current.Kind, &current.Generation)
+	err = tx.QueryRowContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation FROM factory_intake_owners WHERE lower(source_repository)=lower($1) AND trigger_label=$2 FOR UPDATE`, source, label).Scan(&current.SourceRepository, &current.TriggerLabel, &current.Kind, &current.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		if transfer {
 			return IntakeOwner{}, errors.New("intake-owner pair is not registered; register it before transfer")
@@ -123,7 +132,7 @@ func (s *PostgresStore) changeIntakeOwner(ctx context.Context, source, label str
 		}
 		current.Kind = kind
 		current.Generation++
-		if _, err := tx.ExecContext(ctx, `UPDATE factory_intake_owners SET owner_kind=$3,generation=$4,updated_at=clock_timestamp() WHERE source_repository=$1 AND trigger_label=$2`, source, label, kind, current.Generation); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_intake_owners SET owner_kind=$3,generation=$4,updated_at=clock_timestamp() WHERE lower(source_repository)=lower($1) AND trigger_label=$2`, source, label, kind, current.Generation); err != nil {
 			return IntakeOwner{}, errors.New("transfer PostgreSQL intake owner")
 		}
 		if err := insertIntakeOwnerAudit(ctx, tx, IntakeOwnerAudit{IntakeOwner: current, PreviousKind: previous, Operation: "transferred", Attestation: attestation}); err != nil {
@@ -148,7 +157,7 @@ func (s *PostgresStore) ListIntakeOwnerAudit(ctx context.Context, source, label 
 	if ctx == nil || s == nil || s.db == nil || validateIntakeOwner(source, label, IntakeOwnerWebhook, 1) != nil {
 		return nil, ErrInvalidInput
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation,previous_kind,operation,attestation FROM factory_intake_owner_audit WHERE source_repository=$1 AND trigger_label=$2 ORDER BY generation`, source, label)
+	rows, err := s.db.QueryContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation,previous_kind,operation,attestation FROM factory_intake_owner_audit WHERE lower(source_repository)=lower($1) AND trigger_label=$2 ORDER BY generation`, source, label)
 	if err != nil {
 		return nil, errors.New("read PostgreSQL intake-owner audit")
 	}
@@ -167,13 +176,13 @@ func (s *PostgresStore) ListIntakeOwnerAudit(ctx context.Context, source, label 
 	return audit, nil
 }
 
-// GetIntakeOwner reads the current owner of an exact source/label pair.
+// GetIntakeOwner reads the current owner of a GitHub repository and exact label.
 func (s *PostgresStore) GetIntakeOwner(ctx context.Context, source, label string) (IntakeOwner, error) {
 	if ctx == nil || s == nil || s.db == nil || validateIntakeOwner(source, label, IntakeOwnerWebhook, 1) != nil {
 		return IntakeOwner{}, ErrInvalidInput
 	}
 	var owner IntakeOwner
-	err := s.db.QueryRowContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation FROM factory_intake_owners WHERE source_repository=$1 AND trigger_label=$2`, source, label).Scan(&owner.SourceRepository, &owner.TriggerLabel, &owner.Kind, &owner.Generation)
+	err := s.db.QueryRowContext(ctx, `SELECT source_repository,trigger_label,owner_kind,generation FROM factory_intake_owners WHERE lower(source_repository)=lower($1) AND trigger_label=$2`, source, label).Scan(&owner.SourceRepository, &owner.TriggerLabel, &owner.Kind, &owner.Generation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return IntakeOwner{}, ErrIntakeOwnerNotRegistered
 	}
@@ -192,7 +201,7 @@ func (s *PostgresStore) checkIntakeOwnerTx(ctx context.Context, tx *sql.Tx, sour
 	}
 	var currentKind IntakeOwnerKind
 	var currentGeneration int64
-	err := tx.QueryRowContext(ctx, `SELECT owner_kind,generation FROM factory_intake_owners WHERE source_repository=$1 AND trigger_label=$2 FOR UPDATE`, source, label).Scan(&currentKind, &currentGeneration)
+	err := tx.QueryRowContext(ctx, `SELECT owner_kind,generation FROM factory_intake_owners WHERE lower(source_repository)=lower($1) AND trigger_label=$2 FOR UPDATE`, source, label).Scan(&currentKind, &currentGeneration)
 	if err != nil || currentKind != kind || currentGeneration != generation {
 		return errors.New("intake-owner registration is missing, mismatched, or stale")
 	}

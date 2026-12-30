@@ -21,10 +21,42 @@ func newTestGitHub(t *testing.T, token string, handler http.HandlerFunc) *GitHub
 	return newGitHub(token, server.URL, &http.Client{Timeout: 5 * time.Second, CheckRedirect: refuseRedirect})
 }
 
+func TestManualReportIgnoresCommentTime(t *testing.T) {
+	entry := githubIssue{ID: 1, Number: 3, Title: "Issue", State: "open", URL: "https://github.com/acme/repo/issues/3", UpdatedAt: time.Unix(1, 0)}
+	first, task, err := entry.report("acme/repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry.UpdatedAt = time.Unix(2, 0)
+	second, next, err := entry.report("acme/repo")
+	if err != nil || first.Version != second.Version || next != task {
+		t.Fatal("timestamp alone invalidated the review", err)
+	}
+}
+
 func TestNewGitHubUsesTheProviderAPIOrigin(t *testing.T) {
 	client, err := NewGitHub("token")
 	if err != nil || client.origin != restprovider.GitHubAPIOrigin {
 		t.Fatalf("origin=%q err=%v, want %q", client.origin, err, restprovider.GitHubAPIOrigin)
+	}
+}
+
+func TestGitHubIssueAddress(t *testing.T) {
+	g := newTestGitHub(t, "test", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(issueListBody))
+	})
+	issues, _, err := g.OpenIssues(t.Context(), "Acme/Repo", 1)
+	if err != nil || len(issues) != 2 || issues[0].Repository != "acme/repo" {
+		t.Errorf("mixed case page: %v, %d issues", err, len(issues))
+	}
+	for _, address := range []string{
+		"https://github.com/other/Repo/issues/3", "https://github.com/acme/repo/issues/4",
+		"https://github.com/acme/repo/issues/3?x", "https://github.com/acme/repo/ISSUES/3",
+		"https://github.com.evil.example/acme/repo/issues/3", "http://github.com/acme/repo/issues/3",
+	} {
+		if validIssueURL(address, "Acme/Repo", 3) {
+			t.Errorf("accepted %q", address)
+		}
 	}
 }
 

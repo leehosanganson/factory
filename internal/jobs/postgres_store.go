@@ -258,7 +258,7 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 		return Snapshot{}, err
 	}
 	snap.ClaimedAgent = claimedAgent.String
-	if err := json.Unmarshal([]byte(raw), &snap.Request); err != nil {
+	if err := snap.Request.readStored(raw); err != nil {
 		return Snapshot{}, err
 	}
 	snap.Status = Status(status)
@@ -338,6 +338,11 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
 		return Snapshot{}, false, errors.New("lock PostgreSQL admission")
 	}
+	if triggerLabel != "" && request.IssueProvenance != nil {
+		if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository, request.IssueProvenance.SourceRepository); err != nil {
+			return Snapshot{}, false, err
+		}
+	}
 	var existingID, raw, existingPrincipal string
 	if request.IssueProvenance != nil {
 		p := request.IssueProvenance
@@ -405,6 +410,13 @@ func (s *PostgresStore) admitAsContext(parent context.Context, key, principalID 
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return Snapshot{}, false, errors.New("read PostgreSQL issue provenance")
+		}
+	}
+	if p := request.IssueProvenance; p != nil {
+		if id, err := githubTicket(ctx, tx, p.issueKey()); err != nil {
+			return Snapshot{}, false, err
+		} else if id != "" {
+			return Snapshot{}, false, ErrProvenanceConflict
 		}
 	}
 	if err := checkQueueCapacityTx(ctx, tx, s.config); err != nil {

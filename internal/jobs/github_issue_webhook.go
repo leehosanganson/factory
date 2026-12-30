@@ -68,6 +68,9 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	if err := s.checkIntakeOwnerTx(ctx, tx, owner.SourceRepository, owner.TriggerLabel, IntakeOwnerWebhook, owner.Generation); err != nil {
 		return ThreadSnapshot{}, false, err
 	}
+	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository, owner.SourceRepository); err != nil {
+		return ThreadSnapshot{}, false, err
+	}
 	var priorDigest, priorThread string
 	err = tx.QueryRowContext(ctx, `SELECT body_sha256,thread_id FROM factory_github_issue_webhook_deliveries WHERE delivery_id=$1`, deliveryID).Scan(&priorDigest, &priorThread)
 	if err == nil {
@@ -90,8 +93,13 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadSnapshot{}, false, errors.New("read PostgreSQL GitHub webhook delivery")
 	}
-	if err := s.checkIntakeAccess(ctx, tx, principalID, request.Repository); err != nil {
-		return ThreadSnapshot{}, false, err
+	var issueKey any
+	if request.Issue != nil {
+		issue := GitHubIssue{Repository: owner.SourceRepository, Number: *request.Issue}
+		if err := checkAutomaticIssue(ctx, tx, issue); err != nil {
+			return ThreadSnapshot{}, false, err
+		}
+		issueKey = issue.Key()
 	}
 	var collision int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM factory_thread_idempotency WHERE principal_id=$1 AND key=$2`, principalID, key).Scan(&collision); err != nil || collision != 0 {
@@ -119,7 +127,7 @@ func (s *PostgresStore) AdmitGitHubIssueWebhook(ctx context.Context, deliveryID,
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_jobs(id,request_json,status,created_at,updated_at,queue_sequence,history_truncated,submitter) VALUES($1,$2,'queued',clock_timestamp(),clock_timestamp(),$3,false,$4)`, jobID, string(encoded), sequence, principalID); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL webhook Job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id) VALUES($1,$2,clock_timestamp(),$3)`, threadID, principalID, jobID); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_threads(id,submitter,created_at,initial_job_id,github_key) VALUES($1,$2,clock_timestamp(),$3,$4)`, threadID, principalID, jobID, issueKey); err != nil {
 		return ThreadSnapshot{}, false, errors.New("persist PostgreSQL webhook Thread")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_idempotency(principal_id,key,thread_id,request_json) VALUES($1,$2,$3,$4)`, principalID, key, threadID, string(encoded)); err != nil {

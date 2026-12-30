@@ -73,7 +73,7 @@ func (g *GitHub) Candidates(ctx context.Context, repository, label string, limit
 		if hasPullRequest(entry.PullRequest) || !hasGitHubLabel(entry.Labels, label) {
 			continue
 		}
-		snapshot, err := entry.snapshot(repository)
+		snapshot, err := entry.snapshot(repository, true)
 		if err != nil {
 			return CandidatePage{}, errors.New("GitHub candidate identity is invalid")
 		}
@@ -97,7 +97,7 @@ func (g *GitHub) GetIssue(ctx context.Context, repository string, number int) (i
 	if hasPullRequest(entry.PullRequest) {
 		return issuepkg.IssueSnapshot{}, nil, true, nil
 	}
-	snapshot, err := entry.snapshot(repository)
+	snapshot, err := entry.snapshot(repository, true)
 	if err != nil {
 		return issuepkg.IssueSnapshot{}, nil, false, err
 	}
@@ -150,15 +150,44 @@ func (g *GitHub) do(ctx context.Context, method, endpoint string, query url.Valu
 	return data, nil
 }
 
+type rateLimit struct {
+	error
+	until time.Time
+}
+
+func (e rateLimit) Unwrap() error { return e.error }
+
+// RetryAt respects both the secondary delay and the primary reset time.
+func RetryAt(err error, now time.Time) time.Time {
+	var limit rateLimit
+	if errors.As(err, &limit) && limit.until.After(now) {
+		return limit.until
+	}
+	return now.Add(5 * time.Minute)
+}
+func githubRateLimit(headers http.Header) error {
+	var until time.Time
+	retry := headers.Get("Retry-After")
+	if seconds, err := strconv.ParseInt(retry, 10, 32); err == nil && seconds > 0 {
+		until = time.Now().Add(time.Duration(seconds) * time.Second)
+	} else {
+		until, _ = http.ParseTime(retry)
+	}
+	if reset, err := strconv.ParseInt(headers.Get("X-RateLimit-Reset"), 10, 64); err == nil && time.Unix(reset, 0).After(until) {
+		until = time.Unix(reset, 0)
+	}
+	return rateLimit{ErrGitHubRateLimited, until}
+}
+
 // githubStatusError keeps only the permission and rate-limit classes. A rate-limited 403 is not a permission failure.
 func githubStatusError(resp *http.Response) error {
 	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusMovedPermanently:
+		return ErrIssueUnavailable
 	case resp.StatusCode == http.StatusUnauthorized:
 		return ErrGitHubUnauthorized
-	case resp.StatusCode == http.StatusTooManyRequests:
-		return ErrGitHubRateLimited
-	case resp.StatusCode == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"):
-		return ErrGitHubRateLimited
+	case resp.StatusCode == http.StatusTooManyRequests, resp.StatusCode == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"):
+		return githubRateLimit(resp.Header)
 	case resp.StatusCode == http.StatusForbidden:
 		return ErrIssuesForbidden
 	default:
@@ -184,14 +213,18 @@ type githubIssue struct {
 	} `json:"labels"`
 }
 
-func (entry githubIssue) snapshot(repository string) (issuepkg.IssueSnapshot, error) {
+func (entry githubIssue) snapshot(repository string, includeTime bool) (issuepkg.IssueSnapshot, error) {
 	if entry.ID <= 0 || entry.Number <= 0 || entry.Title == "" || entry.UpdatedAt.IsZero() || (entry.State != "open" && entry.State != "closed") {
 		return issuepkg.IssueSnapshot{}, errors.New("GitHub issue identity or state is invalid")
 	}
 	if !validIssueURL(entry.URL, repository, entry.Number) {
 		return issuepkg.IssueSnapshot{}, errors.New("GitHub issue URL is invalid")
 	}
-	snapshot := issuepkg.IssueSnapshot{Repository: repository, Number: entry.Number, Title: entry.Title, Body: entry.Body, State: entry.State, URL: entry.URL, UpdatedAt: entry.UpdatedAt.UTC()}
+	snapshot := issuepkg.IssueSnapshot{Repository: repository, Number: entry.Number, Title: entry.Title, Body: entry.Body, State: entry.State, URL: entry.URL}
+	// The automatic poller tracks updates. A comment alone must not invalidate a manual review.
+	if includeTime {
+		snapshot.UpdatedAt = entry.UpdatedAt.UTC()
+	}
 	encoded, err := json.Marshal(snapshot)
 	if err != nil {
 		return issuepkg.IssueSnapshot{}, errors.New("fingerprint GitHub issue")
@@ -218,7 +251,9 @@ func validSourceRepository(repository string) bool {
 }
 
 func validIssueURL(value, repository string, number int) bool {
-	return value == fmt.Sprintf("https://github.com/%s/issues/%d", repository, number)
+	path, ok := strings.CutPrefix(value, "https://github.com/")
+	name, issue := strings.CutSuffix(path, "/issues/"+strconv.Itoa(number))
+	return ok && issue && validSourceRepository(name) && strings.EqualFold(name, repository)
 }
 
 func urlPathEscape(value string) string {

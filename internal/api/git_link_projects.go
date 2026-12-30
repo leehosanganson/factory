@@ -215,11 +215,23 @@ func (h *Handler) gitLinkOffered() bool {
 	return h.gitLinks != nil && h.config.GitHubProjectsRemote
 }
 
-// takenProjectAliases lists every alias a new GitHub or link project must avoid.
-func (h *Handler) takenProjectAliases() map[string]struct{} {
+// activeProjectAliases lists names held by configured and connected projects.
+func (h *Handler) activeProjectAliases() map[string]struct{} {
 	taken := map[string]struct{}{"local": {}}
 	for _, alias := range h.connectedAliases() {
 		taken[alias] = struct{}{}
+	}
+	return taken
+}
+
+func (h *Handler) takenProjectAliases() map[string]struct{} {
+	taken := h.activeProjectAliases()
+	if h.github != nil {
+		h.github.mu.RLock()
+		for alias := range h.github.reserved {
+			taken[alias] = struct{}{}
+		}
+		h.github.mu.RUnlock()
 	}
 	return taken
 }
