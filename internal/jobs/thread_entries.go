@@ -59,7 +59,7 @@ type Comment struct {
 	// liveAnnounced is set by the store when the running attempt can take live notes.
 	liveAnnounced bool
 	RecordOnly    bool // Approval receipts never instruct the agent.
-	NoStart       bool // The comment is only written down. The next run reads it.
+	NoStart       bool // Never start a follow-up. A separate mention reply still needs Reply.
 	RequireRun    bool // Send back must start a run, not just save a comment.
 	RequireHolder bool // No independent project or operator access.
 	Directory     MentionDirectory

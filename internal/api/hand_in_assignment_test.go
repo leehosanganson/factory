@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -35,6 +36,23 @@ func (test *handInTest) notices(person, thread string) int {
 	return n
 }
 
+func (test *handInTest) claimWithAgentPrompt() remoteClaimResponse {
+	test.Helper()
+	handler := test.h
+	req := remoteRequest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Factory-Agent-Prompt", "1")
+		handler.ServeHTTP(w, r)
+	}), "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true`+handInWorker+"}", remoteTestSecret)
+	if req.Code != http.StatusOK {
+		test.Fatal(req.Code)
+	}
+	var claim remoteClaimResponse
+	if err := json.Unmarshal(req.Body.Bytes(), &claim); err != nil {
+		test.Fatal(err)
+	}
+	return claim
+}
+
 func TestPostgresHandInAssignPrompt(t *testing.T) {
 	test := newHandInTest(t)
 	test.h.harness.names["pi"] = agentName{Name: "Product", Role: "Plan releases", Instructions: "Private instruction"}
@@ -48,18 +66,7 @@ func TestPostgresHandInAssignPrompt(t *testing.T) {
 	if strings.Contains(legacy, "assign:") || strings.Contains(legacy, "Writer") {
 		t.Error("old Worker received names")
 	}
-	handler := test.h
-	req := remoteRequest(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("Factory-Agent-Prompt", "1")
-		handler.ServeHTTP(w, r)
-	}), "/v1/worker/claims", `{"claim_id":"claim-1","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"reply_jobs":true`+handInWorker+"}", remoteTestSecret)
-	if req.Code != http.StatusOK {
-		t.Fatal(req.Code)
-	}
-	var claim remoteClaimResponse
-	if err := json.Unmarshal(req.Body.Bytes(), &claim); err != nil {
-		t.Fatal(err)
-	}
+	claim := test.claimWithAgentPrompt()
 	body := claim.AgentPrompt
 	task := claim.Job.Request.Task
 	if task != "Decide" || webresearch.RequestQuery(task) != "Decide" || (restprovider.Change{Task: task}).Summary() != (restprovider.Change{Task: "Decide"}).Summary() {
@@ -283,6 +290,70 @@ func TestPostgresHandInAssignLoop(t *testing.T) {
 	s, _ := test.store.GetThread(thread)
 	if len(s.Jobs) != 8 {
 		t.Fatal("person did not reset the limit")
+	}
+}
+
+func ownerReply(t *testing.T, h *Handler, store restjobs.ThreadStore, agent string) string {
+	t.Helper()
+	ticket, _, err := store.CreateTicketAs("source", "bob", restjobs.Ticket{Owner: "alice", Repository: "widget", Task: "Review", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ticket.Thread.ID
+	res := keyedRequest(h, "POST", "/v1/threads/"+id+"/comments", `{"body":"@`+agent+` make tickets","reply_only":true}`, namedPrincipalToken("alice"), "ask")
+	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "started_job_id") {
+		t.Fatalf("comment: %d %s", res.Code, res.Body)
+	}
+	return id
+}
+
+func TestSQLiteReplyOnlyAssignment(t *testing.T) {
+	store := sqliteLiveStore(t, filepath.Join(webhookPrivateDir(t), "reply.db"))
+	h := ownerControlHandler(t, store)
+	h.applyHarnessReport(harnessReport{WorkerID: "worker", BootID: "boot", Agents: []harnessAgentReport{{Name: "helper", Adapter: "pi", Result: "idle"}}})
+	id := ownerReply(t, h, store, "helper")
+	replies, err := store.ThreadReplies(t.Context(), id)
+	if err != nil || len(replies) != 1 {
+		t.Fatalf("replies: %+v %v", replies, err)
+	}
+	// SQLite has no remote finish. Check the assignment before it enters the finish plan.
+	run, err := h.handInRun(replies[0].JobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.plan = &restjobs.HandInPlan{}
+	_, err = run.give(t.Context(), 0, give(h.ticketAssetID(id), "Pi", "Start"))
+	if err != handInRefused("a reply cannot assign this ticket") || len(run.plan.Assignments) != 0 {
+		t.Fatalf("source assignment: %+v %v", run.plan.Assignments, err)
+	}
+}
+
+func TestPostgresReplyOnlyAssignment(t *testing.T) {
+	test := newHandInTest(t)
+	test.h.applyHarnessReport(harnessReport{WorkerID: "http-worker", BootID: "http-boot", Agents: []harnessAgentReport{{Name: "pi", Adapter: "pi", Result: "idle"}}})
+	id := ownerReply(t, test.h, test.store, "pi")
+	other, _, err := test.store.CreateTicketAs("other", "bob", restjobs.Ticket{Owner: "alice", Repository: "widget", Task: "Build", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim, _ := test.claim(handInWorker)
+	prompt := test.claimWithAgentPrompt()
+	if !strings.Contains(prompt.Job.Request.Task, "Do not assign the ticket you are replying to") || strings.Contains(prompt.AgentPrompt, "ticket: "+test.h.ticketAssetID(id)) || !strings.Contains(prompt.AgentPrompt, "assign another open ticket") {
+		t.Error("reply instructions do not exclude the source ticket")
+	}
+	answer := test.finished(claim, give(test.h.ticketAssetID(id), "Product", "Start"), give(test.h.ticketAssetID(other.Thread.ID), "Product", "Build"), give("", "Product", "Test"))
+	source, err := test.store.GetThread(id)
+	if err != nil || len(source.Jobs) != 0 || source.Thread.Agent != "" || source.Thread.Owner != "alice" || !strings.Contains(answer, "a reply cannot assign this ticket") {
+		t.Fatalf("source jobs: %d, agent: %q, owner: %q, reply: %s, error: %v", len(source.Jobs), source.Thread.Agent, source.Thread.Owner, answer, err)
+	}
+	tickets := test.tickets(id)
+	if len(tickets) != 2 {
+		t.Fatalf("got %d other tickets", len(tickets))
+	}
+	for _, ticket := range tickets {
+		if len(ticket.Jobs) != 1 || ticket.Thread.Agent != "pi" {
+			t.Errorf("ticket %s: %d jobs, agent %q", ticket.Thread.ID, len(ticket.Jobs), ticket.Thread.Agent)
+		}
 	}
 }
 

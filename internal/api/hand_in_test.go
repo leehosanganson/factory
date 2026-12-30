@@ -253,6 +253,31 @@ func (test *handInTest) mention(person string) (postgresHTTPWorkerClaim, string,
 	return claim, thread.Thread.ID, body
 }
 
+func TestPostgresReplyOnlyRetryAfterHandIn(t *testing.T) {
+	test := newHandInTest(t)
+	run, thread := test.run()
+	if res := finishPostgresHTTPWorkerJob(t, test.h, run); res.Code != http.StatusOK {
+		t.Fatalf("finish run: %d %s", res.Code, res.Body)
+	}
+	ask := func() {
+		t.Helper()
+		res := keyedRequest(test.h, "POST", "/v1/threads/"+thread+"/comments", `{"body":"@pi make tickets","reply_only":true}`, namedPrincipalToken("alice"), "ask")
+		if res.Code != http.StatusOK || strings.Contains(res.Body.String(), "started_job_id") {
+			t.Fatalf("comment: %d %s", res.Code, res.Body)
+		}
+	}
+	ask()
+	claim, _ := test.claimAs("reply", handInWorker)
+	test.finished(claim, handedIn()...)
+	test.restart()
+	ask()
+	replies, err := test.store.ThreadReplies(t.Context(), thread)
+	if err != nil || len(replies) != 1 {
+		t.Fatalf("replies %+v: %v", replies, err)
+	}
+	test.checkMade(replies[0].Text, thread, "alice")
+}
+
 func TestPostgresHandInOfAMention(t *testing.T) {
 	test := newHandInTest(t)
 	claim, thread, body := test.mention("admin")
