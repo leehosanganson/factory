@@ -47,7 +47,10 @@ type mergeRefusal struct {
 	message string
 }
 
+var errStaleCheck = errors.New("ticket needs a current check")
+
 var mergeRefusals = []mergeRefusal{
+	{errStaleCheck, http.StatusConflict, "stale_check", "This ticket needs a passing check for the current criteria and change. Start the build and check again."},
 	{restprovider.ErrMergeChecksPending, http.StatusConflict, "checks_pending", "Checks are still running. Try again in a minute."},
 	{restprovider.ErrMergeChecksFailed, http.StatusConflict, "checks_failed", "Checks failed on GitHub. Send it back for changes."},
 	{restprovider.ErrMergeReviewRequired, http.StatusConflict, "review_required", "GitHub needs an approving review before this can merge."},
@@ -78,22 +81,35 @@ func mayApprove(thread restjobs.Thread, caller restserver.Principal) bool {
 	return caller.Role == "operator" || restjobs.HoldsThread(caller.ID, thread.Submitter, thread.Owner)
 }
 
-// An answer replaces the approval target, not the link to the earlier change.
-func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) *restjobs.Snapshot {
+// A missing merge target can mean an answer is ready to accept. Never let
+// an invalid check take that path.
+func (h *Handler) mergeTarget(s restjobs.ThreadSnapshot) (*restjobs.Snapshot, error) {
+	if n := len(s.Steps); n > 0 {
+		step := s.Steps[n-1]
+		r := step.Report
+		if len(s.Jobs) < 2 || step.JobID != s.Jobs[len(s.Jobs)-1].ID || step.Kind != "check" {
+			return nil, errStaleCheck
+		}
+		if r == nil || r.Stale || r.Answer != "good" {
+			return nil, errStaleCheck
+		}
+		build := s.Jobs[len(s.Jobs)-2]
+		pr := h.pullRequestJob(s)
+		if pr == nil && build.Provider == nil && r.Commit == "" {
+			return nil, nil
+		}
+		if pr == nil || pr.ID != build.ID || r.Commit == "" || !strings.EqualFold(r.Commit, pr.Provider.Commit) {
+			return nil, errStaleCheck
+		}
+		return pr, nil
+	}
 	if len(s.Jobs) != 0 {
 		latest := s.Jobs[len(s.Jobs)-1]
-		if n := len(s.Steps); n > 0 && s.Steps[n-1].JobID == latest.ID && s.Steps[n-1].Kind == "check" {
-			r := s.Steps[n-1].Report
-			if r == nil || r.Stale || r.Answer != "good" {
-				return nil
-			}
-			return h.pullRequestJob(s)
-		}
 		if latest.Status == restjobs.StatusSucceeded && latest.Provider == nil && latest.Verification != nil && latest.Verification.AnswerOnly() {
-			return nil
+			return nil, nil
 		}
 	}
-	return h.pullRequestJob(s)
+	return h.pullRequestJob(s), nil
 }
 
 // pullRequestJob selects the newest published GitHub change, even for a retry
@@ -191,7 +207,8 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	}
 	job := latest
 	change := h.waitingFolderChange(snapshot)
-	if pr := h.mergeTarget(snapshot); pr != nil {
+	pr, checkErr := h.mergeTarget(snapshot)
+	if pr != nil {
 		job = *pr
 	}
 	switch restjobs.DeriveThreadState(restjobs.SummarizeThread(snapshot)) {
@@ -206,10 +223,14 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		return
 	case restjobs.ThreadStateReview:
 	default:
-		if change != nil || job.ID != latest.ID {
-			break // The latest run ended without a result, but an earlier change still waits.
+		// An earlier change may still wait even when the latest run ended without a result.
+		if checkErr == nil && change == nil && job.ID == latest.ID {
+			writeError(w, 422, "not_available", "There is no finished result to approve. Send it back for changes.")
+			return
 		}
-		writeError(w, 422, "not_available", "There is no finished result to approve. Send it back for changes.")
+	}
+	if checkErr != nil {
+		writeMergeError(w, checkErr)
 		return
 	}
 	if change == nil && h.needsFolderApply(job) {
@@ -259,6 +280,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeMergeError(w, restprovider.ErrMergeClosed)
 		return
 	}
+	if len(snapshot.Steps) > 0 && !strings.EqualFold(review.Head, job.Provider.Commit) {
+		writeMergeError(w, errStaleCheck)
+		return
+	}
 	if review.State == "changes_requested" {
 		writeError(w, http.StatusConflict, "changes_requested", "A reviewer asked for changes. Send it back before approving.")
 		return
@@ -285,7 +310,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if len(current.Jobs) == 0 || current.Jobs[len(current.Jobs)-1].ID != latest.ID || current.Thread.CompletedAt != nil {
 			return restjobs.ErrNotFound
 		}
-		pr := h.mergeTarget(current)
+		pr, err := h.mergeTarget(current)
+		if err != nil {
+			return err
+		}
 		if pr == nil || pr.ID != job.ID || *pr.Provider != *job.Provider {
 			return restjobs.ErrNotFound
 		}
@@ -299,6 +327,9 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			// second call then reports AlreadyMerged.
 			result, err = publisher.MergeIf(ctx, repository, number, head, authorize)
 		}
+	}
+	if len(snapshot.Steps) > 0 && errors.Is(err, restprovider.ErrMergeHeadChanged) {
+		err = errStaleCheck
 	}
 	if errors.Is(err, restjobs.ErrNotFound) {
 		h.writeManagerError(w, err)

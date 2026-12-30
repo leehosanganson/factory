@@ -1,11 +1,14 @@
 package restapi
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	restprovider "github.com/leehosanganson/factory/internal/provider"
 )
 
 func TestTicketStepAssignment(t *testing.T) {
@@ -41,12 +44,86 @@ func TestTicketStepWait(t *testing.T) {
 	}
 }
 
+func TestPostgresTicketStepApproval(t *testing.T) {
+	for _, scenario := range []string{"edited", "added", "new commit", "missing head", "merged with new commit", "valid"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, h := newPostgresRemoteWorkerHTTPFixture(t)
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			ticket, _, err := s.CreateTicketAs("ticket", "alice", restjobs.Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Show title"}})
+			must(err)
+			id := ticket.Thread.ID
+			_, err = s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
+			must(err)
+			claim := func(agent string) restjobs.AttemptHandle {
+				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), agent, "worker", "boot", []string{"widget"}, restjobs.FolderEligibility{TicketSteps: true}, true, []string{agent}, []restjobs.HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				must(err)
+				return c.Attempt
+			}
+			build := claim("builder")
+			out := githubOutcome(strings.Repeat("a", 40))
+			out.Branch = "factory/job/" + build.JobID
+			_, err = s.BindRemotePublicationPolicy(build, restjobs.RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
+			must(err)
+			must(s.RecordRemotePublicationCommit(build, out.Commit))
+			must(s.FinishRemotePublicationAttempt(build, restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: "Built"}, restjobs.RemotePublicationResult{Outcome: &out}))
+			lines, err := s.ThreadCriteria(t.Context(), id)
+			must(err)
+			reply := fmt.Sprintf(`{"answer":"good","results":[{"id":%q,"passed":true,"proof":"Saw title"}]}`, lines[0].ID)
+			must(s.FinishRemoteAttempt(claim("tester"), restjobs.StatusSucceeded, restjobs.VerificationEvidence{Reply: reply}))
+
+			github := &fakeGitHub{head: out.Commit}
+			switch scenario {
+			case "edited", "added":
+				text := "Show subtitle"
+				change := restjobs.CriterionChange{Text: &text}
+				if scenario == "edited" {
+					change.ID, change.Revision = lines[0].ID, lines[0].Revision
+				}
+				_, err := s.ChangeCriterionAs(id, "alice", false, change)
+				must(err)
+			case "new commit", "merged with new commit":
+				github.head = strings.Repeat("b", 40)
+				github.merged = scenario == "merged with new commit"
+			case "missing head":
+				github.head = ""
+			}
+			server := httptest.NewServer(github)
+			defer server.Close()
+			h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(server.URL, mergeToken, server.Client(), nil)
+			f := mergeFixture{handler: h, threadID: id}
+			res := f.merge(t, alice, false)
+			snap, err := s.GetThread(id)
+			must(err)
+			if scenario == "valid" {
+				if res.Code != 200 || snap.Thread.CompletedAt == nil || github.puts.Load() != 1 || github.shas[0] != out.Commit {
+					t.Fatalf("expected one merge of the checked commit and completion: %d %s", res.Code, res.Body.String())
+				}
+				if retry := f.merge(t, alice, false); retry.Code != 200 || github.puts.Load() != 1 {
+					t.Fatalf("retry: %d %s", retry.Code, retry.Body.String())
+				}
+				return
+			}
+			if snap.Thread.CompletedAt != nil || github.puts.Load() != 0 {
+				t.Fatalf("stale check closed or merged the ticket: %d", res.Code)
+			}
+			wantMergeError(t, res, http.StatusConflict, "stale_check")
+			_, err = s.StartTicketSteps(id, "retry", "alice", false, "builder", "tester")
+			must(err)
+		})
+	}
+}
+
 func TestTicketStepApproval(t *testing.T) {
 	h, _ := ticketHandler(t)
 	outcome := githubOutcome(strings.Repeat("a", 40))
 	report := &restjobs.CheckReport{Answer: "good", Commit: outcome.Commit}
 	thread := restjobs.ThreadSnapshot{Thread: restjobs.Thread{Submitter: "alice"}, Jobs: []restjobs.Snapshot{{ID: "build", Status: restjobs.StatusSucceeded, Provider: &outcome}, {ID: "check", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Reply: "Looks good"}}}, Steps: []restjobs.TicketStep{{JobID: "check", Kind: "check", Report: report}}}
-	if pr := h.mergeTarget(thread); pr == nil || pr.ID != "build" {
+	if pr, err := h.mergeTarget(thread); err != nil || pr == nil || pr.ID != "build" {
 		t.Fatal("check hid the original pull request")
 	}
 	if len(h.projectDashboardThread(thread, "alice").Steps) != 1 || len(h.projectDashboardThread(thread, "bob").Steps) != 0 {
@@ -60,7 +137,7 @@ func TestTicketStepApproval(t *testing.T) {
 	if !report.Stale {
 		t.Fatal("proof ignored new commit")
 	}
-	if h.mergeTarget(thread) != nil {
+	if pr, err := h.mergeTarget(thread); pr != nil || err == nil {
 		t.Fatal("stale report offered for merge")
 	}
 }

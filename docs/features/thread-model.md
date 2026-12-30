@@ -24,7 +24,7 @@ The submitter and owner get `thread.steps` in the dashboard detail and assignmen
 
 A check returns `report.answer` (`good` or `needs_changes`) and `report.results`, one `{id, revision, passed, proof}` for each success criterion, or an empty list if there are none. The check does not tick or change the criteria. Changed criteria make the proof `stale`. For a published change the report records the commit. Dashboard detail also marks the proof stale when the provider reports a different head during review. An unavailable provider does not confirm freshness.
 
-An unclear answer, missing proof or changed criteria during a check asks the person what to do. The first request for changes goes to the builder, then back to the checker. A second request for changes or a return without file changes asks the person. A good check never merges or completes the ticket.
+An unclear answer, missing proof or changed criteria during a check asks the person what to do. The first request for changes goes to the builder, then back to the checker. A second request for changes or a return without file changes asks the person. A good check never merges or completes the ticket. Approval of a ticket with steps requires a passing check on the latest run for the current criteria and, for a published change, the current pull request commit. If the check is missing or out of date, `POST /v1/threads/{id}/merge` returns `409 stale_check` and leaves the ticket open. Start a new pair with a new key to check again.
 
 ## Waiting for other tickets
 

@@ -131,8 +131,11 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 	if g.doJSON(ctx, http.MethodGet, endpoint, nil, &pr) != nil || pr.Merged == nil {
 		return nil
 	}
+	if !ValidHeadSHA(pr.Head.SHA) {
+		pr.Head.SHA = ""
+	}
 	if *pr.Merged {
-		return &PullRequestReview{State: "merged", By: pr.MergedBy.Login, At: pr.MergedAt, Base: pr.Base.Ref}
+		return &PullRequestReview{State: "merged", By: pr.MergedBy.Login, At: pr.MergedAt, Base: pr.Base.Ref, Head: pr.Head.SHA}
 	}
 	if pr.State == "closed" {
 		return &PullRequestReview{State: "closed", Base: pr.Base.Ref}
@@ -166,9 +169,7 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		if len(reviews) < 100 {
 			review := overallReview(latest)
 			review.Base = pr.Base.Ref
-			if ValidHeadSHA(pr.Head.SHA) {
-				review.Head = pr.Head.SHA
-			}
+			review.Head = pr.Head.SHA
 			return review
 		}
 	}
