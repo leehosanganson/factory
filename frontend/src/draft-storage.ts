@@ -19,6 +19,18 @@ const trayKey = 'factory.drafts.open';
 const foldedKey = 'factory.board.folded';
 const composeKey = 'factory.compose.v1';
 const composeForKey = 'factory.compose.for.v1';
+const pairPrefix = 'factory.last-pair:';
+
+export function saveLastPair(project: string, agent?: string, checker?: string) {
+  write(pairPrefix + project, agent && checker ? JSON.stringify({ agent, checker }) : '');
+}
+
+export function lastPair(project: string) {
+  try {
+    const pair = JSON.parse(read(pairPrefix + project) || 'null');
+    if (typeof pair?.agent === 'string' && typeof pair.checker === 'string') return { agent: String(pair.agent), checker: String(pair.checker) };
+  } catch { /* Ignore unreadable tab data. */ }
+}
 const followupPrefix = 'factory.followup.v1:';
 const answerPrefix = 'factory.answer.v1:';
 const notesPrefix = 'factory.notes.v1:';
@@ -70,6 +82,7 @@ function isDraft(value: unknown): value is StoredDraft {
   if (!value || typeof value !== 'object') return false;
   const row = value as Partial<StoredDraft>;
   return typeof row.key === 'string' && typeof row.requestKey === 'string' && !!row.request && typeof row.request.repository === 'string' && typeof row.request.task === 'string'
+    && (row.request.checker === undefined || typeof row.request.checker === 'string' && !!row.request.agent)
     && (row.request.criteria === undefined || Array.isArray(row.request.criteria) && row.request.criteria.every(line => typeof line === 'string'))
     && (row.request.details === undefined || validDetails(row.request.details))
     && (row.goalID === undefined || typeof row.goalID === 'string');
@@ -117,21 +130,21 @@ export function saveCompose(task: string) {
 }
 
 // The picker value is person:<id>, agent:<name>, or an explicit empty string for No one.
-export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; assignee?: string; assigneeName?: string } {
+export function loadComposeFor(): { project: string; goal: string; details?: TicketDetails; criteria?: string; checker?: string; assignee?: string; assigneeName?: string } {
   try {
-    const { project, goal, details, criteria, assignee, assigneeName } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
+    const { project, goal, details, criteria, assignee, assigneeName, checker } = JSON.parse(read(composeForKey) ?? '{}') as Record<string, unknown>;
     if (typeof project === 'string' && typeof goal === 'string' && (goal || criteria || loadCompose().trim())) {
-      return { project, goal, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
+      return { project, goal, checker: typeof checker === 'string' ? checker : undefined, assignee: typeof assignee === 'string' ? assignee : undefined, assigneeName: typeof assigneeName === 'string' ? assigneeName : undefined, criteria: typeof criteria === 'string' ? criteria : undefined, details: validDetails(details) ? details : undefined };
     }
   } catch { /* An unreadable choice is made again. */ }
   // Only a valid older record can borrow a choice from a previous send attempt.
   return { project: '', goal: '', assignee: '' };
 }
 
-export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string) {
+export function saveComposeFor(project: string, goal: string, details?: TicketDetails, criteria?: string, assignee?: string, assigneeName?: string, checker?: string) {
   if (assignee !== undefined || project || goal || criteria || (details && Object.keys(details).length)) {
     try {
-      window.sessionStorage.setItem(composeForKey, JSON.stringify({ project, goal, details, criteria, assignee, assigneeName }));
+      window.sessionStorage.setItem(composeForKey, JSON.stringify({ project, goal, details, criteria, assignee, assigneeName, checker }));
       return;
     } catch { /* A full tab must not leave an older assignee with the new text. */ }
   }
@@ -264,7 +277,7 @@ export function clearUnsentText() {
   setTicketAttempt(null);
   try {
     for (const key of Object.keys(window.sessionStorage)) {
-      if (key.startsWith('factory-notebook-draft:') || key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
+      if (key.startsWith('factory-notebook-draft:') || key.startsWith(settingsPrefix) || key.startsWith(criterionPrefix) || key === draftsKey || key === trayKey || key === composeKey || key === composeForKey || key.startsWith(pairPrefix) || key.startsWith(linkedPrefix) || key.startsWith(followupPrefix) || key.startsWith(answerPrefix) || key.startsWith(stopPrefix) || key.startsWith(notesPrefix)) window.sessionStorage.removeItem(key);
     }
   } catch { /* Nothing readable was stored. */ }
 }

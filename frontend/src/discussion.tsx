@@ -82,10 +82,10 @@ function requestWords(body: string, title: string) {
 }
 
 // The discussion can include a reply even when the run only carries its public fields.
-function RunMessage({ job, agent, publicOnly, entries }: { job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
+function RunMessage({ job, agent, publicOnly, entries, verdict }: { verdict?: string; job: Job; agent?: string; publicOnly: boolean; entries: Entry[] }) {
   const result = entries.find(row => row.kind === 'result' && row.job_id === job.id);
   const question = entries.find(row => row.kind === 'question' && row.job_id === job.id);
-  const reply = result?.body ?? (publicOnly ? undefined : job.reply);
+  const reply = verdict ? verdict === 'good' ? 'Good' : 'Needs changes' : result?.body ?? (publicOnly ? undefined : job.reply);
   const asked = question?.body ?? (publicOnly ? undefined : job.awaiting_answer?.question);
   const author = result ?? question;
   return <>
@@ -169,7 +169,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
   const canReadNow = !!running && steerableNow;
   const steerJob = canReadNow && readNow === 'now' ? running : undefined;
   const linked = links.reduceRight((body, link) => body.slice(0, link.at) + assetLink(link) + body.slice(link.at + link.title.length + 1), text);
-  const eligible = canSendBack(thread, threadJobs, threadReadOnly);
+  const eligible = !thread.steps?.length && canSendBack(thread, threadJobs, threadReadOnly);
   // A running job can finish before the server receives an ordinary comment.
   const ordinary = !answering && !steerJob;
   const replyOnly = ordinary && mentionsAgent(linked, [...choices, ...unavailable]);
@@ -337,7 +337,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
   } : undefined);
   const question = answering && latest && <div className="discussion-question">
-    <RunMessage job={latest} entries={rows} agent={agent} publicOnly={false} />
+    <RunMessage job={latest} verdict={thread.steps?.find(step => step.job_id === latest.id)?.report?.answer} entries={rows} agent={agent} publicOnly={false} />
     {run?.(latest)}
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
@@ -360,7 +360,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     const content = run?.(job);
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
     return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
-      <RunMessage job={job} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
+      <RunMessage job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>
       {content}
     </li>;
   }
@@ -446,7 +446,7 @@ export function Discussion({ assign, heading, side, todo, actionable, run, agent
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
     <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
-    {answering || (decision && !going.length && !replyOnly)
+    {answering || (decision && !thread.steps?.length && !going.length && !replyOnly)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
     {running && canReadNow && <div className="read-choice">

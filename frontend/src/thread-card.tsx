@@ -24,7 +24,7 @@ import { caught, glide, Tracker } from './motion';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { steps?: import('./ticket-steps').TicketStep[]; ticket_turn?: 'build' | 'check' | 'fix' | 'recheck'; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -46,6 +46,13 @@ export function cardReason(thread: Thread) {
   if (thread.delivery && typeof thread.delivery === 'object') return deliveryWords(thread.delivery);
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
+  if (thread.ticket_turn && !thread.completed_at && !thread.stopping) {
+    if (requestStatus(thread).key === 'review') return thread.owner && !thread.owner_mine ? 'Waiting for approval' : 'You approve';
+    if (threadLane(thread) === 'work' && !thread.queued && thread.run_agent) {
+      const action = { build: 'building', check: 'checking', fix: 'fixing a fault', recheck: 'checking again' }[thread.ticket_turn];
+      return `${thread.run_agent} is ${action}`;
+    }
+  }
   switch (threadLane(thread)) {
     case 'attention':
       if (answerPending(thread)) return teammate ? 'Waiting for an answer' : thread.question?.trim() || 'The agent asked you a question';

@@ -1,0 +1,181 @@
+import { expect, test, type Page } from './fixture.js';
+import { openReview, requestID, result, review } from './review-mock.js';
+import { card, mockTickets, signIn, todoRow } from './tickets-mock.js';
+
+const title = 'Keep drafts after a reload';
+const agents = [{ name: 'builder', label: 'Builder', ready: true }, { name: 'tester', label: 'Tester', ready: true }];
+const criteria = ['Reload restores the draft', 'Sending clears the draft'].map((text, i) => ({ id: `line${i}`, text, checked: false, revision: 1 }));
+const pair = { builder: 'Builder', checker: 'Tester' };
+const build = { ...pair, job_id: 'one', agent: 'Builder', kind: 'build', round: 1, state: 'succeeded' };
+const check = { ...build, job_id: 'two', agent: 'Tester', kind: 'check' };
+const fix = { ...build, job_id: 'three', round: 2 };
+const recheck = { ...check, job_id: 'four', round: 2 };
+const report = (good: boolean) => ({ answer: good ? 'good' : 'needs_changes', results: criteria.map(({ id, revision }, index) => ({ id, revision, passed: !index || good, proof: !index ? 'Same text after three reloads.' : good ? 'Empty after sending and reloading.' : 'Sent text returned after reload.' })) });
+const rejected = { ...check, report: report(false) };
+const passed = { ...recheck, report: report(true) };
+const question = 'Two checks asked for changes. What should we do next?';
+const choice = (page: Page) => review(page).getByRole('region', { name: 'Decision' });
+async function open(page: Page, steps: (typeof build & { report?: ReturnType<typeof report>; wait_reason?: string })[], status = 'in_progress') {
+  const jobs = steps.map(({ job_id, agent, state }, i) => result({ id: job_id, agent, status: state, specification: { repository: 'site', task: `${title}\nKeep unsent comments in this browser.` }, changes: undefined, pull_request: undefined, reply: state === 'succeeded' ? ['Drafts survive a reload.', 'Check finished.', 'Fixed: clear the draft on send.', 'Checked again.'][i] : undefined, awaiting_answer: status === 'needs_answer' && i === steps.length - 1 ? { question } : undefined }));
+  return openReview(page, { thread: { steps, title, status, mine: true }, jobs, criteria });
+}
+async function picture(page: Page, name: string) {
+  if (process.env.STEP_PICTURES && !test.info().repeatEachIndex) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `../bin/pictures/${name}-${page.viewportSize()!.width}.png`, animations: 'disabled' });
+  }
+}
+
+test('choose a different checker, require criteria and start both once', async ({ page }, info) => {
+  const state = await mockTickets(page, [], 'alice', agents);
+  await signIn(page, info);
+  await page.locator('#new-request').click();
+  await page.getByLabel('Ticket title', { exact: true }).fill(title);
+  await page.getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Builder' }).click();
+  await page.getByRole('button', { name: 'Check: Skip check' }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Builder' })).toHaveCount(0);
+  await page.getByRole('menuitemradio', { name: 'Tester' }).click();
+  const start = page.getByRole('button', { name: 'Start now', exact: true });
+  await expect(start).toBeDisabled();
+  await page.getByLabel('Success criteria', { exact: true }).fill(criteria.map(row => row.text).join('\n'));
+  await picture(page, '01-new');
+  const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
+  await start.click();
+  const sent = await put;
+  expect(sent.postDataJSON()).toEqual({ agent: 'builder', checker: 'tester' });
+  expect(sent.headers()['idempotency-key']).toBeTruthy();
+  expect(state.created).toHaveLength(1);
+  await expect.poll(() => state.agentPuts.length).toBe(1);
+});
+
+for (const [i, steps, phase] of [
+  [2, [build], 'Building'], [3, [build, check], 'Checking'], [4, [build, rejected, fix], 'Sent back to Builder'], [5, [build, rejected, fix, recheck], 'Checking again'],
+] as const) test(`current turn: ${phase}`, async ({ page }) => {
+  const active = steps.map((item, n) => n === steps.length - 1 ? { ...item, state: 'running' } : item);
+  await open(page, active);
+  await expect(review(page).getByText(phase, { exact: true })).toBeVisible();
+  await expect(review(page).locator('[aria-current=step]')).toContainText(active.at(-1)!.agent);
+  await expect(choice(page)).toHaveCount(0);
+  if (i >= 4) await expect(review(page).getByText(/Sent text returned/)).toBeVisible();
+  await picture(page, `0${i}-turn`);
+});
+
+test('proof survives reload; approve the checked run without merging', async ({ page }) => {
+  const mock = await open(page, [build, rejected, fix, passed], 'done');
+  await page.reload();
+  await expect(review(page).getByText(/Empty after sending/)).toBeVisible();
+  await picture(page, '06-approval');
+  await page.route(`**/threads/${requestID}/approve-steps`, route => {
+    expect(route.request().headers()['if-match']).toBe('"four"');
+    mock.thread.completed_at = '2026-12-21T11:00:00Z';
+    return route.fulfill({ json: { merged: false } });
+  });
+  await choice(page).getByRole('button', { name: 'Approve' }).click();
+  await expect(choice(page)).toHaveCount(0);
+  await expect(review(page).getByText(/Empty after sending/)).toBeVisible();
+  expect(mock.merges).toBe(0);
+  await picture(page, '07-approved');
+});
+
+for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) test(`disagreement at ${width}: both rounds, take over or explicitly restart`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ colorScheme: width === 390 || width === 1180 ? 'dark' : 'light' });
+  const second = report(false);
+  second.results[1].proof = 'Still fails in a fresh tab.';
+  await open(page, [build, rejected, fix, { ...recheck, report: second }], 'needs_answer');
+  const line = review(page).locator('[data-line=line1]');
+  await expect(line).toContainText('Sent text returned after reload.');
+  await expect(line).toContainText('Still fails in a fresh tab.');
+  await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeVisible();
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await picture(page, '08-disagreement');
+  await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { message: 'A newer run started.' } }));
+  await choice(page).getByRole('button', { name: 'Send back' }).click();
+  await expect(choice(page)).toContainText('A newer run started.');
+});
+
+test('take over a disagreement without queuing another agent', async ({ page }) => {
+  const mock = await open(page, [build, rejected, fix, { ...recheck, report: report(false) }], 'needs_answer');
+  let started = false;
+  await page.route('**/threads/*/agent', route => { started = true; return route.abort(); });
+  await page.route('**/threads/*/owner', route => {
+    const { owner } = route.request().postDataJSON();
+    expect(owner).toBeTruthy();
+    mock.thread.owner = owner;
+    mock.thread.owner_mine = true;
+    return route.fulfill({ json: { owner, owner_mine: true } });
+  });
+  await choice(page).getByRole('button', { name: 'Take over' }).click();
+  await expect.poll(() => mock.thread.owner_mine).toBe(true);
+  expect(started).toBe(false);
+  expect(mock.merges).toBe(0);
+});
+
+test('stale or long proof does not grant approval', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const old = report(true);
+  old.results[0].revision = 2;
+  old.results[0].proof = 'x'.repeat(400);
+  await open(page, [build, { ...check, report: old }], 'done');
+  await expect(review(page).getByText('Check out of date')).toBeVisible();
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  expect(await review(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('a lost start answer retries the same ticket and pair', async ({ page }, info) => {
+  const attempts: string[] = [];
+  const starts: string[] = [];
+  await mockTickets(page, [], 'alice', agents);
+  await page.route('**/ui/api/v1/threads', route => {
+    attempts.push(route.request().headers()['idempotency-key']);
+    expect(route.request().postDataJSON()).toMatchObject({ start: false, criteria: ['Works'] });
+    return route.fulfill({ json: { thread: todoRow('saved', title) } });
+  });
+  await page.route('**/threads/saved/agent', route => {
+    starts.push(route.request().headers()['idempotency-key']);
+    return route.abort();
+  });
+  await signIn(page, info);
+  await page.locator('#new-request').click();
+  await page.getByLabel('Ticket title', { exact: true }).fill(title);
+  await page.getByRole('button', { name: /^Assignee:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Builder' }).click();
+  await page.getByRole('button', { name: 'Check: Skip check' }).click();
+  await page.getByRole('menuitemradio', { name: 'Tester' }).click();
+  await page.getByLabel('Success criteria', { exact: true }).fill('Works');
+  await page.getByRole('button', { name: 'Start now', exact: true }).click();
+  await expect(page.getByText(/Ticket saved. Could not confirm/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => starts.length).toBe(2);
+  expect(starts[0]).toBe(starts[1]);
+  expect(attempts).toEqual([attempts[0], attempts[0]]);
+});
+
+for (const state of ['failed', 'canceled']) test(`a ${state} check is not a pass`, async ({ page }) => {
+  await open(page, [build, { ...check, state }], 'done');
+  await expect(choice(page).getByRole('button', { name: 'Send back' })).toBeVisible();
+  await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
+});
+
+test('queued checker needs a compatible Worker', async ({ page }) => {
+  await open(page, [build, { ...check, state: 'queued', wait_reason: 'needs_step_worker' }]);
+  await expect(review(page).getByText('Waiting for a Worker that supports steps.')).toBeVisible();
+});
+
+test('one card names the turn without a decision', async ({ page }, info) => {
+  const row = todoRow('pair', title, { status: 'in_progress', assigned_agent: 'tester' });
+  await mockTickets(page, [{ ...row, ...{ ticket_turn: 'check', run_agent: 'Tester' } }], 'alice', agents);
+  await signIn(page, info);
+  await expect(card(page, 'pair')).toHaveCount(1);
+  await expect(card(page, 'pair')).toContainText('Tester is checking');
+  await expect(card(page, 'pair').getByRole('button', { name: 'Approve' })).toHaveCount(0);
+  await picture(page, '09-board');
+});
+
+test('single agent and read-only tickets have no private step controls', async ({ page }) => {
+  await openReview(page, { thread: { title: 'Find the draft limit', status: 'in_progress' }, readOnly: true, jobs: [result({ agent: 'Builder', status: 'running', pull_request: undefined, changes: undefined })] });
+  await expect(review(page).getByRole('list', { name: 'Ticket steps' })).toHaveCount(0);
+  await expect(choice(page)).toHaveCount(0);
+  await picture(page, '10-single');
+});

@@ -13,6 +13,7 @@ import { Announcer, useAnnounce, announce } from './announcer';
 import { forgetActions, leavePage, leaveToast, notify, runAction, ToastSlot, UndoShortcut } from './actions';
 import { applyCriterion, type CriterionChange, type Criterion } from './ticket-criteria';
 import type { TicketAsset } from './ticket-assets';
+import { startPair } from './ticket-steps';
 import { ThreadBoard, type ThreadRequest } from './thread-board';
 import { ListError, LoadingRows, Page, PageNotices } from './page';
 import { InboxList, type Notification } from './inbox';
@@ -664,12 +665,21 @@ function App() {
     }
   }
   // The first request's page says it was sent in place, so that send leaves no toast (sentShown).
-  async function queueDraft({ details, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
+  async function queueDraft({ details, checker, ...request }: ThreadRequest, key: string, goalID?: string, sentShown = false) {
     const generation = loginGeneration.current;
     const result = await api<{ thread: Thread; job: Job }>('/v1/threads', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(checker ? { ...request, agent: undefined, start: false } : request),
     }, session.csrf);
     if (!mounted.current || loginGeneration.current !== generation) return;
+    if (checker) {
+      try {
+        await startPair(result.thread.id, request.agent!, checker, key + '-steps', session.csrf || '');
+      } catch {
+        void refreshThreads('quiet');
+        throw new Error('Ticket saved. Could not confirm the steps. Retry Send from Drafts.');
+      }
+      if (!mounted.current || loginGeneration.current !== generation) return;
+    }
     // The request exists now, so a failed goal attach is reported rather than retried as a new request.
     let attached = true;
     if (goalID) {
@@ -1137,7 +1147,8 @@ function App() {
     if (!thread || requestStatus(thread).key === 'done') return { ok: false, code: 'thread_closed', message: 'This ticket is already completed.' };
     const id = thread.id; setThreadPending(true);
     const job = threadJobs.at(-1);
-    const merging = threadJobs.find((row) => row.pull_request?.can_merge);
+    const paired = !!thread.steps?.length;
+    const merging = paired ? undefined : threadJobs.find((row) => row.pull_request?.can_merge);
     const result = merging ?? job;
     const documents = result && documentsResult(result);
     try {
@@ -1148,7 +1159,7 @@ function App() {
           const branch = threadJobs.find((row) => row.folder_result?.can_approve)?.folder_result?.other_branch?.open;
           const base = merging?.pull_request?.review?.base;
           const headers = job ? { 'If-Match': '"' + job.id + '"', ...(base && { 'Factory-Expected-Base': encodeURIComponent(base) }), ...(branch && { 'Factory-Open-Branch': encodeURIComponent(branch) }) } : undefined;
-          return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/merge`, { method: 'POST', headers }, session.csrf);
+          return api<{ applying?: boolean; merged?: boolean }>(`/v1/threads/${encodeURIComponent(id)}/${paired ? 'approve-steps' : 'merge'}`, { method: 'POST', headers }, session.csrf);
         },
       });
       if (!outcome.ok) {

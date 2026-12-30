@@ -4,6 +4,7 @@ import { projectHref } from './project-groups';
 import { movable, useTicketFields } from './ticket-fields';
 import { ticketWrites } from './ticket-writes';
 import { TicketMarks } from './ticket-marks';
+import { PairActions, StepLine as TicketStepLine } from './ticket-steps';
 import { CriteriaCount, useCriteria } from './success-criteria';
 import type { CriterionChange } from './ticket-criteria';
 import { useTicketAssets } from './ticket-asset-lists';
@@ -495,6 +496,7 @@ function canApprove(job?: Job) {
 // The server marks the change still waiting after a later run only answered, failed or was stopped.
 function approvalJob(thread: Thread, jobs: Job[]) {
   const { key } = requestStatus(thread);
+  if (thread.steps?.length) return undefined;
   const waiting = jobs.find((job) => job.folder_result?.can_approve || job.pull_request?.can_merge);
   const job = waiting ?? jobs.at(-1);
   // Undelivered work names the ticket Needs you, so ask for it by itself.
@@ -875,7 +877,7 @@ export function RequestReview(props: ReviewProps) {
     if (deciding && focusLost() && !ticket.current?.querySelector('.ticket-choice')) outcome.current?.focus();
   });
   const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged);
-  const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
+  const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged, thread.steps);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
   const review = { ...props, threadRepository, answering, approveThread, notes };
@@ -951,9 +953,10 @@ export function RequestReview(props: ReviewProps) {
         <div className="ticket-facts">
           <div className="request-context">
             <span ref={outcome} tabIndex={-1} className="ticket-state" data-approved={finished || undefined}><StateMark state={status.key} still={started}/><StatusChip status={status} className="status"/></span>
-            {assignment}
+            {!thread.steps?.length && assignment}
             {turn && !ownerTurn && <TurnFace turn={turn}/>}
           </div>
+          <TicketStepLine thread={thread} agents={assign.agents}/>
           <div className="ticket-properties">
             {dated && <Icon name="calendar"/>}
             {threadMetaEditable ? <button type="button" data-ticket-dates hidden={!dated && !extra} className="ticket-chip" aria-expanded={editing === 'dates'}
@@ -1075,7 +1078,9 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const held = delivery?.state === 'held';
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const canStartAgain = !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
+  const pair = thread.steps?.at(-1);
+  const pairedDecision = pair && open && job?.id === pair.job_id && !threadStopping && !['queued', 'running'].includes(pair.state) && (pair.report || stoppedHere);
+  const canStartAgain = !pair && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
   const notesResult = review.notes?.shown ? review.notes : undefined;
@@ -1093,7 +1098,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const notes = useLineNotes(thread.id);
   const writes = useSyncExternalStore(ticketWrites.subscribe, ticketWrites.snapshot);
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
-  const askCheck = !!decided && canAskForCheck(review, decided);
+  const askCheck = !pair && !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
   const checks = useRunChecks(decided && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
@@ -1225,7 +1230,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
       if (item !== job) return null;
       return earlierChange ? <section className="decision-block" aria-label="Latest run">{current}</section> : decision;
     }}
-    decision={deciding ? ({ earlier, showResult, pending, sendBack }) => {
+    decision={pairedDecision ? () => <PairActions key={pair.job_id} thread={thread} assign={review.assign} refresh={review.ticketChanged} approve={review.approveThread} pending={threadPending}/> : deciding ? ({ earlier, showResult, pending, sendBack }) => {
       const back = sendBack && <button type="button" className={held && !approvable && !notesWait ? undefined : 'secondary'} onClick={sendBack}
         aria-label="Send back" aria-describedby={pending ? 'send-back-contents' : undefined}>
         Send back{pending && <small id="send-back-contents"> {pending}</small>}

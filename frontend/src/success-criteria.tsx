@@ -10,6 +10,7 @@ import { carrying, useLayer } from './layer';
 import { caught, glide, Tracker } from './motion';
 import { SlidingList } from './sliding';
 import { criteriaError, criteriaLimit, criterionLines, position, type Criterion, type CriterionChange, type Place } from './ticket-criteria';
+import { CriterionProof, type TicketStep } from './ticket-steps';
 import './success-criteria.css';
 
 type Write = { remove: Criterion } | { text: string; place: Place } | { row: Criterion; place: Place } | { row: Criterion; patch: { checked: boolean } | { text: string } };
@@ -26,7 +27,7 @@ export function CriteriaCount({ rows }: { rows: { checked: boolean }[] }) {
   return <><Icon name="checklist"/><span className="visually-hidden">Success criteria </span>{rows.filter(row => row.checked).length} of {rows.length}</>;
 }
 
-export function useCriteria(id: string, rows: Criterion[], editable: boolean, csrf: string, changed: (id: string, change?: CriterionChange) => Promise<boolean>) {
+export function useCriteria(id: string, rows: Criterion[], editable: boolean, csrf: string, changed: (id: string, change?: CriterionChange) => Promise<boolean>, steps?: TicketStep[]) {
   const [draft, setDraft] = useState<CriterionDraft | undefined>(() => editable ? loadCriterionDraft(id) : undefined);
   // Words kept from an earlier visit wait without taking the focus, and Escape closes the ticket as usual.
   const [resumed, setResumed] = useState(!!draft);
@@ -300,6 +301,7 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
       }}>
       <label><input type="checkbox" checked={checked} disabled={!editable} aria-label={row.text}
         onChange={() => void check(row, !checked)}/></label>
+      <div className="criterion-content">
       {editable ? <button type="button" className="criterion-text quiet" aria-label={`Edit ${row.text}`} aria-disabled={!!draft || busy} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => begin(row)}
         onPointerDown={event => {
           if (event.button !== 0 || busy || draft || rows.length < 2) return;
@@ -311,6 +313,8 @@ export function useCriteria(id: string, rows: Criterion[], editable: boolean, cs
           stopPress.current?.();
           stopPress.current = hold(event, index);
         }} onContextMenu={event => event.preventDefault()}>{row.text}</button> : <span className="criterion-text">{row.text}</span>}
+      {steps && <CriterionProof steps={steps} row={row}/>}
+      </div>
       <Checker row={row}/>
       {editable && (moving === row.id ? <>
         {index > 0 && <IconButton icon="moveUp" label="Move up" onClick={() => move(index, index - 1)}/>}

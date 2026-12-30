@@ -9,11 +9,13 @@ import { ListError } from './page';
 import { Hint } from './hint';
 import { IconButton } from './icons';
 import { Sheet, useShortcut } from './layer';
+import { CheckPicker } from './ticket-steps';
+import { Face } from './face';
 import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
-import { loadCompose, loadComposeFor, loadDrafts, saveCompose, saveComposeFor, saveDrafts, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
+import { lastPair, loadCompose, loadComposeFor, loadDrafts, saveCompose, saveComposeFor, saveDrafts, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
 import { GoalSelect, type GoalRef } from './goals';
 import { useFolderLabel } from './folder-names';
 import { shorten } from './recent-requests';
@@ -109,6 +111,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const [body, setBody] = useState(() => loadCompose().split('\n').slice(1).join('\n'));
   const [saved] = useState(loadComposeFor);
   const [details, setDetails] = useState<TicketDetails>(saved.details ?? {});
+  const [checker, setChecker] = useState(saved.checker ?? '');
   const [criteriaText, setCriteriaText] = useState(saved.criteria ?? '');
   const [showCriteria, setShowCriteria] = useState(!!criteriaText);
   const criteria = criterionLines(criteriaText);
@@ -159,8 +162,8 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
     setAssignee(!hasWords && assignee === agentValue(anyAgent) ? startingAgent(agents) : '');
   }
   const assigneeName = unread ? savedName : selected?.name;
-  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined, hasWords ? assigneeName : undefined),
-    [project, goal, details, criteriaText, hasWords, assignee, assigneeName]);
+  useEffect(() => saveComposeFor(project, goal, details, criteriaText, hasWords ? assignee : undefined, hasWords ? assigneeName : undefined, checker),
+    [project, goal, details, criteriaText, hasWords, assignee, assigneeName, checker]);
   useAnnounce(open && missing && !assignee && 'Assignee unavailable. No one selected.');
   const loadFailure = 'Could not load people.';
   useAnnounce(open && verifyingPerson && peopleError && !peopleError.pending && loadFailure + ' Try again.', 'assertive');
@@ -176,7 +179,8 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const agentPicked = choice.kind === 'agent';
   // Any agent, or the only agent, leaves the choice to Factory, so the request names none.
   const agent = choice.kind === 'agent' && choice.name !== anyAgent && agents?.length !== 1 ? choice.name : '';
-  const reason = assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending || waiting && !adding ? 'Wait for the previous ticket to finish sending.' : '');
+  const checkIssue = checker && (!agent || checker === agent ? 'Choose two different agents.' : !criteria.length ? 'Add success criteria for the check.' : !agents?.some(item => item.name === checker && item.ready) ? 'Choose an available checker.' : '');
+  const reason = checkIssue || assignmentBlock({ repositories, agents, queueBlocked }, repository.trim(), agent) || (pending || waiting && !adding ? 'Wait for the previous ticket to finish sending.' : '');
   const projectMissing = !repository.trim();
   // No ticket can be made without a project, by an agent or in Todo.
   const gone = projectGone(repositories, repository.trim());
@@ -188,8 +192,18 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   useKeyboardInset(open);
   useShortcut('c', () => trigger.current?.click());
 
+  function restorePair(project: string) {
+    const pair = lastPair(project);
+    if (pair && agents?.some(item => item.name === pair.agent) && agents.some(item => item.name === pair.checker)) {
+      setAssignee(agentValue(pair.agent));
+      setChecker(pair.checker);
+      setShowCriteria(true);
+    }
+  }
+
   function moveTo(place: { project: string; goal?: GoalRef }) {
     setProject(place.project);
+    if (!hasWords) restorePair(place.project);
     setGoal(place.goal?.id ?? '');
   }
 
@@ -204,6 +218,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
     setMissing(false);
     write('', '');
     setCriteriaText('');
+    setChecker('');
     setShowCriteria(false);
     setDetails({});
     // The person may have left this page while the answer came, so no effect clears these.
@@ -243,7 +258,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
       if (added && label(repository).project) remember(repository);
       return;
     }
-    const request = { ...fields, ...(agent ? { agent } : {}) };
+    const request = { ...fields, ...(agent ? { agent } : {}), ...(checker ? { checker } : {}) };
     onCreate({ key: crypto.randomUUID(), requestKey: crypto.randomUUID(), request, goalID: goal || undefined }, start);
     if (label(repository).project) remember(repository);
     finish();
@@ -253,6 +268,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const saveDraft = <button key="save" type="submit" id="save-draft" className="secondary" aria-disabled={adding || undefined} disabled={!!invalid}>Save draft</button>;
   const templates = <StartFromTemplate key="templates" id="draft-template" project={repository} onPick={template => {
     fill(template.task);
+    setChecker('');
     if (agents?.some(agent => agent.name === template.agent)) setAssignee(agentValue(template.agent));
   }}/>;
 
@@ -261,6 +277,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
       onOpen();
       leaveToast();
       const start = takeNextStart();
+      if (!start && !hasWords && repository) restorePair(repository);
       returnTo.current = start && 'folders' in start ? start.returnTo : undefined;
       setOffer(null);
       if (start && 'folders' in start) {
@@ -271,6 +288,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
         if (start.project) setProject(start.project);
         setGoal('');
         fill(start.task);
+        setChecker('');
         setCriteriaText('');
         setShowCriteria(false);
         setDetails({});
@@ -308,9 +326,9 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
         </div>}
         <div className="draft-chips">
           <div className="composer-project" data-state={!projectReason ? 'set' : gone || task.trim() ? 'needed' : 'empty'}>
-            <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); }}/>
+            <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); if (!agent && !checker && agentPicked) restorePair(value); }}/>
           </div>
-          <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>
+          {!agent && !checker && <AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={setAssignee}/>}
           {!showCriteria && <IconButton icon="checklist" label="Add success criteria" onClick={() => {
             setShowCriteria(true);
             requestAnimationFrame(() => document.getElementById('draft-criteria')?.focus());
@@ -318,6 +336,17 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           <DraftFields details={details} labels={labels} change={setDetails}/>
           <GoalSelect id="draft-goal" repository={repository} value={goal} current={startGoal?.id === goal ? startGoal : undefined} onChange={setGoal} hideWhenEmpty hideLabel/>
         </div>
+        {(agent || checker) && <div className="step-pickers">
+          <div><small>Build</small><AssigneePicker id="draft-assignee" value={assignee} options={options} onPick={value => {
+            setAssignee(value);
+            if (!options.find(option => option.value === value)?.choice || value === agentValue(checker)) setChecker('');
+          }}/></div>
+          <div><small>Check</small><CheckPicker agents={agents} builder={agent} checker={checker} change={value => {
+            setChecker(value);
+            if (value) setShowCriteria(true);
+          }}/></div>
+          {checker && <div><small>Approve</small><span><Face name="You" captioned/>You</span></div>}
+        </div>}
         {verifyingPerson && peopleError && <ListError message={loadFailure} {...peopleError}/>}
         <ResultDestination project={repository}/>
         {(offer || (restored && hasWords)) && <p className="draft-kept" role="note">Draft kept{offer && <button type="button" className="quiet" onClick={() => {
@@ -326,7 +355,7 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
           field.current?.focus();
         }}>Move to {offer.goal?.name ?? label(offer.project).text}</button>}</p>}
         {projectReason && <p className={gone ? 'draft-error' : 'sr-only'} id="project-reason" data-message={gone ? 'error' : undefined}>{projectReason}</p>}
-        {reason && reason !== projectReason && <p className={queueBlocked || pending || waiting ? 'muted disabled-reason' : 'sr-only'} id="assign-reason">{reason}</p>}
+        {reason && reason !== projectReason && <p className={checkIssue || queueBlocked || pending || waiting ? 'muted disabled-reason' : 'sr-only'} id="assign-reason">{reason}</p>}
         {ticketError && <p className="draft-error" data-message="error">{ticketError}</p>}
         {open && <ToastSlot rank={2} scope={composerScope}/>}
         <div className="request-foot"><div className="composer-actions request-send">
