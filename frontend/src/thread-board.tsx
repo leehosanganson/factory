@@ -15,7 +15,7 @@ import { cardMove, gapsFor, laneOrder, ownQuestion, priorities, priorityName, th
 import { matchesDueFilter, type DueFilter } from './due-dates';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, IconLink, Tooltip, type IconName } from './icons';
-import { MenuButton, useLayer, useShortcut } from './layer';
+import { MenuButton, useLayer, useMenuOpening, useShortcut } from './layer';
 import { dockedReview, phoneLayout } from './layout';
 import { personWorking, requestStatus, StateMark, statuses, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
@@ -216,7 +216,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
   const [priorityFilter, setPriorityFilter] = useState('any');
   // labelFilter is any, none, or is:<label>.
   const [labelFilter, setLabelFilter] = useState('any');
-  const [cardMenu, setCardMenu] = useState<{ thread: Thread; view: CardMenuView } | null>(null);
+  const { opening: cardMenu, begin: setCardMenu, close: closeCardMenu } = useMenuOpening<{ thread: Thread; view: CardMenuView }>();
   const quick = useQuickTickets();
   const quickButton = useRef<HTMLButtonElement>(null);
   const wide = useNarrowScreen(dockedReview);
@@ -495,10 +495,10 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     trigger?.click();
     openingForWork.current = undefined;
   }
-  function moveCard(thread: Thread, move: Move) {
+  function moveCard(thread: Thread, opening: Thread, move: Move) {
     const { id } = thread;
-    if (move === 'working') return assignCard(id, thread);
-    if (move === 'todo') return void assign?.work?.(thread, false);
+    if (move === 'working') return assignCard(id, opening);
+    if (move === 'todo') return void assign?.work?.(opening, false);
     const group = threadLane(thread);
     const [first, last] = spots(id, group);
     const at = laneRows(group).findIndex((row) => row.id === id);
@@ -510,6 +510,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     if (sortOrder !== 'newest') return working;
     const [first, last] = spots(thread.id, group);
     const at = laneRows(group).findIndex((row) => row.id === thread.id);
+    if (at < 0 || folded.includes(group)) return [];
     return [...working, ...(at > first ? ['top', 'up'] as const : []), ...(at < last - 1 ? ['down', 'bottom'] as const : [])];
   }
   const { drag, landing, handlers } = useBoardMove(kanban, {
@@ -523,7 +524,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
     onStart: () => {
       setHeld(threads);
       // The long press that lifts a card opened its menu first.
-      setCardMenu(null);
+      closeCardMenu();
     },
     onEnd: () => setHeld(null),
     onReorder: place,
@@ -759,7 +760,7 @@ export function ThreadBoard({ loading = false, subtitle, messages, intro, label,
       </div>
       {cardMenu && menuThread && <CardMenu thread={menuThread} canMark={editable(menuThread)}
         tools={{ submitter: !!onScope, asking, sending: asking !== null, onSelect, onCheck: onAskCheck && checkCard }} view={cardMenu.view} onView={(view) => setCardMenu({ ...cardMenu, view })} moves={editable(menuThread) ? movesFor(menuThread) : []}
-        onMove={(move) => moveCard(cardMenu.thread, move)} assign={assign} returnFocus={() => openButton(menuThread.id)} onClose={() => setCardMenu(null)}/>}
+        onMove={(move) => moveCard(menuThread, cardMenu.thread, move)} assign={assign} returnFocus={() => openButton(menuThread.id)} onClose={closeCardMenu}/>}
       {footer}
     </div>
     {children}

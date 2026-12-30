@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useAnnounce } from './announcer';
 import { Icon, IconButton } from './icons';
 import { ToolsAndSkills, useAgentProfile } from './agent-tools';
-import { Sheet, useLayer } from './layer';
+import { Sheet, useLayer, useMenuOpening } from './layer';
 import { useNarrowScreen } from './phone-fold';
 import { phoneLayout } from './layout';
 import { runAction } from './actions';
@@ -138,8 +138,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
 }) {
   const phone = useNarrowScreen(phoneLayout);
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
-  // Keep the handler and its ticket from when the choice began, even across live refreshes.
-  const [choice, setChoice] = useState<PickerChoice>();
+  const { opening: choice, begin: setChoice, close: dismiss } = useMenuOpening<PickerChoice>();
   const open = !!choice;
   const begin = () => setChoice(onOpen?.() ?? { value, onPick });
   const [inspected, setInspected] = useState('');
@@ -151,7 +150,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   const menu = useRef<HTMLDivElement>(null);
   const clickedAway = useRef(false);
   const selected = options.find((option) => option.value === value) ?? (placeholder ? { value: '', name: placeholder, agent: false } : options[0]);
-  const close = () => { setChoice(undefined); setQuery(''); setInspected(''); };
+  const close = useCallback(() => { dismiss(); setQuery(''); setInspected(''); }, [dismiss]);
   const checked = () => menu.current?.querySelector<HTMLElement>('[aria-checked="true"]:not(:disabled)') ?? menu.current?.querySelector<HTMLElement>('button:not(:disabled)');
   // The Board and a ticket's side scroll, so an absolute list would be cut off by them. On a ticket the list also has to
   // lie above the dialog, so it goes to the browser's top layer.
@@ -198,7 +197,7 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [open, phone]);
+  }, [open, phone, close]);
 
   function pick(option: AssigneeOption) {
     recent.current = [option.value, ...recent.current.filter(value => value !== option.value)].slice(0, 3);

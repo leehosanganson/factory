@@ -142,6 +142,43 @@ for (const method of ['More', 'keyboard', 'drag', 'face']) test('assignment acro
   await expect(ticket.getByRole('button', { name: /Assignee: Claude Code/ })).toBeVisible();
 });
 
+test('More reorders in the current lane after a refresh', async ({ page }, info) => {
+  await page.setViewportSize(laptop);
+  const rows = boardRows();
+  const state = await mockTickets(page, rows);
+  const events = await mockEvents(page);
+  await signIn(page, info);
+  await card(page, 'a').hover();
+  await card(page, 'a').getByRole('button', { name: 'More' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Move to Working' })).toBeVisible();
+  Object.assign(rows[0], { status: 'in_progress', updated_at: new Date().toISOString() });
+  await events.send(['a']);
+  await expect.poll(() => order(page, 'work')).toEqual(['Alpha', 'Whiskey']);
+  await page.getByRole('menuitem', { name: 'Move down' }).click();
+  await expect.poll(() => state.fieldPuts).toEqual([{ id: 'a', field: 'position', body: { above: 'w', below: null } }]);
+  await expect.poll(() => order(page, 'work')).toEqual(['Whiskey', 'Alpha']);
+});
+
+test('More offers no reorder after a refresh filters the card out', async ({ page }, info) => {
+  await page.setViewportSize(laptop);
+  const rows = boardRows();
+  rows[1].title = 'Alpha two';
+  await mockTickets(page, rows);
+  const events = await mockEvents(page);
+  await signIn(page, info);
+  await page.locator('.filter-button').click();
+  await page.getByLabel('Search tickets').fill('Alpha');
+  await card(page, 'a').hover();
+  await card(page, 'a').getByRole('button', { name: 'More' }).click();
+  const down = page.getByRole('menuitem', { name: 'Move down' });
+  await expect(down).toBeVisible();
+  Object.assign(rows[0], { title: 'Echo', task: 'Echo', updated_at: new Date().toISOString() });
+  await events.send(['a']);
+  await expect(card(page, 'a')).toHaveCount(0);
+  await expect(down).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Move to bottom' })).toHaveCount(0);
+});
+
 test('drags a card into a gap its own size, and Z puts it back', async ({ page }, info) => {
   const state = await open(page, info);
   expect(await order(page)).toEqual(['Alpha', 'Bravo', 'Charlie']);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { IconButton, type IconName } from './icons';
 import { announce } from './announcer';
@@ -366,19 +366,29 @@ function AfterClose({ run }: { run: () => void }) {
   return null;
 }
 
+// Keep the choice and its handler from when the menu opened, not from a later refresh.
+export function useMenuOpening<T>() {
+  const [opening, begin] = useState<T>();
+  const close = useCallback(() => begin(undefined), []);
+  return { opening, begin, close };
+}
+
 // MenuButton is a small popover menu: the trigger toggles it, arrow keys move between its items, and
 // Escape or choosing an item closes it and puts focus back on the trigger. Tabbing or clicking away closes
 // it without moving focus.
-export function MenuButton({ label, icon = 'more', text, className, menuClassName, disabled, children }: {
+export function MenuButton({ label, icon = 'more', text, className, menuClassName, disabled, captureOnOpen, children }: {
   label: string;
   icon?: IconName;
   text?: string;
   className?: string;
   menuClassName?: string;
   disabled?: boolean;
+  captureOnOpen?: boolean;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const { opening, begin, close: dismiss } = useMenuOpening<{ items?: ReactNode }>();
+  const open = !!opening;
+  const show = () => begin({ items: captureOnOpen ? children : undefined });
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -386,7 +396,7 @@ export function MenuButton({ label, icon = 'more', text, className, menuClassNam
   // clicked instead of pulling it back to the trigger.
   const clickedAway = useRef(false);
   const close = () => {
-    setOpen(false);
+    dismiss();
     trigger.current?.focus();
   };
   useLayer(menu, open, { close, initialFocus: 'none', leaveFocus: () => clickedAway.current });
@@ -396,11 +406,11 @@ export function MenuButton({ label, icon = 'more', text, className, menuClassNam
     function onPointerDown(event: PointerEvent) {
       if (wrapper.current?.contains(event.target as Node)) return;
       clickedAway.current = true;
-      setOpen(false);
+      dismiss();
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [open]);
+  }, [open, dismiss]);
   function move(event: ReactKeyboardEvent, from: HTMLElement | null) {
     const root = menu.current;
     if (!root || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -414,12 +424,12 @@ export function MenuButton({ label, icon = 'more', text, className, menuClassNam
   }
   const triggerProps = {
     ref: trigger, disabled, 'aria-expanded': open,
-    onClick: () => setOpen(!open),
+    onClick: () => open ? dismiss() : show(),
     onKeyDown: (event: ReactKeyboardEvent) => {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
       if (!open) {
         event.preventDefault();
-        setOpen(true);
+        show();
         requestAnimationFrame(() => menu.current && focusable(menu.current)[event.key === 'ArrowUp' ? focusable(menu.current).length - 1 : 0]?.focus());
         return;
       }
@@ -427,12 +437,12 @@ export function MenuButton({ label, icon = 'more', text, className, menuClassNam
     },
   };
   return <div className={className} ref={wrapper} onBlur={(event) => {
-    if (open && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    if (open && !event.currentTarget.contains(event.relatedTarget)) dismiss();
   }}>
     {text ? <button type="button" className="page-create" aria-label={label} {...triggerProps}>{text}</button>
       : <IconButton icon={icon} label={label} title={label} {...triggerProps}/>}
     {open && <div ref={menu} className={menuClassName}
       onKeyDown={(event) => move(event, document.activeElement as HTMLElement)}
-      onClick={(event) => { if ((event.target as HTMLElement).closest('button, a')) close(); }}>{children}</div>}
+      onClick={(event) => { if ((event.target as HTMLElement).closest('button, a')) close(); }}>{opening.items ?? children}</div>}
   </div>;
 }

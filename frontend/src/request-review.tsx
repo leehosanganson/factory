@@ -995,7 +995,7 @@ export function RequestReview(props: ReviewProps) {
         {criteria.jump}
         <AssetTag type="Ticket" id={thread.asset_id}/>
       </TicketHeader>
-      {started && canAssign && <MoreMenu disabled={props.threadPending || assign.pending?.has(thread.id)}>
+      {started && canAssign && <MoreMenu captureOnOpen disabled={props.threadPending || assign.pending?.has(thread.id)}>
         <button type="button" onClick={() => void assign.work?.(thread, false)}>Move to Todo</button>
       </MoreMenu>}
       <ShownResults value={shown}>
@@ -1036,8 +1036,8 @@ type Frame = { heading: ReactNode; side: ReactNode; details: ReactNode };
 type NotesResult = { job: Job; decision: NotebookDecision; shown: boolean; waits: boolean };
 type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; notes?: NotesResult };
 // MoreMenu holds actions outside the primary decision.
-function MoreMenu({ disabled, children }: { disabled?: boolean; children: ReactNode }) {
-  return <TicketHeader><MenuButton label="More actions" className="close-options" menuClassName="page-more-menu close-options-menu" disabled={disabled}>{children}</MenuButton></TicketHeader>;
+function MoreMenu({ disabled, captureOnOpen, children }: { disabled?: boolean; captureOnOpen?: boolean; children: ReactNode }) {
+  return <TicketHeader><MenuButton captureOnOpen={captureOnOpen} label="More actions" className="close-options" menuClassName="page-more-menu close-options-menu" disabled={disabled}>{children}</MenuButton></TicketHeader>;
 }
 const CheckSetupLink = () => <a href="#settings/checks">Set up checks in Settings</a>;
 
