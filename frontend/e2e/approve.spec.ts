@@ -261,7 +261,7 @@ test.describe('Approve on the review sheet', () => {
     [{ status: 409, code: 'checks_failed', message: 'Checks failed on GitHub. Send it back for changes.' }, true],
     [{ status: 409, code: 'review_required', message: 'GitHub needs an approving review before this can merge.' }, true],
     [{ status: 409, code: 'conflicts', message: 'This change conflicts with newer work. Send it back to fix the conflicts.' }, true],
-    [{ status: 409, code: 'behind', message: 'This change is behind the main branch. Update it on GitHub, then try again.' }, true],
+    [{ status: 409, code: 'behind', message: 'This change is behind the project. Refresh the ticket and choose Update. If it is not offered, update on GitHub.' }, true],
     [{ status: 409, code: 'branch_changed', message: 'The pull request changed after this run. Review it on GitHub.' }, false],
     [{ status: 422, code: 'not_permitted', message: "Factory's GitHub access may not merge this pull request." }, true],
     [{ status: 409, code: 'merge_in_progress', message: 'This request is already being approved.' }, true],
