@@ -159,6 +159,10 @@ func checkReviewPollProgress(t *testing.T, backend, scenario string) {
 			break
 		}
 	}
+	initial, err := store.GetThread(oldest)
+	if err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now().Truncate(time.Second)
 	run := func(minutes int, done bool, want ...int) {
 		t.Helper()
@@ -186,6 +190,9 @@ func checkReviewPollProgress(t *testing.T, backend, scenario string) {
 		h.config.GitHubReviewer = restprovider.NewGitHubPublisherWithTokenPushAt(host.URL, mergeToken, host.Client(), nil)
 		h.checkMergedReviews(t.Context(), store)
 		current, err := store.GetThread(oldest)
+		if !done && !current.Thread.UpdatedAt.Equal(initial.Thread.UpdatedAt) {
+			t.Fatalf("minute %d: poll changed update time from %v to %v", minutes, initial.Thread.UpdatedAt, current.Thread.UpdatedAt)
+		}
 		if err != nil || int(reads.Load()) != len(want) || (current.Thread.CompletedAt != nil) != done {
 			t.Fatalf("minute %d: %d reads, completion %v, error %v; want %d reads, done=%v", minutes, reads.Load(), current.Thread.CompletedAt, err, len(want), done)
 		}

@@ -8,6 +8,14 @@ Feature: Tickets from the first idea to done
     And the project "Garden"
 
   @phone
+  Scenario: Read a formatted comment after reopening a ticket
+    Given the ticket "Order seeds"
+    When I open the ticket "Order seeds"
+    And I comment "## Varieties"
+    And I reload the ticket
+    Then the comment has the heading "Varieties"
+
+  @phone
   Scenario: Come back to the person I chose before sending
     Given "Sam" is on the team
     When I leave the new ticket "Buy seeds" for "Sam" unsent

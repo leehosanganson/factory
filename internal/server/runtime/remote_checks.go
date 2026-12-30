@@ -45,6 +45,7 @@ type remoteCheck struct {
 // explains why, so the evidence never reports a missing check as a pass.
 type remoteCheckPlan struct {
 	checks     []remoteCheck
+	since      string // baseline for the unabridged list passed to checks
 	limitation string
 	// redact hides the run's secrets in what the checks print.
 	redact func(string) string
@@ -237,13 +238,14 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		return evidence, nil
 	}
 	var env []string
-	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: workdir}
+
+	scratch, err := os.MkdirTemp("", "factory-checks-")
+	if err != nil {
+		return evidence, nil
+	}
+	defer os.RemoveAll(scratch)
+	runner := restworkflow.ProcessPipelineCheckRunner{Sandbox: host, StateDir: scratch}
 	if plan.checks[0].Advisory {
-		scratch, err := os.MkdirTemp("", "factory-checks-")
-		if err != nil {
-			return evidence, nil
-		}
-		defer os.RemoveAll(scratch)
 		caches, err := prepareCheckCaches(cacheRoot, workdir)
 		if err != nil {
 			return evidence, nil
@@ -263,20 +265,26 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 			}
 		}()
 		env = advisoryCheckEnvironment(workdir, scratch, caches)
-		runner.StateDir = scratch
 		runner.ReadWrite = []string{caches.xdg, caches.goBuild, caches.goModules, caches.npm}
 	} else {
 		env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + workdir, "PWD=" + workdir}
 	}
+	paths, readErr := checkChangedPaths(ctx, workdir, plan.since)
 	budgetEnd := remoteCheckBudgetEnd(ctx, len(plan.checks))
 	for i, check := range plan.checks {
 		if len(check.Argv) == 0 {
 			return evidence, errors.New("invalid configured check")
 		}
 		printed = checkoutput.Recorder{}
-		outcome := runRemoteCheck(ctx, runner, workdir, check.Argv, env, budgetEnd, &printed)
+		checkEnv, marker, cleanup := checkoutput.Environment(env, scratch, paths, readErr)
+		outcome, skipped := runRemoteCheck(ctx, runner, workdir, check.Argv, checkEnv, marker, budgetEnd, &printed)
+		cleanup()
 		evidence.Checks[i].Outcome = outcome
 		printed.Record(&evidence.Checks[i], plan.redact)
+		if skipped {
+			evidence.Checks[i].Detail = restjobs.VerificationSkippedDetail
+			continue
+		}
 		if outcome == restjobs.VerificationPassed {
 			continue
 		}
@@ -291,29 +299,47 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 	return evidence, nil
 }
 
+// Use the same isolated index as downloads, not the capped evidence or the agent's index.
+func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, error) {
+	base, env, cleanup, err := remoteDownloadIndex(ctx, workdir)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	if since != "" {
+		base, err = remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", since+"^{commit}"))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return remoteChangesGit(ctx, workdir, env, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--").Output()
+}
+
 // runRemoteCheck runs one check under the per-check timeout and the remaining
 // budget. The process group is killed on timeout or cancellation.
-func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, budgetEnd time.Time, printed *checkoutput.Recorder) string {
+func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, marker string, budgetEnd time.Time, printed *checkoutput.Recorder) (outcome string, skipped bool) {
 	if ctx.Err() != nil {
-		return restjobs.VerificationCanceled
+		return restjobs.VerificationCanceled, false
 	}
 	limit := min(remoteCheckTimeout, time.Until(budgetEnd))
 	if limit <= 0 {
-		return restjobs.VerificationNotCompleted
+		return restjobs.VerificationNotCompleted, false
 	}
 	checkCtx, stop := context.WithTimeout(ctx, limit)
 	defer stop()
 	printed.Start()
-	_, err := runner.Run(checkCtx, workdir, argv, printed, env)
+	code, err := runner.Run(checkCtx, workdir, argv, printed, env)
 	switch {
-	case err == nil:
-		return restjobs.VerificationPassed
 	case ctx.Err() != nil:
-		return restjobs.VerificationCanceled
+		return restjobs.VerificationCanceled, false
 	case checkCtx.Err() != nil:
-		return restjobs.VerificationNotCompleted
+		return restjobs.VerificationNotCompleted, false
+	case checkoutput.Skipped(code, marker):
+		return restjobs.VerificationNotCompleted, true
+	case err == nil:
+		return restjobs.VerificationPassed, false
 	default:
-		return restjobs.VerificationFailed
+		return restjobs.VerificationFailed, false
 	}
 }
 

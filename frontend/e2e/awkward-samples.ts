@@ -41,9 +41,9 @@ const report = [
 
 // awkwardReview is what openReview needs for one ticket with a long history: a failed run, a second try, a waiting
 // reply, and a result with many files.
-export const awkwardReview = () => ({
+export const awkwardReview = (merged = false) => ({
   assets: [
-    { group: 'changed', kind: 'pull_request', number: 3, url: 'https://github.com/example/site/pull/3', state: 'merged', at, removable: false },
+    ...(merged ? [{ group: 'changed', kind: 'pull_request', number: 3, url: 'https://github.com/example/site/pull/3', state: 'merged', at, removable: false }] : []),
     ...['changed', 'mentioned'].flatMap((group, index) => Array.from({ length: 30 }, (_, i) => ({
       group, kind: 'page', asset_id: 'A-' + (100 + index * 30 + i), title: i === 0 ? longTitle : i === 1 ? longWord : 'Supplier ' + (i + 1),
       project: 'site', file: group + i + '.md', at: '2026-12-21T11:00:00Z', removable: !index || i % 2 === 0,
@@ -67,7 +67,7 @@ export const awkwardReview = () => ({
   jobs: [
     result({ id: 'failed', status: 'failed', pull_request: undefined, reply: 'The price list was missing.' }),
     result({
-      pull_request: { url: 'https://github.com/example/site/pull/3', number: 3, review: { state: 'merged', by: 'maximiliana-featherstonehaugh', at }, merge_blocked: 'changed' },
+      ...(merged && { pull_request: { url: 'https://github.com/example/site/pull/3', number: 3, review: { state: 'merged', by: 'maximiliana-featherstonehaugh', at }, merge_blocked: 'changed' } }),
       reply: report, verification: { checks: [{ name: 'tests', outcome: 'failed' }, { name: longTitle, outcome: 'passed' }] },
       changes: Array.from({ length: 24 }, (_, i) => ({ path: `suppliers/${'deep/'.repeat(i % 7)}${i % 5 ? 'list' : 'a-very-long-file-name-'.repeat(5)}-${i}.md`, added: i * 97, deleted: i, preview: '' })),
     }),

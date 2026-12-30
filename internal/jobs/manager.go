@@ -268,7 +268,7 @@ func (outcome ProviderOutcome) Equal(other ProviderOutcome) bool {
 type VerificationCheck struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
-	// Detail is one short, plain sentence about a failed check, such as the page and the missing file.
+	// Detail gives a short explanation of a failed, incomplete or skipped check.
 	Detail string `json:"detail,omitempty"`
 	// Description says what an operator-configured command check ran, such as its command line.
 	// Only operators see it; the API removes it from every other view.
@@ -298,6 +298,10 @@ const (
 
 // MaxVerificationDescriptionBytes bounds one check's description of what it ran.
 const MaxVerificationDescriptionBytes = 200
+
+// VerificationSkippedDetail distinguishes a deliberate skip from a timeout
+// without changing the outcomes accepted by older Controllers.
+const VerificationSkippedDetail = "Check skipped."
 
 const (
 	VerificationNotCompleted = "not_completed"

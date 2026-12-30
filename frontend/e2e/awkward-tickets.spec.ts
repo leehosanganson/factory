@@ -21,7 +21,7 @@ for (const [name, width, height] of sizes) test.describe(name, () => {
     });
     test(`a ticket holds a long, awkward history, ${colorScheme}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
-      await openReview(page, awkwardReview());
+      await openReview(page, awkwardReview(true));
       await expect(review(page).getByText('Looks good on my phone.')).toBeVisible();
       await expectNothingBroken(page, '.thread-result');
       if (shots) {

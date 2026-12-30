@@ -8,7 +8,8 @@ const url = (number: number) => `https://github.com/example/site/pull/${number}`
 async function publishResult(page: Page, stage: 'open' | 'merged' | 'changed' | 'pending' | 'both') {
   const at = new Date(Date.now() - 300_000).toISOString();
   const completed = stage === 'merged' || stage === 'both';
-  const thread = { id, status: 'done', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: at, completed_at: completed ? at : undefined };
+  const finished = completed ? new Date().toISOString() : undefined;
+  const thread = { id, status: 'done', title: 'Keep the map in view', project: 'site', created_at: at, updated_at: finished ?? at, completed_at: finished };
   const pull_request = { number: 3, url: url(3), commit, head: stage === 'changed' ? 'b'.repeat(40) : commit,
     review: stage === 'open' ? { state: 'waiting' } : { state: 'merged', by: 'fern', at }, can_merge: stage === 'open',
     merge_blocked: stage === 'changed' || stage === 'pending' ? stage : undefined };
@@ -44,6 +45,9 @@ Then('I see who merged the change and when instead of Approve', async ({ page })
   await expect(request(page, 3)).toHaveAttribute('href', url(3));
   await expect(review(page).getByText(/Merged by @fern/)).toContainText('5m ago');
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
+});
+Then('the open ticket says it was updated just now', async ({ page }) => {
+  await expect(review(page).getByText('Updated just now', { exact: true })).toBeVisible();
 });
 Then('my unsent comment still says {string}', async ({ page }, text: string) => {
   await expect(comment(page)).toHaveValue(text);

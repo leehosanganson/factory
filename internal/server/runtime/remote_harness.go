@@ -362,10 +362,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() && len(evidence.Limitations) < 4 {
@@ -634,6 +636,10 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
 		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
 		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated
+		if result.Reason == sandbox.CheckNotRun && result.DurationMS > 0 {
+			check.Detail = restjobs.VerificationSkippedDetail
+			continue
+		}
 		if result.Reason == sandbox.CheckMissingTool {
 			evidence.Checks[i].Detail = sandboxMissingToolDetail
 		}

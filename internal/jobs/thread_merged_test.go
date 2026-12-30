@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestCompleteMergedThread(t *testing.T) {
@@ -85,9 +86,14 @@ func TestCompleteMergedThread(t *testing.T) {
 		finish(StatusSucceeded, false)
 		stale(id, first)
 		stale(id, "")
+		watch := watchChanges(t, threads.(ThreadChangeStore))
 		closed, err := store.CompleteMergedThread(id, latest.ID)
 		if err != nil || closed.Thread.CompletedAt == nil || closed.Thread.CompletedBy != "" || closed.Thread.KeptJobID != "" {
 			t.Fatalf("merge: %+v, %v", closed.Thread, err)
+		}
+		watch.expect("merged", id)
+		if !closed.Thread.UpdatedAt.Equal(closed.Thread.CompletedAt.Truncate(time.Microsecond)) || closed.Thread.UpdatedBy != (Changer{}) {
+			t.Fatalf("last update = %v by %+v, completed at %v", closed.Thread.UpdatedAt, closed.Thread.UpdatedBy, closed.Thread.CompletedAt)
 		}
 		if _, err := store.CompleteMergedThread(id, latest.ID); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("duplicate merge: %v", err)

@@ -88,6 +88,35 @@ func TestMemoryReviewStore(t *testing.T) {
 	checkReview(t, store, id, 7, ReviewRecord{})
 }
 
+func checkReviewUpgrade(t *testing.T, store reviewTestStore, db *sql.DB, ledger string, migrate func(context.Context) error) {
+	t.Helper()
+	for _, stmt := range append(rewindReviews(), `DELETE FROM `+ledger+` WHERE name LIKE '%job_reviews.sql'`) {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	job, _, err := store.Admit("previous", Request{Repository: "widget", Task: "work"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finishNextJob(t, store)
+	before, err := store.History(job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.History(job.ID)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("job history changed on upgrade: %v", err)
+	}
+	if err := store.SaveReview(t.Context(), job.ID, 7, mergedReviewFixture()); err != nil {
+		t.Fatal(err)
+	}
+	checkReview(t, store, job.ID, 7, mergedReviewFixture())
+}
+
 func TestSQLiteReviewStoreRestart(t *testing.T) {
 	path := filepath.Join(privateSQLiteDir(t), "reviews.db")
 	open := func() *SQLiteStore {
@@ -98,6 +127,7 @@ func TestSQLiteReviewStoreRestart(t *testing.T) {
 		return store
 	}
 	store := open()
+	checkReviewUpgrade(t, store, store.db, "factory_schema_migrations", store.migrate)
 	id := checkReviews(t, store)
 	if err := store.CloseStore(); err != nil {
 		t.Fatal(err)
@@ -110,6 +140,7 @@ func TestSQLiteReviewStoreRestart(t *testing.T) {
 
 func TestPostgresReviewStore(t *testing.T) {
 	store := postgresTicketStoreWithConfig(t, testConfig())
+	checkReviewUpgrade(t, store, store.db, "factory_rest_schema_migrations", store.migrate)
 	id := checkReviews(t, store)
 	checkReviewDeletion(t, store, store.db, id)
 }

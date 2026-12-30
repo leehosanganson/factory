@@ -9,6 +9,7 @@ Feature: Finish a ticket by merging the reviewed work
     And I leave the comment "Check the legend too" unsent
     And Fern merges the reviewed change on GitHub
     Then the ticket is done
+    And the open ticket says it was updated just now
     And I see who merged the change and when instead of Approve
     And my unsent comment still says "Check the legend too"
 
