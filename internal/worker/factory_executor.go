@@ -338,7 +338,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		if result.Err == nil || e.recordVerificationEvidence == nil {
 			return
 		}
-		if jobCtx.Err() == context.DeadlineExceeded && !failure.PushRefused() && failure != restjobs.FailureSecret {
+		if jobCtx.Err() == context.DeadlineExceeded && !failure.PublicationRefused() && failure != restjobs.FailureSecret {
 			failure = restjobs.FailureTimeout
 		}
 		if failure != "" {
@@ -562,7 +562,10 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 		result.ProviderWriteMayHaveDispatched = true
 		published, err := e.provider.Publish(jobCtx, restprovider.PublishRequest{JobID: job.ID, Repository: repository, Worktree: workspace.WorktreePath, Branch: branch, Commit: commit, Title: change.Title(), Summary: change.Summary(), BaseBranch: e.server.Provider.BaseBranch})
 		if err != nil {
-			if errors.Is(err, restprovider.ErrPushRefused) {
+			var refusal restprovider.ReviewRefusal
+			if errors.Is(err, restprovider.ErrDescriptionRefused) && errors.As(err, &refusal) {
+				failure = restjobs.Failure(refusal)
+			} else if errors.Is(err, restprovider.ErrPushRefused) {
 				failure = restjobs.FailurePushRefused
 				if errors.Is(err, restprovider.ErrWorkflowPermission) {
 					failure = restjobs.FailureWorkflowPermission

@@ -98,8 +98,8 @@ func TestGitLabPublishLoginRefused(t *testing.T) {
 	git := newFakeGitLabGit(t)
 	r := gitLabTestRequest()
 	r.Worktree, r.Commit = gitLabPushWorktree(t)
-	p := newGitLabPublisher(git.server.URL, "wrong", git.server.Client(), func(ctx context.Context, token, repo, dir, branch, commit string) error {
-		return GitPushBranchToGitLab(ctx, git.remote(git.caFile), token, repo, dir, branch, commit)
+	p := newGitLabPublisher(git.server.URL, "wrong", git.server.Client(), func(ctx context.Context, token, repo, dir, branch, commit string) (string, error) {
+		return pushGitLabBranch(ctx, git.remote(git.caFile), token, repo, dir, branch, commit)
 	})
 	if _, err := p.Publish(t.Context(), r); err != ErrPushRefused {
 		t.Fatal("expected a fixed refusal error")
@@ -136,7 +136,9 @@ func TestPublishLostAPIResponseAfterPush(t *testing.T) {
 				push := func(ctx context.Context, token, repo, dir, branch, commit string) error {
 					return GitPushBranchToClone(ctx, token, bare, repo, dir, branch, commit)
 				}
-				var p Publisher = newGitLabPublisher(server.URL, "secret", server.Client(), push)
+				var p Publisher = newGitLabPublisher(server.URL, "secret", server.Client(), func(ctx context.Context, token, repo, dir, branch, commit string) (string, error) {
+					return "", push(ctx, token, repo, dir, branch, commit)
+				})
 				if name == "github" {
 					p = NewGitHubPublisherWithTokenPushAt(server.URL, "secret", server.Client(), push)
 				}

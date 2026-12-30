@@ -210,12 +210,8 @@ func TestGitHubPublisherDoesNotInspectOrRetryAfterFailedCreateOrUpdate(t *testin
 				return http.DefaultTransport.RoundTrip(request)
 			})
 			publisher := newGitHubPublisher("secret", &http.Client{Transport: transport}, server.URL, func(context.Context, string, string, string) error { return nil })
-			out, err := publisher.Publish(ctx, PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "title", BaseBranch: "main"})
-			if tc.method == http.MethodPatch && tc.failure != "mismatch" {
-				if err != nil || out.Number != 19 || out.Commit != "commit-sha" {
-					t.Fatalf("lost confirmed request: %+v %v", out, err)
-				}
-			} else if !errors.Is(err, ErrUncertain) {
+			_, err := publisher.Publish(ctx, PublishRequest{JobID: testJobID, Repository: "acme/widget", Worktree: "/tmp/worktree", Commit: "commit-sha", Title: "title", BaseBranch: "main"})
+			if !errors.Is(err, ErrUncertain) {
 				t.Fatalf("Publish() error=%v, want ErrUncertain", err)
 			}
 			if gets != 1 || writes != 1 {

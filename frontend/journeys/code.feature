@@ -42,6 +42,32 @@ Feature: Work on code in a folder
     When I approve the result
     Then Factory asks me to confirm approval
 
+  @phone
+  Scenario Outline: The correction arrives without a manual check on <host>
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket while Factory checks the correction on "<host>"
+    Then I see "<host>" being checked without a failure or a decision
+    When the service confirms the correction
+    Then the correction is ready for review
+
+    Examples:
+      | host   |
+      | GitHub |
+      | GitLab |
+
+  @phone
+  Scenario Outline: The service refuses the description update on <host>
+    Given a Factory that is ready for work
+    And I am signed in
+    When I open a ticket where "<host>" denied the description update
+    Then I see why the text did not change even though the commit arrived
+
+    Examples:
+      | host   |
+      | GitHub |
+      | GitLab |
+
   Scenario: Someone pushes another commit after Factory checks the change
     Given a Factory that is ready for work
     And I am signed in

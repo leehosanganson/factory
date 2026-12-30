@@ -40,6 +40,39 @@ Then('I can review PR number 3 before approving', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
 });
 
+const correctionPath = '**/ui/api/v1/threads/confirm-push';
+When('I open a ticket while Factory checks the correction on {string}', ({ page }, host: string) => openCorrection(page, host, false));
+When('I open a ticket where {string} denied the description update', ({ page }, host: string) => openCorrection(page, host, true));
+async function openCorrection(page: Page, host: string, denied: boolean) {
+  const at = new Date().toISOString();
+  const thread = { id: 'confirm-push', mine: true, status: 'done', title: 'Fix the greeting', project: 'site', created_at: at, updated_at: at };
+  const delivery = { job_id: 'run-2', ...(denied
+    ? { state: 'refused', can_retry: true, reason: 'description_permission', message: 'The commit arrived, but the description was not updated. Access was denied. Check permissions.' }
+    : { state: 'sending', checking: true }), provider: host.toLowerCase(), tries: 1, at, computer: { online: true } };
+  const job = { id: delivery.job_id, created_at: at, updated_at: at, reply: 'Changed the greeting.', specification: { repository: 'site', task: thread.title }, verification: { checks: [{ name: 'tests', outcome: 'passed' }] } };
+  const pull_request = { number: 3, url: host === 'GitHub' ? 'https://github.com/example/site/pull/3' : 'https://gitlab.com/example/site/-/merge_requests/3', commit: checkedCommit, review: { state: 'waiting' } };
+  if (!denied) await page.route(correctionPath, route => route.fulfill({ json: { thread, jobs: [{ ...job, status: 'succeeded', pull_request }] } }));
+  await page.route(correctionPath, route => route.fulfill({ json: { thread: { ...thread, outcome: 'failed', delivery }, jobs: [{ ...job, status: 'failed', delivery }] } }), denied ? {} : { times: 1 });
+  await page.route(correctionPath + '/entries**', route => route.fulfill({ json: { entries: [], has_more: false } }));
+  await page.evaluate(() => { location.hash = '#request/confirm-push'; });
+}
+Then('I see why the text did not change even though the commit arrived', async ({ page }) => {
+  const ticket = review(page);
+  await expect(ticket.getByText('The commit arrived, but the description was not updated. Access was denied. Check permissions.').first()).toBeVisible();
+  await expect(ticket.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+  await expect(ticket.getByText(/Checking Git|Ready to review/)).toHaveCount(0);
+});
+Then('I see {string} being checked without a failure or a decision', async ({ page }, host: string) => {
+  const ticket = review(page);
+  await expect(ticket.getByText('Checking ' + host, { exact: true })).toBeVisible();
+  expect(await ticket.innerText()).not.toMatch(/failed|Needs you|May be on/i);
+  await expect(ticket.getByRole('button', { name: /^(Check GitHub|Check GitLab|Try again|Approve)$/ })).toHaveCount(0);
+});
+When('the service confirms the correction', async ({ page }) => {
+  await expect(review(page).getByText('Checking GitHub').or(review(page).getByText('Checking GitLab'))).toHaveCount(0);
+});
+Then('the correction is ready for review', ({ page }) => expect(review(page).getByText('Ready to review', { exact: true }).first()).toBeVisible());
+
 When('I open a ticket where the pull request changed after the checks', async ({ page }) => {
   const id = 'changed-pull';
   const at = new Date().toISOString();

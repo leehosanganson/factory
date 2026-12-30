@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type GitHubPublisher struct {
@@ -82,7 +83,10 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 		if err != nil {
 			return Outcome{}, err
 		}
-		if pr.Head.SHA != request.Commit || (managedReview(pr.Body) && !strings.Contains(pr.Body, jobMarker(request.JobID))) {
+		// A delayed head can exhaust the read budget before the description
+		// edit. The pinned review and exact new commit prove arrival even
+		// then. An unchanged commit still needs the managed run marker.
+		if pr.Head.SHA != request.Commit || (request.PreviousCommit == request.Commit && managedReview(pr.Body) && !strings.Contains(pr.Body, jobMarker(request.JobID))) {
 			return Outcome{}, ErrPublicationAbsent
 		}
 		return outcomeFor(pr, request, request.Branch), nil
@@ -115,7 +119,7 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 			return Outcome{}, err
 		}
 		if pr.Head.SHA == request.Commit {
-			return g.updateContinuation(ctx, request, pr)
+			return g.updateContinuation(ctx, request, pr, time.Now().Add(confirmWindow))
 		}
 		if pr.Head.SHA != request.PreviousCommit {
 			return Outcome{}, reviewChanged
@@ -151,11 +155,12 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	}
 	if request.PullNumber > 0 {
 		// Read again after the push so edits made during it survive.
-		pr, err := g.readContinuation(ctx, request)
-		if err != nil || pr.Head.SHA != request.Commit {
+		deadline := time.Now().Add(confirmWindow)
+		pr, err := g.confirmedContinuation(ctx, request, deadline)
+		if err != nil {
 			return Outcome{}, ErrUncertain
 		}
-		return g.updateContinuation(ctx, request, pr)
+		return g.updateContinuation(ctx, request, pr, deadline)
 	}
 	endpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls")
 	if err != nil {
@@ -183,15 +188,17 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		}
 	}
 	outcome := outcomeFor(created, request, branch)
-	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
 	if found || request.needsNumber() {
 		patch := request.reviewPatch(created)
 		if patch == nil {
 			return outcome, nil
 		}
 		var updated PullRequest
-		err := g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), patch, &updated)
-		if err == nil && (updated.Number != outcome.Number || !validPullRequest(updated, request, branch)) {
+		status, _, err := g.callJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), patch, &updated)
+		if err != nil {
+			return Outcome{}, descriptionError(status, err)
+		}
+		if updated.Number != outcome.Number || !validPullRequest(updated, request, branch) {
 			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
 		}
 	}
@@ -294,6 +301,9 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 	}
 	defer resp.Body.Close()
 	status := resp.StatusCode
+	if method == http.MethodPatch && status == http.StatusForbidden && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
+		return status, "", ErrUncertain
+	}
 	if status < 200 || status >= 300 {
 		var failure struct {
 			Message string `json:"message"`

@@ -121,7 +121,9 @@ func (f *fakeGitLab) publisher(t *testing.T, push func(context.Context, string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	publisher.push = push
+	publisher.push = func(ctx context.Context, token, repo, dir, branch, commit string) (string, error) {
+		return "", push(ctx, token, repo, dir, branch, commit)
+	}
 	return publisher
 }
 

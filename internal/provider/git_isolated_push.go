@@ -21,7 +21,7 @@ const maxShallowHistory = 100_000
 
 // pushIsolatedCommit shares only objects with the job. Even if the worktree's
 // config changes after origin validation, the authenticated push never reads it.
-func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote string, options, env []string) (result error) {
+func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote string, options, env []string) (previous string, result error) {
 	started := false
 	defer func() {
 		if !started && result != nil {
@@ -29,53 +29,61 @@ func pushIsolatedCommit(ctx context.Context, worktree, commit, branch, remote st
 		}
 	}()
 	if !isGitObjectID(commit) {
-		return errors.New("invalid publication commit")
+		return "", errors.New("invalid publication commit")
 	}
 	// Ask Git without credentials so linked worktrees resolve their shared store.
 	output, err := gitOutput(ctx, worktree, "rev-parse", "--path-format=absolute", "--git-path", "objects")
 	objects := strings.TrimSuffix(output, "\n")
 	if err != nil || !filepath.IsAbs(objects) || strings.ContainsAny(objects, "\r\n") {
-		return errors.New("publication objects unavailable")
+		return "", errors.New("publication objects unavailable")
 	}
 	dir, err := os.MkdirTemp("", "factory-push-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer os.RemoveAll(dir)
 	if err := initPrivateBare(ctx, dir, commit); err != nil {
-		return err
+		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
-		return err
+		return "", err
 	}
 	if err := copyShallowBoundary(ctx, worktree, dir, commit); err != nil {
-		return err
+		return "", err
 	}
 	kind, err := gitOutput(ctx, dir, "cat-file", "-t", commit)
 	if err != nil || kind != "commit\n" {
-		return errors.New("invalid publication commit")
+		return "", errors.New("invalid publication commit")
 	}
 	args := append([]string{"--git-dir=."}, options...)
 	refspec := commit + ":refs/heads/" + branch
 	// These caches in the job's store could name objects outside the commit.
-	args = append(args, "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false", "push", "--porcelain", "--no-follow-tags", remote, refspec)
+	args = append(args, "-c", "core.commitGraph=false", "-c", "pack.useBitmaps=false", "-c", "core.abbrev="+strconv.Itoa(len(commit)), "push", "--porcelain", "--no-follow-tags", remote, refspec)
 	cmd, err := privateGitCommand(ctx, dir, append(env, "LC_ALL=C"), args...)
 	if err != nil {
-		return err
+		return "", err
 	}
 	stdout, err := cmd.Output()
 	started = cmd.Process != nil
 	if err == nil {
-		return nil
+		// Only a fast-forward reports an old..new pair. A fresh branch has no old head.
+		for line := range strings.SplitSeq(string(stdout), "\n") {
+			if summary, ok := strings.CutPrefix(line, " \t"+refspec+"\t"); ok {
+				if previous, next, ok := strings.Cut(summary, ".."); ok && next == commit && isGitObjectID(previous) {
+					return previous, nil
+				}
+			}
+		}
+		return "", nil
 	}
 	// Only this single-ref push can prove that nothing was written. Never
 	// return Git diagnostics: they can contain credentials or remote text.
 	if exit, ok := err.(*exec.ExitError); ok && ctx.Err() == nil {
 		if refusal := pushRefusal(exit.ExitCode(), string(stdout), string(exit.Stderr), remote, refspec); refusal != nil {
-			return refusal
+			return "", refusal
 		}
 	}
-	return errors.New("Git operation failed")
+	return "", errors.New("Git operation failed")
 }
 
 // copyShallowBoundary tells the private repository where the job's history ends.
