@@ -272,8 +272,10 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrInvalidInput
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=$1 AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
-		return ThreadSnapshot{}, Snapshot{}, false, err
+	if request.UpdateOf == "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET completed_by=NULL WHERE id=$1 AND completed_at IS NULL AND completed_by=''`, threadID); err != nil {
+			return ThreadSnapshot{}, Snapshot{}, false, err
+		}
 	}
 	if step != nil {
 		if err = step.save(ctx, tx, jobID); err != nil {
