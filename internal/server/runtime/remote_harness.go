@@ -27,6 +27,18 @@ import (
 // fetched commit can stay; divergent or dirty work must not be reset.
 func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	git := func(args ...string) error { return remoteChangesGit(ctx, worktree, nil, args...).Run() }
+	clean := func() bool {
+		dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
+		return err == nil && dirty == ""
+	}
+	// This ref exists only while a clean checkout moves, before any agent starts. A stop halfway leaves files of the
+	// newer commit, which look like local work. Finish that move first.
+	const moving = "refs/factory/review-advance"
+	if git("show-ref", "--verify", "--quiet", moving) == nil {
+		if !clean() && git("checkout", "--force", "--detach", moving) != nil || git("update-ref", "--no-deref", "-d", moving) != nil {
+			return false
+		}
+	}
 	if git("-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "--", source, head) != nil {
 		return false
 	}
@@ -36,8 +48,9 @@ func advanceReview(ctx context.Context, worktree, source, head string) bool {
 	if git("merge-base", "--is-ancestor", "HEAD", head) != nil {
 		return false
 	}
-	dirty, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "status", "--porcelain", "--untracked-files=all"))
-	return err == nil && dirty == "" && git("checkout", "--no-overwrite-ignore", "--detach", head) == nil
+	return clean() && git("update-ref", "--no-deref", moving, head) == nil &&
+		git("checkout", "--no-overwrite-ignore", "--detach", head) == nil &&
+		git("update-ref", "--no-deref", "-d", moving) == nil
 }
 
 func ticketHistory(prompt, history string) string {
