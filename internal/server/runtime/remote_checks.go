@@ -28,6 +28,8 @@ var remoteCheckTimeout = 15 * time.Minute
 // time remaining when the checks start.
 const remoteCheckBudgetPercent = 40
 
+const checkMainRef = "refs/remotes/origin/main"
+
 // remoteCheck is one command the Worker runs after the harness succeeds.
 // Advisory checks never fail the job; configured checks do.
 type remoteCheck struct {
@@ -318,11 +320,13 @@ func checkChangedPaths(ctx context.Context, workdir, since string) ([]byte, erro
 		return nil, err
 	}
 	defer cleanup()
-	if since != "" {
+	if since == checkMainRef {
+		base, err = remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "merge-base", since, base))
+	} else if since != "" {
 		base, err = remoteChangesOutput(remoteChangesGit(ctx, workdir, nil, "rev-parse", "--verify", since+"^{commit}"))
-		if err != nil {
-			return nil, err
-		}
+	}
+	if err != nil {
+		return nil, err
 	}
 	return remoteChangesGit(ctx, workdir, env, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", base, "--").Output()
 }

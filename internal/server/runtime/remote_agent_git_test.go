@@ -216,7 +216,7 @@ exec '`+real+`' "$@"
 // agentGitController answers the Worker and keeps what it was sent.
 type agentGitController struct {
 	review                     *restjobs.RemotePublicationPolicy
-	gitlab                     bool
+	gitlab, gitLink            bool
 	secretCheck                bool
 	published                  string
 	delivery, shortDeadline    bool
@@ -331,6 +331,9 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
 	claim.Published = controller.published
+	if controller.gitLink {
+		claim.GitProject = &remoteWorkerGitLinkProject{Alias: "widget"}
+	}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
 	if publisher != nil {
 		claim.Publication = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
@@ -356,6 +359,21 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		t.Fatal(err)
 	}
 	return jobID
+}
+
+func TestShallowLinkWarnsAgent(t *testing.T) {
+	source := resolvedTempDir(t)
+	initE2ERepository(t, source)
+	testGit(t, source, "commit", "--allow-empty", "-qm", "second")
+	root := resolvedTempDir(t)
+	testGit(t, source, "clone", "--depth=1", "file://"+source, root)
+	controller := &agentGitController{gitLink: true}
+	var prompt string
+	agent := scriptAgent{script: "test -f README.md && ! git merge-base origin/main HEAD", prompt: &prompt}
+	runScriptAttempt(t, controller, 0, agent, []string{"true"}, root, resolvedTempDir(t), nil)
+	if controller.finished.Status != restjobs.StatusSucceeded || !strings.Contains(prompt, "history is unavailable") {
+		t.Fatalf("shallow run: %s, prompt: %q", controller.finished.Status, prompt)
+	}
 }
 
 func TestReviewCheckout(t *testing.T) {
@@ -388,6 +406,7 @@ func TestReviewCheckout(t *testing.T) {
 			run("checkout", "-q", "--detach", base)
 			mustWrite(t, filepath.Join(root, "gone.txt"), "upstream only\n", 0600)
 			run("commit", "-qam", "advance main")
+			run("branch", "-f", "main", "HEAD")
 			main := strings.TrimSpace(run("rev-parse", "HEAD"))
 			c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: previous}
 			var prompt string
@@ -419,6 +438,61 @@ func TestReviewCheckout(t *testing.T) {
 	}
 }
 
+func correctionClient(t *testing.T, branch string, head *string) *http.Client {
+	t.Helper()
+	return &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
+			t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
+		}
+		fmt.Fprintf(w, `{"number":3,"state":"open","html_url":"https://github.com/acme/widget/pull/3","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, branch, *head)
+	})}}
+}
+
+func TestCorrectionChecksWholePullRequest(t *testing.T) {
+	for _, mode := range []string{"advanced", "rewritten"} {
+		t.Run(mode, func(t *testing.T) {
+			root := resolvedTempDir(t)
+			initE2ERepository(t, root)
+			installChangedCheck(t, root)
+			bare := localPush(t, root)
+			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
+			testGit(t, root, "checkout", "-qb", "feature")
+			writeProjectFiles(t, root, map[string]string{"internal/widget/widget_test.go": "package widget\nimport \"testing\"\nfunc TestFirstRound(t *testing.T) {}\n"})
+			testGit(t, root, "add", ".")
+			testGit(t, root, "commit", "-qm", "first round")
+			head := projectGit(t, root, "rev-parse", "HEAD")
+			testGit(t, root, "push", bare, "HEAD:refs/heads/"+branch)
+			testGit(t, root, "checkout", "-q", "main")
+			if mode == "rewritten" {
+				testGit(t, root, "checkout", "--orphan", "replacement")
+			}
+			testGit(t, root, "commit", "--allow-empty", "-qm", mode)
+			testGit(t, root, "branch", "-M", "main")
+			controller := &agentGitController{delivery: true, review: &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}}
+			agent := scriptAgent{script: "echo correction >> README.md"}
+			publisher := restprovider.NewGitHubPublisherWithTokenPush("fake", correctionClient(t, branch, &head), func(_ context.Context, _, _, _, _, commit string) error {
+				head = commit
+				return nil
+			})
+			runScriptAttempt(t, controller, 1, agent, nil, root, resolvedTempDir(t), publisher)
+			if changes := controller.finished.Evidence.Changes; len(changes) != 1 || changes[0].Path != "README.md" {
+				t.Fatalf("publication must list only the correction: %+v", changes)
+			}
+			checks := controller.finished.Evidence.Checks
+			if len(checks) == 0 || checks[0].Name != "tests" {
+				t.Fatalf("checks: %+v", checks)
+			}
+			if mode == "rewritten" {
+				if checks[0].Outcome != restjobs.VerificationFailed || !strings.Contains(checks[0].Output, "origin/main") {
+					t.Fatalf("missing comparison warning: %+v", checks)
+				}
+			} else if checks[0].Outcome != restjobs.VerificationPassed || !strings.Contains(checks[0].Output, "TestFirstRound") {
+				t.Fatalf("first round omitted: %+v", checks)
+			}
+		})
+	}
+}
+
 func TestCorrectionDelivery(t *testing.T) {
 	for _, mode := range []string{"workflow refusal", "checks cut short"} {
 		t.Run(mode, func(t *testing.T) {
@@ -429,12 +503,7 @@ func TestCorrectionDelivery(t *testing.T) {
 			head := strings.TrimSpace(run("rev-parse", "HEAD"))
 			policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}
 			c := &agentGitController{delivery: true, review: &policy}
-			client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != "GET" || r.URL.Path != "/repos/acme/widget/pulls/3" {
-					t.Errorf("unexpected GitHub request: %s %s", r.Method, r.URL.Path)
-				}
-				fmt.Fprintf(w, `{"number":3,"state":"open","html_url":"https://github.com/acme/widget/pull/3","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, branch, head)
-			})}}
+			client := correctionClient(t, branch, &head)
 			pushes := 0
 			p := restprovider.NewGitHubPublisherWithTokenPush("fake", client, func(_ context.Context, _, _, _, target, commit string) error {
 				pushes++

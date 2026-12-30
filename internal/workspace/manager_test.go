@@ -101,9 +101,37 @@ func TestConcurrentJobStartsInOneCheckout(t *testing.T) {
 	}
 }
 
+func TestPrepareHistoryOnFeatureBranch(t *testing.T) {
+	now := time.Now()
+	manager, repo, _ := testManager(t, &now, nil)
+	gitTest(t, repo, "branch", "-M", "main")
+	base := gitText(t, repo, "rev-parse", "HEAD")
+	gitTest(t, repo, "checkout", "-qb", "feature")
+	gitTest(t, repo, "rm", "original.txt")
+	gitTest(t, repo, "commit", "-qm", "feature")
+	ws, err := manager.Create(testJobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.PrepareHistory(t.Context(), repo, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitText(t, ws.WorktreePath, "merge-base", "origin/main", "HEAD"); got != base {
+		t.Fatalf("feature HEAD substituted for main: got %s, want %s", got, base)
+	}
+	gitTest(t, repo, "branch", "-D", "main")
+	if err := ws.PrepareHistory(t.Context(), repo, "", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runGit(t.Context(), ws.WorktreePath, "merge-base", "origin/main", "HEAD"); err == nil {
+		t.Fatal("comparison still uses a deleted base")
+	}
+}
+
 func TestPrepareHistoryKeepsUnsentWork(t *testing.T) {
 	now := time.Now()
 	manager, repo, _ := testManager(t, &now, nil)
+	gitTest(t, repo, "branch", "-M", "main")
 	old := gitText(t, repo, "rev-parse", "HEAD:original.txt")
 	write := func(dir, text string) {
 		t.Helper()
@@ -135,6 +163,7 @@ func TestPrepareHistoryKeepsUnsentWork(t *testing.T) {
 	}
 	gitTest(t, repo, "checkout", "-q", "--orphan", "replacement")
 	gitTest(t, repo, "commit", "-qm", "unrelated")
+	gitTest(t, repo, "branch", "-M", "main")
 	if err := ws.PrepareHistory(t.Context(), repo, "", "main"); err != nil {
 		t.Fatal(err)
 	}

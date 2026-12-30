@@ -345,7 +345,21 @@ func (w Workspace) PrepareHistory(ctx context.Context, root, review, branch stri
 			return err
 		}
 	}
-	if err := fetch(root, "+HEAD:refs/remotes/origin/"+branch); err != nil {
+	tracking := "refs/remotes/origin/" + branch
+	base, err := gitOutputContext(ctx, root, "rev-parse", "--verify", tracking+"^{commit}")
+	if err != nil {
+		base, err = gitOutputContext(ctx, root, "rev-parse", "--verify", "refs/heads/"+branch+"^{commit}")
+	}
+	shallow, shallowErr := gitOutputContext(ctx, root, "rev-parse", "--is-shallow-repository")
+	if err != nil || shallowErr != nil || shallow == "true" {
+		return runGit(ctx, w.WorktreePath, "update-ref", "--no-deref", "-d", tracking)
+	}
+	if review == "" && base != w.SourceRevision.Commit {
+		if err := fetch(root, "HEAD"); err != nil {
+			return err
+		}
+	}
+	if err := fetch(root, "+"+base+":"+tracking); err != nil {
 		return err
 	}
 	marker, err := os.OpenFile(filepath.Join(w.WorktreePath, ".git", "factory-history"), os.O_CREATE|os.O_EXCL, 0600)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -92,7 +93,7 @@ func TestGitLinkCloneArgsAreHardened(t *testing.T) {
 	for _, want := range []string{
 		"protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false",
 		"core.hooksPath=/dev/null", "credential.helper=", "submodule.recurse=false",
-		"--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules",
+		"--no-checkout", "--depth=1", "--filter=blob:none", "--single-branch", "--no-tags", "--no-recurse-submodules",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("clone args %q lack %q", joined, want)
@@ -125,7 +126,7 @@ func fakeGit(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
 	argvLog := filepath.Join(dir, "argv.log")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argvLog + "\n" + body + "\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" >> " + argvLog + "\n" + body + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestCloneGitLinkRefusesNonPublicHostBeforeGit(t *testing.T) {
 
 func TestCloneGitLinkRunsFilteredHardenedClone(t *testing.T) {
 	publicResolver(t)
-	argvLog := fakeGit(t, `for d; do :; done; mkdir -p "$d"; printf 'x' > "$d/file.txt"`)
+	argvLog := fakeGit(t, `case " $* " in *' clone '*) for d; do :; done; mkdir -p "$d"; printf 'x' > "$d/file.txt";; esac`)
 	dest := filepath.Join(t.TempDir(), "repository")
 	if err := CloneGitLink(context.Background(), "https://gitlab.example.com/group/project.git", dest); err != nil {
 		t.Fatalf("CloneGitLink error = %v", err)
@@ -169,6 +170,52 @@ func TestCloneGitLinkRunsFilteredHardenedClone(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dest, "file.txt")); err != nil {
 		t.Fatalf("clone output missing: %v", err)
+	}
+}
+
+func TestCloneGitLinkHistory(t *testing.T) {
+	publicResolver(t)
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := t.TempDir()
+	runGit(t, source, "init", "-q", "-b", "main")
+	for _, text := range []string{"old", "new"} {
+		if err := os.WriteFile(filepath.Join(source, "file"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runGit(t, source, "add", "file")
+		runGit(t, source, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", text)
+	}
+	oldBlob, err := exec.Command(realGit, "-C", source, "rev-parse", "HEAD^:file").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const link = "https://gitlab.example.com/group/project"
+	for _, filter := range []string{"false", "true"} {
+		t.Run("filter="+filter, func(t *testing.T) {
+			runGit(t, source, "config", "uploadpack.allowFilter", filter)
+			fakeGit(t, `export GIT_ALLOW_PROTOCOL=file
+exec "`+realGit+`" -c "url.file://`+source+`.insteadOf=`+link+`" "$@"`)
+			dest := filepath.Join(t.TempDir(), "repository")
+			if err := CloneGitLink(context.Background(), link, dest); err != nil {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(dest, "file")); err != nil || string(data) != "new" {
+				t.Fatalf("checkout = %q, %v", data, err)
+			}
+			shallow, err := exec.Command(realGit, "-C", dest, "rev-parse", "--is-shallow-repository").Output()
+			if err != nil || (strings.TrimSpace(string(shallow)) == "true") != (filter == "false") {
+				t.Errorf("unexpected shallow state: %q, %v", shallow, err)
+			}
+			if err := exec.Command(realGit, "-C", dest, "rev-parse", "--verify", "HEAD^").Run(); (err == nil) != (filter == "true") {
+				t.Errorf("unexpected parent availability: %v", err)
+			}
+			if err := exec.Command(realGit, "-C", dest, "--no-lazy-fetch", "cat-file", "-e", strings.TrimSpace(string(oldBlob))).Run(); err == nil {
+				t.Error("downloaded historical blob")
+			}
+		})
 	}
 }
 

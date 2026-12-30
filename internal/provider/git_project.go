@@ -48,17 +48,52 @@ func GitUpdateBranch(ctx context.Context, token, origin, branch, path string) er
 	const ref = "refs/factory/base"
 	// The empty alternate refs command keeps the token-bearing fetch from
 	// running Git inside the checkout; refs/factory/have names what it has.
-	args := append(options, "-c", "core.alternateRefsCommand=true", "--git-dir=.", "fetch", "--no-tags", "--", origin, "refs/heads/"+branch+":"+ref)
-	if err := runPrivateGit(ctx, dir, env, args...); err != nil {
+	options = append(options, "-c", "core.alternateRefsCommand=true", "-c", "core.attributesFile=/dev/null",
+		"--git-dir=.", "fetch", "--no-tags", "--filter=blob:none")
+	fetch, err := privateGitCommand(ctx, dir, env, append(options, "--", origin, "refs/heads/"+branch+":"+ref)...)
+	if err != nil {
 		return err
 	}
+	if err := fetch.Run(); err != nil {
+		return errors.New("Git operation failed")
+	}
+	objects, err := gitOutput(ctx, dir, "rev-list", "--objects", "--no-object-names", "--missing=print", ref+"^{tree}")
+	if err != nil {
+		return err
+	}
+	var missing strings.Builder
+	for line := range strings.SplitSeq(objects, "\n") {
+		if id, ok := strings.CutPrefix(line, "?"); ok && isGitObjectID(id) {
+			missing.WriteString(id + "\n")
+		}
+	}
+	if missing.Len() != 0 {
+		cmd := gitProviderCommand(ctx, dir, fetch.Env, append(options, "--stdin", "--", origin)...)
+		cmd.Stdin = strings.NewReader(missing.String())
+		if err := cmd.Run(); err != nil {
+			return errors.New("Git operation failed")
+		}
+	}
+	if _, err := gitOutput(ctx, dir, "config", "uploadpack.allowFilter", "true"); err != nil {
+		return err
+	}
+	prefix := []string{
+		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
+		"-c", "remote.factory-transfer.url=" + dir,
+		"-c", "remote.factory-transfer.promisor=true",
+		"-c", "remote.factory-transfer.partialclonefilter=blob:none",
+	}
+	local := []string{"GIT_ALLOW_PROTOCOL=file"}
+	transfer := gitProviderCommand(ctx, path, local, append(prefix, "fetch", "--no-tags", "--no-recurse-submodules", "--stdin", "factory-transfer", "+"+ref+":"+tracking)...)
+	transfer.Stdin = strings.NewReader(missing.String())
+	if err := transfer.Run(); err != nil {
+		return errors.New("Git operation failed")
+	}
 	for _, args := range [][]string{
-		{"fetch", "--no-tags", "--no-recurse-submodules", dir, "+" + ref + ":" + tracking},
 		{"checkout", "--force", "-B", branch, tracking},
 		{"clean", "-ffdx"},
 	} {
-		prefix := []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"}
-		if _, err := gitOutputWithEnv(ctx, path, []string{"GIT_ALLOW_PROTOCOL=file"}, append(prefix, args...)...); err != nil {
+		if _, err := gitOutputWithEnv(ctx, path, local, append(prefix, args...)...); err != nil {
 			return err
 		}
 	}
