@@ -616,13 +616,6 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	var move ReviewMove
 	var source string
 	policies, _ := json.Marshal(folders.ReviewDestinations)
-	// Revalidate the checked job first. With retries due, visit unchecked
-	// reviews, then the oldest retry. Carry the rank across access skips.
-	afterRank := -1
-	var checked string
-	if folders.CheckedReview != nil {
-		checked = folders.CheckedReview.Job
-	}
 	id, err := s.nextRun(ctx, tx, s, folders.Sandboxed, func(after int64) (id string, sequence int64, err error) {
 		if claimID == "" {
 			// Jobs that name an agent need an agent-aware Worker claim, so the local claim skips them.
@@ -634,18 +627,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 		} else {
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
-                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository', priority.rank
+                COALESCE(files.worker_id,''), j.request_json::jsonb->>'repository'
                 FROM factory_jobs j
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
                 `+postgresFilesSource("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`
                 CROSS JOIN LATERAL (SELECT $12::jsonb->(j.request_json::jsonb->>'repository') AS settings) destination
-				CROSS JOIN LATERAL (SELECT CASE
-                    WHEN j.id=$17 THEN -1
-                    WHEN cardinality($15::text[])=0 THEN 0
-                    WHEN COALESCE(files.worker_id=ANY($7::text[]),true) THEN cardinality($15::text[])+1
-                    ELSE COALESCE(array_position($15::text[],j.id),0) END AS rank) priority
-				WHERE j.status='queued' AND (priority.rank,j.queue_sequence)>($16::int,$5::bigint) AND (t.id IS NULL OR t.thread_sessions=$2)
+				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
@@ -659,11 +647,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 					WHERE member.job_id=j.id AND predecessor.status IN ('queued','running')
 				)
 				AND (COALESCE(files.worker_id=ANY($7::text[]),true)
-                 OR (NOT $18 AND t.completed_at IS NULL AND NOT (j.id=ANY($14::text[])) AND (j.request_json::jsonb->>'_fresh'=ANY($11::text[])
+                 OR (NOT $15 AND t.completed_at IS NULL AND NOT (j.id=ANY($14::text[])) AND (j.request_json::jsonb->>'_fresh'=ANY($11::text[])
                  OR (j.request_json::jsonb->>'agent'=ANY($13::text[]) AND `+postgresPublishedFiles+`))))
-				ORDER BY priority.rank, j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
+				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
 				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), postgresTextArray(folders.WaitingReviews),
-				postgresTextArray(folders.RetryReviews), afterRank, checked, folders.OrdinaryOnly).Scan(&id, &sequence, &requestedAgent, &source, &move.Project, &afterRank)
+				folders.OrdinaryOnly).Scan(&id, &sequence, &requestedAgent, &source, &move.Project)
 		}
 		return id, sequence, err
 	})
@@ -877,8 +865,7 @@ type FolderEligibility struct {
 	MovedAgents        []string
 	ReviewDestinations map[string]RemotePublicationPolicy
 	WaitingReviews     []string
-	RetryReviews       []string // Oldest check first, after reviews not yet checked.
-	OrdinaryOnly       bool
+	OrdinaryOnly       bool // Leaves out reviews from another Worker: their time is up.
 	CheckedReview      *ReviewMove
 	ReviewFailure      Failure
 	Notebooks          []string

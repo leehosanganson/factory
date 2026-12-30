@@ -197,10 +197,11 @@ func TestPostgresMovedReview(t *testing.T) {
 					if elapsed := time.Since(start); elapsed > 6*time.Second || reads.Load() != 2 {
 						t.Fatalf("ordinary ticket took %v after %d slow reviews", elapsed, reads.Load())
 					}
+					// The two slow ones wait, so the next one gets its turn.
 					offline.Store(false)
-					f.now = f.now.Add(6 * time.Second)
-					if claim("two", "least-recent", 200).Job.ID != f.next {
-						t.Fatal("unchecked correction did not go first")
+					f.now = f.now.Add(3 * time.Second)
+					if claim("two", "next-review", 200).Job.ID != f.next {
+						t.Fatal("slow reviews held up the next correction")
 					}
 					return
 				}

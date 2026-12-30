@@ -454,11 +454,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	reviews, stop := context.WithTimeout(r.Context(), 4*time.Second)
 	defer stop()
 	for {
-		move := h.claimReadyWorker(w, r, store, request, checked, blocked, reviews.Err() != nil)
+		// Once the time is up, only a review that was read in time can still be claimed.
+		move := h.claimReadyWorker(w, r, store, request, checked, blocked, checked == nil && reviews.Err() != nil)
 		if move == nil {
 			return
 		}
 		if reviews.Err() != nil {
+			checked = nil // Another Worker may have taken it. Do not look for a further review.
 			continue
 		}
 		prior := restjobs.Snapshot{Request: restjobs.Request{Repository: move.Project}, Provider: &move.Result}
@@ -570,14 +572,9 @@ func (h *Handler) claimReadyWorker(w http.ResponseWriter, r *http.Request, store
 					folders.WaitingReviews = append(folders.WaitingReviews, job)
 				case age > time.Hour: // Forget canceled or otherwise retired jobs.
 					delete(h.harness.reviewRetry, job)
-				default:
-					folders.RetryReviews = append(folders.RetryReviews, job)
 				}
 			}
-			slices.SortFunc(folders.RetryReviews, func(a, b string) int {
-				return h.harness.reviewRetry[a].last.Compare(h.harness.reviewRetry[b].last)
-			})
-			folders.OrdinaryOnly = ordinaryOnly && checked == nil
+			folders.OrdinaryOnly = ordinaryOnly
 			folders.CheckedReview = checked
 			folders.ReviewFailure = blocked
 			folders.ReviewDestinations = make(map[string]restjobs.RemotePublicationPolicy)
