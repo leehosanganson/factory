@@ -109,7 +109,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 
 ## Static analysis
 
-Run `make test-changed` locally. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, vet, lint and frontend checks.
+Run `make test-changed` locally. It prints one line for each passing test and everything about the failed ones last. Without `frontend/node_modules`, the unit tests of the web app are left to GitHub. GitHub runs the full applicable suites on every pull request, including drafts, following the path rules above. `make check` runs the separate formatting, borders, vet, lint and frontend checks.
 
 `make test-changed` uses the Worker’s NUL-separated file list in `FACTORY_CHANGED_FILES` when supplied, without reading Git. Otherwise it compares the working tree, including new files, with the merge base of `origin/main` and `HEAD`. If the history is missing, fetch it first. The command fails rather than guessing a starting point. An empty list or a change without a matching local test prints `No tests were run` and the reason. The selector exits with code 77. Outside a Worker, Make reports this as a recipe error (exit 2); inside a Worker, the check is marked skipped.
 
