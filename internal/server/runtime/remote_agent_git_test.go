@@ -162,13 +162,21 @@ func folderSnapshot(t *testing.T, dir string) string {
 
 // scriptAgent runs a shell script as the agent, in the host sandbox when host is set.
 type scriptAgent struct {
-	host   *hostsandbox.Sandbox
-	script string
-	prompt *string
-	env    []string
+	steps    *attemptSteps
+	progress *heartbeatStep
+	host     *hostsandbox.Sandbox
+	script   string
+	prompt   *string
+	env      []string
 }
 
 func (a scriptAgent) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
+	if a.steps != nil {
+		task.OnStep(harness.StepEditing)
+		if step := a.steps.take(); step != nil {
+			*a.progress = *step
+		}
+	}
 	if a.prompt != nil {
 		*a.prompt = task.Prompt
 	}
@@ -227,6 +235,7 @@ type agentGitController struct {
 	secretCheck                bool
 	published                  string
 	delivery, shortDeadline    bool
+	cancelOn                   string
 	zip                        []byte
 	rejectIntent               bool
 	rejectDownloads, downloads int
@@ -343,6 +352,7 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 		config.VerificationChecks = nil
 	}
 	claim := remoteWorkerClaim{Job: remoteWorkerJob{ID: jobID, ThreadID: threadID, ThreadPosition: run + 1}, Attempt: remoteWorkerAttempt{JobID: jobID, Generation: 1, OwnerToken: strings.Repeat("aa", 32), WorkerID: "worker", BootID: "boot"}}
+	claim.Attempt.steps = script.steps
 	claim.Job.Update = controller.update
 	claim.Published = controller.published
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "change the project"
@@ -361,7 +371,20 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	client.delivery.Store(controller.delivery)
 	client.secretCheck.Store(controller.secretCheck)
 	ctx := t.Context()
-	if controller.shortDeadline {
+	if marker := controller.cancelOn; marker != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			for ctx.Err() == nil {
+				if _, err := os.Stat(marker); err == nil {
+					cancel()
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+	} else if controller.shortDeadline {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -430,8 +453,12 @@ func TestReviewStart(t *testing.T) {
 					run("push", bare, "HEAD:refs/heads/main")
 					c.update = update
 					var prompt string
-					runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt}, []string{"true"}, root, results, p)
+					var progress heartbeatStep
+					runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt, steps: &attemptSteps{}, progress: &progress}, []string{"true"}, root, results, p)
 					merging := work == "none"
+					if !merging && progress.Code != harness.StepEditing || merging && prompt != "" && progress.Code != "updating" {
+						t.Fatalf("merge=%t agent progress=%q", merging, progress.Code)
+					}
 					if c.finished.Status != restjobs.StatusSucceeded || (prompt != "") != (!merging || !update || conflict) || (c.reviewBase != "") != merging {
 						t.Fatalf("agent=%t merge=%t failure=%s", prompt != "", c.reviewBase != "", c.finished.Evidence.Failure)
 					}
@@ -453,7 +480,7 @@ func TestReviewStart(t *testing.T) {
 
 func TestReviewCheckout(t *testing.T) {
 	var cases []reviewCheckoutCase
-	for _, mode := range []string{"resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox", "no-agent", "binary", "ticket-deleted", "project-deleted", "fresh", "question", "committed", "reset", "restore", "rewrite", "discard", "custom", "custom-end", "held-merge", "sequence", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
+	for _, mode := range []string{"failed-head", "resolved-cancel", "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox", "no-agent", "binary", "ticket-deleted", "project-deleted", "fresh", "question", "committed", "reset", "restore", "rewrite", "discard", "custom", "custom-end", "held-merge", "sequence", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
 		cases = append(cases, reviewCheckoutCase{mode: mode})
 	}
 	testReviewCheckouts(t, cases)
@@ -560,7 +587,7 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 					t.Fatal("first correction not held", c.finished.Evidence.Failure)
 				}
 			}
-			clean := mode == "update" || mode == "reset" || mode == "restore" || mode == "rewrite" || mode == "failed-check" || mode == "git-failed"
+			clean := mode == "failed-head" || mode == "update" || mode == "reset" || mode == "restore" || mode == "rewrite" || mode == "failed-check" || mode == "git-failed"
 			committed := mode == "committed" || mode == "sequence"
 			c.update = resolved || decision || clean || mode == "conflict" || committed
 			conflict := resolved || decision || mode == "conflict" || mode == "unresolved" || custom || committed
@@ -615,6 +642,12 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				}
 				script = "grep -aq " + want + " keep.txt && echo chosen > keep.txt"
 				check = "grep -qx chosen keep.txt"
+			case "failed-head":
+				check = "git reset --merge HEAD^ && echo moved; exit 1"
+			case "resolved-cancel":
+				c.cancelOn = filepath.Join(results, "committed")
+				script += "; echo resolved > keep.txt; echo new > agent.txt"
+				check = "echo replacement > keep.txt && git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m replacement && touch '" + c.cancelOn + "' && exec sleep 30"
 			case "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete":
 				script += "; git add keep.txt; git update-index --assume-unchanged keep.txt; echo resolved > keep.txt; echo new > agent.txt"
 				check = map[string]string{
@@ -702,6 +735,23 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				want := map[string]string{"binary": "ticket changed, project changed", "project-deleted": "ticket changed, project deleted", "ticket-deleted": "ticket deleted, project changed"}[mode]
 				if !strings.Contains(prompt, "keep.txt") || !strings.Contains(prompt, want) || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != "chosen" {
 					t.Fatal("missing conflict decision", c.finished.Evidence.Failure)
+				}
+			case "failed-head", "resolved-cancel":
+				dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
+				want := "human"
+				if mode == "resolved-cancel" {
+					want = "resolved"
+					if folderTestGit(t, dir, "show", "HEAD:keep.txt") != "replacement" || c.finished.Status == restjobs.StatusSucceeded {
+						t.Fatal("did not interrupt check after commit", c.finished.Evidence.Failure)
+					}
+				} else if c.finished.Evidence.Failure != restjobs.FailureChecks || folderTestGit(t, dir, "rev-parse", "HEAD") != previous {
+					t.Fatal("check did not move HEAD and fail", c.finished.Evidence.Failure)
+				}
+				c.cancelOn, c.update = "", false
+				script = "test $(git rev-parse HEAD) = " + head + " && git diff --quiet && git show :keep.txt | grep -qx " + want
+				runScriptAttempt(t, c, 2, scriptAgent{script: script}, []string{"true"}, root, results, p)
+				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != want || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
+					t.Fatal("retry lost fixed tree or parents", c.finished.Evidence.Failure)
 				}
 			case "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox":
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != "resolved" || folderTestGit(t, bare, "show", branch+":agent.txt") != "new" || !strings.Contains(c.finished.Evidence.Reply, "tracked files") || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
@@ -844,25 +894,28 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				t.Fatalf("retry ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
 			}
 			if mode == "failed-check" && !other {
-				copies, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*"))
-				if err != nil || len(copies) != 1 {
-					t.Fatalf("saved output: %v %v", copies, err)
-				}
-				if info, err := os.Stat(copies[0]); err != nil || info.Mode().Perm() != 0700 {
-					t.Fatal("output is not private")
+				output := dir
+				if movement != "neither" {
+					copies, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*"))
+					if err != nil || len(copies) != 1 {
+						t.Fatalf("saved output: %v %v", copies, err)
+					}
+					output = copies[0]
+					if info, err := os.Stat(output); err != nil || info.Mode().Perm() != 0700 {
+						t.Fatal("output is not private")
+					}
+					for _, path := range []string{"dist", "logs/dist", "output-link"} {
+						if _, err := os.Lstat(filepath.Join(dir, path)); !os.IsNotExist(err) {
+							t.Fatalf("left %s in checkout", path)
+						}
+					}
 				}
 				for path, want := range map[string]string{"dist/sub/output.js": "result\n", "logs/dist": "log\n"} {
-					if got, err := os.ReadFile(filepath.Join(copies[0], path)); err != nil || string(got) != want {
+					if got, err := os.ReadFile(filepath.Join(output, path)); err != nil || string(got) != want {
 						t.Fatalf("lost %s: %q %v", path, got, err)
 					}
-					if _, err := os.Lstat(filepath.Join(dir, path)); !os.IsNotExist(err) {
-						t.Fatalf("left %s in checkout", path)
-					}
 				}
-				if _, err := os.Lstat(filepath.Join(dir, "dist")); !os.IsNotExist(err) {
-					t.Fatal("left output directory in checkout")
-				}
-				if target, err := os.Readlink(filepath.Join(copies[0], "output-link")); err != nil || target != "keep.txt" {
+				if target, err := os.Readlink(filepath.Join(output, "output-link")); err != nil || target != "keep.txt" {
 					t.Fatal("did not preserve the link")
 				}
 			}

@@ -354,7 +354,7 @@ func (m *Manager) validResultDirectory(path string) bool {
 // RetainedWorkspace returns the validated private repository or legacy linked
 // worktree for read-only operator reconciliation.
 func (m *Manager) RetainedWorkspace(jobID string) (Workspace, error) {
-	return m.retainedWorkspace(jobID, 0)
+	return m.retainedWorkspace(jobID, 0, nil)
 }
 
 // RetainedWorkspaceForGeneration selects only the exact persisted attempt
@@ -363,10 +363,16 @@ func (m *Manager) RetainedWorkspaceForGeneration(jobID string, generation int64)
 	if generation <= 0 {
 		return Workspace{}, errors.New("invalid attempt generation")
 	}
-	return m.retainedWorkspace(jobID, generation)
+	return m.retainedWorkspace(jobID, generation, nil)
 }
 
-func (m *Manager) retainedWorkspace(jobID string, generation int64) (Workspace, error) {
+// ResumeReview lets the Worker restore a recorded merge after validating the
+// private checkout and source identity, before testing the restored HEAD.
+func (m *Manager) ResumeReview(jobID string, restore func(string) error) (Workspace, error) {
+	return m.retainedWorkspace(jobID, 0, restore)
+}
+
+func (m *Manager) retainedWorkspace(jobID string, generation int64, restore func(string) error) (Workspace, error) {
 	if !validJobID(jobID) {
 		return Workspace{}, errors.New("invalid job ID")
 	}
@@ -399,7 +405,7 @@ func (m *Manager) retainedWorkspace(jobID string, generation int64) (Workspace, 
 	if err := verifyManagedRepository(m.repoRoot, worktree); err != nil {
 		return Workspace{}, errors.New("retained job worktree is unavailable")
 	}
-	revision, err := m.readSourceRevision(jobDir, jobID, generation, worktree)
+	revision, err := m.readSourceRevision(jobDir, jobID, generation, worktree, restore)
 	if err != nil {
 		return Workspace{}, errors.New("retained job source identity is unavailable")
 	}
@@ -671,7 +677,7 @@ func (m *Manager) writeSourceRevision(jobDir, jobID string, generation int64, re
 	return nil
 }
 
-func (m *Manager) readSourceRevision(jobDir, jobID string, generation int64, worktree string) (SourceRevision, error) {
+func (m *Manager) readSourceRevision(jobDir, jobID string, generation int64, worktree string, restore func(string) error) (SourceRevision, error) {
 	path := filepath.Join(jobDir, sourceRevisionName)
 	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -706,6 +712,11 @@ func (m *Manager) readSourceRevision(jobDir, jobID string, generation int64, wor
 	actualTree, err := gitOutput(worktree, "rev-parse", "--verify", record.Commit+"^{tree}")
 	if err != nil || actualTree != record.Tree {
 		return SourceRevision{}, errors.New("source identity commit and tree do not match")
+	}
+	if restore != nil {
+		if err := restore(worktree); err != nil {
+			return SourceRevision{}, err
+		}
 	}
 	if _, err := gitOutput(worktree, "merge-base", "--is-ancestor", record.Commit, "HEAD"); err != nil {
 		return SourceRevision{}, errors.New("retained worktree is not descended from source identity")

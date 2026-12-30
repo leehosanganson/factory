@@ -135,7 +135,6 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		defer os.RemoveAll(reviewDir)
 		// Check history in a complete, credential-isolated clone, not the shallow ticket copy.
 		policy := claim.Publication
-		claim.Attempt.steps.review("updating", "")
 		request := restprovider.PublishRequest{Repository: policy.Repository, Branch: policy.Branch, BaseBranch: policy.BaseBranch, PullNumber: policy.PullNumber}
 		reviewSource = filepath.Join(reviewDir, "first")
 		reviewBase, err = github.CloneReview(ctx, request, reviewSource)
@@ -174,6 +173,13 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 	}
 	switch {
+	case resume && continuing:
+		ws, err = manager.ResumeReview(id, func(dir string) error {
+			if err := restworker.RemoveNestedRepositories(ctx, dir); err != nil {
+				return err
+			}
+			return restworker.SettleReviewMerge(ctx, dir, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
+		})
 	case resume:
 		ws, err = manager.RetainedWorkspace(id)
 	case removed:
@@ -188,13 +194,11 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if resume {
 		// A run that failed, or an older Factory, can have left a repository.
-		if err = restworker.RemoveNestedRepositories(ctx, ws.WorktreePath); err != nil {
-			log.Printf("job %s: its worktree is not safe to read with Git: %v", job.ID, err)
+		if !continuing && restworker.RemoveNestedRepositories(ctx, ws.WorktreePath) != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 		}
 		if continuing {
-			err = restworker.SettleReviewMerge(ctx, ws.WorktreePath, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
-			if err != nil || !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead, config.CommitName, config.CommitEmail) {
+			if !advanceReview(ctx, ws.WorktreePath, reviewSource, reviewHead, config.CommitName, config.CommitEmail) {
 				return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
 			}
 		}
@@ -221,11 +225,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	if continuing {
 		merge, err = restworker.BeginReviewMerge(ctx, ws.WorktreePath, reviewSource, reviewHead, reviewBase, config.CommitName, config.CommitEmail)
-		if conflict := merge.Conflict(); conflict != "" {
+		if merge != nil {
+			conflict := merge.Conflict()
 			if len(merge.Decisions) > 0 {
 				decisions = "These files need a decision:\n" + redactAttemptSecrets(strings.Join(merge.Decisions, "\n"), client, claim)
 			}
-			claim.Attempt.steps.review("updating", redactAttemptSecrets(workflow.TerminalSafeText(filepath.Base(conflict)), client, claim))
+			claim.Attempt.steps.review("updating", redactAttemptSecrets(workflow.TerminalSafeText(conflict), client, claim))
 		}
 		if err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureReviewLocal)
@@ -424,7 +429,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		reply.Truncated = reply.Text != "" && reply.Truncated
 	}
 	evidence := remoteCheckEvidence(config.VerificationChecks)
-	var result *restworker.ReviewTree
+	var result *restworker.ReviewMerge
 	if err != nil && decisions != "" {
 		reply = cleanTaskReply(harness.Reply{Text: decisions}, harnessTask.ReplyLimit, client, claim)
 		if runner == nil {
@@ -524,20 +529,19 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if harnessSucceeded {
 		listChanges := !(unpublished && claim.FolderProject != nil)
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
-		if gitErr == nil && result != nil {
-			var changed bool
-			changed, gitErr = result.Restore(ctx, ws.WorktreePath)
-			if changed {
-				reply.Text = "Checks changed tracked files. Those edits are not included in the update.\n" + reply.Text
-				reply = cleanTaskReply(reply, harnessTask.ReplyLimit, client, claim)
-			}
+		if gitErr == nil && result != nil && result.Changed(ctx, ws.WorktreePath) {
+			reply.Text = "Checks changed tracked files. Those edits are not included in the update.\n" + reply.Text
+			reply = cleanTaskReply(reply, harnessTask.ReplyLimit, client, claim)
 		}
 		if gitErr == nil && listChanges {
-			diffBase := since
+			diffBase, tree := since, ""
+			if result != nil {
+				tree = result.Fixed
+			}
 			if merging {
 				diffBase = reviewBase
 			}
-			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangedFilesSince(ctx, ws.WorktreePath, diffBase)
+			evidence.Changes, evidence.ChangesTruncated, gitErr = remoteChangesFromTree(ctx, ws.WorktreePath, diffBase, tree)
 			if gitErr != nil && err == nil {
 				evidence.Failure = restjobs.FailureSave
 			}

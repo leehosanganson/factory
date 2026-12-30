@@ -52,7 +52,7 @@ func RemoveTicket(threads, id string, sent func(Workspace) bool, finished func()
 	if err := verifyWholeCopy(dir, dev, ino); err != nil {
 		return err
 	}
-	revision, err := new(Manager).readSourceRevision(dir, id, 0, worktree)
+	revision, err := new(Manager).readSourceRevision(dir, id, 0, worktree, nil)
 	if err != nil {
 		return err
 	}
