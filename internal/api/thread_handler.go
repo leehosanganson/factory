@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -417,6 +418,13 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		}
 		if !valid || request.Agent != "" {
 			writeError(w, 400, "invalid_request", "This result cannot be updated.")
+			return
+		}
+		// The store answers a repeated Update; any other run must end first.
+		if slices.ContainsFunc(snapshot.Jobs, func(job restjobs.Snapshot) bool {
+			return job.Request.UpdateOf != request.UpdateOf && h.working(job)
+		}) {
+			h.writeManagerError(w, restjobs.ErrIdempotencyConflict)
 			return
 		}
 	}

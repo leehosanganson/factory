@@ -1251,9 +1251,60 @@ func TestNoResultWhileAnEarlierRunWorks(t *testing.T) {
 		earlier.ID, earlier.Status = "earlier", status
 		thread := snapshot
 		thread.Jobs = []restjobs.Snapshot{delivered, earlier, failed}
-		result := (&Handler{}).publishedResult(thread)
+		result := f.handler.publishedResult(thread)
 		if status == restjobs.StatusFailed && (result == nil || result.ID != delivered.ID) || status != restjobs.StatusFailed && result != nil {
 			t.Errorf("earlier run %s: got %v", status, result != nil)
 		}
+	}
+}
+
+type interruptedRun struct {
+	restjobs.Manager
+	id string
+}
+
+func (m interruptedRun) RecoveryNeeded(id string) bool { return id == m.id }
+
+func TestInterruptedRunKeepsTheNewerResult(t *testing.T) {
+	f := newMergeFixture(t, githubOutcome(strings.Repeat("a", 40)), restjobs.StatusSucceeded)
+	snapshot, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := snapshot.Jobs[0]
+	stopped.ID, stopped.Status, stopped.Provider = "stopped", restjobs.StatusRunning, nil
+	snapshot.Jobs = []restjobs.Snapshot{stopped, snapshot.Jobs[0]}
+	f.handler.manager = interruptedRun{f.manager, "stopped"}
+	if result := f.handler.publishedResult(snapshot); result == nil || result.ID != snapshot.Jobs[1].ID {
+		t.Fatal("an interrupted run hid the newer result")
+	}
+}
+
+type busyThread struct{ *restjobs.LocalManager }
+
+func (m busyThread) GetThreadForPrincipal(id, principalID string) (restjobs.ThreadSnapshot, error) {
+	snapshot, err := m.LocalManager.GetThreadForPrincipal(id, principalID)
+	if err == nil {
+		earlier := snapshot.Jobs[0]
+		earlier.ID, earlier.Status, earlier.Provider = "earlier", restjobs.StatusRunning, nil
+		snapshot.Jobs = append([]restjobs.Snapshot{earlier}, snapshot.Jobs...)
+	}
+	return snapshot, err
+}
+
+func TestUpdateWaitsForAnEarlierRun(t *testing.T) {
+	f := newMergeFixture(t, githubOutcome(strings.Repeat("a", 40)), restjobs.StatusSucceeded)
+	snapshot, err := f.manager.GetThread(f.threadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.handler.manager = busyThread{f.manager}
+	req := httptest.NewRequest(http.MethodPost, "/v1/threads/"+f.threadID+"/jobs", strings.NewReader(fmt.Sprintf(`{"repository":"widget","task":"Update","update_of":%q}`, snapshot.Jobs[0].ID)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "update")
+	res := httptest.NewRecorder()
+	f.handler.ServeAsDashboardSubmitter(res, req, alice)
+	if after, err := f.manager.GetThread(f.threadID); res.Code != 409 || err != nil || len(after.Jobs) != 1 {
+		t.Fatalf("got %d with %d runs: %s", res.Code, len(after.Jobs), res.Body.String())
 	}
 }

@@ -587,6 +587,11 @@ func (h *Handler) interrupted(job restjobs.Snapshot) bool {
 	return ok && job.Status == restjobs.StatusRunning && classifier.RecoveryNeeded(job.ID)
 }
 
+// working reports a queued or running run. One that a restart interrupted waits for the operator and holds nothing back.
+func (h *Handler) working(job restjobs.Snapshot) bool {
+	return !job.Status.Terminal() && !h.interrupted(job)
+}
+
 func projectSubmitterThreadJob(job restjobs.Snapshot, statuses map[string]agentStatus) submitterThreadJobResponse {
 	return submitterThreadJobResponse{
 		submitterDashboardJobResponse: projectSubmitterDashboardJob(job, statuses),
