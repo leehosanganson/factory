@@ -393,16 +393,6 @@ func TestHeartbeatStep(t *testing.T) {
 	if got := remoteRequest(handler, path, body, remoteTestSecret); got.Code != 200 || store.step.Code != "testing" || store.step.At.IsZero() {
 		t.Fatal("missing step")
 	}
-	update := strings.Replace(body, `"testing"`, `"updating","conflict":"map.ts"`, 1)
-	if got := remoteRequest(handler, path, update, remoteTestSecret); got.Code != 200 || store.step.Conflict != "map.ts" {
-		t.Fatal("missing conflict")
-	}
-	if got := remoteRequest(handler, path, strings.Replace(update, "map.ts", "../map.ts", 1), remoteTestSecret); got.Code != 400 {
-		t.Fatal("accepted a path")
-	}
-	if publicSteps([]restjobs.Step{store.step})[0].Conflict != "" {
-		t.Fatal("file name visible to teammate")
-	}
 }
 
 func TestRemoteWorkerHeartbeatSeparatesCancellationFromErrors(t *testing.T) {

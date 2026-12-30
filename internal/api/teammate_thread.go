@@ -24,14 +24,6 @@ type teammateThreadPage struct {
 // request and What changed, plus the check results that go with them. Replies,
 // agent fields, controls, progress and worker details stay with the submitter.
 // AwaitingAnswer is only for the person the Thread is assigned to, who may answer it.
-func publicSteps(steps []restjobs.Step) []restjobs.Step {
-	out := append([]restjobs.Step(nil), steps...)
-	for i := range out {
-		out[i].Conflict = ""
-	}
-	return out
-}
-
 type teammateThreadJobResponse struct {
 	Steps            []restjobs.Step                `json:"steps,omitempty"`
 	Delivery         *deliveryView                  `json:"delivery,omitempty"`
@@ -117,7 +109,7 @@ func projectTeammateThreadJob(job restjobs.Snapshot, latest bool) teammateThread
 	if latest && job.AwaitingAnswer() {
 		return teammateThreadJobResponse{ID: job.ID, Status: restjobs.StatusRunning, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt}
 	}
-	result := teammateThreadJobResponse{Steps: publicSteps(job.Steps), ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
+	result := teammateThreadJobResponse{Steps: job.Steps, ID: job.ID, FailureReason: job.Failure().Reason(), Status: job.Status, CreatedAt: job.CreatedAt, UpdatedAt: job.UpdatedAt, Verification: terminalVerification(job)}
 	if job.Status.Terminal() && job.Verification != nil {
 		result.Changes, result.ChangesTruncated = job.Verification.Changes, job.Verification.ChangesTruncated
 		result.Notes, result.NotesTotal = job.Verification.Notes, job.Verification.NotesTotal()

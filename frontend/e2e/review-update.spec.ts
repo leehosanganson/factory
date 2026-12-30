@@ -38,12 +38,6 @@ test('only an explicit press updates a stale review', async ({ page }) => {
   expect(mock.merges).toBe(0);
 });
 
-test('an incomplete comparison explains why Update is needed', async ({ page }) => {
-  await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, update: true, review: { state: 'waiting', behind: true, unchecked: true } } })] });
-  await expect(review(page).getByText('Could not compare all files.')).toBeVisible();
-  await expect(review(page).getByRole('button', { name: 'Update', exact: true })).toBeVisible();
-});
-
 test('missing comparison inputs stop approval without asking for an update', async ({ page }) => {
   await openReview(page, { assets, jobs: [result({ pull_request: { number: 3, url, commit: 'a'.repeat(40), review: { state: 'waiting', comparison_unavailable: true } } })] });
   await expect(review(page).getByText('Factory cannot compare this with main right now.')).toBeVisible();
@@ -65,10 +59,9 @@ test('retry keeps the reviewed result after a failed Update', async ({ page }) =
 });
 
 for (const [width, height] of layouts) {
-  test(`conflict stays under its pull request at ${width}`, async ({ page }) => {
+  test(`update progress stays under its pull request at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    const conflict = 'map'.repeat(65) + '-labels.ts';
-    const working = result({ id: 'run-2', status: 'running', agent: 'Pip', changes: undefined, reply: undefined, verification: undefined, pull_request: undefined, steps: [{ code: 'updating', at, conflict }] });
+    const working = result({ id: 'run-2', status: 'running', agent: 'Pip', changes: undefined, reply: undefined, verification: undefined, pull_request: undefined, steps: [{ code: 'updating', at }] });
     await openReview(page, { assets, jobs: [result({ pull_request: { url, number: 3 } }), working], thread: { status: 'in_progress', title: 'Show the map' } });
     const changed = review(page).getByRole('region', { name: 'Changed' });
     const title = changed.getByText('Pull request #3', { exact: true });
@@ -83,12 +76,9 @@ for (const [width, height] of layouts) {
     expect(b!.x + b!.width).toBeLessThanOrEqual(c!.x);
     expect(Math.abs(b!.y - c!.y)).toBeLessThan(6);
     const line = changed.locator('.updating-pull > .muted');
-    await expect(line.locator('[aria-hidden="true"]').last()).toHaveText('labels.ts');
+    await expect(line).toHaveText('Updating');
     expect((await line.boundingBox())!.y).toBeGreaterThanOrEqual(c!.y + c!.height);
     expect((await line.boundingBox())!.height).toBeLessThan(30);
-    await expect(line).toHaveAttribute('title', conflict);
-    await expect(line).toMatchAriaSnapshot(`- text: Pip is resolving a conflict in ${conflict}`);
-    expect(await line.evaluate(el => [...el.querySelectorAll('*')].some(node => getComputedStyle(node).textOverflow === 'ellipsis' && node.scrollWidth > node.clientWidth))).toBe(true);
     await expect(review(page).getByRole('button', { name: /^Approve/ })).toHaveCount(0);
     expect(await changed.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await pictures(page, 'review', [[width, height]]);

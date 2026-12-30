@@ -4,21 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"strings"
 	"time"
-	"unicode"
 )
 
 type Step struct {
-	Conflict string    `json:"conflict,omitempty"`
-	Code     string    `json:"code"`
-	At       time.Time `json:"at"`
+	Code string    `json:"code"`
+	At   time.Time `json:"at"`
 }
 
 func (s Step) Valid() bool {
-	if s.Conflict != "" && (s.Code != "updating" || len(s.Conflict) > 255 || strings.ContainsAny(s.Conflict, "/\\") || strings.IndexFunc(s.Conflict, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0) {
-		return false
-	}
 	switch s.Code {
 	case "updating", "checking", "reading", "editing", "running", "testing", "searching", "planning", "helping", "working", "thinking":
 		return !s.At.IsZero()

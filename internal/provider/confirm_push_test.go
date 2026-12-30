@@ -26,7 +26,6 @@ func TestConfirmGitHubPush(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r := PublishRequest{JobID: testJobID, Repository: "acme/widget", Branch: JobBranch(testJobID), PreviousCommit: strings.Repeat("a", 40), Commit: strings.Repeat("b", 40), Worktree: "/worktree", BaseBranch: "main", Title: "Fix", Summary: "Verified", PullNumber: 3}
 			pr := PullRequest{Number: 3, URL: "https://github.com/acme/widget/pull/3", State: "open", Body: reviewBody("", "old", "earlier")}
-			pr.Base.SHA = continuationBase(t, &r)
 			pr.Head.Ref, pr.Head.Repo.FullName = r.Branch, r.Repository
 			pr.Base.Ref, pr.Base.Repo.FullName = r.BaseBranch, r.Repository
 			note := strings.Repeat("x", 5000)

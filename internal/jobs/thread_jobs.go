@@ -355,7 +355,7 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 
 // CanUpdate checks the latest job while admitting an update of a reviewed result.
 func (latest Snapshot) CanUpdate(result string) bool {
-	return result != "" && (latest.ID == result && latest.Status == StatusSucceeded || latest.Status == StatusFailed && latest.Request.UpdateOf == result)
+	return result != "" && (latest.ID == result && latest.Status == StatusSucceeded || (latest.Status == StatusFailed || latest.Status == StatusCanceled) && latest.Request.UpdateOf == result)
 }
 
 // Under the ticket's writer lock, a second reviewer cannot enqueue another

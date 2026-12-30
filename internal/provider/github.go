@@ -128,14 +128,8 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		if pr.Head.SHA != request.PreviousCommit {
 			return Outcome{}, reviewChanged
 		}
-		if !isGitObjectID(pr.Base.SHA) {
-			return Outcome{}, ReviewRefusal(restjobs.FailureReviewLookup)
-		}
-		// Ordinary corrections can publish unsent work before taking the project update.
-		if !request.deferUpdate {
-			if _, err := gitOutput(ctx, request.Worktree, "--no-replace-objects", "merge-base", "--is-ancestor", pr.Base.SHA, request.Commit); err != nil {
-				return Outcome{}, ReviewRefusal(restjobs.FailureReviewMoved)
-			}
+		if request.reviewBase != "" && request.reviewBase != pr.Base.SHA {
+			return Outcome{}, ReviewRefusal(restjobs.FailureReviewMoved)
 		}
 	}
 	var pushErr error
@@ -319,8 +313,6 @@ func (g *GitHubPublisher) doJSON(ctx context.Context, method, endpoint string, b
 	return err
 }
 
-var errResponseTooLarge = errors.New("GitHub API response too large")
-
 // callJSON is doJSON that also reports the HTTP status (0 when no response
 // arrived) and, for a non-2xx response, GitHub's short "message" field.
 func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string, body []byte, target any) (int, string, error) {
@@ -353,7 +345,7 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if len(data) > 1<<20 {
-		return status, "", errResponseTooLarge
+		return status, "", errors.New("GitHub API response too large")
 	}
 	if err != nil || len(bytes.TrimSpace(data)) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
 		return status, "", errors.New("GitHub API response was malformed")

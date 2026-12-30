@@ -7,8 +7,7 @@
 .ticket-asset-lists li, .ticket-undo { display: flex; align-items: center; }
 .ticket-asset-lists li.updating-pull { display: block; padding-right: 0; }
 .updating-pull > .muted { display: flex; padding: 0 0 var(--space-2) var(--space-6); font: var(--type-small); }
-.updating-pull > .muted[title] { white-space: nowrap; }
-.updating-pull .progress-start { overflow: hidden; text-overflow: ellipsis; }
+
 .ticket-asset-lists li:has(+ li) { border-bottom: 1px solid var(--divider); }
 .ticket-asset-lists li:not(:has(.icon-action)) { padding-right: var(--button-height); }
 .ticket-asset-lists a { display: grid; grid-template-columns: minmax(0, 1fr) auto var(--face-size); flex: 1; min-width: 0; align-items: center; gap: var(--space-2); min-height: var(--row-height); border-radius: var(--radius); color: var(--ink); font: var(--type-item); text-decoration: none; }

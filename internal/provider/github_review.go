@@ -2,7 +2,6 @@ package restprovider
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -23,7 +22,6 @@ type PullRequestReview struct {
 	Head                           string     `json:"-"`
 	BaseSHA                        string     `json:"-"`
 	Behind                         bool       `json:"behind,omitempty"`
-	Unchecked                      bool       `json:"unchecked,omitempty"`
 	ComparisonUnavailable          bool       `json:"comparison_unavailable,omitempty"`
 }
 
@@ -204,8 +202,7 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 			result.BaseSHA = pr.Base.SHA
 			comparison := g.compareReview(ctx, endpoint, pr.Base.SHA, pr.Head.SHA, pr.Mergeable)
 			result.ComparisonUnavailable = comparison == unavailable
-			result.Behind = comparison == overlap || comparison == tooLarge
-			result.Unchecked = comparison == tooLarge
+			result.Behind = comparison == overlap
 			return result
 		}
 	}
@@ -224,7 +221,6 @@ const (
 	unavailable reviewComparison = iota
 	current
 	overlap
-	tooLarge
 )
 
 // GitHub includes the files only on page one. Page two still reports the
@@ -248,7 +244,8 @@ func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, hea
 		return unavailable
 	}
 	if !*mergeable {
-		return overlap
+		// Keep GitHub's normal conflict response and Send back flow.
+		return current
 	}
 	// The two directions give the files since the common ancestor. GitHub
 	// caps each list at 300 without a total.
@@ -259,10 +256,7 @@ func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, hea
 			Files []comparisonFile `json:"files"`
 		}
 		err := g.doJSON(ctx, http.MethodGet, url, nil, &result)
-		if errors.Is(err, errResponseTooLarge) || len(result.Files) >= 300 {
-			return tooLarge
-		}
-		if err != nil || result.Files == nil {
+		if err != nil || result.Files == nil || len(result.Files) >= 300 {
 			return unavailable
 		}
 		for _, file := range result.Files {

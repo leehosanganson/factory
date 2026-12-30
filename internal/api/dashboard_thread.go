@@ -297,11 +297,7 @@ type dashboardThreadAppendResponse struct {
 // the agent ID. Failure reasons are fixed public sentences.
 func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
 	if row.Title != "" {
-		if thread.Step != nil {
-			step := *thread.Step
-			step.Conflict = ""
-			row.Step = &step
-		}
+		row.Step = thread.Step
 	}
 	thread.Status = row.Status
 	thread.Queued = holds && thread.Queued
@@ -554,7 +550,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				review != nil && (review.State == "waiting" || review.State == "approved") {
 				// A retry can fetch a new head, but cannot approve it.
 				moved := !strings.EqualFold(pullRequest.Head, pullRequest.Commit)
-				pullRequest.Update = pullRequest.Head != "" && ((!moved && review.Behind) || (moved && last.Status == restjobs.StatusFailed))
+				pullRequest.Update = pullRequest.Head != "" && review.Behind && (!moved || last.Status == restjobs.StatusFailed)
 			}
 		}
 		jobs = append(jobs, projected)

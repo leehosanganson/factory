@@ -300,6 +300,16 @@ func TestReviewExplicitUpdate(t *testing.T) {
 	if err != nil || len(snapshot.Jobs) != 3 || snapshot.Jobs[2].Request.UpdateOf != id {
 		t.Fatal("wrong retry", err)
 	}
+	claim, err = f.manager.ClaimNextAttemptForWorker("worker", "boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(t, claim.Attempt, restjobs.StatusCanceled, restjobs.VerificationEvidence{})
+	if !strings.Contains(teammateGet(t, f.handler, path, alice).Body.String(), `"update":true`) {
+		t.Fatal("lost Update after stop")
+	}
+	key = "update-" + claim.Job.ID
+	press(alice, 202)
 }
 
 func TestReviewFailedUpdate(t *testing.T) {
@@ -307,7 +317,7 @@ func TestReviewFailedUpdate(t *testing.T) {
 		restjobs.FailureDescriptionPermission, restjobs.FailureDescriptionMissing, restjobs.FailureDescriptionInvalid,
 		restjobs.FailureAlreadyClosed, restjobs.FailureAlreadyMerged,
 		restjobs.FailureReviewClosed, restjobs.FailureReviewMerged,
-		restjobs.FailureReviewMoved, restjobs.FailureReviewConflict, restjobs.FailureReviewChanged,
+		restjobs.FailureReviewMoved, restjobs.FailureReviewChanged,
 		restjobs.FailureReviewLookup, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory,
 		restjobs.FailureReviewLocal, restjobs.FailureReviewFetch, restjobs.FailureUpdateWorker,
 		restjobs.FailureNoChanges, restjobs.FailureTimeout, restjobs.FailureChecks,
@@ -340,7 +350,7 @@ func TestReviewFailedUpdate(t *testing.T) {
 			case restjobs.FailureDescriptionPermission, restjobs.FailureDescriptionMissing, restjobs.FailureDescriptionInvalid,
 				restjobs.FailureReviewChanged, restjobs.FailureReviewHistory:
 				f.github.head = strings.Repeat("c", 40)
-			case restjobs.FailureReviewMoved, restjobs.FailureReviewConflict:
+			case restjobs.FailureReviewMoved:
 				f.github.baseSHA = strings.Repeat("d", 40)
 				f.github.comparison = `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
 			}
@@ -369,10 +379,10 @@ func TestReviewFailedUpdate(t *testing.T) {
 				}
 			case f.github.head != head:
 				wantMergeError(t, f.merge(t, alice, true), 409, "branch_changed")
-				if !pr.Update || pr.CanMerge || f.github.puts.Load() != 0 {
-					t.Fatalf("unseen commit must require Update: %+v", pr)
+				if pr.Update || pr.CanMerge || f.github.puts.Load() != 0 {
+					t.Fatalf("unseen commit without overlap must not offer Update or approval: %+v", pr)
 				}
-			case failure == restjobs.FailureReviewMoved || failure == restjobs.FailureReviewConflict:
+			case failure == restjobs.FailureReviewMoved:
 				if !pr.Update || pr.CanMerge {
 					t.Fatalf("expected retry: %+v", pr)
 				}

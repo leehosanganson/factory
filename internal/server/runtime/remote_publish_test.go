@@ -276,24 +276,13 @@ func TestRemoteCorrectionAndRetryUseOriginalBranch(t *testing.T) {
 }
 
 func TestLostHeldCorrectionAfterHumanCommit(t *testing.T) {
-	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: "factory/job/00000000-0000-4000-8000-000000000001", PullNumber: 7}
+	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: "factory/job/00000000-0000-4000-8000-000000000001", PullNumber: 7, PreviousCommit: strings.Repeat("a", 40)}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+	change := restprovider.Change{JobID: claim.Job.ID, ReviewHead: strings.Repeat("b", 40), Task: "private description"}
 	worktree := filepath.Join(t.TempDir(), "worktree")
-	if err := os.Mkdir(worktree, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	projectGit(t, worktree, "init", "-b", "main")
-	save := func(message string) string {
-		projectGit(t, worktree, "commit", "--allow-empty", "-m", message)
-		return projectGit(t, worktree, "rev-parse", "HEAD")
-	}
-	base := save("project")
-	projectGit(t, worktree, "switch", "-c", policy.Branch)
-	policy.PreviousCommit = save("published")
-	change := restprovider.Change{JobID: claim.Job.ID, ReviewHead: save("human edit"), Task: "private description"}
 	c := &remoteWorkerClient{}
 	c.secretCheck.Store(true)
-	commit := save("correction")
+	commit := strings.Repeat("c", 40)
 	result, err := c.holdChanges(t.Context(), claim, worktree, commit, change, secretscan.Incomplete())
 	if result == nil || result.Held == nil {
 		t.Fatalf("missing hold: %v", err)
@@ -312,7 +301,7 @@ func TestLostHeldCorrectionAfterHumanCommit(t *testing.T) {
 		if r.Method != "GET" {
 			t.Errorf("unexpected %s", r.Method)
 		}
-		fmt.Fprintf(w, `{"number":7,"state":"open","html_url":"https://github.com/acme/widget/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","sha":%q,"repo":{"full_name":"acme/widget"}}}`, policy.Branch, head, base)
+		fmt.Fprintf(w, `{"number":7,"state":"open","html_url":"https://github.com/acme/widget/pull/7","head":{"ref":%q,"sha":%q,"repo":{"full_name":"acme/widget"}},"base":{"ref":"main","repo":{"full_name":"acme/widget"}}}`, policy.Branch, head)
 	})}}
 	p := restprovider.NewGitHubPublisher("fake", client, func(context.Context, string, string, string) error {
 		pushes++

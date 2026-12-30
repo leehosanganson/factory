@@ -34,16 +34,6 @@ Feature: Work on code in a folder
     When I send it back with "Use a period."
     Then I can review PR number 3 before approving
 
-  Scenario: Send back a ticket after the project changes
-    Given a Factory that is ready for work
-    And I am signed in
-    When I open a ticket with a GitHub correction to review
-    And the project changes the same file
-    And I send it back with "Keep both map labels."
-    Then Changed says Pip is resolving a conflict in map.ts
-    When the agent keeps both labels
-    Then I can review PR number 3 before approving
-    And the conflict notice is gone
 
   Scenario: Review a ticket after the project moves
     Given a Factory that is ready for work

@@ -39,7 +39,7 @@ type PublishRequest struct {
 	Summary        string
 	PullNumber     int
 	PreviousCommit string
-	deferUpdate    bool
+	reviewBase     string
 	agentText      *Change
 	BaseBranch     string
 }

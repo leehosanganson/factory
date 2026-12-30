@@ -81,7 +81,6 @@ type PullRequestReview = {
   factory_by?: string;
   at?: string;
   behind?: boolean;
-  unchecked?: boolean;
   comparison_unavailable?: boolean;
   // base is the branch the pull request goes into.
   base?: string;
@@ -897,12 +896,10 @@ export function RequestReview(props: ReviewProps) {
   const progress = working ? latest?.steps?.at(-1) : undefined;
   const pullReview = [...threadJobs].reverse().find(row => row.pull_request?.review)?.pull_request?.review;
   const updateLine = movedDuringRun ? 'Project changed again' : !working && pullReview?.comparison_unavailable ? 'Factory cannot compare this with main right now.'
-    : !working && pullReview?.unchecked ? 'Could not compare all files.'
-    : progress?.conflict ? (agent || 'Agent') + ' is resolving a conflict in ' + progress.conflict
     : progress?.code === 'checking' ? 'Checking' : progress?.code === 'updating' ? 'Updating' : '';
   useAnnounceChange(updateLine);
   const pullURL = [...threadJobs].reverse().find(row => row.pull_request)?.pull_request?.url;
-  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine, conflict: progress?.conflict } : undefined);
+  const ticketAssets = useTicketAssets(thread, threadRepository, canAssign, assign.csrf, props.detailChanged, updateLine && pullURL ? { url: pullURL, text: updateLine } : undefined);
   const criteria = useCriteria(thread.id, thread.criteria ?? [], threadMetaEditable && !!threadRepository, assign.csrf, props.detailChanged);
   const shown = { id: latest?.id, pull: ticketAssets.lines.some(line => line.icon === 'pullRequest' && line.href === latest?.pull_request?.url),
     download: ticketAssets.lines.some(line => line.icon === 'download' && line.row.job_id === latest?.id) };
@@ -1102,7 +1099,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const held = delivery?.state === 'held';
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const updateTarget = (key === 'review' || key === 'failed' || (key === 'needs_you' && delivery)) && threadJobs.find(row => row.pull_request?.update);
+  const updateTarget = (key === 'review' || key === 'failed' || key === 'stopped' || (key === 'needs_you' && delivery)) && threadJobs.find(row => row.pull_request?.update);
   const canStartAgain = !updateTarget && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.
@@ -1123,7 +1120,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const unsent = writes.reduce((count, row) => row.id === thread.id && 'key' in row && !row.saved ? count + (row.noteCount ?? 0) : count, notes.length);
   const askCheck = !!decided && canAskForCheck(review, decided);
   const approval = useApprove(review, waiting ?? saved, job?.id, unsent, askCheck ? <AskForCheck review={review} /> : undefined);
-  const checks = useRunChecks(decided && !decided.pull_request?.review?.behind && !decided.pull_request?.review?.unchecked && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
+  const checks = useRunChecks(decided && !decided.pull_request?.review?.behind && !isNotebookJob(decided) ? decided : undefined, { words: review.limitationWords, asking: approvable && !!approval.question });
   const check = askCheck && !approval.question && <AskForCheck review={review} secondary />;
   const preview = leadPage(waiting);
   const earlierChange = target && target.id !== job?.id ? target : undefined;
@@ -1185,7 +1182,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   </>;
   // Something waits for this person's decision, so the row is there.
   const update = updateTarget && threadRepository && <button type="button" className="approve-button" disabled={threadPending}
-    onClick={() => void sendFollowup({ repository: threadRepository, task: 'Update this pull request. Resolve only the conflicts and keep both edits where possible.' }, 'Updating', updateTarget.id)}>Update</button>;
+    onClick={() => void sendFollowup({ repository: threadRepository, task: 'Update this pull request.' }, 'Updating', updateTarget.id)}>Update</button>;
   const deciding = !!update || approvable || notesRow || (held && open) || !!moved;
   // Only the newest successful change can still need a merge after a follow-up.
   const result = !target && !pendingAnswer && !threadStopping && !cr.gitlab && (key === 'review' || key === 'failed' || key === 'stopped')

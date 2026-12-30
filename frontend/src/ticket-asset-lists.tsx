@@ -49,18 +49,7 @@ function AssetSearch({ project, excluded, pick, close }: {
   </div>;
 }
 
-type ReviewProgress = { url: string; text: string; conflict?: string };
-
-function ProgressLine({ text, conflict }: ReviewProgress) {
-  if (!conflict) return <span className="muted">{text}</span>;
-  const letters = Array.from(conflict);
-  const tail = letters.length > 12 ? letters.slice(-9).join('') : '';
-  return <span className="muted" title={conflict}>
-    <span className="visually-hidden">{text}</span>
-    <span aria-hidden="true" className="progress-start">{tail ? text.slice(0, -tail.length) : text}</span>
-    <span aria-hidden="true">{tail}</span>
-  </span>;
-}
+type ReviewProgress = { url: string; text: string };
 
 function AssetSection({ heading, progress, id, open, expanded, result: { lines, more, total }, toggle, show, triggerButton, remove, busy }: {
   heading: string; progress?: ReviewProgress; id: string; open: boolean; expanded: boolean; result: ReturnType<typeof assetLines>;
@@ -80,7 +69,7 @@ function AssetSection({ heading, progress, id, open, expanded, result: { lines, 
           <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : state && state[0].toUpperCase() + state.slice(1)}</small>
           <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
         </a>
-        {progress && progress.url === href && <ProgressLine {...progress}/>}
+        {progress && progress.url === href && <span className="muted">{progress.text}</span>}
         {remove && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => remove(row)}/>}
       </li>)}</ul>
       {!!more && <button type="button" className="quiet" aria-expanded={expanded} onClick={show}>{expanded ? 'Show fewer' : `Show ${more} more`}</button>}

@@ -931,9 +931,8 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 	var request struct {
 		remoteAttemptRequest
 		Step *struct {
-			Code     string `json:"code"`
-			Conflict string `json:"conflict,omitempty"`
-			AgeMS    *int64 `json:"age_ms"`
+			Code  string `json:"code"`
+			AgeMS *int64 `json:"age_ms"`
 		} `json:"step,omitempty"`
 		ExecutionReady *bool `json:"execution_ready,omitempty"`
 	}
@@ -947,7 +946,7 @@ func (h *Handler) remoteHeartbeat(w http.ResponseWriter, r *http.Request, store 
 	}
 	var step restjobs.Step
 	if report := request.Step; report != nil {
-		step = restjobs.Step{Conflict: report.Conflict, Code: report.Code, At: h.now().UTC()}
+		step = restjobs.Step{Code: report.Code, At: h.now().UTC()}
 		if !step.Valid() || report.AgeMS == nil || *report.AgeMS < 0 || *report.AgeMS > int64((1<<63-1)/time.Millisecond) {
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 			return

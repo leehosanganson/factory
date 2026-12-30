@@ -108,7 +108,7 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 			case unavailable:
 				g.forgetReview(repository, number)
 				return MergeResult{}, ErrComparisonUnavailable
-			case overlap, tooLarge:
+			case overlap:
 				g.forgetReview(repository, number)
 				return MergeResult{}, ErrMergeBehind
 			}

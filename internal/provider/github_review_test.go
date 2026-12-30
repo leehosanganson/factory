@@ -31,7 +31,7 @@ func TestReviewLarge(t *testing.T) {
 			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
 			fit := true
 			got := p.compareReview(t.Context(), srv.URL+"/repos/example/site/pulls/3", base, head, &fit)
-			if (behind == 0 && got != current) || (behind > 0 && got != tooLarge) || int(lists.Load()) != behind {
+			if (behind == 0 && got != current) || (behind > 0 && got != unavailable) || int(lists.Load()) != behind {
 				t.Fatal(got, lists.Load())
 			}
 		})
@@ -42,26 +42,28 @@ func TestReviewOverlap(t *testing.T) {
 	base, head := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	file := `{"filename":"map.ts","status":"modified"}`
 	rename := `{"filename":"new.ts","previous_filename":"map.ts","status":"renamed"}`
+	long := fmt.Sprintf(`{"filename":%q,"status":"modified"}`, strings.Repeat("a", 240))
 	for _, tc := range []struct {
-		name, ticket, project, fit  string
-		update, unknown, incomplete bool
+		name, ticket, project, fit string
+		update, incomplete         bool
 	}{
-		{"empty", "", "", "true", false, false, false},
-		{"other", file, `{"filename":"other.ts","status":"added"}`, "true", false, false, false},
-		{"missing ticket status", `{"filename":"new.ts"}`, file, "true", false, false, true},
-		{"missing project status", file, `{"filename":"new.ts"}`, "true", false, false, true},
-		{"unknown ticket status", `{"filename":"new.ts","status":"other"}`, file, "true", false, false, true},
-		{"unknown project status", file, `{"filename":"new.ts","status":"other"}`, "true", false, false, true},
-		{"incomplete ticket rename", `{"filename":"new.ts","status":"renamed"}`, file, "true", false, false, true},
-		{"incomplete project rename", file, `{"filename":"new.ts","status":"renamed"}`, "true", false, false, true},
-		{"shared", file, file, "true", true, false, false},
-		{"rename ticket", rename, file, "true", true, false, false},
-		{"rename project", file, rename, "true", true, false, false},
-		{"deleted", file, `{"filename":"map.ts","status":"removed"}`, "true", true, false, false},
-		{"conflict", file, "", "false", true, false, false},
-		{"unknown fit", file, "", "null", false, false, true},
-		{"failed", file, "error", "true", false, false, true},
-		{"limit", strings.Repeat(file+",", 299) + file, "", "true", true, true, false},
+		{"empty", "", "", "true", false, false},
+		{"other", file, `{"filename":"other.ts","status":"added"}`, "true", false, false},
+		{"missing ticket status", `{"filename":"new.ts"}`, file, "true", false, true},
+		{"missing project status", file, `{"filename":"new.ts"}`, "true", false, true},
+		{"unknown ticket status", `{"filename":"new.ts","status":"other"}`, file, "true", false, true},
+		{"unknown project status", file, `{"filename":"new.ts","status":"other"}`, "true", false, true},
+		{"incomplete ticket rename", `{"filename":"new.ts","status":"renamed"}`, file, "true", false, true},
+		{"incomplete project rename", file, `{"filename":"new.ts","status":"renamed"}`, "true", false, true},
+		{"long", long, long, "true", true, false},
+		{"shared", file, file, "true", true, false},
+		{"rename ticket", rename, file, "true", true, false},
+		{"rename project", file, rename, "true", true, false},
+		{"deleted", file, `{"filename":"map.ts","status":"removed"}`, "true", true, false},
+		{"conflict", file, file, "false", false, false},
+		{"unknown fit", file, "", "null", false, true},
+		{"failed", file, "error", "true", false, true},
+		{"limit", strings.Repeat(file+",", 299) + file, "", "true", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -81,7 +83,7 @@ func TestReviewOverlap(t *testing.T) {
 			defer srv.Close()
 			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
 			got := p.Review(t.Context(), "example/site", 3, "run")
-			if got == nil || got.Behind != tc.update || got.Unchecked != tc.unknown || got.ComparisonUnavailable != tc.incomplete {
+			if got == nil || got.Behind != tc.update || got.ComparisonUnavailable != tc.incomplete {
 				t.Fatalf("review: %+v", got)
 			}
 		})

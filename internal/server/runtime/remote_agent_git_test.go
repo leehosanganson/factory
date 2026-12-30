@@ -395,10 +395,6 @@ func runScriptAttempt(t *testing.T, controller *agentGitController, run int, age
 	return jobID
 }
 
-type reviewCheckoutCase struct {
-	mode, movement, retry string
-}
-
 func TestReviewStart(t *testing.T) {
 	for _, work := range []string{"commit", "draft", "agent-merge", "none"} {
 		for _, update := range []bool{true, false} {
@@ -425,7 +421,7 @@ func TestReviewStart(t *testing.T) {
 					run("push", bare, "HEAD:refs/heads/"+branch)
 					head := folderTestGit(t, bare, "rev-parse", branch)
 					c.review = &restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", PullNumber: 3, Branch: branch, PreviousCommit: head}
-					script := "test -f project.txt"
+					script := "test ! -e project.txt && grep -qx human keep.txt && echo done > resumed"
 					if work != "none" {
 						setup := "echo local > gone.txt; exit 1"
 						switch work {
@@ -440,8 +436,6 @@ func TestReviewStart(t *testing.T) {
 							script += "; git rev-parse --verify MERGE_HEAD && git merge --quit || exit 1"
 						}
 						script += "; echo done > resumed"
-					} else if conflict {
-						script += " && grep -q '^<<<<<<< ' keep.txt && echo resolved > keep.txt"
 					}
 					run("switch", "--detach", previous)
 					mustWrite(t, filepath.Join(root, "project.txt"), "new\n", 0600)
@@ -455,14 +449,14 @@ func TestReviewStart(t *testing.T) {
 					var prompt string
 					var progress heartbeatStep
 					runScriptAttempt(t, c, 1, scriptAgent{script: script, prompt: &prompt, steps: &attemptSteps{}, progress: &progress}, []string{"true"}, root, results, p)
-					merging := work == "none"
-					if !merging && progress.Code != harness.StepEditing || merging && prompt != "" && progress.Code != "updating" {
+					merging := update && work == "none" && !conflict
+					if !merging && progress.Code != harness.StepEditing {
 						t.Fatalf("merge=%t agent progress=%q", merging, progress.Code)
 					}
-					if c.finished.Status != restjobs.StatusSucceeded || (prompt != "") != (!merging || !update || conflict) || (c.reviewBase != "") != merging {
+					if c.finished.Status != restjobs.StatusSucceeded || (prompt != "") != !merging || (c.reviewBase != "") != merging {
 						t.Fatalf("agent=%t merge=%t failure=%s", prompt != "", c.reviewBase != "", c.finished.Evidence.Failure)
 					}
-					if !merging && folderTestGit(t, bare, "show", branch+":gone.txt") != "local" {
+					if work != "none" && folderTestGit(t, bare, "show", branch+":gone.txt") != "local" {
 						t.Fatal("lost unsent work")
 					}
 					if work == "commit" && update && !conflict {
@@ -479,37 +473,10 @@ func TestReviewStart(t *testing.T) {
 }
 
 func TestReviewCheckout(t *testing.T) {
-	var cases []reviewCheckoutCase
-	for _, mode := range []string{"failed-head", "resolved-cancel", "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox", "no-agent", "binary", "ticket-deleted", "project-deleted", "fresh", "question", "committed", "reset", "restore", "rewrite", "discard", "custom", "custom-end", "held-merge", "sequence", "returning", "corrected", "corrected-merge", "dirty", "rewritten", "conflict", "unresolved", "advanced", "update", "failed-check", "denied", "lookup", "fetch", "moved", "moved-again"} {
-		cases = append(cases, reviewCheckoutCase{mode: mode})
-	}
-	testReviewCheckouts(t, cases)
-}
-
-func TestReviewRetry(t *testing.T) {
-	var cases []reviewCheckoutCase
-	for _, mode := range []string{"unresolved", "failed-check", "git-failed"} {
-		for _, movement := range []string{"neither", "main", "ticket", "both"} {
-			for _, retry := range []string{"update", "correction", "other-update", "other-correction"} {
-				cases = append(cases, reviewCheckoutCase{mode, movement, retry})
-			}
-		}
-	}
-	testReviewCheckouts(t, cases)
-}
-
-func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
-	for _, tc := range cases {
-		mode, movement, retry := tc.mode, tc.movement, tc.retry
-		t.Run(filepath.Join(mode, movement, retry), func(t *testing.T) {
+	for _, mode := range []string{"fresh", "returning", "dirty", "rewritten", "question", "corrected", "conflict", "binary", "ticket-deleted", "project-deleted", "update", "sandbox", "failed-check", "stop", "timeout", "denied", "lookup", "fetch", "moved", "moved-again"} {
+		t.Run(mode, func(t *testing.T) {
 			root, run := newDownloadTestRepo(t)
 			results := resolvedTempDir(t)
-			custom := strings.HasPrefix(mode, "custom")
-			if custom {
-				mustWrite(t, filepath.Join(root, ".gitattributes"), "keep.txt conflict-marker-size=12\n", 0600)
-				run("add", ".")
-				run("commit", "-qm", "attributes")
-			}
 			bare := localPush(t, root)
 			const branch = "factory/job/00000000-0000-4000-8000-000000000010"
 			previous := strings.TrimSpace(run("rev-parse", "HEAD"))
@@ -553,12 +520,10 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				}
 				runScriptAttempt(t, c, 0, scriptAgent{script: script}, []string{"true"}, root, results, nil)
 			}
-			resolved := strings.HasPrefix(mode, "resolved-")
-			decision := mode == "no-agent" || mode == "binary" || mode == "ticket-deleted" || mode == "project-deleted"
 			switch mode {
 			case "ticket-deleted":
 				run("rm", "keep.txt")
-			case "no-agent", "binary":
+			case "binary":
 				mustWrite(t, filepath.Join(root, "other file"), "human\x00data", 0600)
 				run("add", "other file")
 				mustWrite(t, filepath.Join(root, "keep.txt"), "human\x00data", 0600)
@@ -577,38 +542,29 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			script, check := "grep -qx human keep.txt", "true"
 			head := folderTestGit(t, bare, "rev-parse", branch)
 			writeSecret := "echo " + strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "") + " > draft.txt"
-			if mode == "corrected-merge" {
-				writeSecret += "; echo local > gone.txt"
-			}
-			if mode == "corrected" || mode == "corrected-merge" {
+			if mode == "corrected" {
 				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
 				runScriptAttempt(t, c, 0, scriptAgent{script: writeSecret}, []string{"true"}, root, results, p)
 				if c.finished.Evidence.Failure != restjobs.FailureSecret || folderTestGit(t, bare, "rev-parse", branch) != head {
 					t.Fatal("first correction not held", c.finished.Evidence.Failure)
 				}
 			}
-			clean := mode == "failed-head" || mode == "update" || mode == "reset" || mode == "restore" || mode == "rewrite" || mode == "failed-check" || mode == "git-failed"
-			committed := mode == "committed" || mode == "sequence"
-			c.update = resolved || decision || clean || mode == "conflict" || committed
-			conflict := resolved || decision || mode == "conflict" || mode == "unresolved" || custom || committed
-			if mode == "discard" || clean || conflict || mode == "advanced" || mode == "corrected-merge" || mode == "held-merge" {
+			interrupted := mode == "failed-check" || mode == "stop" || mode == "timeout"
+			clean := mode == "update" || interrupted || mode == "sandbox"
+			conflict := mode == "conflict" || mode == "binary" || mode == "ticket-deleted" || mode == "project-deleted"
+			c.update = clean || conflict
+			if c.update {
 				run("switch", "--detach", previous)
 				mustWrite(t, filepath.Join(root, "project.txt"), "landed\n", 0600)
-				if mode == "corrected-merge" || mode == "restore" || mode == "discard" {
-					mustWrite(t, filepath.Join(root, "gone.txt"), "project\n", 0600)
-				}
 				if mode == "update" {
 					staleHead = head
 					mustWrite(t, filepath.Join(root, "large"), strings.Repeat("x", 5<<20), 0600)
 					mustWrite(t, filepath.Join(root, "Makefile"), "test:\n\t@grep -qx landed project.txt && grep -qx human keep.txt && echo merged\n", 0600)
 				}
-				if mode == "failed-check" {
-					mustWrite(t, filepath.Join(root, ".gitignore"), "dist\noutput-link\n", 0600)
-				}
 				switch {
 				case mode == "project-deleted":
 					run("rm", "keep.txt")
-				case mode == "no-agent" || mode == "binary":
+				case mode == "binary":
 					mustWrite(t, filepath.Join(root, "other file"), "project\x00data", 0600)
 					mustWrite(t, filepath.Join(root, "keep.txt"), "project\x00data", 0600)
 				case conflict:
@@ -617,90 +573,39 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				run("add", ".")
 				run("commit", "-qm", "project")
 				run("push", bare, "HEAD:refs/heads/main")
-				script = "grep -qx landed project.txt || exit 1"
-				if conflict {
-					script += "; grep -q '^<<<<<<< ' keep.txt || exit 1"
-				}
-				if mode == "conflict" {
-					script += "; printf 'human\\nproject\\n' > keep.txt"
-				}
 				check = "grep -qx landed project.txt && grep -qx human keep.txt"
-				if mode == "failed-check" {
-					check = `mkdir -p dist/sub logs && echo result > dist/sub/output.js && echo log > logs/dist && ln -s keep.txt output-link && echo failed; exit 1`
-				} else if mode == "git-failed" {
-					check = "echo failed; exit 1"
+				if conflict {
+					script = "test ! -e project.txt && git diff --exit-code && git diff --cached --exit-code && echo correction > correction.txt"
+					check = "test -f correction.txt"
+				}
+				if interrupted {
+					check = "test -f project.txt && git reset --merge HEAD^ && echo damage > keep.txt && echo damage > draft && echo failed; exit 1"
+					if mode != "failed-check" {
+						marker := filepath.Join(results, "started")
+						if mode == "stop" {
+							c.cancelOn = marker
+						} else {
+							previousTimeout := remoteCheckTimeout
+							remoteCheckTimeout = 500 * time.Millisecond
+							t.Cleanup(func() { remoteCheckTimeout = previousTimeout })
+						}
+						check = "echo damage > keep.txt && touch '" + marker + "' && exec sleep 30"
+					}
 				}
 			}
-			if mode == "corrected" || mode == "corrected-merge" {
+			if mode == "corrected" {
 				script += "; echo safe > draft.txt"
-			}
-			switch mode {
-			case "binary", "project-deleted", "ticket-deleted":
-				want := "human"
-				if mode == "ticket-deleted" {
-					want = "project"
-				}
-				script = "grep -aq " + want + " keep.txt && echo chosen > keep.txt"
-				check = "grep -qx chosen keep.txt"
-			case "failed-head":
-				check = "git reset --merge HEAD^ && echo moved; exit 1"
-			case "resolved-cancel":
-				c.cancelOn = filepath.Join(results, "committed")
-				script += "; echo resolved > keep.txt; echo new > agent.txt"
-				check = "echo replacement > keep.txt && git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m replacement && touch '" + c.cancelOn + "' && exec sleep 30"
-			case "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete":
-				script += "; git add keep.txt; git update-index --assume-unchanged keep.txt; echo resolved > keep.txt; echo new > agent.txt"
-				check = map[string]string{
-					"resolved-restore": "git restore --source=HEAD --staged --worktree .",
-					"resolved-reset":   "git reset --merge",
-					"resolved-stage":   "echo altered > keep.txt; git add -A",
-					"resolved-commit":  "echo altered > keep.txt; git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m altered",
-					"resolved-delete":  "rm keep.txt agent.txt",
-				}[mode]
-			case "reset":
-				check = "git reset --merge"
-			case "restore":
-				check = "git restore --source=HEAD --staged --worktree ."
-			case "rewrite":
-				check = "echo altered > keep.txt; git -c user.name=Test -c user.email=test@example.invalid commit -am altered"
-			case "discard":
-				script += "; git restore --source=HEAD --staged --worktree gone.txt"
-				check = "exit 1"
-			case "custom-end":
-				script = "echo '>>>>>>>>>>>> project' > keep.txt; rm .gitattributes"
-				check = "exit 1"
-			case "custom":
-				script = "grep -q '^<<<<<<<<<<<< ' keep.txt && echo resolved > keep.txt"
-				check = "grep -qx resolved keep.txt"
-			case "corrected-merge":
-				script, check = "echo safe > draft.txt", "true"
 			}
 			if mode == "question" {
 				script = "echo valid > draft.txt; echo; echo 'FACTORY-ASK-NONCE: What next?'"
-			}
-			if committed {
-				script += "; git add -A && git -c user.name=Test -c user.email=test@example.invalid commit -m unresolved"
-				check = "exit 1"
-			}
-			if mode == "held-merge" {
-				c.secretCheck, c.published, c.review.PreviousCommit = true, head, head
-				script += "; " + writeSecret
 			}
 			var prompt string
 			commands := []string{"sh", "-c", check}
 			if mode == "update" {
 				commands = nil // Detect the new Makefile on main.
 			}
-			if mode == "no-agent" {
-				runScriptAttempt(t, c, 1, nil, commands, root, results, p)
-				e := c.finished.Evidence
-				if e.Failure != restjobs.FailureReviewConflict || !strings.Contains(e.Reply, "need a decision") || !strings.Contains(e.Reply, "keep.txt") || !strings.Contains(e.Reply, "other file") || folderTestGit(t, bare, "rev-parse", branch) != head {
-					t.Fatal("missing conflict names or reason", e.Failure)
-				}
-				return
-			}
 			var runner harness.Runner = scriptAgent{script: script, prompt: &prompt}
-			if mode == "resolved-sandbox" {
+			if mode == "sandbox" {
 				executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, work, out string) error {
 					data, err := os.ReadFile(filepath.Join(work, sandbox.JobFile))
 					if err != nil {
@@ -711,16 +616,14 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 						return err
 					}
 					r := succeeded("done")
-					if spec.Mode == sandbox.ModeAgent && len(spec.Checks) == 0 {
-						r.files = map[string]string{"keep.txt": "resolved", "agent.txt": "new"}
-					} else if spec.Mode == sandbox.ModeChecks && len(spec.Checks) == 1 {
-						if got, err := os.ReadFile(filepath.Join(work, "keep.txt")); err != nil || string(got) != "resolved" {
-							return errors.New("checks did not get the resolution")
+					if spec.Mode == sandbox.ModeChecks && len(spec.Checks) == 1 {
+						if got, err := os.ReadFile(filepath.Join(work, "project.txt")); err != nil || string(got) != "landed\n" {
+							return errors.New("checks did not get the merge")
 						}
 						r.files = map[string]string{"keep.txt": "altered"}
 						r.checks = []sandbox.CheckResult{{Name: spec.Checks[0].Name, Outcome: sandbox.CheckPassed}}
 					} else {
-						return errors.New("expected separate resolution and check turns")
+						return errors.New("expected only checks")
 					}
 					return r.write(t, out)
 				})
@@ -730,83 +633,36 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			if clean && prompt != "" {
 				t.Fatal("started agent for clean update")
 			}
-			switch mode {
-			case "binary", "project-deleted", "ticket-deleted":
-				want := map[string]string{"binary": "ticket changed, project changed", "project-deleted": "ticket changed, project deleted", "ticket-deleted": "ticket deleted, project changed"}[mode]
-				if !strings.Contains(prompt, "keep.txt") || !strings.Contains(prompt, want) || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != "chosen" {
-					t.Fatal("missing conflict decision", c.finished.Evidence.Failure)
+			if conflict {
+				if prompt == "" || strings.Contains(prompt, "Resolve all conflict markers") || c.reviewBase != "" || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head || folderTestGit(t, bare, "show", branch+":correction.txt") != "correction" {
+					t.Fatalf("ordinary correction: ran=%t merged=%t status=%s failure=%s", prompt != "", c.reviewBase != "", c.finished.Status, c.finished.Evidence.Failure)
 				}
-			case "failed-head", "resolved-cancel":
+				return
+			}
+			if interrupted {
 				dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
-				want := "human"
-				if mode == "resolved-cancel" {
-					want = "resolved"
-					if folderTestGit(t, dir, "show", "HEAD:keep.txt") != "replacement" || c.finished.Status == restjobs.StatusSucceeded {
-						t.Fatal("did not interrupt check after commit", c.finished.Evidence.Failure)
+				if c.finished.Status == restjobs.StatusSucceeded || folderTestGit(t, bare, "rev-parse", branch) != head || folderTestGit(t, dir, "rev-parse", "HEAD") != head || folderTestGit(t, dir, "status", "--porcelain") != "" {
+					t.Fatal("check changed ticket or published")
+				}
+				if mode == "failed-check" {
+					if checks := c.finished.Evidence.Checks; len(checks) != 1 || checks[0].Outcome != restjobs.VerificationFailed || !strings.Contains(checks[0].Output, "failed") {
+						t.Fatalf("lost failed check: %+v", checks)
 					}
-				} else if c.finished.Evidence.Failure != restjobs.FailureChecks || folderTestGit(t, dir, "rev-parse", "HEAD") != previous {
-					t.Fatal("check did not move HEAD and fail", c.finished.Evidence.Failure)
+				} else if _, err := os.Stat(filepath.Join(results, "started")); err != nil {
+					t.Fatal("check never started")
 				}
-				c.cancelOn, c.update = "", false
-				script = "test $(git rev-parse HEAD) = " + head + " && git diff --quiet && git show :keep.txt | grep -qx " + want
-				runScriptAttempt(t, c, 2, scriptAgent{script: script}, []string{"true"}, root, results, p)
-				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != want || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
-					t.Fatal("retry lost fixed tree or parents", c.finished.Evidence.Failure)
-				}
-			case "resolved-restore", "resolved-reset", "resolved-stage", "resolved-commit", "resolved-delete", "resolved-sandbox":
-				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", branch+":keep.txt") != "resolved" || folderTestGit(t, bare, "show", branch+":agent.txt") != "new" || !strings.Contains(c.finished.Evidence.Reply, "tracked files") || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
-					t.Fatal("check changed resolution or missing notice", c.finished.Evidence.Failure)
-				}
-			case "reset", "restore", "rewrite":
-				if c.finished.Status != restjobs.StatusSucceeded || !strings.Contains(c.finished.Evidence.Reply, "tracked files") || folderTestGit(t, bare, "show", branch+":project.txt") != "landed" || folderTestGit(t, bare, "show", branch+":keep.txt") != "human" {
-					t.Fatal("did not report and exclude changes by checks", c.finished.Evidence.Failure)
-				}
-				if mode == "restore" && folderTestGit(t, bare, "show", branch+":gone.txt") != "project" {
-					t.Fatal("lost project edit")
-				}
-			case "discard":
-				if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || !strings.Contains(c.finished.Evidence.Reply, "project change") || folderTestGit(t, bare, "rev-parse", branch) != head {
-					t.Fatal("did not refuse dropped project change", c.finished.Evidence.Failure)
-				}
+				c.cancelOn = ""
+				mustWrite(t, filepath.Join(root, "project.txt"), "newer\n", 0600)
+				run("commit", "-qam", "advance again")
+				run("push", bare, "HEAD:refs/heads/main")
+				runScriptAttempt(t, c, 2, scriptAgent{script: "exit 1"}, []string{"sh", "-c", "grep -qx newer project.txt && grep -qx human keep.txt"}, root, results, p)
+			}
+			switch mode {
 			case "question":
 				if c.finished.Evidence.AwaitingAnswer == nil || folderTestGit(t, bare, "rev-parse", branch) == head {
 					t.Fatal("question or change missing", c.finished.Evidence.Failure)
 				}
-			case "committed", "sequence", "held-merge":
-				if committed {
-					if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
-						t.Fatal("expected refusal", c.finished.Evidence.Failure)
-					}
-					if mode == "committed" {
-						runScriptAttempt(t, c, 2, scriptAgent{script: "true"}, []string{"true"}, root, results, p)
-						if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
-							t.Fatal("retry accepted committed conflict", c.finished.Evidence.Failure)
-						}
-						return
-					}
-					c.update, c.secretCheck, c.published, c.review.PreviousCommit = false, true, head, head
-					runScriptAttempt(t, c, 2, scriptAgent{script: "echo resolved > keep.txt; " + writeSecret}, []string{"true"}, root, results, p)
-				}
-				if c.finished.Evidence.Failure != restjobs.FailureSecret || folderTestGit(t, bare, "rev-parse", branch) != head {
-					t.Fatal("merge not held", c.finished.Evidence.Failure)
-				}
-				runScriptAttempt(t, c, 3, scriptAgent{script: "echo safe > draft.txt"}, []string{"true"}, root, results, p)
-				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") || folderTestGit(t, bare, "show", branch+":draft.txt") != "safe" {
-					t.Fatal("lost merge parents", c.finished.Evidence.Failure)
-				}
-				if c.reviewBase != folderTestGit(t, bare, "rev-parse", "main") {
-					t.Fatal("missing project commit in publication intent")
-				}
-				tip := folderTestGit(t, bare, "rev-parse", branch)
-				c.published, c.review.PreviousCommit = tip, tip
-				runScriptAttempt(t, c, 4, scriptAgent{script: "echo ordinary > draft.txt"}, []string{"true"}, root, results, p)
-				if c.reviewBase != "" || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != tip {
-					t.Fatal("not an ordinary continuation", c.finished.Evidence.Failure)
-				}
-			case "corrected", "corrected-merge":
-				if mode == "corrected-merge" && (folderTestGit(t, bare, "show", branch+":gone.txt") != "local" || c.reviewBase != "") {
-					t.Fatal("merged project into held correction")
-				}
+			case "corrected":
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head || folderTestGit(t, bare, "show", branch+":draft.txt") != "safe" {
 					t.Fatal("correction failed or sent held history", c.finished.Evidence.Failure)
 				}
@@ -815,14 +671,7 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				if prompt != "" || c.finished.Evidence.Failure != want || c.finished.Publication != nil || (mode == "moved-again" && reads != 2) {
 					t.Fatalf("ran=%t reads=%d failure=%s", prompt != "", reads, c.finished.Evidence.Failure)
 				}
-			case "failed-check", "git-failed":
-				if checks := c.finished.Evidence.Checks; len(checks) != 1 || checks[0].Outcome != restjobs.VerificationFailed || checks[0].Output != "failed" {
-					t.Fatalf("lost failed Update check: %+v", checks)
-				}
-				if c.finished.Status != restjobs.StatusFailed || c.finished.Evidence.Failure != restjobs.FailureChecks || folderTestGit(t, bare, "rev-parse", branch) != head {
-					t.Fatal("published after failing check")
-				}
-			case "conflict", "advanced", "update":
+			case "update", "sandbox", "failed-check", "stop", "timeout":
 				if mode == "update" {
 					checks := c.finished.Evidence.Checks
 					if staleHead != "" || len(checks) != 1 || checks[0].Outcome != restjobs.VerificationPassed || checks[0].Output != "merged" {
@@ -832,12 +681,14 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 				if c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+folderTestGit(t, bare, "rev-parse", "main") {
 					t.Fatalf("merge failed: %s", c.finished.Evidence.Failure)
 				}
-				if mode == "conflict" && folderTestGit(t, bare, "show", branch+":keep.txt") != "human\nproject" {
-					t.Fatal("lost edits")
+				if c.reviewBase != folderTestGit(t, bare, "rev-parse", "main") || folderTestGit(t, bare, "show", branch+":keep.txt") != "human" {
+					t.Fatal("wrong project commit or checked files")
 				}
-			case "unresolved", "custom-end":
-				if c.finished.Evidence.Failure != restjobs.FailureReviewConflict || folderTestGit(t, bare, "rev-parse", branch) != head {
-					t.Fatal("unresolved", c.finished.Evidence.Failure)
+				dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
+				tip := folderTestGit(t, bare, "rev-parse", branch)
+				change := restprovider.Change{ReviewHead: head, ReviewBase: c.reviewBase}
+				if !deliveryCommitAvailable(t.Context(), dir, tip, change) || deliveryCommitAvailable(t.Context(), dir, tip, restprovider.Change{}) {
+					t.Fatal("expected delivery retry only for the checked merge")
 				}
 			case "dirty", "rewritten":
 				want := "review_history"
@@ -854,81 +705,6 @@ func testReviewCheckouts(t *testing.T, cases []reviewCheckoutCase) {
 			default:
 				if c.finished.Status != restjobs.StatusSucceeded || prompt == "" || (mode == "fresh" && !strings.Contains(prompt, "person added commits")) {
 					t.Fatalf("ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
-				}
-			}
-			if retry == "" {
-				return
-			}
-			dir := filepath.Join(results, aliasDirectory("widget"), "threads", strings.TrimPrefix(branch, "factory/job/"), "worktree")
-			if mode == "git-failed" {
-				// Simulate a stop after Git wrote MERGE_HEAD but before its exit was verified.
-				if err := os.Mkdir(filepath.Join(dir, ".git", "factory-merge-starting"), 0700); err != nil {
-					t.Fatal(err)
-				}
-			} else {
-				mustWrite(t, filepath.Join(dir, "draft"), "partial\n", 0600)
-			}
-			if movement == "main" || movement == "both" {
-				mustWrite(t, filepath.Join(root, "project.txt"), "newer\n", 0600)
-				run("commit", "-qam", "advance again")
-				run("push", bare, "HEAD:refs/heads/main")
-			}
-			if movement == "ticket" || movement == "both" {
-				run("switch", "--detach", head)
-				mustWrite(t, filepath.Join(root, "added"), "human\n", 0600)
-				run("add", "added")
-				run("commit", "-qm", "ticket advanced")
-				run("push", bare, "HEAD:refs/heads/"+branch)
-				head = folderTestGit(t, bare, "rev-parse", branch)
-			}
-			other := strings.HasPrefix(retry, "other-")
-			if other {
-				results = resolvedTempDir(t)
-			}
-			c.update = strings.HasSuffix(retry, "update")
-			prompt = ""
-			base := folderTestGit(t, bare, "rev-parse", "main")
-			check = "test ! -e draft && grep -qx human keep.txt && grep -qx " + folderTestGit(t, bare, "show", "main:project.txt") + " project.txt"
-			runScriptAttempt(t, c, 2, scriptAgent{script: "printf 'human\\nproject\\n' > keep.txt", prompt: &prompt}, []string{"sh", "-c", check}, root, results, p)
-			if (prompt != "") != (!c.update || !clean) || c.finished.Status != restjobs.StatusSucceeded || folderTestGit(t, bare, "show", "-s", "--format=%P", branch) != head+" "+base {
-				t.Fatalf("retry ran=%t failure=%s", prompt != "", c.finished.Evidence.Failure)
-			}
-			if mode == "failed-check" && !other {
-				output := dir
-				if movement != "neither" {
-					copies, err := filepath.Glob(filepath.Join(filepath.Dir(dir), "review-output-*"))
-					if err != nil || len(copies) != 1 {
-						t.Fatalf("saved output: %v %v", copies, err)
-					}
-					output = copies[0]
-					if info, err := os.Stat(output); err != nil || info.Mode().Perm() != 0700 {
-						t.Fatal("output is not private")
-					}
-					for _, path := range []string{"dist", "logs/dist", "output-link"} {
-						if _, err := os.Lstat(filepath.Join(dir, path)); !os.IsNotExist(err) {
-							t.Fatalf("left %s in checkout", path)
-						}
-					}
-				}
-				for path, want := range map[string]string{"dist/sub/output.js": "result\n", "logs/dist": "log\n"} {
-					if got, err := os.ReadFile(filepath.Join(output, path)); err != nil || string(got) != want {
-						t.Fatalf("lost %s: %q %v", path, got, err)
-					}
-				}
-				if target, err := os.Readlink(filepath.Join(output, "output-link")); err != nil || target != "keep.txt" {
-					t.Fatal("did not preserve the link")
-				}
-			}
-			if mode != "git-failed" {
-				if other {
-					if data, err := os.ReadFile(filepath.Join(dir, "draft")); err != nil || string(data) != "partial\n" {
-						t.Fatal("other Worker changed the draft")
-					}
-				} else {
-					ref := folderTestGit(t, dir, "for-each-ref", "--format=%(refname)", "refs/factory/review-copies")
-					if ref == "" || folderTestGit(t, dir, "show", ref+":draft") != "partial" {
-						t.Fatal("missing local draft")
-					}
 				}
 			}
 		})
