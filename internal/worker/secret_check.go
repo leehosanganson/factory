@@ -23,10 +23,10 @@ type publicationScan struct {
 	remaining int
 	pieces    []secretscan.Piece
 	blobs     map[int]string // the blob that a piece comes from
-	base      string
+	bases     []string
 	objects   *objectReader
 	commits   map[string]commitObject
-	sent      map[string]bool // commits proven to be base or its ancestor
+	sent      map[string]bool // commits proven reachable from a published base
 }
 
 var errIncomplete = errors.New("publication not fully checked")
@@ -115,6 +115,10 @@ func (s *publicationScan) delta(base, tip string) error {
 			continue
 		}
 		if fields[4] == "D" {
+			continue
+		}
+		// A first-parent merge diff also lists unchanged files from the project.
+		if len(s.bases) > 1 && s.contains(s.bases[1], name, fields[3]) {
 			continue
 		}
 		if s.add("File name", 1, name) != nil {
@@ -213,7 +217,7 @@ func (s *publicationScan) hunks(name, diff string) error {
 }
 
 func (s *publicationScan) history(tip string) error {
-	revisions, err := s.git(secretscan.MaxFile, "rev-list", tip, "^"+s.base)
+	revisions, err := s.git(secretscan.MaxFile, append([]string{"rev-list", tip, "--not"}, s.bases...)...)
 	if err != nil {
 		return err
 	}
@@ -292,8 +296,17 @@ func CheckPublication(parent context.Context, worktree, base, tip string, change
 	if prepareChangesObjects(scratch, format) != nil {
 		return tip, incomplete
 	}
-	s := publicationScan{ctx: ctx, worktree: worktree, env: RemoteChangesEnv(scratch, scratch, common), remaining: secretscan.MaxTotal, blobs: map[int]string{}, base: base, commits: map[string]commitObject{}, sent: map[string]bool{base: true}}
+	s := publicationScan{ctx: ctx, worktree: worktree, env: RemoteChangesEnv(scratch, scratch, common), remaining: secretscan.MaxTotal, blobs: map[int]string{}, bases: []string{base}, commits: map[string]commitObject{}, sent: map[string]bool{base: true}}
 	defer s.close()
+	// CloneUpdate checked this ID in the Worker's private clone. Never infer
+	// it from a merge parent or a remote-tracking ref in the ticket checkout.
+	if project := change.ReviewBase; project != "" && project != base {
+		if _, err := hex.DecodeString(project); err != nil || len(project) != len(base) {
+			return tip, incomplete
+		}
+		s.bases = append(s.bases, project)
+		s.sent[project] = true
+	}
 	if s.add("Pull request title", 1, change.Title()) != nil || s.add("Pull request body", 1, change.Summary()) != nil {
 		return tip, incomplete
 	}
@@ -315,9 +328,15 @@ func CheckPublication(parent context.Context, worktree, base, tip string, change
 	if err != nil {
 		return tip, incomplete
 	}
-	// Write only a new commit, retaining the verified tree and trusted parent.
+	// Keep the verified tree, but parent it only on published commits, never a held local draft.
+	args := []string{"-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", last.tree}
+	if change.ReviewBase != "" {
+		args = append(args, "-p", change.ReviewHead, "-p", change.ReviewBase)
+	} else {
+		args = append(args, "-p", base)
+	}
 	s.env = append(s.env, "GIT_OBJECT_DIRECTORY="+filepath.Join(common, "objects"))
-	joined, err := s.git(128, "-c", "user.name=Factory", "-c", "user.email=factory@localhost", "commit-tree", last.tree, "-p", base, "-m", "Factory work\n\nFactory-Job: "+change.JobID)
+	joined, err := s.git(128, append(args, "-m", "Factory work\n\nFactory-Job: "+change.JobID)...)
 	if err != nil {
 		return tip, incomplete
 	}

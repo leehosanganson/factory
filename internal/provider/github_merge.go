@@ -55,8 +55,8 @@ func (g *GitHubPublisher) Merge(ctx context.Context, repository string, number i
 }
 
 // MergeIf reads the pull request and calls authorize before each merge PUT, with
-// the base branch GitHub just reported, empty when it reported none.
-func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func(base string) error) (MergeResult, error) {
+// the base branch and commit GitHub just reported.
+func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number int, expectedHeadSHA string, authorize func(base, commit string) error) (MergeResult, error) {
 	if ctx == nil || !g.MergeReady() {
 		return MergeResult{}, errors.New("GitHub provider is not configured")
 	}
@@ -71,8 +71,12 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 			State          string  `json:"state"`
 			Merged         *bool   `json:"merged"`
 			MergeCommitSHA *string `json:"merge_commit_sha"`
-			MergeableState string  `json:"mergeable_state"`
+			Head           struct {
+				SHA string `json:"sha"`
+			} `json:"head"`
+			MergeableState string `json:"mergeable_state"`
 			Base           struct {
+				SHA string `json:"sha"`
 				Ref string `json:"ref"`
 			} `json:"base"`
 		}
@@ -93,8 +97,12 @@ func (g *GitHubPublisher) MergeIf(ctx context.Context, repository string, number
 		if pr.State != "open" {
 			return MergeResult{}, ErrMergeClosed
 		}
+		if expectedHeadSHA != "" && ValidHeadSHA(pr.Head.SHA) && !strings.EqualFold(pr.Head.SHA, expectedHeadSHA) {
+			g.forgetReview(repository, number)
+			return MergeResult{}, ErrMergeHeadChanged
+		}
 		if authorize != nil {
-			if err := authorize(pr.Base.Ref); err != nil {
+			if err := authorize(pr.Base.Ref, pr.Base.SHA); err != nil {
 				g.forgetReview(repository, number)
 				return MergeResult{}, err
 			}

@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,7 +96,46 @@ func (h *Handler) approvablePullRequest(ctx context.Context, job restjobs.Snapsh
 }
 
 func (h *Handler) canMerge(job restjobs.Snapshot, pr *ownerPullRequest) bool {
-	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
+	return (pr.Head == "" || strings.EqualFold(pr.Head, pr.Commit)) && pr.Review != nil && !pr.Update && (pr.Review.State == "waiting" || pr.Review.State == "approved") && h.githubPublisherFor(job).MergeReady()
+}
+
+// Both the dashboard and approval use the same live offer. A redacted operator
+// can approve a pull request but cannot start a correction for its holder.
+func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Principal, job restjobs.Snapshot, review *restprovider.PullRequestReview) bool {
+	if review == nil || !review.Behind || review.Head == "" || (review.State != "waiting" && review.State != "approved") ||
+		s.Thread.CompletedAt != nil || !restjobs.HoldsThread(caller.ID, s.Thread.Submitter, s.Thread.Owner) ||
+		job.Worker == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub || job.Status != restjobs.StatusSucceeded {
+		return false
+	}
+	last := s.Jobs[len(s.Jobs)-1]
+	// A retry can fetch a new head, but cannot approve it.
+	if !last.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
+		return false
+	}
+	project := job.Request.Repository
+	if !h.viewerOf(caller).CanStartIn(project) {
+		return false
+	}
+	agent := h.followupAgent(s)
+	source := job.Worker.WorkerID
+	if last.Worker != nil {
+		source = last.Worker.WorkerID
+	}
+	return h.updateWorker(source, agent, project)
+}
+
+func (h *Handler) updateWorker(source, agent, project string) bool {
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	target := source
+	if a := h.harness.agents[agent]; a != nil && a.moved != 0 {
+		target = a.created.worker
+	}
+	w, paused, there := h.filesWorkerLocked(target)
+	if !there || paused || w.cannotRun || !w.updatePR || target != source && !w.movePR {
+		return false
+	}
+	return w.offer != nil && slices.Contains(w.offer.projects, project) && len(w.offer.agents) > 0 && (agent == "" || slices.Contains(w.offer.agents, agent))
 }
 
 // beginMerge claims the Thread's single merge slot; the returned func releases it.
@@ -118,7 +158,7 @@ func (h *Handler) beginMerge(threadID string) (func(), bool) {
 
 // Only the server can distinguish an acceptance from a hidden or unavailable destination.
 func (h *Handler) acceptOnly(job restjobs.Snapshot) bool {
-	return job.Provider == nil && !h.notebookResult(job) && !h.needsFolderApply(job)
+	return job.Request.UpdateOf == "" && job.Provider == nil && !h.notebookResult(job) && !h.needsFolderApply(job)
 }
 
 func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID string, caller restserver.Principal) {
@@ -208,6 +248,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 			writeMergeError(w, restprovider.ErrMergeHeadChanged)
 			return
 		}
+		if h.offerUpdate(snapshot, caller, job, review) {
+			writeMergeError(w, restprovider.ErrMergeBehind)
+			return
+		}
 		if err := checkBase(shownBase, review.Base); err != nil {
 			writeMergeError(w, err)
 			return
@@ -217,7 +261,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	// move between the fresh review and GitHub applying the merge.
 	head := job.Provider.Commit
 	// Recheck after the provider reads, just before the irreversible PUT.
-	authorize := func(base string) error {
+	authorize := func(base, commit string) error {
 		current, err := person.fresh().OwnThread(threadID)
 		if err != nil {
 			return err
@@ -233,7 +277,13 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if pr == nil || pr.ID != job.ID || !pr.Provider.Equal(*job.Provider) {
 			return restjobs.ErrNotFound
 		}
-		return checkBase(shownBase, base)
+		if err := checkBase(shownBase, base); err != nil {
+			return err
+		}
+		if commit != "" && review.BaseSHA != "" && commit != review.BaseSHA {
+			return restprovider.ErrMergeBehind
+		}
+		return nil
 	}
 	result := restprovider.MergeResult{AlreadyMerged: review.State == "merged"}
 	if !result.AlreadyMerged {

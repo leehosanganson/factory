@@ -473,6 +473,8 @@ const sandboxPausedSentence = "You were paused so that the notes above could rea
 // A turn that a steer note interrupts is stopped the way a person's stop is: its work and state are kept
 // and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
 type sandboxTurns struct {
+	checksOnly          bool
+	mergePaths          []byte
 	pullRequest, handIn bool
 	agent               sandboxAgent
 	jobID               string
@@ -506,7 +508,17 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	a := t.agent
 	t.checkResults = nil
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
-	spec.SkipUnchanged = t.skipUnchanged && !turn.TextOnly && (len(t.checks) == 0 || t.checks[0].Advisory)
+	if t.checksOnly {
+		spec.Mode = sandbox.ModeChecks
+		spec.MergePaths = t.mergePaths
+		spec.Prompt = ""
+		spec.FreshHistory = ""
+		spec.Resume = false
+		spec.PullRequest = false
+		spec.HandIn = false
+	} else {
+		spec.SkipUnchanged = t.skipUnchanged && !turn.TextOnly && (len(t.checks) == 0 || t.checks[0].Advisory)
+	}
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}
@@ -518,7 +530,10 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 		return harness.Reply{}, err
 	}
 	defer os.RemoveAll(scratch)
-	stateDir := filepath.Join(turn.StateDir, sandboxStateDir)
+	var stateDir string
+	if !t.checksOnly {
+		stateDir = filepath.Join(turn.StateDir, sandboxStateDir)
+	}
 	snapshot, err := sandbox.BuildSnapshot(ctx, turn.WorkDir, spec, stateDir, scratch)
 	if err != nil {
 		return harness.Reply{}, stoppedOr(ctx, err)
@@ -587,6 +602,8 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	if !turn.TextOnly {
 		keepSandboxLogs(bundle, t.outputDir)
+	}
+	if !turn.TextOnly && !t.checksOnly {
 		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
 			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
@@ -602,6 +619,10 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	}
 	if err := checkFinished(result, turn, expected); err != nil {
 		return harness.Reply{}, errors.Join(sandbox.ErrWorkLost, err)
+	}
+	if t.checksOnly {
+		t.checkResults = result.Checks
+		return harness.Reply{}, nil
 	}
 	if turn.TextOnly {
 		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil

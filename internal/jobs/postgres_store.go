@@ -632,6 +632,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, '' FROM factory_jobs j WHERE j.status='queued' AND j.queue_sequence>$1
 				AND COALESCE(j.request_json::jsonb->>'agent','')=''
 				AND COALESCE(j.request_json::jsonb->>'web_research','false')='false'
+				AND j.request_json::jsonb->>'update_of' IS NULL
 				AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.thread_sessions)
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, after).Scan(&id, &sequence, &requestedAgent)
 		} else {
@@ -647,6 +648,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				WHERE j.status='queued' AND j.queue_sequence>$5 AND (t.id IS NULL OR t.thread_sessions=$2)
  AND (t.plan_goal IS NULL OR $8)
  AND ($16 OR NOT EXISTS(SELECT 1 FROM factory_ticket_steps WHERE job_id=j.id))
+				AND ($17 OR j.request_json::jsonb->>'update_of' IS NULL)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
 				AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
@@ -668,7 +670,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     AND result.provider_json::jsonb->>'provider'='github')))
                  OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
 		}
 		return id, sequence, err
 	})
@@ -902,8 +904,9 @@ type FolderEligibility struct {
 	ResearchNotebooks  []string
 	// Sandboxed is the Worker's word that its agents run in the sandbox, which keeps the projects of two runs apart.
 	// Factory trusts the report and has no proof of it. Without it, a Worker gets no run of a limited project.
-	Sandboxed bool
-	HandIn    bool
+	Sandboxed  bool
+	HandIn     bool
+	ContinuePR bool
 	// SkipReplies names agents that can run jobs but cannot answer mentions on this Worker.
 	SkipReplies []string
 	// Replies older than this are claimed only to mark them failed.

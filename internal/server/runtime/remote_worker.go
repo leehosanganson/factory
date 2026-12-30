@@ -143,6 +143,7 @@ func (c *remoteWorkerClient) useSandbox(executor *sandboxExecutor) {
 }
 
 type remoteWorkerJob struct {
+	Update         bool                     `json:"update,omitempty"`
 	Comments       *restjobs.TicketComments `json:"ticket_comments,omitempty"`
 	ThreadID       string                   `json:"thread_id,omitempty"`
 	ThreadPosition int                      `json:"thread_position,omitempty"`
@@ -352,7 +353,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 			req.Header.Set("Factory-Ticket-Steps", "1")
 		}
 		req.Header.Set("Factory-Delivery", "1")
-		req.Header.Set("Factory-Continue-PR", "1")
+		req.Header.Set("Factory-Continue-PR", "2")
 		req.Header.Set("Factory-Move-PR", "1")
 		req.Header.Set("Factory-Fresh-Copy", "1")
 		req.Header.Set("Factory-Ticket-Start", "1")

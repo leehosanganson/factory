@@ -20,6 +20,9 @@ type PullRequestReview struct {
 	At                             *time.Time `json:"at,omitempty"`
 	Base                           string     `json:"base,omitempty"`
 	Head                           string     `json:"-"`
+	BaseSHA                        string     `json:"-"`
+	Behind                         bool       `json:"behind,omitempty"`
+	ComparisonUnavailable          bool       `json:"comparison_unavailable,omitempty"`
 }
 
 // MatchesDelivery binds a host response to the branch actually published, which may belong to an earlier run.
@@ -100,7 +103,7 @@ func (c *reviewCache) lookup(ctx context.Context, endpoint, run string, fresh bo
 
 	entry.review = read(ctx, endpoint)
 	ttl := time.Minute
-	if entry.review == nil {
+	if entry.review == nil || entry.review.ComparisonUnavailable {
 		ttl = 5 * time.Second
 	}
 	c.Lock()
@@ -130,17 +133,19 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		FullName string `json:"full_name"`
 	}
 	var pr struct {
-		Number   int        `json:"number"`
-		State    string     `json:"state"`
-		Merged   *bool      `json:"merged"`
-		MergedAt *time.Time `json:"merged_at"`
-		MergedBy reviewUser `json:"merged_by"`
-		Head     struct {
+		Mergeable *bool      `json:"mergeable"`
+		Number    int        `json:"number"`
+		State     string     `json:"state"`
+		Merged    *bool      `json:"merged"`
+		MergedAt  *time.Time `json:"merged_at"`
+		MergedBy  reviewUser `json:"merged_by"`
+		Head      struct {
 			SHA  string `json:"sha"`
 			Ref  string `json:"ref"`
 			Repo repo   `json:"repo"`
 		} `json:"head"`
 		Base struct {
+			SHA  string `json:"sha"`
 			Repo repo   `json:"repo"`
 			Ref  string `json:"ref"`
 		} `json:"base"`
@@ -194,10 +199,92 @@ func (g *GitHubPublisher) readReview(ctx context.Context, endpoint string) *Pull
 		if len(reviews) < 100 {
 			review := overallReview(latest)
 			result.State, result.By, result.At = review.State, review.By, review.At
+			result.BaseSHA = pr.Base.SHA
+			comparison := g.compareReview(ctx, endpoint, pr.Base.SHA, pr.Head.SHA, pr.Mergeable)
+			result.ComparisonUnavailable = comparison == unavailable
+			result.Behind = comparison == overlap
 			return result
 		}
 	}
 	return nil // Never report approval from a partial review history.
+}
+
+type comparisonFile struct {
+	Name     string `json:"filename"`
+	Previous string `json:"previous_filename"`
+	Status   string `json:"status"`
+}
+
+type reviewComparison int
+
+const (
+	unavailable reviewComparison = iota
+	current
+	overlap
+)
+
+// GitHub includes the files only on page one. Page two still reports the
+// ancestry counts even when the ticket has no second commit.
+func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, head string, mergeable *bool) reviewComparison {
+	if mergeable != nil && !*mergeable {
+		// Keep GitHub's normal conflict response and Send back flow.
+		return current
+	}
+	repo, _, ok := strings.Cut(endpoint, "/pulls/")
+	if !ok || !isGitObjectID(base) || !ValidHeadSHA(head) {
+		return unavailable
+	}
+	compare := func(from, to string) string { return repo + "/compare/" + from + "..." + to + "?per_page=1" }
+	var ancestry struct {
+		Behind *int `json:"behind_by"`
+	}
+	if g.doJSON(ctx, http.MethodGet, compare(base, head)+"&page=2", nil, &ancestry) != nil || ancestry.Behind == nil || *ancestry.Behind < 0 {
+		return unavailable
+	}
+	if *ancestry.Behind == 0 {
+		return current
+	}
+	if mergeable == nil {
+		return unavailable
+	}
+	// The two directions give the files since the common ancestor. GitHub
+	// caps each list at 300 without a total.
+	paths := make(map[string]bool)
+	comparison := current
+	for side, url := range []string{compare(base, head), compare(head, base)} {
+		var result struct {
+			Files []comparisonFile `json:"files"`
+		}
+		err := g.doJSON(ctx, http.MethodGet, url, nil, &result)
+		if err != nil || result.Files == nil || len(result.Files) >= 300 {
+			return unavailable
+		}
+		for _, file := range result.Files {
+			if file.Name == "" {
+				return unavailable
+			}
+			switch file.Status {
+			case "added", "removed", "modified", "copied", "changed", "unchanged":
+			case "renamed":
+				if file.Previous == "" {
+					return unavailable
+				}
+			default:
+				return unavailable
+			}
+			for _, name := range []string{file.Name, file.Previous} {
+				if name == "" {
+					continue
+				}
+				if side == 0 {
+					paths[name] = true
+				} else if paths[name] {
+					comparison = overlap
+				}
+			}
+		}
+	}
+	return comparison
 }
 
 // One outstanding request for changes takes precedence over other approvals.

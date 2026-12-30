@@ -1,6 +1,7 @@
 package restworker
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,6 +114,57 @@ func TestMergeOlderPublishedCommit(t *testing.T) {
 	git("merge", "-q", "--no-ff", "-m", "merge", base)
 	if _, r := CheckPublication(t.Context(), dir, base, git("rev-parse", "HEAD"), restprovider.Change{JobID: executorJobID}, false); !r.Clean() {
 		t.Error("held work that starts at an older published commit")
+	}
+}
+
+func TestPublishedProjectMerge(t *testing.T) {
+	dir := nestedWorktree(t)
+	git := func(args ...string) string { return nestedGit(t, dir, args...) }
+	base := git("rev-parse", "HEAD")
+	large := strings.Repeat("x", 5<<20)
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	nestedWrite(t, filepath.Join(dir, "large"), large)
+	git("add", ".")
+	git("commit", "-qm", token)
+	git("commit", "--allow-empty", "-qm", "project")
+	project := git("rev-parse", "HEAD")
+	change := restprovider.Change{JobID: executorJobID, ReviewBase: project}
+	text, err := json.Marshal(change)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var retry restprovider.Change
+	if err := json.Unmarshal(text, &retry); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"clean", "ticket", "resolution", "large"} {
+		t.Run(mode, func(t *testing.T) {
+			git("switch", "--detach", base)
+			if mode == "ticket" {
+				nestedWrite(t, filepath.Join(dir, "ticket"), token)
+			}
+			git("add", ".")
+			git("commit", "--allow-empty", "-qm", "ticket")
+			git("merge", "--no-commit", "--no-ff", project)
+			switch mode {
+			case "ticket":
+				git("rm", "ticket")
+			case "resolution":
+				nestedWrite(t, filepath.Join(dir, "resolution"), token)
+			case "large":
+				nestedWrite(t, filepath.Join(dir, "large"), large+"ticket")
+			}
+			git("add", ".")
+			git("commit", "-qm", "merge")
+			tip := git("rev-parse", "HEAD")
+			git("update-ref", "refs/remotes/origin/main", tip)
+			for _, c := range []restprovider.Change{change, retry} {
+				_, r := CheckPublication(t.Context(), dir, base, tip, c, false)
+				if r.Clean() != (mode == "clean") || r.Checked != (mode != "large") {
+					t.Fatalf("checked=%v findings=%d", r.Checked, r.Total)
+				}
+			}
+		})
 	}
 }
 

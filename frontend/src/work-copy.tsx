@@ -12,7 +12,7 @@ export type Delivery = {
   can_allow?: boolean; commit?: string; checked?: boolean; findings_total?: number;
   findings?: { kind: string; path: string; line: number }[];
   message?: string;
-  reason: 'update_worker' | `review_${string}` | 'secret' | 'workflows' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'change_missing' | 'behind' | 'other';
+  reason: 'update_worker' | `review_${string}` | `description_${string}` | 'secret' | 'workflows' | 'permission' | 'sign_in' | 'branch_rule' | 'missing' | 'change_missing' | 'behind' | 'other';
   tries: number; at: string; job_id: string; can_retry: boolean; can_check: boolean; checking?: boolean; queued?: boolean;
   computer?: { name?: string; online: boolean; last_seen?: string };
 };

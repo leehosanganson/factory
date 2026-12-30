@@ -83,9 +83,9 @@ func GitFetchCheck(ctx context.Context, token, origin string, gitlab *GitLabRemo
 	return dir, nil
 }
 
-// clone --branch also accepts a tag. Fetch only the reviewed head into a new
+// clone --branch also accepts a tag. Fetch explicit branch refs into a new
 // repository, then check out the fetched commit without credentials.
-func fetchReview(ctx context.Context, token, origin, branch, commit, destination string, filtered bool) error {
+func fetchReview(ctx context.Context, token, origin, branch, commit, destination, base string, filtered bool) error {
 	if ctx == nil || ctx.Err() != nil || !filepath.IsAbs(destination) {
 		return errors.New("invalid review checkout")
 	}
@@ -108,7 +108,13 @@ func fetchReview(ctx context.Context, token, origin, branch, commit, destination
 	}
 	options = append(options, "--no-tags")
 	const ref = "refs/factory/review"
-	if _, err := fetchBranchFiles(ctx, dir, destination, origin, branch, ref, options, env); err != nil {
+	if base != "" {
+		// A merge needs both complete histories, including the ancestor's files.
+		args := append(options, "--", origin, "refs/heads/"+branch+":"+ref, "refs/heads/"+base+":refs/factory/base")
+		if err := runPrivateGit(ctx, dir, env, args...); err != nil {
+			return err
+		}
+	} else if _, err := fetchBranchFiles(ctx, dir, destination, origin, branch, ref, options, env); err != nil {
 		return err
 	}
 	_, err = gitOutput(ctx, destination, "checkout", "--detach", ref)

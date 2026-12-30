@@ -25,6 +25,10 @@ func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.Change
 // filters, fsmonitor hooks, and textconv drivers never execute, and the worktree,
 // the real index, and the real object store are left unchanged.
 func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]restjobs.ChangedFile, bool, error) {
+	return remoteChangesFromTree(ctx, worktree, since, "")
+}
+
+func remoteChangesFromTree(ctx context.Context, worktree, since, tree string) ([]restjobs.ChangedFile, bool, error) {
 	base, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", since+"^{commit}"))
 	if err != nil {
 		return nil, false, errors.New("compute changed files")
@@ -52,7 +56,11 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 		return nil, false, err
 	}
 	env := remoteChangesEnv(scratch, worktree, commonDir)
-	for _, args := range [][]string{{"read-tree", base}, {"add", "-A"}} {
+	commands := [][]string{{"read-tree", base}, {"add", "-A"}}
+	if tree != "" {
+		commands = [][]string{{"read-tree", tree}}
+	}
+	for _, args := range commands {
 		if _, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, env, args...)); err != nil {
 			return nil, false, errors.New("compute changed files")
 		}
