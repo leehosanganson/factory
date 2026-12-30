@@ -41,7 +41,13 @@ A small change needs one picture only. No screen? Show the command and its outpu
 | --- | --- |
 | | |
 
-Design file: <!-- link to the .fig file on the mock-ups branch -->
+Design file: <!-- link to the .fig file on the mock-ups branch; name the commit of main that its screens were copied from -->
+
+**What changes from today**
+
+- New: <!-- parts, colours and sizes the app does not have yet, or "none" -->
+- Changed: <!-- parts that look or work differently, or "none" -->
+- Removed: <!-- things the real screen shows and the drawing does not, or "none" -->
 
 ## Not included
 
@@ -59,5 +65,5 @@ Design file: <!-- link to the .fig file on the mock-ups branch -->
 
 - [ ] Every check above is true in the running app.
 - [ ] Each check has an automated test that stays: a user journey marked with this issue's number, or a browser test. This issue says why when a check cannot have one.
-- [ ] The result looks like the mock-up, or this issue says what changed and why.
+- [ ] For a screen, mock-up and running app are shown side by side with the same sample data, size and theme, and every difference is repaired or explained.
 - [ ] The documentation says what works now.
