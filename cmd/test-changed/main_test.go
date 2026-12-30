@@ -175,7 +175,7 @@ func TestReport(t *testing.T) {
 			got := out.String()
 			_, repeated, found := strings.Cut(got, "\nFailed:\n")
 			if !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || found != (tc.after != "") || !strings.Contains(repeated, tc.after) || strings.Contains(repeated, "noise") ||
-				strings.Contains(tc.after, "TestBad") && !strings.Contains(got[strings.LastIndex(got, "\nFailed: "):], "example.org/m TestBad") {
+				strings.Contains(tc.code, "TestBad") && !strings.Contains(got[strings.LastIndex(got, "\nFailed: "):], "example.org/m TestBad") {
 				t.Fatalf("got %s", got)
 			}
 		})

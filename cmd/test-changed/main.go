@@ -55,10 +55,10 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		case "pass", "skip":
 			delete(held, source)
 		case "fail", "build-fail":
-			names = append(names, strings.TrimSpace(source))
 			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
 			for _, stopped := range slices.Sorted(maps.Keys(held)) {
 				if stopped == source || event.Test == "" && strings.HasPrefix(stopped, source) {
+					names = append(names, strings.TrimSpace(stopped))
 					failed = append(failed, held[stopped]...)
 					delete(held, stopped)
 				}
@@ -88,7 +88,12 @@ func run(name string, args ...string) bool {
 	if err := cmd.Start(); err != nil {
 		log.Fatal(err)
 	}
-	tested, err := report(stdout, os.Stdout)
+	tested := false
+	if slices.Contains(args, "-json") {
+		tested, err = report(stdout, os.Stdout)
+	} else {
+		_, err = io.Copy(os.Stdout, stdout)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
