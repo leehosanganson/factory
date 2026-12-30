@@ -101,6 +101,9 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 			log.Printf("ticket cleanup: kept the files of finished tickets: %q", kept) // Quoted: an agent can have named a folder.
 		}
 	}()
+	// Preparations need no Controller answer. Finish this pass even when the
+	// first ticket lookup below fails or stalls.
+	var directories []string
 	for _, project := range projects {
 		if !project.IsDir() || !remoteWorkerTokenPattern.MatchString(project.Name()) {
 			continue
@@ -109,6 +112,13 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 		if info, err := os.Lstat(threads); err != nil || !info.IsDir() {
 			continue
 		}
+		if err := restworkspace.CleanPreparations(threads, ""); err != nil {
+			log.Printf("ticket cleanup: could not remove an interrupted preparation: %q", err)
+		}
+		directories = append(directories, threads)
+	}
+	for _, threads := range directories {
+		project := filepath.Base(filepath.Dir(threads))
 		if err := restworkspace.FinishRemovals(threads); err != nil {
 			log.Printf("ticket cleanup: could not finish an earlier removal: %q", err)
 		}
@@ -125,7 +135,7 @@ func (c *remoteWorkerClient) sweepTickets(ctx context.Context, config restserver
 			if err != nil || ctx.Err() != nil {
 				return // Without the Controller nothing is known. Ask again in an hour.
 			}
-			if !finished || aliasDirectory(ticket.Repository) != project.Name() || time.Since(ticket.CompletedAt) < retention {
+			if !finished || aliasDirectory(ticket.Repository) != project || time.Since(ticket.CompletedAt) < retention {
 				continue
 			}
 			if err := c.removeTicket(ctx, config, threads, id, ticket); err != nil {

@@ -361,46 +361,6 @@ func TicketRemoved(threads, id string) bool {
 	return errors.Is(err, os.ErrNotExist)
 }
 
-// CreateFreshTicket is only for a confirmed fresh start. The caller holds the
-// exclusive ticket lock. Creation publishes the source identity last, before
-// the agent can run. Never infer an interruption from an unreadable identity.
-func (m *Manager) CreateFreshTicket(ctx context.Context, id, job string) (Workspace, error) {
-	if !validJobID(id) || !validJobID(job) || id == job {
-		return Workspace{}, errors.New("invalid fresh ticket or job ID")
-	}
-	if err := m.verifyRoot(); err != nil {
-		return Workspace{}, err
-	}
-	dir := filepath.Join(m.root, id)
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		return m.CreateContext(ctx, id)
-	}
-	if err := verifyProtectedDir(dir); err != nil {
-		return Workspace{}, err
-	}
-	if _, err := os.Lstat(filepath.Join(dir, sourceRevisionName)); !errors.Is(err, fs.ErrNotExist) {
-		return Workspace{}, errors.New("ticket already has a source identity")
-	}
-	// A legacy linked checkout has a .git file but no source identity.
-	for _, name := range []string{"state", "output", "worktree", "worktree/.git"} {
-		path := filepath.Join(dir, name)
-		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err := verifyWorktreeDir(path); err != nil {
-			return Workspace{}, err
-		}
-	}
-	kept := filepath.Join(m.root, ".kept-"+id+"-"+job)
-	if _, err := os.Lstat(kept); !errors.Is(err, fs.ErrNotExist) {
-		return Workspace{}, errors.New("kept ticket name is unavailable")
-	}
-	if err := os.Rename(dir, kept); err != nil {
-		return Workspace{}, err
-	}
-	return m.CreateContext(ctx, id)
-}
-
 // CreateAgain makes a new copy for a ticket whose copy was removed. It is made under another name, because a half-made
 // copy under the ticket's name would fail every later run. A crash leaves the ticket as it was, and a folder nobody uses.
 func (m *Manager) CreateAgain(ctx context.Context, id string) (Workspace, error) {

@@ -420,11 +420,20 @@ func TestPostgresFreshAfterCancel(t *testing.T) {
 	if got.Job.ID != first || !got.FreshCopy {
 		t.Fatal("wrong correction or workspace")
 	}
-	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
+	prep, err := restworkspace.BeginFreshTicket(copies, got.ThreadID, got.Job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := manager.CreateFreshTicket(t.Context(), got.ThreadID, got.Job.ID); err != nil {
+	defer prep.Close()
+	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: prep.Root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := manager.CreateContext(t.Context(), got.ThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prep.Publish(t.Context(), ws); err != nil {
 		t.Fatal(err)
 	}
 	kept := filepath.Join(copies, ".kept-"+got.ThreadID+"-"+got.Job.ID)
@@ -456,11 +465,59 @@ func localFreshCopyWithDiscussion(t *testing.T, destination string) {
 	}
 }
 
+func TestFreshWorkerRestart(t *testing.T) {
+	if copies := os.Getenv("FACTORY_TEST_PREPARATION"); copies != "" {
+		p, err := restworkspace.BeginFreshTicket(copies, cleanupTicketID, "00000000-0000-4000-8000-000000000011")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, filepath.Join(p.Root, "unfinished"), "clone", 0600)
+		return // Exit without closing the preparation.
+	}
+	f := newCleanupFixture(t)
+	child := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestFreshWorkerRestart$")
+	child.Env = append(os.Environ(), "FACTORY_TEST_PREPARATION="+f.threads)
+	if out, err := child.CombinedOutput(); err != nil {
+		t.Fatalf("prepare: %v: %s", err, out)
+	}
+	if entries, err := os.ReadDir(f.threads); err != nil || len(entries) != 1 {
+		t.Fatal("no interrupted preparation", err)
+	}
+	f.client.sweepTickets(t.Context(), f.config)
+	if entries, err := os.ReadDir(f.threads); err != nil || len(entries) != 0 || f.asked != 0 {
+		t.Fatalf("startup left %v, asked Controller %d times: %v", entries, f.asked, err)
+	}
+}
+
+func TestFreshStopsAfterIdentity(t *testing.T) {
+	root, _ := newDownloadTestRepo(t)
+	results := resolvedTempDir(t)
+	copies := filepath.Join(results, aliasDirectory("widget"), "threads")
+	c := &agentGitController{freshHistory: "first task"}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	mustWrite(t, filepath.Join(bin, "git"), `#!/bin/sh
+case " $* " in *' update-ref --no-deref refs/factory/published '*) exit 1;; esac
+exec '`+git+`' "$@"
+`, 0700)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var prompt string
+	for _, run := range []int{1, 2} {
+		runScriptAttempt(t, c, run, scriptAgent{script: "echo unexpected", prompt: &prompt}, []string{"true"}, root, results, barePublisher{})
+		if entries, err := os.ReadDir(copies); err != nil || len(entries) != 0 || prompt != "" || c.finished.Evidence.Failure != restjobs.FailureSave {
+			t.Fatalf("left %v, agent ran=%v, failure=%s: %v", entries, prompt != "", c.finished.Evidence.Failure, err)
+		}
+	}
+}
+
 func TestFreshPreparationRetry(t *testing.T) {
 	const ticket = "00000000-0000-4000-8000-000000000010"
 	const retry = "00000000-0000-4000-8000-000000000012"
 	root, _ := newDownloadTestRepo(t)
-	for _, stop := range []string{"folder", "init", "fetch", "checkout", "complete", "link", "linked worktree", "collision", "identity", "permissions"} {
+	for _, stop := range []string{"folder", "complete", "link", "linked worktree", "collision", "identity", "permissions"} {
 		t.Run(stop, func(t *testing.T) {
 			results := resolvedTempDir(t)
 			copies := filepath.Join(results, aliasDirectory("widget"), "threads")
@@ -472,24 +529,11 @@ func TestFreshPreparationRetry(t *testing.T) {
 			}
 			mustWrite(t, filepath.Join(other, "draft"), "private", 0600)
 			before := folderSnapshot(t, other)
-			stopped := errors.New("stop after git")
-			m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies, RunGit: func(ctx context.Context, path string, args ...string) error {
-				testGit(t, path, args...)
-				for _, arg := range args {
-					if arg == stop {
-						return stopped
-					}
-				}
-				return nil
-			}})
+			m, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
 			if err != nil {
 				t.Fatal(err)
 			}
 			switch stop {
-			case "init", "fetch", "checkout":
-				if _, err := m.CreateContext(t.Context(), ticket); !errors.Is(err, stopped) {
-					t.Fatal("did not interrupt preparation", err)
-				}
 			case "complete":
 				ws, err := m.CreateContext(t.Context(), ticket)
 				if err != nil {
@@ -525,8 +569,8 @@ func TestFreshPreparationRetry(t *testing.T) {
 				runScriptAttempt(t, c, run, scriptAgent{script: "test -f keep.txt && test ! -e draft"}, []string{"true"}, root, results, nil)
 				return c.finished.Status
 			}
-			recoverable := stop == "folder" || stop == "init" || stop == "fetch" || stop == "checkout"
-			if recoverable && (attempt(1, "") != restjobs.StatusFailed || attempt(0, "") != restjobs.StatusFailed) {
+			recoverable := stop == "folder" || stop == "complete"
+			if stop == "folder" && (attempt(1, "") != restjobs.StatusFailed || attempt(0, "") != restjobs.StatusFailed) {
 				t.Fatal("recovered without confirmation")
 			}
 			status := attempt(2, "first task")

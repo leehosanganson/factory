@@ -182,7 +182,7 @@ func TestPostgresMovedReview(t *testing.T) {
 				return
 			case "retry", "return", "onward", "after fetch", "agent failed":
 				worker := "two"
-				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory, "review_fetch_timeout"} {
+				for i, failure := range []restjobs.Failure{restjobs.FailureReviewLookup, restjobs.FailureReviewFetch, restjobs.FailureReviewChanged, restjobs.FailureReviewClosed, restjobs.FailureReviewMerged, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory, "review_fetch_timeout", "fresh_space"} {
 					c := claim(worker, fmt.Sprint("try-", i), 200)
 					if worker == "one" {
 						if c.Publication == nil || c.Publication.Moved || c.Publication.PreviousCommit != out.Commit {
