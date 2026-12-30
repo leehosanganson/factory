@@ -15,6 +15,9 @@ func TestContinueGitHubReview(t *testing.T) {
 	pr := PullRequest{Number: 3, URL: "https://github.com/acme/widget/pull/3", State: "open"}
 	pr.Head.SHA, pr.Head.Ref, pr.Head.Repo.FullName = r.PreviousCommit, r.Branch, r.Repository
 	pr.Base.Ref, pr.Base.Repo.FullName = r.BaseBranch, r.Repository
+	const before, after = "Human intro  \r\n", "\n\nReview notes  \n"
+	pr.Title = "A person edited this title"
+	pr.Body = before + reviewBody("Factory title", "old", r.JobID) + after
 	patches, pushes := 0, 0
 	lost := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
@@ -26,7 +29,7 @@ func TestContinueGitHubReview(t *testing.T) {
 		case "PATCH":
 			patches++
 			var payload map[string]string
-			if json.NewDecoder(q.Body).Decode(&payload) != nil || payload["title"] != r.Title || !strings.HasPrefix(payload["body"], r.Summary) {
+			if json.NewDecoder(q.Body).Decode(&payload) != nil || payload["title"] != "" || !strings.HasPrefix(payload["body"], before+"<!-- factory:start -->") || !strings.HasSuffix(payload["body"], "<!-- factory:end -->"+after) || !strings.Contains(payload["body"], r.Summary) {
 				t.Error("missing description")
 			}
 			pr.Body = payload["body"]
@@ -49,9 +52,17 @@ func TestContinueGitHubReview(t *testing.T) {
 		return nil
 	})
 	original := pr
-	for _, change := range []func(){func() { pr.State = "closed" }, func() { pr.Head.Repo.FullName = "fork/widget" }, func() { pr.Head.Ref = "" }, func() { pr.Base.Ref = "other" }, func() { pr.Head.SHA = strings.Repeat("e", 40) }} {
+	for _, body := range []string{"human", "<!-- factory:start -->notes", "<!-- factory:end --><!-- factory:start -->", pr.Body + pr.Body} {
+		pr.Body = body
+		if _, err := g.Publish(t.Context(), r); err != nil || pr.Body != body || patches != 0 {
+			t.Errorf("changed unmarked description: %v", err)
+		}
+		pr = original
+		patches, pushes = 0, 0
+	}
+	for _, change := range []func(){func() { pr.State = "closed" }, func() { pr.Merged = true }, func() { pr.Head.Repo.FullName = "fork/widget" }, func() { pr.Head.Ref = "" }, func() { pr.Base.Ref = "other" }, func() { pr.Head.SHA = strings.Repeat("e", 40) }} {
 		change()
-		if _, err := g.Publish(t.Context(), r); err == nil || pushes+patches != 0 {
+		if _, err := g.Publish(t.Context(), r); !errors.Is(err, ErrPushRefused) || errors.Is(err, ErrUncertain) || pushes+patches != 0 {
 			t.Fatal("wrote to an unexpected target")
 		}
 		pr = original

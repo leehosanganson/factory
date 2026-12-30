@@ -130,6 +130,17 @@ func TestPostgresDeliveryHTTP(t *testing.T) {
 	worker(poll, fmt.Sprintf(`{"worker_id":"http-worker","boot_id":"new-boot","owner_token":%q,"job_id":%q,"version":%d,"outcome":{"provider":"github","repository":"acme/widget","branch":"factory/job/%s","commit":%q,"state":"open","url":"https://github.com/acme/widget/pull/7","number":7}}`, result.Task.OwnerToken, id, result.Task.Version, id, commit), 204)
 	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, `"number":7`)
 	person("POST", path, 409, "delivery_done")
+	if _, _, _, err := s.AdmitThreadJobAs(ticket.Thread.ID, "next", "alice", restjobs.Request{Repository: "widget", Task: "correct"}); err != nil {
+		t.Fatal(err)
+	}
+	worker("/v1/worker/claims", `{"claim_id":"older-worker","worker_id":"http-worker","boot_id":"new-boot","repositories":["widget"]}`, 204)
+	person("GET", "/v1/threads/"+ticket.Thread.ID, 200, "This computer needs an update.")
+	for _, state := range []string{"refused", "uncertain", "send", "check", "held"} {
+		view := h.deliveryView(id, restjobs.Delivery{Worker: "http-worker", Continuation: true, State: state}, false)
+		if view.Message != "This computer needs an update." || view.CanRetry || view.CanCheck || view.CanAllow {
+			t.Errorf("%s: missing update notice or action enabled", state)
+		}
+	}
 }
 
 func TestPostgresHeldDelivery(t *testing.T) {

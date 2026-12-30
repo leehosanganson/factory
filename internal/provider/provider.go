@@ -41,11 +41,7 @@ func (r PublishRequest) needsNumber() bool {
 // A retry without agent text keeps any edits a person made to the description.
 func (r PublishRequest) updateText(number int, field string) []byte {
 	if r.agentText == nil {
-		values := map[string]string{"title": r.Title}
-		if r.PullNumber > 0 {
-			values[field] = r.Summary + "\n\n" + jobMarker(r.JobID)
-		}
-		payload, _ := json.Marshal(values)
+		payload, _ := json.Marshal(map[string]string{"title": r.Title})
 		return payload
 	}
 	c := *r.agentText

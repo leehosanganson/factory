@@ -225,19 +225,35 @@ func (p *remotePublisherFake) Publish(_ context.Context, request restprovider.Pu
 	return restprovider.Outcome{Provider: "github", Repository: request.Repository, Branch: request.Branch, Commit: request.Commit, Number: 7, URL: "https://github.com/acme/widget/pull/7", State: "open"}, nil
 }
 
+func TestReviewRefusal(t *testing.T) {
+	for code, want := range map[int]restjobs.Failure{403: restjobs.FailureReviewPermission, 502: restjobs.FailureReviewLookup, 200: restjobs.FailureReviewClosed} {
+		client := &http.Client{Transport: handlerTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			fmt.Fprint(w, `{"state":"closed","message":"sensitive"}`)
+		})}}
+		p := restprovider.NewGitHubPublisher("fake", client, func(context.Context, string, string, string) error { t.Fatal("push"); return nil })
+		policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: "factory/job/00000000-0000-4000-8000-000000000001", PullNumber: 7, PreviousCommit: strings.Repeat("a", 40)}
+		claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
+		res, err := publishRemoteChanges(t.Context(), p, claim, "/tmp/work", strings.Repeat("b", 40), restprovider.Change{JobID: claim.Job.ID, Task: "fix"}, func(context.Context, string) error { return nil })
+		if res.Uncertain || !errors.Is(err, restprovider.ErrPushRefused) || refusalReason(err) != want || strings.Contains(err.Error(), "sensitive") {
+			t.Errorf("%d: uncertain=%t %v", code, res.Uncertain, err)
+		}
+	}
+}
+
 func TestRemoteCorrectionAndRetryUseOriginalBranch(t *testing.T) {
 	policy := restjobs.RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main", Branch: "factory/job/00000000-0000-4000-8000-000000000001", PullNumber: 7, PreviousCommit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
 	claim := remoteWorkerClaim{Publication: &policy, Job: remoteWorkerJob{ID: "00000000-0000-4000-8000-000000000002"}}
 	publisher := &remotePublisherFake{}
 	const commit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	change := restprovider.Change{JobID: claim.Job.ID, Task: "fix the widget"}
+	change := restprovider.Change{JobID: claim.Job.ID, Task: "fix the widget", ReviewHead: strings.Repeat("c", 40)}
 	result, err := publishRemoteChanges(t.Context(), publisher, claim, "/worktree", commit, change, func(context.Context, string) error { return nil })
-	if err != nil || result.Outcome == nil || result.Outcome.Branch != policy.Branch || publisher.last.PullNumber != 7 || publisher.last.PreviousCommit != policy.PreviousCommit {
+	if err != nil || result.Outcome == nil || result.Outcome.Branch != policy.Branch || publisher.last.PullNumber != 7 || publisher.last.PreviousCommit != change.ReviewHead {
 		t.Fatalf("publish: %+v %v", result, err)
 	}
 	first := publisher.last
 	body, _ := json.Marshal(change)
-	out, _ := runDelivery(t.Context(), publisher, restjobs.DeliveryTask{Policy: policy, JobID: claim.Job.ID, Commit: commit, Text: body}, "/worktree")
+	out, _, _ := runDelivery(t.Context(), publisher, restjobs.DeliveryTask{Policy: policy, JobID: claim.Job.ID, Commit: commit, Text: body}, "/worktree")
 	if out == nil || publisher.last != first {
 		t.Fatal("retry changed publication target")
 	}

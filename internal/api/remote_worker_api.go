@@ -700,7 +700,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var harnessSettings *WorkerHarnessReply
 	if publication != nil && publication.PullNumber != 0 && (r.Header.Get("Factory-Continue-PR") != "1" || job.ThreadID == "") {
-		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureWorkspace}); err != nil {
+		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: restjobs.FailureUpdateWorker}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
 			return
 		}

@@ -11,7 +11,7 @@ func TestTicketContinuesGitHubReview(t *testing.T) {
 	if err := s.FinishRemotePublicationAttempt(first.Attempt, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}); err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range []string{"failed", "correction", "again", "other"} {
+	for _, step := range []string{"failed", "refused", "correction", "again", "other"} {
 		if _, _, _, err := s.AdmitThreadJobAs(thread, step, "alice", Request{Repository: "widget", Task: step}); err != nil {
 			t.Fatal(err)
 		}
@@ -44,6 +44,38 @@ func TestTicketContinuesGitHubReview(t *testing.T) {
 			if err := s.FinishRemoteAttempt(next.Attempt, StatusFailed, VerificationEvidence{Failure: FailureWorkspace}); err != nil {
 				t.Fatal(err)
 			}
+			continue
+		}
+		if step == "refused" {
+			ctx := t.Context()
+			id := next.Job.ID
+			if err := s.RecordDeliveryIntent(next.Attempt, strings.Repeat("e", 40), []byte("{}")); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.FinishRemotePublicationAttempt(next.Attempt, StatusFailed, VerificationEvidence{Failure: FailureReviewChanged}, RemotePublicationResult{}); err != nil {
+				t.Fatal(err)
+			}
+			check := func(reason Failure) {
+				rows, err := s.Deliveries(ctx, []string{id})
+				if err != nil || !rows[id].Continuation || rows[id].State != "refused" || rows[id].Failure != reason {
+					t.Fatalf("delivery: %+v %v", rows, err)
+				}
+			}
+			check(FailureReviewChanged)
+			if err := s.QueueDelivery(ctx, id, false); err != nil {
+				t.Fatal(err)
+			}
+			if task, err := s.TakeWorkerDelivery(ctx, "remote-worker", "remote-boot", true, false); err != nil || task != nil {
+				t.Fatal("older worker took correction")
+			}
+			task, err := s.TakeDelivery(ctx, "remote-worker", "remote-boot")
+			if err != nil || task == nil {
+				t.Fatal("missing retry")
+			}
+			if err := s.ResolveCheckedDelivery(ctx, id, "remote-worker", "remote-boot", task.OwnerToken, task.Version, nil, true, nil, FailureReviewPermission); err != nil {
+				t.Fatal(err)
+			}
+			check(FailureReviewPermission)
 			continue
 		}
 		out.Commit = strings.Repeat(step[:1], 40)

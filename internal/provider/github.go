@@ -22,6 +22,8 @@ type GitHubPublisher struct {
 }
 
 type PullRequest struct {
+	Title  string `json:"title"`
+	Merged bool   `json:"merged"`
 	Number int    `json:"number"`
 	State  string `json:"state"`
 	Body   string `json:"body"`
@@ -80,19 +82,19 @@ func (g *GitHubPublisher) Reconcile(ctx context.Context, request PublishRequest)
 		if err != nil {
 			return Outcome{}, err
 		}
-		if !validPullRequest(pr, request, request.Branch) {
+		if pr.Head.SHA != request.Commit || (managedReview(pr.Body) && !strings.Contains(pr.Body, jobMarker(request.JobID))) {
 			return Outcome{}, ErrPublicationAbsent
 		}
 		return outcomeFor(pr, request, request.Branch), nil
 	}
-	outcome, found, err := g.findJobPR(ctx, endpoint, request)
+	pr, found, err := g.findJobPR(ctx, endpoint, request)
 	if err != nil {
 		return Outcome{}, errors.New("provider reconciliation is unavailable")
 	}
 	if !found {
 		return Outcome{}, ErrPublicationAbsent
 	}
-	return outcome, nil
+	return outcomeFor(pr, request, JobBranch(request.JobID)), nil
 }
 
 func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (Outcome, error) {
@@ -113,7 +115,10 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 			return Outcome{}, err
 		}
 		if pr.Head.SHA == request.Commit {
-			return g.updateContinuation(ctx, request)
+			return g.updateContinuation(ctx, request, pr)
+		}
+		if pr.Head.SHA != request.PreviousCommit {
+			return Outcome{}, reviewChanged
 		}
 	}
 	var pushErr error
@@ -124,12 +129,27 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	}
 	if pushErr != nil {
 		if errors.Is(pushErr, ErrPushRefused) {
+			if request.PullNumber > 0 {
+				pr, err := g.readContinuation(ctx, request)
+				if err == nil && pr.Head.SHA != request.PreviousCommit {
+					return Outcome{}, reviewChanged
+				}
+				if err != nil {
+					return Outcome{}, err
+				}
+				return Outcome{}, reviewPermission
+			}
 			return Outcome{}, ErrPushRefused
 		}
 		return Outcome{}, fmt.Errorf("%w: push job branch", ErrUncertain)
 	}
 	if request.PullNumber > 0 {
-		return g.updateContinuation(ctx, request)
+		// Read again after the push so edits made during it survive.
+		pr, err := g.readContinuation(ctx, request)
+		if err != nil || pr.Head.SHA != request.Commit {
+			return Outcome{}, ErrUncertain
+		}
+		return g.updateContinuation(ctx, request, pr)
 	}
 	endpoint, err := url.JoinPath(g.apiURL, "repos", request.Repository, "pulls")
 	if err != nil {
@@ -139,29 +159,32 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 		"title": request.Title,
 		"head":  branch,
 		"base":  request.BaseBranch,
-		"body":  request.Summary + "\n\n<!-- factory-job:" + request.JobID + " -->",
+		"body":  reviewBody(request.Title, request.Summary, request.JobID),
 	})
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: encode GitHub pull request", ErrUncertain)
 	}
-	outcome, found, err := g.findJobPR(ctx, endpoint, request)
+	created, found, err := g.findJobPR(ctx, endpoint, request)
 	if err != nil {
 		return Outcome{}, fmt.Errorf("%w: find GitHub pull request", ErrUncertain)
 	}
 	if !found {
-		var created PullRequest
 		if err := g.doJSON(ctx, http.MethodPost, endpoint, payload, &created); err != nil {
 			return Outcome{}, fmt.Errorf("%w: create GitHub pull request", ErrUncertain)
 		}
 		if !validPullRequest(created, request, branch) {
 			return Outcome{}, fmt.Errorf("%w: GitHub pull request response identity mismatch", ErrUncertain)
 		}
-		outcome = outcomeFor(created, request, branch)
 	}
+	outcome := outcomeFor(created, request, branch)
 	// The request is confirmed. A failed edit cannot undo that publication, but an answer that shows another state can.
 	if found || request.needsNumber() {
+		patch := request.reviewPatch(created)
+		if patch == nil {
+			return outcome, nil
+		}
 		var updated PullRequest
-		err := g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), request.updateText(outcome.Number, "body"), &updated)
+		err := g.doJSON(ctx, http.MethodPatch, endpoint+"/"+fmt.Sprint(outcome.Number), patch, &updated)
 		if err == nil && (updated.Number != outcome.Number || !validPullRequest(updated, request, branch)) {
 			return Outcome{}, fmt.Errorf("%w: GitHub pull request update identity mismatch", ErrUncertain)
 		}
@@ -169,45 +192,24 @@ func (g *GitHubPublisher) Publish(ctx context.Context, request PublishRequest) (
 	return outcome, nil
 }
 
-// Only the confirmed head and this run's own push are safe retry points.
-func (g *GitHubPublisher) readContinuation(ctx context.Context, r PublishRequest) (PullRequest, error) {
-	var pr PullRequest
-	err := g.doJSON(ctx, http.MethodGet, g.pullEndpoint(r.Repository, r.PullNumber), nil, &pr)
-	if err != nil || pr.Number != r.PullNumber || pr.State != "open" || pr.URL != fmt.Sprintf("https://github.com/%s/pull/%d", r.Repository, r.PullNumber) || pr.Head.Repo.FullName != r.Repository || pr.Head.Ref != r.Branch || pr.Base.Repo.FullName != r.Repository || pr.Base.Ref != r.BaseBranch || (pr.Head.SHA != r.PreviousCommit && pr.Head.SHA != r.Commit) {
-		return PullRequest{}, errors.New("cannot confirm the original pull request and head")
-	}
-	return pr, nil
-}
-
-func (g *GitHubPublisher) updateContinuation(ctx context.Context, r PublishRequest) (Outcome, error) {
-	var updated PullRequest
-	endpoint := g.pullEndpoint(r.Repository, r.PullNumber)
-	err := g.doJSON(ctx, http.MethodPatch, endpoint, r.updateText(r.PullNumber, "body"), &updated)
-	g.forgetReview(r.Repository, r.PullNumber)
-	if err != nil || updated.Number != r.PullNumber || updated.Head.Repo.FullName != r.Repository || !validPullRequest(updated, r, r.Branch) {
-		return Outcome{}, fmt.Errorf("%w: update GitHub pull request", ErrUncertain)
-	}
-	return outcomeFor(updated, r, r.Branch), nil
-}
-
-func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, request PublishRequest) (Outcome, bool, error) {
+func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, request PublishRequest) (PullRequest, bool, error) {
 	var match *PullRequest
 	for page := 1; page <= 10; page++ {
 		query := url.Values{"head": {strings.Split(request.Repository, "/")[0] + ":" + JobBranch(request.JobID)}, "state": {"all"}, "per_page": {"100"}, "page": {fmt.Sprint(page)}}
 		var existing []PullRequest
 		if err := g.doJSON(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil, &existing); err != nil {
-			return Outcome{}, false, fmt.Errorf("reconcile GitHub pull request: %w", err)
+			return PullRequest{}, false, fmt.Errorf("reconcile GitHub pull request: %w", err)
 		}
 		for index := range existing {
 			pr := &existing[index]
 			if pr.Number <= 0 || pr.Head.Ref == "" || pr.Head.SHA == "" || pr.Base.Ref == "" || pr.Base.Repo.FullName == "" || pr.State == "" || pr.URL == "" {
-				return Outcome{}, false, errors.New("incomplete GitHub pull request identity")
+				return PullRequest{}, false, errors.New("incomplete GitHub pull request identity")
 			}
 			if pr.Head.Ref != JobBranch(request.JobID) {
 				continue
 			}
 			if match != nil || !validPullRequest(*pr, request, JobBranch(request.JobID)) {
-				return Outcome{}, false, errors.New("existing GitHub pull request is ambiguous or does not match job identity")
+				return PullRequest{}, false, errors.New("existing GitHub pull request is ambiguous or does not match job identity")
 			}
 			copy := *pr
 			match = &copy
@@ -216,13 +218,13 @@ func (g *GitHubPublisher) findJobPR(ctx context.Context, endpoint string, reques
 			break
 		}
 		if page == 10 {
-			return Outcome{}, false, errors.New("GitHub pull request lookup exceeded its safe page bound")
+			return PullRequest{}, false, errors.New("GitHub pull request lookup exceeded its safe page bound")
 		}
 	}
 	if match == nil {
-		return Outcome{}, false, nil
+		return PullRequest{}, false, nil
 	}
-	return outcomeFor(*match, request, JobBranch(request.JobID)), true, nil
+	return *match, true, nil
 }
 
 func validPullRequest(pr PullRequest, request PublishRequest, branch string) bool {

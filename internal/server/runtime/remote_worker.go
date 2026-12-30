@@ -1517,7 +1517,7 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	if executionErr != nil {
 		status = restjobs.StatusFailed
 	}
-	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure == restjobs.FailurePushRefused || evidence.Failure == restjobs.FailureSecret)
+	failedPublication := publication != nil && (publication.Uncertain || evidence.Failure.PublicationRefused() || evidence.Failure == restjobs.FailureSecret)
 	if heartbeatResult.cancellationRequested && errors.Is(executionErr, context.Canceled) && !failedPublication {
 		status = restjobs.StatusCanceled
 	}
