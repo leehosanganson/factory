@@ -19,11 +19,20 @@ import (
 const skippedUnchanged = "No project files changed. Checks skipped."
 
 func TestForceAddedIgnoredFileRunsChecksBeforePublication(t *testing.T) {
+	checkPublishedPage(t, "*.html\n", `git add -f index.html`)
+}
+
+func TestCaseInsensitiveIgnoreExceptionRunsChecksBeforePublication(t *testing.T) {
+	checkPublishedPage(t, "*.html\n!INDEX.HTML\n", `git config core.ignoreCase true`)
+}
+
+func checkPublishedPage(t *testing.T, ignore, command string) {
+	t.Helper()
 	thread := newAskThread(t)
-	mustWrite(t, filepath.Join(thread.root, ".gitignore"), "*.html\n", 0o600)
+	mustWrite(t, filepath.Join(thread.root, ".gitignore"), ignore, 0o600)
 	testGit(t, thread.root, "add", ".gitignore")
 	testGit(t, thread.root, "commit", "-m", "ignore generated pages")
-	finish := thread.run(scriptAgent{script: `echo '<a href="missing.html">Missing</a>' > index.html; git add -f index.html`})
+	finish := thread.run(scriptAgent{script: `echo '<a href="missing.html">Missing</a>' > index.html; ` + command})
 	if finish.Status != restjobs.StatusSucceeded || thread.publisher.calls != 1 {
 		t.Fatalf("status %s, publications %d", finish.Status, thread.publisher.calls)
 	}
@@ -50,6 +59,24 @@ func TestProjectChecksDoNotSkipAnUnknownRevision(t *testing.T) {
 		if err != nil || (revision == "missing") != (len(result.Evidence.Checks) == 1) || (revision == "HEAD") != containsLimitation(result.Evidence.Limitations, skippedUnchanged) {
 			t.Fatalf("revision %s: %+v, %v", revision, result, err)
 		}
+	}
+}
+
+func TestProjectChecksRunWhenGitCannotReadIgnoreRules(t *testing.T) {
+	root := resolvedTempDir(t)
+	initE2ERepository(t, root)
+	mustWrite(t, filepath.Join(root, "index.html"), "<p>Hello</p>", 0600)
+	rules := filepath.Join(t.TempDir(), "rules")
+	if err := os.Symlink("rules", rules); err != nil {
+		t.Fatal(err)
+	}
+	testGit(t, root, "add", "index.html")
+	testGit(t, root, "commit", "-m", "website")
+	testGit(t, root, "config", "core.excludesFile", rules)
+	check := projectChecks(true, func(string) (string, error) { return restjobs.ProjectChecksWebsite, nil }, t.TempDir(), nil)
+	result, err := check(t.Context(), restjobs.Snapshot{}, root, "HEAD")
+	if err != nil || len(result.Evidence.Checks) != 1 || containsLimitation(result.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("expected a website check when Git warns about unreadable rules: %+v, %v", result, err)
 	}
 }
 

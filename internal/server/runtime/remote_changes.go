@@ -5,8 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,21 +18,6 @@ func remoteChangedFiles(ctx context.Context, worktree string) ([]restjobs.Change
 	return remoteChangedFilesSince(ctx, worktree, "HEAD")
 }
 
-// Start with the paths the agent staged, including force-added ignored files.
-// Like publication, add -A then takes their final contents from the worktree.
-func stageProjectFiles(ctx context.Context, worktree string, env []string) error {
-	entries, err := remoteChangesGit(ctx, worktree, nil, "ls-files", "--stage", "-z").Output()
-	if err != nil {
-		return err
-	}
-	seed := remoteChangesGit(ctx, worktree, env, "update-index", "-z", "--index-info")
-	seed.Stdin = bytes.NewReader(entries)
-	if err := seed.Run(); err != nil {
-		return err
-	}
-	return remoteChangesGit(ctx, worktree, env, "add", "-A").Run()
-}
-
 // remoteChangedFilesSince lists the paths that differ from the since commit. Git runs
 // against a throwaway git directory so that repository-local config, attributes,
 // filters, fsmonitor hooks, and textconv drivers never execute, and the worktree,
@@ -44,30 +27,13 @@ func remoteChangedFilesSince(ctx context.Context, worktree, since string) ([]res
 	if err != nil {
 		return nil, false, errors.New("compute changed files")
 	}
-	commonDir, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--git-common-dir"))
-	if err != nil {
-		return nil, false, errors.New("compute changed files")
-	}
-	if !filepath.IsAbs(commonDir) {
-		commonDir = filepath.Join(worktree, commonDir)
-	}
-	if strings.Contains(commonDir, string(os.PathListSeparator)) {
-		return nil, false, errors.New("compute changed files")
-	}
-	objectFormat, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--show-object-format"))
-	if err != nil || (objectFormat != "sha1" && objectFormat != "sha256") {
-		return nil, false, errors.New("compute changed files")
-	}
 	scratch, err := os.MkdirTemp("", "factory-changes-")
 	if err != nil {
 		return nil, false, err
 	}
 	defer os.RemoveAll(scratch)
-	if err := prepareRemoteChangesGitDir(scratch, commonDir, objectFormat); err != nil {
-		return nil, false, err
-	}
-	env := remoteChangesEnv(scratch, worktree, commonDir)
-	if err := stageProjectFiles(ctx, worktree, env); err != nil {
+	env, err := restworker.ProjectIndex(ctx, worktree, scratch, "", nil)
+	if err != nil {
 		return nil, false, errors.New("compute changed files")
 	}
 	if err := refuseRepositoryEntries(ctx, worktree, env, base); err != nil {
@@ -165,16 +131,9 @@ func remoteChangePreview(diff string, limit int) (string, bool) {
 	return hunks, cut
 }
 
-// prepareRemoteChangesGitDir creates a git directory whose only config is the object
-// format, which must match the real repository or alternate objects are not found.
-// Its info/attributes overrides the worktree's .gitattributes so no filter or ident
-// conversion runs; text detection stays automatic so binary files are still reported.
-// Excludes come from the real repository so ignored files stay ignored.
 var (
-	prepareRemoteChangesGitDir = restworker.PrepareRemoteChangesGitDir
-	remoteChangesGit           = restworker.RemoteChangesGit
-	remoteChangesEnv           = restworker.RemoteChangesEnv
-	remoteChangesOutput        = restworker.RemoteChangesOutput
+	remoteChangesGit    = restworker.RemoteChangesGit
+	remoteChangesOutput = restworker.RemoteChangesOutput
 )
 
 // parseRemoteNumstat reads `git diff --numstat -z` records. A plain record is

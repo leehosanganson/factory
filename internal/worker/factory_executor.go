@@ -673,7 +673,7 @@ func prepareProviderBranchWithIdentity(ctx context.Context, worktree, jobID, nam
 	if err := providerGitCommand(ctx, worktree, "switch", "-c", branch).Run(); err != nil {
 		return "", errors.New("create provider job branch")
 	}
-	if err := providerGitCommand(ctx, worktree, "add", "--all").Run(); err != nil {
+	if err := stageProviderChanges(ctx, worktree); err != nil {
 		return "", errors.New("stage verified provider changes")
 	}
 	if err := providerGitCommand(ctx, worktree, "diff", "--cached", "--quiet").Run(); err == nil {

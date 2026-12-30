@@ -307,7 +307,9 @@ An admin sees each computer that runs agents at `GET /v1/compute`: whether it is
 
 If the agent leaves the project as it found it and there is no earlier work to deliver, the Worker starts no automatic or website checks. The ticket says “No project files changed. Checks skipped.” The Worker can take the next ticket without waiting for a test suite. Files in the hand-in folder still go to the Controller. They are not project changes.
 
-Editing a file and putting it back does not count. New files that belong in the result, deletions, renames and undoing an earlier change do count. This includes an ignored file the agent explicitly stages with `git add -f`. The Worker also runs the usual checks when it will deliver a previous draft or cannot tell whether the files changed. Operator-required checks still run even on an answer alone. Notebooks keep their own reason for skipping checks. A failed or stopped agent run keeps its failure or stop reason.
+Editing a file and putting it back does not count. New files that belong in the result, deletions, renames and undoing an earlier change do count. The Worker uses the same Git staging rules to decide whether to run checks and to prepare the pull request. This includes case-insensitive exceptions in `.gitignore` and ignored files the agent explicitly stages with `git add -f`.
+
+The Worker also runs the usual checks when it will deliver a previous draft or cannot tell whether the files changed. Operator-required checks still run even on an answer alone. Notebooks keep their own reason for skipping checks. A failed or stopped agent run keeps its failure or stop reason.
 
 Update the Controller and Docker sandbox image before the Worker. An older Controller does not know the new skip message, and an older sandbox helper cannot read the new instruction to skip automatic checks on an unchanged project.
 

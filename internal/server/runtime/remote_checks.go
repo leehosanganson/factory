@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -101,12 +102,15 @@ func projectUnchanged(ctx context.Context, worktree, since string) bool {
 	if err != nil {
 		return false
 	}
-	_, env, cleanup, err := remoteDownloadIndex(ctx, worktree)
+	var warnings bytes.Buffer
+	_, env, cleanup, err := downloadIndex(ctx, worktree, "", &warnings)
 	if err != nil {
 		return false
 	}
 	defer cleanup()
-	return remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", commit, "--").Run() == nil
+	diff := remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", commit, "--")
+	diff.Stderr = &warnings
+	return diff.Run() == nil && warnings.Len() == 0
 }
 
 // projectChecks plans and runs a FactoryExecutor job's checks the way a Worker
