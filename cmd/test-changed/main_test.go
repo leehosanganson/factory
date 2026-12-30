@@ -153,8 +153,8 @@ func TestReport(t *testing.T) {
 		{"passes", "func TestGood(t *testing.T) { t.Log(`noise`) }\nfunc TestLater(t *testing.T) { t.Skip(`noise`) }\n", "--- PASS: TestGood", "", true},
 		{"fails before others pass", "func TestBad(t *testing.T) { t.Run(`part`, func(t *testing.T) { t.Fatal(`wrong colour`) }) }\nfunc TestGood(t *testing.T) { t.Log(`noise`) }\n", "wrong colour", "--- FAIL: TestBad", true},
 		{"panics", "func TestBad(t *testing.T) { panic(`wrong colour`) }\n", "panic: wrong colour", "--- FAIL: TestBad", true},
-		{"stops without a result", "import \"os\"\nfunc TestBad(t *testing.T) { println(`wrong colour`); os.Exit(3) }\n", "wrong colour", "", true},
-		{"does not compile", "var _ = missingName\n", "undefined: missingName", "", false},
+		{"stops without a result", "import \"os\"\nfunc TestBad(t *testing.T) { println(`wrong colour`); os.Exit(3) }\n", "wrong colour", "wrong colour", true},
+		{"does not compile", "var _ = missingName\n", "undefined: missingName", "undefined: missingName", false},
 		{"has no tests", "", "no tests to run", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -172,7 +172,7 @@ func TestReport(t *testing.T) {
 			if err != nil || tested != tc.tested {
 				t.Fatalf("tested %v, %v\n%s", tested, err, out.String())
 			}
-			if got := out.String(); !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || !strings.Contains(got[strings.LastIndex(got, "FAIL\t")+1:], tc.after) || strings.Contains(got, "noise") {
+			if got := out.String(); !strings.HasPrefix(got, "plain line\n") || !strings.Contains(got, tc.want) || !strings.Contains(got[max(0, strings.Index(got, "\nFailed:\n")):], tc.after) || strings.Contains(got, "noise") {
 				t.Fatalf("got %s", got)
 			}
 		})

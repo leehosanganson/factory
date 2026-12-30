@@ -32,8 +32,8 @@ func output(name string, args ...string) []byte {
 // testEvent is a line of `go test -json`.
 type testEvent struct{ Action, Package, Test, Output string }
 
-// report turns `go test -json` into text with one line for a test that passed and everything about the failed
-// ones last, so that a check that keeps only the end of long output still shows what failed.
+// report turns `go test -json` into text with one line for a test that passed. It repeats everything that failed
+// at the end, so that a check that keeps only the end of long output still shows what failed.
 func report(in io.Reader, out io.Writer) (tested bool, err error) {
 	held, failed := map[string]string{}, ""
 	lines := bufio.NewReader(in)
@@ -45,31 +45,38 @@ func report(in io.Reader, out io.Writer) (tested bool, err error) {
 		}
 		test := event.Package + " " + event.Test
 		switch {
-		case event.Action == "build-output", event.Action == "output" && event.Test == "":
-			if event.Output != "PASS\n" {
-				fmt.Fprint(out, event.Output)
-			}
+		case event.Action == "build-output":
+			failed += event.Output
+			fmt.Fprint(out, event.Output)
 		case event.Action == "output":
 			held[test] += event.Output
-		case event.Test == "":
 		case event.Action == "run":
 			tested = true
 		case event.Action == "fail":
-			failed += held[test]
-			delete(held, test)
+			// Tests that a panic or an exit stopped have no result of their own; they fail with their package.
+			for _, stopped := range slices.Sorted(maps.Keys(held)) {
+				if stopped == test || event.Test == "" && strings.HasPrefix(stopped, test) {
+					failed += held[stopped]
+					fmt.Fprint(out, held[stopped])
+					delete(held, stopped)
+				}
+			}
 		case event.Action == "pass", event.Action == "skip":
-			if at := strings.LastIndex(held[test], "--- "); at >= 0 && !strings.Contains(event.Test, "/") {
+			if event.Test == "" {
+				fmt.Fprint(out, strings.TrimPrefix(held[test], "PASS\n"))
+			} else if at := strings.LastIndex(held[test], "--- "); at >= 0 && !strings.Contains(event.Test, "/") {
 				line, _, _ := strings.Cut(held[test][at:], "\n")
 				fmt.Fprintln(out, line)
 			}
 			delete(held, test)
 		}
 		if readErr != nil {
-			// A test that a panic or a timeout stopped has no result of its own.
 			for _, test := range slices.Sorted(maps.Keys(held)) {
 				fmt.Fprint(out, held[test])
 			}
-			fmt.Fprint(out, failed)
+			if failed != "" {
+				fmt.Fprint(out, "\nFailed:\n", failed)
+			}
 			if readErr == io.EOF {
 				readErr = nil
 			}
@@ -156,7 +163,7 @@ func main() {
 	if module || len(files) > 0 {
 		tested = testGo(files, module)
 	}
-	if _, err := os.Stat("frontend/node_modules"); web && err != nil {
+	if _, err := os.Stat("frontend/node_modules"); web && os.IsNotExist(err) {
 		fmt.Println("frontend: packages missing; its unit tests are left to GitHub.")
 		web = false
 	}
