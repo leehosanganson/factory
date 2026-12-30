@@ -609,6 +609,9 @@ var leakReaders = map[string]func(*testing.T){
 // leakExamples has the calls of every other route, by method and path. A change to a route adds its calls here, and a
 // new route that is in neither list fails TestLimitedProjectsAnswerLikeMissingOnes.
 var leakExamples = map[string][]leakCall{
+	"GET /v1/projects/{alias}/github-issues":  {{path: "/v1/projects/{project}/github-issues"}},
+	"POST /v1/projects/{alias}/github-issues": {{path: "/v1/projects/{project}/github-issues", body: `{"repository":"octo/gadgets","id":101,"number":1}`}},
+
 	// Anyone.
 	"GET /healthz": {{}},
 	"GET /readyz":  {{}},
