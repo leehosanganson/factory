@@ -927,7 +927,7 @@ export function RequestReview(props: ReviewProps) {
   const movedDuringRun = latest?.delivery?.reason === 'review_moved' && latest.delivery.state === 'refused';
   const progress = working ? latest?.steps?.at(-1) : undefined;
   const pullReview = [...threadJobs].reverse().find(row => row.pull_request?.review)?.pull_request?.review;
-  const updateLine = movedDuringRun ? 'Project changed again' : !working && pullReview?.comparison_unavailable ? 'Factory cannot compare this with main right now.'
+  const updateLine = movedDuringRun ? 'Project changed again' : !working && pullReview?.comparison_unavailable ? `Factory cannot compare this with ${pullReview.base || 'the project'} right now.`
     : progress?.code === 'checking' ? 'Checking' : progress?.code === 'updating' ? 'Updating' : '';
   useAnnounceChange(updateLine);
   const pullURL = [...threadJobs].reverse().find(row => row.pull_request)?.pull_request?.url;
