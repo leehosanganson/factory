@@ -72,6 +72,7 @@ for (const state of ['offline', 'failed']) test(`GitHub ${state} on a phone`, as
     await expect(line.getByRole('link', { name: /failed/ })).toHaveCount(3);
     await expect(review(page).getByLabel('Your answer')).toHaveCount(0);
     await expect(line.getByRole('link', { name: 'export-csv failed' })).toHaveAttribute('href', run);
+    await expect(line).not.toContainText('5 of 5 met');
     expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   } else {
     await expect(line).toContainText('GitHub does not answer');

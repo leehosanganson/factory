@@ -97,11 +97,13 @@ func (s *PostgresStore) FinishGitHubWait(ctx context.Context, w GitHubWait, g *G
 		return tx.Commit()
 	}
 	if g != nil && (g.State == "waiting" || g.State == "offline") {
-		failures := 0
+		// One look takes about five requests; GitHub allows 5,000 an hour.
+		failures, delay := 0, 60
 		if g.State == "offline" {
 			failures = min(w.failures+1, 6)
+			delay = min(15<<failures, 600)
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_github_check_waits(job_id,due,failures) VALUES($1,now()+$2 * interval '1 second',$3)`, w.Job, min(15<<failures, 600), failures); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO factory_github_check_waits(job_id,due,failures) VALUES($1,now()+$2 * interval '1 second',$3)`, w.Job, delay, failures); err != nil {
 			return err
 		}
 	}

@@ -136,7 +136,7 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
     {error && <small data-message="error">{error}</small>}
     {github && <div className="github-checks" data-state={github.state}>
       <strong>{githubLabel}</strong>
-      {github.state === 'offline' ? <small>Retrying</small> : step.report && !step.report.stale && <small>{step.report.results.length} of {step.report.results.length} met</small>}
+      {github.state === 'offline' ? <small>Retrying</small> : github.state !== 'failed' && step.report && !step.report.stale && <small>{step.report.results.length} of {step.report.results.length} met</small>}
       {github.failed?.map(({ name, url, required }, i) => <small key={i}><a href={url} target="_blank" rel="noreferrer">{name} failed</a>{!required && ' · Not required'}</small>)}
     </div>}
     {!github && phase && <small>{phase}</small>}{live && wait && <small>{wait}</small>}

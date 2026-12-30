@@ -85,6 +85,9 @@ func (g *GitHubPublisher) requiredChecks(ctx context.Context, root, base string)
 	return required, nil
 }
 
+// GitHub does not say which app wrote a commit status, so its name decides.
+const anyApp = -1
+
 type checkResults struct {
 	required map[string]int64
 	seen     map[string]bool
@@ -94,7 +97,7 @@ type checkResults struct {
 
 func (r *checkResults) record(name string, app int64, state, link string) {
 	source, required := r.required[name]
-	required = required && (source <= 0 || source == app)
+	required = required && (source <= 0 || app == anyApp || source == app)
 	if required {
 		r.seen[name] = true
 	}
@@ -139,6 +142,9 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 	required, err := g.requiredChecks(ctx, root, pr.Base.Ref)
 	if err != nil {
 		return nil, err
+	}
+	if len(required) == 0 {
+		return nil, nil
 	}
 	r := checkResults{required: required, seen: map[string]bool{}, link: "https://github.com/" + repo + "/commit/" + sha + "/checks"}
 	r.result.State = "passed"
@@ -199,7 +205,7 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 			if status.Context == "" || status.State == "" {
 				return nil, errCheckResponse
 			}
-			r.record(status.Context, 0, status.State, status.URL)
+			r.record(status.Context, anyApp, status.State, status.URL)
 		}
 		if page*100 >= list.Total {
 			break
@@ -222,9 +228,6 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 		if latest.Base.Ref != pr.Base.Ref {
 			return nil, errCheckResponse
 		}
-	}
-	if len(required) == 0 && len(r.result.Failed) == 0 {
-		return nil, nil
 	}
 	return &r.result, nil
 }

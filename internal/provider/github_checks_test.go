@@ -15,7 +15,7 @@ func TestGitHubChecks(t *testing.T) {
 		name, state string
 		failures    int
 	}{
-		{"unprotected", "", 0}, {"missing", "waiting", 0}, {"running", "waiting", 0}, {"success", "passed", 0}, {"rerun", "passed", 0}, {"failure", "failed", 2}, {"optional", "passed", 1}, {"wrong app", "waiting", 0}, {"moved", "stale", 0}, {"permission", "permission", 0}, {"status permission", "permission", 0}, {"rules permission", "permission", 0}, {"rate limit", "error", 0}, {"refused", "error", 0}, {"wrong commit", "error", 0}, {"legacy red", "failed", 1}, {"classic missing", "waiting", 0},
+		{"unprotected", "", 0}, {"missing", "waiting", 0}, {"running", "waiting", 0}, {"success", "passed", 0}, {"rerun", "passed", 0}, {"failure", "failed", 2}, {"optional", "passed", 1}, {"wrong app", "waiting", 0}, {"moved", "stale", 0}, {"permission", "permission", 0}, {"status permission", "permission", 0}, {"rules permission", "permission", 0}, {"rate limit", "error", 0}, {"refused", "error", 0}, {"wrong commit", "error", 0}, {"legacy red", "failed", 1}, {"status from a named app", "passed", 0}, {"classic missing", "waiting", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const root = "/repos/example/shop"
@@ -33,6 +33,10 @@ func TestGitHubChecks(t *testing.T) {
 						fmt.Fprint(w, `{"protected":false}`)
 						return
 					}
+					if tc.name == "status from a named app" {
+						fmt.Fprint(w, `{"protected":true,"protection":{"required_status_checks":{"contexts":["lint"],"checks":[{"context":"lint","app_id":7}]}}}`)
+						return
+					}
 					fmt.Fprint(w, `{"protected":true,"protection":{"required_status_checks":{"contexts":["lint"]}}}`)
 				case root + "/rules/branches/main":
 					if tc.name == "rules permission" {
@@ -47,7 +51,11 @@ func TestGitHubChecks(t *testing.T) {
 					extra := ""
 					commit := sha
 					switch tc.name {
-					case "unprotected", "missing":
+					case "unprotected":
+						t.Error("checks were read although none is required")
+						w.WriteHeader(503)
+						return
+					case "missing":
 						fmt.Fprint(w, `{"check_runs":[]}`)
 						return
 					case "wrong app":
@@ -80,7 +88,7 @@ func TestGitHubChecks(t *testing.T) {
 						denied()
 						return
 					}
-					if tc.name == "classic missing" || tc.name == "unprotected" {
+					if tc.name == "classic missing" {
 						fmt.Fprintf(w, `{"sha":%q,"statuses":[]}`, sha)
 						return
 					}
