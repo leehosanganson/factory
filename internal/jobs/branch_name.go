@@ -10,6 +10,7 @@ var unsafeBranchTitle = regexp.MustCompile(`(?i)[/\\@=_]|\.\.|password|passwd|se
 var branchWord = regexp.MustCompile(`^[a-z0-9]+$`)
 
 // ProposedBranchName suggests a name for a new job, never proof of branch ownership.
+// The step that saves the name must handle collisions between jobs with the same ID prefix.
 // It returns an empty string for an invalid job ID.
 func ProposedBranchName(kind, title, id string) string {
 	if !validJobID(id) {
@@ -20,7 +21,7 @@ func ProposedBranchName(kind, title, id string) string {
 	default:
 		kind = "chore"
 	}
-	return kind + "/" + branchSummary(title) + "-" + id
+	return kind + "/" + branchSummary(title) + "-" + id[:8]
 }
 
 func branchSummary(title string) string {
