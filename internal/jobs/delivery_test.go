@@ -63,6 +63,49 @@ func TestAutomaticCorrectionCheck(t *testing.T) {
 	}
 }
 
+func TestMovedCorrectionCheck(t *testing.T) {
+	w := newFilesWorld(t)
+	s, ctx := w.store, t.Context()
+	thread, first := w.ticket("widget")
+	w.want("one", first)
+	original := w.claims[first].Attempt
+	out := testDelivery(first)
+	policy := RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"}
+	_, err := s.BindRemotePublicationPolicy(original, policy)
+	must(t, err, s.RecordRemotePublicationCommit(original, out.Commit))
+	must(t, s.FinishRemotePublicationAttempt(original, StatusSucceeded, VerificationEvidence{}, RemotePublicationResult{Outcome: &out}))
+	correct := Request{Repository: "widget", Agent: "writer", Task: "correct"}
+	_, _, _, err = s.AdmitThreadJobAs(thread, w.key(), "alice", correct)
+	must(t, err)
+	folders := FolderEligibility{MovedAgents: []string{"writer"}, ReviewDestinations: map[string]RemotePublicationPolicy{"widget": policy}}
+	claim, err := s.ClaimRemoteAttemptWithFolders(ctx, w.key(), "two", "boot", []string{"widget"}, folders, true, folders.MovedAgents, []HarnessSelection{{Agent: "writer", SessionRevision: 2}})
+	must(t, err)
+	if err := s.FinishRemoteAttempt(claim.Attempt, StatusFailed, VerificationEvidence{Failure: FailureDescriptionPermission}); err == nil {
+		t.Fatal("accepted a refused description edit before a send")
+	}
+	out.Commit = strings.Repeat("b", 40)
+	must(t, s.RecordDeliveryIntent(claim.Attempt, out.Commit, []byte(`{}`)))
+	must(t, s.FinishRemotePublicationAttempt(claim.Attempt, StatusFailed, VerificationEvidence{Failure: FailurePublish}, RemotePublicationResult{Uncertain: true}))
+	_, err = s.db.Exec(`UPDATE factory_deliveries SET changed_at=now()-interval '6 seconds'`)
+	must(t, err)
+	if d, err := s.TakeDelivery(ctx, "one", "boot"); err != nil || d != nil {
+		t.Fatal("original Worker took the moved check", err)
+	}
+	d, err := s.TakeDelivery(ctx, "two", "boot")
+	if err != nil || d == nil || !d.Check || !d.Policy.Moved || d.Commit != out.Commit || d.Policy.Branch != out.Branch || d.Policy.PullNumber != out.Number {
+		t.Fatal("missing automatic check for the moved correction", err)
+	}
+	if _, _, _, err := s.AdmitThreadJobAs(thread, w.key(), "alice", correct); err != ErrDeliveryBusy {
+		t.Fatal("expected active check to block another correction", err)
+	}
+	must(t, s.ResolveDelivery(ctx, d.JobID, "two", "boot", d.OwnerToken, d.Version, &out, false))
+	next := w.next(thread, "widget")
+	w.files(next, false, "two")
+	if local, err := s.LocalFilesWorker(next, false, policy); err != nil || local != "" {
+		t.Fatal("confirmed correction could not move again", local, err)
+	}
+}
+
 func TestAutomaticDeliveryChecks(t *testing.T) {
 	for _, end := range []string{"confirmed", "no answer", "lost acknowledgement", "absent", "manual"} {
 		t.Run(end, func(t *testing.T) {

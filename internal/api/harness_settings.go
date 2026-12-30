@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,6 +238,8 @@ type workerIsolation struct {
 	deliveryBoot string
 	secretCheck  bool
 	continuePR   bool
+	movePR       bool
+	ticketStart  bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -564,6 +567,9 @@ func (h *Handler) claimableHarnessSelectionsLocked(workerID string, workerReady 
 	var selections []restjobs.HarnessSelection
 	for _, name := range h.visibleAgentsLocked() {
 		agent := h.harness.agents[name].current()
+		if agent.moved != 0 && agent.created.worker != workerID {
+			continue
+		}
 		if workerReady(name) && h.readyOnLocked(workerID, agent) {
 			s := agent.settings
 			if s.Revision != 0 {
@@ -775,6 +781,46 @@ func (h *Handler) filesWait(job, agent, project string) string {
 	id, err := store.FilesWorker(job, h.folders.isNotebook(project))
 	if err != nil || id == "" {
 		return ""
+	}
+	h.harness.mu.Lock()
+	var target, source string
+	var revision uint64
+	if a := h.harness.agents[agent]; a != nil && a.moved != 0 {
+		target, revision = a.created.worker, a.moved
+		source = cmp.Or(h.harness.compute[id].name, id)
+	}
+	h.harness.mu.Unlock()
+	if pg, ok := store.(*restjobs.PostgresStore); ok {
+		files, err := pg.LocalFiles(job, false, h.reviewDestination(project))
+		if files.NeedsStart {
+			if worker, _, there := h.filesWorker(cmp.Or(target, id)); there && !worker.ticketStart {
+				return restjobs.FailureUpdateWorker.Reason()
+			}
+		}
+		if target != "" {
+			if err == restjobs.ErrReviewChanged {
+				return restjobs.FailureReviewChanged.Reason()
+			}
+			if err == nil && files.Worker == "" && target != id {
+				if worker, _, there := h.filesWorker(target); there && !worker.movePR {
+					return restjobs.FailureUpdateWorker.Reason()
+				}
+				return ""
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			if fresh, err := pg.ConfirmedFreshCopy(ctx, job, target, agent, revision); err == nil && fresh {
+				return ""
+			}
+		}
+		if files.Missing {
+			return restjobs.FailureNoFiles.Reason()
+		}
+	}
+	if target != "" {
+		if targetWorker, _, connected := h.filesWorker(target); target != id && (!connected || !slices.Contains(targetWorker.former, id)) {
+			return "Waiting for files on " + source
+		}
 	}
 	worker, paused, there := h.filesWorker(id)
 	const place = " on the computer with this ticket's files. This starts when "

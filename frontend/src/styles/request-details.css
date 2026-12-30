@@ -187,6 +187,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 /* The heading receives reading focus, not a place in the Tab order. */
 .workbench h2[data-current-thread][tabindex="-1"]:focus { outline: none; box-shadow: none; }
 .workbench .thread-review .ticket-body > h2[data-current-thread] { font: var(--type-ticket); margin: 0; letter-spacing: -.02em; }
+.fresh-start { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; overflow-wrap: anywhere; color: var(--muted); }
 .ticket-about { padding-bottom: 12px; border-bottom: 1px solid var(--divider); }
 /* The words of the first fact stand under the title; the ground of a pressed one reaches past it. */
 .thread-result .ticket-facts { margin: 8px 0 0 -6px; gap: 4px; }

@@ -691,6 +691,8 @@ type AttemptClaim struct {
 	Attempt         AttemptHandle
 	ThreadID        string
 	ThreadPosition  int
+	FreshCopy       bool
+	TicketStart     int
 }
 
 // ProcessAttempt passes the claim's provider and model to the in-process executor
