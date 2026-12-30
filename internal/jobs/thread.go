@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// ThreadStatus is the aggregate lifecycle status of a Thread's Jobs.
+// ThreadStatus reflects the current turn, falling back to the aggregate status of the Jobs.
 type ThreadStatus string
 
 const (

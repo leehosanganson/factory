@@ -256,7 +256,7 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
  COALESCE(CASE i.source WHEN 'task' THEN t.task WHEN 'comment' THEN c.body WHEN 'request' THEN ` + task + ` WHEN 'reply' THEN ` + reply + ` WHEN 'question' THEN ` + question + `
  WHEN 'run' THEN CASE WHEN m.job_id IS NULL THEN t.task WHEN ` + first + ` THEN ` + task + ` END END,''),
  COALESCE(t.submitter,''),COALESCE(t.owner,''),COALESCE(t.repository,''),t.created_at,COALESCE(t.position,0),
- COALESCE(j.id,''),COALESCE(j.submitter,''),COALESCE(j.status,''),j.updated_at,COALESCE(` + project.runProject("j") + `,''),i.source='run' AND ` + question + ` IS NOT NULL
+ COALESCE(j.id,''),COALESCE(j.submitter,''),COALESCE(j.status,''),j.updated_at,COALESCE(` + project.runProject("j") + `,''),i.source='run' AND ` + question + ` IS NOT NULL,COALESCE(` + personalStepSQL(postgres) + `,false)
  FROM (SELECT count(*) AS n FROM scope) totals LEFT JOIN items i ON true LEFT JOIN factory_threads t ON t.id=i.id
  LEFT JOIN factory_thread_entries c ON i.source='comment' AND c.id=i.ref LEFT JOIN factory_jobs j ON i.source<>'comment' AND j.id=i.ref
  LEFT JOIN factory_thread_jobs m ON i.source='run' AND m.job_id=j.id LEFT JOIN factory_job_verification_evidence v ON v.job_id=j.id`
@@ -276,8 +276,8 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
 		var id, source, body, creator, owner, repo, job, author, status, folder string
 		var created, updated sql.NullString
 		var number, position int64
-		var asked bool
-		if err := rows.Scan(&count, &id, &source, &number, &body, &creator, &owner, &repo, &created, &position, &job, &author, &status, &updated, &folder, &asked); err != nil {
+		var asked, personal bool
+		if err := rows.Scan(&count, &id, &source, &number, &body, &creator, &owner, &repo, &created, &position, &job, &author, &status, &updated, &folder, &asked, &personal); err != nil {
 			return nil, false, err
 		}
 		if id == "" {
@@ -290,6 +290,9 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
 				return nil, false, err
 			}
 			s = &ThreadLinkSource{ThreadSnapshot: ThreadSnapshot{Thread: Thread{ID: id, Submitter: creator, Owner: owner, Repository: repo, Position: position, UpdatedAt: at}}}
+			if personal {
+				s.Thread.Status = ThreadStatusTodo
+			}
 			byID[id] = s
 		}
 		switch {
@@ -324,7 +327,9 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
 		for _, r := range runsOf[id] {
 			s.Jobs = append(s.Jobs, r.Snapshot)
 		}
-		s.Thread.Status = DeriveThreadStatus(s.Jobs, nil)
+		if s.Thread.Status == "" {
+			s.Thread.Status = DeriveThreadStatus(s.Jobs, nil)
+		}
 	}
 	linked, unread := linkedSources(slices.Collect(maps.Values(byID)), func(s *ThreadLinkSource) bool { return read[s.Thread.ID] < found[s.Thread.ID] }, q.Target)
 	return linked, count > q.Limit || unread, nil

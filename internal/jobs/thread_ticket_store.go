@@ -534,7 +534,7 @@ func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threa
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=COALESCE(initial_job_id,$1) WHERE id=$2 AND (initial_job_id IS NULL OR started_at IS NOT NULL)`, jobID, threadID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,personal_step=false,initial_job_id=COALESCE(initial_job_id,$1) WHERE id=$2 AND (initial_job_id IS NULL OR started_at IS NOT NULL OR personal_step OR backlog)`, jobID, threadID); err != nil {
 		return "", errors.New("persist PostgreSQL Thread initial Job")
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {

@@ -1,3 +1,10 @@
+-- Compact readers and the placement constraint need the turn even after
+-- a queued job leaves membership. A new run clears it in the same write.
+ALTER TABLE factory_threads ADD COLUMN personal_step boolean NOT NULL DEFAULT false;
+ALTER TABLE factory_threads DROP CONSTRAINT factory_threads_check,
+    ADD CONSTRAINT factory_threads_backlog_check CHECK (NOT backlog OR
+        (started_at IS NULL AND completed_at IS NULL AND (initial_job_id IS NULL OR personal_step)));
+
 CREATE TABLE factory_ticket_steps (
     job_id TEXT PRIMARY KEY REFERENCES factory_jobs(id) ON DELETE CASCADE,
     kind TEXT NOT NULL CHECK (kind IN ('build','check')),

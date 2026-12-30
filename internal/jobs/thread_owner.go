@@ -92,7 +92,7 @@ func (c ownerChange) check(current ThreadSnapshot, actor string) error {
 	}
 	if c.backlog != nil {
 		t := current.Thread
-		return checkWorking(t.Owner, actor, t.CompletedAt == nil && len(current.Jobs) == 0 && t.StartedAt == nil, true)
+		return checkWorking(t.Owner, actor, t.CompletedAt == nil && current.PersonalWork() && t.StartedAt == nil, true)
 	}
 	if c.revision == 0 {
 		return nil

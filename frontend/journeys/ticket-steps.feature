@@ -51,6 +51,11 @@ Feature: Build and check on one ticket
     Then Tester has the next turn
     When I change the next check from "Tester" to "Take it myself"
     Then I am working on the ticket myself
+    And the ticket is with "Admin"
+    When I move my check to Todo and then to Backlog
+    And I bring my check back to Todo
+    And I open the ticket "Write the recipe slowly"
+    Then the ticket is with "Admin"
     When I complete my own work
     Then the ticket is done
 

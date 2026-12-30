@@ -303,9 +303,16 @@ func (s *PostgresStore) handoffStep(ctx context.Context, tx *sql.Tx, id, job str
 	return err
 }
 
+func personalStepSQL(postgres bool) string {
+	if postgres {
+		return "t.personal_step"
+	}
+	return "false"
+}
+
 func setStepTurn(ctx context.Context, tx *sql.Tx, id string, turn ticketTurn) error {
 	_, err := tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1,
-		started_at=CASE WHEN $2 THEN (EXTRACT(EPOCH FROM clock_timestamp())*1000000)::bigint END WHERE id=$3`, turn.agent, turn.who == PersonTurn, id)
+		started_at=CASE WHEN $2 THEN (EXTRACT(EPOCH FROM clock_timestamp())*1000000)::bigint END,personal_step=$4 WHERE id=$3`, turn.agent, turn.who == PersonTurn, id, turn.personal)
 	return err
 }
 

@@ -87,7 +87,7 @@ func TestTicketStepDuplicateFields(t *testing.T) {
 func TestTicketStepUpgrade(t *testing.T) {
 	check := func(t *testing.T, s discussionStore, db *sql.DB, ledger string, migrate func(context.Context) error) {
 		id := boardTicket(t, s, "existing")
-		for _, stmt := range append(rewindTicketSteps(), `DELETE FROM `+ledger+` WHERE name LIKE '%ticket_steps.sql'`) {
+		for _, stmt := range append(rewindTicketSteps(ledger == "factory_rest_schema_migrations"), `DELETE FROM `+ledger+` WHERE name LIKE '%ticket_steps.sql'`) {
 			_, err := db.Exec(stmt)
 			must(t, err)
 		}
@@ -365,6 +365,105 @@ func TestPostgresTicketStepChange(t *testing.T) {
 			assertUpdated()
 			if len(changed.Thread.Jobs) != 1 || changed.Thread.StepTurn() != NobodyTurn || changed.Thread.Steps[1].Checker != SkipStep || DeriveThreadState(SummarizeThread(changed.Thread)) != ThreadStateReview {
 				t.Fatal("skipped check still queued")
+			}
+		})
+	}
+}
+
+func TestPostgresTicketStepReaders(t *testing.T) {
+	for _, queued := range []bool{true, false} {
+		t.Run(map[bool]string{true: "queued", false: "planned"}[queued], func(t *testing.T) {
+			ctx := t.Context()
+			s := postgresTicketStore(t)
+			ticket, _, err := s.CreateTicketAs("ticket", "alice", Ticket{Task: "Build [link](#asset/A-42)", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
+			must(t, err)
+			id := ticket.Thread.ID
+			start, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
+			must(t, err)
+			take := func() {
+				current, err := s.GetThread(id)
+				must(t, err)
+				shown := &ShownAssignment{Agent: current.Thread.Agent, Owner: current.Thread.Owner, Step: current.activeStep(), Revision: current.Thread.OwnerRevision()}
+				_, err = s.ChangeTicketStep(ctx, id, "alice", false, shown.Step, "check", "tester", OwnerStep, shown)
+				must(t, err)
+			}
+			if !queued {
+				take()
+			}
+			build, err := s.ClaimRemoteAttemptWithFolders(ctx, "claim", "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+			must(t, err)
+			must(t, s.FinishRemoteAttempt(build.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built"}))
+			if queued {
+				take()
+			}
+			open := OpenProjects{All: true}
+			notices, err := s.ListNotificationsForPrincipal(ctx, "alice", open, 0, 10)
+			must(t, err)
+			for _, notice := range notices.Notifications {
+				if notice.Status == ThreadStatusDone {
+					t.Error("Inbox received a Done notice for personal work")
+				}
+			}
+			for _, target := range []int64{0, 42} {
+				links, _, err := s.ThreadLinks(ctx, ThreadLinkQuery{Reader: "alice", Folders: []string{"widget"}, Open: open, Target: target, Limit: 10})
+				must(t, err)
+				if len(links) != 1 || links[0].Thread.Status != ThreadStatusTodo {
+					t.Errorf("link target %d does not show personal work", target)
+				}
+			}
+			ref := AssetRef{AssetTicket, id}
+			numbers, err := s.AssetNumbers(ctx, []AssetRef{ref})
+			must(t, err)
+			assets, err := s.AssetsByNumber(ctx, []int64{numbers[ref]})
+			must(t, err)
+			if assets[numbers[ref]].Ticket.Thread.Status != ThreadStatusTodo {
+				t.Error("asset shows Done")
+			}
+			jobs, err := s.ListJobs(ctx, 0, 0, 10)
+			must(t, err)
+			var status ThreadStatus
+			for _, job := range jobs.Jobs {
+				if job.ID == start.Job.ID {
+					status = job.RequestStatus
+				}
+			}
+			if status != ThreadStatusTodo {
+				t.Errorf("Build shows ticket status %q, want todo", status)
+			}
+			yes := true
+			if _, err := s.MoveThreadAs(id, "alice", false, "", "", &yes); !errors.Is(err, ErrNotPlain) {
+				t.Fatal("moved a working ticket")
+			}
+			_, err = s.SetThreadWorkingAs(id, "alice", false, false)
+			must(t, err)
+			work, err := s.ListThreadWork(ctx, ThreadWorkQuery{Person: "alice", Open: open, Limit: 10, FinishedLimit: 10})
+			must(t, err)
+			if len(work.Next.Threads) != 1 || work.Next.Threads[0].ID != id {
+				t.Error("missing from Up next")
+			}
+			moved, err := s.MoveThreadAs(id, "alice", false, "", "", &yes)
+			if err != nil || !moved.Thread.Backlog {
+				t.Errorf("move to Backlog: %v", err)
+			}
+			moved, err = s.AssignThreadOwnerWithBacklogAs(id, "alice", false, "alice", &yes)
+			if err != nil || !moved.Thread.Backlog {
+				t.Errorf("owner with Backlog: %v", err)
+			}
+			if queued {
+				moved, _, _, err = s.AdmitThreadJobAs(id, "more", "alice", Request{Repository: "widget", Task: "More", Agent: "builder"})
+			} else {
+				var assigned AgentAssignment
+				assigned, err = s.AssignThreadAgentAs(id, "more", "alice", false, "builder", true)
+				moved = assigned.Thread
+			}
+			must(t, err)
+			if moved.Thread.Backlog || moved.PersonalWork() || len(moved.Jobs) != 2 {
+				t.Fatal("new run did not leave Backlog with history intact")
+			}
+			assets, err = s.AssetsByNumber(ctx, []int64{numbers[ref]})
+			must(t, err)
+			if assets[numbers[ref]].Ticket.Thread.Status != ThreadStatusInProgress {
+				t.Error("asset still shows personal work after the new run")
 			}
 		})
 	}

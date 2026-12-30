@@ -847,7 +847,7 @@ export function RequestReview(props: ReviewProps) {
   const status = requestStatus(thread);
   const canAssign = threadMetaEditable && status.key !== 'done';
   const latest = threadJobs.at(-1);
-  const agent = threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
+  const agent = thread.step_turn === 'person' ? undefined : threadReadOnly ? thread.run_agent : latest?.agent || threadAgentLabel(session.agents, thread, latest?.agent_name || thread.agent || latest?.requested_agent);
   const assignee = assignedAgentLabel(assign.agents, thread) || agent;
   const working = status.key === 'working' && latest?.status === 'running' && !latest.stopping && !latest.interrupted;
   const showingAgent = agent && agent === assignee;

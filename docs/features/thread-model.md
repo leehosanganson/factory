@@ -6,7 +6,7 @@ A ticket is a Thread in the API. The Thread keeps the task, assignment, [discuss
 
 To plan work before assigning an agent, create a ticket without a run. `POST /v1/threads` with `"start": false` creates a Thread with `task` (required, with the same size limits as a request), `repository`, optional `criteria` and an optional `owner`, and admits no Job. The response has the usual shape with `job` set to null. `start` defaults to true. Naming a non-empty `agent` with `"start": false` is `invalid_request`; assign the agent separately to choose whether to start work.
 
-A Thread with no Jobs has the derived status `todo`. It is not completed, and the owner can still complete it. Once a Thread has a Job, its status reflects the work and the review decision. Summaries and lists carry `task`, `agent`, and the `todo` status.
+A Thread with no Jobs or with a personal step has the derived status `todo`. Earlier Jobs stay in its history. A person can move the ticket between Todo and Backlog while `started_at` and `completed_at` are unset. Starting personal work or a new Job clears Backlog. Summaries and lists carry `task`, `agent`, and the `todo` status.
 
 A Thread's `agent` is a configured agent name, `automatic`, or empty when no agent is assigned. `owner` identifies the user responsible for the ticket.
 

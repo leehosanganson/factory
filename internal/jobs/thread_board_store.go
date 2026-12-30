@@ -46,11 +46,11 @@ func (b sqlBoard) lower(low, high int64) error {
 }
 
 // moveThreadTx writes the new position of a Thread whose row or table the caller has locked.
-func moveThreadTx(ctx context.Context, tx *sql.Tx, id, actor, above, below string, backlog *bool) error {
+func moveThreadTx(ctx context.Context, tx *sql.Tx, id, actor, above, below string, backlog *bool, postgres bool) error {
 	if backlog != nil {
 		var owner string
 		var todo bool
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,''),completed_at IS NULL AND initial_job_id IS NULL AND started_at IS NULL FROM factory_threads WHERE id=$1`, id).Scan(&owner, &todo); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(owner,''),completed_at IS NULL AND (initial_job_id IS NULL OR `+personalStepSQL(postgres)+`) AND started_at IS NULL FROM factory_threads t WHERE id=$1`, id).Scan(&owner, &todo); err != nil {
 			return errors.New("read ticket placement")
 		}
 		if err := checkWorking(owner, actor, todo, true); err != nil {
@@ -129,7 +129,7 @@ func (s *SQLiteStore) MoveThreadAs(id, actorID string, operator bool, above, bel
 		return ThreadSnapshot{}, err
 	}
 	return s.changeThreadAs(id, actorID, operator, func(ctx context.Context, tx *sql.Tx, id string) error {
-		return moveThreadTx(ctx, tx, id, actorID, above, below, backlog)
+		return moveThreadTx(ctx, tx, id, actorID, above, below, backlog, false)
 	})
 }
 
@@ -200,7 +200,7 @@ func (s *PostgresStore) MoveThreadAs(id, actorID string, operator bool, above, b
 		return ThreadSnapshot{}, err
 	}
 	return s.changeThreadAs(id, actorID, operator, true, func(ctx context.Context, tx *sql.Tx, id string) error {
-		return moveThreadTx(ctx, tx, id, actorID, above, below, backlog)
+		return moveThreadTx(ctx, tx, id, actorID, above, below, backlog, true)
 	})
 }
 

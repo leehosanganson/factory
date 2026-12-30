@@ -75,6 +75,26 @@ Then('I am working on the ticket myself', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Start again' })).toHaveCount(0);
   await expect(review(page).getByRole('button', { name: 'Complete', exact: true })).toBeEnabled();
 });
+When('I move my check to Todo and then to Backlog', async ({ page }) => {
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByText('Move to Todo', { exact: true }).click();
+  await expect(review(page).locator('.ticket-state')).toHaveText('Todo');
+  await review(page).getByRole('button', { name: 'Close', exact: true }).click();
+  const card = page.getByRole('article').filter({ hasText: 'Write the recipe slowly' });
+  await card.hover();
+  await card.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Move to Backlog' }).click();
+  await expect(page.getByRole('button', { name: 'Backlog 1' })).toBeVisible();
+});
+When('I bring my check back to Todo', async ({ page }) => {
+  await page.reload();
+  const toggle = page.getByRole('button', { name: 'Backlog 1' });
+  await expect(toggle).toBeVisible();
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+  await page.getByRole('button', { name: 'Write the recipe slowly' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to Todo' }).click();
+  await expect(page.getByRole('button', { name: 'Backlog 0' })).toBeVisible();
+});
 When('I complete my own work', ({ page }) => review(page).getByRole('button', { name: 'Complete', exact: true }).click());
 When('I wait for the recipe build to start', async ({ page }) => {
   await expect(page.getByRole('article').filter({ hasText: 'Write the recipe slowly' })).toContainText('Claude Code is building');
