@@ -1087,7 +1087,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const held = delivery?.state === 'held';
   const deliveryAction = delivery && <DeliveryAction delivery={delivery} csrf={session.csrf || ''} refresh={() => review.ticketChanged(thread.id)}/>;
   const copy = job && (delivery || (stoppedHere && !job.folder_result && !job.pull_request && (job.download || job.download_too_large)));
-  const updateTarget = (key === 'review' || key === 'failed') && threadJobs.find(row => row.pull_request?.update);
+  const updateTarget = (key === 'review' || key === 'failed' || (key === 'needs_you' && delivery)) && threadJobs.find(row => row.pull_request?.update);
   const canStartAgain = !updateTarget && !!job && (delivery ? delivery.state === 'refused' || !!delivery.queued : !!stoppedHere) && (thread.failure !== 'no_changes' || !!waiting?.pull_request) && open && !pendingAnswer && !!threadRepository && !!job.specification?.task;
   const approvable = !!waiting;
   // The newest result is decided first.

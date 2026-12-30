@@ -55,7 +55,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/compare/"+f.baseSHA+"..."+f.head:
 		fmt.Fprint(w, f.comparison)
 	case r.URL.Path == "/repos/example/widget/compare/"+f.head+"..."+f.baseSHA:
-		fmt.Fprint(w, `{"files":[{"filename":"map.ts"}]}`)
+		fmt.Fprint(w, `{"files":[{"status":"modified","filename":"map.ts"}]}`)
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21/reviews":
 		if f.review == "" {
 			fmt.Fprint(w, `[]`)
@@ -241,7 +241,7 @@ func (f *mergeFixture) wantOffer(t *testing.T, want bool) {
 func TestReviewExplicitUpdate(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
-	f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, `{"behind_by":1,"files":[{"filename":"map.ts"}]}`
+	f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
 	path := "/v1/threads/" + f.threadID
 	for _, user := range []restserver.Principal{alice, bob} {
 		res := teammateGet(t, f.handler, path, user)
@@ -289,17 +289,91 @@ func TestReviewExplicitUpdate(t *testing.T) {
 	}
 }
 
+func TestReviewFailedUpdate(t *testing.T) {
+	for _, failure := range []restjobs.Failure{
+		restjobs.FailureAlreadyClosed, restjobs.FailureAlreadyMerged,
+		restjobs.FailureReviewClosed, restjobs.FailureReviewMerged,
+		restjobs.FailureReviewMoved, restjobs.FailureReviewConflict, restjobs.FailureReviewChanged,
+		restjobs.FailureReviewLookup, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory,
+		restjobs.FailureReviewLocal, restjobs.FailureReviewFetch, restjobs.FailureUpdateWorker,
+		restjobs.FailureNoChanges, restjobs.FailureTimeout, restjobs.FailureChecks,
+		restjobs.FailureStart, restjobs.FailureService, restjobs.FailureSave, restjobs.FailurePublish,
+		restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkspace,
+		restjobs.FailureWorker, restjobs.FailureSandbox, restjobs.FailureAccess, restjobs.FailureUnknown,
+	} {
+		t.Run(string(failure), func(t *testing.T) {
+			head := strings.Repeat("a", 40)
+			f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
+			snapshot, err := f.manager.GetThread(f.threadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			id := snapshot.Jobs[0].ID
+			_, _, _, err = f.manager.AdmitThreadJobAs(f.threadID, "update", "alice", restjobs.Request{Repository: "widget", Task: "Update", UpdateOf: id})
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim, err := f.manager.ClaimNextAttemptForWorker("worker", "boot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.finish(t, claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Failure: failure})
+			switch failure {
+			case restjobs.FailureAlreadyClosed, restjobs.FailureReviewClosed:
+				f.github.closed = true
+			case restjobs.FailureAlreadyMerged, restjobs.FailureReviewMerged:
+				f.github.merged = true
+			case restjobs.FailureReviewChanged, restjobs.FailureReviewHistory:
+				f.github.head = strings.Repeat("c", 40)
+			case restjobs.FailureReviewMoved, restjobs.FailureReviewConflict:
+				f.github.baseSHA = strings.Repeat("d", 40)
+				f.github.comparison = `{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`
+			}
+			res := teammateGet(t, f.handler, "/v1/threads/"+f.threadID, alice)
+			var detail struct {
+				Jobs []submitterDashboardJobResponse
+			}
+			if err := json.Unmarshal(res.Body.Bytes(), &detail); err != nil || len(detail.Jobs) != 2 || detail.Jobs[0].ID != id {
+				t.Fatal("missing original result", err)
+			}
+			pr := detail.Jobs[0].PullRequest
+			if pr == nil || pr.Commit != head || pr.Number != 21 || pr.Review == nil {
+				t.Fatalf("lost review: %+v", pr)
+			}
+			switch {
+			case f.github.closed || f.github.merged:
+				if pr.Update || pr.CanMerge || (pr.Review.State != "closed" && pr.Review.State != "merged") {
+					t.Fatalf("expected final review: %+v", pr)
+				}
+			case f.github.head != head:
+				wantMergeError(t, f.merge(t, alice, true), 409, "branch_changed")
+				if !pr.Update || pr.CanMerge || f.github.puts.Load() != 0 {
+					t.Fatalf("unseen commit must require Update: %+v", pr)
+				}
+			case failure == restjobs.FailureReviewMoved || failure == restjobs.FailureReviewConflict:
+				if !pr.Update || pr.CanMerge {
+					t.Fatalf("expected retry: %+v", pr)
+				}
+			default:
+				if !pr.CanMerge || pr.Update {
+					t.Fatalf("expected approval for unchanged result: %+v", pr)
+				}
+			}
+		})
+	}
+}
+
 func TestMergeReviewUnrelated(t *testing.T) {
 	head := strings.Repeat("a", 40)
 	f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
-	f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, `{"behind_by":1,"files":[{"filename":"other.ts"}]}`
+	f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, `{"behind_by":1,"files":[{"status":"modified","filename":"other.ts"}]}`
 	if res := f.merge(t, alice, true); res.Code != 200 || f.github.puts.Load() != 1 || f.github.shas[0] != head {
 		t.Fatal(res.Code, res.Body.String())
 	}
 }
 
 func TestMergeReviewInputs(t *testing.T) {
-	for _, input := range []string{"base", "head", "comparison"} {
+	for _, input := range []string{"base", "head", "comparison", "status"} {
 		for _, late := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/late=%v", input, late), func(t *testing.T) {
 				f := newMergeFixture(t, githubOutcome(strings.Repeat("a", 40)), restjobs.StatusSucceeded)
@@ -311,6 +385,8 @@ func TestMergeReviewInputs(t *testing.T) {
 						f.github.head = ""
 					case "comparison":
 						f.github.comparison = "{}"
+					case "status":
+						f.github.comparison = `{"behind_by":1,"files":[{"filename":"new.ts"}]}`
 					}
 				}
 				if late {
@@ -338,7 +414,7 @@ func TestMergeReviewDuringApproval(t *testing.T) {
 				reads++
 				if reads == 2 {
 					f.github.baseSHA = strings.Repeat("c", 40)
-					f.github.comparison = fmt.Sprintf(`{"behind_by":1,"files":[{"filename":%q}]}`, file)
+					f.github.comparison = fmt.Sprintf(`{"behind_by":1,"files":[{"status":"modified","filename":%q}]}`, file)
 				}
 			}
 			wantMergeError(t, f.merge(t, alice, true), 409, "behind")
@@ -353,7 +429,7 @@ func TestMergeReviewMoved(t *testing.T) {
 	for _, tc := range []struct {
 		comparison, code string
 		status           int
-	}{{`{"behind_by":1,"files":[{"filename":"map.ts"}]}`, "behind", 409}, {`{}`, "comparison_unavailable", 503}} {
+	}{{`{"behind_by":1,"files":[{"status":"modified","filename":"map.ts"}]}`, "behind", 409}, {`{}`, "comparison_unavailable", 503}} {
 		head := strings.Repeat("a", 40)
 		f := newMergeFixture(t, githubOutcome(head), restjobs.StatusSucceeded)
 		f.github.baseSHA, f.github.head, f.github.comparison = strings.Repeat("b", 40), head, tc.comparison

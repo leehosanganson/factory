@@ -107,10 +107,14 @@ func (h *Handler) publishedResult(s restjobs.ThreadSnapshot) *restjobs.Snapshot 
 		return nil
 	}
 	latest := s.Jobs[len(s.Jobs)-1]
-	if latest.Failure() == restjobs.FailureReviewConflict || latest.Failure() == restjobs.FailureReviewMoved || !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
+	if !latest.Status.Terminal() || latest.AwaitingAnswer() || h.notebookResult(latest) || result.Request.Repository != latest.Request.Repository {
 		return nil
 	}
-	if latest.ID != result.ID && latest.Provider != nil {
+	// A failed Update still targets the delivered commit, not its unfinished work.
+	if latest.Status == restjobs.StatusFailed && latest.CanUpdate(result.ID) {
+		return result
+	}
+	if latest.Failure() == restjobs.FailureReviewConflict || latest.Failure() == restjobs.FailureReviewMoved || latest.ID != result.ID && latest.Provider != nil {
 		return nil
 	}
 	return result

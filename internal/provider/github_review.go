@@ -228,6 +228,7 @@ func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, hea
 	// The two directions give the files since the common ancestor. GitHub
 	// caps each list at 300 without a total.
 	paths := make(map[string]bool)
+	comparison := current
 	for side, url := range []string{compare(base, head), compare(head, base)} {
 		var result struct {
 			Files []comparisonFile `json:"files"`
@@ -240,7 +241,16 @@ func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, hea
 			return unavailable
 		}
 		for _, file := range result.Files {
-			if file.Name == "" || (file.Status == "renamed" && file.Previous == "") {
+			if file.Name == "" {
+				return unavailable
+			}
+			switch file.Status {
+			case "added", "removed", "modified", "copied", "changed", "unchanged":
+			case "renamed":
+				if file.Previous == "" {
+					return unavailable
+				}
+			default:
 				return unavailable
 			}
 			for _, name := range []string{file.Name, file.Previous} {
@@ -250,12 +260,12 @@ func (g *GitHubPublisher) compareReview(ctx context.Context, endpoint, base, hea
 				if side == 0 {
 					paths[name] = true
 				} else if paths[name] {
-					return overlap
+					comparison = overlap
 				}
 			}
 		}
 	}
-	return current
+	return comparison
 }
 
 // One outstanding request for changes takes precedence over other approvals.

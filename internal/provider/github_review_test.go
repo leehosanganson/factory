@@ -43,19 +43,25 @@ func TestReviewOverlap(t *testing.T) {
 	file := `{"filename":"map.ts","status":"modified"}`
 	rename := `{"filename":"new.ts","previous_filename":"map.ts","status":"renamed"}`
 	for _, tc := range []struct {
-		name, ticket, project, fit string
-		update, unknown            bool
+		name, ticket, project, fit  string
+		update, unknown, incomplete bool
 	}{
-		{"empty", "", "", "true", false, false},
-		{"other", file, `{"filename":"other.ts"}`, "true", false, false},
-		{"shared", file, file, "true", true, false},
-		{"rename ticket", rename, file, "true", true, false},
-		{"rename project", file, rename, "true", true, false},
-		{"deleted", file, `{"filename":"map.ts","status":"removed"}`, "true", true, false},
-		{"conflict", file, "", "false", true, false},
-		{"unknown fit", file, "", "null", false, false},
-		{"failed", file, "error", "true", false, false},
-		{"limit", strings.Repeat(file+",", 299) + file, "", "true", true, true},
+		{"empty", "", "", "true", false, false, false},
+		{"other", file, `{"filename":"other.ts","status":"added"}`, "true", false, false, false},
+		{"missing ticket status", `{"filename":"new.ts"}`, file, "true", false, false, true},
+		{"missing project status", file, `{"filename":"new.ts"}`, "true", false, false, true},
+		{"unknown ticket status", `{"filename":"new.ts","status":"other"}`, file, "true", false, false, true},
+		{"unknown project status", file, `{"filename":"new.ts","status":"other"}`, "true", false, false, true},
+		{"incomplete ticket rename", `{"filename":"new.ts","status":"renamed"}`, file, "true", false, false, true},
+		{"incomplete project rename", file, `{"filename":"new.ts","status":"renamed"}`, "true", false, false, true},
+		{"shared", file, file, "true", true, false, false},
+		{"rename ticket", rename, file, "true", true, false, false},
+		{"rename project", file, rename, "true", true, false, false},
+		{"deleted", file, `{"filename":"map.ts","status":"removed"}`, "true", true, false, false},
+		{"conflict", file, "", "false", true, false, false},
+		{"unknown fit", file, "", "null", false, false, true},
+		{"failed", file, "error", "true", false, false, true},
+		{"limit", strings.Repeat(file+",", 299) + file, "", "true", true, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +81,7 @@ func TestReviewOverlap(t *testing.T) {
 			defer srv.Close()
 			p := NewGitHubPublisherWithTokenPushAt(srv.URL, "test-token", srv.Client(), nil)
 			got := p.Review(t.Context(), "example/site", 3, "run")
-			if got == nil || got.Behind != tc.update || got.Unchecked != tc.unknown || got.ComparisonUnavailable != (tc.name == "failed" || tc.name == "unknown fit") {
+			if got == nil || got.Behind != tc.update || got.Unchecked != tc.unknown || got.ComparisonUnavailable != tc.incomplete {
 				t.Fatalf("review: %+v", got)
 			}
 		})
