@@ -2002,7 +2002,10 @@ func TestFactoryExecutorRunsProjectChecksInJobWorktreeAndNamesThemInPullRequest(
 			agent := &executorTestAgent{createFileDuringStage: "implement"}
 			executor, workspace, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
 			var checkedIn string
-			executor.projectChecks = func(_ context.Context, job restjobs.Snapshot, worktree string) (ProjectCheckResult, error) {
+			executor.projectChecks = func(_ context.Context, job restjobs.Snapshot, worktree, sourceCommit string) (ProjectCheckResult, error) {
+				if sourceCommit == "" {
+					t.Fatal("missing starting revision")
+				}
 				checkedIn = worktree
 				return tt.checked, nil
 			}
@@ -2040,7 +2043,7 @@ func TestFactoryExecutorSkipsProjectChecksWhenOperatorChecksAreConfigured(t *tes
 	agent := &executorTestAgent{}
 	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent, []string{"true"})
 	called := false
-	executor.projectChecks = func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error) {
+	executor.projectChecks = func(context.Context, restjobs.Snapshot, string, string) (ProjectCheckResult, error) {
 		called = true
 		return ProjectCheckResult{}, nil
 	}
@@ -2056,7 +2059,7 @@ func TestFactoryExecutorFailsJobWhenProjectChecksReturnError(t *testing.T) {
 	agent := &executorTestAgent{}
 	executor, _, _ := newExecutorFixture(t, "10s", restJobOutputLimit, agent)
 	want := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{{Name: "website", Outcome: restjobs.VerificationNotCompleted}}, Limitations: []string{restjobs.LimitationAgentNotVerdict}}
-	executor.projectChecks = func(context.Context, restjobs.Snapshot, string) (ProjectCheckResult, error) {
+	executor.projectChecks = func(context.Context, restjobs.Snapshot, string, string) (ProjectCheckResult, error) {
 		return ProjectCheckResult{Evidence: want}, errors.New("private check failure detail")
 	}
 	var evidence restjobs.VerificationEvidence

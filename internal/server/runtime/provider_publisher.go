@@ -1,7 +1,6 @@
 package runtime
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -11,7 +10,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restprovider "github.com/leehosanganson/factory/internal/provider"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	restworker "github.com/leehosanganson/factory/internal/worker"
@@ -119,7 +117,7 @@ func redactServerSecrets(config restserver.Config) func(string) string {
 
 // serverChecks is what the all-in-one server and a separate worker process share: how to hide their
 // secrets in what a check prints, and how to run a project's own checks with that.
-func serverChecks(config restserver.Config, store any, resultsBase string) (func(string) string, func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error)) {
+func serverChecks(config restserver.Config, store any, resultsBase string) (func(string) string, restworker.ProjectChecker) {
 	redact := redactServerSecrets(config)
 	return redact, projectChecks(config.AutoChecksEnabled(), savedProjectChecks(store), filepath.Join(resultsBase, "check-cache"), redact)
 }

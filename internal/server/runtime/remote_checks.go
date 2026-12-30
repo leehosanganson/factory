@@ -92,17 +92,38 @@ func planRemoteChecks(config restserver.RemoteWorkerConfig, worktree, preset str
 	return plan
 }
 
+func maySkipChecks(config restserver.RemoteWorkerConfig, preset string) bool {
+	return len(config.VerificationChecks) == 0 && preset != restjobs.ProjectChecksNone && (preset == restjobs.ProjectChecksWebsite || config.AutoChecksEnabled())
+}
+
+func projectUnchanged(ctx context.Context, worktree, since string) bool {
+	commit, err := remoteChangesOutput(remoteChangesGit(ctx, worktree, nil, "rev-parse", "--verify", since+"^{commit}"))
+	if err != nil {
+		return false
+	}
+	_, env, cleanup, err := remoteDownloadIndex(ctx, worktree)
+	if err != nil {
+		return false
+	}
+	defer cleanup()
+	return remoteChangesGit(ctx, worktree, env, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", commit, "--").Run() == nil
+}
+
 // projectChecks plans and runs a FactoryExecutor job's checks the way a Worker
 // with a native agent does: the project's saved choice, then checks detected in
 // the job worktree unless autoChecks is off. The executor runs operator
 // verification_checks itself and calls this only when there are none.
-func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string, redact func(string) string) func(context.Context, restjobs.Snapshot, string) (restworker.ProjectCheckResult, error) {
-	return func(ctx context.Context, job restjobs.Snapshot, worktree string) (restworker.ProjectCheckResult, error) {
+func projectChecks(autoChecks bool, preset func(alias string) (string, error), cacheRoot string, redact func(string) string) restworker.ProjectChecker {
+	return func(ctx context.Context, job restjobs.Snapshot, worktree, sourceCommit string) (restworker.ProjectCheckResult, error) {
 		chosen, err := preset(job.Request.Repository)
 		if err != nil {
 			return restworker.ProjectCheckResult{Evidence: configuredCheckPlan(nil).evidence()}, err
 		}
-		plan := planRemoteChecks(restserver.RemoteWorkerConfig{AutoChecks: &autoChecks}, worktree, chosen)
+		config := restserver.RemoteWorkerConfig{AutoChecks: &autoChecks}
+		if maySkipChecks(config, chosen) && projectUnchanged(ctx, worktree, sourceCommit) {
+			return restworker.ProjectCheckResult{Evidence: remoteCheckPlan{limitation: restjobs.LimitationNoProjectFilesChanged}.evidence()}, nil
+		}
+		plan := planRemoteChecks(config, worktree, chosen)
 		plan.redact = redact
 		evidence, err := runRemoteCheckPlan(ctx, worktree, plan, cacheRoot)
 		names := make([]string, len(plan.checks))

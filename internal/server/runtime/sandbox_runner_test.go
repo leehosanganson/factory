@@ -677,6 +677,17 @@ func TestSandboxedAttemptRunsChecksInTheSandboxAndPublishes(t *testing.T) {
 	grants.allRevoked(t)
 }
 
+func TestSandboxedAnswerSkipsAutomaticChecks(t *testing.T) {
+	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
+		result := succeeded("The links work.")
+		return result.write(t, resultDir)
+	}
+	finished, _, _, err, ranOnHost := runSandboxedHarness(t, configRemoteWithChecks(nil, nil), remoteHeartbeatResult{}, t.Context(), agent)
+	if err != nil || finished.Status != restjobs.StatusSucceeded || ranOnHost || finished.Evidence.Reply != "The links work." || len(finished.Evidence.Checks) != 0 || !containsLimitation(finished.Evidence.Limitations, skippedUnchanged) {
+		t.Fatalf("sandbox answer: %+v error=%v", finished, err)
+	}
+}
+
 func TestSandboxedAnswerWithoutChanges(t *testing.T) {
 	agent := func(_ context.Context, _ sandbox.Job, _, resultDir string) error {
 		result := succeeded("The links work.")
@@ -708,7 +719,7 @@ func TestSandboxedAttemptCancelFinishesCanceled(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
-	if err != nil || finished.Status != restjobs.StatusCanceled || publisher.calls != 0 || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) {
+	if err != nil || finished.Status != restjobs.StatusCanceled || publisher.calls != 0 || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationSandboxUnavailable) || containsLimitation(finished.Evidence.Limitations, skippedUnchanged) {
 		t.Fatalf("status=%s err=%v publications=%d limitations=%v", finished.Status, err, publisher.calls, finished.Evidence.Limitations)
 	}
 	grants.allRevoked(t)

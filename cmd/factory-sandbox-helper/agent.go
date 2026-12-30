@@ -243,7 +243,8 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
-	if runErr == nil && advisory && ctx.Err() == nil {
+	skip := advisory && r.spec.SkipUnchanged && len(changes.changed) == 0 && len(changes.deleted) == 0 && len(changes.skipped) == 0
+	if runErr == nil && advisory && !skip && ctx.Err() == nil {
 		results = runChecks(ctx, r.project, r.home, r.spec.Checks, checkLog, r.secrets.redact)
 		if err := stopStrays(); err != nil {
 			return err
@@ -252,7 +253,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	stopped := ctx.Err() != nil
 	// A stopped run says what its checks printed too, if any of them began. The
 	// one that was running did not complete.
-	if len(r.spec.Checks) > 0 && ((runErr == nil && !stopped) || results != nil) {
+	if !skip && len(r.spec.Checks) > 0 && ((runErr == nil && !stopped) || results != nil) {
 		if err := out.json(sandbox.EvidenceChecks, results); err != nil {
 			return err
 		}

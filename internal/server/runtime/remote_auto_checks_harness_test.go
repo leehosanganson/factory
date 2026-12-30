@@ -16,6 +16,70 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
+const skippedUnchanged = "No project files changed. Checks skipped."
+
+func TestProjectChecksDoNotSkipAnUnknownRevision(t *testing.T) {
+	root := resolvedTempDir(t)
+	initE2ERepository(t, root)
+	mustWrite(t, filepath.Join(root, "index.html"), "<p>Hello</p>", 0600)
+	testGit(t, root, "add", "index.html")
+	testGit(t, root, "commit", "-m", "website")
+	check := projectChecks(true, func(string) (string, error) { return restjobs.ProjectChecksWebsite, nil }, t.TempDir(), nil)
+	for _, revision := range []string{"HEAD", "missing"} {
+		result, err := check(t.Context(), restjobs.Snapshot{}, root, revision)
+		if err != nil || (revision == "missing") != (len(result.Evidence.Checks) == 1) || (revision == "HEAD") != containsLimitation(result.Evidence.Limitations, skippedUnchanged) {
+			t.Fatalf("revision %s: %+v, %v", revision, result, err)
+		}
+	}
+}
+
+func TestAnswerChecksOnlyProjectChanges(t *testing.T) {
+	for script, changed := range map[string]bool{"true": false, "echo edit > README.md; echo baseline > README.md": false, "echo new > new.txt": true, "rm README.md": true, "mv README.md moved": true} {
+		t.Run(script, func(t *testing.T) {
+			thread := newAskThread(t)
+			marker := filepath.Join(t.TempDir(), "started")
+			mustWrite(t, filepath.Join(thread.root, "Makefile"), "test:\n\t@touch "+marker+"\n", 0600)
+			testGit(t, thread.root, "add", "Makefile")
+			testGit(t, thread.root, "commit", "-m", "test target")
+			finish := thread.run(scriptAgent{script: script})
+			_, err := os.Stat(marker)
+			if finish.Status != restjobs.StatusSucceeded || changed != (err == nil) || changed != (len(finish.Evidence.Checks) == 1) || changed == containsLimitation(finish.Evidence.Limitations, skippedUnchanged) {
+				t.Fatalf("check marker: %v, finish: %+v", err, finish)
+			}
+			if changed {
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+				answer := thread.run(scriptAgent{script: "true"})
+				if _, err := os.Stat(marker); !os.IsNotExist(err) || !containsLimitation(answer.Evidence.Limitations, skippedUnchanged) {
+					t.Fatalf("answer: %+v", answer)
+				}
+			}
+		})
+	}
+}
+
+func TestCheckEarlierDraftAndUndo(t *testing.T) {
+	for _, followup := range []string{"true", "rm draft"} {
+		thread := newAskThread(t)
+		mustWrite(t, filepath.Join(thread.root, "index.html"), "<p>Hello</p>", 0600)
+		testGit(t, thread.root, "add", "index.html")
+		testGit(t, thread.root, "commit", "-m", "website")
+		failed := thread.run(scriptAgent{script: "echo one > draft; exit 1"})
+		if failed.Status != restjobs.StatusFailed || containsLimitation(failed.Evidence.Limitations, skippedUnchanged) {
+			t.Fatalf("failure: %+v", failed)
+		}
+		finish := thread.run(scriptAgent{script: followup})
+		if len(finish.Evidence.Checks) != 1 || finish.Evidence.Checks[0].Name != restjobs.VerificationCheckWebsite {
+			t.Fatalf("draft: %+v", finish)
+		}
+		answer := thread.run(scriptAgent{script: "true"})
+		if !containsLimitation(answer.Evidence.Limitations, skippedUnchanged) {
+			t.Fatalf("answer: %+v", answer)
+		}
+	}
+}
+
 // runAutoCheckHarness runs one harness attempt in a repository whose Makefile
 // defines a test target. A fake make on PATH records its environment, writes
 // build output into the worktree, and exits with exitCode.

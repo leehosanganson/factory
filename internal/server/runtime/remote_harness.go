@@ -209,6 +209,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var reply harness.Reply
 	var plan remoteCheckPlan
 	var sandboxChecks []sandbox.CheckResult
+	canSkip := !notebook && maySkipChecks(config, claim.ChecksPreset) && (!resume || projectUnchanged(ctx, ws.WorktreePath, since))
 	live := liveNotesFor(client, claim, thread && !notebook)
 	if sandboxed {
 		// The checks run in the sandbox right after the agent, so they are
@@ -224,7 +225,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx}
+		turns := &sandboxTurns{agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: canSkip}
 		reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		sandboxChecks = turns.checkResults
 	} else {
@@ -301,6 +302,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			}
 			evidence.Limitations = append(evidence.Limitations, limitation)
 		}
+	case canSkip && len(sandboxChecks) == 0 && projectUnchanged(ctx, ws.WorktreePath, since):
+		plan = remoteCheckPlan{limitation: restjobs.LimitationNoProjectFilesChanged}
+		evidence = plan.evidence()
 	case sandboxed && commandChecks(plan):
 		plan.redact = redact
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)

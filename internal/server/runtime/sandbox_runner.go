@@ -475,6 +475,7 @@ type sandboxTurns struct {
 	jobID               string
 	generation          int64
 	checks              []sandbox.CheckSpec
+	skipUnchanged       bool
 	outputDir           string
 	// attempt is the attempt's context. A turn's context ends with it, and also when a steer note
 	// interrupts the turn.
@@ -502,6 +503,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	a := t.agent
 	t.checkResults = nil
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec.SkipUnchanged = t.skipUnchanged && len(t.checks) > 0 && t.checks[0].Advisory
 	if err := spec.Validate(); err != nil {
 		return harness.Reply{}, err
 	}
@@ -550,11 +552,21 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if result.Status.Usage != nil {
 		turn.Usage.Add(*result.Status.Usage)
 	}
+	expected := t.checks
+	if spec.SkipUnchanged {
+		// A later turn may only answer while handing back this turn's edits.
+		t.skipUnchanged = !slices.ContainsFunc(bundle.Files, func(file sandbox.File) bool {
+			return file.Path == sandbox.PatchDeleted || strings.HasPrefix(file.Path, sandbox.PatchFilesDir+"/")
+		})
+		if t.skipUnchanged && len(result.Checks) == 0 {
+			expected = nil
+		}
+	}
 	if ctx.Err() != nil {
-		if checksMatchPlan(t.checks, result.Checks) {
+		if checksMatchPlan(expected, result.Checks) {
 			t.checkResults = result.Checks
 		}
-		return t.keepEndedTurn(ctx, bundle, result, turn, snapshot.Files, stateDir, scratch)
+		return t.keepEndedTurn(ctx, bundle, result, turn, expected, snapshot.Files, stateDir, scratch)
 	}
 	if result.Status.Reason == sandbox.ReasonStopped {
 		// Nobody asked for this stop: something ended the container.
@@ -582,7 +594,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if result.Status.Outcome != sandbox.OutcomeSucceeded {
 		return harness.Reply{}, fmt.Errorf("%w: %w", errSandboxAgentFailed, harness.ValidationError{Reason: validationReason(result.Status.Reason)})
 	}
-	if err := checkFinished(result, turn, t.checks); err != nil {
+	if err := checkFinished(result, turn, expected); err != nil {
 		return harness.Reply{}, errors.Join(sandbox.ErrWorkLost, err)
 	}
 	if turn.TextOnly {
@@ -604,13 +616,13 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 // the work and ends the attempt, as does a time limit. An interrupt keeps the work and returns no error, so the attempt goes on
 // in a new turn, unless the attempt itself has ended. Anything else ends the turn with an error and keeps
 // nothing.
-func (t *sandboxTurns) keepEndedTurn(ctx context.Context, bundle sandbox.Bundle, result sandbox.Result, turn harness.Task, sent []sandbox.SourceFile, stateDir, scratch string) (harness.Reply, error) {
+func (t *sandboxTurns) keepEndedTurn(ctx context.Context, bundle sandbox.Bundle, result sandbox.Result, turn harness.Task, expected []sandbox.CheckSpec, sent []sandbox.SourceFile, stateDir, scratch string) (harness.Reply, error) {
 	stopped := stopRequested(t.attempt)
 	paused := interrupted(ctx) && t.attempt.Err() == nil
 	if t.agent.keep == nil || !(stopped || paused || timedOut(ctx) || timedOut(t.attempt)) {
 		return harness.Reply{}, stoppedOr(ctx, errors.New("the run's result came too late"))
 	}
-	if err := t.agent.keepStopped(bundle, result, turn, t.checks, sent, stateDir, t.outputDir, scratch); err != nil {
+	if err := t.agent.keepStopped(bundle, result, turn, expected, sent, stateDir, t.outputDir, scratch); err != nil {
 		return harness.Reply{}, stoppedOr(ctx, fmt.Errorf("%w: %w", sandbox.ErrWorkLost, err))
 	}
 	if paused && !stopped && t.attempt.Err() == nil {
