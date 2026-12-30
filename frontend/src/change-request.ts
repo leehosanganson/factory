@@ -11,7 +11,7 @@ function wording(gitlab: boolean) {
   return {
     gitlab, title, noun, prefix,
     missing: (reason: 'missing' | 'change_missing') => reason === 'change_missing'
-      ? 'The pull request does not include this change.'
+      ? 'Factory could not confirm this change.'
       : gitlab ? 'No merge request found on GitLab' : 'No pull request found on GitHub',
     label: (number: number) => `${title} ${prefix}${number}`,
     open: (number: number) => `Open ${noun} ${prefix}${number}`,

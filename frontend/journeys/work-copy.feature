@@ -34,5 +34,5 @@ Feature: Work survives a failed run and a refused push
     Given the original pull request is open at its previous commit
     And Factory cannot tell whether the correction reached GitHub
     When I press "Check GitHub"
-    Then the ticket says "The pull request does not include this change."
+    Then the ticket says "Factory could not confirm this change."
     And I can press "Try again"

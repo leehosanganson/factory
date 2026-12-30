@@ -3,7 +3,7 @@ import test from 'node:test';
 import { changeRequest } from '../src/change-request.ts';
 
 test('a missing correction is not a missing pull request', () => {
-  assert.equal(changeRequest('github').missing('change_missing'), 'The pull request does not include this change.');
+  assert.equal(changeRequest('github').missing('change_missing'), 'Factory could not confirm this change.');
   assert.equal(changeRequest('github').missing('missing'), 'No pull request found on GitHub');
   assert.equal(changeRequest('gitlab').missing('missing'), 'No merge request found on GitLab');
 });
