@@ -36,7 +36,7 @@ import { StopRequest } from './stop-request';
 import { FolderResultLine, otherBranchWords, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-results';
-import { RunCommit, checkState, isNotebookJob, isUnfinishedJob, documentsResult, useRunChecks } from './run-checks';
+import { RunCommit, checkState, isNotebookJob, isUnfinishedJob, documentsResult, skippedUnchanged, useRunChecks } from './run-checks';
 import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
 import { DocumentPreview, useFileLines } from './document-result';
@@ -1180,6 +1180,8 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
   const instructions = <p className="check-next">Factory cannot show the recorded commit. Merge on GitHub and ask an operator to close the ticket.</p>;
   const canStop = job?.can_stop && (key === 'working' || key === 'queued' || threadStopping) && (job.status === 'queued' || job.status === 'running') && !job.interrupted;
   if (!job) return <Discussion {...review} {...frame} answering={false} todo={todo}/>;
+  const previousCheck = !earlierChange && skippedUnchanged(job) && (thread.check === 'check_failed' || thread.check === 'not_checked')
+    ? threadJobs.filter(run => run.status === 'succeeded' && !skippedUnchanged(run)).at(-1) : undefined;
   const current = <>
     <GivenNotes notes={job.notes} total={job.notes_total} key={job.id}/>
     {!earlierChange && preview && <HtmlPreview key={'preview-' + job.id} jobID={job.id} file={preview} />}
@@ -1239,6 +1241,7 @@ function Decision({ review, frame, job, agent, todo }: { review: OwnerProps; fra
     actionable={(notesWait || !waiting ? notesResult?.job : undefined) ?? target ?? missingCommit ?? (canStop || (held && open) ? job : undefined)}
     run={item => {
       if (item === earlierChange) return decision;
+      if (item === previousCheck) return <RunLine job={{ ...item, pull_request: undefined, download: false }} />;
       if (item === earlierNotes) return <section className="decision-block" aria-label="Earlier result"><NotesReview review={review} notes={notesResult!}/></section>;
       if (item !== job && item === missingCommit) return <section className="decision-block" aria-label="Earlier result">{instructions}<ResultLinks job={item} secondary /></section>;
       if (item !== job) return null;
@@ -1344,7 +1347,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
       )}
-      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && (
+      {!earlier && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && !skippedUnchanged(job) && (
         <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}

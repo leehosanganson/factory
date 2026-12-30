@@ -48,6 +48,7 @@ func TestJobSpecAcceptsEachSandboxAdapterWithAGatewayProvider(t *testing.T) {
 
 func TestJobSpecRefusesInvalidJobs(t *testing.T) {
 	for name, change := range map[string]func(*sandbox.JobSpec){
+		"skip required checks":      func(s *sandbox.JobSpec) { s.SkipUnchanged = true },
 		"future version":            func(s *sandbox.JobSpec) { s.Version = 2 },
 		"unknown mode":              func(s *sandbox.JobSpec) { s.Mode = "shell" },
 		"gemini through anthropic":  func(s *sandbox.JobSpec) { s.Adapter = "gemini" },

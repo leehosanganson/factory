@@ -8,6 +8,10 @@ import { documentParts, isRemovedDocument } from './document-parts';
 import { isShownWhole } from './whole-documents';
 
 export const agentNotVerdictLimitation = 'Agent-reported completion is not an independent correctness verdict.';
+const unchangedLimitation = 'No project files changed. Checks skipped.';
+
+export const skippedUnchanged = (job: Job) => job.status === 'succeeded' && !job.verification?.checks?.length &&
+  !!job.verification?.limitations?.includes(unchangedLimitation) && !isNotebookJob(job);
 
 // isNotebookJob is true when the job ran in a notebook. The dashboard matches the job's project against notebook
 // names, which works while the job runs. The Worker's limitation is the fallback, and it appears once the job has finished.
@@ -38,7 +42,7 @@ type CheckState = { word: string; tone: 'passed' | 'failed' | 'unchecked' | 'qui
 
 // checkState is the one mark for a run's checks, so an unchecked result never reads as a pass. It uses the board's icons.
 export function checkState(job: Job): CheckState | undefined {
-  if (!job.verification) return undefined;
+  if (!job.verification || skippedUnchanged(job)) return undefined;
   const checks = job.verification.checks ?? [];
   const limitations = job.verification.limitations ?? [];
   const failed = checks.some((check) => check.outcome === 'failed');
@@ -83,14 +87,14 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const [openFor, setOpenFor] = useState<string>();
   const panel = useId();
   const state = job && checkState(job);
-  if (!job || !state && !onlyDocuments(job)) return { mark: null, below: null, opened: null };
+  if (!job || !state && !onlyDocuments(job) && !skippedUnchanged(job)) return { mark: null, below: null, opened: null };
   const checks = problemsFirst(job.verification?.checks ?? []);
   const problems = checks.filter((check) => check.outcome !== 'passed');
   const limitations = job.verification?.limitations ?? [];
   const open = !asking && openFor === job.id && checks.length > 0;
   const review = job.pull_request?.review?.state;
   const readFirst = words && open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
-  const said = words ? limitations.filter((limitation) => !saidByMark.includes(limitation)) : [];
+  const said = limitations.filter((limitation) => limitation === unchangedLimitation ? skippedUnchanged(job) : words && !saidByMark.includes(limitation));
   const count = problems.length ? problems.filter((check) => state?.tone !== 'failed' || check.outcome === 'failed').length : checks.length;
   const counted = state && `${count} ${state.word.toLowerCase()}`;
   const missing = problems.length === 1 && state?.tone !== 'failed' ? checkResult(problems[0]) : undefined;

@@ -800,6 +800,12 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && status == http.StatusBadRequest && slices.Contains(outcome.Evidence.Limitations, restjobs.LimitationNoProjectFilesChanged) {
+		outcome.Evidence.Limitations = slices.DeleteFunc(slices.Clone(outcome.Evidence.Limitations), func(reason string) bool {
+			return reason == restjobs.LimitationNoProjectFilesChanged
+		})
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Publication != nil && outcome.Publication.NotSent {
 		// Without a saved intent, an older Controller accepts the original stop or failure.
 		outcome.legacyNotSent = true

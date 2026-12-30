@@ -15,11 +15,11 @@ const changes = [
 
 type JobOverrides = Record<string, unknown>;
 
-async function openRequest(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number; outputPath: (name: string) => string }, overrides: JobOverrides) {
+async function openRequest(page: Page, testInfo: { config: { metadata: Record<string, unknown> }; parallelIndex: number; outputPath: (name: string) => string }, overrides: JobOverrides, prior?: { check: string; verification: object }) {
   const runtimeFile = dashboardRuntimeFile(testInfo);
   const fixture = JSON.parse(await readFile(runtimeFile, 'utf8')) as Runtime;
   const created = '2026-01-01T12:00:00Z';
-  const thread = { id: threadID, status: 'done', created_at: created, updated_at: created };
+  const thread = { id: threadID, status: 'done', created_at: created, updated_at: created, check: prior?.check };
   const job = {
     id: 'result-review-job', status: 'succeeded', created_at: created, updated_at: created,
     specification: { repository: 'fixture', task }, reply: 'Synthetic reply for the result review.',
@@ -27,7 +27,12 @@ async function openRequest(page: Page, testInfo: { config: { metadata: Record<st
     ...overrides,
   };
   await page.route('**/ui/api/v1/threads?limit=50', (route) => route.fulfill({ json: { threads: [thread] } }));
-  await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs: [job] } }));
+  const jobs = prior ? [
+    { ...job, id: 'prior', reply: 'I changed the greeting.', changes, verification: prior.verification },
+    { ...job, id: 'interrupted', status: 'failed', reply: '', failure_reason: 'The run timed out.', verification: { checks: [] } },
+    job,
+  ] : [job];
+  await page.route(`**/ui/api/v1/threads/${threadID}`, (route) => route.fulfill({ json: { thread, jobs } }));
   await page.goto(fixture.url);
   await page.getByLabel('Access token').fill(fixture.submitterToken);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -36,6 +41,31 @@ async function openRequest(page: Page, testInfo: { config: { metadata: Record<st
   await page.getByRole('region', { name: 'Your tickets' }).locator(`[data-thread-id="${threadID}"]`).click();
   await expect(page.getByRole('dialog', { name: 'Ticket review', exact: true }).getByRole('heading', { level: 2 })).toBeVisible();
   return page.locator('.job-changes');
+}
+
+test('an unchanged answer explains the skip once without a warning or verdict', async ({ page }, testInfo) => {
+  const reason = 'No project files changed. Checks skipped.';
+  await openRequest(page, testInfo, { download: false, changes: [], verification: { limitations: [reason] } });
+  const ticket = page.getByRole('dialog', { name: 'Ticket review', exact: true });
+  await expect(ticket.getByText(reason, { exact: true })).toBeVisible();
+  await expect(ticket.locator('.check-mark')).toHaveCount(0);
+  await expect(ticket.getByText('No files were changed.', { exact: true })).toHaveCount(0);
+  await expect(ticket.getByRole('button', { name: checkButton })).toHaveCount(0);
+});
+
+for (const prior of [
+  { check: 'check_failed', verification: { checks: [{ name: 'tests', outcome: 'failed' }] }, verdict: '1 failed' },
+  { check: 'not_checked', verification: { checks: [] }, verdict: 'Not checked' },
+]) {
+  test(`an unchanged reply after a failed explanation leaves ${prior.check} on the earlier change`, async ({ page }, testInfo) => {
+    const reason = 'No project files changed. Checks skipped.';
+    await openRequest(page, testInfo, { download: false, changes: [], verification: { limitations: [reason] } }, prior);
+    const results = page.getByRole('dialog', { name: 'Ticket review' }).locator('[data-kind="result"]');
+    await expect(results.filter({ hasText: 'I changed the greeting.' }).locator('.check-mark')).toContainText(prior.verdict);
+    const answer = results.filter({ hasText: 'Synthetic reply' });
+    await expect(answer.getByText(reason, { exact: true })).toBeVisible();
+    await expect(answer.locator('.check-mark')).toHaveCount(0);
+  });
 }
 
 test('a mixed result counts files and only draws the document', async ({ page }, testInfo) => {
