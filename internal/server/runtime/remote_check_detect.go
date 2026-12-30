@@ -25,7 +25,7 @@ const maxDetectedChecks = 4
 // npmDefaultTestScript is what `npm init` writes when no test is configured.
 const npmDefaultTestScript = `echo "Error: no test specified" && exit 1`
 
-var makefileCheckTargetPattern = regexp.MustCompile(`(?m)^(test|check|lint)\s*:([^=]|$)`)
+var makefileCheckTargetPattern = regexp.MustCompile(`(?m)^(test-changed|test|check|lint)[ \t]*:([^=]|$)`)
 
 // detectChecks reads project files in worktree and returns the checks the
 // project's own tooling defines. It never runs a program, installs anything,
@@ -35,12 +35,18 @@ var makefileCheckTargetPattern = regexp.MustCompile(`(?m)^(test|check|lint)\s*:(
 // encoded the intended commands, then go.mod, then package.json.
 func detectChecks(worktree string) []detectedCheck {
 	found := make(map[string][]string)
-	for _, source := range []func(string) map[string][]string{detectMakefileChecks, detectGoChecks, detectNodeChecks} {
-		for id, argv := range source(worktree) {
+	add := func(checks map[string][]string) {
+		for id, argv := range checks {
 			if _, ok := found[id]; !ok {
 				found[id] = argv
 			}
 		}
+	}
+	add(detectMakefileChecks(worktree))
+	add(detectGoChecks(worktree))
+	// Do not reintroduce an opaque script through the package.json fallback.
+	if strings.Join(found[restjobs.VerificationCheckTests], " ") != "make test-changed" {
+		add(detectNodeChecks(worktree))
 	}
 	var checks []detectedCheck
 	for _, id := range []string{restjobs.VerificationCheckTests, restjobs.VerificationCheckLint, restjobs.VerificationCheckVet} {
@@ -61,15 +67,61 @@ func detectMakefileChecks(worktree string) map[string][]string {
 		targets[string(match[1])] = true
 	}
 	checks := make(map[string][]string)
-	if targets["test"] {
+	if targets["test-changed"] {
+		checks[restjobs.VerificationCheckTests] = []string{"make", "test-changed"}
+	} else if targets["test"] {
 		checks[restjobs.VerificationCheckTests] = []string{"make", "test"}
 	}
-	if targets[restjobs.VerificationCheckLint] {
+	if targets[restjobs.VerificationCheckLint] && (!targets["test-changed"] || quickMakeCheck(string(data), "lint")) {
 		checks[restjobs.VerificationCheckLint] = []string{"make", restjobs.VerificationCheckLint}
-	} else if targets["check"] {
+	} else if targets["check"] && (!targets["test-changed"] || quickMakeCheck(string(data), "check")) {
 		checks[restjobs.VerificationCheckLint] = []string{"make", "check"}
 	}
 	return checks
+}
+
+// Do not follow arbitrary prerequisites or shell scripts back into a full test
+// run. Only keep a standalone check with simple, known quick commands.
+func quickMakeCheck(makefile, name string) bool {
+	found := false
+	inCheck := false
+	for line := range strings.SplitSeq(makefile, "\n") {
+		// Make expands $(shell …) in a recipe line even when the shell would see only a comment.
+		if inCheck && strings.HasPrefix(line, "\t") && strings.Contains(line, "#") {
+			return false
+		}
+		code, _, _ := strings.Cut(line, "#")
+		code = strings.TrimSpace(code)
+		if code == "" {
+			continue
+		}
+		if !strings.HasPrefix(line, "\t") {
+			target, rest, ok := strings.Cut(code, ":")
+			if !ok || strings.ContainsAny(target, " \t$=\\") || strings.HasSuffix(code, "\\") {
+				return false
+			}
+			inCheck = target == name
+			found = found || inCheck
+			if inCheck && strings.TrimSpace(rest) != "" {
+				return false
+			}
+			continue
+		}
+		if inCheck {
+			cmd := strings.TrimLeft(strings.TrimSpace(line), "@- ")
+			if strings.ContainsAny(cmd, "&;|$`\\") {
+				return false
+			}
+			switch cmd {
+			case "true", ":", "go vet ./...":
+			default:
+				if !strings.HasPrefix(cmd, "echo ") && !strings.HasPrefix(cmd, "gofmt ") {
+					return false
+				}
+			}
+		}
+	}
+	return found
 }
 
 func detectGoChecks(worktree string) map[string][]string {

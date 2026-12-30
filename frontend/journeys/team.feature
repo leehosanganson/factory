@@ -24,12 +24,12 @@ Feature: People and agents in one team
     And "Sam" loses project access while the ticket list is unavailable
     Then "Sam" no longer sees "Buy paint" on the Board
 
-  Scenario: Find a teammate's next ticket from a comment
+  Scenario: Follow a saved mention beside a note path in a comment
     Given "Sam" is on the team
     And the ticket "Buy paint"
     When I open the ticket "Buy paint"
     And I give it to "Sam"
-    And I comment "@Sam please choose a colour."
+    And I comment "@Sam please choose a colour for pages/plan.md."
     And I follow the mention of "Sam"
     Then I see "Buy paint" next for "Sam"
 

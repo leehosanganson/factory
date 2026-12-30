@@ -365,10 +365,12 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		evidence, err = sandboxCheckEvidence(plan, sandboxChecks)
 	case sandboxed:
 		plan = sandboxHostCheckPlan(plan, attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook), ws.WorktreePath)
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	default:
 		plan = attemptCheckPlan(config, ws.WorktreePath, claim.ChecksPreset, notebook)
 		plan.redact = redact
+		plan.since = since
 		evidence, err = runRemoteCheckPlanIn(ctx, client.host, ws.WorktreePath, plan, cacheRoot)
 	}
 	if live.workLost() && len(evidence.Limitations) < 4 {
@@ -626,7 +628,7 @@ func sandboxCheckSpecs(plan remoteCheckPlan) []sandbox.CheckSpec {
 }
 
 // sandboxCheckEvidence records the outcomes the sandbox returned, which
-// runAttempt has matched to plan. A configured check that did not pass fails
+// runAttempt has matched to plan. A configured check that neither passed nor skipped fails
 // the job, as on the host.
 func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (restjobs.VerificationEvidence, error) {
 	evidence := plan.evidence()
@@ -647,6 +649,10 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		case sandbox.CheckTimeout:
 			check.Detail = checkTimeLimit()
 		case sandbox.CheckNotRun:
+			if result.DurationMS > 0 {
+				check.Detail = restjobs.VerificationSkippedDetail
+				continue
+			}
 			check.Detail = "An earlier check stopped the run."
 		}
 		if result.Outcome != sandbox.CheckPassed && !plan.checks[i].Advisory && err == nil {

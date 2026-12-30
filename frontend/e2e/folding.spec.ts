@@ -83,7 +83,11 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
     expect(await openRight.boundingBox()).toEqual(position);
     await expect(comment).toBeFocused();
     await expect(comment).toHaveValue('Keep this');
-    await expect(page.locator('.ticket-body')).toHaveCSS('width', '736px');
+    const available = await page.locator('.thread-review').evaluate(el => {
+      const style = getComputedStyle(el);
+      return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    await expect(page.locator('.ticket-body')).toHaveCSS('width', Math.min(1080, available) + 'px');
     await expect(page.locator('.ticket-facts')).toBeVisible();
     await expect(page.locator('.success-criteria')).toBeHidden();
     await expectNothingBroken(page, '.thread-result');
@@ -285,7 +289,8 @@ test.describe('wide', () => {
     const sample = awkwardReview();
     const words = 'Ask the supplier about the price of the seeds. '.repeat(90);
     sample.entries[0].body = words + 'Bookmark ' + words;
-    sample.entries[11].body = words + 'Bookmark ' + words;
+    // Leave enough text below the bookmark to scroll it to the bar even at the wider full-page measure.
+    sample.entries[11].body = words + 'Bookmark ' + words.repeat(2);
     await openReview(page, sample);
     if (view === 'page') await fullPage(page);
     for (const area of ['.ticket-story', '.ticket-discussion']) {
@@ -309,6 +314,7 @@ test.describe('wide', () => {
         await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
         await expect(button(page, (action === 'Fold' ? 'Open' : 'Fold') + ' ticket column')).toBeVisible();
         await block.evaluate(async node => { await Promise.allSettled(node.closest('.ticket-story, .ticket-talk')!.getAnimations().map(a => a.finished)); });
+        if (view === 'pop-up' && action === 'Fold') await expect(page.locator('.ticket-body')).toHaveCSS('width', '736px');
         expect(Math.abs(await measure() - start), area).toBeLessThan(25);
       }
     }

@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { useProjectAssets } from './asset-data';
 import { notebookPageHref } from './notebook-links';
+import { ProjectPictures } from './picture';
 import { NoteLinks } from './reply-text';
 
 // Only the authenticated project list supplies names and destinations. Never request a path from a reply.
@@ -17,5 +18,12 @@ export function ReplyNotes({ project, replies, children }: { project: string; re
     }
     return links;
   }, [list]);
-  return <NoteLinks value={notes}>{children}</NoteLinks>;
+  const pictures = useMemo(() => {
+    const files = new Map<string, string | null>();
+    if (list && !list.incomplete) for (const asset of list.assets) {
+      if (asset.kind === 'picture' && asset.file) files.set(asset.file, files.has(asset.file) ? null : asset.project);
+    }
+    return files;
+  }, [list]);
+  return <ProjectPictures value={pictures}><NoteLinks value={notes}>{children}</NoteLinks></ProjectPictures>;
 }

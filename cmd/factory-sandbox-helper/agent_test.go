@@ -555,6 +555,31 @@ func TestSandboxAdvisoryBudgetPreservesAgentWork(t *testing.T) {
 
 func TestAgentModeRunsChecksInsideTheSandbox(t *testing.T) {
 	agentEnv(t)
+	for _, advisory := range []bool{false, true} {
+		spec := agentJob("claude", "anthropic")
+		spec.Checks = []sandbox.CheckSpec{
+			{Name: "skip", Argv: []string{"sh", "-c", `: > "$FACTORY_CHANGED_FILES"; echo Nothing; mkdir "$FACTORY_CHECK_SKIPPED"`}, Advisory: advisory, TimeoutSeconds: 10},
+			{Name: "list", Argv: []string{"sh", "-c", `case "$FACTORY_CHANGED_FILES" in ""|"$PWD"/*) exit 1;; esac
+ printf 'README.md\0new.txt\0old.txt\0' | cmp - "$FACTORY_CHANGED_FILES"`}, Advisory: advisory, TimeoutSeconds: 10}}
+		got := runAgent(t, spec, baseProject, nil)
+		if len(got.result.Checks) != 2 || got.result.Checks[0].Reason != sandbox.CheckNotRun || got.result.Checks[0].Output != "Nothing" || got.result.Checks[1].Outcome != sandbox.CheckPassed {
+			t.Errorf("advisory %v: %+v", advisory, got.result.Checks)
+		}
+	}
+	t.Run("a program left running", func(t *testing.T) {
+		spec := agentJob("claude", "anthropic")
+		spec.Checks = []sandbox.CheckSpec{
+			{Name: "late pass", Argv: []string{"sh", "-c", "sleep 1.5 &"}, Advisory: true, TimeoutSeconds: 1},
+			{Name: "late skip", Argv: []string{"sh", "-c", `sleep 1.5 & mkdir "$FACTORY_CHECK_SKIPPED"`}, Advisory: true, TimeoutSeconds: 1},
+			{Name: "never ends", Argv: []string{"sh", "-c", `sleep 6 & mkdir "$FACTORY_CHECK_SKIPPED"`}, Advisory: true, TimeoutSeconds: 30},
+		}
+		got := runAgent(t, spec, baseProject, nil)
+		for i, want := range []sandbox.CheckReason{sandbox.CheckTimeout, sandbox.CheckTimeout, sandbox.CheckCannotRun} {
+			if check := got.result.Checks[i]; check.Outcome != sandbox.CheckNotCompleted || check.Reason != want {
+				t.Errorf("%s = %+v, want %s", check.Name, check, want)
+			}
+		}
+	})
 	t.Run("configured", func(t *testing.T) {
 		spec := agentJob("claude", "anthropic")
 		spec.Checks = []sandbox.CheckSpec{
