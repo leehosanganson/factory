@@ -26,7 +26,7 @@ func lockNativeWorker() (*os.File, error) {
 		return nil, errors.New("Worker state is already in use")
 	}
 	// All note runs require this native Worker lock. Never sweep before taking it.
-	if err := os.RemoveAll(filepath.Join(base, workingNotesRoot)); err != nil {
+	if err := removeWorkingTree(filepath.Join(base, workingNotesRoot)); err != nil {
 		file.Close()
 		return nil, errors.New("could not remove earlier working notes")
 	}

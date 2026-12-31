@@ -256,6 +256,14 @@ func TestWorkingNotesSweep(t *testing.T) {
 	if _, err = os.Stat(path); err != nil {
 		t.Fatal("lost live notes")
 	}
+	// As Go's module cache does.
+	locked := filepath.Join(path, "locked")
+	if err = os.MkdirAll(filepath.Join(locked, "inside"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Chmod(locked, 0500); err != nil {
+		t.Fatal(err)
+	}
 	lock.Close()
 	next, err := lockNativeWorker()
 	if err != nil {
@@ -264,6 +272,38 @@ func TestWorkingNotesSweep(t *testing.T) {
 	defer next.Close()
 	if _, err = os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("leftover not removed")
+	}
+}
+
+// A renamed note goes before a new one when there is room for one only.
+func TestWorkingNotesFullRename(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "pages"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	before := map[string]workingPage{}
+	var report sandbox.NoteReport
+	add := func(path, original string) {
+		if err := os.WriteFile(filepath.Join(dir, path), []byte("text"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		report.Entries = append(report.Entries, sandbox.NoteEntry{Path: path, Original: original, Source: path})
+	}
+	add("pages/a-new.md", "")
+	for i := range projectsfolder.MaxNotebookPages {
+		path := fmt.Sprintf("pages/n%d.md", i)
+		before[path] = workingPage{id: fmt.Sprint(i), text: "text"}
+		if i > 0 {
+			add(path, path)
+		}
+	}
+	add("pages/z.md", "pages/n0.md")
+	result, err := scanWorkingNotes(t.Context(), dir, before, nil, report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.changes) != 1 || result.changes[0].Operation != "rename" || result.changes[0].ID != "0" || !slices.Equal(result.omitted, []string{"a-new.md"}) {
+		t.Fatalf("got %+v, left out %q", result.changes, result.omitted)
 	}
 }
 

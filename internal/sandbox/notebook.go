@@ -57,6 +57,9 @@ func (n Notebook) Collect(dir string) (NoteReport, error) {
 			e := NoteEntry{Path: prefix + d.Name(), Kind: info.Mode().Type().String(), Size: info.Size()}
 			if info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink != 1 {
 				e.Kind = "hardlink"
+			} else if info.Mode().IsRegular() && prefix == "" {
+				// The agent's own scratch files are named and never sent.
+				e.Kind = "scratch"
 			}
 			if e.Regular() {
 				e.Source = e.Path

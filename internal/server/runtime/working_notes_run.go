@@ -33,7 +33,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	if err != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
 	}
-	defer os.RemoveAll(output)
+	defer removeWorkingTree(output)
 	claim.noteClient = client
 	evidence := notebookCheckPlan().evidence()
 	var reply harness.Reply
