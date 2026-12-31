@@ -199,6 +199,8 @@ async function until(what: string, check: () => Promise<boolean>, log: () => str
 export class Factory {
   url = '';
   private controller = '';
+  private server?: ChildProcess;
+  private readonly workerKey = randomBytes(32).toString('hex');
   private https?: Server;
   private reachable = true;
   private chat?: PlainServer;
@@ -361,21 +363,48 @@ export class Factory {
     this.controller = `http://127.0.0.1:${port}`;
     const config = this.file('server.json', JSON.stringify({
       mode: 'local_process', execution: { mode: 'local' }, listen_address: `127.0.0.1:${port}`,
-      repositories: { local: repository }, provider: this.provider,
+      repositories: { local: repository, ...(tags.includes('@tripNotes') && { trails: this.repository('trip-local') }) }, provider: this.provider,
       harness: { executable: '/bin/false', args: ['{system_prompt}', '{task}'] },
       api_key_file: this.file('api-key', randomBytes(32).toString('hex')),
       principals: [{ id: 'local-operator', role: 'operator', enabled: true, token_file: this.file('verifier.json', JSON.stringify({ version: 1, principals: [{ id: 'local-operator', token_sha256: createHash('sha256').update(token).digest('hex') }] })) }],
       persistence: { backend: 'postgres', dsn: `postgres://factory@localhost/postgres?host=${socket}` },
+      ...(tags.includes('@tripNotes') && { file_store: { kind: 'folder', path: this.folder('files') } }),
       workers_enabled: false,
-      remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', randomBytes(32).toString('hex')) },
+      remote_worker_api: { enabled: true, secret_file: this.file('worker-secret', this.workerKey) },
       web_ui: { enabled: true, sign_in_providers: signIn, operator_id: 'local-operator', setup_directory: this.folder('setup'), model_key_secret_file: this.file('model-key-secret', randomBytes(32).toString('hex')) },
     }));
-    this.run('server', binary, ['server', '--config', config], { ...github, FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
+    this.server = this.run('server', binary, ['server', '--config', config], { ...github, FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: this.file('admin-password', owner.password) });
     await until('Factory did not start.', async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).ok, () => this.log('server') + this.log('postgres'));
     this.url = await this.front(port);
   }
 
   // The server trusts only pages opened over HTTPS, as they are behind the web proxy of an installation.
+  async restartController() {
+    const server = this.server!;
+    const ended = new Promise(done => server.once('exit', done));
+    server.kill('SIGINT');
+    await ended;
+    this.running.splice(this.running.indexOf(server), 1);
+    this.server = this.run('server', binary, ['server', '--config', join(this.root, 'server.json')], {
+      FACTORY_ADMIN_USERNAME: owner.username, FACTORY_ADMIN_PASSWORD_FILE: join(this.root, 'admin-password'),
+    });
+    await until('Controller did not restart.', async () => (await fetch(this.controller + '/readyz')).ok, () => this.log('server'));
+  }
+
+  tripNotes(edit = false) {
+    const dsn = 'postgres://factory@localhost/postgres?host=' + join(this.root, 'socket');
+    return execFileSync('go', ['run', './frontend/journeys/testdata/trip.go', dsn, ...(edit ? ['edit'] : [])],
+      { cwd: resolve(import.meta.dirname, '../..'), encoding: 'utf8' });
+  }
+
+  async workerCall(path: string, body: object) {
+    const response = await fetch(this.controller + '/v1/worker/' + path, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + this.workerKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    if (!response.ok || response.status === 204 && path === 'claims') throw new Error(path + ': ' + response.status);
+    return response;
+  }
+
   private front(port: number): Promise<string> {
     const key = join(this.root, 'front.key');
     const cert = join(this.root, 'front.crt');

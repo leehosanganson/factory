@@ -1,3 +1,5 @@
+import { acceptAll, decisions, reloadPicks, type Picks, type Receipt } from './note-picks';
+import { DatabaseNotes, type NotePage } from './database-notes';
 import { smallScreen } from './layout';
 import { Icon, IconLink, type IconName } from './icons';
 import { MenuButton } from './layer';
@@ -25,7 +27,20 @@ export function PageMenu({ children, label = 'Page options' }: { children: React
 type ReviewRegion = { before_start: number; before_end: number; after_start: number; after_end: number; before: string; after: string };
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
 type ReviewResult = RunDetails & { checks_skipped?: boolean; kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
-// Keep, Discard and Restore each send one request. Combine starts an agent job; the three choices settle the result by hand.
+// Only a database result has a pictures list, even when there are no pages.
+type DatabaseReview = Omit<ReviewResult, 'pages'> & { pictures: unknown[]; pages: NotePage[]; result?: Receipt };
+const databaseReview = (review?: ReviewResult | DatabaseReview): review is DatabaseReview => !!review && 'pictures' in review && Array.isArray(review.pictures);
+
+function loaded(review: ReviewResult | DatabaseReview, now: Decided, changed: string[] = []): Partial<Decided> {
+  if (!databaseReview(review)) return { review: { ...review, pages: review.pages ?? [] } };
+  // After a decision the server returns only a receipt. Keep the reviewed text until we leave.
+  const pages = review.result && !review.pages.length && databaseReview(now.review) ? now.review.pages : review.pages;
+  const picks = review.result ? Object.fromEntries(review.result.decisions.map(d => [d.id, d.pick]))
+    : databaseReview(now.review) ? reloadPicks(now.review.pages, now.picks, review.pages, changed) : acceptAll(review.pages);
+  return { review: { ...review, pages }, picks, outcome: review.result ? review.result.kept ? 'kept' : 'discarded' : '' };
+}
+
+// Folder actions: Keep, Discard and Restore each send one request. Combine starts an agent job.
 type ReviewAction = 'keep' | 'keep-rest' | 'discard' | 'restore' | 'combine' | 'mine' | 'factory' | 'both';
 type QuestionAction = Exclude<ReviewAction, 'keep'>;
 type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored' | 'settled' | 'superseded';
@@ -272,6 +287,8 @@ function ReviewPicture({ page, folder }: { page: ReviewPage; folder: string }) {
 type Decided = {
   jobID: string;
   review?: ReviewResult;
+  picks: Picks;
+  changed?: string[];
   loadError: ReviewLoad;
   loadAttempt: number;
   // The question that is open, and what it was asked about.
@@ -294,7 +311,7 @@ type Decided = {
   settledDone?: boolean;
 };
 const undecided = (jobID: string): Decided =>
-  ({ jobID, loadError: '', loadAttempt: 0, pending: '', askedFor: '', last: '', busy: false, outcome: '', error: '', released: false, limited: false, elsewhere: false, settled: 0 });
+  ({ jobID, picks: {}, loadError: '', loadAttempt: 0, pending: '', askedFor: '', last: '', busy: false, outcome: '', error: '', released: false, limited: false, elsewhere: false, settled: 0 });
 // The main step of a result. In a ticket it stands in the decision row, with its question and its errors.
 const isStep = (action: ReviewAction | '') => action === 'keep' || action === 'keep-rest' || action === 'combine';
 
@@ -344,7 +361,7 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
       .then((value) => {
         if (!current()) return;
         // Another person restored the version before this result.
-        set((now) => ({ review: { ...value, pages: value.pages ?? [] }, loadError: '',
+        set((now) => ({ ...loaded(value, now), loadError: '',
           ...(value.kept && { clash: undefined }),
           ...(!value.kept && (now.review?.kept || now.outcome === 'kept') && { outcome: 'restored' as const }) }));
         // A combine still running from an earlier visit is shown again, so a reload does not offer the clash afresh.
@@ -362,6 +379,10 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
       });
     return () => { active = false; };
   }, [jobID, resultPath, loadAttempt, about, set]);
+
+  const database = databaseReview(review) ? review : undefined;
+  const choices = database && decisions(database.pages, state.picks);
+  const choose = (picks: Picks) => set({ picks, changed: state.changed?.filter(id => !picks[id]) });
 
   // A combine job is checked again while it is queued or running, with the same delay as a hand-off's status.
   useEffect(() => {
@@ -421,7 +442,11 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
     cancelledFrom.current = '';
   }, [pending, standalone]);
   useEffect(() => {
-    if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome], .review-choices') ?? messageRef.current?.querySelector<HTMLElement>('[data-outcome]')
+    const changedNote = sectionRef.current?.querySelector<HTMLElement>('[data-recheck]');
+    if (settled && changedNote) {
+      changedNote.focus();
+      announce('Notes changed. Review the marked notes again.', 'assertive');
+    } else if (settled) (sectionRef.current?.querySelector<HTMLElement>('[data-message="error"][data-outcome], .review-choices') ?? messageRef.current?.querySelector<HTMLElement>('[data-outcome]')
       ?? sectionRef.current?.querySelector<HTMLElement>('[data-outcome]') ?? document.querySelector<HTMLElement>('.action-toast [data-outcome]'))?.focus();
   }, [settled]);
 
@@ -479,12 +504,35 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
     return { outcome: action === 'keep' ? 'kept' : action === 'discard' ? 'discarded' : 'restored' };
   }
 
+  async function confirmNotes() {
+    if (!database || !choices) return;
+    try {
+      const result = await notebookCall<Receipt>(resultPath + '/decide', 'POST', csrf, { decisions: choices });
+      set(now => loaded({ ...database, kept: result.kept, result }, now));
+    } catch (caught) {
+      if (!(caught instanceof NotebookError)) throw caught;
+      if (caught.code === 'result_decided' && caught.result) {
+        const result = caught.result;
+        set(now => loaded({ ...database, kept: result.kept, result }, now));
+      } else if (caught.code === 'notes_changed') {
+        const fresh = await notebookCall<DatabaseReview>(resultPath);
+        set(now => ({ ...loaded(fresh, now, caught.pages), changed: fresh.result ? undefined : caught.pages }));
+        if (!fresh.result) return;
+      } else throw caught;
+    }
+    return onUpdate?.();
+  }
+
   async function act(action: ReviewAction) {
     if (inFlight.current === jobID) return;
     inFlight.current = jobID;
     set({ busy: true, last: action, settledDone: undefined, error: '', clash: undefined, stale: undefined });
     let refreshed: unknown;
     try {
+      if (database) {
+        await confirmNotes();
+        return;
+      }
       const done = await send(action);
       delete keys.current[keyName(action)];
       set((now) => ({ ...done, pending: '', ...(done.outcome && done.outcome !== 'settled' && done.outcome !== 'discarded' && { review: now.review && { ...now.review, kept: done.outcome === 'kept' } }) }));
@@ -508,7 +556,7 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
       set((now) => ({ busy: false, settled: now.settled + 1 }));
     }
   }
-  return { name, jobID, csrf, resultPath, resultScope, toastLive, review, loadError, busy, outcome, error, clash, stale, released, elsewhere, limited, combineJob, last, pages, cannotKeepPages, keepablePages, keepSome, keepNone,
+  return { database, choices, choose, picks: state.picks, changed: state.changed, name, jobID, csrf, resultPath, resultScope, toastLive, review, loadError, busy, outcome, error, clash, stale, released, elsewhere, limited, combineJob, last, pages, cannotKeepPages, keepablePages, keepSome, keepNone,
     closed, kept, refusal, combining, handChoices, pending, step, ask, cancel, act, sectionRef, stepRef, questionRef, messageRef,
     retry: () => set((now) => ({ loadError: '', loadAttempt: now.loadAttempt + 1 })),
     // Something is still to decide here.
@@ -542,6 +590,7 @@ function refused(caught: NotebookError, now: Decided): Partial<Decided> {
 function ReviewStep({ decision, ticket = false }: { decision: NotebookDecision; ticket?: boolean }) {
   const { step, busy, ask, act, stepRef, keepablePages } = decision;
   if (!step) return null;
+  if (decision.database) return decision.database.pages.length > 0 && <button type="button" ref={stepRef} data-action="keep" disabled={busy || !decision.choices} aria-busy={busy} onClick={() => void act('keep')}>Confirm</button>;
   const words = step === 'keep' ? (ticket ? 'Approve' : 'Keep') : step === 'combine' ? 'Combine' : `Keep ${changeCount(keepablePages)}`;
   const label = words + (step === 'keep' ? ' these changes' : step === 'combine' ? ' the changes' : ' that can be kept');
   return <button ref={stepRef} type="button" data-action={step} onClick={() => step === 'keep' ? void act(step) : ask(step)} disabled={busy} aria-label={label} title={label}>{words}</button>;
@@ -599,7 +648,7 @@ export function notebookRow(decision: NotebookDecision, complete?: ReactNode) {
   return {
     error: <div ref={messageRef} className="row-message">
       {failed && <ReviewError error={reviewLoadFailure} />}
-      {kept && !busy && !refusal && <ReviewState decision={decision} />}
+      {!decision.database && kept && !busy && !refusal && <ReviewState decision={decision} />}
       <ReviewClash decision={decision} inRow />
       {limited && !kept && last === 'combine' && <ReviewError error={combineLimitWords} />}
       {isStep(last) && <ReviewError error={refusal || error} />}
@@ -726,11 +775,13 @@ export function NotebookChanges({ decision, inRow = false, level, standalone = f
       )}
       {/* Inside a ticket use its message slot, outside the scrolling review. */}
       {level !== 3 && <ToastSlot rank={3} scope={resultScope} />}
-      {!(inRow && kept) && <ReviewState decision={decision} />}
+      {decision.database?.result && <p className="review-notice" data-message="note" data-outcome tabIndex={-1}>{kept ? 'Notes saved' : discardedWords}</p>}
+      {!decision.database && !(inRow && kept) && <ReviewState decision={decision} />}
       {review.sources && review.sources.length > 0 && <ReviewSources sources={review.sources} pages={review.pages} />}
       {review.truncated && <p className="muted">Some of this review is left out. {review.truncated_reason}</p>}
-      {review.pages.length === 0 && <p className="empty">No pages changed.</p>}
-      {review.pages.length > 0 && !combining && (
+      {review.pages.length === 0 && !decision.database?.result && <p className="empty">No pages changed.</p>}
+      {decision.database && review.pages.length > 0 && <DatabaseNotes review={decision.database} decision={decision} folder={pictures} Heading={Subheading} />}
+      {!decision.database && review.pages.length > 0 && !combining && (
         <ul className="review-pages" aria-label="Changed pages">
           {review.pages.map((page) => {
             const mark = page.status === 'added' && isPicture(page) ? newPictureMark : reviewMarks[page.status] ?? reviewMarks.changed;
@@ -797,9 +848,9 @@ export function NotebookChanges({ decision, inRow = false, level, standalone = f
         <>
           <div className="review-actions actions">
             {!inRow && <ReviewStep decision={decision} />}
-            {!kept && <button type="button" className="danger-text" data-action="discard" onClick={() => ask('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
+            {!decision.database && !kept && <button type="button" className="danger-text" data-action="discard" onClick={() => ask('discard')} disabled={busy} aria-label="Discard these changes" title="Discard these changes">Discard</button>}
             {!inRow && kept && keptAction}
-            {kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => ask('restore')} disabled={busy}>Restore the version before this</button>}
+            {!decision.database && kept && !released && <button type="button" className="secondary" data-action="restore" onClick={() => ask('restore')} disabled={busy}>Restore the version before this</button>}
             {askable && askThread && <PageMenu label="Review options">
               <button type="button" data-action="ask" onClick={() => { setChangesSent(false); setAskOpen(true); }} disabled={busy || sendingChanges}>Change this</button>
             </PageMenu>}

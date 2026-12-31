@@ -3,6 +3,7 @@
 
 import { sameSession } from './actions';
 import { leftNoteSaved } from './live/leaving';
+import type { Receipt } from './note-picks';
 import type { Maker } from './version-makers';
 
 export type NotebookSummary = { name: string; title: string };
@@ -42,7 +43,7 @@ export class NotebookError extends Error {
   code: string;
   // pages names the pages a refusal is about, such as the pages that clash or changed since a Keep.
   pages: string[];
-  constructor(code: string, message: string, pages: string[] = []) {
+  constructor(code: string, message: string, pages: string[] = [], readonly result?: Receipt) {
     super(message);
     this.code = code;
     this.pages = pages;
@@ -92,8 +93,9 @@ export async function notebookCall<T>(path: string, method = 'GET', csrf = '', b
       await pause(notebookRetryDelays[attempt], signal);
       if (signedIn()) continue;
     }
-    const pages = Array.isArray(value.error?.pages) ? value.error.pages.filter((page: unknown): page is string => typeof page === 'string') : [];
-    throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages);
+    const affected = value.error?.code === 'notes_changed' ? value.notes : value.error?.pages;
+    const pages = Array.isArray(affected) ? affected.filter((page: unknown): page is string => typeof page === 'string') : [];
+    throw new NotebookError(value.error?.code ?? '', value.error?.message || "Factory couldn't finish this. Try again.", pages, value.result);
   }
 }
 
