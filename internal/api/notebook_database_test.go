@@ -319,7 +319,7 @@ func TestPostgresASaveFollowsARenamedNote(t *testing.T) {
 func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("start", ""))
-	served := []string{"", "working", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore"}
+	served := []string{"", "working", "{name}/pictures", "{name}/pictures/{file}", "{name}/sources", "{name}/download", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore"}
 	fill := strings.NewReplacer("{name}", "plan", "{file}", "a.md", "{docx}", "a.docx", "{version}", noteVersionID(1), "{suggestion}", "s-1", "{decision}", "keep",
 		"{comment}", "pc-1", "{message}", "m-1", "{delegation}", "d-1", "{result}", unknownID, "{action}", "keep")
 	for _, spec := range notebookRoutes {
@@ -337,7 +337,7 @@ func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	}
 	s.want(200, "", "GET", planPages+"?links=true", "")
 	for _, kind := range []string{
-		"create", "create_named", "export_pages", "add_picture", "read_picture", "list_sources", "add_source", "prepare_source_file", "review",
+		"create", "create_named", "add_picture", "read_picture", "add_source", "prepare_source_file", "review",
 		"result_page", "keep", "keep_supported", "keep_reviewed", "keep_both", "discard", "restore_before", "combine_check", "working", "tick_line", "one of a later version",
 	} {
 		if data, err := s.handler.backend.callNotebook(t.Context(), kind, "plan", map[string]any{"path": "pages/a.md", "links": "true"}); !refusedAs(err, notebookNotAvailableCode) {

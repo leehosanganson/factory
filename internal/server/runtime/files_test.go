@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,69 @@ func (s oneStuckFile) Delete(ctx context.Context, key string) error {
 		return errors.New("stuck")
 	}
 	return s.Store.Delete(ctx, key)
+}
+
+func TestPostgresNoteFilesCleanup(t *testing.T) {
+	ctx := t.Context()
+	store := runtimePostgresStore(t)
+	objects := filestore.NewFolder(t.TempDir())
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(store.CreateNotebook(ctx, "plan", "Plan"))
+	add := func(name string) string {
+		key := filestore.NewKey()
+		sum := fmt.Sprintf("%x", sha256.Sum256([]byte("x")))
+		check(store.BeginNoteFile(ctx, restjobs.NoteFile{Key: key, Notebook: "plan", Kind: restjobs.NotePicture, Name: name, Size: 1, SHA256: sum}))
+		check(objects.Put(ctx, key, strings.NewReader("x"), 1, sum))
+		return key
+	}
+	pending, deleted, ready := add("a.png"), add("b.png"), add("c.png")
+	check(store.PublishNoteFile(ctx, deleted))
+	check(store.DeleteNoteFile(ctx, "plan", deleted))
+	check(store.PublishNoteFile(ctx, ready))
+	now := time.Now()
+	later := now.Add(8 * 24 * time.Hour)
+	check(removeExpiredFiles(ctx, store, objects, now.Add(6*24*time.Hour)))
+	for _, key := range []string{pending, deleted, ready} {
+		r, err := objects.Get(ctx, key)
+		check(err)
+		check(r.Close())
+	}
+	if err := removeExpiredFiles(ctx, store, oneStuckFile{objects, pending}, later); err == nil {
+		t.Fatal("failed delete was ignored")
+	}
+	if err := store.PublishNoteFile(ctx, pending); err == nil {
+		t.Fatal("published after cleanup claimed the row")
+	}
+	keys, err := store.ExpiredNoteFiles(ctx, later)
+	check(err)
+	if len(keys) != 1 || keys[0] != pending {
+		t.Fatal("only failed deletion should remain")
+	}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { done <- removeExpiredFiles(ctx, store, objects, later) }()
+	}
+	check(<-done)
+	check(<-done)
+	keys, err = store.ExpiredNoteFiles(ctx, later)
+	check(err)
+	if len(keys) != 0 {
+		t.Fatal("rows remain")
+	}
+	for _, key := range []string{pending, deleted, ready} {
+		r, err := objects.Get(ctx, key)
+		if err == nil {
+			check(r.Close())
+		}
+		if (err == nil) != (key == ready) {
+			t.Fatal("wrong bytes removed")
+		}
+	}
 }
 
 func TestFileCleanupRetriesWithoutRemovingReadyObjects(t *testing.T) {

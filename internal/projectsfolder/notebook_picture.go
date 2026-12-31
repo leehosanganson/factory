@@ -108,6 +108,17 @@ func PictureMatchesName(head []byte, file string) bool {
 	return false
 }
 
+// PictureNames visits the possible names in the same order as a folder upload.
+func PictureNames(file string, count int) func(func(string) bool) {
+	return func(yield func(string) bool) {
+		for attempt := 1; attempt <= count+1; attempt++ {
+			if !yield(pictureFileName(file, attempt)) {
+				return
+			}
+		}
+	}
+}
+
 // pictureFileName is the name a new picture gets. Attempt 2 and later add a number, as for a page. The ending is in
 // lower case.
 func pictureFileName(file string, attempt int) string {
@@ -509,34 +520,48 @@ func newPictureName(pagesDir *os.File, file string, data []byte) (final string, 
 	if err != nil {
 		return "", false, 0, ErrUnsupportedLayout
 	}
-	taken := map[string][]string{}
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
-		taken[pageKey(entry.Name())] = append(taken[pageKey(entry.Name())], entry.Name())
+		names = append(names, entry.Name())
 		if ValidPictureName(entry.Name()) {
 			pictures++
 		}
 	}
-	for attempt := 1; attempt <= len(entries)+1; attempt++ {
-		candidate := pictureFileName(file, attempt)
-		names := taken[pageKey(candidate)]
-		if len(names) == 0 && final == "" {
-			final = candidate
+	final, same = ChoosePictureName(file, names, func(name string) bool {
+		opened, size, err := openPicture(pagesDir, name)
+		if err != nil {
+			return false
 		}
-		for _, name := range names {
-			opened, size, err := openPicture(pagesDir, name)
-			if err != nil {
-				continue
-			}
-			_ = opened.Close()
-			if size != int64(len(data)) {
-				continue
-			}
-			if there, err := readPicture(pagesDir, name); err == nil && bytes.Equal(there, data) {
-				return name, true, pictures, nil
+		_ = opened.Close()
+		if size != int64(len(data)) {
+			return false
+		}
+		there, err := readPicture(pagesDir, name)
+		return err == nil && bytes.Equal(there, data)
+	})
+	return final, same, pictures, nil
+}
+
+// ChoosePictureName reuses an identical picture or picks the first free numbered name.
+func ChoosePictureName(file string, names []string, identical func(string) bool) (string, bool) {
+	taken := map[string][]string{}
+	for _, name := range names {
+		key := pageKey(name)
+		taken[key] = append(taken[key], name)
+	}
+	var first string
+	for candidate := range PictureNames(file, len(names)) {
+		matches := taken[pageKey(candidate)]
+		if len(matches) == 0 && first == "" {
+			first = candidate
+		}
+		for _, name := range matches {
+			if identical(name) {
+				return name, true
 			}
 		}
 	}
-	return final, false, pictures, nil
+	return first, false
 }
 
 // pictureAlreadyAdded answers a last piece that is sent again because its answer was lost. The upload's picture is the
@@ -551,8 +576,8 @@ func pictureAlreadyAdded(pagesDir *os.File, chunk PictureChunk) (Picture, bool) 
 	}
 	end := chunk.Offset + int64(len(chunk.Data))
 	names := map[string]bool{}
-	for attempt := 1; attempt <= len(entries)+1; attempt++ {
-		names[pictureFileName(chunk.File, attempt)] = true
+	for name := range PictureNames(chunk.File, len(entries)) {
+		names[name] = true
 	}
 	for _, entry := range entries {
 		if !names[entry.Name()] {

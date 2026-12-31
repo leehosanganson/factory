@@ -71,12 +71,16 @@ func (d *jobDownloads) read(ctx context.Context, id string) ([]byte, error) {
 	if d.objects == nil || f.Size < 0 || f.Size > maxJobDownloadBytes {
 		return nil, errDownloadUnavailable
 	}
-	body, err := d.objects.Get(ctx, f.Key)
+	return readStoredFile(ctx, d.objects, f.Key, f.Size, f.SHA256)
+}
+
+func readStoredFile(ctx context.Context, objects filestore.Store, key string, size int64, sum string) ([]byte, error) {
+	body, err := objects.Get(ctx, key)
 	if err != nil {
 		return nil, errDownloadUnavailable
 	}
-	data, err := io.ReadAll(io.LimitReader(body, f.Size+1))
-	if body.Close() != nil || err != nil || int64(len(data)) != f.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != f.SHA256 {
+	data, err := io.ReadAll(io.LimitReader(body, size+1))
+	if body.Close() != nil || err != nil || int64(len(data)) != size || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
 		return nil, errDownloadUnavailable
 	}
 	return data, nil

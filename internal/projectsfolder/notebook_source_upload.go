@@ -163,6 +163,21 @@ func (f *Folder) AddSource(ctx context.Context, name string, chunk SourceChunk) 
 	return Source{File: chunk.File, Size: end}, nil
 }
 
+// CheckSourceUpload checks a first piece, or all bytes before publishing a stored source.
+func CheckSourceUpload(file string, data []byte, done bool) error {
+	if !done && len(data) < sourceSniffBytes {
+		return ErrBadInput
+	}
+	if err := checkSourceHead(data[:min(len(data), sourceSniffBytes)], file); err != nil {
+		return addKindError(err)
+	}
+	if done && isWordSource(file) {
+		_, err := wordSourceText(bytes.NewReader(data), int64(len(data)))
+		return err
+	}
+	return nil
+}
+
 // writeUploadPiece writes one piece to the partial file of an upload in an opened folder, without following a link, and
 // returns the open file. The first piece makes the file. It returns fs.ErrNotExist when a later piece finds none.
 func writeUploadPiece(dirFD int, partial string, offset int64, data []byte) (_ *os.File, err error) {

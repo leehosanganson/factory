@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -38,9 +39,20 @@ func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRe
 
 func removeExpiredFiles(ctx context.Context, files restjobs.FileRegistry, objects filestore.Store, now time.Time) error {
 	keys, err := files.ExpiredFiles(ctx, now.Add(-7*24*time.Hour))
-	if err != nil {
-		return err
+	if err == nil {
+		err = removeFileBytes(ctx, objects, keys, files.ForgetFile)
 	}
+	if notes, ok := files.(restjobs.NoteStore); ok {
+		keys, problem := notes.ExpiredNoteFiles(ctx, now)
+		if problem == nil {
+			problem = removeFileBytes(ctx, objects, keys, notes.ForgetNoteFile)
+		}
+		return errors.Join(err, problem)
+	}
+	return err
+}
+
+func removeFileBytes(ctx context.Context, objects filestore.Store, keys []string, forget func(context.Context, string) error) error {
 	// A file that cannot be removed must not keep the others.
 	var failed error
 	for _, key := range keys {
@@ -49,7 +61,7 @@ func removeExpiredFiles(ctx context.Context, files restjobs.FileRegistry, object
 		}
 		err := objects.Delete(ctx, key)
 		if err == nil {
-			err = files.ForgetFile(ctx, key)
+			err = forget(ctx, key)
 		}
 		if err != nil && failed == nil {
 			failed = err

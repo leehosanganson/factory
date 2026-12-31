@@ -1088,11 +1088,23 @@
     "/v1/folder/notebooks/{name}/sources": {
       "get": {
         "operationId": "listNoteSources",
-        "summary": "List note sources",
+        "summary": "List note sources or open a database note's source file",
+        "description": "For PostgreSQL notes, file returns the named source inline, or as an attachment with download=true. Both queries require access to the note. Without file, returns the source listing.",
         "security": [{"dashboardSession": []}],
-        "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "file", "in": "query", "schema": {"type": "string", "minLength": 1}},
+          {"name": "download", "in": "query", "description": "Requires file.", "schema": {"type": "boolean", "enum": [true]}}
+        ],
         "responses": {
-          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotebookSourceListing"}}}},
+          "200": {"description": "Source list or file bytes", "content": {
+            "application/json": {"schema": {"$ref": "#/components/schemas/NotebookSourceListing"}},
+            "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {"schema": {"type": "string", "format": "binary"}},
+            "text/plain": {"schema": {"type": "string"}},
+            "text/markdown": {"schema": {"type": "string"}},
+            "text/csv": {"schema": {"type": "string"}}
+          }},
           "400": {"$ref": "#/components/responses/BadInput"},
           "401": {"$ref": "#/components/responses/AuthenticationRequired"},
           "403": {"$ref": "#/components/responses/DashboardForbidden"},
