@@ -32,7 +32,7 @@
   .success-criteria li[data-line]:not(:hover, :focus-within) .icon-action { opacity: 0; }
 }
 @media (pointer: coarse), (max-width: 680px) {
-  .workbench .success-criteria label { justify-content: center; min-width: 44px; margin-inline: calc(-1 * var(--space-4)); position: relative; z-index: 1; }
+  .workbench .success-criteria label { justify-content: center; min-width: 44px; margin-inline: -14px; position: relative; z-index: 1; }
 }
 @media (max-width: 640px) {
   .workbench .ticket-compose #draft-criteria { font-size: 16px; }

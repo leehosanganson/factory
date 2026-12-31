@@ -39,7 +39,7 @@
 }
 @media (min-width: 941px) {
   body:has(.workbench) { background: var(--sunk); }
-  .workbench { --sidebar-width: clamp(188px, 16vw, 224px); margin: var(--space-2) var(--space-2) var(--space-2) var(--sidebar-width); min-height: calc(100dvh - 14px); border-radius: var(--radius-lg); outline: 1px solid var(--line); }
+  .workbench { --sidebar-width: clamp(188px, 16vw, 224px); margin: var(--space-2) var(--space-2) var(--space-2) var(--sidebar-width); min-height: calc(100dvh - var(--shell-gap, 2 * var(--space-2))); border-radius: var(--radius-lg); outline: 1px solid var(--line); }
   .sidebar .project-nav { margin-top: var(--space-3); }
   .sidebar .project-nav-head { font: var(--type-small); }
   .sidebar { gap: var(--space-2); padding-block: var(--space-2); position: fixed; inset: 0 auto 0 0; width: var(--sidebar-width); z-index: 10; }

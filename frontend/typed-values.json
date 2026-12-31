@@ -407,6 +407,7 @@
  },
  "success-criteria.css": {
   "shadow inset 0 -1px var(--focus)": 1,
+  "space -14px": 1,
   "space 64px": 1,
   "text 16px": 1,
   "window 640px": 1,

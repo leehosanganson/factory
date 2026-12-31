@@ -1105,3 +1105,10 @@ test('between placed cards a line is faint only where it runs behind another', a
   expect(faint({ x: 20, y: 250 })).toEqual([['menu', false, undefined], ['oven', true, undefined]]);
   expect(faint({ x: 400, y: 300 })).toEqual([['menu', false, undefined], ['oven', false, undefined]]);
 });
+
+test('the canvas fits the window, so the page itself does not scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openCanvas(page);
+  await expect(page.locator('.page-frame.has-canvas')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
+});
