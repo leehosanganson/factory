@@ -65,6 +65,9 @@ func TestPostgresProposalPieces(t *testing.T) {
 	p := proposedPicture("one.png", b)
 	p["data"], p["done"] = b[:128], false
 	f.piece(200, p)
+	if len(f.h.noteUploads.active) != 0 || len(f.h.proposalUploads.active) != 1 {
+		t.Fatal("an agent's upload uses the room of people")
+	}
 	f.finishPictures(409, 0)
 	f.finishPictures(409, 1)
 	p["offset"], p["data"] = 256, b[256:384]

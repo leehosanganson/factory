@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -224,29 +223,27 @@ func (h *Handler) proposePicture(ctx context.Context, s workingStore, a restjobs
 	ctx, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	defer cancel()
 	in := p.notePieceInput
-	digest, err := hex.DecodeString(p.SHA256)
 	end := in.Offset + int64(len(in.Data))
-	if in.Abort || !projectsfolder.ValidSourceUploadID(in.Upload) || err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != p.SHA256 || end > p.Size || in.Done && end != p.Size {
+	if in.Abort || !projectsfolder.ValidSourceUploadID(in.Upload) || !sha256HexPattern.MatchString(p.SHA256) || end > p.Size || in.Done && end != p.Size {
 		return restjobs.ErrNoteResult
 	}
 	if h.config.FileStore == nil {
 		return missingNoteFile
 	}
-	// Notebook names cannot contain NUL. Keep attempt buffers separate from browser uploads.
-	id := noteUploadID{"\x00" + a.JobID, restjobs.NotePicture, fmt.Sprintf("%d:%d:%s", a.Generation, p.Size, p.SHA256), in.Upload}
-	data, err := h.noteUploads.piece(id, in)
+	id := noteUploadID{a.JobID, restjobs.NotePicture, fmt.Sprintf("%d:%d:%s", a.Generation, p.Size, p.SHA256), in.Upload}
+	data, err := h.proposalUploads.piece(id, in)
 	if err != nil {
-		if _, retry := h.noteUploads.answered(id, in); !retry {
+		if _, retry := h.proposalUploads.answered(id, in); !retry {
 			return restjobs.ErrNoteResult
 		}
 	} else if (in.Offset == 0 || in.Done) && !projectsfolder.PictureMatchesName(data, in.File) || in.Done && fmt.Sprintf("%x", sha256.Sum256(data)) != p.SHA256 {
-		_, _ = h.noteUploads.piece(id, notePieceInput{Abort: true})
+		_, _ = h.proposalUploads.piece(id, notePieceInput{Abort: true})
 		return restjobs.ErrNoteResult
 	}
 	file := restjobs.NoteFile{Name: in.File, Size: p.Size, SHA256: p.SHA256}
 	key, stored, err := s.ReserveProposalPicture(ctx, a, in.Upload, file)
 	if err != nil && !in.Done {
-		_, _ = h.noteUploads.piece(id, notePieceInput{Abort: true})
+		_, _ = h.proposalUploads.piece(id, notePieceInput{Abort: true})
 	}
 	if err != nil || !in.Done || stored {
 		return err
@@ -258,7 +255,7 @@ func (h *Handler) proposePicture(ctx context.Context, s workingStore, a restjobs
 		return err
 	}
 	if err = s.StoreProposalPicture(ctx, a, key); err == nil {
-		h.noteUploads.keepAnswer(id, in, in.File)
+		h.proposalUploads.keepAnswer(id, in, in.File)
 	}
 	return err
 }
