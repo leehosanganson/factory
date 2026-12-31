@@ -48,16 +48,17 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, wantID := range map[string]string{
-		"/v1/worker/cleanup":                 "workerCleanup",
-		"/v1/worker/delivery":                "workerDelivery",
-		"/v1/worker/attempts/{id}/notes":     "readWorkerNotes",
-		"/v1/worker/attempts/{id}/note-file": "readWorkerNoteFile",
-		"/v1/worker/attempts/{id}/proof":     "recordWorkerProof",
-		"/v1/worker/attempts/{id}/download":  "recordWorkerDownload",
-		"/v1/worker/probe":                   "probeWorker",
-		"/v1/worker/claims":                  "claimWorkerJob",
-		"/v1/worker/attempts/{id}/heartbeat": "heartbeatWorkerAttempt",
-		"/v1/worker/attempts/{id}/finish":    "finishWorkerAttempt",
+		"/v1/worker/cleanup":                   "workerCleanup",
+		"/v1/worker/delivery":                  "workerDelivery",
+		"/v1/worker/attempts/{id}/notes":       "readWorkerNotes",
+		"/v1/worker/attempts/{id}/note-file":   "readWorkerNoteFile",
+		"/v1/worker/attempts/{id}/note-result": "submitWorkerNotes",
+		"/v1/worker/attempts/{id}/proof":       "recordWorkerProof",
+		"/v1/worker/attempts/{id}/download":    "recordWorkerDownload",
+		"/v1/worker/probe":                     "probeWorker",
+		"/v1/worker/claims":                    "claimWorkerJob",
+		"/v1/worker/attempts/{id}/heartbeat":   "heartbeatWorkerAttempt",
+		"/v1/worker/attempts/{id}/finish":      "finishWorkerAttempt",
 	} {
 		var operation struct {
 			OperationID string                `json:"operationId"`
@@ -67,6 +68,26 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 		if !ok || json.Unmarshal(raw, &operation) != nil || operation.OperationID != wantID {
 			t.Errorf("OpenAPI POST %s operation=%s, want operationId %q", route, raw, wantID)
 			continue
+		}
+		if wantID == "readWorkerNotes" || wantID == "readWorkerNoteFile" {
+			var read struct {
+				RequestBody struct {
+					Content map[string]struct {
+						Schema struct {
+							OneOf      []json.RawMessage
+							Properties map[string]json.RawMessage
+						}
+					}
+				}
+				Responses map[string]json.RawMessage
+			}
+			if err := json.Unmarshal(raw, &read); err != nil {
+				t.Fatal(err)
+			}
+			schema := read.RequestBody.Content["application/json"].Schema
+			if len(schema.OneOf) != 2 || schema.Properties["working"] == nil || schema.Properties["notebook"] == nil || read.Responses["501"] == nil {
+				t.Errorf("%s must document exclusive notebook and working modes and 501", route)
+			}
 		}
 		if len(operation.Security) != 1 {
 			t.Errorf("OpenAPI POST %s security=%v, want remote Worker bearer auth only", route, operation.Security)

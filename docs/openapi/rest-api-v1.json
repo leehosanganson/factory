@@ -4041,19 +4041,59 @@
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
-          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id", "notebook"],
+          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id"],
+          "oneOf": [
+            { "required": ["notebook"], "not": { "required": ["working"] } },
+            { "required": ["working"], "not": { "required": ["notebook"] } }
+          ],
           "properties": {
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string" },
+            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string", "minLength": 1 },
+            "working": { "type": "boolean", "enum": [true], "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
             "cursor": { "type": "string" }
           }
         } } } },
         "responses": {
-          "200": { "description": "Reading copy batch", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerNotes" } } } },
+          "200": { "description": "Reading or working copy batch", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerNotes" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
           "404": { "description": "Unavailable, including stale attempts and denied access." },
           "405": { "description": "POST only." },
+          "413": { "description": "Request too large or working copy exceeds 200 notes or 500 pictures." },
+          "501": { "description": "Working copies require PostgreSQL." },
+          "503": { "$ref": "#/components/responses/NotReady" }
+        }
+      }
+    },
+    "/v1/worker/attempts/{id}/note-result": {
+      "post": {
+        "operationId": "submitWorkerNotes",
+        "summary": "Stage one change for the working copy, or finish it with both counts. Repeat the same counts to retry completion.",
+        "security": [ { "remoteWorkerBearer": [] } ],
+        "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id"],
+          "properties": {
+            "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "changes": { "type": "integer", "minimum": 0, "maximum": 200 }, "files": { "type": "integer", "enum": [0] },
+            "change": { "type": "object", "additionalProperties": false, "required": ["operation"], "properties": {
+              "operation": { "type": "string", "enum": ["create", "edit", "rename", "remove"] },
+              "id": { "type": "string", "description": "Snapshot note ID except for create." },
+              "path": { "type": "string", "description": "New page path for create or rename only." },
+              "text": { "type": "string", "format": "byte", "description": "Base64 UTF-8 Markdown, at most 256 KiB decoded. Required for create and edit, optional for rename, absent for remove." }
+            } }
+          },
+          "oneOf": [ { "required": ["change"], "not": { "anyOf": [ { "required": ["changes"] }, { "required": ["files"] } ] } }, { "required": ["changes", "files"], "not": { "required": ["change"] } }
+          ]
+        } } } },
+        "responses": {
+          "200": { "description": "Accepted", "content": { "application/json": { "schema": { "type": "object", "required": ["accepted"], "properties": { "accepted": { "type": "boolean" } } } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Unavailable, including stale attempts and denied access." },
+          "405": { "description": "POST only." },
+          "409": { "description": "Invalid or conflicting proposal or counts." },
+          "501": { "description": "Working copies require PostgreSQL." },
           "413": { "description": "Request too large." },
           "503": { "$ref": "#/components/responses/NotReady" }
         }
@@ -4066,10 +4106,15 @@
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
-          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id", "notebook", "file", "offset"],
+          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id", "file", "offset"],
+          "oneOf": [
+            { "required": ["notebook"], "not": { "required": ["working"] } },
+            { "required": ["working"], "not": { "required": ["notebook"] } }
+          ],
           "properties": {
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string" },
+            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string", "minLength": 1 },
+            "working": { "type": "boolean", "enum": [true], "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
             "file": { "type": "string" }, "offset": { "type": "integer", "minimum": 0 }
           }
         } } } },
@@ -4080,6 +4125,7 @@
           "404": { "description": "Unavailable, including stale attempts and denied access." },
           "405": { "description": "POST only." },
           "413": { "description": "Request too large." },
+          "501": { "description": "Working copies require PostgreSQL." },
           "503": { "$ref": "#/components/responses/NotReady" }
         }
       }
@@ -6659,6 +6705,7 @@
         "properties": {
           "next": { "type": "string", "description": "Path of the last returned page when there are more." },
           "pages": { "type": "array", "items": { "type": "object", "required": ["path", "text", "updated_at"], "properties": {
+            "id": { "type": "string", "description": "Working copy only." }, "version": { "type": "integer", "format": "int64", "description": "Working copy only." },
             "path": { "type": "string" }, "text": { "type": "string", "format": "byte", "description": "Base64 of UTF-8 Markdown." }, "updated_at": { "type": "string", "format": "date-time" }
           } } },
           "pictures": { "type": "array", "items": { "type": "object", "required": ["file", "size", "sha256"], "properties": {

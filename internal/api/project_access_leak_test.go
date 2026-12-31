@@ -678,6 +678,7 @@ var leakExamples = map[string][]leakCall{
 	// TestPostgresWorkerNotes reads these two with a live attempt, also after access is lost.
 	"POST /v1/worker/attempts/{attempt}/notes":              {{path: "/v1/worker/attempts/{job}/notes", body: `{"notebook":"{project}"}`}},
 	"POST /v1/worker/attempts/{attempt}/note-file":          {{path: "/v1/worker/attempts/{job}/note-file", body: `{"notebook":"{project}","file":"one.png","offset":0}`}},
+	"POST /v1/worker/attempts/{attempt}/note-result":        {{path: "/v1/worker/attempts/{job}/note-result", body: `{"changes":0,"files":0}`}},
 	"POST /v1/worker/attempts/{attempt}/proof":              {{path: "/v1/worker/attempts/{job}/proof"}},
 	"POST /v1/worker/attempts/{attempt}/download":           {{path: "/v1/worker/attempts/{job}/download"}},
 	"POST /v1/worker/attempts/{attempt}/finish":             {{path: "/v1/worker/attempts/{job}/finish", body: `{"status":"failed"}`}},

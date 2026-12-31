@@ -1,0 +1,317 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+)
+
+// Keep only the attempt key when a project is removed. The ticket and home can outlive it.
+const invalidateCopies = `WITH removed AS (
+ DELETE FROM factory_note_snapshots WHERE notebook=$1 OR notebook IN
+ (SELECT alias FROM factory_project_group_folders WHERE group_id=$2) RETURNING job_id,generation)
+ INSERT INTO factory_removed_note_copies SELECT job_id,generation FROM removed`
+
+// beginAttempt locks the job and ownership, serializing even the first copy and concurrent final calls.
+func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do func(*sql.Tx, string) error) error {
+	tx, err := s.beginAttempt(ctx, a)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended('factory_project_access',0))`); err != nil {
+		return err
+	}
+	var notebook, submitter, thread string
+	err = tx.QueryRowContext(ctx, `SELECT h.notebook,j.submitter,t.thread_id FROM factory_jobs j
+ JOIN factory_thread_jobs t ON t.job_id=j.id JOIN factory_rest_remote_claims c ON c.job_id=j.id
+ JOIN factory_notebook_homes h ON h.notebook=j.request_json::jsonb->>'repository'
+ WHERE j.id=$1 AND NOT j.cancellation_requested AND c.generation=$2 AND c.owner_token=$3 AND c.worker_id=$4 AND c.boot_id=$5
+ AND NOT EXISTS(SELECT FROM factory_removed_note_copies WHERE job_id=$1 AND generation=$2)
+ AND h.home='database' AND h.state='ready' FOR SHARE OF h`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&notebook, &submitter, &thread)
+	if err != nil {
+		return err
+	}
+	rule, canRead, err := s.threadReader(ctx, tx, thread, true)
+	if err != nil || !canRead(submitter) || rule.people != nil && !rule.people.IsAdmin(submitter) && !rule.people.IsEnabled(submitter) {
+		return ErrStaleAttempt
+	}
+	if err := do(tx, notebook); err != nil {
+		return err
+	}
+	var valid bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_rest_worker_ownership
+ WHERE job_id=$1 AND generation=$2 AND lease_until>clock_timestamp())`, a.JobID, a.Generation).Scan(&valid)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return ErrStaleAttempt
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresStore) CheckWorkingNotes(ctx context.Context, a AttemptHandle) error {
+	return s.workingNotes(ctx, a, func(*sql.Tx, string) error { return nil })
+}
+
+// The shared home lock excludes changeNotebook until both directories are pinned.
+func pinNotes(ctx context.Context, tx *sql.Tx, a AttemptHandle, notebook string) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_snapshots(job_id,generation,notebook) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, a.JobID, a.Generation, notebook)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
+	for _, q := range []struct {
+		sql   string
+		limit int
+	}{
+		{`INSERT INTO factory_note_snapshot_pages SELECT $1,$2,id,version,path FROM factory_notes WHERE notebook=$3 AND deleted_us IS NULL LIMIT $4`, projectsfolder.MaxNotebookPages},
+		{`INSERT INTO factory_note_snapshot_pictures SELECT $1,$2,object_key FROM factory_note_files WHERE notebook=$3 AND kind='picture' AND state='ready' LIMIT $4`, projectsfolder.MaxNotebookPictures},
+	} {
+		result, err := tx.ExecContext(ctx, q.sql, a.JobID, a.Generation, notebook, q.limit+1)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n > int64(q.limit) {
+			return projectsfolder.ErrNotebookFull
+		}
+	}
+	return nil
+}
+
+const snapshotPictures = `object_key IN (SELECT object_key FROM factory_note_snapshot_pictures WHERE job_id=$1 AND generation=$2)`
+
+func (s *PostgresStore) WorkingCopy(ctx context.Context, a AttemptHandle, after string) (pages []ScannedNote, pictures []NoteFile, more bool, err error) {
+	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		if err := pinNotes(ctx, tx, a, notebook); err != nil {
+			return err
+		}
+		if after == "" {
+			var err error
+			pictures, err = queryNoteFiles(ctx, tx, snapshotPictures+` ORDER BY name COLLATE "C"`, a.JobID, a.Generation)
+			if err != nil {
+				return err
+			}
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT p.note_id,p.version,p.path,b.body,v.created_us FROM factory_note_snapshot_pages p
+ JOIN factory_note_versions v USING(note_id,version)`+versionText+` WHERE p.job_id=$1 AND p.generation=$2 AND p.path COLLATE "C">$3 ORDER BY p.path COLLATE "C"`, a.JobID, a.Generation, after)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		size := 0
+		for rows.Next() {
+			var page ScannedNote
+			var us int64
+			var body string
+			if err := rows.Scan(&page.ID, &page.Version, &page.Path, &body, &us); err != nil {
+				return err
+			}
+			size += len(body)
+			if size > 512<<10 {
+				more = true
+				break
+			}
+			page.UpdatedAt = time.UnixMicro(us).UTC()
+			page.Text = &body
+			pages = append(pages, page)
+		}
+		return rows.Err()
+	})
+	return
+}
+
+func (s *PostgresStore) WorkingPicture(ctx context.Context, a AttemptHandle, name string) (file NoteFile, err error) {
+	err = s.workingNotes(ctx, a, func(tx *sql.Tx, _ string) error {
+		files, err := queryNoteFiles(ctx, tx, snapshotPictures+` AND name=$3`, a.JobID, a.Generation, name)
+		if err != nil {
+			return err
+		}
+		if len(files) != 1 {
+			return sql.ErrNoRows
+		}
+		file = files[0]
+		return nil
+	})
+	return
+}
+
+type ProposedNote struct {
+	ID        string `json:"id,omitempty"`
+	Operation string `json:"operation"`
+	Path      string `json:"path,omitempty"`
+	Text      []byte `json:"text"`
+}
+
+type NoteResult struct {
+	Change  *ProposedNote `json:"change,omitempty"`
+	Changes *int          `json:"changes,omitempty"`
+	Files   *int          `json:"files,omitempty"`
+}
+
+var ErrNoteResult = errors.New("invalid or conflicting note proposal")
+
+func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result NoteResult) error {
+	return s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		var complete bool
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT complete,(SELECT count(*) FROM factory_note_proposals WHERE job_id=$1 AND generation=$2) FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND notebook=$3`, a.JobID, a.Generation, notebook).Scan(&complete, &count)
+		if err != nil {
+			return err
+		}
+		c := result.Change
+		if c == nil {
+			if result.Changes == nil || *result.Changes != count || result.Files == nil || *result.Files != 0 {
+				return ErrNoteResult
+			}
+			if complete {
+				return nil
+			}
+			paths, err := proposalPaths(ctx, tx, a, true)
+			if err != nil {
+				return err
+			}
+			for i, path := range paths {
+				for _, other := range paths[:i] {
+					if projectsfolder.SamePageFile(path, other) {
+						return ErrNoteResult
+					}
+				}
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE factory_note_snapshots SET complete=true WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation)
+			return err
+		}
+		if complete || result.Changes != nil || result.Files != nil || count >= projectsfolder.MaxNotebookPages {
+			return ErrNoteResult
+		}
+		return addProposal(ctx, tx, a, *c)
+	})
+}
+
+// A rename can target a snapshot page that a later change moves or removes.
+func proposalPaths(ctx context.Context, tx *sql.Tx, a AttemptHandle, includeUnchanged bool) ([]string, error) {
+	return queryNames(ctx, tx, `SELECT p.path FROM factory_note_snapshot_pages p WHERE job_id=$1 AND generation=$2 AND $3
+ AND NOT EXISTS(SELECT FROM factory_note_proposals r WHERE r.job_id=$1 AND r.generation=$2 AND r.note_id=p.note_id)
+ UNION ALL SELECT path FROM factory_note_proposals WHERE job_id=$1 AND generation=$2 AND operation<>'remove'`, a.JobID, a.Generation, includeUnchanged)
+}
+
+func addProposal(ctx context.Context, tx *sql.Tx, a AttemptHandle, c ProposedNote) error {
+	if (c.Operation == "create") != (c.ID == "") || checkNoteText(string(c.Text)) != nil {
+		return ErrNoteResult
+	}
+	var original string
+	if c.ID != "" {
+		err := tx.QueryRowContext(ctx, `SELECT path FROM factory_note_snapshot_pages p WHERE job_id=$1 AND generation=$2 AND note_id=$3
+ AND NOT EXISTS(SELECT FROM factory_note_proposals WHERE job_id=$1 AND generation=$2 AND note_id=$3)`, a.JobID, a.Generation, c.ID).Scan(&original)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNoteResult
+		}
+		if err != nil {
+			return err
+		}
+	}
+	switch c.Operation {
+	case "create", "rename":
+		if c.Operation == "create" && c.Text == nil || c.Path == original {
+			return ErrNoteResult
+		}
+		paths, err := proposalPaths(ctx, tx, a, c.Operation == "create")
+		if err != nil {
+			return err
+		}
+		if checkNoteName(c.Path, paths) != nil {
+			return ErrNoteResult
+		}
+	case "edit", "remove":
+		if c.Path != "" || (c.Operation == "edit") != (c.Text != nil) {
+			return ErrNoteResult
+		}
+		c.Path = original
+	default:
+		return ErrNoteResult
+	}
+	var body *string
+	if c.Text != nil {
+		v := string(c.Text)
+		body = &v
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO factory_note_proposals(job_id,generation,note_id,operation,path,body) VALUES($1,$2,NULLIF($3,''),$4,$5,$6)`, a.JobID, a.Generation, c.ID, c.Operation, c.Path, body)
+	return err
+}
+
+// Current is nil for a removed note. For a creation it names a conflicting occupant, if any.
+type ReviewNote struct {
+	ID, Operation, Path string
+	Original, Current   *NoteContent
+	Proposed            *string
+}
+type NoteContent struct {
+	ID, Path, Text string
+	Version        int64
+}
+
+func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var notebook string
+	if err := tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook); err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(r.note_id,''),r.operation,r.path,r.body,p.version,p.path,b.body FROM factory_note_proposals r
+ LEFT JOIN factory_note_snapshot_pages p USING(job_id,generation,note_id)
+ LEFT JOIN factory_note_versions v ON v.note_id=p.note_id AND v.version=p.version
+ LEFT JOIN factory_note_versions b ON b.note_id=v.note_id AND b.version=v.body_version WHERE r.job_id=$1 AND r.generation=$2 ORDER BY r.path`, job, generation)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var changes []ReviewNote
+	for rows.Next() {
+		var r ReviewNote
+		var version *int64
+		var path, body *string
+		if err := rows.Scan(&r.ID, &r.Operation, &r.Path, &r.Proposed, &version, &path, &body); err != nil {
+			return nil, err
+		}
+		if r.ID != "" {
+			r.Original = &NoteContent{r.ID, *path, *body, *version}
+			if r.Operation == "rename" && r.Proposed == nil {
+				r.Proposed = body
+			}
+		}
+		changes = append(changes, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	current, err := tx.QueryContext(ctx, `SELECT n.id,n.path,b.body,n.version`+presentNotes, notebook)
+	if err != nil {
+		return nil, err
+	}
+	defer current.Close()
+	for current.Next() {
+		var n NoteContent
+		if err := current.Scan(&n.ID, &n.Path, &n.Text, &n.Version); err != nil {
+			return nil, err
+		}
+		for i, r := range changes {
+			if n.ID == r.ID || r.ID == "" && projectsfolder.SamePageFile(n.Path, r.Path) {
+				changes[i].Current = &n
+			}
+		}
+	}
+	return changes, current.Err()
+}
