@@ -58,11 +58,11 @@ In this order. Each issue has its own stories and checks. [#1270](https://github
 | Issue | What it does |
 | --- | --- |
 | [#981](https://github.com/leehosanganson/factory/issues/981) | Notes in the database, their pictures in the file storage |
-| [#1274](https://github.com/leehosanganson/factory/issues/1274) | A backup every night in another place, before more depends on one database |
 | [#1271](https://github.com/leehosanganson/factory/issues/1271) | Accounts and settings in the database |
 | [#1272](https://github.com/leehosanganson/factory/issues/1272) | Continue a ticket on any Worker |
 | [#1273](https://github.com/leehosanganson/factory/issues/1273) | The server and Workers without a disk of their own, with a test that deletes them |
 | [#1276](https://github.com/leehosanganson/factory/issues/1276) | A sandbox for every run in every setup |
 | [#1275](https://github.com/leehosanganson/factory/issues/1275) | One kind of separate Worker, without access to the database |
+| [#1274](https://github.com/leehosanganson/factory/issues/1274) | A backup every night in another place, for people without a backup routine of their own |
 
 Beside these, [#1265](https://github.com/leehosanganson/factory/issues/1265) describes the Workers to choose from, and [#1263](https://github.com/leehosanganson/factory/issues/1263) makes setup one command. How notes and files are stored is in the [storage design](storage-design.md).
