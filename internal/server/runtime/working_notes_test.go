@@ -117,6 +117,46 @@ func TestPostgresWorkingRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPostgresWorkingChanges(t *testing.T) {
+	ctx := t.Context()
+	s := runtimePostgresStore(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+	check(err)
+	s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
+	check(s.CreateNotebook(ctx, "widget", "Widget"))
+	_, err = s.CreateNote(ctx, "widget", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	check(err)
+	_, _, err = s.AdmitSessionThreadAs("many", "admin", restjobs.Request{Repository: "widget", Task: "edit"})
+	check(err)
+	c := notesClient(t, h)
+	claim, err := c.claim(ctx, "many")
+	check(err)
+	a := claim.Attempt
+	result, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string) error {
+		for i := range 55 {
+			check(os.WriteFile(filepath.Join(dir, fmt.Sprintf("pages/new%d.md", i)), []byte("new"), 0600))
+		}
+		check(os.WriteFile(filepath.Join(dir, "pages/new.png"), []byte("\x89PNG\r\n\x1a\n1234"), 0600))
+		return os.Rename(filepath.Join(dir, "pages/start.md"), filepath.Join(dir, "pages/end.md"))
+	})
+	check(err)
+	out := &remoteWorkerFinish{remoteWorkerAttemptRequest: liveAttemptRequest(a), Status: restjobs.StatusSucceeded, Evidence: remoteWorkerEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}}
+	for range 2 {
+		check(c.finish(ctx, a, out))
+	}
+	job, err := s.Get(a.JobID)
+	check(err)
+	if job.Verification == nil || len(job.Verification.Changes) != 58 || !slices.Equal(job.Verification.Changes, result.files) || job.Verification.ChangesTruncated {
+		t.Fatal("incomplete evidence")
+	}
+}
+
 func TestPostgresWorkingInterrupted(t *testing.T) {
 	for _, why := range []string{"stop", "expiry", "access", "restart", "lost"} {
 		t.Run(why, func(t *testing.T) {

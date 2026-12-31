@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -152,6 +153,55 @@ type ProposedNote struct {
 	Operation string `json:"operation"`
 	Path      string `json:"path,omitempty"`
 	Text      []byte `json:"text"`
+}
+
+// Keep the Worker finish request small and derive both sides of each rename
+// from the accepted snapshot, without looking at today's names.
+func proposalEvidence(ctx context.Context, tx *sql.Tx, a AttemptHandle, e *VerificationEvidence) (bool, error) {
+	var complete bool
+	err := tx.QueryRowContext(ctx, `SELECT complete FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&complete)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !complete {
+		return false, ErrInvalidTransition
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT path COLLATE "C",false FROM factory_note_proposals WHERE job_id=$1 AND generation=$2
+ UNION SELECT p.path,false FROM factory_note_snapshot_pages p JOIN factory_note_proposals r USING(job_id,generation,note_id)
+ WHERE job_id=$1 AND generation=$2 AND operation='rename'
+ UNION SELECT 'pages/'||name,true FROM factory_note_proposal_pictures WHERE job_id=$1 AND generation=$2 AND stored ORDER BY 1`, a.JobID, a.Generation)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	e.Changes, e.ChangesTruncated = nil, false
+	for rows.Next() {
+		var f ChangedFile
+		if err := rows.Scan(&f.Path, &f.Binary); err != nil {
+			return false, err
+		}
+		e.Changes = append(e.Changes, f)
+	}
+	return true, rows.Err()
+}
+
+// Only the Controller can store more than MaxChangedFiles, never a Worker.
+func validStoredEvidence(e VerificationEvidence) bool {
+	if len(e.Changes) > MaxChangedFiles {
+		if e.ChangesTruncated || len(e.Changes) > 2*projectsfolder.MaxNotebookPages+projectsfolder.MaxNotebookPictures {
+			return false
+		}
+		for _, f := range e.Changes {
+			if !projectsfolder.ValidPagePath(f.Path) && !(strings.HasPrefix(f.Path, "pages/") && projectsfolder.ValidPictureName(strings.TrimPrefix(f.Path, "pages/"))) {
+				return false
+			}
+		}
+		e.Changes = nil
+	}
+	return validateVerificationEvidence(e) == nil
 }
 
 type NoteResult struct {
