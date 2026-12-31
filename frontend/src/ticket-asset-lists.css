@@ -2,7 +2,7 @@
 .workbench .thread-result section.ticket-asset-lists h3 { display: block; flex: 1; max-width: none; margin: 0; }
 .asset-heading { display: flex; align-items: center; justify-content: space-between; }
 .workbench .ticket-asset-lists .rows-toggle { min-height: var(--button-height); padding: 0; font: var(--type-item); color: var(--muted); }
-.ticket-asset-lists .rows-toggle > svg { margin-right: calc((var(--button-height) - var(--space-4)) / 2); }
+.ticket-asset-lists .rows-toggle > svg { margin-right: calc((var(--button-height) - 16px) / 2); }
 .ticket-asset-lists ul { margin: 0; list-style: none; padding: 0; }
 .ticket-asset-lists li, .ticket-undo { display: flex; align-items: center; }
 .ticket-asset-lists li.updating-pull { display: block; padding-right: 0; }

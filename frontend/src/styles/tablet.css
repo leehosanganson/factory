@@ -23,7 +23,7 @@
 
 @media screen and (width >= 941px) and (any-pointer: coarse) {
   .workbench { --shell-gap: calc(max(7px, env(safe-area-inset-top)) + max(7px, env(safe-area-inset-bottom))); --sidebar-width: calc(clamp(168px, 15vw, 208px) + env(safe-area-inset-left)); margin-right: max(7px, env(safe-area-inset-right)); margin-block: max(7px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-bottom)); }
-  .sidebar { padding: max(6px, env(safe-area-inset-top)) var(--space-2) max(6px, env(safe-area-inset-bottom)) calc(var(--space-2) + env(safe-area-inset-left)); gap: 2px; }
+  .sidebar { padding: max(6px, env(safe-area-inset-top)) var(--space-2) max(6px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); gap: 2px; }
   .sidebar .project-nav { margin-top: var(--space-1); }
   .sidebar .project-nav-list { gap: 0; }
   .workbench main:has(> .calendar-page) { margin-bottom: 0; }

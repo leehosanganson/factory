@@ -108,7 +108,7 @@ a.goal-planner:hover { color: var(--accent); }
 .digest-status[data-tone=bad] { color: var(--bad); }
 .digest-status[data-tone=ok] { color: var(--ok); }
 .digest-status[data-tone=neutral] { color: var(--ink-soft); }
-.workbench .digest-meta .digest-tag { margin-block: calc((1lh - var(--space-6)) / 2); }
+.workbench .digest-meta .digest-tag { margin-block: calc((1lh - 24px) / 2); }
 .workbench .digest-panel .page-actions > .icon-action:is(:disabled, [aria-disabled=true]) { border-color: transparent; background: transparent; box-shadow: none; }
 .workbench .digest-panel .page-actions > .icon-action[aria-disabled=true] { color: var(--muted); opacity: .6; cursor: not-allowed; }
 /* Rows that wait for dated lines have the height of a row with one line of details. */

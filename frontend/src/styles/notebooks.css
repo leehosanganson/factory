@@ -83,7 +83,7 @@
 .page-changes { grid-template-columns: minmax(0, 1fr); }
 .page-changes .edited-text { white-space: pre-wrap; }
 /* Each list item is its own list here, so neighbours sit as close as in one list. */
-.page-body .page-changes :is(ul, ol) + :is(ul, ol) { margin-top: calc(var(--space-1) - var(--space-3)); }
+.page-body .page-changes :is(ul, ol) + :is(ul, ol) { margin-top: calc(4px - var(--space-3)); }
 .page-body .page-changes > * + .unchanged-text > :is(h2, h3, h4, h5, h6):first-child { margin-top: var(--space-4); }
 /* Tracked changes, in the page editor's colours. */
 .page-changes ins { border-radius: 2px; background: var(--accent-tint); color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -282,7 +282,7 @@
   .review-screen .review-actions:has([data-action="keep"]) button .icon-hint { white-space: nowrap; }
   .review-screen .review-actions:has([data-action="keep"]):not(:has(~ .review-ask)) { position: sticky; bottom: 0; z-index: 1; }
   .review-screen .review-pages:has(~ .review-actions [data-action="keep"]):not(:has(~ .review-ask)) { padding-bottom: var(--bar-height); }
-  .review-screen :is(.review-ask, .review-confirm) { scroll-margin-bottom: calc(var(--space-3) + env(safe-area-inset-bottom)); }
+  .review-screen :is(.review-ask, .review-confirm) { scroll-margin-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .review-screen .review-ask .page-textarea { min-height: 120px; }
 }
 

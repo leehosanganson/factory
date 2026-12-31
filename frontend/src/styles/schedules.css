@@ -81,7 +81,7 @@
 .schedule-facts a { position: relative; }
 .schedule-facts a::after { content: ''; position: absolute; inset: -12px 0; }
 /* An open row's words start in line with its title. */
-.schedule-more { padding: var(--space-2) 0 var(--space-4) calc(var(--space-4) + var(--schedule-gap)); }
+.schedule-more { padding: var(--space-2) 0 var(--space-4) calc(16px + var(--schedule-gap)); }
 .schedule-more > p { margin: 0 0 var(--space-2); font-size: var(--text); }
 .schedule-task { white-space: pre-wrap; overflow-wrap: anywhere; }
 .schedule-more > .schedule-who { display: none; }

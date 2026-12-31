@@ -59,7 +59,7 @@
 .workbench .agent-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: max(42px, var(--row-height)); margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); box-shadow: none; font: var(--type-body); text-align: left; }
 .agent-row > strong { min-width: 0; }
 .agent-row > span:not(.agent-mark) { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
-.agent-row > svg { margin-inline: calc((var(--icon-size) - var(--space-4)) / 2); }
+.agent-row > svg { margin-inline: calc((var(--icon-size) - 16px) / 2); }
 
 .agent-name-fields { display: grid; grid-template-columns: auto minmax(0, 1fr) 72px; align-items: end; gap: var(--space-3); margin-bottom: var(--space-2); }
 .agent-name-fields label { margin: 0; }

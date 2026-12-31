@@ -50,7 +50,7 @@
 .workbench:has(.phone-bar) { --phone-bar-height: calc(53px + env(safe-area-inset-bottom)); }
 .phone-bar {
   position: fixed; inset: auto 0 0; z-index: 10; display: flex; gap: var(--space-1);
-  padding: var(--space-1) max(var(--space-2), env(safe-area-inset-right)) calc(var(--space-1) + env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left)); background: var(--panel); border-top: 1px solid var(--line);
+  padding: var(--space-1) max(var(--space-2), env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); background: var(--panel); border-top: 1px solid var(--line);
 }
 .phone-bar :is(button, a) {
   display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 0;
@@ -70,7 +70,7 @@
   .sidebar .sidebar-scroll { display: flex; flex-direction: column; gap: inherit; flex: 1 1 auto; min-height: 0; margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); overflow: hidden auto; scrollbar-width: thin; }
   .sidebar[data-folded] .sidebar-scroll { scrollbar-width: none; }
   .sidebar-footer { flex: none; }
-  .sidebar-footer .fold-sidebar { width: 44px; margin-left: calc(var(--strip-edge) - var(--space-3)); }
+  .sidebar-footer .fold-sidebar { width: 44px; margin-left: calc(var(--strip-edge) - 12px); }
   .workbench:has(> .sidebar[data-folded]) { --sidebar-width: calc(52px + env(safe-area-inset-left)); }
   .sidebar[data-folded] { padding-inline: var(--strip-edge) var(--space-1); }
   .sidebar[data-folded] .sidebar-heading { flex-direction: column; }

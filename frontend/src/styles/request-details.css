@@ -54,7 +54,7 @@
 .check-row > svg:last-child:not(:first-child), .more-checks > summary > svg { flex: none; color: var(--muted); transition: transform .15s; }
 :is(.check-row[aria-expanded="true"], .more-checks[open] > summary) > svg:last-child { transform: rotate(180deg); }
 /* A row with nothing to open keeps the chevron's place, so the times line up. */
-.workbench div.check-row { padding-right: calc(var(--space-4) + 2 * var(--space-2)); }
+.workbench div.check-row { padding-right: calc(16px + 2 * var(--space-2)); }
 .workbench .thread-review .more-checks > summary { min-height: max(36px, var(--button-height)); font-weight: 400; }
 .more-checks > .check-results { margin: 0; }
 .more-checks > summary > span { flex: 1; min-width: 0; }
@@ -312,7 +312,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 @media (max-width: 680px) {
   .workbench .ticket-page > .thread-review { padding-inline: 0; }
   .workbench .request-peek { width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; }
-  .workbench .peek-actions { padding: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-2) var(--space-1) var(--space-4); position: relative; }
+  .workbench .peek-actions { padding: calc(12px + env(safe-area-inset-top)) var(--space-2) var(--space-1) var(--space-4); position: relative; }
   .workbench .peek-actions .peek-handle { top: 0; height: 20px; }
   .workbench .request-peek .thread-review { padding: var(--space-2) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); }
   .workbench .thread-review .decision-actions:has(> .ask-check) { column-gap: var(--space-1); }

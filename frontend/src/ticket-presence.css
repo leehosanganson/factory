@@ -1,7 +1,7 @@
 .workbench main:has(> .ticket-page) { max-width: none; margin-top: 0; padding-inline: var(--page-edge); }
 .ticket-people { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-right: auto; }
 .request-top { margin-inline: calc(-1 * var(--page-edge)); padding-inline: var(--page-edge); display: flex; align-items: center; gap: var(--space-1); min-height: 44px; border-bottom: 1px solid var(--line); }
-.workbench .request-top .request-back { color: var(--ink); min-height: var(--icon-size); margin: 0 0 0 calc((var(--space-4) - var(--icon-size)) / 2); }
+.workbench .request-top .request-back { color: var(--ink); min-height: var(--icon-size); margin: 0 0 0 calc((16px - var(--icon-size)) / 2); }
 /* On the line above the comment field, or between an open question and its answer, with room kept for it, so nothing moves when someone starts to write. */
 .comment-composer { position: relative; }
 .comment-composer:not([data-answering]) { margin-top: var(--space-3); padding-top: var(--space-4); }
