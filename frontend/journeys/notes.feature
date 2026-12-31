@@ -34,7 +34,6 @@ Feature: Notes that people and agents write together
     When I press "Drop all"
     Then the note says "Tomatoes and basil."
 
-  @issue-981
   Scenario: Write in the same note at the same time
     Given "Sam" is on the team
     When "Sam" opens the note "Seeds to buy" in "Garden"
