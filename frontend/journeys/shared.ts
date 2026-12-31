@@ -1,12 +1,14 @@
+import { basename } from 'node:path';
 import { expect, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
 import { createBdd, test as base } from 'playwright-bdd';
 import { Factory, owner } from './factory.js';
+import { Recorder } from './record.js';
 
 type Login = { username: string; password: string };
 export type User = { page: Page; invite: string; login: Login };
 
 // factory is one installation per scenario, so no journey depends on what another one did.
-export const test = base.extend<{ factory: Factory; users: Map<string, User>; phone: { key: string; codes: string[] }; paper: { id: string } }>({
+export const test = base.extend<{ factory: Factory; users: Map<string, User>; phone: { key: string; codes: string[] }; paper: { id: string }; recorder: Recorder | undefined }>({
   // eslint-disable-next-line no-empty-pattern
   factory: async ({}, use, info) => {
     const factory = new Factory();
@@ -30,9 +32,21 @@ export const test = base.extend<{ factory: Factory; users: Map<string, User>; ph
   // paper holds the ID of an asset that a person wrote down.
   // eslint-disable-next-line no-empty-pattern
   paper: async ({}, use) => use({ id: '' }),
+  // recorder writes the journey down for people and agents, only when `npm run journey` asks for it.
+  recorder: async ({ page }, use, info) => {
+    const out = process.env.JOURNEY_OUT;
+    if (!out) return use(undefined);
+    const recorder = new Recorder(page, info, out, `journeys/${basename(info.file).replace(/\.spec\.js$/, '')}`);
+    await recorder.start();
+    await use(recorder);
+    await recorder.stop();
+  },
 });
 
-export const { Given, When, Then } = createBdd(test);
+export const { Given, When, Then, BeforeStep, AfterStep } = createBdd(test);
+
+BeforeStep(async ({ recorder, $step }) => { await recorder?.before($step.title); });
+AfterStep(async ({ recorder, $step }) => { await recorder?.after($step.title); });
 
 const onPhone = (page: Page) => page.evaluate(() => matchMedia('(width < 941px)').matches);
 export const sheet = (page: Page, name: string) => page.getByRole('dialog', { name, exact: true });

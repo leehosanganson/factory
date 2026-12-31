@@ -32,30 +32,21 @@ assignees: ''
 
 ## Mock-up
 
-<!-- What Factory looks like when this issue is done, with believable sample data. Draw it in an open design tool on a copy of the real screen; CONTRIBUTING.md, "Issues", says how. Show the phone and the computer, and the iPad when its layout differs. Show light and dark when colour matters. Add the state that is hardest to get right: empty, crowded, waiting or failed. Say in one line why this form was picked.
+<!-- A rough draft made in the app itself, on a branch that is never merged, with sample data. CONTRIBUTING.md, "Write a journey down", has the command that makes everything below. Say in one line why this form was picked. Show the phone and the computer, and the iPad when its layout differs. Include the state that is hardest to get right: empty, crowded, waiting or failed. Show `journey.png` here in the issue, and `film.webp` when something moves: people understand the change by looking at them.
 A small change needs one picture only. No screen? Show the command and its output, the message, or the request and its answer in a code block, and remove the rest of this part. -->
-
-<!-- When something moves, opens or changes after a press: a film of under ten seconds that plays here. A linked film must be an animated WebP or GIF. -->
 
 | Computer | Phone |
 | --- | --- |
 | | |
 
-Design file: <!-- link to the .fig file on the mock-ups branch; name the commit of main that its screens were copied from -->
-
-**Sizes**
-
-<!-- One row for each new or changed part, in pixels with the name from base.css. Width: a number only when it is fixed, otherwise the rule. A small change or an unchanged part needs no row. CONTRIBUTING.md, "Issues", has the command that prints this from the design file. -->
-
-| Part | Window | Width x height | Inside | Corner | Text | Space to the next part |
-| --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | |
+Agreed journey: <!-- link to the folder on the mock-ups branch by its commit, and the commit of main that the draft started from -->
 
 **What changes from today**
 
-- New: <!-- parts, colours and sizes the app does not have yet, or "none" -->
-- Changed: <!-- parts that look or work differently, or "none" -->
-- Removed: <!-- things the real screen shows and the drawing does not, or "none" -->
+<!-- The lines that `npm run journey -- "<scenario>" --out <draft> --against <today>` prints. Mark each part that the app does not have yet with "New". Keep only the lines that belong to this change. -->
+
+```diff
+```
 
 ## Not included
 

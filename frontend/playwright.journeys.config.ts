@@ -11,13 +11,13 @@ export default defineConfig({
   // Every scenario has a Factory of its own, so two can run side by side.
   fullyParallel: true,
   workers: 2,
-  timeout: 90_000,
+  timeout: process.env.JOURNEY_OUT ? 300_000 : 90_000,
   expect: { timeout: 15_000 },
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['list'], ['github']] : 'list',
   // The server is reached over HTTPS with a certificate made for the run. The browser accepts it as a whole: when only the page
   // accepts it (ignoreHTTPSErrors), Playwright's Chromium 1208 crashes with SIGTRAP in about one invitation journey in ten.
-  use: { ignoreHTTPSErrors: true, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', launchOptions: { args: ['--ignore-certificate-errors'], ...(executablePath ? { executablePath } : {}) } },
+  use: { ignoreHTTPSErrors: true, actionTimeout: 15_000, trace: 'retain-on-failure', screenshot: 'only-on-failure', launchOptions: { ...(process.env.JOURNEY_OUT ? { slowMo: 350 } : {}), args: ['--ignore-certificate-errors'], ...(executablePath ? { executablePath } : {}) } },
   projects: [
     { name: 'computer', use: devices['Desktop Chrome'] },
     { name: 'phone', grep: /@phone/, use: devices['Pixel 7'] },
