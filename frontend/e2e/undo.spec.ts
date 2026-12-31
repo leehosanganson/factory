@@ -155,6 +155,39 @@ test.describe('undo on the requests board', () => {
     expect(saves).toEqual(['bob', '']);
   });
 
+  test('a slow answer from before Undo does not put the old owner back', async ({ page }) => {
+    await mockOwners(page);
+    await signIn(page);
+    await setOwner(page, 'undo-plain', 'bob');
+    const release: (() => void)[] = [];
+    let answered = 0;
+    // Both answers were written while Bob still had the ticket, and arrive after Undo.
+    for (const [path, body] of [
+      ['**/ui/api/v1/threads/undo-plain', { thread: { ...rows[0], owner: 'bob', owner_name: 'Bob Lee' }, jobs: [], read_only: false }],
+      ['**/ui/api/v1/threads?limit=50', { threads: [{ ...rows[0], owner: 'bob', owner_name: 'Bob Lee' }, rows[1]], has_more: false }],
+    ] as const) await page.route(path, async (route) => {
+      await new Promise<void>((resolve) => release.push(resolve));
+      await route.fulfill({ json: body });
+      answered++;
+    }, { times: 1 });
+    await expect.poll(() => release.length, { timeout: 20_000 }).toBe(2);
+    await page.getByRole('button', { name: 'Undo', exact: true }).click();
+    const owner = page.getByRole('dialog', { name: 'Ticket review' }).getByRole('button', { name: 'Assignee: No one', exact: true });
+    await expect(owner).toBeVisible();
+    // Any moment with the old owner counts, because a choice made then is refused as outdated.
+    await page.evaluate(() => {
+      const seen = window as unknown as { back: boolean };
+      seen.back = false;
+      new MutationObserver(() => { seen.back ||= !!document.querySelector('[aria-label^="Assignee: Bob Lee"]'); })
+        .observe(document, { subtree: true, childList: true, attributes: true });
+    });
+    release.forEach((next) => next());
+    await expect.poll(() => answered).toBe(2);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => (window as unknown as { back: boolean }).back)).toBe(false);
+    await expect(owner).toBeVisible();
+  });
+
   test('Z undoes the latest change, says when there is nothing to undo, and is ignored while typing', async ({ page }) => {
     await listen(page);
     const saves = await mockOwners(page);
