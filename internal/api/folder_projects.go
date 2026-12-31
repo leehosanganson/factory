@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,6 +23,11 @@ const (
 	// folderReportTTL is how long a Worker's folder report counts as current. The
 	// Worker syncs every few seconds, so a missing report means the Worker is gone.
 	folderReportTTL = 60 * time.Second
+	// folderRecent is two reports of a Worker. One that is silent for longer is asked last, so a Worker that took its place
+	// is used at once.
+	folderRecent = 10 * time.Second
+	// folderSettle is how long a new server waits for the first reports. A browser waits 10 seconds for an answer.
+	folderSettle = 6 * time.Second
 	// folderActionTimeout fails an action the Worker picked up but never reported on.
 	folderActionTimeout = 3 * time.Minute
 	// folderActionExpiry fails an action that waited too long for the Worker to claim it,
@@ -55,7 +61,9 @@ type FolderProject struct {
 
 // folderAction is a file operation the Worker runs against the projects folder.
 type folderAction struct {
-	approval        *folderApproval
+	approval *folderApproval
+	// worker made the change, as the stored job says. It is empty when that is not known.
+	worker          string
 	ID              string `json:"id"`
 	Kind            string `json:"kind"`
 	Alias           string `json:"alias"`
@@ -76,11 +84,14 @@ type folderRegistry struct {
 	mu         sync.Mutex
 	now        func() time.Time
 	reportedAt time.Time
-	projects   []FolderProject
+	// projects joins the reports of the Workers that are there now, so a Worker without a folder never hides another's.
+	projects []FolderProject
 	// made are the notebooks made since the Worker last looked at its folder. They stay in projects until a report names them.
 	made      []madeFolder
 	truncated bool
 	refresh   bool
+	// refreshed holds the Workers that already heard of this refresh. It ends when each Worker that is there now has.
+	refreshed map[string]bool
 	actions   []*folderAction
 	// results is keyed by the job's short ID, the first eight characters of its ID.
 	results     map[string]*FolderResult
@@ -96,6 +107,8 @@ type folderRegistry struct {
 	lastKnown map[string]folderReport
 	// seen holds the names of projects that were there since this server started.
 	seen map[string]bool
+	// settling is when a new server stops waiting for the first reports of its Workers. It is zero in a test that has them.
+	settling time.Time
 	// configured is set when the launcher names a projects folder, so a Worker with one is expected.
 	configured bool
 }
@@ -103,6 +116,8 @@ type folderRegistry struct {
 type madeFolder struct {
 	project FolderProject
 	at      time.Time
+	// worker made the notebook. It is empty when that is not known.
+	worker string
 }
 
 type folderReport struct {
@@ -111,9 +126,11 @@ type folderReport struct {
 }
 
 type workerFolderReport struct {
-	bootID string
-	at     time.Time
-	ready  restjobs.FolderEligibility
+	bootID    string
+	at        time.Time
+	ready     restjobs.FolderEligibility
+	projects  []FolderProject
+	truncated bool
 }
 
 func (f *folderRegistry) workerFolders(workerID, bootID string) restjobs.FolderEligibility {
@@ -178,6 +195,8 @@ type FolderResult struct {
 	Undone        bool   `json:"undone"`
 	// OtherBranch is set when the last approval was refused because another branch is open than the one the work started from.
 	OtherBranch *FolderOtherBranch `json:"other_branch,omitempty"`
+	// worker made the change. It is empty when that is not known.
+	worker string
 }
 
 // FolderOtherBranch names the branch that is open and the one the change started from.
@@ -412,15 +431,13 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	defer f.mu.Unlock()
 	now := f.now()
 	f.reportedAt = now
-	f.projects = f.withMadeLocked(req.Projects, now)
-	f.truncated = req.Truncated
 	f.notebookSources = req.NotebookSources
 	for id, report := range f.workers {
 		if now.Sub(report.at) > folderReportTTL {
 			delete(f.workers, id)
 		}
 	}
-	report := workerFolderReport{at: now, bootID: req.BootID}
+	report := workerFolderReport{at: now, bootID: req.BootID, projects: req.Projects, truncated: req.Truncated}
 	for _, project := range req.Projects {
 		f.seen[project.Name] = true
 		if project.State != string(projectsfolder.StateReady) {
@@ -435,10 +452,11 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	f.workers[req.WorkerID] = report
+	f.joinReportsLocked(req.Projects, now)
 	f.lastKnown[req.WorkerID] = folderReport{projects: req.Projects, truncated: req.Truncated}
 	for _, published := range req.Published {
 		short := published.JobID[:8]
-		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short})
+		f.recordResultLocked(short, FolderResult{Project: published.Project, Branch: "factory/" + short, worker: req.WorkerID})
 	}
 	for _, result := range req.Results {
 		for _, action := range f.actions {
@@ -474,10 +492,12 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		}
 	}
 	f.expireLocked(now)
-	response := folderSyncResponse{Refresh: f.refresh, Actions: []folderActionDeliver{}}
-	f.refresh = false
+	response := folderSyncResponse{Refresh: f.takeRefreshLocked(req.WorkerID), Actions: []folderActionDeliver{}}
 	for _, action := range f.actions {
 		if action.Status == "queued" {
+			if holder := f.actionHolderLocked(action); holder != "" && holder != req.WorkerID {
+				continue
+			}
 			if !req.BranchChecks && (action.Kind == "apply" || action.Kind == "undo") {
 				action.Status = "failed"
 				action.Message = "Factory's helper for this project is an older version. Update Factory on that computer first."
@@ -556,6 +576,144 @@ func (f *folderRegistry) queueLocked(kind, name, shortID string) (*folderAction,
 	return action, true
 }
 
+// joinReportsLocked makes one list of what each Worker that is there now reported. reported is the newest report. Of two
+// folders with the same name, the list has the one of the Worker that holderLocked names.
+func (f *folderRegistry) joinReportsLocked(reported []FolderProject, now time.Time) {
+	made := f.withMadeLocked(reported, now)[len(reported):]
+	f.projects, f.truncated = nil, false
+	for _, id := range slices.Sorted(maps.Keys(f.workers)) {
+		report := f.workers[id]
+		f.truncated = f.truncated || report.truncated
+		for _, project := range report.projects {
+			// A folder without a usable name cannot be told from another Worker's, so it stays in the list for a person to see.
+			if holder, _ := f.holderLocked(project.Name); holder == id || !projectsfolder.ValidName(project.Name) {
+				f.projects = append(f.projects, project)
+			}
+		}
+	}
+	for _, project := range made {
+		if !slices.ContainsFunc(f.projects, func(p FolderProject) bool { return p.Name == project.Name }) {
+			f.projects = append(f.projects, project)
+		}
+	}
+}
+
+// holderLocked names the Worker that has a folder. When two have one with the same name it is always the same one: one that
+// reported just now first, then a ready folder, then by Worker ID. away is set when only Workers that are offline now have
+// told about the folder.
+func (f *folderRegistry) holderLocked(name string) (worker string, away bool) {
+	named := func(p FolderProject) bool { return p.Name == name }
+	worker = f.bestWorkerLocked(func(report workerFolderReport) (has, ready bool) {
+		i := slices.IndexFunc(report.projects, named)
+		return i >= 0, i >= 0 && report.projects[i].State == string(projectsfolder.StateReady)
+	})
+	if worker != "" {
+		return worker, false
+	}
+	for _, made := range f.made {
+		if made.project.Name == name && f.now().Sub(made.at) <= folderReportTTL {
+			return made.worker, false
+		}
+	}
+	for _, last := range f.lastKnown {
+		if slices.ContainsFunc(last.projects, named) {
+			return "", true
+		}
+	}
+	return "", false
+}
+
+// bestWorkerLocked picks one of the Workers that are there now and have what is asked for. It is empty when none has.
+func (f *folderRegistry) bestWorkerLocked(look func(workerFolderReport) (has, ready bool)) (worker string) {
+	now, best := f.now(), 0
+	for _, id := range slices.Sorted(maps.Keys(f.workers)) {
+		report := f.workers[id]
+		has, ready := look(report)
+		if age := now.Sub(report.at); has && age <= folderReportTTL {
+			rank := 1
+			if ready {
+				rank++
+			}
+			if age <= folderRecent {
+				rank += 2
+			}
+			if rank > best {
+				worker, best = id, rank
+			}
+		}
+	}
+	return worker
+}
+
+// actionHolderLocked names the Worker that must do an action. A change is on the Worker that made it, also when another one
+// has a project with the same name.
+func (f *folderRegistry) actionHolderLocked(action *folderAction) string {
+	maker := action.worker
+	if result := f.results[action.ShortID]; result != nil && result.worker != "" {
+		maker = result.worker
+	}
+	if _, here := f.workers[maker]; here {
+		return maker
+	}
+	holder, _ := f.holderLocked(action.Alias)
+	return holder
+}
+
+// holder is holderLocked for a server that may have no projects folder. Without a name it is the Worker for new notebooks and
+// for a search: one that has notebooks, when there is one, so a Worker without a folder is not asked.
+func (f *folderRegistry) holder(name string) (worker string, away bool) {
+	if f == nil {
+		return "", false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if name != "" {
+		return f.holderLocked(name)
+	}
+	worker = f.bestWorkerLocked(func(report workerFolderReport) (has, ready bool) {
+		return len(report.ready.Notebooks) > 0, true
+	})
+	for _, made := range f.made {
+		if worker == "" && f.now().Sub(made.at) <= folderReportTTL {
+			worker = made.worker
+		}
+	}
+	return worker, false
+}
+
+// mayTake says whether a Worker may take a call for a notebook, or for any notebook when name is empty. When nobody is known
+// to have it, a new server first waits for the reports, so a Worker without it does not answer that it is gone.
+func (f *folderRegistry) mayTake(worker, name string) bool {
+	holder, away := f.holder(name)
+	if holder != "" || away {
+		return holder == worker
+	}
+	return f == nil || !f.now().Before(f.settling)
+}
+
+// takeRefreshLocked says whether a Worker must look at its folder again. Each Worker that is there now is told once.
+func (f *folderRegistry) takeRefreshLocked(worker string) bool {
+	if !f.refresh || f.refreshed[worker] {
+		return false
+	}
+	if f.refreshed == nil {
+		f.refreshed = map[string]bool{}
+	}
+	f.refreshed[worker] = true
+	for id := range f.workers {
+		if !f.refreshed[id] {
+			return true
+		}
+	}
+	f.refresh, f.refreshed = false, nil
+	return true
+}
+
+// askRefreshLocked asks every Worker to look at its folder again, also one that heard of an earlier refresh.
+func (f *folderRegistry) askRefreshLocked() {
+	f.refresh, f.refreshed = true, nil
+}
+
 // withMadeLocked adds the notebooks a report misses because the Worker looked at its folder before they were made. One that no
 // report names in folderReportTTL is gone.
 func (f *folderRegistry) withMadeLocked(reported []FolderProject, now time.Time) []FolderProject {
@@ -572,7 +730,7 @@ func (f *folderRegistry) withMadeLocked(reported []FolderProject, now time.Time)
 func (f *folderRegistry) requestRefresh() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.refresh = true
+	f.askRefreshLocked()
 }
 
 // action returns a copy of an action, failing it when its Worker went silent.
