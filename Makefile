@@ -44,6 +44,7 @@ frontend-check:
 	npm ci --prefix frontend
 	npm run lint --prefix frontend
 	node frontend/import-rules.mjs
+	node frontend/typed-values.mjs
 	@# Screens announce through frontend/src/announcer.tsx only (ui-design skill, section 8).
 	@if grep -rnE 'aria-live|role="(status|alert)"|role=\{[^}]*(status|alert)' frontend/src --include='*.tsx' --include='*.ts' | grep -v '^frontend/src/announcer.tsx:'; then echo 'Use announce() from frontend/src/announcer.tsx instead of aria-live, role="status" or role="alert".'; exit 1; fi
 	cd frontend && npx tsc -p e2e/tsconfig.json --noEmit && npx tsc -p journeys/tsconfig.json && npx tsc -p ../e2e/tsconfig.check.json
@@ -51,7 +52,7 @@ frontend-check:
 	node frontend/e2e/live-contract-fixtures.mjs
 	node frontend/e2e/live-merge.test.mjs
 	node --test frontend/e2e/changed-tests.test.mjs
-	node --test frontend/journey.test.mjs
+	node --test frontend/journey.test.mjs frontend/typed-values.test.mjs
 	@set -eu; output="$$(mktemp -d)"; trap 'rm -rf "$$output"' EXIT; export FACTORY_ASSET_OUT_DIR="$$output"; npm run build --prefix frontend; \
 	node --test frontend/inter-assets.test.mjs; \
 	test -z "$$(git ls-files internal/web/assets | grep -v /README.md)" || { echo 'Do not commit the built dashboard.' >&2; exit 1; }; for file in index.html dashboard.css dashboard.js InterVariable.woff2 Inter-LICENSE.txt sw.js manifest.webmanifest favicon.svg favicon.png icon-192.png icon-512.png icon-maskable-192.png icon-maskable-512.png offline.html offline.css offline.js; do test -s "$$output/$$file" || { echo "The dashboard build made no $$file" >&2; exit 1; }; done; test "$$(find "$$output" -type f | wc -l)" -eq 16

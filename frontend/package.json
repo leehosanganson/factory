@@ -11,6 +11,7 @@
     "build": "tsc -b && vite build",
     "dev": "vite",
     "journey": "node journey.mjs",
+    "typed-values": "node typed-values.mjs --write",
     "library": "node library.mjs",
     "media": "make -C .. build && FACTORY_E2E_WORKERS=1 playwright test -c playwright.media.config.ts",
     "lint": "eslint --max-warnings 0 .",
