@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"net/http"
 	"os"
@@ -20,6 +19,7 @@ import (
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	"github.com/leehosanganson/factory/internal/workflow"
 )
 
@@ -31,14 +31,12 @@ var (
 )
 
 type workingPage struct {
-	id, text string
-	info     os.FileInfo
-	file     *os.File
+	id, text, old string
 }
 
 // The caller supplies a private parent outside the agent's writable tree. Only the
 // agent's turn sees the copy; the attempt must stay live through the final counts.
-func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string) error) (result *workingResult, err error) {
+func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string, *sandbox.NoteReport) error) (result *workingResult, err error) {
 	claim := remoteWorkerClaim{Attempt: a, noteClient: c}
 	ids := map[string]string{}
 	list, contents, pictures, err := claim.fetchPages(ctx, "", ids, "", false)
@@ -62,6 +60,7 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 		return nil, errWorkingCopy
 	}
 	defer folder.Close()
+	pins := sandbox.Notebook{"pages": folder}
 	before := map[string]workingPage{}
 	for path, body := range contents {
 		// Keep the inode alive: deleting a note and creating another can reuse its number.
@@ -73,11 +72,8 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 		if _, e = f.WriteString(body); e != nil {
 			return nil, errWorkingCopy
 		}
-		info, e := f.Stat()
-		if e != nil {
-			return nil, errWorkingCopy
-		}
-		before[path] = workingPage{ids[path], body, info, f}
+		pins[path] = f
+		before[path] = workingPage{id: ids[path], text: body}
 	}
 	for _, picture := range list.Pictures {
 		data, e := claim.databasePicture(ctx, projectPicture{Picture: picture, checksum: pictures[picture.File]}, "")
@@ -88,15 +84,17 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err = run(dir); err != nil {
+	var report sandbox.NoteReport
+	if err = run(dir, &report); err != nil {
 		return nil, err
 	}
-	original, e := folder.Stat()
-	current, err := os.Lstat(filepath.Join(dir, "pages"))
-	if e != nil || err != nil || !os.SameFile(original, current) {
-		return nil, errors.New("The pages folder was removed or replaced.")
+	if report.Entries == nil {
+		report, err = pins.Collect(dir)
+		if err != nil {
+			return nil, errWorkingFile
+		}
 	}
-	result, err = scanWorkingNotes(ctx, dir, before, pictures)
+	result, err = scanWorkingNotes(ctx, dir, before, pictures, report)
 	if err != nil {
 		return nil, err
 	}
@@ -135,6 +133,7 @@ func (claim remoteWorkerClaim) previousNotes(ctx context.Context, dir, previous 
 type workingResult struct {
 	changes  []restjobs.ProposedNote
 	pictures map[string]string
+	sources  map[string]string
 	files    []restjobs.ChangedFile
 	dir      string
 	omitted  []string
@@ -172,7 +171,7 @@ func readWorkingFile(root *os.Root, path string, limit int64) ([]byte, os.FileIn
 	return data, info, nil
 }
 
-func scanWorkingNotes(ctx context.Context, dir string, before map[string]workingPage, pictures map[string]string) (*workingResult, error) {
+func scanWorkingNotes(ctx context.Context, dir string, before map[string]workingPage, pictures map[string]string, report sandbox.NoteReport) (*workingResult, error) {
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() {
 		return nil, errWorkingFile
@@ -182,54 +181,38 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 		return nil, errWorkingFile
 	}
 	defer root.Close()
-	entries, err := fs.ReadDir(root.FS(), ".")
-	if err != nil {
-		return nil, errWorkingFile
+	result := &workingResult{dir: dir, pictures: map[string]string{}, sources: map[string]string{}}
+	claims := map[string]int{}
+	for _, entry := range report.Entries {
+		claims[entry.Original]++
 	}
-	result := &workingResult{dir: dir, pictures: map[string]string{}}
-	for _, entry := range entries {
-		// Git metadata is not a note. Never run Git or trust its index or ignore rules.
-		if !entry.IsDir() || entry.Name() != "pages" && entry.Name() != ".git" {
-			result.omit(entry.Name())
-		}
+	for _, path := range report.Linked {
+		claims[path]++
 	}
-	pages, err := root.OpenRoot("pages")
-	if err != nil {
-		return nil, errWorkingFile
-	}
-	defer pages.Close()
-	entries, err = fs.ReadDir(pages.FS(), ".")
-	if err != nil {
-		return nil, errWorkingFile
-	}
+	entries := report.Entries
 	after := map[string]workingPage{}
 	seen := map[string]bool{}
 	changed := map[string]restjobs.ChangedFile{}
 	// Existing paths take precedence over extra files at the size or name limit.
-	slices.SortStableFunc(entries, func(a, b fs.DirEntry) int {
-		return strings.Compare(before["pages/"+b.Name()].id, before["pages/"+a.Name()].id)
-	})
+	slices.SortStableFunc(entries, func(a, b sandbox.NoteEntry) int { return strings.Compare(before[b.Path].id, before[a.Path].id) })
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		name := entry.Name()
-		path := "pages/" + name
-		_, existing := before[path]
-		info, e := entry.Info()
-		if e != nil {
-			return nil, errWorkingFile
+		path, old := entry.Path, entry.Original
+		if claims[old] != 1 || before[old].id == "" {
+			old = ""
 		}
-		// A note moved to an unsupported name must not become a deletion.
-		old := ""
-		for k, v := range before {
-			if os.SameFile(v.info, info) {
-				old = k
-				break
+		name, inPages := strings.CutPrefix(path, "pages/")
+		if !inPages {
+			if path != "pages" && path != ".git" {
+				result.omit(path)
 			}
+			continue
 		}
+		_, existing := before[path]
 		if old == "" && !existing && projectsfolder.ValidPictureName(name) {
-			data, _, err := readWorkingFile(pages, name, projectsfolder.MaxPictureBytes)
+			data, _, err := readWorkingFile(root, entry.Source, projectsfolder.MaxPictureBytes)
 			sum := fmt.Sprintf("%x", sha256.Sum256(data))
 			if original, ok := pictures[name]; ok {
 				seen[name] = err == nil && original == sum
@@ -240,6 +223,7 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 				continue
 			}
 			result.pictures[name] = sum
+			result.sources[name] = entry.Source
 			changed[path] = restjobs.ChangedFile{Path: path, Binary: true}
 			continue
 		}
@@ -247,7 +231,7 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 			result.omit(name)
 			continue
 		}
-		data, info, err := readWorkingFile(pages, name, projectsfolder.MaxPageBytes)
+		data, _, err := readWorkingFile(root, entry.Source, projectsfolder.MaxPageBytes)
 		if err != nil || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 			if existing || old != "" {
 				return nil, fmt.Errorf("Factory could not safely read the note %s.", name)
@@ -255,22 +239,22 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 			result.omit(name)
 			continue
 		}
-		after[path] = workingPage{text: string(data), info: info}
+		after[path] = workingPage{text: string(data), old: old}
 	}
 	for _, name := range slices.Sorted(maps.Keys(pictures)) {
 		if !seen[name] {
 			result.omit(name + " (existing pictures cannot be changed)")
 		}
 	}
-	return result.comparePages(before, after, changed)
+	return result.comparePages(before, after, changed, claims)
 }
 
-func (result *workingResult) comparePages(before, after map[string]workingPage, changed map[string]restjobs.ChangedFile) (*workingResult, error) {
-	// Match all moves first, including cycles, then edits made by replacing a file.
+func (result *workingResult) comparePages(before, after map[string]workingPage, changed map[string]restjobs.ChangedFile, claims map[string]int) (*workingResult, error) {
+	// Match all moves first, including cycles, then edits to the same file.
 	// A new path without a matching file identity is never guessed from the text.
 	for path, page := range after {
 		for old, original := range before {
-			if old == path || !os.SameFile(original.info, page.info) {
+			if old == path || page.old != old {
 				continue
 			}
 			if !projectsfolder.ValidNewPagePath(path) {
@@ -286,19 +270,16 @@ func (result *workingResult) comparePages(before, after map[string]workingPage, 
 	}
 	for path, original := range before {
 		page, ok := after[path]
-		delete(after, path)
+		ok = ok && page.old == path
 		change := restjobs.ProposedNote{Operation: "remove", ID: original.id}
 		if !ok {
 			// Still linked somewhere (for example in a subfolder) is not a removal.
-			info, err := original.file.Stat()
-			if err != nil {
-				return nil, errWorkingFile
-			}
-			if info.Sys().(*syscall.Stat_t).Nlink > 0 {
+			if claims[path] == 1 {
 				result.omit(filepath.Base(path))
 				continue
 			}
 		} else {
+			delete(after, path)
 			if original.text == page.text {
 				continue
 			}
@@ -382,7 +363,7 @@ func (c *remoteWorkerClient) submitWorkingNotes(ctx context.Context, a remoteWor
 		}
 		defer root.Close()
 		for name, sum := range result.pictures {
-			data, _, err := readWorkingFile(root, "pages/"+name, projectsfolder.MaxPictureBytes)
+			data, _, err := readWorkingFile(root, result.sources[name], projectsfolder.MaxPictureBytes)
 			if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != sum {
 				return errWorkingPicture
 			}

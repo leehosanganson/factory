@@ -1,10 +1,11 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -37,41 +38,34 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	evidence := notebookCheckPlan().evidence()
 	var reply harness.Reply
 	var agentErr error
-	result, err := client.withWorkingNotes(ctx, claim.Attempt, output, func(dir string) error {
+	result, err := client.withWorkingNotes(ctx, claim.Attempt, output, func(dir string, report *sandbox.NoteReport) error {
+		agent, sandboxed := runner.(sandboxAgent)
+		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
 		if previous := claim.NotebookFollowup; previous != nil {
-			missing, err := claim.previousNotes(ctx, dir, previous.Previous)
+			reference := cmp.Or(notesDir, filepath.Join(output, "references"))
+			missing, err := claim.previousNotes(ctx, reference, previous.Previous)
 			if err != nil {
 				return errWorkingCopy
 			}
-			defer os.RemoveAll(filepath.Join(dir, projectsfolder.FollowupDirName))
 			if missing {
 				request = notebookFreshFollowupPrompt(job.ID, job.Request.Task)
 			} else {
-				request = "An earlier change is still waiting for review. Compare .factory-followup/before/ with .factory-followup/after/. Carry its changes forward where needed, including new pages. Copy needed pictures from .factory-followup/pages/ to pages/. Do not edit .factory-followup/.\n\n" + request
+				notesDir = reference
+				seen := notesDir
+				if sandboxed {
+					seen = sandbox.AgentNotesDir
+				}
+				request = fmt.Sprintf("An earlier change is still waiting for review. Compare %[1]s/before/ with %[1]s/after/. Carry its changes forward where needed, including new pages. Copy needed pictures from %[1]s/pages/ to pages/. Do not edit %[1]s/.\n\n", filepath.Join(seen, projectsfolder.FollowupDirName)) + request
 			}
 		}
 		state := filepath.Join(output, "state")
 		if os.Mkdir(state, 0700) != nil {
 			return errWorkingCopy
 		}
-		agent, sandboxed := runner.(sandboxAgent)
 		if sandboxed {
-			// Docker's snapshot enumerates files with Git. Its patch replaces files,
-			// so unmatched moves become removals and additions rather than guessed IDs.
-			// Patch application prunes empty folders before writing new paths. Keep
-			// pages/ in place even when a rename deletes its last entry first.
-			keep := filepath.Join(dir, "pages", ".factory-keep")
-			if os.WriteFile(keep, nil, 0600) != nil {
-				return errWorkingCopy
-			}
-			defer os.Remove(keep)
-			if exec.CommandContext(ctx, "git", "-C", dir, "init", "-q", "--template=").Run() != nil || exec.CommandContext(ctx, "git", "-C", dir, "add", "-f", "--", ".").Run() != nil {
-				return errWorkingCopy
-			}
-			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx}
+			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx, notebook: report}
 		}
-		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
 		prompt := briefPrompt(claim) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
 		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
 		reply, agentErr = runHarnessTask(ctx, runner, task)
@@ -85,6 +79,9 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		evidence.Failure = restjobs.FailureTimeout
 	case agentErr != nil:
 		evidence.Failure = restjobs.FailureUnknown
+		if _, ok := runner.(*sandboxTurns); ok {
+			reply.Text = "The sandbox could not return the notes. Check that the sandbox image supports database notes."
+		}
 	case err != nil:
 		evidence.Failure = restjobs.FailureSave
 		if errors.Is(err, errWorkingCopy) {

@@ -81,6 +81,7 @@ func GatewayProviders(adapter string) []string {
 // JobSpec is the job a sandbox helper runs, sent as JobFile in the snapshot
 // rather than on a command line or in the environment.
 type JobSpec struct {
+	Notebook      bool        `json:"notebook,omitempty"`
 	Version       int         `json:"version"`
 	Mode          JobMode     `json:"mode"`
 	Adapter       string      `json:"adapter"`
@@ -116,6 +117,9 @@ type CheckSpec struct {
 
 // Validate reports whether s is a job the helper can run.
 func (s JobSpec) Validate() error {
+	if s.Notebook && (s.Mode != ModeAgent || s.TextOnly || len(s.Checks) > 0 || s.SkipUnchanged) {
+		return ErrMalformed
+	}
 	if s.Version != jobSpecVersion {
 		return fmt.Errorf("unsupported sandbox job version %d", s.Version)
 	}

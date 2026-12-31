@@ -122,7 +122,7 @@ func prepareRun(scratch, snapshot string) (_ *agentRun, err error) {
 	if err := os.WriteFile(filepath.Join(run.home, ".gitconfig"), []byte("[user]\n\tname = Factory agent\n\temail = agent@factory.invalid\n"), 0o600); err != nil {
 		return nil, err
 	}
-	if spec.Mode != sandbox.ModeValidate && !spec.TextOnly {
+	if spec.Mode != sandbox.ModeValidate && !spec.TextOnly && !spec.Notebook {
 		if err := baselineCommit(run.project, filepath.Join(scratch, "git")); err != nil {
 			return nil, fmt.Errorf("record the baseline: %w", err)
 		}
@@ -174,7 +174,25 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		checkStart = restworker.CleanProjectCommit(ctx, r.project, "HEAD")
 	}
 	var base map[string]fileState
-	if !r.spec.TextOnly {
+	notebook := sandbox.Notebook{}
+	if r.spec.Notebook {
+		pages := filepath.Join(r.project, "pages")
+		if err := os.MkdirAll(pages, 0700); err != nil {
+			return err
+		}
+		files, err := sandbox.TreeFiles(r.project)
+		if err != nil {
+			return err
+		}
+		for _, file := range append(files, sandbox.SourceFile{Name: "pages", Path: pages}) {
+			f, err := os.Open(file.Path)
+			if err != nil {
+				return err
+			}
+			defer f.Close()
+			notebook[file.Name] = f
+		}
+	} else if !r.spec.TextOnly {
 		base, err = manifest(r.project)
 		if err != nil {
 			return err
@@ -211,10 +229,44 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		return err
 	}
 	// The notes are for the agent and not for the checks.
-	if task.NotesDir != "" {
+	if task.NotesDir != "" && !r.spec.Notebook {
 		removeNotes(notes)
 	}
-	if task.TextOnly {
+	if r.spec.Notebook && runErr == nil {
+		report, err := notebook.Collect(r.project)
+		if err != nil {
+			return err
+		}
+		root, err := os.OpenRoot(r.project)
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		data, err := json.Marshal(report)
+		if err != nil {
+			return err
+		}
+		files := []resultFile{{name: "notebook/report.json", data: data}}
+		if !out.budget.take(files, sandbox.ResultLimits()) || out.holdsSecret(data) {
+			return sandbox.ErrUnsafe
+		}
+		for i, e := range report.Entries {
+			if out.holdsSecret([]byte(e.Path)) {
+				return sandbox.ErrUnsafe
+			}
+			if !e.Regular() {
+				continue
+			}
+			file, ok, err := readRegular(root, e.Path, e.Size)
+			if err != nil || !ok || out.holdsSecret(file.data) || !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+				return sandbox.ErrUnsafe
+			}
+			file.name = fmt.Sprintf("notebook/%d", i)
+			files = append(files, file)
+		}
+		out.files = append(out.files, files...)
+	}
+	if task.TextOnly || r.spec.Notebook {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
 		if runErr == nil {
 			out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))

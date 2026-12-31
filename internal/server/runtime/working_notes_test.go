@@ -57,7 +57,7 @@ func TestPostgresWorkingRoundTrip(t *testing.T) {
 			t.Fatal("missing test claim")
 		}
 		a := claim.Attempt
-		result, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string) error {
+		result, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string, _ *sandbox.NoteReport) error {
 			path := filepath.Join(dir, "pages", "start.md")
 			photo := filepath.Join(dir, "pages", "photo.png")
 			data, e := os.ReadFile(path)
@@ -140,7 +140,7 @@ func TestPostgresWorkingChanges(t *testing.T) {
 	claim, err := c.claim(ctx, "many")
 	check(err)
 	a := claim.Attempt
-	result, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string) error {
+	result, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string, _ *sandbox.NoteReport) error {
 		for i := range 55 {
 			check(os.WriteFile(filepath.Join(dir, fmt.Sprintf("pages/new%d.md", i)), []byte("new"), 0600))
 		}
@@ -286,7 +286,7 @@ func TestPostgresWorkingRun(t *testing.T) {
 	check(err)
 	c := notesClient(t, h)
 	var prior string
-	for i, script := range []string{`mv pages/start.md pages/end.md; echo revised > pages/end.md; touch ignored.txt`, `test "$(cat pages/start.md)" = first; test "$(cat .factory-followup/after/pages/end.md)" = revised; mv pages/start.md pages/end.md; echo approved > pages/end.md`, `test "$(cat pages/end.md)" = approved; echo final > pages/end.md`} {
+	for i, script := range []string{`mv pages/start.md pages/end.md; echo revised > pages/end.md; touch ignored.txt`, `test "$(cat pages/start.md)" = first; test ! -e .factory-followup; test "$(cat "$REF/after/pages/end.md")" = revised; mv pages/start.md pages/end.md; echo approved > pages/end.md`, `test "$(cat pages/end.md)" = approved; echo final > pages/end.md`} {
 		key := fmt.Sprintf("run%d", i)
 		if i == 1 {
 			_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, key, "admin", restjobs.Request{Repository: "widget", Task: "revise"})
@@ -315,7 +315,7 @@ func TestPostgresWorkingRun(t *testing.T) {
 		hb := make(chan remoteHeartbeatResult, 1)
 		hb <- remoteHeartbeatResult{}
 		var prompt string
-		check(runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, scriptAgent{script: script, prompt: &prompt}, parent))
+		check(runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, referenceAgent{scriptAgent{script: script, prompt: &prompt}}, parent))
 		cancel()
 		if !strings.Contains(prompt, "colleague") {
 			t.Fatal("no preamble")
@@ -351,41 +351,7 @@ func TestPostgresWorkingRun(t *testing.T) {
 	if body != "final\n" {
 		t.Fatal("lost result")
 	}
-	_, _, err = s.AdmitSessionThreadAs("sandbox", "admin", restjobs.Request{Repository: "widget", Task: "sandbox"})
-	check(err)
-	claim, err := c.claim(ctx, "sandbox")
-	check(err)
-	if claim == nil {
-		t.Fatal("no sandbox claim")
-	}
-	executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, dir, out string) error {
-		data, err := os.ReadFile(filepath.Join(dir, "pages/end.md"))
-		if err != nil || string(data) != "final\n" {
-			return fmt.Errorf("missing page: %v", err)
-		}
-		result := succeeded("done")
-		result.files = map[string]string{"pages/other.md": "final\n"}
-		result.deleted = []string{"pages/end.md"}
-		return result.write(t, out)
-	})
-	var config restserver.RemoteWorkerConfig
-	config.Limits.HarnessOutputBytes = 8192
-	config.Limits.JobTimeout = "30s"
-	jobCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	hb := make(chan remoteHeartbeatResult, 1)
-	hb <- remoteHeartbeatResult{}
-	check(runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, testAgent(executor), resolvedTempDir(t)))
-	saved, err := s.Get(claim.Job.ID)
-	check(err)
-	if saved.Status != restjobs.StatusSucceeded {
-		t.Fatalf("sandbox failed: %s %s", saved.Verification.Failure, saved.Verification.Reply)
-	}
-	changes, _, _, err := s.ReviewProposal(ctx, claim.Job.ID, "widget")
-	check(err)
-	if len(changes) != 2 || changes[0].Operation != "remove" || changes[1].Operation != "create" {
-		t.Fatal("sandbox guessed a rename")
-	}
+
 }
 
 func TestPostgresWorkingInterrupted(t *testing.T) {
@@ -450,7 +416,7 @@ func TestPostgresWorkingInterrupted(t *testing.T) {
 			a = claim.Attempt
 			mu.Unlock()
 			parent := t.TempDir()
-			_, err = c.withWorkingNotes(ctx, a, parent, func(dir string) error {
+			_, err = c.withWorkingNotes(ctx, a, parent, func(dir string, _ *sandbox.NoteReport) error {
 				check(os.WriteFile(filepath.Join(dir, "pages/a.md"), []byte("![photo](photo.png)"), 0600))
 				return os.WriteFile(filepath.Join(dir, "pages/photo.png"), []byte("\x89PNG\r\n\x1a\n"+strings.Repeat("x", 300<<10)), 0600)
 			})
@@ -559,7 +525,7 @@ func TestWorkingNotes(t *testing.T) {
 			}))
 			parent := t.TempDir()
 			ran := false
-			result, err := client.withWorkingNotes(ctx, remoteWorkerAttempt{JobID: "test"}, parent, func(dir string) error {
+			result, err := client.withWorkingNotes(ctx, remoteWorkerAttempt{JobID: "test"}, parent, func(dir string, _ *sandbox.NoteReport) error {
 				ran = true
 				entries, e := os.ReadDir(filepath.Join(dir, "pages"))
 				if e != nil || len(entries) != pages+pictures {

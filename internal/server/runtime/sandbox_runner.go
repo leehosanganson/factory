@@ -474,6 +474,7 @@ const sandboxPausedSentence = "You were paused so that the notes above could rea
 // A turn that a steer note interrupts is stopped the way a person's stop is: its work and state are kept
 // and the attempt goes on in a new turn. A person's stop and the attempt's end win over an interrupt.
 type sandboxTurns struct {
+	notebook            *sandbox.NoteReport
 	checksOnly          bool
 	mergePaths          []byte
 	pullRequest, handIn bool
@@ -509,6 +510,7 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	a := t.agent
 	t.checkResults = nil
 	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: a.adapter, Provider: a.provider, Model: a.model, Prompt: turn.Prompt, FreshHistory: turn.FreshHistory, PullRequest: t.pullRequest, HandIn: t.pullRequest && t.handIn, NoProof: a.noProof, TextOnly: turn.TextOnly, Resume: turn.Resume, ReplyLimit: turn.ReplyLimit, Checks: t.checks, LoginEnv: a.executor.login(a.adapter)}
+	spec.Notebook = t.notebook != nil
 	if t.checksOnly {
 		spec.Mode = sandbox.ModeChecks
 		spec.MergePaths = t.mergePaths
@@ -542,6 +544,9 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if turn.NotesDir != "" {
 		notes, err := sandbox.TreeFiles(turn.NotesDir)
 		if err != nil {
+			if spec.Notebook {
+				return harness.Reply{}, err
+			}
 			// The error can name a notebook, and notes are not worth the run.
 			log.Printf("job %s: its project's notes could not be read, so the agent works without them", t.jobID)
 		}
@@ -625,7 +630,16 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 		t.checkResults = result.Checks
 		return harness.Reply{}, nil
 	}
-	if turn.TextOnly {
+	if spec.Notebook {
+		*t.notebook, err = sandbox.ReadNoteReport(bundle)
+		if err != nil {
+			return harness.Reply{}, err
+		}
+		if err = os.Rename(filepath.Join(bundle.Dir, "notebook"), filepath.Join(turn.WorkDir, "notebook")); err != nil {
+			return harness.Reply{}, err
+		}
+	}
+	if turn.TextOnly || spec.Notebook {
 		return harness.Reply{Text: result.Reply, Truncated: result.Status.ReplyTruncated}, nil
 	}
 	// A thread's later jobs reuse its worktree, which may hold ignored files
