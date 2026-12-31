@@ -1,3 +1,4 @@
+import { EarlierProof } from './ticket-steps';
 import { DiscussionList } from './discussion-list';
 import { narrowDiscussion, shortHeight } from './layout';
 import { requestStatus } from './status';
@@ -390,13 +391,15 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     sending.set(entry, write);
   }
   function runRow(job: Job) {
-    const liveStep = (job.status === 'running' || job.status === 'queued') && thread.steps?.some(step => step.job_id === job.id);
+    const step = thread.steps?.find(step => step.job_id === job.id);
+    const liveStep = (job.status === 'running' || job.status === 'queued') && step;
     const empty = liveStep && !job.reply?.trim() && !job.awaiting_answer && !rows.some(row => row.job_id === job.id && (row.kind === 'result' || row.kind === 'question') && row.body.trim());
     const content = run?.(job);
     if (empty && !content) return null;
     const classes = threadReadOnly ? ' thread-job teammate-job' : content ? ' thread-job current-attempt' : '';
     return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
-      {!empty && <RunMessage ticket={thread.id} job={job} verdict={thread.steps?.find(step => step.job_id === job.id)?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
+      {!empty && <RunMessage ticket={thread.id} job={job} verdict={step?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
+      {step && <EarlierProof thread={thread} step={step}/>}
       {content}
     </li>;
   }
@@ -426,6 +429,8 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
     const mark = delivery && deliveryMarks[delivery];
     const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
+    // A hand-off can repeat just the title. Files and pictures are Markdown in the remaining body.
+    if (entry.kind === 'request' && entry !== request && !body.trim()) return null;
     const byline = reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> :
       entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
       <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />;

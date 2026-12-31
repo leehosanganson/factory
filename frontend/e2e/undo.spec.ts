@@ -426,7 +426,6 @@ async function keepInline(page: Page) {
   const review = page.locator('section.review');
   await expect(review.locator('.review-after')).toContainText(after, { timeout: 10_000 });
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expectPageValue(page.locator('#page-text'), after);
   return review;
 }

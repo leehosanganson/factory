@@ -35,12 +35,13 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .draft-chips .assignee-name { margin-right: auto; }
 .workbench .draft-chips button.draft-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Escape the scrolling dialog, even when a long project name wraps the chips. */
-.ticket-compose .draft-chips > .assignee-picker { anchor-name: --draft-assignee; width: 180px; }
-.ticket-compose .draft-chips > .assignee-picker > .assignee-menu {
+.ticket-compose .draft-chips > .assignee-picker { width: 180px; }
+.ticket-compose .assignee-picker:has(> .assignee-menu) { anchor-name: --draft-assignee; }
+.ticket-compose .assignee-picker > .assignee-menu {
   position: fixed; inset: 0; margin: auto; width: 408px; height: fit-content; max-width: 65vw; max-height: min(360px, 60dvh); background: var(--panel);
 }
 @supports (bottom: anchor(top)) {
-  .ticket-compose .draft-chips > .assignee-picker > .assignee-menu {
+  .ticket-compose .assignee-picker > .assignee-menu {
     position-anchor: --draft-assignee; inset: auto auto calc(anchor(top) + 4px) anchor(left); position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
     max-height: min(360px, calc(50dvh - 32px));
   }

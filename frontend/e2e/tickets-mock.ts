@@ -60,7 +60,7 @@ const owned = (id: string) => {
   return person ? { owner: person.id, owner_name: person.name, owner_mine: person.id === self } : { owner: undefined, owner_name: undefined, owner_mine: false };
 };
 
-export async function mockTickets(page: Page, rows: Row[], principal?: string, choices = agents): Promise<Ticketing> {
+export async function mockTickets(page: Page, rows: Row[], principal?: string, choices = agents, repositories?: string[]): Promise<Ticketing> {
   const state: Ticketing = { rows, created: [], agentPuts: [], ownerPuts: [], cancels: [], completes: [], fieldPuts: [] };
   const jobs = new Map<string, Job[]>();
   const find = (id: string) => state.rows.find((row) => row.id === id);
@@ -70,7 +70,7 @@ export async function mockTickets(page: Page, rows: Row[], principal?: string, c
       let response, body;
       try { response = await route.fetch(); body = await response.json(); }
       catch { return; } // The page closed or navigated while this read was in flight.
-      await route.fulfill({ response, json: { ...body, principal_id: principal ?? body.principal_id, agents: choices, execution_ready: true } });
+      await route.fulfill({ response, json: { ...body, ...(repositories && { repositories }), principal_id: principal ?? body.principal_id, agents: choices, execution_ready: true } });
     });
   }
   await page.route('**/ui/api/v1/people', (route) => route.fulfill({ json: { people } }));

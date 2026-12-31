@@ -56,10 +56,21 @@ function reports(steps: TicketStep[]) {
   return checks.slice(Math.max(0, start));
 }
 
+// reportsInCriteria gives the checks whose proof stands beside the criteria. While an agent works again, there are none.
+function reportsInCriteria(steps: TicketStep[]) {
+  return steps.at(-1)?.report ? reports(steps) : [];
+}
+
+// EarlierProof keeps the proof of a check in the discussion when the criteria do not show it.
+export function EarlierProof({ thread, step }: { thread: Thread; step: TicketStep }) {
+  const steps = thread.steps ?? [], beside = reportsInCriteria(steps).includes(step);
+  return step.report?.results.filter(result => !beside || !thread.criteria?.some(row => row.id === result.id)).map(result => <span key={result.id} className="step-proof">
+    <strong>{result.passed ? 'Passed' : 'Needs changes'}</strong> · {result.proof}
+  </span>);
+}
+
 export function CriterionProof({ steps, row }: { steps: TicketStep[]; row: Criterion }) {
-  const checks = reports(steps);
-  const last = checks.at(-1);
-  if (!last) return null;
+  const checks = reportsInCriteria(steps);
   const results = checks.map((step, index) => {
     const result = step.report?.results.find(item => item.id === row.id);
     if (!result) return null;

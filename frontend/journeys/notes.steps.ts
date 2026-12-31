@@ -237,13 +237,9 @@ Then('the note {string} in {string} still says {string}', async ({ page }, title
   await noteSays(page, words);
 });
 
-const keep = async (page: Page) => {
-  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
-};
 When('I keep what the agent did in {string}', async ({ page }, title: string) => {
   await page.getByRole('main').getByRole('button', { name: title, exact: true }).click();
-  await keep(page);
+  await page.getByRole('button', { name: 'Approve these changes', exact: true }).click();
 });
 When('I let the agent combine the changes', async ({ page }) => {
   await page.getByRole('button', { name: 'Combine the changes', exact: true }).click();
@@ -254,6 +250,6 @@ Then('the result says {string}', async ({ page }, words: string) => {
   await expect(page.getByRole('main').getByText(words, { exact: true })).toBeVisible();
 });
 Then('I can keep the combined changes', async ({ page }) => {
-  await keep(page);
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await expect(page.getByRole('main').getByText('Kept. These changes are now in your notes.')).toBeVisible();
 });

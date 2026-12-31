@@ -122,12 +122,13 @@ Feature: Tickets from the first idea to done
     Then the ticket is done
     And the note "Peas" in "Garden" says "Sow in March."
 
+  @issue-1245 @phone
   Scenario: Read a long note from the agent and keep it from where I am
     When I ask for "Write the sowing calendar"
     Then the agent answers "I wrote the sowing calendar."
     When I read the changes from the first line
-    Then Keep is in sight, though the changes go on below
-    When I keep the result without scrolling
+    Then Approve is in sight, though the changes go on below
+    When I approve once without scrolling
     Then the ticket is done
     And the note "Calendar" in "Garden" says "Week 1: sow a row of beans."
 

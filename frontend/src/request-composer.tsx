@@ -9,6 +9,7 @@ import { ListError } from './page';
 import { Hint } from './hint';
 import { IconButton } from './icons';
 import { Sheet, useShortcut } from './layer';
+import { practiceProject } from './first-request';
 import { CheckPicker } from './ticket-steps';
 import { Face } from './face';
 import type { AgentChoice } from './agent-field';
@@ -147,7 +148,8 @@ export function RequestComposer({ repositories, agents, people, peopleLoaded, pe
   const [startGoal, setStartGoal] = useState<GoalRef>();
   const label = useFolderLabel();
   const { remember } = useRecentFolders();
-  const repository = project || (repositories?.length === 1 ? repositories[0] : '');
+  const choices = repositories?.length === 1 ? repositories : repositories?.filter(name => name !== practiceProject);
+  const repository = project || (choices?.length === 1 ? choices[0] : '');
   // Words keep the project they were written for, also when Factory chose it. Only an empty form follows the list.
   if (!project && repository && hasWords) setProject(repository);
   // The list can change while the form is open. A pick it no longer has is dropped, never passed on to who is left.

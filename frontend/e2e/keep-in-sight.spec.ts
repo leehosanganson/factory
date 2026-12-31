@@ -11,8 +11,8 @@ import { expectNothingBroken } from './awkward-samples.js';
 // | A long page, every width and place                  | Keep stays in sight while a long page scrolls                |
 // | 40 pages, very long names, 30 criteria              | a crowded ticket shows Keep at once                          |
 // | Two places to keep                                  | only the row offers Keep, the own page of the review has its own |
-// | Kept with the mouse or the keyboard                 | Keep asks in the row, finishes the ticket and moves the focus |
-// | A second press of Enter, a double click             | a second press keeps nothing                                 |
+// | Kept with the mouse or the keyboard                 | Approve saves in the row, finishes the ticket and moves the focus |
+// | A second press of Enter, a double click             | a double press saves only once                                 |
 // | Undo; Undo when nothing was kept                    | Undo takes the pages back and the row does not offer them again |
 // | Kept, but the ticket stays open                     | a ticket that stays open after Keep offers Complete          |
 // | Review still loading                                | the row does not move while the review loads                 |
@@ -88,7 +88,7 @@ async function openNotes(page: Page, options: Parameters<typeof openReview>[1] =
 }
 const row = (page: Page) => review(page).locator('.ticket-choice');
 const inRow = (page: Page, name: string) => row(page).getByRole('button', { name, exact: true });
-const keep = (page: Page) => inRow(page, 'Keep these changes');
+const keep = (page: Page) => inRow(page, 'Approve these changes');
 const link = (page: Page) => row(page).getByRole('link', { name: 'Review changes', exact: true });
 const question = (page: Page) => row(page).getByRole('group');
 const changes = (page: Page) => review(page).getByRole('region', { name: 'Review', exact: true });
@@ -131,7 +131,7 @@ for (const [width, height] of sizes) test(`Keep stays in sight while a long page
       for (const target of [link(page), inRow(page, 'Send back'), keep(page)]) expect(await inSight(page, target), `${place} ${part}`).toBe(true);
     }
     await expect(row(page)).toContainText('Success criteria 2 of 3');
-    await expect(keep(page)).toHaveText('Keep');
+    await expect(keep(page)).toHaveText('Approve');
     expect((await box(row(page))).height).toBeLessThan(width === 390 ? 125 : 66);
     await scrollTo(page, 0);
     await press(page, link(page));
@@ -176,11 +176,10 @@ test('the review on its own page keeps its button', async ({ page }) => {
   await page.evaluate(() => { location.hash = '#notebook/garden/result/run-1'; });
   const own = page.locator('.review-screen');
   await own.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await own.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect.poll(() => notes.calls).toContain('run-1 keep');
 });
 
-for (const keyboard of [false, true]) for (const width of [390, 1440]) test(`Keep asks in the row, finishes the ticket and moves the focus: ${keyboard ? 'keyboard' : 'mouse'} at ${width}`, async ({ page }) => {
+for (const keyboard of [false, true]) for (const width of [390, 1440]) test(`Approve saves in the row, finishes the ticket and moves the focus: ${keyboard ? 'keyboard' : 'mouse'} at ${width}`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   const { notes } = await openNotes(page);
   await scrollTo(page, .3);
@@ -189,17 +188,7 @@ for (const keyboard of [false, true]) for (const width of [390, 1440]) test(`Kee
     await inRow(page, name).focus();
     await page.keyboard.press('Enter');
   };
-  await use('Keep these changes');
-  await expect(question(page)).toBeFocused();
-  await expect(question(page)).toHaveAccessibleName('Keep these changes in your notes. You can restore the version before this from History.');
-  await expect(question(page)).toBeInViewport({ ratio: 1 });
-  await expect(inRow(page, 'Send back')).toHaveCount(0);
-  await expect(keep(page)).toHaveCount(0);
-  await use('Cancel');
-  await expect(keep(page)).toBeFocused();
-  expect(notes.calls).not.toContain('run-1 keep');
-  await use('Keep these changes');
-  await use('Yes, keep these changes');
+  await use('Approve these changes');
   await expect(outcome(page)).toHaveText('Done');
   await expect(row(page)).toHaveCount(0);
   // The words take the focus, so they are read, and Undo is the next stop.
@@ -209,20 +198,13 @@ for (const keyboard of [false, true]) for (const width of [390, 1440]) test(`Kee
   expect(notes.calls.filter(call => call === 'run-1 keep')).toHaveLength(1);
 });
 
-test('a second press keeps nothing', async ({ page }) => {
+for (const keyboard of [false, true]) test(`a double press saves only once: ${keyboard ? 'keyboard' : 'mouse'}`, async ({ page }) => {
   const { notes } = await openNotes(page);
-  const at = await box(keep(page));
-  await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2);
-  await expect(question(page)).toBeVisible();
-  await inRow(page, 'Cancel').click();
-  await keep(page).focus();
-  await page.keyboard.press('Enter');
-  await expect(question(page)).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(question(page)).toBeVisible();
-  expect(notes.calls).not.toContain('run-1 keep');
-  const yes = await box(inRow(page, 'Yes, keep these changes'));
-  await page.mouse.dblclick(yes.x + yes.width / 2, yes.y + yes.height / 2);
+  if (keyboard) {
+    await keep(page).focus();
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+  } else await keep(page).dblclick();
   await expect(outcome(page)).toHaveText('Done');
   expect(notes.calls.filter(call => call === 'run-1 keep')).toHaveLength(1);
 });
@@ -230,7 +212,6 @@ test('a second press keeps nothing', async ({ page }) => {
 test('Undo takes the pages back and the row does not offer them again', async ({ page }) => {
   await openNotes(page);
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(outcome(page)).toHaveText('Ready to review');
   await expect(changes(page).getByText('The pages show the versions from before this was kept.')).toBeVisible();
@@ -241,7 +222,6 @@ test('Undo takes the pages back and the row does not offer them again', async ({
 test('Undo of nothing: the pages were restored by someone else', async ({ page }) => {
   const { notes } = await openNotes(page);
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   notes.refuse['restore-before'] = refusal('result_not_kept', 'These changes are not in your notes, so there is nothing to restore.');
   await toast(page).getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(toast(page)).toContainText('there is nothing to restore');
@@ -250,7 +230,6 @@ test('Undo of nothing: the pages were restored by someone else', async ({ page }
 test('a ticket that stays open after Keep offers Complete', async ({ page }) => {
   await openNotes(page, {}, { stays: true });
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(toast(page)).toContainText(kept);
   await expect(toast(page).locator('[data-outcome]')).toBeFocused();
   await expect(inRow(page, 'Complete')).toBeInViewport({ ratio: 1 });
@@ -297,7 +276,6 @@ test('a clash is said in the row and offers Combine', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { notes } = await openNotes(page, {}, { refuse: { keep: refusal('notebook_changes_clash', 'Changed.', ['pages/beans.md']) } });
   await press(page, keep(page));
-  await press(page, inRow(page, 'Yes, keep these changes'));
   const clash = row(page).locator('[data-message="error"]');
   await expect(clash).toContainText('Your pages changed while Factory was working');
   await expect(clash).toBeFocused();
@@ -322,7 +300,6 @@ for (const [choice, name, yes, left] of [
 ] as const) test(`hand choices stay beside the changes: ${choice}`, async ({ page }) => {
   const { notes } = await openNotes(page, {}, { refuse: { keep: refusal('notebook_changes_clash', 'Changed.', ['pages/beans.md']), combine: refusal('combine_limit', 'Twice.') } });
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await inRow(page, 'Combine the changes').click();
   await inRow(page, 'Yes, combine the changes').click();
   await expect(changes(page).getByRole('region')).toBeFocused();
@@ -349,13 +326,16 @@ for (const [choice, name, yes, left] of [
   notes.refuse = { keep: refusal('result_handled', 'You kept your own pages, so this result is done.') };
   await page.reload();
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(row(page).getByText('You kept your own pages, so this result is done.')).toBeFocused();
   await expect(outcome(page)).toHaveText('Ready to review');
 });
 
 const problem = "This page can't be kept because it has a link outside the notebook. Discard these changes, then ask again.";
+const partial = { pages: [changed('Beans', 40), changed('Links', 1, { problem, regions: [] })] };
+const keepPart = (page: Page) => inRow(page, 'Keep 1 page that can be kept');
+
 test('the row offers only what can be kept', async ({ page }) => {
+
   await page.setViewportSize({ width: 390, height: 844 });
   const { notes } = await openNotes(page, {}, { pages: [changed('Beans'), changed('Peas'), changed('Links', 1, { problem })] });
   await expect(keep(page)).toHaveCount(0);
@@ -385,8 +365,7 @@ for (const fails of [false, true]) test(`the pages changed before Keep${fails ? 
   }
   await expect(keep(page)).toBeEnabled();
   await expect(row(page)).toContainText(message);
-  await keep(page).click();
-  await expect(question(page)).not.toContainText('left out');
+  await expect(question(page)).toHaveCount(0);
   expect(notes.calls.filter(call => call.endsWith(' keep'))).toHaveLength(1);
 });
 
@@ -399,8 +378,8 @@ test('when no page can be kept the row has only Send back', async ({ page }) => 
 
 for (const settled of ['kept', 'discarded'] as const) for (const asked of [false, true]) test(`a result settled elsewhere cannot be kept here: ${settled}${asked ? ', question open' : ''}`, async ({ page }) => {
   const events = await mockEvents(page);
-  const { notes, mock } = await openNotes(page);
-  await keep(page).click();
+  const { notes, mock } = await openNotes(page, {}, partial);
+  await keepPart(page).click();
   if (!asked) await inRow(page, 'Cancel').click();
   if (settled === 'kept') { notes.kept = true; notes.stays = true; } else notes.gone = true;
   mock.thread = { ...mock.thread, updated_at: '2026-12-21T12:00:00Z' };
@@ -416,8 +395,8 @@ for (const settled of ['kept', 'discarded'] as const) for (const asked of [false
 
 test('reopening the ticket does not reopen the question', async ({ page }) => {
   const events = await mockEvents(page);
-  const { mock } = await openNotes(page);
-  await keep(page).click();
+  const { mock } = await openNotes(page, {}, partial);
+  await keepPart(page).click();
   await expect(question(page)).toBeVisible();
   mock.thread = { ...mock.thread, completed_at: at };
   await events.send([requestID]);
@@ -426,14 +405,13 @@ test('reopening the ticket does not reopen the question', async ({ page }) => {
   await events.send([requestID]);
   await expect(outcome(page)).toHaveText('Ready to review');
   await expect(question(page)).toHaveCount(0);
-  await expect(keep(page)).toBeVisible();
+  await expect(keepPart(page)).toBeVisible();
 });
 
 test('a clash settled elsewhere leaves only the kept outcome', async ({ page }) => {
   const events = await mockEvents(page);
   const { notes, mock } = await openNotes(page, {}, { refuse: { keep: refusal('notebook_changes_clash', 'Changed.', ['pages/beans.md']) } });
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   const clash = page.getByText('Your pages changed while Factory was working');
   await expect(clash).toBeVisible();
   notes.kept = true;
@@ -445,8 +423,8 @@ test('a clash settled elsewhere leaves only the kept outcome', async ({ page }) 
 
 test('a ticket finished elsewhere closes the question', async ({ page }) => {
   const events = await mockEvents(page);
-  const { notes, mock } = await openNotes(page);
-  await keep(page).click();
+  const { notes, mock } = await openNotes(page, {}, partial);
+  await keepPart(page).click();
   notes.kept = true;
   mock.thread = { ...mock.thread, updated_at: '2026-12-21T12:00:00Z', completed_at: at };
   await events.send([requestID]);
@@ -466,7 +444,6 @@ for (const [code, words, answer] of ends) for (const shown of ['All', 'Comments'
   await openNotes(page, {}, { refuse: { keep: answer ?? refusal(code, words) } });
   await review(page).getByRole('button', { name: shown, exact: true }).click();
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(row(page).getByText(words)).toBeFocused();
   await expect(row(page).getByText(words)).toBeInViewport({ ratio: 1 });
   await expect(review(page).getByText(words)).toHaveCount(1);
@@ -480,10 +457,9 @@ test('a refusal because someone else kept it stays in the row of the finished ti
   const words = 'These changes are already in your notes.';
   const { notes, mock } = await openNotes(page, {}, { refuse: { keep: refusal('result_kept', words) } });
   await review(page).getByRole('button', { name: 'Comments', exact: true }).click();
-  await keep(page).click();
   notes.kept = true;
   mock.thread = { ...mock.thread, completed_at: at };
-  await inRow(page, 'Yes, keep these changes').click();
+  await keep(page).click();
   await expect(outcome(page)).toHaveText('Done');
   await expect(row(page).getByText(words)).toBeFocused();
   await expect(row(page).getByRole('button')).toHaveCount(0);
@@ -493,7 +469,6 @@ test('a refusal leaves the row when the ticket is finished', async ({ page }) =>
   const events = await mockEvents(page);
   const { mock } = await openNotes(page, {}, { refuse: { keep: refusal('result_superseded', 'A newer result took the place of this one.') } });
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(row(page).locator('[data-message="error"]')).toBeFocused();
   mock.thread = { ...mock.thread, updated_at: '2026-12-21T12:00:00Z', completed_at: at };
   await events.send([requestID]);
@@ -507,7 +482,6 @@ test('a refusal stands above Approve', async ({ page }) => {
     { refuse: { keep: refusal('result_superseded', 'A newer result took the place of this one.') } });
   await review(page).getByRole('button', { name: 'Comments', exact: true }).click();
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(row(page).getByText('A newer result took the place of this one.')).toBeFocused();
   await row(page).getByRole('button', { name: 'Approve earlier result', exact: true }).click();
   await expect.poll(() => mock.merges).toBe(1);
@@ -518,7 +492,6 @@ test('a refused Combine is said while only comments are shown', async ({ page })
   await openNotes(page, {}, { refuse: { keep: refusal('notebook_changes_clash', 'Changed.', ['pages/beans.md']), combine: refusal('combine_limit', 'Twice.') } });
   await review(page).getByRole('button', { name: 'Comments', exact: true }).click();
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await inRow(page, 'Combine the changes').click();
   await inRow(page, 'Yes, combine the changes').click();
   await expect(row(page).getByText('Factory has tried to combine these twice.')).toBeFocused();
@@ -530,8 +503,8 @@ for (const status of ['running', 'failed'] as const) test(`a late combine answer
   let go = () => {};
   const held = new Promise<void>(done => { go = done; });
   await page.route('**/ui/api/v1/jobs/combine-1', async route => { await held; await route.fulfill({ json: { id: 'combine-1', status, created_at: at, updated_at: at } }); });
-  const { notes } = await openNotes(page, {}, { combine: 'combine-1' });
-  await keep(page).click();
+  const { notes } = await openNotes(page, {}, { ...partial, combine: 'combine-1' });
+  await keepPart(page).click();
   await expect(question(page)).toBeFocused();
   go();
   await expect(question(page)).toHaveCount(0);
@@ -546,21 +519,19 @@ test('a failed Keep is said in the row and can be tried again', async ({ page })
   await page.setViewportSize({ width: 390, height: 844 });
   const { notes } = await openNotes(page, {}, { refuse: { keep: { status: 503, json: { error: { code: 'unavailable', message: 'The computer with your notes is not connected.' } } } } });
   await press(page, keep(page));
-  await press(page, inRow(page, 'Yes, keep these changes'));
   const error = row(page).locator('[data-message="error"]');
   await expect(error).toHaveText('The computer with your notes is not connected.');
   await expect(error).toBeFocused();
   await expect(review(page).locator('[data-message="error"]')).toHaveCount(1);
   notes.refuse = {};
   await press(page, keep(page));
-  await press(page, inRow(page, 'Yes, keep these changes'));
   await expect(outcome(page)).toHaveText('Done');
 });
 
 for (const status of ['running', 'succeeded'] as const) test(`a newer run closes the question: ${status}`, async ({ page }) => {
   const events = await mockEvents(page);
-  const { notes, mock } = await openNotes(page);
-  await keep(page).click();
+  const { notes, mock } = await openNotes(page, {}, partial);
+  await keepPart(page).click();
   await expect(question(page)).toBeVisible();
   notes.pages = [changed('Peas')];
   mock.jobs = [...mock.jobs, note({ id: 'run-2', status, reply: 'Wrote about peas.', ...(status === 'running' && { reply: undefined, changes: undefined }) })];
@@ -571,7 +542,6 @@ for (const status of ['running', 'succeeded'] as const) test(`a newer run closes
   await expect(changes(page).filter({ hasText: 'Peas' })).toHaveCount(1);
   await expect(keep(page)).toBeEnabled();
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(outcome(page)).toHaveText('Done');
   expect(notes.calls).toContain('run-2 keep');
   expect(notes.calls).not.toContain('run-1 keep');
@@ -580,10 +550,11 @@ for (const status of ['running', 'succeeded'] as const) test(`a newer run closes
 test('a late answer about the older result changes nothing', async ({ page }) => {
   const events = await mockEvents(page);
   const { notes, mock } = await openNotes(page);
-  await keep(page).click();
   let go = () => {};
   await page.route('**/results/run-1/keep', async route => { await new Promise<void>(done => { go = done; }); await route.fulfill(refusal('notebook_changes_clash', 'Changed.', ['pages/beans.md'])); });
-  await inRow(page, 'Yes, keep these changes').click();
+  const started = page.waitForRequest('**/results/run-1/keep');
+  await keep(page).click();
+  await started;
   mock.jobs = [...mock.jobs, note({ id: 'run-2', reply: 'Wrote about peas.' })];
   mock.thread = { ...mock.thread, updated_at: '2026-12-21T12:00:00Z' };
   await events.send([requestID]);
@@ -594,7 +565,6 @@ test('a late answer about the older result changes nothing', async ({ page }) =>
   await expect(keep(page)).toBeEnabled();
   await expect(row(page).locator('[data-message]')).toHaveCount(0);
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(outcome(page)).toHaveText('Done');
   expect(notes.calls).toContain('run-2 keep');
 });
@@ -610,7 +580,6 @@ for (const [name, last, thread] of [
   await expect(changes(page)).toBeFocused();
   await expect(changes(page)).toBeInViewport();
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(outcome(page)).toHaveText('Done');
   expect(notes.calls).toContain('run-1 keep');
 });
@@ -623,7 +592,7 @@ for (const [name, last, thread] of [
   const jobs = [...(change ? [code('run-1')] : []), note({ id: 'run-2' }), note(last)];
   const { notes } = await openNotes(page, { thread, jobs, entries: [said('run-1', 'Changed the greeting.'), said('run-2', reply), said('run-3', last.reply)] },
     { load: { status: 502, json: { error: { code: 'bad_gateway', message: 'x' } } }, hold: new Promise<void>(done => { go = done; }) });
-  const approve = review(page).getByRole('button', { name: /^Approve/ });
+  const approve = review(page).getByRole('button', { name: /^Approve earlier result/ });
   await expect(keep(page)).toBeDisabled();
   await expect(approve).toHaveCount(0);
   go();
@@ -647,7 +616,6 @@ for (const settled of ['kept', 'gone'] as const) for (const change of [false, tr
 test('the row keeps the newest result', async ({ page }) => {
   const { notes } = await openNotes(page, { jobs: [note(), note({ id: 'run-2', reply: 'Second.' }), note({ id: 'run-3', reply: 'Third.' })], entries: [said('run-1', reply), said('run-2', 'Second.'), said('run-3', 'Third.')] });
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(outcome(page)).toHaveText('Done');
   expect(notes.calls.filter(call => call.endsWith(' keep'))).toEqual(['run-3 keep']);
 });
@@ -655,10 +623,9 @@ test('the row keeps the newest result', async ({ page }) => {
 test('notes are decided before an earlier change to code', async ({ page }) => {
   const { mock } = await openNotes(page, { jobs: [code('run-1'), note({ id: 'run-2' })], entries: [said('run-1', 'Changed the greeting.'), said('run-2', reply)] }, { stays: true });
   await expect(keep(page)).toBeVisible();
-  await expect(review(page).getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+  await expect(review(page).getByRole('button', { name: /^Approve earlier result/ })).toHaveCount(0);
   await expect(row(page).locator('.check-mark')).toHaveCount(0);
   await keep(page).click();
-  await inRow(page, 'Yes, keep these changes').click();
   await expect(keep(page)).toHaveCount(0);
   await row(page).getByRole('button', { name: 'Approve earlier result', exact: true }).click();
   await expect.poll(() => mock.merges).toBe(1);
@@ -685,11 +652,11 @@ for (const [name, set] of Object.entries(quiet)) test(`nothing is pinned when no
 });
 
 test('Review changes brings the changes back', async ({ page }) => {
-  await openNotes(page);
+  await openNotes(page, {}, partial);
   await review(page).getByRole('button', { name: 'Comments', exact: true }).click();
   await expect(changes(page)).toHaveCount(0);
-  await expect(keep(page)).toBeEnabled();
-  await keep(page).click();
+  await expect(keepPart(page)).toBeEnabled();
+  await keepPart(page).click();
   await expect(question(page)).toBeFocused();
   await inRow(page, 'Cancel').click();
   await link(page).click();
@@ -714,11 +681,11 @@ for (const [width, height] of sizes) test(`Send back is in the row and not besid
 
 test('on a low window the row is the last line', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
-  await openNotes(page);
+  await openNotes(page, {}, partial);
   await expect(row(page)).toHaveCSS('position', 'static');
-  await keep(page).click();
+  await keepPart(page).click();
   await expect(question(page)).toBeInViewport({ ratio: 1 });
-  await expect(inRow(page, 'Yes, keep these changes')).toBeInViewport({ ratio: 1 });
+  await expect(inRow(page, 'Yes, keep the 1 page')).toBeInViewport({ ratio: 1 });
 });
 
 for (const [name, width, size] of [['text at 200%', 390, '32px'], ['320px', 320, '16px']] as const) test(`the row fits larger text and a very narrow page: ${name}`, async ({ page }) => {
@@ -737,7 +704,7 @@ for (const [name, width, size] of [['390px', 390, '16px'], ['320px', 320, '16px'
   const eleven = Array.from({ length: 11 }, (_, i) => changed('Beans ' + (i + 1)));
   await openNotes(page, { criteria: criteria(30, 12) }, step === 'pages' ? { pages: [...eleven, changed('Links', 1, { problem })] } : { refuse: { keep: refusal('notebook_changes_clash', 'Changed.', ['pages/beans.md']) } });
   await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
-  if (step === 'clash') { await keep(page).click(); await inRow(page, 'Yes, keep these changes').click(); }
+  if (step === 'clash') { await keep(page).click(); }
   const button = inRow(page, step === 'clash' ? 'Combine the changes' : 'Keep 11 pages that can be kept');
   await expect(button).toHaveText(step === 'clash' ? 'Combine' : 'Keep 11 pages');
   if (step === 'clash') expect(await row(page).locator('.review-confirm p').evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
@@ -762,8 +729,5 @@ test('the row is usable by keyboard and named', async ({ page }) => {
   await expect(inRow(page, 'Send back')).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(keep(page)).toBeFocused();
-  for (const ask of [false, true]) {
-    if (ask) await page.keyboard.press('Enter');
-    expect((await new AxeBuilder({ page }).include('.ticket-choice').withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
-  }
+  expect((await new AxeBuilder({ page }).include('.ticket-choice').withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
 });
