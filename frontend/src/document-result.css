@@ -1,5 +1,5 @@
 /* A document in a ticket's result: a page inside a hairline, with room at its left for the control that adds a note. */
-.document-result { --page-edge: 20px; margin: 4px 0 var(--space-2); padding: 18px var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
+.document-result { --page-edge: 20px; margin: var(--space-1) 0 var(--space-2); padding: 18px var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
 .document-result[data-notes] { --page-edge: 34px; }
 .document-result > .markdown { max-width: 720px; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); line-height: 1.6; }
 .document-result .document-block { position: relative; min-width: 0; margin-left: calc(-1 * var(--page-edge)); padding-left: var(--page-edge); }

@@ -33,7 +33,7 @@
     --title-line: 1.625rem; --bar: calc(var(--button-height) + var(--space-8));
     --side-top: calc(var(--bar) + (var(--title-line) - var(--button-height)) / 2 - 4px);
     display: block; grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: var(--side-top);
-    margin-top: calc(var(--side-top) - var(--bar)); padding: 4px var(--space-2) var(--space-1) var(--space-4);
+    margin-top: calc(var(--side-top) - var(--bar)); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
     max-height: calc(100dvh - var(--ticket-top) - var(--side-top) - var(--space-8) - 20px); overflow: hidden auto;
   }
   /* The row with Approve stands below .ticket-body. The side reaches down beside it, so it does not move at the end. */

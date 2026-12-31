@@ -8,12 +8,12 @@
   }
   .phone-bar {
     inset: 0 auto 0 0; width: var(--sidebar-width); flex-direction: column;
-    padding: max(12px, env(safe-area-inset-top)) 9px max(12px, env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    padding: max(var(--space-3), env(safe-area-inset-top)) 9px max(var(--space-3), env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
     border: 0; border-right: 1px solid var(--line); background: var(--sunk); overflow-y: auto;
   }
   .phone-bar :is(button, a) { flex: none; }
   .phone-bar .rail-search { display: grid; }
-  .phone-bar .phone-icon .count-badge { left: 12px; right: auto; top: -8px; bottom: auto; min-width: 18px; padding: 0 4px; font-size: var(--meta); line-height: 18px; }
+  .phone-bar .phone-icon .count-badge { left: 12px; right: auto; top: -8px; bottom: auto; min-width: 18px; padding: 0 var(--space-1); font-size: var(--meta); line-height: 18px; }
   .workbench .selection-action { left: var(--sidebar-width); }
   .workbench .notice-row .notice-title { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); row-gap: 0; }
   .workbench .notice-row .notice-ask { grid-area: 2 / 1; }
@@ -23,8 +23,8 @@
 
 @media screen and (width >= 941px) and (any-pointer: coarse) {
   .workbench { --shell-gap: calc(max(7px, env(safe-area-inset-top)) + max(7px, env(safe-area-inset-bottom))); --sidebar-width: calc(clamp(168px, 15vw, 208px) + env(safe-area-inset-left)); margin-right: max(7px, env(safe-area-inset-right)); margin-block: max(7px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-bottom)); }
-  .sidebar { padding: max(6px, env(safe-area-inset-top)) 8px max(6px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); gap: 2px; }
-  .sidebar .project-nav { margin-top: 4px; }
+  .sidebar { padding: max(6px, env(safe-area-inset-top)) var(--space-2) max(6px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); gap: 2px; }
+  .sidebar .project-nav { margin-top: var(--space-1); }
   .sidebar .project-nav-list { gap: 0; }
   .workbench main:has(> .calendar-page) { margin-bottom: 0; }
   .workbench .calendar-month, .workbench .calendar-week { height: calc(100dvh - var(--page-head-height, 61px) - var(--shell-gap) - var(--space-3)); }
@@ -44,9 +44,9 @@
   .workbench .assignee-link, .project-section-head a, .folder-caption a, .project-links a, .project-open {
     display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
   }
-  .ticket-label .assignee-link, .ticket-label .assignee-picker.is-compact .assignee-trigger { justify-content: center; margin: -8px -9px; }
+  .ticket-label .assignee-link, .ticket-label .assignee-picker.is-compact .assignee-trigger { justify-content: center; margin: calc(-1 * var(--space-2)) -9px; }
   .discussion-byline a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; }
-  .workbench .draft-chips :is(button.draft-chip, .select-trigger, .assignee-trigger) { padding-inline: 8px; }
+  .workbench .draft-chips :is(button.draft-chip, .select-trigger, .assignee-trigger) { padding-inline: var(--space-2); }
   .workbench .notice-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) calc(2 * var(--face-size) + 4px) 4em 5.5em; }
   .workbench .notice-row .notice-answer { grid-column: 5; width: 100%; }
   .project-paper .markdown :is(td, th) { white-space: normal; overflow-wrap: anywhere; }
@@ -63,7 +63,7 @@
   .workbench .calendar-month .calendar-more { left: auto; right: 0; max-width: calc(100% - 44px); overflow: hidden; }
   .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, max(22%, 13rem)) minmax(0, 1fr); }
   .schedules-panel .schedule-mark { height: 44px; padding-top: 0; }
-  .command-menu #commands { padding-bottom: 8px; scroll-padding-block: 28px; mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block); }
+  .command-menu #commands { padding-bottom: var(--space-2); scroll-padding-block: 28px; mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent); animation: list-fade linear; animation-timeline: scroll(self block); }
 }
 @property --fade-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
 @property --fade-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }

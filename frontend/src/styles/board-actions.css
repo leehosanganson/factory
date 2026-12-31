@@ -61,7 +61,7 @@
 }
 
 /* One status chip for every request and run status: the table's word, coloured by its tone (status.tsx). */
-.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: 999px; font-size: var(--text); font-weight: 500; }
+.status-chip { display: inline-flex; align-items: center; padding: 2px var(--space-2); border-radius: var(--radius-pill); font-size: var(--text); font-weight: 500; }
 .status-chip[data-tone="warn"] { color: var(--warn); background: var(--warn-tint); }
 .status-chip[data-tone="accent"] { color: var(--accent); background: var(--accent-tint); }
 .status-chip[data-tone="review"] { color: var(--review); background: color-mix(in srgb, var(--review) 9%, var(--panel)); }
@@ -82,7 +82,7 @@
   --enter-scale: 1;
   position: fixed; z-index: 30; bottom: calc(var(--phone-bar-height, env(safe-area-inset-bottom)) + 16px);
   inset-inline: var(--sidebar-width, 0px) 0; margin-inline: auto; width: fit-content; max-width: min(440px, 100% - 32px);
-  display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 6px 12px; min-height: 48px;
+  display: flex; align-items: center; gap: var(--space-2) var(--space-3); flex-wrap: wrap; padding: 6px var(--space-3); min-height: 48px;
   border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow); color: var(--ink);
 }
 /* Above the row with Approve, which stays at the bottom of an open ticket. */
@@ -91,21 +91,21 @@
 .action-toast[data-toast="error"] { border-color: var(--bad-line); background: var(--bad-tint); }
 .action-toast > p { flex: 1 1 10rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .action-toast > p:focus { outline: none; }
-.action-toast .toast-undo { display: inline-flex; align-items: center; gap: var(--space-1); padding: 4px 8px; margin-left: auto; }
+.action-toast .toast-undo { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); margin-left: auto; }
 .frame-messages { margin-bottom: var(--space-4); }
 .peek-messages { padding: var(--space-3) var(--space-6) 0; }
 @media (max-width: 1199px) { .peek-messages { padding: var(--space-3) var(--space-4) 0; } }
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */
-.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 4px; border: 0; border-radius: 999px; background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the details row; the time caption gives way to it. A Backlog line has no chip, so it keeps its time. */
-.workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: -4px; }
+.workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: calc(-1 * var(--space-1)); }
 .workbench .ticket-label:not(.backlog-list .ticket-label) > .undo-chip ~ .ticket-when { display: none; }
 /* On a notebook result the chip sits on its own row, lined up with the words above it, with its full 44px. */
 .review-state:has(> .undo-chip) { flex-direction: column; align-items: flex-start; gap: 0; }
-.review-state > .undo-chip { margin-block: 0; margin-inline-start: -4px; }
+.review-state > .undo-chip { margin-block: 0; margin-inline-start: calc(-1 * var(--space-1)); }
 /* The card draws its title's focus ring around the whole card, so the action bar inside the card never covers it. */
 .workbench .request-card > .ticket-open:focus-visible { outline: none; box-shadow: none; }
 .workbench .request-card:has(> .ticket-open:focus-visible) {
@@ -133,7 +133,7 @@ textarea::-webkit-resizer { background: transparent; }
   :is(.assignee-sheet, .request-composer) > .sheet-handle { display: grid; }
 }
 /* The bar of a sheet a finger pulls down. It takes the whole top edge, and the bar itself stays 4px high. */
-.sheet-handle { display: none; flex: none; place-items: start center; height: 26px; margin: -16px 0 0; padding-top: 10px; touch-action: none; cursor: ns-resize; }
+.sheet-handle { display: none; flex: none; place-items: start center; height: 26px; margin: calc(-1 * var(--space-4)) 0 0; padding-top: 10px; touch-action: none; cursor: ns-resize; }
 .sheet-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
 @media (min-width: 1200px) {
   .workbench:has(.request-peek:where(:not(.is-leaving *))) [data-page="requests"] .page-subtitle { display: none; }

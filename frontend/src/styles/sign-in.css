@@ -1,11 +1,11 @@
 /* Installing Factory: one calm control, shown only when the browser can install it or, on an iPhone or iPad, as the Home Screen line. */
 
 .install-app-menu { position: relative; }
-.install-app-menu summary { padding-inline: 8px; color: var(--ink-soft); font-size: .875rem; font-weight: 500; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.install-app-menu summary { padding-inline: var(--space-2); color: var(--ink-soft); font-size: .875rem; font-weight: 500; cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 .install-app-menu summary::-webkit-details-marker { display: none; }
 .install-app-menu summary:hover { color: var(--accent); }
-.install-app-pop { position: absolute; z-index: 20; bottom: calc(100% + 4px); right: 0; width: 100%; padding: 12px; font-size: .875rem; white-space: normal; }
-.install-app-pop p { margin: 0 0 8px; }
+.install-app-pop { position: absolute; z-index: 20; bottom: calc(100% + 4px); right: 0; width: 100%; padding: var(--space-3); font-size: .875rem; white-space: normal; }
+.install-app-pop p { margin: 0 0 var(--space-2); }
 
 /* Two-step sign-in: the code field reads like the app's code, and each error sits under its own field. */
 /* The app's code is one field drawn as six boxes. The field is a little wider than the boxes, and clip keeps the browser from scrolling the digits off them. */
@@ -33,18 +33,18 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 /* Setting it up: the code to scan, and beside it the two things that confirm it. */
 .github-settings .two-step-steps { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; gap: var(--space-4) var(--space-8); margin: var(--space-4) 0 0; padding: 0; list-style: none; }
 .github-settings .two-step-steps > li { margin: 0; }
-.two-step-qr { width: 100%; padding: 8px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.two-step-qr { width: 100%; padding: var(--space-2); background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .two-step-qr .phone-alerts-qr { max-width: none; }
 .two-step-open { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
-.two-step-key { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 8px 4px 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
+.two-step-key { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-1) var(--space-2) 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 .two-step-key code { display: grid; grid-template-columns: repeat(4, auto); gap: 2px .5em; font-family: var(--font-mono); font-size: .875rem; }
-.two-step-form { margin-top: 4px; }
+.two-step-form { margin-top: var(--space-1); }
 .two-step-steps .two-step-form { margin: 0; }
-.two-step-form > p { margin: 0 0 4px; }
+.two-step-form > p { margin: 0 0 var(--space-1); }
 .two-step-form > .github-subheading { margin-bottom: 0; }
-.two-step-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px 16px; margin: 12px 0; padding: 12px 14px; list-style: none; counter-reset: recovery-code; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.two-step-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(5, auto); grid-auto-flow: column; gap: 6px var(--space-4); margin: var(--space-3) 0; padding: var(--space-3) 14px; list-style: none; counter-reset: recovery-code; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .github-settings .two-step-codes li { margin: 0; }
-.two-step-codes li { display: grid; grid-template-columns: 3ch auto; gap: 8px; align-items: baseline; counter-increment: recovery-code; }
+.two-step-codes li { display: grid; grid-template-columns: 3ch auto; gap: var(--space-2); align-items: baseline; counter-increment: recovery-code; }
 .two-step-codes li::before { content: counter(recovery-code) "."; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .two-step-codes code { font-family: var(--font-mono); font-size: .875rem; user-select: all; }
 .two-step-left.is-low { color: var(--warn); font-weight: 500; }
@@ -58,7 +58,7 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 }
 /* The same service buttons sit below the password on sign-in and above it on invites. */
 .sign-in-providers { display: grid; gap: var(--space-4); margin-top: var(--space-4); }
-.sign-in-providers-divider { display: flex; align-items: center; gap: 12px; margin: 0; color: var(--muted); font-size: .875rem; }
+.sign-in-providers-divider { display: flex; align-items: center; gap: var(--space-3); margin: 0; color: var(--muted); font-size: .875rem; }
 .sign-in-providers-divider::before, .sign-in-providers-divider::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
 .entry-card:has(> #login-title):has(.sign-in-providers) { max-width: 352px; margin-inline: auto; padding: 0; background: transparent; border: 0; }
 .entry-card:has(.sign-in-providers) #login-title { text-align: left; margin: 0; }
@@ -71,18 +71,18 @@ input.two-step-code.is-recovery { max-width: 22ch; font-family: var(--font-mono)
 .linked-sign-in-identity svg { flex: none; }
 .sign-in-provider-row > button, .linked-sign-ins button { white-space: normal; overflow-wrap: anywhere; }
 .entry-page form .sign-in-providers + label { margin-top: 0; }
-.linked-sign-ins { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.linked-sign-ins > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.linked-sign-ins { display: grid; gap: 0; margin: var(--space-3) 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.linked-sign-ins > li { padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 /* The action keeps the right-hand column whether the row says "Linked as …" or "Not linked". */
-.linked-sign-in-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 16px; }
+.linked-sign-in-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2) var(--space-4); }
 .linked-sign-in-identity { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .linked-sign-in-label { color: var(--ink-soft); font-weight: 500; }
 .linked-sign-ins-settings input { min-height: 44px; }
-.linked-sign-in-confirm { margin-top: 8px; }
-.linked-sign-in-confirm > p { margin: 0 0 4px; }
+.linked-sign-in-confirm { margin-top: var(--space-2); }
+.linked-sign-in-confirm > p { margin: 0 0 var(--space-1); }
 .linked-sign-ins-settings input[aria-invalid="true"] { border-color: var(--bad); }
 
-.sign-in-providers-note { padding: 8px 12px; background: var(--sunk); border-radius: var(--radius); }
+.sign-in-providers-note { padding: var(--space-2) var(--space-3); background: var(--sunk); border-radius: var(--radius); }
 @media (max-width: 480px) {
   .linked-sign-in-row { grid-template-columns: minmax(0, 1fr); }
   .linked-sign-in-row > button { width: 100%; }

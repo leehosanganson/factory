@@ -2,7 +2,7 @@
 :is(.sidebar, .sidebar-scroll) > * { flex-shrink: 0; }
 .sidebar .project-nav { display: flex; flex-direction: column; flex-shrink: 1; min-height: 120px; padding-top: var(--space-1); }
 /* The space at the sides keeps the focus ring whole where the list cuts off what scrolls. */
-.project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 -4px; padding: 3px 4px; overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 24px; }
+.project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 calc(-1 * var(--space-1)); padding: 3px var(--space-1); overflow-y: auto; scrollbar-width: thin; scroll-padding-block: var(--space-6); }
 /* The names fade at an edge that hides more of them. */
 .project-nav-list:is([data-above], [data-below]) { mask-image: linear-gradient(transparent, #000 var(--above, 0px), #000 calc(100% - var(--below, 0px)), transparent); }
 .project-nav-list[data-above] { --above: 24px; }
@@ -11,28 +11,28 @@
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
 .project-nav a[aria-current] .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
-.project-skip { position: absolute; left: 16px; top: 8px; transform: translateY(-200%); background: var(--raised); padding: 12px; z-index: 1; }
-.project-skip:focus { position: fixed; transform: none; padding: 12px 16px; border-radius: var(--radius); }
+.project-skip { position: absolute; left: 16px; top: 8px; transform: translateY(-200%); background: var(--raised); padding: var(--space-3); z-index: 1; }
+.project-skip:focus { position: fixed; transform: none; padding: var(--space-3) var(--space-4); border-radius: var(--radius); }
 .project-page .page-head { grid-template-columns: auto minmax(0, 1fr) auto; }
 .project-page .page-actions:has(#project-problem) { grid-area: 2 / 2 / auto / -1; justify-content: flex-start; margin: 0; }
-.project-page #project-problem { flex-basis: 100%; padding: 4px 8px; color: var(--bad); background: var(--paper); border-radius: var(--radius); font: var(--type-small); }
+.project-page #project-problem { flex-basis: 100%; padding: var(--space-1) var(--space-2); color: var(--bad); background: var(--paper); border-radius: var(--radius); font: var(--type-small); }
 .project-page .page-title { min-width: 0; max-width: none; }
 .project-page .page-head h1 { overflow-wrap: anywhere; }
-.project-page .page-head > .project-tile { margin-right: 12px; }
-.project-crew { display: flex; padding-right: 12px; }
-.project-crew > span { display: flex; margin-left: -4px; border-radius: 50%; border: 2px solid var(--paper); }
+.project-page .page-head > .project-tile { margin-right: var(--space-3); }
+.project-crew { display: flex; padding-right: var(--space-3); }
+.project-crew > span { display: flex; margin-left: calc(-1 * var(--space-1)); border-radius: 50%; border: 2px solid var(--paper); }
 .project-crew .ticket-face { width: var(--face-size); height: var(--face-size); }
 .project-desk, .project-pages { display: grid; align-items: start; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 .project-desk aside:empty, .project-desk .project-folders:empty { display: none; }
 .project-desk aside, .project-desk .project-folders { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-space); min-width: 0; }
 .project-desk time { white-space: nowrap; color: var(--muted); font: var(--type-small); font-variant-numeric: tabular-nums; }
-.project-goal { display: grid; gap: 12px; text-decoration: none; color: var(--ink); font: var(--type-item); padding-block: 8px; border-bottom: 1px solid var(--line); }
-.project-goal + .project-goal { margin-top: 12px; }
+.project-goal { display: grid; gap: var(--space-3); text-decoration: none; color: var(--ink); font: var(--type-item); padding-block: var(--space-2); border-bottom: 1px solid var(--line); }
+.project-goal + .project-goal { margin-top: var(--space-3); }
 .goal-detail { display: flex; justify-content: space-between; font: var(--type-small); color: var(--muted); }
 .goal-detail time { color: inherit; }
 .goal-detail time.overdue, .project-mark[data-tone="warn"] { color: var(--warn); }
 .project-next time { width: 72px; color: var(--muted); }
-.project-desk .project-row { min-height: var(--row-height); margin-inline: -8px; padding-inline: 8px; border-radius: var(--radius); }
+.project-desk .project-row { min-height: var(--row-height); margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); border-radius: var(--radius); }
 .project-desk .project-row:hover { background: var(--hover); }
 .project-desk .project-row a { min-height: var(--row-height); }
 .project-mark { display: grid; place-items: center; flex: none; width: var(--list-mark); height: var(--list-mark); color: var(--muted); border-radius: 50%; }
@@ -74,9 +74,9 @@
 .project-book-error > span:first-of-type { font-weight: 500; color: var(--ink); }
 .project-caption > svg { flex: none; }
 .project-card { border-radius: var(--radius-md); background: var(--panel); gap: 0; border: 1px solid var(--line); }
-.project-card .project-caption { padding: 10px 12px 6px; min-height: 44px; gap: 8px; }
+.project-card .project-caption { padding: 10px var(--space-3) 6px; min-height: 44px; gap: var(--space-2); }
 /* Every card is as high as its neighbours from the start, so nothing jumps when the words arrive. */
-.project-card .project-paper { border: none; height: 76px; min-height: 0; padding: 0 12px 12px; color: var(--ink-soft); }
+.project-card .project-paper { border: none; height: 76px; min-height: 0; padding: 0 var(--space-3) var(--space-3); color: var(--ink-soft); }
 .project-links { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); margin: 0 var(--space-3); border-top: 1px solid var(--line); color: var(--muted); }
 .project-links > svg { flex: none; margin-right: calc(-1 * var(--space-1)); }
 .project-links a { display: flex; align-items: center; min-width: 0; min-height: 36px; color: var(--ink-soft); text-decoration: none; }
@@ -120,7 +120,7 @@
   .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 3; grid-row: 1; margin: 0; }
   .project-page .page-title { grid-column: 2; }
   .project-page:not(.has-canvas) .page-head h1 { display: block; overflow: visible; }
-  .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; row-gap: 8px; }
+  .project-page:not(.has-canvas) > .page-head { position: relative; top: auto; row-gap: var(--space-2); }
   .project-crew { margin-right: auto; padding: 0; }
   .project-crew > span:nth-child(n+4) { display: none; }
   .project-crew .ticket-face { width: 26px; height: 26px; }

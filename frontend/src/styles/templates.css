@@ -2,27 +2,27 @@
 .template-start select, .template-start .muted { min-width: 0; }
 .template-start select { min-height: var(--button-height); width: 100%; }
 .request-templates-panel { padding: 0; }
-.request-templates-panel > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 500; font-size: .875rem; }
+.request-templates-panel > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; cursor: pointer; font-weight: 500; font-size: .875rem; }
 .request-templates-panel > summary > svg:last-child { margin-left: auto; transition: transform .15s; }
 .request-templates-panel[open] > summary > svg:last-child { transform: rotate(90deg); }
-.template-group h3 { font-size: .875rem; margin: 18px 0 4px; overflow-wrap: anywhere; }
+.template-group h3 { font-size: .875rem; margin: 18px 0 var(--space-1); overflow-wrap: anywhere; }
 .template-list { list-style: none; padding: 0; margin: 0; }
-.template-row { padding: 12px 0; border-top: 1px solid var(--line); }
-.template-heading { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; }
+.template-row { padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+.template-heading { display: flex; flex-wrap: wrap; gap: var(--space-1) 14px; align-items: baseline; justify-content: space-between; }
 .template-name { overflow-wrap: anywhere; }
 .template-task { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
-.template-form { display: grid; gap: 8px; margin-top: 10px; max-width: 720px; }
+.template-form { display: grid; gap: var(--space-2); margin-top: 10px; max-width: 720px; }
 .template-form input, .template-form textarea, .template-form select { min-height: 44px; }
 .template-form textarea { min-height: 120px; }
 .save-template p { margin: 0; }
 .save-template input { min-height: var(--button-height); }
 .save-template .actions { margin-top: 0; }
 .save-template .template-form { max-width: none; }
-.request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.request-templates-panel .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 
-dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
+dialog.ticket-compose { width: min(660px, 94vw); padding: var(--space-6); }
 .workbench .ticket-compose .request-heading h2 { font: var(--type-section); }
-.workbench .ticket-compose form { gap: 12px; }
+.workbench .ticket-compose form { gap: var(--space-3); }
 .workbench .ticket-compose :is(#draft-task, #draft-body) { field-sizing: content; resize: none; max-height: 22dvh; min-height: 48px; border: 0; padding: 10px 0; font: var(--type-title); background: transparent; box-shadow: none; }
 .workbench .ticket-compose :is(#draft-task, #draft-body):focus-visible { outline: none; border-radius: 0; box-shadow: inset 0 -1px var(--focus); }
 .workbench .ticket-compose #draft-body { min-height: 60px; font: var(--type-body); }
@@ -59,7 +59,7 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .ticket-compose .assignee-group .assignee-option[aria-checked=true] { background: var(--accent-tint); }
 .ticket-compose .assignee-group .assignee-option { min-height: var(--row-height); }
 .ticket-compose .assignee-group-name { position: sticky; top: -4px; background: var(--panel); z-index: 1; }
-.draft-dates { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
+.draft-dates { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2); }
 .draft-dates > button { flex: 1; }
 .draft-dates > input { width: 100%; }
 .draft-dates button[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-tint); }
@@ -74,13 +74,13 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: 24px; }
 .ticket-compose .template-start .select-trigger { border: 0; box-shadow: none; margin: 0; }
 .quick-add button[type=submit] { justify-self: end; }
 @media (max-width: 640px) {
-  dialog.ticket-compose { width: 100%; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); margin-bottom: var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(12px, env(safe-area-inset-top))); }
+  dialog.ticket-compose { width: 100%; padding: var(--space-4) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom)); margin-bottom: var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(12px, env(safe-area-inset-top))); }
   .workbench .ticket-compose #draft-body { font-size: 16px; min-height: 56px; }
-  .ticket-compose .request-send { gap: 4px; }
+  .ticket-compose .request-send { gap: var(--space-1); }
   /* It takes the free room of its line. Its own width is fixed, so another pick moves nothing. */
   .ticket-compose .draft-chips > .assignee-picker { flex: 1 1 220px; }
   .ticket-compose:has(.assignee-sheet[open]) > .sheet-handle { visibility: hidden; }
-  .ticket-compose .assignee-sheet .assignee-option { min-height: 52px; gap: 4px; padding-inline: 4px; }
+  .ticket-compose .assignee-sheet .assignee-option { min-height: 52px; gap: var(--space-1); padding-inline: var(--space-1); }
   .ticket-compose .assignee-group-name { flex-direction: column; gap: 0; }
   .ticket-compose .request-send > .template-start { margin: 0 auto 0 0; flex-basis: 100%; justify-items: start; }
 }

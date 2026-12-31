@@ -1,12 +1,12 @@
 .workbench main:has(> .ticket-page) { max-width: none; margin-top: 0; padding-inline: var(--page-edge); }
-.ticket-people { display: inline-flex; flex: none; align-items: center; gap: 4px; margin-right: auto; }
-.request-top { margin-inline: calc(-1 * var(--page-edge)); padding-inline: var(--page-edge); display: flex; align-items: center; gap: 4px; min-height: 44px; border-bottom: 1px solid var(--line); }
+.ticket-people { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-right: auto; }
+.request-top { margin-inline: calc(-1 * var(--page-edge)); padding-inline: var(--page-edge); display: flex; align-items: center; gap: var(--space-1); min-height: 44px; border-bottom: 1px solid var(--line); }
 .workbench .request-top .request-back { color: var(--ink); min-height: var(--icon-size); margin: 0 0 0 calc((16px - var(--icon-size)) / 2); }
 /* On the line above the comment field, or between an open question and its answer, with room kept for it, so nothing moves when someone starts to write. */
 .comment-composer { position: relative; }
-.comment-composer:not([data-answering]) { margin-top: 12px; padding-top: 16px; }
-.comment-composer[data-answering] { padding-top: 24px; }
-.comment-composer > .ticket-typing { position: absolute; top: 0; left: 0; display: flex; gap: .3em; max-width: 100%; padding-right: 8px; transform: translateY(-50%); background: var(--panel); color: var(--muted); font-size: .875rem; line-height: 20px; white-space: nowrap; }
+.comment-composer:not([data-answering]) { margin-top: var(--space-3); padding-top: var(--space-4); }
+.comment-composer[data-answering] { padding-top: var(--space-6); }
+.comment-composer > .ticket-typing { position: absolute; top: 0; left: 0; display: flex; gap: .3em; max-width: 100%; padding-right: var(--space-2); transform: translateY(-50%); background: var(--panel); color: var(--muted); font-size: .875rem; line-height: 20px; white-space: nowrap; }
 .comment-composer > .ticket-typing > span { overflow: hidden; text-overflow: ellipsis; }
 .comment-composer[data-answering] > .ticket-typing { top: 2px; transform: none; }
 

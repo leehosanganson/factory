@@ -68,7 +68,7 @@ a.goal-planner:hover { color: var(--accent); }
 .goal-progress > .muted { grid-column: 1 / -1; }
 .goal-counts, .goal-counts > span, .goal-request-state { display: flex; align-items: center; gap: var(--space-2); }
 .goal-counts { flex-wrap: wrap; justify-content: end; color: var(--muted); }
-.goal-counts > span { gap: 4px; }
+.goal-counts > span { gap: var(--space-1); }
 .goal-counts [data-tone="accent"] { color: var(--accent); }
 .goal-counts [data-tone="review"] { color: var(--review); }
 .goal-counts [data-tone="warn"] { color: var(--warn); }
@@ -139,7 +139,7 @@ a.goal-planner:hover { color: var(--accent); }
   .goal-list .goal-card:has(.ticket-face) .goal-identity { grid-column-start: 2; }
   .goal-list .goal-next { grid-area: 2 / 1 / auto / -1; }
   .goal-list .goal-card:has(.ticket-face) .goal-next { grid-column-start: 2; }
-  .goal-list .ticket-due { grid-area: 1 / 3; align-self: start; margin-top: 12px; }
+  .goal-list .ticket-due { grid-area: 1 / 3; align-self: start; margin-top: var(--space-3); }
   .goal-assignment > div { justify-items: start; }
   .workbench .digest-panel .digest-group { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
   .goal-identity .muted { max-width: 100%; }
@@ -152,8 +152,8 @@ a.goal-planner:hover { color: var(--accent); }
 }
 
 .goal-identity .goal-link, .goal-total, .digest-list .digest-title { font: var(--type-item); color: var(--ink); }
-.goal-identity { gap: 4px; }
-.goal-recap { margin-block: 16px 28px; }
+.goal-identity { gap: var(--space-1); }
+.goal-recap { margin-block: var(--space-4) 28px; }
 .goal-page .goal-requests li { min-height: var(--row-height); padding-block: 3px; }
 .goal-page .goal-requests li:hover { background: var(--hover); }
 .digest-panel .page-content { gap: var(--space-2); }

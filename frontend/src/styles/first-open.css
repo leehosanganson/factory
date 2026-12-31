@@ -1,13 +1,13 @@
 /* Every screen before the app shares one frame: the logo, one quiet card with a picture of the step, its fields and one
    main button, and quieter ways below the card. */
-.entry { max-width: none; margin: 0; padding: 24px 16px; min-height: 100svh; display: grid; align-items: center; isolation: isolate; }
+.entry { max-width: none; margin: 0; padding: var(--space-6) var(--space-4); min-height: 100svh; display: grid; align-items: center; isolation: isolate; }
 .entry-page { width: 100%; min-width: 0; max-width: 420px; margin: 0 auto; font: var(--type-body); }
 /* Commands need the room, so this step's card is wider. */
 .entry-page:has(.entry-steps) { max-width: 520px; }
 .entry-page .brand { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; min-height: 44px; margin: 0 auto var(--space-6); font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
 .entry-page .brand::before { width: 30px; height: 30px; }
 .entry-page > .session-opening { text-align: center; }
-.entry-page:has(.entry-mark) .brand { margin-bottom: 12px; }
+.entry-page:has(.entry-mark) .brand { margin-bottom: var(--space-3); }
 .entry-card { --entry-pad: clamp(18px, 5vw, 32px); padding: var(--entry-pad); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
 .entry-mark { display: grid; place-items: center; width: 48px; height: 48px; margin: 0 auto; border-radius: 50%; background: var(--accent-tint); color: var(--accent); }
 .entry-mark svg { width: 22px; height: 22px; }
@@ -33,7 +33,7 @@
 .entry-page .error:empty { display: none; }
 .entry-page input[aria-invalid=true] { border-color: var(--bad); box-shadow: inset 0 0 0 1px var(--bad); }
 .password-box { position: relative; }
-.password-box input { width: 100%; padding-right: 48px; }
+.password-box input { width: 100%; padding-right: var(--space-12); }
 .password-box .password-show { position: absolute; inset: 0 2px 0 auto; margin: auto 0; }
 .password-box .password-show:hover { background: none; }
 .password-box .password-show:focus-visible { outline-offset: -3px; }
@@ -46,10 +46,10 @@
 .password-rule { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-variant-numeric: tabular-nums; }
 .password-rule svg { flex: none; color: var(--ok); }
 /* Advice after a provider sign-in, such as an unlinked account: an info note, not an error. */
-.entry-page .sign-in-notice { margin-bottom: var(--space-4); padding: 8px 12px; background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
+.entry-page .sign-in-notice { margin-bottom: var(--space-4); padding: var(--space-2) var(--space-3); background: var(--accent-tint); border-radius: var(--radius); color: var(--ink-soft); }
 .entry-page .sign-in-notice:empty { display: none; }
 .entry-page .notice { margin-bottom: var(--space-4); }
-.entry-foot { padding: 4px 12px; border-radius: var(--radius-md); background: var(--panel); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-6); margin-top: var(--space-4); color: var(--muted); }
+.entry-foot { padding: var(--space-1) var(--space-3); border-radius: var(--radius-md); background: var(--panel); display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-6); margin-top: var(--space-4); color: var(--muted); }
 .entry-foot:empty { display: none; }
 .entry-foot p:has(> svg) { display: flex; align-items: flex-start; gap: var(--space-2); }
 .entry-foot svg { flex: none; margin-top: 2px; }
@@ -84,7 +84,7 @@
 @media (width < 941px) {
   .entry-page .brand { margin-bottom: var(--space-4); }
   .entry-card { --entry-pad: 20px; }
-  .command-line pre { padding-block: 13px; padding-right: 48px; }
+  .command-line pre { padding-block: 13px; padding-right: var(--space-12); }
   .command-line .icon-action { top: 1px; right: 1px; }
 }
 
@@ -107,7 +107,7 @@
 .linked-sign-in-identity { grid-template-columns: minmax(0, 1fr); }
 .linked-sign-in-name { display: inline-flex; max-width: 100%; white-space: nowrap; }
 .linked-sign-in-label { overflow: hidden; text-overflow: ellipsis; }
-.linked-sign-in-confirm > .github-subheading { margin: 4px 0 0; }
+.linked-sign-in-confirm > .github-subheading { margin: var(--space-1) 0 0; }
 .two-step-by-hand summary { width: fit-content; min-height: 44px; padding-block: 11px; color: var(--accent); font-weight: 500; cursor: pointer; }
 
 /* First steps on Requests: one ordered list. Each step is a mark, its name with at most one sentence, and its action on
@@ -136,7 +136,7 @@
 .setup-summary > ol > .setup-practice { align-items: start; padding-block: var(--space-3); }
 .setup-practice > .first-request { grid-column: 2 / -1; }
 .start-choice { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.start-choice-card { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 4px 12px; border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-weight: 500; text-decoration: none; }
+.start-choice-card { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: var(--space-1) var(--space-3); border: 1px solid var(--control-line); border-radius: var(--radius); background: var(--panel); color: var(--ink); font-weight: 500; text-decoration: none; }
 .start-choice-card:hover { background: var(--hover); border-color: var(--control-hover); }
 .first-request form { display: grid; gap: var(--space-3); }
 .first-request label { display: block; margin: var(--space-2) 0 var(--space-1); }

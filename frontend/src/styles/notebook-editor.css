@@ -33,7 +33,7 @@
 .note-heading { position: relative; min-width: 0; padding-inline: var(--space-2); }
 .note-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-top: var(--space-2); color: var(--muted); font: var(--type-small); }
 .note-meta .live-status { margin-right: var(--space-2); }
-.note-meta .page-type { flex: none; min-width: 44px; min-height: 44px; margin-left: -8px; padding-inline: var(--space-2); background: transparent; border: none; color: var(--ink-soft); box-shadow: none; }
+.note-meta .page-type { flex: none; min-width: 44px; min-height: 44px; margin-left: calc(-1 * var(--space-2)); padding-inline: var(--space-2); background: transparent; border: none; color: var(--ink-soft); box-shadow: none; }
 .note-meta .page-type:enabled:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--accent); }
 .note-meta .outline-margin { top: calc(100% + 16px); }
 .note-meta .live-roster { color: var(--ink-soft); }
@@ -41,7 +41,7 @@
 .writing-page .live-suggest-actions { padding: var(--space-1); background: var(--sunk); border-radius: var(--radius-md); }
 @media (width < 941px), (any-pointer: coarse) {
   .writing-page .note-project { min-height: 44px; }
-  .writing-page .cm-md-li:has(.cm-md-task-box) { padding-block: 8px; }
+  .writing-page .cm-md-li:has(.cm-md-task-box) { padding-block: var(--space-2); }
 }
 .note-meta .updated-line { flex: 1; }
 .note-meta .updated-line > button { max-width: 100%; }
@@ -129,7 +129,7 @@
 .cm-table-tools > span { position: absolute; bottom: calc(100% + 2px); display: flex; visibility: hidden; }
 .cm-table:hover .cm-table-tools > span, .cm-table:focus-within .cm-table-tools > span, .cm-focused .cm-table:has(.cm-table-active) .cm-table-tools > span { visibility: visible; }
 @media (max-width: 700px) {
-  .cm-table-head:has(.cm-table-tools) { padding-top: 48px; }
+  .cm-table-head:has(.cm-table-tools) { padding-top: var(--space-12); }
   .cm-table-cell { min-height: 44px; padding-block: var(--space-2); }
 }
 .markdown-editor .cm-widgetBuffer { display: inline; width: 0; height: 1em; vertical-align: baseline; }
@@ -177,7 +177,7 @@
 .markdown-editor .cm-md-rule { background: linear-gradient(var(--line-strong), var(--line-strong)) center / calc(100% - 2 * var(--space-2)) 1px no-repeat; }
 .markdown hr { width: 100%; height: 1px; margin: var(--space-2) 0; border: 0; background: var(--line-strong); }
 .markdown-editor .cm-md-fence-edge { height: var(--space-2); overflow: hidden; }
-.markdown-editor .cm-md-code { padding: 1px 4px; border-radius: var(--radius-sm); background: var(--sunk); }
+.markdown-editor .cm-md-code { padding: 1px var(--space-1); border-radius: var(--radius-sm); background: var(--sunk); }
 .markdown-editor .cm-md-list-mark, .markdown-editor .cm-md-task-mark { color: var(--muted); }
 .markdown-editor .cm-md-task-done { color: var(--muted); text-decoration: line-through; }
 /* A list line hangs its mark in the indent, so wrapped lines start under the text; each nesting level adds 24 px. */
@@ -190,7 +190,7 @@
 .markdown-editor .cm-md-bullet { display: inline-block; width: 28px; text-align: center; text-indent: 0; color: var(--muted); }
 /* On the cursor line the raw marks take the bullet's place, so the words do not move. */
 .markdown-editor .cm-md-list-prefix { display: inline-block; min-width: 28px; text-indent: 0; white-space: pre; }
-.markdown-editor input.cm-md-task-box { appearance: none; position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; min-width: 0; max-width: 24px; min-height: 0; margin: 0 4px 0 0; padding: 0; vertical-align: -6px; text-indent: 0; border: 1.5px solid var(--line-strong); border-radius: 7px; background: var(--panel); cursor: pointer; }
+.markdown-editor input.cm-md-task-box { appearance: none; position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; min-width: 0; max-width: 24px; min-height: 0; margin: 0 var(--space-1) 0 0; padding: 0; vertical-align: -6px; text-indent: 0; border: 1.5px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
 .markdown-editor input.cm-md-task-box:checked { border-color: var(--accent); background: var(--accent); }
 .markdown-editor input.cm-md-task-box:checked::before { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .markdown-editor input.cm-md-task-box:disabled { cursor: default; opacity: .6; }
@@ -353,7 +353,7 @@
 /* The row carries the focus ring, around the agent's name and the words together. */
 .live-instruct .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
 .live-instruct-row textarea::placeholder { color: var(--muted); }
-.live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: 4px; padding: 2px 6px; overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: var(--space-1); padding: 2px 6px; overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .live-instruct-send svg { width: 16px; height: 16px; }
 .live-instruct-agents { margin: 0; padding: var(--space-1); list-style: none; }
 .live-instruct-agents li { padding: 6px var(--space-2); border-radius: var(--radius-lg); cursor: pointer; }
@@ -363,7 +363,7 @@
 .live-instruct .notebook-error { margin: 0; }
 /* The one reply box sits under the line it answers, lined up with its words. In the suggestion bar Dismiss and the faces
    of the other agents to answer come after it. */
-.live-agents li .live-instruct.is-reply { flex: 0 0 calc(100% - 32px); max-width: 440px; margin-left: 32px; }
+.live-agents li .live-instruct.is-reply { flex: 0 0 calc(100% - 32px); max-width: 440px; margin-left: var(--space-8); }
 .live-suggest-reply { display: flex; flex: 1 0 100%; align-items: flex-start; gap: var(--space-1); }
 .live-suggest-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); font-size: var(--text); }
 @media (min-width: 641px) {
@@ -382,7 +382,7 @@
 .live-suggest-pop p { margin: 0; }
 .live-suggest-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-weight: 500; }
 .live-suggest-why { color: var(--ink-soft); }
-.live-suggest-tag { display: inline-block; padding: 0 6px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: var(--text); font-weight: 500; line-height: 1.4; white-space: nowrap; }
+.live-suggest-tag { display: inline-block; padding: 0 6px; border-radius: var(--radius-pill); background: var(--warn-tint); color: var(--warn); font-size: var(--text); font-weight: 500; line-height: 1.4; white-space: nowrap; }
 .markdown-editor .live-suggest-mark { text-indent: 0; display: inline-flex; align-items: center; gap: 3px; margin: 0 3px 0 1px; vertical-align: text-bottom; cursor: pointer; user-select: none; }
 .markdown-editor .live-suggest-deleted { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); text-decoration-thickness: 1.5px; }
 .markdown-editor .live-suggest-insert { --insert-tint: var(--accent-tint); margin-left: 3px; border-radius: 2px; background: var(--insert-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
@@ -393,7 +393,7 @@
 .markdown-editor .live-suggest-insert:has(> .live-suggest-line:last-child) + br { display: none; }
 .markdown-editor .live-suggest-insert .cm-md-bullet { color: inherit; }
 .markdown-editor .live-suggest-words { border-radius: 2px; background: var(--insert-tint); }
-.markdown-editor .live-suggest-box { position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; margin-right: 4px; vertical-align: -6px; border: 1.5px solid; border-radius: var(--radius); }
+.markdown-editor .live-suggest-box { position: relative; display: inline-block; box-sizing: border-box; width: 24px; height: 24px; margin-right: var(--space-1); vertical-align: -6px; border: 1.5px solid; border-radius: var(--radius); }
 .markdown-editor .live-suggest-box[data-done="true"]::before { content: ""; position: absolute; left: 7px; top: 3px; width: 6px; height: 11px; border: solid; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 /* A blank line is drawn low, and would cut off a suggestion that stands on it. */
 .markdown-editor .cm-md-gap:has(.live-suggest-mark, .live-suggest-insert) { height: auto; overflow: visible; }
@@ -415,7 +415,7 @@
    on the flag. fitCaretNames (tracked.ts) chooses a spot that covers no text where there is one. */
 .markdown-editor .live-caret { position: relative; display: inline-block; width: 0; height: 1.2em; margin: 0 -1px; border-left: 2px solid color-mix(in srgb, var(--who) 85%, var(--paper)); vertical-align: text-bottom; pointer-events: none; }
 .markdown-editor .live-caret-flag { position: absolute; top: -3px; left: -2px; width: 6px; height: 5px; border-radius: 0 2px 2px 0; background: color-mix(in srgb, var(--who) 85%, var(--paper)); pointer-events: auto; }
-.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: var(--text); font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 4s forwards; }
+.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: var(--text); font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 4s forwards; }
 .markdown-editor .live-caret[data-spot="hidden"] .live-caret-name { clip-path: inset(50%); }
 .markdown-editor .live-caret:hover .live-caret-name { animation: none; opacity: 1; visibility: visible; clip-path: none; }
 .markdown-editor .live-caret.is-flipped .live-caret-name { left: auto; right: -3px; }
@@ -443,7 +443,7 @@
 /* Comments: a quiet line under the words, a small face after them, and a card in the margin. */
 .markdown-editor .live-comment-text { border-radius: 2px; text-decoration: underline var(--control-line); text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
 .markdown-editor .live-comment-text.is-active { background: var(--accent-tint); text-decoration-color: var(--accent); }
-.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0 2px 0 4px; border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: var(--text); font-weight: 500; line-height: 1; text-indent: 0; vertical-align: middle; cursor: pointer; user-select: none; }
+.markdown-editor .live-comment-pin { position: relative; display: inline-grid; place-items: center; width: 28px; min-width: 0; height: 28px; min-height: 0; margin: 0 2px 0 var(--space-1); border-radius: 50%; background: var(--hover); box-shadow: inset 0 0 0 1px var(--control-line); color: var(--ink-soft); font-size: var(--text); font-weight: 500; line-height: 1; text-indent: 0; vertical-align: middle; cursor: pointer; user-select: none; }
 .markdown-editor .live-comment-pin.is-active { background: var(--accent-tint); box-shadow: 0 0 0 2px var(--accent); color: var(--accent); }
 @media (width < 941px) { .markdown-editor .live-comment-pin::before { content: ""; position: absolute; inset: -11px 0 -11px -22px; } }
 /* A blank line is drawn low, and would cut off a face that stands on it. */
@@ -489,7 +489,7 @@
   /* The face says who, so the words fit beside it; screen readers still hear the name. */
   .live-agent-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .live-agents li .live-instruct.is-reply { flex-basis: 100%; margin-left: 0; }
-  .live-instruct-agents li { padding: 12px var(--space-2); }
+  .live-instruct-agents li { padding: var(--space-3) var(--space-2); }
 }
 .writing-page .review { position: relative; gap: var(--space-2); margin: 0; padding: var(--space-3); border: 0; }
 .writing-page .review-page:first-child { padding-top: 0; border: 0; }
@@ -513,7 +513,7 @@
   .notebook-page .markdown td { max-width: 36ch; overflow-wrap: anywhere; }
 }
 
-.workbench .find-bar { position: absolute; z-index: 1; top: calc(100% + var(--space-2)); right: var(--space-2); display: flex; align-items: center; box-sizing: border-box; width: min(340px, calc(100% - 2 * var(--space-2))); padding: 2px 4px; border: 1px solid var(--raised-line); border-radius: var(--radius-lg); background: var(--raised); box-shadow: var(--shadow); }
+.workbench .find-bar { position: absolute; z-index: 1; top: calc(100% + var(--space-2)); right: var(--space-2); display: flex; align-items: center; box-sizing: border-box; width: min(340px, calc(100% - 2 * var(--space-2))); padding: 2px var(--space-1); border: 1px solid var(--raised-line); border-radius: var(--radius-lg); background: var(--raised); box-shadow: var(--shadow); }
 .workbench .find-bar:has(input:focus-visible) { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus), var(--shadow); }
 .workbench .find-bar input, .workbench .find-bar input:focus-visible { flex: 1; min-width: 0; min-height: var(--icon-size); height: var(--icon-size); margin: 0; padding: 0 var(--space-2); border: 0; outline: 0; box-shadow: none; background: transparent; }
 .workbench .find-bar .icon-action { width: var(--icon-size); min-width: var(--icon-size); height: var(--icon-size); min-height: var(--icon-size); }

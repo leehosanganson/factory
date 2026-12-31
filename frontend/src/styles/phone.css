@@ -19,26 +19,26 @@
   .phone-alerts-actions button, .thread-form > button, .thread-controls button, .narrow form button, .schedule-form button:where(:not(.icon-action)), .github-form button { width: 100%; }
   button, [role="button"], summary { min-width: 44px; min-height: 44px; }
   .brand, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
-  .phone-alerts-links, .alerts-links { gap: 4px 12px; }
+  .phone-alerts-links, .alerts-links { gap: var(--space-1) var(--space-3); }
 }
 
 /* Keep the search field still while results arrive. */
-dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column; width: min(600px, 94vw); max-height: 80dvh; margin: 10dvh auto auto; padding: 12px; }
-.command-menu .command-search { flex: none; border: none; background: var(--well); border-radius: var(--radius-md); padding-inline: 16px 8px; }
+dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column; width: min(600px, 94vw); max-height: 80dvh; margin: 10dvh auto auto; padding: var(--space-3); }
+.command-menu .command-search { flex: none; border: none; background: var(--well); border-radius: var(--radius-md); padding-inline: var(--space-4) var(--space-2); }
 .command-menu .command-search:focus-within { box-shadow: 0 1px 0 var(--accent); color: var(--accent); }
 .command-menu .command-search input[role=combobox] { min-width: 0; flex: 1; font-weight: 600; padding-inline: 10px; }
 .command-menu .command-search input[role=combobox]:focus-visible { outline: none; box-shadow: none; }
 .command-menu #commands { min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
-.command-menu .command-pages { padding: 16px 12px 6px; font: var(--type-small); }
-.command-menu #commands [role=option] { padding: 8px 12px; font: var(--type-item); overflow-wrap: anywhere; }
+.command-menu .command-pages { padding: var(--space-4) var(--space-3) 6px; font: var(--type-small); }
+.command-menu #commands [role=option] { padding: var(--space-2) var(--space-3); font: var(--type-item); overflow-wrap: anywhere; }
 .command-menu .command-page { flex: 1; padding: 0; }
 .command-menu .command-page .muted { font: var(--type-small); }
 .command-menu .command-page > div:not(.command-title) { -webkit-line-clamp: 1; margin-top: 2px; }
-.command-keys { display: flex; align-items: center; gap: 4px; padding: 12px 8px 2px; font: var(--type-small); color: var(--muted); }
+.command-keys { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-3) var(--space-2) 2px; font: var(--type-small); color: var(--muted); }
 .command-menu .command-keys kbd { margin: 0; }
-.command-menu .command-keys kbd:nth-child(n+3) { margin-left: 12px; }
+.command-menu .command-keys kbd:nth-child(n+3) { margin-left: var(--space-3); }
 @media (max-width: 640px) {
-  dialog.command-menu.confirm-layer[open] { width: 100%; max-width: none; height: 68dvh; margin: auto 0 var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(16px, env(safe-area-inset-top))); padding-bottom: max(12px, env(safe-area-inset-bottom)); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  dialog.command-menu.confirm-layer[open] { width: 100%; max-width: none; height: 68dvh; margin: auto 0 var(--keyboard-inset, 0px); max-height: calc(100dvh - var(--keyboard-inset, 0px) - max(16px, env(safe-area-inset-top))); padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
   .command-menu > .sheet-handle { display: grid; }
   .command-menu { --away: translateY(100%); --away-fade: 1; }
   .command-keys { display: none; }

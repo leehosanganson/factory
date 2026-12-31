@@ -1,17 +1,17 @@
-.asset-title { display: inline-flex; align-items: center; min-width: 0; gap: 8px; }
+.asset-title { display: inline-flex; align-items: center; min-width: 0; gap: var(--space-2); }
 .asset-title > [role=img] { display: inline-flex; color: var(--muted); }
 .asset-title > [data-done] { color: var(--ok); }
 .asset-title > :last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 a.asset-chip, .asset-words { display: inline-flex; align-items: center; vertical-align: middle; box-sizing: border-box; max-width: 100%; font: 500 13px/20px var(--font-ui); min-height: 24px; }
 a.asset-chip { position: relative; padding: 2px 6px; border-radius: 6px; background: var(--accent-tint); color: var(--accent); text-decoration: none; }
-.asset-chip .asset-title { gap: 4px; }
-.asset-chip .icon-hint { padding: 10px 12px; border: 1px solid var(--raised-line); border-radius: var(--radius-lg); background: var(--raised); color: var(--muted); font-size: 13px; white-space: normal; }
+.asset-chip .asset-title { gap: var(--space-1); }
+.asset-chip .icon-hint { padding: 10px var(--space-3); border: 1px solid var(--raised-line); border-radius: var(--radius-lg); background: var(--raised); color: var(--muted); font-size: 13px; white-space: normal; }
 .asset-chip .icon-hint strong { display: block; font: 500 14px/20px var(--font-ui); color: var(--ink); }
-.mention-heading { padding: 6px 8px 2px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.mention-heading { padding: 6px var(--space-2) 2px; color: var(--muted); font-size: 13px; font-weight: 500; }
 .mention-list .muted, .editor-menu[data-menu=asset] .muted { font-size: 13px; white-space: nowrap; }
 .editor-menu[data-menu=asset] li, .editor-menu[data-menu=asset] li:has(.insert-choice) { min-height: 36px; }
 .editor-menu[data-menu=asset] li > .muted { margin: 0; }
-.editor-menu[data-menu=asset] .insert-choice { gap: 8px; }
+.editor-menu[data-menu=asset] .insert-choice { gap: var(--space-2); }
 .editor-menu[data-menu=asset] .insert-choice svg { width: 16px; height: 16px; }
 .editor-menu[data-menu=asset] li[aria-selected=true] { font-weight: 500; box-shadow: none; }
 @media (max-width: 680px) {

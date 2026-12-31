@@ -13,23 +13,23 @@
 }
 
 /* Setup checklist: at the top of Settings for the operator. Each step says Done or Not done in words, and the mark repeats it. Folded, it is one line that opens again. */
-.workbench .setup-checklist { margin-bottom: 24px; }
-.setup-checklist > details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 44px; cursor: pointer; list-style: none; }
+.workbench .setup-checklist { margin-bottom: var(--space-6); }
+.setup-checklist > details > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: 44px; cursor: pointer; list-style: none; }
 .setup-checklist > details > summary::-webkit-details-marker { display: none; }
 .setup-checklist > details > summary:focus-visible { border-radius: var(--radius); }
 .setup-checklist-title { font-size: .875rem; font-weight: 500; }
 .setup-checklist-count { color: var(--ink-soft); font-weight: 500; }
 .setup-checklist-count.is-unknown { color: var(--muted); font-weight: 400; }
-.setup-steps { list-style: none; padding: 0; margin: 12px 0 0; }
-.setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; padding: 14px 0; border-top: 1px solid var(--line); }
+.setup-steps { list-style: none; padding: 0; margin: var(--space-3) 0 0; }
+.setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--space-3); padding: 14px 0; border-top: 1px solid var(--line); }
 .setup-step-name { overflow-wrap: anywhere; }
 .setup-step-need { font-size: .875rem; color: var(--muted); }
-.setup-step-status { font-size: .875rem; font-weight: 500; border-radius: 999px; padding: 2px 9px; background: var(--hover); color: var(--ink); }
+.setup-step-status { font-size: .875rem; font-weight: 500; border-radius: var(--radius-pill); padding: 2px 9px; background: var(--hover); color: var(--ink); }
 .setup-step.is-done .setup-step-status { background: var(--ok-tint); color: var(--ok); }
 .setup-step.is-todo .setup-step-status { background: var(--warn-tint); color: var(--warn); }
 .setup-step.is-todo.is-optional .setup-step-status { background: var(--hover); color: var(--ink); }
 .setup-step.is-required .setup-step-need { color: var(--ink); font-weight: 500; }
-.setup-step-detail { margin: 4px 0 0; overflow-wrap: anywhere; }
+.setup-step-detail { margin: var(--space-1) 0 0; overflow-wrap: anywhere; }
 .setup-step-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 
 /* Setup, settings, goals and weekly summary */
@@ -61,8 +61,8 @@
 .workbench .digest-counts { margin: 0; display: flex; gap: 3px; padding-top: 28px; }
 .digest-counts .digest-key { position: absolute; bottom: calc(100% + 6px); display: flex; align-items: center; gap: var(--space-1); font-size: .875rem; font-variant-numeric: tabular-nums; font-weight: 600; }
 .digest-key::after { content: attr(data-count); }
-.workbench .digest-counts > .row-mark { position: relative; flex-basis: 0; min-width: min(46px, 14%); width: auto; height: 2px; border-radius: 4px; background: currentColor; }
+.workbench .digest-counts > .row-mark { position: relative; flex-basis: 0; min-width: min(46px, 14%); width: auto; height: 2px; border-radius: var(--radius-sm); background: currentColor; }
 .workbench .digest-group h2 { gap: var(--space-2); line-height: 20px; }
 .digest-group h2 > .row-mark { margin-block: -2px; }
-.workbench .digest-list [data-reminder] { position: relative; padding-right: 48px; }
+.workbench .digest-list [data-reminder] { position: relative; padding-right: var(--space-12); }
 .workbench .digest-list .icon-action { position: absolute; top: var(--space-2); right: 0; margin: 0; justify-content: center; }
