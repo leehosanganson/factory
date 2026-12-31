@@ -242,7 +242,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 /* A range stands together under one calendar, with the same small space on both sides of its dash. */
 .ticket-label .ticket-start { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; }
 .workbench .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: 0; }
-@media (--wide) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: -2px; } }
+@media (--wide) { .workbench .ticket-lanes .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due { margin-left: calc(-1 * var(--space-1)); } }
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due > svg,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
 .ticket-label[data-drop~="start"] .ticket-start { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

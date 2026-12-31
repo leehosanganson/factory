@@ -349,7 +349,7 @@
 .live-instruct-box { display: grid; gap: var(--space-1); }
 .live-instruct-row { display: flex; align-items: flex-end; gap: var(--space-1); min-height: 32px; padding: 0 1px 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
 .live-instruct-row:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
-.live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: calc((30px - 18px) / 2) 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--text); line-height: 18px; resize: none; overflow-y: hidden; }
+.live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--text); line-height: 18px; resize: none; overflow-y: hidden; }
 /* The row carries the focus ring, around the agent's name and the words together. */
 .live-instruct .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
 .live-instruct-row textarea::placeholder { color: var(--muted); }
