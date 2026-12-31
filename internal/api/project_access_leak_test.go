@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,7 @@ const (
 // leakDatabase is what the API uses of a store, so the same tests read SQLite and PostgreSQL.
 type leakDatabase interface {
 	restjobs.ProofStore
+	restjobs.ReturnedFileReader
 	restjobs.Manager
 	restjobs.ThreadStore
 	restjobs.BlockerStore
@@ -225,22 +227,37 @@ var signedOut = leakCaller{}
 // openLeakDatabase opens PostgreSQL inside a test with Postgres in its name, which is how make test-postgres picks its
 // tests, and SQLite inside any other.
 func openLeakDatabase(t *testing.T) leakDatabase {
+	store, _ := openLeakDatabaseWithSQL(t)
+	return store
+}
+
+func openLeakDatabaseWithSQL(t *testing.T) (leakDatabase, *sql.DB) {
 	t.Helper()
 	config := restjobs.Config{QueueCapacity: 64, MaxConcurrentJobs: 8, MaxRecords: 128, MaxEventsPerJob: 32, MaxTaskBytes: 32 << 10}
 	if strings.Contains(t.Name(), "Postgres") {
-		return newPostgresAPIStore(t, 4, config)
+		return newPostgresAPIDatabase(t, 4, config)
 	}
-	store, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "leak.db"), config)
+	path := filepath.Join(webhookPrivateDir(t), "leak.db")
+	store, err := restjobs.OpenSQLiteStore(path, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
-	return store
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return store, db
 }
 
 func newLeakWorld(t *testing.T) *leakWorld {
+	return newLeakWorldWithStore(t, openLeakDatabase(t))
+}
+
+func newLeakWorldWithStore(t *testing.T, store leakDatabase) *leakWorld {
 	t.Helper()
-	w := &leakWorld{t: t, store: &leakStore{leakDatabase: openLeakDatabase(t)}, open: map[string]leakTarget{}}
+	w := &leakWorld{t: t, store: &leakStore{leakDatabase: store}, open: map[string]leakTarget{}}
 	w.handler = ownerControlHandler(t, w.store)
 	testChoosableAgents(w.handler, "codex", "claude")
 	w.handler.config.DashboardOperatorID = "admin"
@@ -591,14 +608,15 @@ var leakAnswers = []string{
 // leakReaders are the tests that read a route whose answer is a list, a stream or a name, by method and path.
 // TestLeakReadersReadTheirRoutes checks that they do.
 var leakReaders = map[string]func(*testing.T){
-	"GET /v1/threads":        TestListsOfLimitedProjects,
-	"GET /v1/threads/events": TestStreamsStopWhenAccessIsLost,
-	"GET /v1/jobs":           TestListsOfLimitedProjects,
-	"GET /v1/digest":         TestDigestOfLimitedProjects,
-	"GET /v1/usage":          TestUsageOfLimitedProjects,
-	"GET /v1/notifications":  TestInboxOfLimitedProjects,
-	"GET /v1/project-groups": TestProjectGroupsOfLimitedFolders,
-	"GET /v1/assets":         TestAssetsOfLimitedProjects,
+	"GET /v1/threads":                       TestListsOfLimitedProjects,
+	"GET /v1/threads/events":                TestStreamsStopWhenAccessIsLost,
+	"GET /v1/jobs":                          TestListsOfLimitedProjects,
+	"GET /v1/digest":                        TestDigestOfLimitedProjects,
+	"GET /v1/usage":                         TestUsageOfLimitedProjects,
+	"GET /v1/notifications":                 TestInboxOfLimitedProjects,
+	"GET /v1/project-groups":                TestProjectGroupsOfLimitedFolders,
+	"GET /v1/assets":                        TestAssetsOfLimitedProjects,
+	"GET /v1/assets/{id}/content/{version}": TestReturnedFileAccess,
 	// A folder of a project has its cards there, so also a member finds none of the limited ones at these.
 	"GET /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,
 	"PUT /v1/project-folders/{alias}/canvas":    TestCanvasOfLimitedFolders,
@@ -679,6 +697,7 @@ var leakExamples = map[string][]leakCall{
 	"POST /v1/worker/attempts/{attempt}/notes":              {{path: "/v1/worker/attempts/{job}/notes", body: `{"notebook":"{project}"}`}},
 	"POST /v1/worker/attempts/{attempt}/note-file":          {{path: "/v1/worker/attempts/{job}/note-file", body: `{"notebook":"{project}","file":"one.png","offset":0}`}},
 	"POST /v1/worker/attempts/{attempt}/note-result":        {{path: "/v1/worker/attempts/{job}/note-result", body: `{"changes":0,"files":0}`}},
+	"POST /v1/worker/attempts/{attempt}/file":               {{path: "/v1/worker/attempts/{job}/file"}},
 	"POST /v1/worker/attempts/{attempt}/proof":              {{path: "/v1/worker/attempts/{job}/proof"}},
 	"POST /v1/worker/attempts/{attempt}/download":           {{path: "/v1/worker/attempts/{job}/download"}},
 	"POST /v1/worker/attempts/{attempt}/finish":             {{path: "/v1/worker/attempts/{job}/finish", body: `{"status":"failed"}`}},

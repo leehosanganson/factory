@@ -190,6 +190,9 @@ func (s sqlFiles) DeleteFile(ctx context.Context, key string) error {
 	return err
 }
 func (s sqlFiles) ExpiredFiles(ctx context.Context, cutoff time.Time) ([]string, error) {
+	if err := s.retireReturns(ctx, cutoff); err != nil {
+		return nil, err
+	}
 	// Retire abandoned uploads before deleting bytes so a late publish cannot make them visible.
 	rows, err := s.db.QueryContext(ctx, `UPDATE factory_files SET state='deleted' WHERE state<>'ready' AND changed_us<=$1 RETURNING object_key`, cutoff.UnixMicro())
 	if err != nil {
@@ -204,9 +207,27 @@ func (s sqlFiles) ExpiredFiles(ctx context.Context, cutoff time.Time) ([]string,
 		}
 		keys = append(keys, k)
 	}
-	return keys, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	retired, err := s.db.QueryContext(ctx, "SELECT object_key FROM factory_retired_parts")
+	if err != nil {
+		return nil, err
+	}
+	defer retired.Close()
+	for retired.Next() {
+		var key string
+		if err := retired.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, retired.Err()
 }
 func (s sqlFiles) ForgetFile(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM factory_retired_parts WHERE object_key=$1", key); err != nil {
+		return err
+	}
 	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_files WHERE object_key=$1 AND state='deleted'`, key)
 	return err
 }

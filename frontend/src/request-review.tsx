@@ -1449,7 +1449,8 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         <NotebookReview name={job.specification.repository} jobID={job.id} csrf={session.csrf || ''} level={3} threadID={thread.id} onUpdate={() => void ticketChanged(thread.id)}
           keptAction={<KeptAction review={review}/>} />
       )}
-      {!earlier && !thread.steps?.some(step => step.kind === 'check' && step.job_id === job.id) && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && !skippedUnchanged(job) && (
+      {!earlier && !thread.steps?.some(step => step.kind === 'check' && step.job_id === job.id) && job.status === 'succeeded' && job.reply?.trim() && !job.awaiting_answer && !job.pull_request && !job.folder_result && !job.changes?.length && !job.changes_truncated && !isNotebookJob(job) && !skippedUnchanged(job) &&
+        !thread.assets?.some(row => row.kind === 'file' && row.job_id === job.id) && (
         <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}

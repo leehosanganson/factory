@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { addTicket, choose, Given, openPage, openProject, openSettings, review, sheet, startTicket, Then, When } from './shared.js';
 
@@ -7,6 +8,16 @@ Then('I enlarge the picture {string} and see why {string} was left out', async (
   await image.click();
   await expect(page.getByRole('dialog', { name: caption })).toBeVisible();
   await expect.poll(() => page.getByRole('dialog', { name: caption }).locator('img').evaluate(node => (node as HTMLImageElement).naturalWidth)).toBe(192);
+});
+
+Then('I can download {string} from the reply and see it under Changed', async ({ page }, name: string) => {
+  await expect(page.getByRole('region', { name: 'Changed' }).getByRole('link', { name: new RegExp(name) })).toBeVisible();
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download ' + name }).click();
+  const file = await downloaded;
+  expect(file.suggestedFilename()).toBe(name);
+  const design = process.env.FACTORY_JOURNEYS_FIG;
+  if (design) expect(readFileSync(await file.path()).equals(readFileSync(design))).toBe(true);
 });
 
 When('I start a new ticket', ({ page }) => startTicket(page));

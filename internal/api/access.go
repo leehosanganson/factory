@@ -363,6 +363,8 @@ func (v viewer) visibleAsset(number int64, ref restjobs.AssetDetails) (assetRow,
 		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.TaskTitle(schedule.Task), schedule.Repository
 		return answer, nil
+	case restjobs.AssetFile:
+		answer.Project, answer.Title, _ = strings.Cut(ref.Ref, "/")
 	case restjobs.AssetPage, restjobs.AssetPicture:
 		answer.Project, answer.File, _ = strings.Cut(ref.Ref, "/")
 	default:

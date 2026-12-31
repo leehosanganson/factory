@@ -337,14 +337,15 @@ func TestAgentCriteriaHandIn(t *testing.T) {
 	}
 }
 
-// In the Docker sandbox the folder comes back with the agent's state. Without the state the person is told.
+// Older helpers lose the hand-in when state is dropped; newer helpers return it separately.
 func TestASandboxedAgentHandsIn(t *testing.T) {
-	for _, dropped := range []bool{false, true} {
+	for _, scenario := range []string{"normal", "lost", "hand-in only"} {
+		dropped := scenario != "normal"
 		worktree, stateDir, outputDir := sandboxWorkspace(t)
 		executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, _, out string) error {
 			result := succeeded("hello")
 			result.status.StateDropped = dropped
-			if !dropped {
+			if scenario != "lost" {
 				result.state = map[string]string{"hand-in/notes/a.md": "Decision", "hand-in/.links/tickets/b.md": ""}
 			}
 			return result.write(t, out)
@@ -358,7 +359,7 @@ func TestASandboxedAgentHandsIn(t *testing.T) {
 			t.Fatal(err)
 		}
 		want := []string{"ticket/b.md: link", "note/a.md: Decision"}
-		if dropped {
+		if scenario == "lost" {
 			want = []string{"/hand-in: unreadable"}
 		}
 		if got := handInFiles(folder.read(plainText)); !reflect.DeepEqual(got, want) {

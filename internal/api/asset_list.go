@@ -172,6 +172,17 @@ func (h *Handler) projectAssets(ctx context.Context, person viewer, folder strin
 		return assetList{}, err
 	}
 	list.Incomplete = more
+	if files, ok := h.manager.(restjobs.ReturnedFileReader); ok && !incoming {
+		for _, project := range folders {
+			returned, err := files.ReturnedFiles(ctx, project, "", "", "")
+			if err != nil {
+				return assetList{}, err
+			}
+			for _, file := range returned {
+				add(file.Ref(), assetRow{assetResponse: assetResponse{Title: file.Name, Project: project}, changed: file.Changed})
+			}
+		}
+	}
 	for _, thread := range threads {
 		done := thread.Status == restjobs.ThreadStatusDone
 		add(restjobs.AssetRef{Kind: restjobs.AssetTicket, Ref: thread.ID},
