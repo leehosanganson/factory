@@ -72,7 +72,8 @@ type NoteStore interface {
 	DeleteNoteFile(ctx context.Context, notebook, key string) error
 	// ExpiredNoteFiles gives the files whose bytes may go: deleted or unfinished for NoteFileKeep, and shown by no version.
 	// It marks an unfinished upload as deleted first, so that it cannot be published any more.
-	// It passes over notebooks whose home is not the database.
+	// It passes over notebooks whose home is not the database. PostgreSQL also returns detached
+	// proposal keys after the same delay, never files of a complete proposal or a live attempt.
 	ExpiredNoteFiles(ctx context.Context, now time.Time) ([]string, error)
 	// ForgetNoteFile removes the row of a file whose bytes are gone.
 	ForgetNoteFile(ctx context.Context, key string) error

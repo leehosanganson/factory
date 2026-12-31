@@ -213,6 +213,53 @@ func (u *noteUploads) piece(id noteUploadID, in notePieceInput) ([]byte, error) 
 	return f.data, nil
 }
 
+type proposalPiece struct {
+	notePieceInput
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+func (h *Handler) proposePicture(ctx context.Context, s workingStore, a restjobs.AttemptHandle, p proposalPiece) error {
+	ctx, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+	defer cancel()
+	in := p.notePieceInput
+	end := in.Offset + int64(len(in.Data))
+	if in.Abort || !projectsfolder.ValidSourceUploadID(in.Upload) || !sha256HexPattern.MatchString(p.SHA256) || end > p.Size || in.Done && end != p.Size {
+		return restjobs.ErrNoteResult
+	}
+	if h.config.FileStore == nil {
+		return missingNoteFile
+	}
+	id := noteUploadID{a.JobID, restjobs.NotePicture, fmt.Sprintf("%d:%d:%s", a.Generation, p.Size, p.SHA256), in.Upload}
+	data, err := h.proposalUploads.piece(id, in)
+	if err != nil {
+		if _, retry := h.proposalUploads.answered(id, in); !retry {
+			return restjobs.ErrNoteResult
+		}
+	} else if (in.Offset == 0 || in.Done) && !projectsfolder.PictureMatchesName(data, in.File) || in.Done && fmt.Sprintf("%x", sha256.Sum256(data)) != p.SHA256 {
+		_, _ = h.proposalUploads.piece(id, notePieceInput{Abort: true})
+		return restjobs.ErrNoteResult
+	}
+	file := restjobs.NoteFile{Name: in.File, Size: p.Size, SHA256: p.SHA256}
+	key, stored, err := s.ReserveProposalPicture(ctx, a, in.Upload, file)
+	if err != nil && !in.Done {
+		_, _ = h.proposalUploads.piece(id, notePieceInput{Abort: true})
+	}
+	if err != nil || !in.Done || stored {
+		return err
+	}
+	if data == nil {
+		return restjobs.ErrNoteResult
+	}
+	if err = h.config.FileStore.Put(ctx, key, bytes.NewReader(data), p.Size, p.SHA256); err != nil {
+		return err
+	}
+	if err = s.StoreProposalPicture(ctx, a, key); err == nil {
+		h.proposalUploads.keepAnswer(id, in, in.File)
+	}
+	return err
+}
+
 func (h *Handler) addStoredFile(w http.ResponseWriter, r *http.Request, person viewer, id noteUploadID, in notePieceInput) {
 	ctx, cancel := context.WithTimeout(r.Context(), notebookWaitTimeout)
 	defer cancel()

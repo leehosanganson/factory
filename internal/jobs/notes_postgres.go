@@ -610,7 +610,10 @@ func (s *PostgresStore) ExpiredNoteFiles(ctx context.Context, now time.Time) ([]
 	if err != nil {
 		return nil, err
 	}
-	var keys []string
+	keys, err := s.expiredProposalPictures(ctx, before)
+	if err != nil {
+		return nil, err
+	}
 	for _, notebook := range notebooks {
 		err := s.changeNotebook(ctx, notebook, func(tx *sql.Tx) error {
 			// Retire abandoned uploads before deleting bytes so a late publish cannot make them visible.
@@ -632,7 +635,8 @@ func (s *PostgresStore) ForgetNoteFile(ctx context.Context, key string) error {
 	var notebook string
 	err := s.db.QueryRowContext(ctx, `SELECT notebook FROM factory_note_files WHERE object_key=$1`, key).Scan(&notebook)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		_, err = s.db.ExecContext(ctx, `DELETE FROM factory_note_proposal_pictures WHERE object_key=$1 AND job_id IS NULL`, key)
+		return err
 	}
 	if err != nil {
 		return err

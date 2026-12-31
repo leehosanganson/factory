@@ -171,7 +171,11 @@ func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result
 		}
 		c := result.Change
 		if c == nil {
-			if result.Changes == nil || *result.Changes != count || result.Files == nil || *result.Files != 0 {
+			var files, unfinished int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE NOT stored) FROM factory_note_proposal_pictures WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation).Scan(&files, &unfinished); err != nil {
+				return err
+			}
+			if result.Changes == nil || *result.Changes != count || result.Files == nil || *result.Files != files || unfinished != 0 {
 				return ErrNoteResult
 			}
 			if complete {
@@ -260,22 +264,22 @@ type NoteContent struct {
 	Version        int64
 }
 
-func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, error) {
+func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, []NoteFile, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer tx.Rollback()
 	var notebook string
 	if err := tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(r.note_id,''),r.operation,r.path,r.body,p.version,p.path,b.body FROM factory_note_proposals r
  LEFT JOIN factory_note_snapshot_pages p USING(job_id,generation,note_id)
  LEFT JOIN factory_note_versions v ON v.note_id=p.note_id AND v.version=p.version
  LEFT JOIN factory_note_versions b ON b.note_id=v.note_id AND b.version=v.body_version WHERE r.job_id=$1 AND r.generation=$2 ORDER BY r.path`, job, generation)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var changes []ReviewNote
@@ -284,7 +288,7 @@ func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation
 		var version *int64
 		var path, body *string
 		if err := rows.Scan(&r.ID, &r.Operation, &r.Path, &r.Proposed, &version, &path, &body); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if r.ID != "" {
 			r.Original = &NoteContent{r.ID, *path, *body, *version}
@@ -295,17 +299,17 @@ func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation
 		changes = append(changes, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	current, err := tx.QueryContext(ctx, `SELECT n.id,n.path,b.body,n.version`+presentNotes, notebook)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer current.Close()
 	for current.Next() {
 		var n NoteContent
 		if err := current.Scan(&n.ID, &n.Path, &n.Text, &n.Version); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for i, r := range changes {
 			if n.ID == r.ID || r.ID == "" && projectsfolder.SamePageFile(n.Path, r.Path) {
@@ -313,5 +317,22 @@ func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation
 			}
 		}
 	}
-	return changes, current.Err()
+	if err := current.Err(); err != nil {
+		return nil, nil, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT object_key,name,size_bytes,sha256 FROM factory_note_proposal_pictures WHERE job_id=$1 AND generation=$2 AND stored ORDER BY name COLLATE "C"`, job, generation)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	var pictures []NoteFile
+	for rows.Next() {
+		f := NoteFile{Notebook: notebook, Kind: NotePicture}
+		if err := rows.Scan(&f.Key, &f.Name, &f.Size, &f.SHA256); err != nil {
+			return nil, nil, err
+		}
+		f.MediaType = projectsfolder.PictureContentType(f.Name)
+		pictures = append(pictures, f)
+	}
+	return changes, pictures, rows.Err()
 }

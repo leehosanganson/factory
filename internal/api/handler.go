@@ -142,6 +142,8 @@ type Handler struct {
 	// notes keeps the notebooks of the database. It is nil on a server without PostgreSQL.
 	notes       restjobs.NoteStore
 	noteUploads noteUploads
+	// Agents have their own room, so that they cannot use up the room of people.
+	proposalUploads noteUploads
 	// pages reads and writes notebook pages; it is backend unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.

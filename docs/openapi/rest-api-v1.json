@@ -4068,14 +4068,23 @@
     "/v1/worker/attempts/{id}/note-result": {
       "post": {
         "operationId": "submitWorkerNotes",
-        "summary": "Stage one change for the working copy, or finish it with both counts. Repeat the same counts to retry completion.",
+        "summary": "Stage a page change or new picture piece for the working copy, or finish with both counts. Repeat the same counts to retry completion.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
           "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id"],
           "properties": {
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "changes": { "type": "integer", "minimum": 0, "maximum": 200 }, "files": { "type": "integer", "enum": [0] },
+            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "changes": { "type": "integer", "minimum": 0, "maximum": 200 }, "files": { "type": "integer", "minimum": 0, "maximum": 500, "description": "Exact number of new pictures. All must be stored; the total including the copy cannot exceed 500." },
+            "picture": { "type": "object", "additionalProperties": false, "required": ["upload", "file", "size", "sha256", "data"], "properties": {
+              "upload": { "type": "string", "pattern": "^[0-9a-f]{32}$", "description": "Reuse this identifier and the same file details for all pieces and retries." },
+              "file": { "type": "string", "description": "New PNG, JPEG, GIF or WebP file name, unique ignoring case." },
+              "size": { "type": "integer", "minimum": 1, "maximum": 10485760 },
+              "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Digest of the complete file." },
+              "offset": { "type": "integer", "minimum": 0, "default": 0, "description": "Next byte position. Restart at zero after a Controller restart or upload timeout." },
+              "data": { "type": "string", "format": "byte", "description": "Up to 256 KiB decoded." },
+              "done": { "type": "boolean", "default": false, "description": "True on the last piece." }
+            } },
             "change": { "type": "object", "additionalProperties": false, "required": ["operation"], "properties": {
               "operation": { "type": "string", "enum": ["create", "edit", "rename", "remove"] },
               "id": { "type": "string", "description": "Snapshot note ID except for create." },
@@ -4083,7 +4092,10 @@
               "text": { "type": "string", "format": "byte", "description": "Base64 UTF-8 Markdown, at most 256 KiB decoded. Required for create and edit, optional for rename, absent for remove." }
             } }
           },
-          "oneOf": [ { "required": ["change"], "not": { "anyOf": [ { "required": ["changes"] }, { "required": ["files"] } ] } }, { "required": ["changes", "files"], "not": { "required": ["change"] } }
+          "oneOf": [
+            { "required": ["change"], "not": { "anyOf": [ { "required": ["changes"] }, { "required": ["files"] }, { "required": ["picture"] } ] } },
+            { "required": ["picture"], "not": { "anyOf": [ { "required": ["changes"] }, { "required": ["files"] }, { "required": ["change"] } ] } },
+            { "required": ["changes", "files"], "not": { "anyOf": [ { "required": ["change"] }, { "required": ["picture"] } ] } }
           ]
         } } } },
         "responses": {
