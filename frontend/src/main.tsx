@@ -344,6 +344,8 @@ function App() {
   const historyFailed = useRef(false);
   const threadReadOrder = useRef(0);
   const savedFields = useRef<SavedFields>(new Map());
+  const account = useRef(session.principal_id);
+  useLayoutEffect(() => { account.current = session.principal_id; }, [session.principal_id]);
   const threadDetailForeground = useRef(0);
   const threadDetailApplied = useRef(0);
   const [threadLoading, setThreadLoading] = useState('');
@@ -693,7 +695,7 @@ function App() {
     finally {
       stream.current?.close(); stream.current = null; activeSelection.current = ''; selectionGeneration.current++; activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++; jobRefreshGeneration.current++; scheduleRefreshGeneration.current++;
       moving.current.clear(); setMoves(new Map());
-      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
+      clearUnsentText(); savedFields.current.clear(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); setDetail(null); setNotifications(undefined); setOpened([]); setInboxError(''); setLastSeen(0); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); setSchedules({}); setJobs({}); setNotice(''); setSetupNotice(''); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -958,12 +960,15 @@ function App() {
   // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
   // the request out of Todo, so the list and the open request are read again.
   function applyAssignee(id: string, fields: Partial<Thread>) {
-    applySaved(id, fields);
+    // A status moves on by itself, so only a plain assignee holds over a read that started earlier.
+    (fields.status === undefined ? applySaved : applyFields)(id, fields);
     if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
     void ticketChanged(id);
   }
   const assign = { self: session.principal_id, work: work, pending: new Set(moves.keys()), people, agents: session.agents, csrf: session.csrf || '', changed: applyAssignee, refresh: ticketChanged, saved: applySaved, refused: readBoardAgain, labels: boardLabels([...threads, ...projectThreads]) };
   function applyFields(id: string, fields: Partial<Thread>) {
+    // The answer to a write of someone who signed out since must not reach the next person's tickets.
+    if (account.current !== session.principal_id) return;
     setThread((current) => current && current.id === id ? patchThread(current, fields) : current);
     setThreadReads((rows) => rows.map((row) => row.thread.id === id ? { ...row, thread: patchThread(row.thread, fields) } : row));
     setProjectThreads((rows) => rows.map((row) => row.id === id ? patchThread(row, fields) : row));
@@ -971,6 +976,7 @@ function App() {
 
   // applySaved shows a saved assignee, priority, label list or place, and keeps it over reads that started earlier.
   function applySaved(id: string, fields: Partial<Thread>) {
+    if (account.current !== session.principal_id) return;
     savedFields.current.set(id, [...savedFields.current.get(id) ?? [], { fields, order: ++threadReadOrder.current }]);
     applyFields(id, fields);
   }
