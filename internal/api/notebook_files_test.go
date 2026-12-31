@@ -143,6 +143,15 @@ func TestPostgresNoteFilesSourceConflict(t *testing.T) {
 			t.Errorf("revealed file: %s", path)
 		}
 	}
+	for _, path := range []string{planSources, planPictures} {
+		r := asFileUser(s.handler, "alice", "POST", path, notePiece("two.txt", 0, []byte("hi"), true))
+		if r.Code != 404 || r.Body.String() != missing {
+			t.Errorf("%s without access = %d %s", path, r.Code, r.Body)
+		}
+	}
+	if files, err := s.store.ReadyNoteFiles(s.t.Context(), "plan"); err != nil || len(files) != 1 {
+		t.Errorf("files after refused uploads = %v, %v", files, err)
+	}
 }
 
 func (s *noteServer) limitFiles() {
