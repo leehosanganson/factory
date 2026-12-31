@@ -46,7 +46,7 @@ dialog.ticket-compose { width: min(660px, 94vw); padding: var(--space-6); }
     max-height: min(360px, calc(50dvh - 32px));
   }
 }
-.ticket-compose .assignee-menu:not([data-search]):has(.assignee-group + .assignee-group), .ticket-compose .assignee-menu[data-search] .assignee-groups:has(.assignee-group + .assignee-group) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ticket-compose .assignee-menu:not([data-search]):has(.assignee-group + .assignee-group), .ticket-compose .assignee-menu[data-search] .assignee-groups:has(.assignee-group + .assignee-group) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
 .ticket-compose .assignee-group { align-content: start; }
 .ticket-compose .assignee-group .assignee-option-name { white-space: normal; overflow-wrap: anywhere; }
 /* As wide as its names, up to the free room left of the two ticket buttons; a longer name wraps. */
