@@ -4,7 +4,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .page-frame:not(.has-canvas) { --page-gutter: max(var(--page-edge), (100% - var(--page-max)) / 2); }
 .page-frame:not(.has-canvas) > .page-head {
   position: sticky; top: env(safe-area-inset-top); z-index: 6; background: var(--paper); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: 6px var(--page-edge); border-bottom: 1px solid var(--line);
+  padding: var(--space-1) var(--page-edge); border-bottom: 1px solid var(--line);
 }
 .page-frame:not(.has-canvas) > :is(.page-messages, .page-content) { margin-inline: var(--page-gutter); min-width: 0; }
 .page-frame[data-page="requests"] { --page-max: 100%; }
@@ -60,7 +60,7 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
   .page-count:has(> button) { flex-basis: auto; }
   .page-actions { gap: var(--space-1); margin-left: var(--space-2); }
   .workbench .filter-off .filter-button { width: 44px; }
-  .workbench .filter-on .filter-button { padding-inline: 6px; }
+  .workbench .filter-on .filter-button { padding-inline: var(--space-2); }
   .answer-jump .jump-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 /* One ··· menu holds a page's less-used tools on a phone, so the tools stay on the title row. */
@@ -95,16 +95,16 @@ html:has(.page-frame:not(.has-canvas)) { scroll-padding-top: calc(var(--page-hea
 .request-context, .attempt-context, .ticket-fields, .thread-meta-line { color: var(--muted); font-size: var(--text); }
 .ticket-fields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .ticket-fields:empty { display: none; }
-:is(.request-context, .attempt-context) { margin-top: 10px; }
+:is(.request-context, .attempt-context) { margin-top: var(--space-3); }
 :is(.request-context, .attempt-context) .status { margin: 0; color: var(--ink-soft); }
 .workbench .thread-review :is(button, input, select, summary, .goal-link) { max-width: 100%; }
 .workbench .thread-review :is(summary, .goal-link) { min-height: 44px; }
 /* Stop and its pencil stay on one line on a phone too. */
 .stop-request > .actions:has(> .stop-trigger) { display: flex; align-items: center; gap: var(--space-2); }
 @media (--phone) { .stop-request > .actions:has(> .stop-trigger) > button:not(.icon-action) { flex: 1; width: auto; } }
-.thread-review .goal-link { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-soft); text-decoration: none; }
+.thread-review .goal-link { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-soft); text-decoration: none; }
 .thread-review .goal-link:hover { color: var(--accent); }
-.thread-review summary { cursor: pointer; padding-block: 10px; }
+.thread-review summary { cursor: pointer; padding-block: var(--space-3); }
 .workbench .thread-review :is(summary, .thread-goal label) { font-size: var(--text); font-weight: 500; }
 .thread-meta-fold > summary[hidden] { display: none; }
 .thread-meta-fold > summary { color: var(--accent); font-size: var(--text); }
@@ -132,7 +132,7 @@ html:has(.request-peek:where(:not(.is-leaving *))) { overflow-anchor: none; }
 .confirm-layer { width: min(420px, calc(100vw - 32px)); padding: var(--space-6); color: var(--ink); }
 .confirm-layer::backdrop { background: var(--scrim); }
 .confirm-layer h2 { margin: 0 0 var(--space-2); font: var(--type-title); overflow-wrap: anywhere; }
-.confirm-layer p { margin: 0 0 20px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.confirm-layer p { margin: 0 0 var(--space-6); color: var(--ink-soft); overflow-wrap: anywhere; }
 .confirm-layer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .draft-kept { margin: var(--space-1) 0 0; color: var(--ok); font-size: var(--text); font-weight: 500; }
 .draft-kept:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
@@ -159,7 +159,7 @@ html:has(.request-peek:where(:not(.is-leaving *))) { overflow-anchor: none; }
 .workbench .thread-pagination:has(button), .workbench .thread-pagination:has([data-message="note"]:not(:empty)) { margin-top: var(--space-4); }
 .workbench .thread-pagination [data-message="note"] { font-size: var(--text); }
 .workbench .owner-board .thread-result:empty { display: none; }
-.workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: 20px; }
+.workbench .thread-result:not(:empty) { border-top: 1px solid var(--line); padding-top: var(--space-6); }
 .workbench .thread-review .thread-result { margin-top: 0; padding-top: 0; border-top: 0; }
 .workbench .thread-result h2, .workbench .notice { overflow-wrap: anywhere; }
 .workbench .thread-job { grid-template-columns: minmax(0, 1fr); padding-block: var(--space-4); }
@@ -169,11 +169,11 @@ html:has(.request-peek:where(:not(.is-leaving *))) { overflow-anchor: none; }
 .workbench .submitted-specification { min-width: 0; }
 .workbench .submitted-specification .muted { font-size: var(--text); }
 .workbench .specification-text { margin-bottom: 0; font-size: var(--text); line-height: 1.7; }
-.workbench .safe-outcome { margin-top: var(--space-1); padding: 14px; background: var(--info); font-size: var(--text); }
-.workbench .thread-controls { margin-top: 18px; background: var(--sunk); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); }
+.workbench .safe-outcome { margin-top: var(--space-1); padding: var(--space-4); background: var(--info); font-size: var(--text); }
+.workbench .thread-controls { margin-top: var(--space-4); background: var(--sunk); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); }
 .workbench .thread-controls .thread-form { margin-top: var(--space-3); }
-.workbench .thread-controls + .thread-controls { margin-top: 14px; }
-.workbench .board-search { display: flex; align-items: center; gap: 10px; font-size: var(--text); color: var(--muted); }
+.workbench .thread-controls + .thread-controls { margin-top: var(--space-4); }
+.workbench .board-search { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text); color: var(--muted); }
 .workbench .board-search input { flex: 1; margin: 0; }
 .workbench .board-owner { display: flex; align-items: center; gap: var(--space-2); padding-inline: var(--space-2); border-radius: var(--radius); }
 .board-owner label { cursor: pointer; }

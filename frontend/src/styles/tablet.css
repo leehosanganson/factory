@@ -45,7 +45,7 @@
     display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px;
   }
   .ticket-label .assignee-link, .ticket-label .assignee-picker.is-compact .assignee-trigger { justify-content: center; margin: calc(-1 * var(--space-2)) -9px; }
-  .discussion-byline a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: -10px; }
+  .discussion-byline a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; margin-block: calc(-1 * var(--space-3)); }
   .workbench .draft-chips :is(button.draft-chip, .select-trigger, .assignee-trigger) { padding-inline: var(--space-2); }
   .workbench .notice-row { grid-template-columns: var(--list-mark) minmax(0, 1fr) calc(2 * var(--face-size) + 4px) 4em 5.5em; }
   .workbench .notice-row .notice-answer { grid-column: 5; width: 100%; }

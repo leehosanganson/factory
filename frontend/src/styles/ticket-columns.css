@@ -64,7 +64,7 @@
   .ticket-properties > svg { display: block; grid-column: 1; color: var(--muted); }
   .workbench .ticket-facts .ticket-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); max-width: 100%; margin: 0; }
   .workbench .ticket-facts :is(.ticket-chip, .thread-meta-line) { text-align: left; }
-  .ticket-properties > :is(.thread-meta-line, .goal-link) { padding-left: 6px; }
+  .ticket-properties > :is(.thread-meta-line, .goal-link) { padding-left: var(--space-2); }
 }
 @media screen {
   @container ticket (width >= 860px) {

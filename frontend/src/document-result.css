@@ -1,5 +1,5 @@
 /* A document in a ticket's result: a page inside a hairline, with room at its left for the control that adds a note. */
-.document-result { --page-edge: 20px; margin: var(--space-1) 0 var(--space-2); padding: 18px var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
+.document-result { --page-edge: 20px; margin: var(--space-1) 0 var(--space-2); padding: var(--space-4) var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
 .document-result[data-notes] { --page-edge: 34px; }
 .document-result > .markdown { max-width: 720px; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); line-height: 1.6; }
 .document-result .document-block { position: relative; min-width: 0; margin-left: calc(-1 * var(--page-edge)); padding-left: var(--page-edge); }
@@ -15,8 +15,8 @@
 .document-result thead:not(:has(th:not(:empty))), .document-result pre:has(> code:empty) { display: none; }
 .document-result .diff-hunk[data-gap] { height: 0; margin-inline: calc(-1 * var(--page-edge)); border: 0; border-top: 1px dashed var(--control-line); background: none; }
 .document-result ul { list-style-type: disc; }
-.document-result > .diff-marker { margin: var(--space-3) calc(-1 * var(--page-edge)) 0; padding: 10px var(--page-edge) 0; border-top: 1px dashed var(--control-line); }
-.document-result > .diff-marker:last-child { margin-bottom: -6px; }
+.document-result > .diff-marker { margin: var(--space-3) calc(-1 * var(--page-edge)) 0; padding: var(--space-3) var(--page-edge) 0; border-top: 1px dashed var(--control-line); }
+.document-result > .diff-marker:last-child { margin-bottom: calc(-1 * var(--space-2)); }
 .changed-files .removed-name { color: var(--muted); text-decoration: line-through; }
 
 @media (max-width: 640px) {

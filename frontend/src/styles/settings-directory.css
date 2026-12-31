@@ -19,7 +19,7 @@
 .settings-profile:has(a:hover) { background: var(--hover); }
 .settings-profile:has(:focus-visible) { outline: 2px solid var(--focus); }
 .settings-profile a:focus-visible { outline: none; }
-.settings-group .settings-list a { min-height: var(--list-height); padding: 2px 0 2px 28px; gap: var(--space-2); }
+.settings-group .settings-list a { min-height: var(--list-height); padding: 2px 0 2px var(--space-8); gap: var(--space-2); }
 .settings-group .settings-list li + li { border-top: 1px solid var(--line); }
 .settings-group .settings-list a:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ink) 5%, transparent); background-clip: padding-box; }
 .settings-group .settings-list a:focus-visible { outline-offset: -3px; }
@@ -42,14 +42,14 @@
 .settings-page .intake-access .icon-action { margin-left: auto; }
 .settings-group strong { font: var(--type-item); }
 @media (width < 480px) {
-  .settings-group .settings-list a { grid-template-columns: minmax(0, 1fr) auto; padding-block: 6px; row-gap: 2px; }
+  .settings-group .settings-list a { grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--space-2); row-gap: 2px; }
   .settings-group .setting-state { justify-self: start; text-align: left; min-height: 20px; }
   .settings-group .settings-list a > svg { grid-area: 1 / 2 / 3; }
 }
 /* A row ends in its state: the shortest detail, then a mark in one column. A row that waits for the person is tinted. */
 .settings-page .setting-state { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-height: 28px; font-variant-numeric: tabular-nums; text-align: right; }
 .settings-page .setting-state[data-tone=ok] { color: var(--muted); }
-.settings-page .setting-state:is([data-tone=action], [data-tone=todo], [data-tone=failed]) { padding: 0 10px; border-radius: var(--radius-pill); font-weight: 500; }
+.settings-page .setting-state:is([data-tone=action], [data-tone=todo], [data-tone=failed]) { padding: 0 var(--space-3); border-radius: var(--radius-pill); font-weight: 500; }
 .settings-page .setting-state[data-tone=action] { background: var(--accent-tint); color: var(--accent); }
 .settings-page .setting-state[data-tone=todo] { background: var(--warn-tint); color: var(--warn); }
 .settings-page .setting-state[data-tone=failed] { background: var(--bad-tint); color: var(--bad); }
@@ -96,7 +96,7 @@
 .project-directory .project-people-cell { margin-left: auto; }
 .project-directory span { flex: none; white-space: nowrap; }
 .intake-row > button { max-width: 30%; white-space: normal; overflow-wrap: anywhere; }
-.settings-page .issue-intake-toggle { width: auto; flex: none; gap: 6px; margin: 0; }
+.settings-page .issue-intake-toggle { width: auto; flex: none; gap: var(--space-2); margin: 0; }
 .settings-page .notify-choice:has(> :nth-child(2)) { padding-bottom: var(--space-2); }
 
 .settings-page .notify { gap: 0; }
@@ -107,15 +107,15 @@
 .settings-page .settings-list, .project-directory { font-size: var(--text); }
 
 /* Who may open a project: a group mark, or a lock and overlapping faces, in a column of its own at the end of the row. */
-.project-people-cell { display: flex; justify-content: end; flex: none; width: 156px; margin-right: -6px; }
-:is(.settings-page, .project-page) .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: 6px; min-height: var(--button-height); margin: 0; padding: 0 6px; border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
+.project-people-cell { display: flex; justify-content: end; flex: none; width: 156px; margin-right: calc(-1 * var(--space-2)); }
+:is(.settings-page, .project-page) .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: var(--space-2); min-height: var(--button-height); margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
 :is(.settings-page, .project-page) .project-people:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
 .project-page .project-people-cell { width: auto; margin-right: 0; }
 .face-stack { display: flex; }
 .face-stack > .ticket-face { box-shadow: 0 0 0 2px var(--paper); }
 .face-stack > .ticket-face + .ticket-face { margin-left: -2px; }
-.project-people-reason { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 14px; color: var(--accent); font-size: var(--text); font-weight: 500; text-underline-offset: .2em; }
-.project-people-error { margin: 0 auto 0 0; padding: var(--space-3) 14px 0; color: var(--bad); font-size: var(--text); }
+.project-people-reason { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0 var(--space-4); color: var(--accent); font-size: var(--text); font-weight: 500; text-underline-offset: .2em; }
+.project-people-error { margin: 0 auto 0 0; padding: var(--space-3) var(--space-4) 0; color: var(--bad); font-size: var(--text); }
 .people-choice .assignee-option > svg:last-child { margin-left: auto; }
 .workbench main .people-choice .assignee-option[aria-disabled="true"] { background: transparent; cursor: default; }
 .people-choice .assignee-option[aria-disabled="true"] > svg:last-child { color: var(--muted); }

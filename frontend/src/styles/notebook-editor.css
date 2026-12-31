@@ -60,10 +60,10 @@
 .workbench .note-heading h1 { margin: 0; color: var(--ink); font: var(--type-note); letter-spacing: -.02em; text-wrap: balance; }
 .outline-margin { display: none; }
 .note-meta .outline-items { width: min(300px, 100%); overscroll-behavior: contain; }
-.note-meta .outline-items button { display: block; text-align: left; background: transparent; color: var(--ink-soft); font-size: var(--text); padding: 6px 10px; overflow-wrap: anywhere; }
+.note-meta .outline-items button { display: block; text-align: left; background: transparent; color: var(--ink-soft); font-size: var(--text); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere; }
 .note-meta .outline-items button[data-depth]:not([data-depth="0"]) { padding-inline-start: 26px; color: var(--muted); font-weight: 400; }
 .note-meta .outline-items .outline-links { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); color: var(--accent); }
-.outline-links span { background: var(--accent-tint); border-radius: var(--radius); padding: 1px 6px; font-variant-numeric: tabular-nums; }
+.outline-links span { background: var(--accent-tint); border-radius: var(--radius); padding: 1px var(--space-2); font-variant-numeric: tabular-nums; }
 .note-meta .outline-items button:is(:hover, :focus-visible) { background: var(--hover); color: var(--accent); }
 .note-meta .outline-items button:focus-visible { outline-offset: -2px; }
 .writing-page .linked-from { margin-inline-start: 44px; }
@@ -309,7 +309,7 @@
 /* The agent area eases in, so the text below moves down smoothly rather than jumping. Its rows keep room around them for
    focus rings while they are clipped. */
 .live-agent-area { display: grid; grid-template-rows: 1fr; animation: live-area-in .18s ease-out; }
-.live-agent-rows { display: grid; gap: var(--space-1); min-height: 0; margin: -6px; padding: 6px; overflow: hidden; }
+.live-agent-rows { display: grid; gap: var(--space-1); min-height: 0; margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow: hidden; }
 @keyframes live-area-in { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
 .live-agent-area .notebook-error { margin: 0 var(--space-2); }
 /* An agent at work is one line: what it is doing, about which words, cut short to fit. */
@@ -349,14 +349,14 @@
 .live-instruct-box { display: grid; gap: var(--space-1); }
 .live-instruct-row { display: flex; align-items: flex-end; gap: var(--space-1); min-height: 32px; padding: 0 1px 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--panel); }
 .live-instruct-row:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
-.live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: 6px 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--text); line-height: 18px; resize: none; overflow-y: hidden; }
+.live-instruct-row textarea { flex: 1; min-width: 0; min-height: 0; height: 30px; margin: 0; padding: var(--space-2) 0; border: 0; border-radius: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--text); line-height: 18px; resize: none; overflow-y: hidden; }
 /* The row carries the focus ring, around the agent's name and the words together. */
 .live-instruct .live-instruct-row textarea:focus { outline: none; box-shadow: none; }
 .live-instruct-row textarea::placeholder { color: var(--muted); }
-.live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: var(--space-1); padding: 2px 6px; overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.live-instruct-chip { display: inline-flex; flex: none; align-self: flex-start; align-items: center; max-width: 45%; margin-top: var(--space-1); padding: 2px var(--space-2); overflow: hidden; border-radius: var(--radius); background: var(--accent-tint); color: var(--accent); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .live-instruct-send svg { width: 16px; height: 16px; }
 .live-instruct-agents { margin: 0; padding: var(--space-1); list-style: none; }
-.live-instruct-agents li { padding: 6px var(--space-2); border-radius: var(--radius-lg); cursor: pointer; }
+.live-instruct-agents li { padding: var(--space-2) var(--space-2); border-radius: var(--radius-lg); cursor: pointer; }
 .live-instruct-agents li[aria-selected="true"] { background: var(--accent-tint); color: var(--ink); }
 .live-instruct-count { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 .live-instruct-count[data-over] { color: var(--bad); }
@@ -382,10 +382,10 @@
 .live-suggest-pop p { margin: 0; }
 .live-suggest-by { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-weight: 500; }
 .live-suggest-why { color: var(--ink-soft); }
-.live-suggest-tag { display: inline-block; padding: 0 6px; border-radius: var(--radius-pill); background: var(--warn-tint); color: var(--warn); font-size: var(--text); font-weight: 500; line-height: 1.4; white-space: nowrap; }
-.markdown-editor .live-suggest-mark { text-indent: 0; display: inline-flex; align-items: center; gap: 3px; margin: 0 3px 0 1px; vertical-align: text-bottom; cursor: pointer; user-select: none; }
+.live-suggest-tag { display: inline-block; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--warn-tint); color: var(--warn); font-size: var(--text); font-weight: 500; line-height: 1.4; white-space: nowrap; }
+.markdown-editor .live-suggest-mark { text-indent: 0; display: inline-flex; align-items: center; gap: var(--space-1); margin: 0 var(--space-1) 0 1px; vertical-align: text-bottom; cursor: pointer; user-select: none; }
 .markdown-editor .live-suggest-deleted { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--muted); text-decoration-thickness: 1.5px; }
-.markdown-editor .live-suggest-insert { --insert-tint: var(--accent-tint); margin-left: 3px; border-radius: 2px; background: var(--insert-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
+.markdown-editor .live-suggest-insert { --insert-tint: var(--accent-tint); margin-left: var(--space-1); border-radius: 2px; background: var(--insert-tint); color: var(--accent); text-decoration: underline var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; cursor: pointer; }
 /* A new list line stands on its own line, with its bullet or box where the page draws them and the words beside it. */
 .markdown-editor .live-suggest-line { display: block; padding: 1px 0 1px calc(var(--line-level) + 28px); text-indent: -28px; }
 .markdown-editor .cm-md-li .live-suggest-line { margin-left: calc(-28px - var(--list-level)); }
@@ -402,7 +402,7 @@
 .markdown-editor .live-suggest-insert.is-active { --insert-tint: var(--accent-tint-strong); }
 .markdown-editor .live-suggest-deleted.is-active { background: var(--accent-tint-strong); }
 .markdown-editor .live-suggest-chip { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: var(--text); font-weight: 500; line-height: 1; }
-.markdown-editor .writing-agent { display: inline-block; margin-inline-end: 5px; vertical-align: middle; line-height: 0; text-indent: 0; user-select: none; }
+.markdown-editor .writing-agent { display: inline-block; margin-inline-end: var(--space-1); vertical-align: middle; line-height: 0; text-indent: 0; user-select: none; }
 .markdown-editor .inline-agent[data-face] { --face-size: 24px; width: 24px; height: 24px; }
 .markdown-editor .live-suggest-chip[data-kind="agent"] { background: transparent; }
 /* The chip sits in a line of text, so a phone grows its tap area to the left, away from the words, and not its size. */
@@ -415,7 +415,7 @@
    on the flag. fitCaretNames (tracked.ts) chooses a spot that covers no text where there is one. */
 .markdown-editor .live-caret { position: relative; display: inline-block; width: 0; height: 1.2em; margin: 0 -1px; border-left: 2px solid color-mix(in srgb, var(--who) 85%, var(--paper)); vertical-align: text-bottom; pointer-events: none; }
 .markdown-editor .live-caret-flag { position: absolute; top: -3px; left: -2px; width: 6px; height: 5px; border-radius: 0 2px 2px 0; background: color-mix(in srgb, var(--who) 85%, var(--paper)); pointer-events: auto; }
-.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 6px; border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: var(--text); font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 4s forwards; }
+.markdown-editor .live-caret-name { position: absolute; bottom: calc(100% + 1px); left: -3px; padding: 0 var(--space-2); border: 1px solid color-mix(in srgb, var(--who) 50%, transparent); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--who) 16%, var(--panel)); color: var(--ink); font-size: var(--text); font-weight: 500; line-height: 1.25; white-space: nowrap; animation: live-caret-name 4s forwards; }
 .markdown-editor .live-caret[data-spot="hidden"] .live-caret-name { clip-path: inset(50%); }
 .markdown-editor .live-caret:hover .live-caret-name { animation: none; opacity: 1; visibility: visible; clip-path: none; }
 .markdown-editor .live-caret.is-flipped .live-caret-name { left: auto; right: -3px; }
@@ -426,8 +426,8 @@
   .workbench .live-roster, .live-agents button { min-height: 44px; }
   .workbench .live-roster { margin-left: 0; }
   .live-instruct-row { min-height: 44px; }
-  .live-instruct-row textarea { min-height: 44px; padding: 10px 0; font-size: 16px; line-height: 22px; }
-  .live-instruct-chip { margin-top: 9px; }
+  .live-instruct-row textarea { min-height: 44px; padding: var(--space-3) 0; font-size: 16px; line-height: 22px; }
+  .live-instruct-chip { margin-top: var(--space-2); }
   .live-agents .live-agent-icon, .live-suggest-bar .live-agent-icon { width: 44px; min-height: 44px; }
 }
 @media (max-width: 640px) {

@@ -18,7 +18,7 @@
 .workbench .rows-toggle > svg:last-child { margin-left: auto; transition: transform .15s; }
 .workbench .rows-toggle[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
 .workbench .ticket-rows .ticket-stack { grid-template-columns: minmax(0, 1fr); gap: 0; margin-bottom: var(--space-2); }
-.workbench .ticket-rows .request-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--row-height); padding-block: 3px; border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
+.workbench .ticket-rows .request-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--row-height); padding-block: var(--space-1); border-width: 0 0 1px; border-radius: 0; box-shadow: none; }
 .workbench .ticket-rows .request-card .ticket-label { margin: 0; }
 /* Rows sit together in one rounded group, like the settings. */
 .workbench .ticket-rows .ticket-stack { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
@@ -32,12 +32,12 @@
   .workbench .ticket-lane > .lane-heading { padding-inline: var(--space-2) var(--space-1); }
   .ticket-lanes .ticket-lane .ticket:where(:not(:hover, :focus-within, .is-selected, .is-menu)) { border-color: var(--divider); box-shadow: none; }
   /* A group across the page needs no well: its cards fill the row they are in. */
-  .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 6px; background: none; }
+  .workbench .ticket-lane:is(.ticket-failed, .drafts-tray) { padding: 0 0 var(--space-2); background: none; }
 }
 .workbench .lane-heading { display: flex; gap: var(--space-2); align-items: center; padding-block: var(--space-1); }
 .workbench .lane-heading h2 { font-size: var(--text); margin: 0; }
 .workbench .lane-count, .count-badge {
-  display: inline-grid; place-items: center; min-width: 22px; padding: 1px 6px; border-radius: var(--radius-pill);
+  display: inline-grid; place-items: center; min-width: 22px; padding: 1px var(--space-2); border-radius: var(--radius-pill);
   background: var(--hover); color: var(--ink-soft); font-size: var(--text); font-weight: 500; font-variant-numeric: tabular-nums;
 }
 .request-composer { width: min(540px, 94vw); max-height: 94dvh; padding: var(--space-4); color: var(--ink); }
@@ -68,9 +68,9 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
   .request-composer { width: 100%; max-width: none; margin: auto 0 0; border: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: 20px var(--space-4) max(20px, env(safe-area-inset-bottom)); }
   .composer-actions button { padding-inline: var(--space-3); }
 }
-.workbench .draft-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
+.workbench .draft-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); }
 .workbench .draft-form label { font-size: var(--text); }
-.workbench .draft-form input, .workbench .draft-form textarea { padding: 9px 10px; background: var(--panel); }
+.workbench .draft-form input, .workbench .draft-form textarea { padding: var(--space-2) var(--space-3); background: var(--panel); }
 .workbench .draft-form textarea { min-height: 112px; line-height: 1.6; resize: vertical; }
 .workbench .draft-form > p { margin-block: 0 var(--space-1); font-size: var(--text); }
 .workbench .draft-form label:not(:first-child) { margin-top: var(--space-1); }
@@ -80,7 +80,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .goal-card, .workbench .digest-group, .notify-choice,
 .notebook-link {
   min-width: 0;
-  padding: 10px var(--space-3);
+  padding: var(--space-3) var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--panel);
@@ -95,18 +95,18 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .workbench .draft-ticket[draggable="true"] { cursor: grab; }
 .workbench .draft-ticket.is-dragging { opacity: .55; }
 .workbench .ticket-label { display: flex; justify-content: flex-start; align-items: center; gap: var(--space-2); font-size: var(--text); color: var(--muted); }
-.workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: var(--text); color: var(--muted); }
+.workbench .ticket-context { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text); color: var(--muted); }
 .workbench .ticket-when { margin-left: auto; white-space: nowrap; font-size: var(--text); }
 .workbench .ticket-project { flex: none; white-space: nowrap; }
 .workbench .ticket-label .ticket-due { flex: none; margin-left: auto; white-space: nowrap; }
 .workbench .ticket-label .ticket-due ~ .ticket-when { margin-left: 0; }
-.workbench .ticket-owner, .ticket-agent { display: inline-flex; align-items: center; gap: 5px; }
+.workbench .ticket-owner, .ticket-agent { display: inline-flex; align-items: center; gap: var(--space-1); }
 .ticket-agent { min-width: 0; max-width: 100%; color: var(--accent); }
 .agent-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ticket-progress { display: inline-flex; flex: none; align-items: center; gap: var(--space-2); }
 .ticket-progress .ticket-state { overflow-wrap: normal; }
 .draft-ticket .draft-more-slot, .draft-ticket .ticket-label > .secondary { flex: none; }
-.workbench .draft-ticket .ticket-label > .secondary { min-height: var(--button-height); margin: 0 0 0 auto; padding: 0 10px; font-size: var(--text); }
+.workbench .draft-ticket .ticket-label > .secondary { min-height: var(--button-height); margin: 0 0 0 auto; padding: 0 var(--space-3); font-size: var(--text); }
 .workbench .draft-ticket .ticket-project { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Every face is one size, so names after them line up; 28px is the smallest that fits two wide letters such as MW at 12px. */
 .ticket-face { display: grid; place-items: center; flex: none; width: var(--face-size); height: var(--face-size); border-radius: 50%; background: var(--hover); color: var(--ink-soft); font-size: var(--face-text); font-weight: 500; white-space: nowrap; }
@@ -118,18 +118,18 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 /* Above the card-wide open target, and its open list above the card tools. */
 .ticket .assignee-picker { z-index: 2; }
 .ticket .assignee-picker:has([aria-expanded="true"]) { z-index: 5; }
-.assignee-trigger { display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-2) 0 var(--space-1); }
+.assignee-trigger { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-1); }
 .assignee-trigger > .assignee-name:first-child { padding-left: var(--space-1); }
 /* The trigger padding hangs outside the card's text line, so the face starts under the title. */
-.assignee-picker.is-compact .assignee-trigger { padding: 0 3px; margin-left: -3px; }
+.assignee-picker.is-compact .assignee-trigger { padding: 0 var(--space-1); margin-left: calc(-1 * var(--space-1)); }
 .assignee-chevron { display: inline-grid; place-items: center; flex: none; color: var(--muted); }
 .assignee-chevron svg { width: 16px; height: 16px; }
-.assignee-field { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.assignee-field { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .assignee-field-label { font-weight: 500; color: var(--muted); font-size: var(--text); }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assignee-ready { flex: none; color: var(--muted); white-space: nowrap; }
 /* No one yet: a dashed place where a face would stand. */
-.is-compact .assignee-trigger > svg { box-sizing: border-box; width: var(--face-size); height: var(--face-size); padding: 6px; border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
+.is-compact .assignee-trigger > svg { box-sizing: border-box; width: var(--face-size); height: var(--face-size); padding: var(--space-2); border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
 /* No one has no face; its row keeps the place of one, so the names line up. */
 .assignee-no-face { flex: none; width: var(--face-size); }
 .assignee-menu { display: grid; gap: 2px; padding: var(--space-1); }
@@ -166,7 +166,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .ticket-task { min-width: 0; }
 @media (--phone) {
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
-  .assignee-picker.is-compact .assignee-trigger { margin-inline: -9px; }
+  .assignee-picker.is-compact .assignee-trigger { margin-inline: calc(-1 * var(--space-2)); }
 }
 .workbench .ticket-open { display: block; width: 100%; min-height: var(--button-height); padding: 2px 0; color: var(--ink); font-weight: 500; font-size: var(--text); line-height: 1.4; letter-spacing: 0; }
 /* The three dots leave out whole words: each word is one box (thread-card.tsx). */
@@ -174,7 +174,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .title-word { display: inline-block; max-width: 100%; }
 .workbench .ticket-open:hover { text-decoration: none; }
 .workbench .ticket-meta { font-size: var(--text); display: block; color: var(--muted); overflow-wrap: anywhere; }
-.workbench .draft-task { margin: 0 0 6px; font-size: var(--text); font-weight: 500; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
+.workbench .draft-task { margin: 0 0 var(--space-2); font-size: var(--text); font-weight: 500; line-height: 1.6; white-space: pre-wrap; max-height: 7.5rem; overflow-y: auto; }
 .workbench .draft-error { margin-bottom: 0; color: var(--bad); font-size: var(--text); }
 /* While a draft is dragged, the whole Working lane is its target; nothing in the lane moves. */
 .workbench .work-drop { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; min-height: 48px; border: 2px dashed var(--accent); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent-tint) 80%, transparent); color: var(--accent); }
@@ -204,8 +204,8 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .live-step > :last-child:not(:first-child) { flex: none; }
 .workbench .ticket .live-step { grid-column: 1 / -1; margin-bottom: var(--space-2); }
 .workbench .ticket-lanes .ticket .ticket-reason { font: var(--type-small); color: var(--muted); }
-.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 6px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.ticket-lanes .ticket-progress { gap: 5px; }
+.workbench .ticket-lanes [data-lane="attention"] .ticket .ticket-reason { margin: 0 0 var(--space-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ticket-lanes .ticket-progress { gap: var(--space-1); }
 .ticket-lanes .request-card .ticket-label[data-drop~="pill"] { column-gap: 2px; }
 .ticket-lane .request-card .ticket-progress { order: 1; }
 .workbench .ticket-lane .request-card { padding: var(--space-3) var(--space-4); }
@@ -227,7 +227,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .workbench .ticket-lane .request-card .ticket-label { justify-content: flex-end; }
 .workbench .ticket-lane .ticket-label > :is(.ticket-due, .ticket-start, .undo-chip) { margin-left: 0; }
 .ticket-label[data-drop~="project"] .ticket-project, .workbench .ticket-label[data-drop~="mark"] > .card-place { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.workbench .ticket-label > .card-place { flex: none; display: flex; gap: 5px; align-items: center; margin-right: auto; }
+.workbench .ticket-label > .card-place { flex: none; display: flex; gap: var(--space-1); align-items: center; margin-right: auto; }
 .card-place .project-stamp.project-picture { width: 16px; height: 16px; }
 .ticket-lane .ticket:has(.assignee-menu) { z-index: 5; }
 /* The face stands at the card's right end, so its list opens towards the left and stays on the screen. */
@@ -246,7 +246,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due > svg,
 .ticket-label:not([data-drop~="start"]) .ticket-start + .ticket-due .due-weekday,
 .ticket-label[data-drop~="start"] .ticket-start { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.workbench .ticket-lane .ticket-label:not([data-drop~="due"]) .ticket-due.is-overdue { border-radius: var(--radius); padding: 2px 6px; background: var(--bad-tint); }
+.workbench .ticket-lane .ticket-label:not([data-drop~="due"]) .ticket-due.is-overdue { border-radius: var(--radius); padding: 2px var(--space-2); background: var(--bad-tint); }
 
 /* Only mark Everyone if the existing team preview actually found unfinished requests. */
 [data-page="requests"]:has(#team-work-requests) .board-scope button:last-child { position: relative; }

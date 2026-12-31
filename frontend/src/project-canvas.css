@@ -2,7 +2,7 @@
    the header, so the page does not scroll. */
 .workbench main:has(> .has-canvas) { max-width: none; margin: 0; padding-inline: 0; }
 .workbench .page-frame.has-canvas { display: flex; flex-direction: column; gap: 0; max-width: none; height: calc(100dvh - 20px); min-height: 420px; }
-.has-canvas > .page-head { flex: none; padding: 6px var(--page-edge); }
+.has-canvas > .page-head { flex: none; padding: var(--space-2) var(--page-edge); }
 .has-canvas > .page-messages { padding: 0 var(--space-6) var(--space-3); }
 .has-canvas > .page-content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
 .has-canvas :is(.list-error, .new-page, .canvas-missing) { margin: 0 var(--space-6) var(--space-3); }
@@ -70,7 +70,7 @@
 .canvas-text .markdown-table-cue { display: none; }
 .workbench .canvas-card .page-picture { display: block; width: 100%; height: 100%; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; }
 .workbench .canvas-card .page-picture img { width: 100%; height: 100%; max-height: none; object-fit: cover; border: 0; border-radius: 0; }
-.canvas-tools { position: absolute; bottom: var(--space-4); display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#111f341a, #ffffff1c), 0 6px 20px -6px light-dark(#111f342e, #000a); }
+.canvas-tools { position: absolute; bottom: var(--space-4); display: flex; gap: 2px; padding: var(--space-1); border-radius: var(--radius-lg); background: var(--panel); box-shadow: 0 0 0 1px light-dark(#111f341a, #ffffff1c), 0 6px 20px -6px light-dark(#111f342e, #000a); }
 .canvas-types { left: var(--space-4); }
 @media (width >= 941px) { .project-canvas { border-radius: 0 0 var(--radius-lg) var(--radius-lg); } }
 .canvas-zoom { right: var(--space-4); }
