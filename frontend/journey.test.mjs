@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { differences, screensOf } from './journey.mjs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { differences, refusal, screensOf } from './journey.mjs';
 import { backgroundSteps, shorten } from './journeys/record.ts';
 
 const screens = '# Write a note\nphone, 412x839\n\n## I open the note\npresses "Note"\npicture 01.png\n# page "Note"\nbutton "Keep" 60x44\n\n## I wait\nsame screen\n';
@@ -21,6 +24,19 @@ test('a step without a new screen keeps the picture before it', () => {
     { step: 'I open the note', presses: '"Note"', picture: '01.png', same: false },
     { step: 'I wait', presses: '', picture: '01.png', same: true },
   ]);
+});
+
+test('folders with other files and folders inside each other are refused', () => {
+  const root = mkdtempSync(join(tmpdir(), 'journey-'));
+  try {
+    for (const one of ['a/phone', 'b/phone']) { mkdirSync(join(root, one), { recursive: true }); writeFileSync(join(root, one, 'screens.md'), ''); }
+    symlinkSync(join(root, 'a'), join(root, 'link'));
+    assert.equal(refusal(join(root, 'a'), join(root, 'b')), undefined);
+    for (const other of ['a', 'a/phone', 'link']) assert.match(refusal(join(root, 'a'), join(root, other)), /two separate/);
+    assert.match(refusal(join(root, 'a/phone'), join(root, 'a')), /two separate/);
+    writeFileSync(join(root, 'a/phone/letter.txt'), '');
+    assert.match(refusal(join(root, 'a')), /holds other files/);
+  } finally { rmSync(root, { recursive: true }); }
 });
 
 test('steps of the background are counted, also when there are none', () => {

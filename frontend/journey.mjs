@@ -1,10 +1,10 @@
-// Write a journey down from the running app, or compare it with an earlier one. See "Draw a journey" in CONTRIBUTING.md.
+// Write a journey down from the running app, or compare it with an earlier one. See "Write a journey down" in CONTRIBUTING.md.
 // npm run journey -- "Approve after the fix" --out /tmp/today
 // npm run journey -- "Approve after the fix" --out /tmp/now --against /tmp/agreed
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { chromium } from '@playwright/test';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // differences gives the lines that are in only one of two texts, under the step they belong to.
@@ -57,6 +57,16 @@ async function draw(browser, folder, agreed) {
   await page.close();
 }
 
+const sizes = ['computer', 'phone'];
+
+// refusal says why a folder must not be used: an earlier journey is replaced, anything else is never deleted.
+export function refusal(out, against) {
+  const inside = (one, other) => !relative(realpathSync(one), realpathSync(other)).startsWith('..');
+  if (against && (inside(out, against) || inside(against, out))) return '--out and --against must be two separate folders.';
+  const foreign = sizes.map(size => join(out, size)).find(one => existsSync(one) && readdirSync(one).some(file => !/^(\d+\.png|frames|screens\.md|film\.webp|journey\.png|compare\.png)$/.test(file)));
+  return foreign && `${foreign} holds other files. Choose another folder.`;
+}
+
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, against: { type: 'string' } } });
   if (positionals.length !== 1 || !values.out) {
@@ -64,18 +74,26 @@ async function main() {
     return 2;
   }
   const out = resolve(values.out), against = values.against && resolve(values.against);
-  if (against === out) { console.error('--out and --against must be two folders.'); return 2; }
-  if (against && !['computer', 'phone'].some(size => existsSync(join(against, size, 'screens.md')))) { console.error(`No screens.md in ${against}.`); return 2; }
-  for (const size of ['computer', 'phone']) rmSync(join(out, size), { recursive: true, force: true });
+  if (against && !sizes.some(size => existsSync(join(against, size, 'screens.md')))) { console.error(`No screens.md in ${against}.`); return 2; }
   mkdirSync(out, { recursive: true });
+  const problem = refusal(out, against);
+  if (problem) { console.error(problem); return 2; }
   const env = { ...process.env, JOURNEY_OUT: out }, config = 'playwright.journeys.config.ts';
   const name = positionals[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  for (const args of [['bddgen', '-c', config], ['playwright', 'test', '-c', config, '--workers=1', '--retries=0', '--grep', name]]) {
-    const { status } = spawnSync('npx', args, { env, stdio: 'inherit' });
-    if (status) return status;
+  const run = (args, stdio = 'inherit') => spawnSync('npx', args, { env, stdio, encoding: 'utf8' });
+  const made = run(['bddgen', '-c', config]);
+  if (made.status) return made.status;
+  const test = ['playwright', 'test', '-c', config, '--workers=1', '--retries=0', '--grep', name];
+  const picked = [...new Set([...run([...test, '--list'], 'pipe').stdout.matchAll(/^\s*\[(?:computer|phone)\] › (.+)$/gm)].map(one => one[1]))];
+  if (picked.length !== 1) {
+    console.error(picked.length ? `This picks ${picked.length} scenarios. Name one:\n${picked.join('\n')}` : 'No scenario has this name or tag.');
+    return 2;
   }
+  for (const size of sizes) rmSync(join(out, size), { recursive: true, force: true });
+  const { status } = run(test);
+  if (status) return status;
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, browser = await chromium.launch(executablePath ? { executablePath } : {});
-  for (const size of ['computer', 'phone'].filter(one => existsSync(join(out, one, 'screens.md')))) {
+  for (const size of sizes.filter(one => existsSync(join(out, one, 'screens.md')))) {
     await draw(browser, join(out, size));
     if (against && existsSync(join(against, size, 'screens.md'))) await draw(browser, join(out, size), join(against, size));
   }
@@ -83,7 +101,7 @@ async function main() {
   console.log(`Written to ${out}`);
   if (!against) return 0;
   let different = 0;
-  for (const size of ['computer', 'phone']) {
+  for (const size of sizes) {
     const [before, after] = [against, out].map(folder => join(folder, size, 'screens.md'));
     if (!existsSync(before) && !existsSync(after)) continue;
     if (!existsSync(before) || !existsSync(after)) { console.log(`${size}: only in ${existsSync(before) ? against : out}`); different++; continue; }

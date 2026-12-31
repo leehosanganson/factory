@@ -24,12 +24,20 @@ export function readScreen() {
     }
   }
   probe.remove();
-  const color = (value: string) => names.get(value) ?? value.replace(/\s/g, '');
+  const used = new Map<string, string>();
+  const color = (value: string) => {
+    const name = names.get(value), plain = value.replace(/\s/g, '');
+    if (name) used.set(name, plain);
+    return name ?? plain;
+  };
   const dialogs = [...document.querySelectorAll<HTMLElement>('dialog[open], [role=dialog]')].filter(one => one.checkVisibility());
   const top = dialogs.at(-1) ?? document.body;
   const pressable = 'button, a[href], input, textarea, select, [role=button], [role=option], [role^=menuitem], [contenteditable=true]';
   const lines = [`# ${top === document.body ? 'page' : 'dialog'} "${(top.getAttribute('aria-label') ?? top.querySelector('h1, h2')?.textContent ?? document.title).trim()}"`];
+  // How far the middle of a thing is above or below the middle of the thing beside it.
+  const shift = (box: DOMRect, other: DOMRect) => { const by = Math.round(box.y + box.height / 2 - other.y - other.height / 2); return Math.abs(by) > 1 ? ` y${by > 0 ? '+' : ''}${by}` : ''; };
   let before: DOMRect | undefined;
+  const left = Math.round(top.getBoundingClientRect().x);
   for (const one of top.querySelectorAll<HTMLElement>('*')) {
     const control = one.matches(pressable);
     if (!control && (one.parentElement?.closest(pressable) || ![...one.childNodes].some(node => node.nodeType === 3 && node.textContent!.trim()))) continue;
@@ -40,12 +48,13 @@ export function readScreen() {
     const shown = one.closest('time') ? 'time' : (field ? one.value || one.placeholder : control ? one.innerText : [...one.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join(' ')) || '';
     const words = shown.replace(/\s+/g, ' ').trim().slice(0, 80), label = one.getAttribute('aria-label') ?? '';
     const state = [one.matches(':disabled, [aria-disabled=true]') && 'disabled', one.matches(':checked, [aria-checked=true], [aria-pressed=true], [aria-selected=true], [aria-current]') && 'chosen'].filter(Boolean);
-    const place = !before ? `at ${Math.round(box.x)},${Math.round(box.y)}` : box.top >= before.bottom - 1 ? `below ${Math.round(box.top - before.bottom)}` : box.left >= before.right - 1 ? `right ${Math.round(box.left - before.right)}` : 'over';
+    const place = !before ? `at ${Math.round(box.x)},${Math.round(box.y)}` : box.top >= before.bottom - 1 ? `below ${Math.round(box.top - before.bottom)} x${Math.round(box.x) - left}` : `${box.left >= before.right - 1 ? `right ${Math.round(box.left - before.right)}` : `over x${Math.round(box.x) - left}`}${shift(box, before)}`;
     const paint = look.backgroundColor === 'rgba(0, 0, 0, 0)' ? '' : ` on ${color(look.backgroundColor)}`;
     lines.push([kind, one.classList.length ? `.${one.classList[0]}` : '', JSON.stringify(words || label), words && label && label !== words ? `(${label})` : '', ...state,
       `${Math.round(box.width)}x${Math.round(box.height)}`, place, `${parseFloat(look.fontSize)}/${look.fontWeight} ${color(look.color)}${paint}${look.borderRadius === '0px' ? '' : ` r${parseFloat(look.borderRadius)}`}`].filter(Boolean).join(' '));
     before = box;
   }
+  lines.push(`colours ${[...used].sort().map(one => one.join('=')).join(' ')}`);
   return lines.join('\n');
 }
 
@@ -103,7 +112,6 @@ export class Recorder {
     this.info = info;
     this.folder = join(out, info.project.name);
     this.skip = backgroundSteps(readFileSync(feature, 'utf8'));
-    rmSync(this.folder, { recursive: true, force: true });
     mkdirSync(join(this.folder, 'frames'), { recursive: true });
   }
 

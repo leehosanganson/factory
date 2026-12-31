@@ -5,7 +5,18 @@ const style = '<style>:root{--ink:#1b2130;--accent:#3a55c4}body{margin:0;font:14
 
 test('a screen as text names each part with its size, place and colours', async ({ page }) => {
   await page.setContent(`${style}<title>Note</title><button class="primary">Approve</button>`);
-  expect(await page.evaluate(readScreen)).toBe('# page "Note"\nbutton .primary "Approve" 90x30 at 10,20 14/400 rgb(255,255,255) on --accent r7');
+  expect(await page.evaluate(readScreen)).toBe('# page "Note"\nbutton .primary "Approve" 90x30 at 10,20 14/400 rgb(255,255,255) on --accent r7\ncolours --accent=rgb(58,85,196)');
+});
+
+test('a screen as text changes when a thing moves sideways and when a named colour gets another value', async ({ page }) => {
+  await page.setContent(`${style}<title>Note</title><p>Above</p><button>Approve</button>`);
+  const read = () => page.evaluate(readScreen), first = await read();
+  await page.locator('button').evaluate(one => { one.style.left = '40px'; });
+  const moved = await read();
+  expect(moved).not.toBe(first);
+  await page.evaluate(() => document.documentElement.style.setProperty('--accent', '#aa0000'));
+  await page.locator('button').evaluate(one => { one.style.left = '10px'; });
+  expect(await read()).not.toBe(first);
 });
 
 test('a screen as text leaves out what nobody can see, and the words of a time', async ({ page }) => {
