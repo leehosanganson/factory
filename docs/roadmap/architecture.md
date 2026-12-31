@@ -43,13 +43,16 @@ One computer cannot reach the whole goal, because its storage breaks with it. Th
 
 ### Where each way stands today
 
+This is what each guide sets up by default.
+
 | | Docker Compose | NixOS | Kubernetes |
 | --- | --- | --- | --- |
 | Guide | [Docker Compose](../features/docker-compose.md) | [NixOS](../features/nixos-server.md) | [Kubernetes](../features/kubernetes.md) |
 | Sandbox for each run | Yes, a container | Only when turned on | No |
 | Accounts and settings | On the server's disk | On the server's disk | On the server's volume |
-| Notes and unfinished work | On a Worker | On a Worker | On a Worker's volume |
-| Backup | By command; Factory stops for a short time | By hand, with Factory stopped | By hand, with Factory stopped |
+| Notes | In folders on a Worker. Notes kept in PostgreSQL need no Worker, but moving there is not finished | The same | The same, on the Worker's volume |
+| Unfinished work | On a Worker | On a Worker | On the volume of a Worker in the cluster, or on the other computer |
+| Backup | By hand, with Factory stopped. The setup from the source code has a command for it | By hand, with Factory stopped | By hand, with Factory stopped |
 
 ## The way there
 
