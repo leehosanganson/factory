@@ -233,6 +233,11 @@ func (t *ProjectGroupTx) Relabel(ctx context.Context, id, name, picture string) 
 
 // Delete removes a project and its canvas. Its folders stand alone again.
 func (t *ProjectGroupTx) Delete(ctx context.Context, id string) error {
+	if t.project == postgresProjectSQL {
+		if _, err := t.tx.ExecContext(ctx, `DELETE FROM factory_note_snapshots WHERE notebook IN (SELECT alias FROM factory_project_group_folders WHERE group_id=$1)`, id); err != nil {
+			return err
+		}
+	}
 	if err := clearCanvasTx(ctx, t.tx, ProjectCanvas(id)); err != nil {
 		return err
 	}

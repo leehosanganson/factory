@@ -602,7 +602,9 @@ func (s *PostgresStore) ExpiredNoteFiles(ctx context.Context, now time.Time) ([]
 	if err := s.checkLiveOpen(); err != nil {
 		return nil, err
 	}
-	const expired = ` WHERE state<>'ready' AND changed_us<=$1` + unshownFile
+	const expired = ` WHERE state<>'ready' AND changed_us<=$1` + unshownFile + ` AND NOT EXISTS (
+ SELECT FROM factory_note_snapshot_pictures p JOIN factory_rest_worker_ownership o USING(job_id,generation)
+ WHERE p.object_key=f.object_key AND o.lease_until>clock_timestamp())`
 	before := now.Add(-NoteFileKeep).UnixMicro()
 	notebooks, err := queryNames(ctx, s.db, `SELECT DISTINCT notebook FROM factory_note_files f`+expired+` ORDER BY notebook`, before)
 	if err != nil {

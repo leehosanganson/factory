@@ -48,16 +48,17 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for route, wantID := range map[string]string{
-		"/v1/worker/cleanup":                 "workerCleanup",
-		"/v1/worker/delivery":                "workerDelivery",
-		"/v1/worker/attempts/{id}/notes":     "readWorkerNotes",
-		"/v1/worker/attempts/{id}/note-file": "readWorkerNoteFile",
-		"/v1/worker/attempts/{id}/proof":     "recordWorkerProof",
-		"/v1/worker/attempts/{id}/download":  "recordWorkerDownload",
-		"/v1/worker/probe":                   "probeWorker",
-		"/v1/worker/claims":                  "claimWorkerJob",
-		"/v1/worker/attempts/{id}/heartbeat": "heartbeatWorkerAttempt",
-		"/v1/worker/attempts/{id}/finish":    "finishWorkerAttempt",
+		"/v1/worker/cleanup":                   "workerCleanup",
+		"/v1/worker/delivery":                  "workerDelivery",
+		"/v1/worker/attempts/{id}/notes":       "readWorkerNotes",
+		"/v1/worker/attempts/{id}/note-file":   "readWorkerNoteFile",
+		"/v1/worker/attempts/{id}/note-result": "submitWorkerNotes",
+		"/v1/worker/attempts/{id}/proof":       "recordWorkerProof",
+		"/v1/worker/attempts/{id}/download":    "recordWorkerDownload",
+		"/v1/worker/probe":                     "probeWorker",
+		"/v1/worker/claims":                    "claimWorkerJob",
+		"/v1/worker/attempts/{id}/heartbeat":   "heartbeatWorkerAttempt",
+		"/v1/worker/attempts/{id}/finish":      "finishWorkerAttempt",
 	} {
 		var operation struct {
 			OperationID string                `json:"operationId"`

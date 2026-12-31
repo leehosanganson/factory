@@ -20,7 +20,7 @@ var rawReads = []string{
 	"manager", "pages", "backend", "notes", "workerOnly",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "databaseNotebooks", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
-	"ProjectNames",
+	"ProjectNames", "WorkingCopy", "WorkingPicture", "SubmitNotes",
 	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }
 
@@ -51,7 +51,9 @@ var rawReadsAllowed = map[string]string{
 	"handler.go getProviderRecovery":            "recovery",
 
 	"worker_notes.go readingNotebooks": "database homes filtered by sharedFolders for the claimed job",
-	"worker_notes.go remoteNotes":      "pictures after the live attempt and shared notebook checks",
+	"worker_notes.go remoteNotes":      "shared notebooks or the working copy authorized by the current attempt",
+	"worker_notes.go remoteNoteFile":   "working picture pinned to the authorized attempt",
+	"worker_notes.go remoteNoteResult": "store checks the live attempt and current ticket access",
 	// serveNotebook asks CanOpen before any of these.
 	"notebook_projects.go":               "holds that check, and defines the notebook calls",
 	"notebook_choose.go":                 "review of a result",

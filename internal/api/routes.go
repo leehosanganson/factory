@@ -259,6 +259,7 @@ var routes = append([]route{
 	{path: "/v1/worker/attempts/{attempt}/provider-intent", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteProviderIntent)},
 	{path: "/v1/worker/attempts/{attempt}/notes", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteNotes)},
 	{path: "/v1/worker/attempts/{attempt}/note-file", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteNoteFile)},
+	{path: "/v1/worker/attempts/{attempt}/note-result", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteNoteResult)},
 	{path: "/v1/worker/attempts/{attempt}/proof", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteProof)},
 	{path: "/v1/worker/attempts/{attempt}/download", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteDownload)},
 	{path: "/v1/worker/attempts/{attempt}/finish", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteFinish)},
