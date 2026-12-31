@@ -32,6 +32,13 @@ updates:
     groups:
       npm-packages: { patterns: ["*"], update-types: [minor, patch] }
       react: { patterns: [react, react-dom, "@types/react", "@types/react-dom"], update-types: [major] }
+  - package-ecosystem: npm
+    directory: /agent-tools
+    schedule: { interval: weekly }
+    cooldown: { default-days: 3 }
+    commit-message: { prefix: build, include: scope }
+    groups:
+      agent-tools: { patterns: ["*"], update-types: [minor, patch] }
   - package-ecosystem: cargo
     directory: /desktop
     schedule: { interval: weekly }

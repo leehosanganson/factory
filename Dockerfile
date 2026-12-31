@@ -1,11 +1,4 @@
 # syntax=docker/dockerfile:1
-# Coding agent CLI versions, shared by the agent-worker and sandbox-agent
-# images so the two cannot drift apart.
-ARG PI_VERSION=1.3.0
-ARG CLAUDE_CODE_VERSION=2.1.337
-ARG CODEX_VERSION=0.175.0
-ARG OPENCODE_VERSION=1.19.6
-ARG GEMINI_CLI_VERSION=0.73.0
 
 # The dashboard is the same on every platform, so it is built on this one.
 FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-build
@@ -48,21 +41,27 @@ ENV FACTORY_IMAGE_ROLE=worker
 USER 65532:65532
 ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 
+# Coding agent CLIs, installed once from agent-tools/package-lock.json and shared
+# by the agent-worker and sandbox-agent images so the two cannot drift apart.
+# Install scripts stay enabled because @anthropic-ai/claude-code and opencode-ai
+# link their musl native binary over bin/*.exe in postinstall.
+FROM node:24-alpine AS agent-tools
+COPY agent-tools/package.json agent-tools/package-lock.json /opt/factory/agent-tools/
+RUN npm ci --prefix /opt/factory/agent-tools --omit=dev \
+    && npm cache clean --force \
+    && for bin in pi claude codex opencode gemini; do \
+        test -x "/opt/factory/agent-tools/node_modules/.bin/$bin" \
+        && ln -s "/opt/factory/agent-tools/node_modules/.bin/$bin" "/usr/local/bin/$bin" || exit 1; \
+    done
+
 # The Compose Worker image carries the native harnesses (Pi, Claude Code, Codex,
 # OpenCode and Gemini CLI); remote-worker.json selects one. The Gemini CLI system
 # settings are root-owned here, outside /etc/factory (which Compose mounts over), so the CLI loads
 # them and a repository cannot override them. The Docker CLI starts per-job sandboxes
 # when the sandbox overlay mounts the host's Docker socket.
 # Claude Code runs commands only with bash; Alpine has none.
-FROM node:24-alpine AS agent-worker
-ARG PI_VERSION
-ARG CLAUDE_CODE_VERSION
-ARG CODEX_VERSION
-ARG OPENCODE_VERSION
-ARG GEMINI_CLI_VERSION
-RUN apk add --no-cache bash git docker-cli && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} @google/gemini-cli@${GEMINI_CLI_VERSION} \
-    && npm cache clean --force
+FROM agent-tools AS agent-worker
+RUN apk add --no-cache bash git docker-cli && addgroup -S -g 65532 factory && adduser -S -D -H -u 65532 -G factory factory
 COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json
 COPY --from=build /out/factory /factory
 ENV FACTORY_IMAGE_ROLE=remote-worker
@@ -91,15 +90,8 @@ ENTRYPOINT ["/factory-sandbox-helper"]
 # At run time the root filesystem is read-only and only the /work tmpfs is
 # writable, so HOME is under /work and /tmp points there. tini is the first
 # process; the helper itself stops what agents and checks leave running.
-FROM node:24-alpine AS sandbox-agent
-ARG PI_VERSION
-ARG CLAUDE_CODE_VERSION
-ARG CODEX_VERSION
-ARG OPENCODE_VERSION
-ARG GEMINI_CLI_VERSION
+FROM agent-tools AS sandbox-agent
 RUN apk add --no-cache bash git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
-    && npm install --global @earendil-works/pi-coding-agent@${PI_VERSION} @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} @openai/codex@${CODEX_VERSION} opencode-ai@${OPENCODE_VERSION} @google/gemini-cli@${GEMINI_CLI_VERSION} \
-    && npm cache clean --force \
     && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp
 COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json
 COPY --from=sandbox-helper-build /out/factory-sandbox-helper /usr/local/bin/factory-sandbox-helper
