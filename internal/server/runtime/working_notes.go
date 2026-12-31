@@ -309,6 +309,9 @@ type workingPiece struct {
 }
 
 func (c *remoteWorkerClient) submitWorkingNotes(ctx context.Context, a remoteWorkerAttempt, result *workingResult) error {
+	// Bound retries across the entire hand-in, including picture restarts.
+	retries := 5
+	restart := errors.New("restart picture")
 	send := func(change restjobs.NoteResult, picture *workingPiece) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -321,11 +324,24 @@ func (c *remoteWorkerClient) submitWorkingNotes(ctx context.Context, a remoteWor
 		var reply struct {
 			Accepted bool `json:"accepted"`
 		}
-		status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(a.JobID, "note-result"), request, &reply)
-		if err != nil || status != http.StatusOK || !reply.Accepted {
-			return errWorkingResult
+		for {
+			status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(a.JobID, "note-result"), request, &reply)
+			if err == nil && status == http.StatusOK && reply.Accepted {
+				return nil
+			}
+			if retries == 0 {
+				return errWorkingResult
+			}
+			retries--
+			// Partial uploads are process-local. Reuse the reservation and checksum.
+			if picture != nil && picture.Offset > 0 && status == http.StatusConflict {
+				return restart
+			}
+			var retryable remoteWorkerRetryableError
+			if !errors.As(err, &retryable) || !waitRemoteWorkerRetry(ctx) {
+				return errWorkingResult
+			}
 		}
-		return nil
 	}
 	for _, change := range result.changes {
 		if err := send(restjobs.NoteResult{Change: &change}, nil); err != nil {
@@ -351,7 +367,10 @@ func (c *remoteWorkerClient) submitWorkingNotes(ctx context.Context, a remoteWor
 				end := min(piece.Offset+projectsfolder.MaxPictureChunkBytes, len(data))
 				piece.Data = data[piece.Offset:end]
 				piece.Done = end == len(data)
-				if err = send(restjobs.NoteResult{}, &piece); err != nil {
+				if err = send(restjobs.NoteResult{}, &piece); err == restart {
+					piece.Offset = 0
+					continue
+				} else if err != nil {
 					return err
 				}
 				piece.Offset = end

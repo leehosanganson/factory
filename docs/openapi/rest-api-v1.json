@@ -4076,7 +4076,7 @@
     "/v1/worker/attempts/{id}/note-result": {
       "post": {
         "operationId": "submitWorkerNotes",
-        "summary": "Stage a page change or new picture piece for the working copy, or finish with both counts. Repeat the same counts to retry completion.",
+        "summary": "Stage a page change or new picture piece for the working copy, or finish with both counts. Before completion retry identical changes, and restart interrupted pictures at zero with the same upload details. Repeat the same counts to retry completion.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {

@@ -196,7 +196,17 @@ func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result
 			_, err = tx.ExecContext(ctx, `UPDATE factory_note_snapshots SET complete=true WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation)
 			return err
 		}
-		if complete || result.Changes != nil || result.Files != nil || count >= projectsfolder.MaxNotebookPages {
+		if complete || result.Changes != nil || result.Files != nil {
+			return ErrNoteResult
+		}
+		// A reply may be lost after commit, even for the last allowed change.
+		var same bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_note_proposals WHERE job_id=$1 AND generation=$2
+ AND COALESCE(note_id,'')=$3 AND operation=$4 AND CASE WHEN operation IN ('edit','remove') THEN '' ELSE path END=$5
+ AND body IS NOT DISTINCT FROM CASE WHEN $6 THEN NULL ELSE $7::text END)`, a.JobID, a.Generation, c.ID, c.Operation, c.Path, c.Text == nil, string(c.Text)).Scan(&same); err != nil || same {
+			return err
+		}
+		if count >= projectsfolder.MaxNotebookPages {
 			return ErrNoteResult
 		}
 		return addProposal(ctx, tx, a, *c)

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,7 +118,7 @@ func TestPostgresWorkingRoundTrip(t *testing.T) {
 }
 
 func TestPostgresWorkingInterrupted(t *testing.T) {
-	for _, why := range []string{"stop", "expiry", "access", "restart"} {
+	for _, why := range []string{"stop", "expiry", "access", "restart", "lost"} {
 		t.Run(why, func(t *testing.T) {
 			ctx := t.Context()
 			s, expire := runtimePostgresStoreWithExpiry(t)
@@ -146,6 +147,11 @@ func TestPostgresWorkingInterrupted(t *testing.T) {
 				defer mu.Unlock()
 				if filepath.Base(r.URL.Path) == "note-result" {
 					calls++
+					if why == "lost" && (calls == 1 || calls == 5) {
+						h.ServeHTTP(httptest.NewRecorder(), r)
+						http.Error(w, "lost", http.StatusServiceUnavailable)
+						return
+					}
 					if calls == 3 {
 						switch why {
 						case "stop":
@@ -158,8 +164,7 @@ func TestPostgresWorkingInterrupted(t *testing.T) {
 						case "access":
 							s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(string) bool { return false }, IsEnabled: func(string) bool { return false }})
 						case "restart":
-							restarted.ServeHTTP(w, r)
-							return
+							h = restarted
 						}
 					}
 				}
@@ -180,11 +185,17 @@ func TestPostgresWorkingInterrupted(t *testing.T) {
 			})
 			mu.Lock()
 			defer mu.Unlock()
-			if err == nil || calls != 3 {
+			recovered := why == "restart" || why == "lost"
+			if recovered {
+				check(err)
+				if calls != 6 {
+					t.Fatalf("wrong retry count: %d", calls)
+				}
+			} else if err == nil || calls != 3 {
 				t.Fatalf("expected rejection on second picture chunk, calls=%d err=%v", calls, err)
 			}
-			if _, _, err = s.NoteProposal(ctx, a.JobID, a.Generation); err == nil {
-				t.Fatal("partial result visible")
+			if _, _, err = s.NoteProposal(ctx, a.JobID, a.Generation); (err == nil) != recovered {
+				t.Fatal("wrong proposal visibility", err)
 			}
 			_, text, err := s.ReadNote(ctx, "widget", "pages/a.md")
 			check(err)
