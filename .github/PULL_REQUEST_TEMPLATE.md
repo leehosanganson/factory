@@ -8,6 +8,8 @@
 
 ## How to verify
 
+<!-- Record the tested revision, local unit and scoped end-to-end commands, results and any skips. Link full applicable CI and journey runs for this head when available. Recheck review threads after corrections. -->
+
 ## End-to-end test evidence
 
 <!--
