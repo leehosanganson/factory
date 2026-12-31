@@ -14,6 +14,8 @@ The API process keeps each page that someone has open as a **live session**: the
 
 `epoch` is an opaque string naming one incarnation of a page's session. It changes only when the server cannot continue the old step log: for example, after an API restart that found no persisted log, or after the page was deleted and created again. A client that sees a new `epoch` discards its local revision state and opens the page again.
 
+For a note kept in PostgreSQL, the session reads and saves the note in the database, without a Worker. Its session and journal use the note ID within the notebook. A delayed save checks that the note is still in the same home.
+
 The Worker remains the only process that writes notebook files. The API session never touches the folder; it flushes text to the Worker through the existing notebook operation queue (`save_page` with `base_hash`). One API process owns a page's session. Running several API replicas behind one page is a documented limit; there is no fleet coordinator.
 
 ## Positions and the ChangeSet
@@ -58,7 +60,7 @@ Every POST except presence and cancel needs an `Idempotency-Key` header (1 to 12
 
 ### Open
 
-`GET P` creates the page's session if none exists (reading the file through the Worker), registers a new client for the caller, and returns a `Snapshot`: `asset_id` (the page's lasting ID, left out when none could be given), `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, its `comments` (open and resolved), `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
+`GET P` creates the page's session if none exists (reading the saved page from PostgreSQL or through the Worker), registers a new client for the caller, and returns a `Snapshot`: `asset_id` (the page's lasting ID, left out when none could be given), `epoch`, `rev`, `seq`, `text`, `hash` (SHA-256 hex of the UTF-8 text), `saved_rev` (the last revision written to disk), `participants`, open and outdated `suggestions`, the page's active `delegations`, its `comments` (open and resolved), `you` (`client_id`, `user`, `can_edit`) and `limits`. The `client_id` is assigned by the server and names this tab's connection in every later call. A client that has not opened its stream within 30 seconds is forgotten.
 
 ### Stream
 
@@ -114,7 +116,7 @@ A page with comments keeps its session state in the store when everyone leaves, 
 
 ### Save checkpoint
 
-`POST P/save` takes `{epoch}`, flushes the current text to the Worker and makes a checkpoint commit. It answers `{rev, hash, committed, commit}`; `committed` is false when nothing changed since the last commit. Everyone receives a `saved` event. If the Worker cannot be reached, the answer is `notebook_unavailable` or `notebook_timeout`, and the session keeps the text.
+`POST P/save` takes `{epoch}`, saves the current text as a checkpoint in PostgreSQL or through the Worker. It answers `{rev, hash, committed, commit}`; `committed` is false when nothing changed since the last commit. Everyone receives a `saved` event. If the Worker cannot be reached, the answer is `notebook_unavailable` or `notebook_timeout`, and the session keeps the text.
 
 ### Delegation
 
@@ -230,7 +232,7 @@ The permission to write live is the permission to edit the page today (the same 
 
 ## Checkpoints and recovery
 
-The Controller keeps accepted steps in the live session. A checkpoint writes the page through the page store. The Worker commits the text at that checkpoint.
+The Controller keeps accepted steps in the live session. A checkpoint writes the page through the page store. That checkpoint adds a version in PostgreSQL or a commit on the Worker.
 
 A **checkpoint** saves the page after 60 seconds without changes, one second after the last stream closes if nobody reconnects, or on an explicit save (`POST P/save`). The dashboard requests a save when leaving a changed page. Lists and searches can miss changes until the page is saved.
 

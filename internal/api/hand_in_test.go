@@ -356,7 +356,7 @@ func TestPostgresHandInAndCancellation(t *testing.T) {
 	}
 }
 
-func TestPostgresHandInCannotCreateDatabasePage(t *testing.T) {
+func TestPostgresHandInCreatesDatabasePage(t *testing.T) {
 	test := newHandInTest(t)
 	claim, _ := test.run()
 	if err := test.store.CreateNotebook(t.Context(), "plan", "Plan"); err != nil {
@@ -364,8 +364,9 @@ func TestPostgresHandInCannotCreateDatabasePage(t *testing.T) {
 	}
 	test.h.keepNotebooksIn(test.store)
 	answer := test.finished(claim, note("decision.md", "# Decision"))
-	if !strings.Contains(answer, "`decision.md`: the notes cannot take it") {
-		t.Errorf("answer: %s", answer)
+	_, text, err := test.store.ReadNote(t.Context(), "plan", "pages/Decision.md")
+	if err != nil || !strings.Contains(text, "# Decision") || !strings.Contains(answer, "[Decision](#asset/") {
+		t.Errorf("answer: %s; page %q: %v", answer, text, err)
 	}
 }
 

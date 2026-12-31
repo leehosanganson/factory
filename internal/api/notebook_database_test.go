@@ -323,15 +323,7 @@ func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	fill := strings.NewReplacer("{name}", "plan", "{file}", "a.md", "{docx}", "a.docx", "{version}", noteVersionID(1), "{suggestion}", "s-1", "{decision}", "keep",
 		"{comment}", "pc-1", "{message}", "m-1", "{delegation}", "d-1", "{result}", unknownID, "{action}", "keep")
 	for _, spec := range notebookRoutes {
-		if slices.Contains(served, spec.pattern) || spec.pattern == "search" {
-			continue
-		}
-		if slices.Contains(notebookTypingRoutes, spec.pattern) {
-			// It needs a page that is open for live editing, and none of this notebook can be.
-			response := s.ask("POST", fill.Replace(spec.path()), `{"epoch":"e","client_id":"c","step_id":"s","base_rev":0,"changes":[5],"selection":null}`)
-			if response.Code < 400 {
-				t.Errorf("%s = %d %s", spec.pattern, response.Code, response.Body)
-			}
+		if slices.Contains(served, spec.pattern) || spec.pattern == "search" || strings.Contains(spec.pattern, "/live") {
 			continue
 		}
 		path := strings.Replace(fill.Replace(spec.path()), "/pictures/a.md", "/pictures/a.png", 1)
@@ -353,7 +345,7 @@ func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 		}
 	}
 	if _, err := s.handler.live.ensure(t.Context(), s.handler.pages, "plan", "pages/a.md"); !refusedAs(err, notebookNotAvailableCode) {
-		t.Errorf("a live page: %v", err)
+		t.Errorf("path-only agent session: %v", err)
 	}
 	s.noWorker()
 	if live := s.handler.live.lookup("garden", "pages/a.md"); live != nil {
@@ -453,13 +445,14 @@ func TestPostgresOpenEditorStopsWhenNotebookMoves(t *testing.T) {
 	}
 }
 
-func TestPostgresConnectedAgentCannotCreateDatabasePage(t *testing.T) {
+func TestPostgresConnectedAgentCreatesDatabasePage(t *testing.T) {
 	s := newNoteServer(t)
 	x := newLiveHarness(t, "")
 	x.handler.keepNotebooksIn(s.store)
-	if status, data := x.sendAgent("PUT", agentPagePath, pageBody("# Tools\n", "")); status != 422 || !strings.Contains(string(data), "not_available") {
+	if status, data := x.sendAgent("PUT", agentPagePath, pageBody("# Tools\n", "")); status != 200 {
 		t.Errorf("agent create: %d %s", status, data)
 	}
+	s.saved(welcomePath, "# Tools\n")
 }
 
 func TestPostgresANotebookBeingCopiedIsReadOnly(t *testing.T) {

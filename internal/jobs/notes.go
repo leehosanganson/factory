@@ -47,6 +47,8 @@ type NoteStore interface {
 	ListNotes(ctx context.Context, notebook string) ([]Note, error)
 	// ScanNotes returns current pages in notebook and path order. Text is nil from the first page beyond maxBytes.
 	ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error)
+	NoteID(ctx context.Context, notebook, path string) (string, error)
+	ReadNoteByID(ctx context.Context, ref NoteRef) (Note, string, error)
 	ReadNote(ctx context.Context, notebook, path string) (Note, string, error)
 	// CreateNote refuses a name that some computers treat as the same file as another note's.
 	CreateNote(ctx context.Context, notebook, path, text string, change NoteChange) (Note, error)

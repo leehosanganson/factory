@@ -340,6 +340,9 @@ func (p databasePages) scan(ctx context.Context, kind, notebook, target string) 
 }
 
 func (p databasePages) note(ctx context.Context, notebook, path string) (restjobs.Note, string, error) {
+	if id, ok := strings.CutPrefix(path, liveNotePrefix); ok {
+		return p.notes.ReadNoteByID(ctx, restjobs.NoteRef{Notebook: notebook, ID: id})
+	}
 	if !projectsfolder.ValidPagePath(path) {
 		return restjobs.Note{}, "", projectsfolder.ErrBadPageName
 	}
@@ -494,7 +497,42 @@ func namesFolder(folders []FolderProject, name string) bool {
 	return slices.ContainsFunc(folders, func(folder FolderProject) bool { return folder.Name == name })
 }
 
-// workerOnly never hands an editor or agent a router that can select the database.
+// Live sessions and journals follow the note, not a name that can be reused after a rename or deletion.
+// This internal key cannot be a Worker path, which always starts with pages/.
+const liveNotePrefix = "notes/"
+
+func (h *Handler) livePageKey(ctx context.Context, notebook, path string) (string, error) {
+	homes, err := notebookHomes(ctx, h.notes, notebook)
+	if err != nil || len(homes) == 0 {
+		return path, err
+	}
+	if homes[0].Copying {
+		return "", errNotebookMoving
+	}
+	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+	defer cancel()
+	id, err := h.notes.NoteID(limited, notebook, path)
+	if err != nil {
+		return "", noteFailure(ctx, err)
+	}
+	return liveNotePrefix + id, nil
+}
+
+// A delayed save must never cross homes. The router checks the location again for each operation.
+func (h *Handler) livePagesFor(ctx context.Context, notebook, page string) (notebookPages, error) {
+	if strings.HasPrefix(page, liveNotePrefix) {
+		homes, err := notebookHomes(ctx, h.notes, notebook)
+		if err != nil {
+			return nil, err
+		}
+		if len(homes) == 0 || homes[0].Copying {
+			return nil, errNotebookMoving
+		}
+		return h.pages, nil
+	}
+	return h.workerOnly(ctx, notebook)
+}
+
 func (h *Handler) workerOnly(ctx context.Context, notebook string) (notebookPages, error) {
 	if err := h.refuseInDatabase(ctx, notebook); err != nil {
 		return nil, err
@@ -522,5 +560,5 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 
 // inDatabase reports whether the route's own calls enforce the notebook's location.
 func (route notebookRoute) inDatabase() bool {
-	return route.live == "" && route.result == "" && !route.delegations && !route.download && !route.docx && !route.pictures && !route.sources
+	return route.result == "" && !route.delegations && !route.download && !route.docx && !route.pictures && !route.sources
 }

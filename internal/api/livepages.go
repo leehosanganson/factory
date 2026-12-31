@@ -85,7 +85,7 @@ type livePages struct {
 	mu       sync.Mutex
 	sessions map[string]*liveSession
 
-	// refuse, when set, says why a notebook cannot be edited live.
+	// Path-only callers (delegations and agent suggestions) still require a Worker.
 	refuse func(ctx context.Context, notebook string) error
 }
 
@@ -172,7 +172,7 @@ func (l *livePages) open(ctx context.Context, pages notebookPages, notebook, pag
 // imports a change made on disk since as a disk step. A new session lists the page's active
 // delegations.
 func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, pagePath string) (*liveSession, error) {
-	if l.refuse != nil {
+	if l.refuse != nil && !strings.HasPrefix(pagePath, liveNotePrefix) {
 		if err := l.refuse(ctx, notebook); err != nil {
 			return nil, err
 		}
@@ -428,9 +428,14 @@ func (live *liveSession) remember(key string, answer liveAnswer, now time.Time) 
 // serveLive answers the live routes of one page.
 func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string, person viewer) {
 	principal := person.caller.ID
+	pagePath, err := h.livePageKey(r.Context(), route.name, pagePath)
+	if err != nil {
+		writeLiveError(w, err)
+		return
+	}
 	switch route.live {
 	case "open":
-		h.openLivePage(w, r, route.name, pagePath, principal)
+		h.openLivePage(w, r, route.name, pagePath, route.file, principal)
 		return
 	case "events":
 		h.streamLivePage(w, r, route.name, pagePath, person)
@@ -451,7 +456,7 @@ func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebo
 	}
 }
 
-func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath, principal string) {
+func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath, file, principal string) {
 	user := livepage.User{ID: principal, Name: h.PersonName(principal), Kind: livepage.KindPerson}
 	live, snapshot, err := h.live.open(r.Context(), h.pages, notebook, pagePath, user, h.live.canEdit(principal))
 	if err != nil {
@@ -462,7 +467,7 @@ func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook,
 	// nobody else is on it.
 	h.live.clock.AfterFunc(livepage.StreamOpenTimeout+liveDropAfter, func() { h.dropLiveIfIdle(live) })
 	h.resumeSave(live)
-	snapshot.AssetID = h.pageAssetID(notebook, strings.TrimPrefix(pagePath, "pages/"))
+	snapshot.AssetID = h.pageAssetID(notebook, file)
 	writeJSON(w, http.StatusOK, snapshot)
 }
 
@@ -687,12 +692,21 @@ func (h *Handler) stepAccepted(live *liveSession) {
 	live.stepGen++
 	gen := live.stepGen
 	live.mu.Unlock()
+	h.scheduleCheckpoint(live, gen)
+}
+
+func (h *Handler) scheduleCheckpoint(live *liveSession, gen int) {
 	h.live.clock.AfterFunc(liveCheckpointIdle, func() {
 		live.mu.Lock()
 		idle := live.stepGen == gen
 		live.mu.Unlock()
-		if idle {
-			_, _ = h.checkpointLive(context.Background(), live, false)
+		if !idle {
+			return
+		}
+		// While a tab stays open there may be no further edit or disconnect to retry a failed checkpoint.
+		_, err := h.checkpointLive(context.Background(), live, false)
+		if err != nil && strings.HasPrefix(live.page, liveNotePrefix) && live.streaming() && !refusedAs(err, "not_found") {
+			h.scheduleCheckpoint(live, gen)
 		}
 	})
 }
@@ -729,8 +743,7 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 			}
 			people = append(people, c)
 		}
-		// A delayed save can outlive the notebook's stay on this Worker.
-		pages, err := h.workerOnly(ctx, live.notebook)
+		pages, err := h.livePagesFor(ctx, live.notebook, live.page)
 		if err != nil {
 			return livepage.SaveResponse{}, err
 		}
@@ -781,7 +794,7 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 		writeError(w, http.StatusConflict, "page_live", pageLiveMessage)
 		return
 	}
-	pages, err := h.workerOnly(r.Context(), live.notebook)
+	pages, err := h.livePagesFor(r.Context(), live.notebook, live.page)
 	if err != nil {
 		writePageAnswer(w, nil, err)
 		return
@@ -797,7 +810,7 @@ func (h *Handler) saveLivePage(w http.ResponseWriter, r *http.Request, live *liv
 // into the session, so everyone on the page sees it at once. Steps not yet saved are saved first:
 // they are then in the page's History, and the restore is refused because the page changed.
 func (h *Handler) restoreLivePage(w http.ResponseWriter, r *http.Request, live *liveSession, version, baseHash, principal string) {
-	pages, err := h.workerOnly(r.Context(), live.notebook)
+	pages, err := h.livePagesFor(r.Context(), live.notebook, live.page)
 	if err != nil {
 		writePageAnswer(w, nil, err)
 		return
@@ -1070,7 +1083,16 @@ func (h *Handler) dropLiveIfIdle(live *liveSession) {
 		return
 	}
 	h.live.mu.Unlock()
-	_, _ = h.checkpointLive(context.Background(), live, false)
+	_, err := h.checkpointLive(context.Background(), live, false)
+	if strings.HasPrefix(live.page, liveNotePrefix) && refusedAs(err, "not_found") {
+		// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
+		h.live.mu.Lock()
+		if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
+			delete(h.live.sessions, key)
+		}
+		h.live.mu.Unlock()
+		return
+	}
 	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })
 }
 
