@@ -1,6 +1,7 @@
 package restapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -224,6 +225,23 @@ func (h *Handler) activeProjectAliases() map[string]struct{} {
 	return taken
 }
 
+// namesForNewProject also holds the notebooks of the database. Runs are routed by project name, so a repository with the
+// name of a notebook would send its tickets there.
+func (h *Handler) namesForNewProject(ctx context.Context) (map[string]struct{}, error) {
+	taken := h.takenProjectAliases()
+	if h.notes == nil {
+		return taken, nil
+	}
+	homes, err := notebookHomes(ctx, h.notes)
+	if err != nil {
+		return nil, errNewProjectNames
+	}
+	for _, home := range homes {
+		taken[home.Notebook] = struct{}{}
+	}
+	return taken, nil
+}
+
 func (h *Handler) takenProjectAliases() map[string]struct{} {
 	taken := h.activeProjectAliases()
 	if h.github != nil {
@@ -309,7 +327,11 @@ func (h *Handler) addGitLinkProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.projectAddMu.Lock()
-	project, err := h.gitLinks.add(input.URL, h.takenProjectAliases(), h.now().UTC(), h.closeNewProjectName(r.Context()))
+	var project GitLinkProject
+	taken, err := h.namesForNewProject(r.Context())
+	if err == nil {
+		project, err = h.gitLinks.add(input.URL, taken, h.now().UTC(), h.closeNewProjectName(r.Context()))
+	}
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitLinkFailure(w, err)

@@ -867,3 +867,27 @@ func TestLimitedNotebooksOfTheDatabase(t *testing.T) {
 		}
 	}
 }
+
+// Runs are routed by project name, so a new repository must not get the name of a notebook, also while it moves.
+func TestPostgresNewRepositoryAvoidsNotebookNames(t *testing.T) {
+	s := newNoteServer(t)
+	connected := newGitHubTestHandler(t, "")
+	s.handler.gitLinks, s.handler.config.GitHubProjectsRemote = connected.gitLinks, true
+	s.check(s.store.CreateNotebook(t.Context(), "moved", "Moved"))
+	_, err := s.db.Exec("UPDATE factory_notebook_homes SET home='worker',state='copying' WHERE notebook='moved'")
+	s.check(err)
+	for _, name := range []string{"plan", "moved"} {
+		taken, err := s.handler.namesForNewProject(t.Context())
+		s.check(err)
+		project, err := s.handler.gitLinks.add("https://gitlab.com/group/"+name, taken, s.handler.now(), func(string) error { return nil })
+		s.check(err)
+		if project.Alias != name+"-2" {
+			t.Fatalf("a repository called %s became %s", name, project.Alias)
+		}
+	}
+	_, err = s.db.Exec("ALTER TABLE factory_notebook_homes RENAME TO away")
+	s.check(err)
+	if _, err := s.handler.namesForNewProject(t.Context()); err == nil {
+		t.Fatal("names were given out without knowing the notebooks")
+	}
+}

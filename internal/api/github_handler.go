@@ -209,12 +209,16 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 	}
 	h.projectAddMu.Lock()
 	_, _, _, projects := h.github.snapshot()
-	project, err := h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), h.takenProjectAliases(), func(alias string) error {
-		if err := h.closeNewProjectName(r.Context())(alias); err != nil {
-			return err
-		}
-		return h.syncGitHubConnections(r.Context(), append(projects, GitHubProject{Alias: alias, Repository: repo.FullName}))
-	})
+	var project GitHubProject
+	taken, err := h.namesForNewProject(r.Context())
+	if err == nil {
+		project, err = h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), taken, func(alias string) error {
+			if err := h.closeNewProjectName(r.Context())(alias); err != nil {
+				return err
+			}
+			return h.syncGitHubConnections(r.Context(), append(projects, GitHubProject{Alias: alias, Repository: repo.FullName}))
+		})
+	}
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)
