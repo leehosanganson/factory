@@ -200,14 +200,19 @@ func (l *livePages) ensure(ctx context.Context, pages notebookPages, notebook, p
 		session:  session,
 		streams:  map[string]int{},
 		answers:  map[string]liveAnswer{},
-		diskHash: hash,
+		diskHash: session.DiskHash(),
 	}
 	l.sessions[key] = live
 	l.mu.Unlock()
-	if session.DiskHash() != textHash(text) {
-		// Best effort: a change on disk that cannot be imported now is imported at the next save.
-		_, _, _ = session.ImportDisk(text)
+	live.saveMu.Lock()
+	if live.diskHash != textHash(text) {
+		// Best effort: a change on disk that cannot be imported now is imported at the next save. Until then the
+		// session keeps the older hash, so that save cannot replace the change.
+		if _, _, err := session.ImportDisk(text); err == nil {
+			live.diskHash = hash
+		}
 	}
+	live.saveMu.Unlock()
 	l.seedDelegations(live)
 	return live, nil
 }

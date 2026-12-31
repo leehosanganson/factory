@@ -848,18 +848,18 @@ func TestImportDiskMapsOverUnsavedSteps(t *testing.T) {
 	}
 }
 
-func TestImportDiskWinsWhenUnsavedStepsAreUnknown(t *testing.T) {
-	session, clock := newTestSession("")
+func TestImportDiskKeepsTypingBeyondTheStepLimit(t *testing.T) {
+	session, clock := newTestSession("old")
 	a := open(t, session, ana, true)
 	for rev := range MaxLogSteps + 1 {
-		mustStep(t, session, a.You.ClientID, rev, fmt.Sprint("s", rev), fmt.Sprintf(`[%d,[0,"x"]]`, rev))
+		mustStep(t, session, a.You.ClientID, rev, fmt.Sprint("s", rev), fmt.Sprintf(`[%d,[0,"x"],3]`, rev))
 		clock.Advance(100 * time.Millisecond)
 	}
-	if _, _, err := session.ImportDisk("from disk"); err != nil {
+	if _, _, err := session.ImportDisk("old, and saved elsewhere"); err != nil {
 		t.Fatal(err)
 	}
-	if text := session.State().Text; text != "from disk" {
-		t.Fatalf("text %q", text)
+	if text := session.State().Text; text != strings.Repeat("x", MaxLogSteps+1)+"old, and saved elsewhere" {
+		t.Fatalf("%d bytes, ends with %q", len(text), text[max(0, len(text)-40):])
 	}
 }
 
@@ -1135,15 +1135,12 @@ func TestImportDiskRefusesAnOversizedFileAndKeepsItsState(t *testing.T) {
 	}
 }
 
-func TestImportDiskWinsWhenUnsavedStepsPassTheByteLimit(t *testing.T) {
+func TestImportDiskKeepsTypingBeyondTheByteLimit(t *testing.T) {
 	session, clock := newTestSession("")
 	a := open(t, session, ana, true)
 	chunk := strings.Repeat("x", 60<<10)
 	rev := 0
-	for session.diskPendingOK {
-		if rev > 200 {
-			t.Fatal("pending changes were never forgotten")
-		}
+	for len(session.log) == rev {
 		changes := fmt.Sprintf(`[[0,%q]]`, chunk) // insert, then delete it again
 		if rev%2 == 1 {
 			changes = fmt.Sprintf(`[[%d]]`, len(chunk))
@@ -1153,13 +1150,17 @@ func TestImportDiskWinsWhenUnsavedStepsPassTheByteLimit(t *testing.T) {
 		clock.Advance(100 * time.Millisecond)
 	}
 	if rev >= MaxLogSteps {
-		t.Fatalf("forgotten by count after %d steps, not by bytes", rev)
+		t.Fatalf("the limit was reached by count after %d steps, not by bytes", rev)
 	}
 	if _, _, err := session.ImportDisk("from disk"); err != nil {
 		t.Fatal(err)
 	}
-	if text := session.State().Text; text != "from disk" {
-		t.Fatalf("text %q", text)
+	want := "from disk"
+	if rev%2 == 1 {
+		want = chunk + want
+	}
+	if text := session.State().Text; text != want {
+		t.Fatalf("%d bytes, want %d", len(text), len(want))
 	}
 }
 
@@ -1325,5 +1326,32 @@ func TestStepAnswerSeqIsTheStepsEvent(t *testing.T) {
 	}
 	if again := mustStep(t, session, a.You.ClientID, 0, "s1", `[8,[0,"r"],4]`); again != answer {
 		t.Fatalf("retry answered %+v, want %+v", again, answer)
+	}
+}
+
+// A save can reach the disk without the session hearing of it: its answer is late, or the API stops.
+func TestImportDiskKnowsItsOwnEarlierText(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		journal := newMemJournal()
+		session := newJournaledSession("abc", journal)
+		a := open(t, session, ana, true)
+		mustStep(t, session, a.You.ClientID, 0, "s1", `[3,[0,"!"]]`)
+		mustStep(t, session, a.You.ClientID, 1, "s2", `[4,[0,"?"]]`)
+		if restart {
+			session = journal.restore(t)
+		}
+		if _, changed, err := session.ImportDisk("abc!"); err != nil || changed {
+			t.Fatalf("restart %v: changed %v, %v", restart, changed, err)
+		}
+		if state := session.State(); state.Text != "abc!?" || state.SavedRev != 1 {
+			t.Fatalf("restart %v: %+v", restart, state)
+		}
+		// Only the last change is still missing on disk.
+		if _, _, err := session.ImportDisk("Xabc!"); err != nil {
+			t.Fatal(err)
+		}
+		if text := session.State().Text; text != "Xabc!?" {
+			t.Fatalf("restart %v: text %q", restart, text)
+		}
 	}
 }

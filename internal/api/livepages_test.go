@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1145,5 +1146,50 @@ func TestLiveRoutesAreNotebookRoutes(t *testing.T) {
 	}
 	if NotebookRouteQueryAllowed(livePath, http.MethodGet, query) || NotebookRouteQueryAllowed(livePath+"/events", http.MethodGet, map[string][]string{"other": {"1"}}) {
 		t.Error("a query was allowed where the route takes none")
+	}
+}
+
+// A save that answers too late has still written the page. What was typed since must not be doubled.
+func TestLivePageLateSaveIsNotAddedAgain(t *testing.T) {
+	x := newLiveHarness(t, "abc")
+	admin := x.open("admin")
+	x.mustStep("admin", admin, 0, "a1", `[3,[0,"!"]]`)
+	x.pages.failNext = errors.New("the answer came too late")
+	if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", "pages/welcome.md"), true); err == nil {
+		t.Fatal("the save did not fail")
+	}
+	x.pages.setDisk("abc!")
+	x.mustStep("admin", admin, 1, "a2", `[4,[0,"?"]]`)
+	x.save("admin", admin, "save-1")
+	if x.pages.disk() != "abc!?" {
+		t.Fatalf("disk %q", x.pages.disk())
+	}
+}
+
+// A newer version that does not fit beside unsaved typing stays on disk until someone makes room.
+func TestLivePageOpenedAgainNeverReplacesAVersionItCannotMerge(t *testing.T) {
+	x := newLiveHarness(t, "")
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	x.handler.live.store = sqliteLiveStore(t, filepath.Join(dir, "jobs.db"))
+	full := strings.Repeat("x", livepage.MaxPageBytes-1)
+	x.pages.setDisk(full)
+	admin := x.open("admin")
+	x.mustStep("admin", admin, 0, "a1", fmt.Sprintf(`[%d,[0,"!"]]`, len(full)))
+	x.pages.setDisk("?" + full)
+	store := x.handler.live.store
+	x.handler.live = newLivePages(x.clock)
+	x.handler.live.store = store
+
+	if again := x.open("admin"); again.Text != full+"!" {
+		t.Fatal("the typed text is gone")
+	}
+	if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", "pages/welcome.md"), true); err == nil {
+		t.Fatal("saved over the newer version")
+	}
+	if x.pages.disk() != "?"+full {
+		t.Fatal("the newer version is gone")
 	}
 }
