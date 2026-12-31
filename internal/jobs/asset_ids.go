@@ -191,7 +191,7 @@ func (s sqlAssetIDs) MoveAssets(ctx context.Context, moves []AssetMove) error {
 
 func (s sqlAssetIDs) AssetByNumber(ctx context.Context, number int64) (AssetRef, error) {
 	var ref AssetRef
-	err := s.db.QueryRowContext(ctx, `SELECT kind,ref FROM factory_asset_ids WHERE number=$1`, number).Scan(&ref.Kind, &ref.Ref)
+	err := s.db.QueryRowContext(ctx, `SELECT kind,ref FROM factory_asset_ids WHERE number=$1 AND NOT (kind='page' AND ref LIKE '/%')`, number).Scan(&ref.Kind, &ref.Ref)
 	if errors.Is(err, sql.ErrNoRows) {
 		return AssetRef{}, ErrNotFound
 	}

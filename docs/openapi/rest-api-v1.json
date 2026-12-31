@@ -2068,7 +2068,7 @@
       "get": {
         "operationId": "reviewNoteResult",
         "summary": "Review note result",
-        "description": "For a PostgreSQL notebook the response includes pictures and full note versions instead of regions. Only a complete proposal for the successful attempt is visible to an authorized sender or operator. Database reviews are read-only.",
+        "description": "For a PostgreSQL notebook the response includes pictures and full note versions instead of regions. Only a complete proposal for the successful attempt is visible to an authorized sender or operator. Use the page id and seen fields for decide. After confirmation, result contains the receipt and both lists are empty.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
@@ -2183,6 +2183,7 @@
       "post": {
         "operationId": "actOnNoteResult",
         "summary": "Act on note result",
+        "description": "Only decide applies to PostgreSQL proposals. Supply decisions for every page once. The same set replays the saved response and can finish an interrupted ticket update only if the ticket and its latest run have not changed. Pending live edits can require a fresh review. All other actions are for folder notebooks.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
@@ -2191,7 +2192,7 @@
             "name": "action",
             "in": "path",
             "required": true,
-            "schema": {"type": "string", "enum": ["keep", "discard", "restore-before", "combine", "choose"]}
+            "schema": {"type": "string", "enum": ["keep", "discard", "restore-before", "combine", "choose", "decide"]}
           },
           {
             "name": "Idempotency-Key",
@@ -2213,7 +2214,7 @@
           "404": {"$ref": "#/components/responses/HiddenOrMissing"},
           "405": {"description": "Method not allowed. The dashboard may reject it as 404 first."},
           "409": {
-            "description": "Result settled or superseded, no clash left, combine limit, conflicting key, outdated Worker or busy notebook. notebook_changes_clash and notebook_pages_changed include affected pages.",
+            "description": "Result settled or superseded, no clash left, combine limit, conflicting key, outdated Worker or busy notebook. notebook_changes_clash and notebook_pages_changed include affected pages. For decide, notes_changed lists IDs in notes; result_decided includes the first receipt in result.",
             "content": {
               "application/json": {
                 "schema": {"anyOf": [{"$ref": "#/components/schemas/NotebookConflictDetails"}, {"$ref": "#/components/schemas/ErrorEnvelope"}]}
@@ -2239,6 +2240,12 @@
             "application/json": {
               "schema": {
                 "oneOf": [
+                  {
+                    "type": "object",
+                    "required": ["decisions"],
+                    "properties": {"decisions": {"type": "array", "items": {"$ref": "#/components/schemas/NoteDecision"}}},
+                    "additionalProperties": false
+                  },
                   {
                     "type": "object",
                     "required": ["choice"],
@@ -6033,11 +6040,23 @@
         }
       },
       "Rename": {"type": "object", "required": ["from", "to"], "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
+      "NoteDecision": {
+        "type": "object",
+        "required": ["id", "seen", "pick"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "seen": {"type": "string"},
+          "pick": {"type": "string", "enum": ["keep", "drop", "mine", "agent"], "description": "Use mine or agent only and always for choice=true. Keep accepts the proposed operation, including removal."}
+        }
+      },
       "SettledAnswer": {
         "type": "object",
         "required": ["done"],
         "properties": {
           "done": {"type": "boolean"},
+          "kept": {"type": "boolean", "description": "For decide: true if any proposal was accepted."},
+          "decisions": {"type": "array", "items": {"$ref": "#/components/schemas/NoteDecision"}},
           "renamed": {"type": "array", "items": {"$ref": "#/components/schemas/Rename"}},
           "changed": {"type": "array", "items": {"type": "string"}},
           "ticket_reopened": {"type": "boolean"},
@@ -6076,6 +6095,8 @@
           "status": {"type": "string"},
           "problem": {"type": "string"},
           "regions": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewRegion"}},
+          "id": {"type": "string", "description": "Database only. Opaque page identifier for decide."},
+          "seen": {"type": "string", "description": "Database only. Copy this digest into the decision."},
           "original": {"$ref": "#/components/schemas/ReviewNoteVersion"},
           "current": {"$ref": "#/components/schemas/ReviewNoteVersion"},
           "occupied": {"$ref": "#/components/schemas/ReviewNoteVersion"},
@@ -6089,6 +6110,7 @@
         "required": ["kept", "pages", "truncated"],
         "properties": {
           "kept": {"type": "boolean"},
+          "result": {"$ref": "#/components/schemas/SettledAnswer"},
           "pages": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewPage"}},
           "pictures": {"type": "array", "description": "Database only. New pictures available from the result pictures/after route.", "items": {"$ref": "#/components/schemas/NotebookPicture"}},
           "truncated": {"type": "boolean"},
@@ -6290,7 +6312,7 @@
           "theirs": {"type": "string"}
         }
       },
-      "NotebookConflictDetails": {"type": "object", "required": ["error"], "properties": {"error": {"$ref": "#/components/schemas/NotebookRefusal"}}},
+      "NotebookConflictDetails": {"type": "object", "required": ["error"], "properties": {"error": {"$ref": "#/components/schemas/NotebookRefusal"}, "notes": {"type": "array", "items": {"type": "string"}}, "result": {"$ref": "#/components/schemas/SettledAnswer"}}},
       "LiveEpoch": {
         "type": "object",
         "required": ["epoch"],

@@ -1000,6 +1000,7 @@ var leakExamples = map[string][]leakCall{
 	},
 	"POST " + anyNotebook + "/results/{result}/{action}": {
 		{path: secretNotes + "/results/{job}/keep"},
+		{secretNotes + "/results/{job}/decide", `{"decisions":[]}`},
 		{secretNotes + "/results/{job}/keep", `{"skip_pages_with_problems":true}`},
 		{path: secretNotes + "/results/{job}/discard"},
 		{path: secretNotes + "/results/{job}/restore-before"},

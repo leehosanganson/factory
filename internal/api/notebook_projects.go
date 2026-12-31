@@ -372,7 +372,7 @@ type notebookRoute struct {
 }
 
 // notebookResultActions are the actions on a result, after its review route.
-var notebookResultActions = []string{"keep", "discard", "restore-before", "combine", "choose"}
+var notebookResultActions = []string{"keep", "discard", "restore-before", "combine", "choose", "decide"}
 
 func isNotebookPath(path string) bool {
 	return path == "/v1/folder/notebooks" || strings.HasPrefix(path, "/v1/folder/notebooks/")
@@ -701,7 +701,7 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
 	}
-	if route.resultAction == "" {
+	if route.resultAction == "" || route.resultAction == "decide" {
 		homes, err := notebookHomes(r.Context(), h.notes, route.name)
 		if err != nil {
 			writePageAnswer(w, nil, err)
@@ -710,6 +710,10 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		if len(homes) > 0 {
 			if homes[0].Copying {
 				writePageAnswer(w, nil, errNotebookMoving)
+				return
+			}
+			if route.resultAction == "decide" {
+				h.decideDatabaseResult(w, r, job, person)
 				return
 			}
 			h.reviewDatabaseResult(w, r, route, job, person)
@@ -722,6 +726,8 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 	}
 	args := map[string]any{"short_id": route.result[:8]}
 	switch route.resultAction {
+	case "decide":
+		writeNotFound(w)
 	case "":
 		h.reviewResult(w, r, route.name, job, args)
 	case "keep":

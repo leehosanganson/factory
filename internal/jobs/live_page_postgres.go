@@ -96,7 +96,9 @@ func (s *PostgresStore) AppendLivePageStep(notebook, page string, rev int, step 
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), postgresLivePageTimeout)
 	defer cancel()
-	result, err := s.db.ExecContext(ctx, `INSERT INTO factory_live_page_steps(notebook,page,rev,step) SELECT notebook,page,$1,$2 FROM factory_live_pages WHERE notebook=$3 AND page=$4 ON CONFLICT(notebook,page,rev) DO UPDATE SET step=excluded.step`, rev, string(step), notebook, page)
+	// Pair with the decision's row lock. A step already in flight when the note is removed must not be accepted afterwards.
+	result, err := s.db.ExecContext(ctx, `INSERT INTO factory_live_page_steps(notebook,page,rev,step) SELECT notebook,page,$1,$2 FROM factory_live_pages WHERE notebook=$3 AND page=$4
+ AND ($4 NOT LIKE 'notes/%' OR EXISTS (SELECT 1 FROM factory_notes WHERE notebook=$3 AND id=substr($4,7) AND deleted_us IS NULL FOR SHARE)) ON CONFLICT(notebook,page,rev) DO UPDATE SET step=excluded.step`, rev, string(step), notebook, page)
 	if err != nil {
 		return errors.New("save PostgreSQL live page step")
 	}
