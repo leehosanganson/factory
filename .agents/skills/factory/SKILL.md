@@ -17,7 +17,7 @@ metadata:
 
 ## Product direction
 
-Factory's intended MVP is one RESTful service for agent-driven repository jobs:
+The [development MVP](../../../docs/roadmap/roadmap.md) includes project memory and feature delivery. Follow [Making a feature](../../../CONTRIBUTING.md#making-a-feature) for feature work. The narrower REST job contract is one part of that goal:
 
 **request → durable admission → bounded execution → verification → provider PR create/update → inspectable outcome**
 
