@@ -1,6 +1,6 @@
 .thread-result :is(.ticket-discussion, .ticket-story) { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); list-style: none; margin: var(--space-3) 0 0; padding: 0; font: var(--type-body); }
 .thread-result .ticket-discussion:empty { display: none; }
-.discussion-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.discussion-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
 .discussion-tools .quiet { margin-left: auto; color: var(--muted); }
 .thread-result .ticket-discussion { --rail: 26px; margin-left: 40px; }
 .ticket-discussion > li { position: relative; --mark-y: 24px; --edge: 1px; }
@@ -20,7 +20,7 @@
 @media (max-width: 640px) {
   .thread-result .ticket-discussion { --rail: 18px; margin-left: 30px; }
   .workbench .ticket-discussion .thread-job .decision-actions:has(> .ask-check) { column-gap: 2px; }
-  .workbench .ticket-discussion .thread-job .decision-actions > .ask-check { padding-inline: 4px; }
+  .workbench .ticket-discussion .thread-job .decision-actions > .ask-check { padding-inline: var(--space-1); }
   .ticket-discussion .decision-actions:has(> .ask-check) .file-total::after { display: none; }
   .discussion-tools .segments button, .discussion-tools .quiet { padding-inline: 6px; }
 }
@@ -67,13 +67,13 @@
 .answer-block .ticket-typing { background: transparent; }
 .workbench .answer-button { display: grid; place-items: center; width: 44px; min-width: 44px; padding: 0; }
 a.mention { display: inline-block; max-width: 100%; text-decoration: none; padding: 1px 3px 1px 2px; border-radius: var(--radius); color: var(--accent-strong); background: var(--accent-tint); font-weight: 500; box-decoration-break: clone; }
-.mention-list { position: absolute; z-index: 3; left: 0; width: min(100%, 300px); overflow: auto; overscroll-behavior: contain; padding: 4px; font-size: .875rem; }
-.mention-list [role=option] { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
+.mention-list { position: absolute; z-index: 3; left: 0; width: min(100%, 300px); overflow: auto; overscroll-behavior: contain; padding: var(--space-1); font-size: .875rem; }
+.mention-list [role=option] { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-2); border-radius: var(--radius); overflow-wrap: anywhere; cursor: pointer; }
 .mention-list [role=option] > svg { flex: none; color: var(--muted); }
 .mention-list .muted { margin-left: auto; }
 .mention-list [role=option]:hover { background: var(--hover); }
 .mention-list [aria-selected=true] { background: var(--accent-tint); color: var(--accent-strong); }
-.comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--paper); }
+.comment-composer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: end; padding: var(--space-3) 0 max(var(--space-3), env(safe-area-inset-bottom)); background: var(--paper); }
 .comment-input { position: relative; min-width: 0; }
 .comment-input textarea { display: block; }
 .composer-slot:not(.answer-block) { display: contents; }
@@ -81,7 +81,7 @@ a.mention { display: inline-block; max-width: 100%; text-decoration: none; paddi
 .comment-composer textarea { min-height: var(--button-height); max-height: 28dvh; padding-block: calc((var(--button-height) - 1.5em - 2px) / 2); font-size: .875rem; line-height: 1.5; }
 /* Answering a question is the page's main action, so its box and button stay tall at every width. */
 /* While the box is empty the button is off, with the same light edge as when it is on. */
-.comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--button-height); font-size: .875rem; }
+.comment-composer .read-choice { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: var(--button-height); font-size: .875rem; }
 .comment-composer p { margin: 0; grid-column: 1 / -1; }
 @media (max-width: 640px), (any-pointer: coarse) {
   .mention-list { width: 100%; }
@@ -90,21 +90,21 @@ a.mention { display: inline-block; max-width: 100%; text-decoration: none; paddi
 }
 .discussion-delivery.steer-state[data-unsure] { color: var(--warn); font-weight: 600; }
 
-.request-heading { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
+.request-heading { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
 .request-composer .request-heading h2 { margin: 0 auto 0 0; }
 .ticket-facts .assignee-trigger { max-width: 100%; }
 .ticket-facts .assignee-field[data-turn] .assignee-trigger > .ticket-face { box-shadow: inset 0 0 0 1.5px var(--turn); }
 .workbench .ticket-facts .ticket-marks > .mark-chip:not(:hover, :focus-visible, [aria-expanded=true]) { background: var(--hover); border-color: transparent; }
 .thread-block .reply-to { display: flex; gap: var(--space-1); align-items: center; margin: 0; }
 .reply-to svg { flex: none; }
-.discussion-history { display: flex; align-items: center; gap: 8px; }
+.discussion-history { display: flex; align-items: center; gap: var(--space-2); }
 .discussion-history::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
 .workbench .discussion-history button { color: var(--accent); margin: 0 0 0 -10px; text-decoration: none; }
 .workbench .discussion-history button:hover { background: var(--accent-tint); }
-.discussion-error { display: flex; align-items: center; gap: 8px; color: var(--bad); font-size: .875rem; }
+.discussion-error { display: flex; align-items: center; gap: var(--space-2); color: var(--bad); font-size: .875rem; }
 @media (max-width: 640px) {
   .workbench .thread-result .thread-block { padding-inline: var(--space-2); }
-  .workbench .ticket-facts { gap: 4px; }
+  .workbench .ticket-facts { gap: var(--space-1); }
   .workbench .ticket-facts .mark-chip { padding-inline: 6px; }
   .workbench .discussion-history button { min-height: 44px; }
 }

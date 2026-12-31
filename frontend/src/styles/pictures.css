@@ -14,7 +14,7 @@ button.page-picture[data-loading="true"] { width: 100%; height: min(34vh, 320px)
 .missing-picture { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
 .upload-picture { position: relative; display: grid; width: fit-content; min-width: var(--button-height); min-height: var(--button-height); place-items: center; }
 .upload-picture img, .failed-picture img { opacity: .45; }
-.upload-picture progress { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: min(60%, 200px); height: 8px; appearance: none; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--panel); color: var(--accent); }
+.upload-picture progress { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: min(60%, 200px); height: 8px; appearance: none; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--panel); color: var(--accent); }
 .upload-picture progress::-webkit-progress-bar { background: var(--panel); }
 .upload-picture progress::-webkit-progress-value { background: var(--accent); }
 .upload-picture progress::-moz-progress-bar { background: var(--accent); }

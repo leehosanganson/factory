@@ -1,5 +1,5 @@
 /* A document in a ticket's result: a page inside a hairline, with room at its left for the control that adds a note. */
-.document-result { --page-edge: 20px; margin: 4px 0 var(--space-2); padding: 18px var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
+.document-result { --page-edge: 20px; margin: var(--space-1) 0 var(--space-2); padding: 18px var(--page-edge); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-wrap: anywhere; }
 .document-result[data-notes] { --page-edge: 34px; }
 .document-result > .markdown { max-width: 720px; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); line-height: 1.6; }
 .document-result .document-block { position: relative; min-width: 0; margin-left: calc(-1 * var(--page-edge)); padding-left: var(--page-edge); }
@@ -10,7 +10,7 @@
 .document-result > .markdown h5 { font-size: 17px; }
 .document-result > .markdown h6 { font-size: 15px; }
 /* In a change each list item is its own list, so neighbours sit as close as in one list. */
-.document-result .document-block:has(> :is(ul, ol)) + .document-block:has(> :is(ul, ol)) { margin-top: calc(4px - var(--space-3)); }
+.document-result .document-block:has(> :is(ul, ol)) + .document-block:has(> :is(ul, ol)) { margin-top: calc(var(--space-1) - var(--space-3)); }
 /* A part that starts inside a table has no header to show, and one that starts at the end of code has no code. */
 .document-result thead:not(:has(th:not(:empty))), .document-result pre:has(> code:empty) { display: none; }
 .document-result .diff-hunk[data-gap] { height: 0; margin-inline: calc(-1 * var(--page-edge)); border: 0; border-top: 1px dashed var(--control-line); background: none; }

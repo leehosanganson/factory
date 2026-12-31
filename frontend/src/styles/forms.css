@@ -9,14 +9,14 @@
 .thread-goal .select-picker { width: 100%; }
 select {
   appearance: none; display: block; width: 100%; min-height: var(--button-height); font: 400 .875rem/1.45 var(--font-ui);
-  border: 1px solid var(--control-line); border-radius: var(--radius); padding: 4px 32px 4px 10px;
+  border: 1px solid var(--control-line); border-radius: var(--radius); padding: var(--space-1) var(--space-8) var(--space-1) 10px;
   background: var(--panel); color: var(--ink);
 }
 select:enabled:hover { border-color: var(--control-hover); }
 select:disabled { background-color: var(--hover); color: var(--muted); opacity: 1; }
 .harness-form { display: grid; gap: 10px; margin: 18px 0; }
-.harness-form label { margin-top: 4px; }
-.harness-form .actions { margin-top: 4px; }
+.harness-form label { margin-top: var(--space-1); }
+.harness-form .actions { margin-top: var(--space-1); }
 .harness-form p + p { margin-top: 0; }
 .narrow .harness-form p:has(+ .actions) { margin-bottom: 0; }
 .narrow .harness-form .actions { margin-top: var(--space-2); }
@@ -30,27 +30,27 @@ select:disabled { background-color: var(--hover); color: var(--muted); opacity: 
 .harness-key svg { flex: none; color: var(--ok); }
 .harness-form .harness-test { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-size: .875rem; }
 .harness-test .label-hint { gap: var(--space-1); }
-.harness-form .service-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0; }
+.harness-form .service-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin: 0; }
 @media (max-width: 760px) {
-  .topbar, .workbench .topbar { height: auto; min-height: 56px; padding-block: 8px; gap: 4px 20px; flex-wrap: wrap; }
+  .topbar, .workbench .topbar { height: auto; min-height: 56px; padding-block: var(--space-2); gap: var(--space-1) 20px; flex-wrap: wrap; }
   .brand-group span { display: none; }
-  .topbar, .workbench .topbar { padding-inline: 12px; gap: 4px 12px; }
-  .topbar button { padding-inline: 8px; }
+  .topbar, .workbench .topbar { padding-inline: var(--space-3); gap: var(--space-1) var(--space-3); }
+  .topbar button { padding-inline: var(--space-2); }
 }
 .panel p a { color: var(--accent); font-weight: 500; text-underline-offset: .2em; }
 .workbench .panel p a { color: var(--accent); }
 .workbench .threads-panel:has(#inbox-title) { padding: var(--space-4) 0; }
 .workbench .schedule-form { max-width: none; }
 .job-id { overflow-wrap: anywhere; }
-.narrow form { display: grid; gap: 10px; margin: 16px 0; }
+.narrow form { display: grid; gap: 10px; margin: var(--space-4) 0; }
 .narrow form button { margin-top: 6px; }
-.narrow pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .875rem; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; }
+.narrow pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: .875rem; background: var(--sunk); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px var(--space-3); }
 .workbench .narrow { margin: 0 auto; }
 /* Hidden for the first 300ms so a fast session read shows no text at all; no motion, so reduced-motion needs nothing extra. */
 .session-opening { margin: var(--space-8) 0 0; color: var(--muted); }
-.list-error { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--bad); }
-.loading-rows { display: grid; gap: 8px; grid-column: 1 / -1; }
-.loading-rows span { display: flex; gap: 12px; align-items: center; height: 44px; border-bottom: 1px solid var(--line); }
+.list-error { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; color: var(--bad); }
+.loading-rows { display: grid; gap: var(--space-2); grid-column: 1 / -1; }
+.loading-rows span { display: flex; gap: var(--space-3); align-items: center; height: 44px; border-bottom: 1px solid var(--line); }
 .loading-rows span::before, .loading-rows span::after { content: ''; width: 20px; height: 20px; border-radius: var(--radius); background: light-dark(color-mix(in srgb, var(--control-line) 75%, var(--paper)), var(--control-line)); }
 .loading-rows span::after { width: min(62%, 30rem); height: 12px; }
 .loading-rows span:nth-child(2)::after { width: min(46%, 24rem); }

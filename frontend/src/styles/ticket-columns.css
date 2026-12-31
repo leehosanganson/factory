@@ -33,11 +33,11 @@
     --title-line: 1.625rem; --bar: calc(var(--button-height) + var(--space-8));
     --side-top: calc(var(--bar) + (var(--title-line) - var(--button-height)) / 2 - 4px);
     display: block; grid-area: 1 / 2 / -1; align-self: start; position: sticky; top: var(--side-top);
-    margin-top: calc(var(--side-top) - var(--bar)); padding: 4px var(--space-2) var(--space-1) var(--space-4);
+    margin-top: calc(var(--side-top) - var(--bar)); padding: var(--space-1) var(--space-2) var(--space-1) var(--space-4);
     max-height: calc(100dvh - var(--ticket-top) - var(--side-top) - var(--space-8) - 20px); overflow: hidden auto;
   }
   /* The row with Approve stands below .ticket-body. The side reaches down beside it, so it does not move at the end. */
-  .ticket-body:has(+ .ticket-choice) > .ticket-side { margin-bottom: calc(-1 * (var(--button-height) + 9px + var(--space-4) + max(8px, env(safe-area-inset-bottom)))); }
+  .ticket-body:has(+ .ticket-choice) > .ticket-side { margin-bottom: calc(-1 * (var(--button-height) + 9px + var(--space-4) + max(var(--space-2), env(safe-area-inset-bottom)))); }
   .ticket-page > .thread-review .ticket-side { --title-line: 1.875rem; --bar: calc(45px + var(--space-6)); max-height: calc(100dvh - var(--side-top) - 40px); }
 
   /* Beside the row nothing is covered, so Tab there keeps no room for it and leaves the discussion where it is. */
@@ -52,7 +52,7 @@
   .workbench .ticket-about { padding-bottom: 0; border: 0; }
   .ticket-facts > .request-context > * { grid-column: 1 / -1; justify-self: start; }
   .ticket-facts .ticket-state { grid-area: 1 / 1; }
-  .workbench .thread-result .ticket-facts .ticket-state { gap: calc(var(--words) - 16px); padding: 0; }
+  .workbench .thread-result .ticket-facts .ticket-state { gap: calc(var(--words) - var(--space-4)); padding: 0; }
   .ticket-facts > .ticket-tools { grid-area: 1 / 2; display: flex; align-items: center; }
   .workbench .ticket-facts .assignee-field { justify-self: stretch; }
   .workbench .thread-result .ticket-facts .assignee-trigger { gap: calc(var(--words) - var(--face-size)); padding-left: 0; }

@@ -11,8 +11,8 @@
   .workbench .document-block > .line-note-add[tabindex="0"]:not([data-noted]) { opacity: 1; }
   .workbench .document-block:has(> .line-note-add):is(:active, :has(+ .line-note-box)) { background: var(--accent-tint); }
 }
-.line-note, .line-note-box { padding: 8px 10px 8px 12px; border-block: 1px solid var(--line); background: var(--accent-tint); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }
-.line-note { display: flex; align-items: flex-start; gap: 4px; }
+.line-note, .line-note-box { padding: var(--space-2) 10px var(--space-2) var(--space-3); border-block: 1px solid var(--line); background: var(--accent-tint); color: var(--ink); font-family: var(--font-ui); font-size: .875rem; }
+.line-note { display: flex; align-items: flex-start; gap: var(--space-1); }
 .line-note > div { flex: 1; min-width: 0; padding-block: calc((var(--icon-size) - 1.5em) / 2); }
 .line-note > div:has(> .line-note-state) { padding-block: max(0px, (var(--icon-size) - 2.625em) / 2); }
 .line-note p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -20,10 +20,10 @@
 .line-note-box { display: grid; gap: 6px; }
 .workbench .line-note-box textarea { min-height: 60px; max-height: 40dvh; field-sizing: content; font-family: var(--font-ui); }
 .line-note-actions { display: flex; align-items: center; justify-content: space-between; }
-.old-line-notes { grid-column: 1 / -1; display: grid; gap: 8px; max-height: 40dvh; overflow-y: auto; }
+.old-line-notes { grid-column: 1 / -1; display: grid; gap: var(--space-2); max-height: 40dvh; overflow-y: auto; }
 .old-line-note { border: 1px solid var(--line); border-radius: var(--radius); font-size: .875rem; }
-.old-line-note > p { padding: 8px 10px 4px; overflow-wrap: anywhere; }
-.old-line-note > pre { margin: 0; padding: 4px 10px 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: .875rem/1.5 var(--font-mono); color: var(--ink-soft); }
+.old-line-note > p { padding: var(--space-2) 10px var(--space-1); overflow-wrap: anywhere; }
+.old-line-note > pre { margin: 0; padding: var(--space-1) 10px var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; font: .875rem/1.5 var(--font-mono); color: var(--ink-soft); }
 .old-line-note > :is(.line-note, .line-note-box) { border-bottom: 0; border-radius: var(--radius); }
 .comment-composer .notes-going { font-size: .875rem; }
 @media (max-width: 640px) {

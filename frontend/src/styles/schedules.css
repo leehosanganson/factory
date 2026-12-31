@@ -43,7 +43,7 @@
 .schedule-when small { color: var(--muted); font-size: inherit; }
 .custom-mark > svg { flex: none; color: var(--muted); }
 /* A calendar leaf with the day it runs on. */
-.month-mark > b { display: grid; place-items: center; width: 26px; height: 24px; border: 1.5px solid var(--line-strong); border-top-width: 5px; border-radius: 4px; font-weight: 600; line-height: 1; }
+.month-mark > b { display: grid; place-items: center; width: 26px; height: 24px; border: 1.5px solid var(--line-strong); border-top-width: 5px; border-radius: var(--radius-sm); font-weight: 600; line-height: 1; }
 .schedule-project { overflow: hidden; color: var(--muted); font-size: var(--text); text-overflow: ellipsis; white-space: nowrap; }
 /* An open row has its project name whole. */
 .schedule-line:has(.schedule-open[aria-expanded="true"]) .schedule-project { overflow-wrap: anywhere; white-space: normal; }
@@ -81,7 +81,7 @@
 .schedule-facts a { position: relative; }
 .schedule-facts a::after { content: ''; position: absolute; inset: -12px 0; }
 /* An open row's words start in line with its title. */
-.schedule-more { padding: var(--space-2) 0 var(--space-4) calc(16px + var(--schedule-gap)); }
+.schedule-more { padding: var(--space-2) 0 var(--space-4) calc(var(--space-4) + var(--schedule-gap)); }
 .schedule-more > p { margin: 0 0 var(--space-2); font-size: var(--text); }
 .schedule-task { white-space: pre-wrap; overflow-wrap: anywhere; }
 .schedule-more > .schedule-who { display: none; }
@@ -105,7 +105,7 @@
 /* Recovery stands first on the page, its count in the colour of work that waits for a person. */
 .workbench .schedules-page .recovery-panel .section-heading { justify-content: flex-start; gap: var(--space-2); }
 .workbench .schedules-page .recovery-panel h2 { margin: 0; font-size: 1rem; font-weight: 600; }
-.recovery-count { min-width: 24px; padding: 1px 8px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); font-size: var(--text); font-weight: 600; text-align: center; }
+.recovery-count { min-width: 24px; padding: 1px var(--space-2); border-radius: var(--radius-pill); background: var(--warn-tint); color: var(--warn); font-size: var(--text); font-weight: 600; text-align: center; }
 .schedules-page .recovery-panel > p { max-width: 72ch; margin: var(--space-2) 0; }
 .schedules-page .helper-status { margin: 0; }
 .workbench .schedules-page .helper-panel { padding-block: var(--space-3); }

@@ -77,7 +77,7 @@
 .canvas-tools [aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--accent); background: var(--accent-tint); color: var(--accent); }
 @media (width < 941px) {
   .workbench .page-frame.has-canvas { height: calc(100dvh - var(--phone-bar-height, 0px) - env(safe-area-inset-top)); }
-  .has-canvas > .page-head { min-height: 53px; padding: 4px var(--page-edge); }
+  .has-canvas > .page-head { min-height: 53px; padding: var(--space-1) var(--page-edge); }
   .has-canvas > .page-messages { padding-inline: var(--space-3); }
   .has-canvas :is(.list-error, .new-page, .canvas-missing) { margin-inline: var(--space-3); }
 }

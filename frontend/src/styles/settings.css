@@ -1,11 +1,11 @@
 /* ===== Project check presets (project-checks.tsx) — start ===== */
-.project-checks-choice-wrap { margin: 8px 0; }
+.project-checks-choice-wrap { margin: var(--space-2) 0; }
 .project-checks-open { min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-.project-checks-panel { margin-top: 8px; max-width: 100%; box-sizing: border-box; }
-.project-checks-form { display: grid; gap: 8px; min-width: 0; }
-.project-checks-choices { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
-.project-checks-choices legend { font-weight: 500; margin-bottom: 8px; padding: 0; }
-.project-checks-choice { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius); box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
+.project-checks-panel { margin-top: var(--space-2); max-width: 100%; box-sizing: border-box; }
+.project-checks-form { display: grid; gap: var(--space-2); min-width: 0; }
+.project-checks-choices { border: 0; margin: 0; padding: 0; display: grid; gap: var(--space-2); min-width: 0; }
+.project-checks-choices legend { font-weight: 500; margin-bottom: var(--space-2); padding: 0; }
+.project-checks-choice { display: flex; gap: var(--space-2); align-items: flex-start; min-height: 44px; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); box-sizing: border-box; cursor: pointer; overflow-wrap: anywhere; }
 .project-checks-choice { font-weight: 400; }
 .project-checks-choice strong { font-weight: 500; }
 .project-checks-choice input[type="radio"] { appearance: none; -webkit-appearance: none; display: grid; place-content: center; flex: none; align-self: flex-start; box-sizing: border-box; width: 22px; min-width: 22px; max-width: 22px; height: 22px; min-height: 22px; max-height: 22px; aspect-ratio: 1; margin: 2px 0 0; padding: 0; border: 2px solid var(--muted); border-radius: 50%; background: var(--panel); cursor: pointer; }
@@ -13,33 +13,33 @@
 .project-checks-choice input[type="radio"]:checked { border-color: var(--accent); }
 .project-checks-choice input[type="radio"]:checked::before { transform: scale(1); }
 .project-checks-current { font-size: .875rem; }
-.project-checks-choice > span { display: grid; gap: 4px; min-width: 0; }
-.project-checks-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.project-checks-choice > span { display: grid; gap: var(--space-1); min-width: 0; }
+.project-checks-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .project-checks-save, .workbench .project-checks-save { min-height: 44px; min-width: 96px; }
 .project-checks-settings .project-checks-form { margin: 0; }
-.project-checks-settings .project-checks-choice-wrap { margin: 8px 0 0; flex-basis: 100%; min-width: 0; }
+.project-checks-settings .project-checks-choice-wrap { margin: var(--space-2) 0 0; flex-basis: 100%; min-width: 0; }
 @media (forced-colors: active) { .project-checks-choice input[type="radio"]:checked { border-width: 6px; } .project-checks-choice input[type="radio"]::before { forced-color-adjust: none; background: CanvasText; } }
-.project-checks-status { margin: 12px 0 0; font-size: .875rem; color: var(--accent-strong); overflow-wrap: anywhere; }
+.project-checks-status { margin: var(--space-3) 0 0; font-size: .875rem; color: var(--accent-strong); overflow-wrap: anywhere; }
 .project-checks-status:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
-.project-checks-settings .project-checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+.project-checks-settings .project-checks-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-2); }
+.project-checks-settings .project-checks-list li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; min-width: 0; }
 .project-checks-settings .project-checks-name { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 480px) { .project-checks-save { width: 100%; } }
-.project-setup-checks { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); min-width: 0; }
+.project-setup-checks { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); min-width: 0; }
 .project-setup-checks h3 { margin: 0 0 6px; }
 .project-setup-checks .project-checks-form { margin: 0; }
 /* ===== Project check presets (project-checks.tsx) — end ===== */
 /* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
-.github-settings .github-help { margin: 12px 0 0; }
+.github-settings .github-help { margin: var(--space-3) 0 0; }
 .github-settings .github-field-error + .actions,
 .github-settings .github-field-error + .issue-intake-actions,
-.github-settings .github-field-error + .github-help { margin-top: 12px; }
-.github-settings .github-help > p { margin: 4px 0; }
-.github-settings .github-help small { display: block; margin: 8px 0 0; }
-.github-settings .github-other-ways { margin-top: 12px; }
+.github-settings .github-field-error + .github-help { margin-top: var(--space-3); }
+.github-settings .github-help > p { margin: var(--space-1) 0; }
+.github-settings .github-help small { display: block; margin: var(--space-2) 0 0; }
+.github-settings .github-other-ways { margin-top: var(--space-3); }
 /* Applies to every settings card, not only GitHub: the 44px floor is the touch-target rule for this page. */
-.github-settings .github-other-ways .actions { margin-top: 8px; }
-.github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+.github-settings .github-other-ways .actions { margin-top: var(--space-2); }
+.github-settings .issue-intake-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-2); }
 @media (max-width: 480px) {
   .github-settings .issue-intake-actions > button { width: 100%; }
 }
@@ -53,25 +53,25 @@
 .notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
 .notify-choice .alerts-panel { background: transparent; }
 .notify-choice > h2, .notify-choice h3 { margin: 0 0 2px; font-size: .875rem; }
-.notify-choice p { margin: 4px 0 0; }
+.notify-choice p { margin: var(--space-1) 0 0; }
 .notify-choice .alerts-control { margin-top: 6px; max-width: none; }
 .notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }
 .notify-choice .alerts-title { display: none; }
-.notify-choice .phone-alerts { margin-top: 8px; max-width: none; }
-.notify-choice .phone-alerts-form { max-width: none; margin-top: 8px; padding: 12px 14px; }
+.notify-choice .phone-alerts { margin-top: var(--space-2); max-width: none; }
+.notify-choice .phone-alerts-form { max-width: none; margin-top: var(--space-2); padding: var(--space-3) 14px; }
 .notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
-.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 10px; }
 .notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--sunk); }
-.phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
-.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
-.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
-.notify-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
+.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: 6px; }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px var(--space-3); border-radius: var(--radius-sm); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
+.notify-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: 10px; }
 .notify-app-helper { margin: 6px 0 0; }
 
 /* ---- Batch 9: reasons for disabled actions ---- */
 /* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
 .disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
-.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
 /* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */
 @media (max-width: 640px) { .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason { order: 0; flex: 0 0 auto; width: 100%; } .actions:has(> .disabled-reason) { flex-wrap: nowrap; } }
