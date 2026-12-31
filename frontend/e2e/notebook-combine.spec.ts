@@ -120,7 +120,6 @@ async function openReview(page: Page, mock: Mock, hash = reviewHash) {
 async function clashed(page: Page, mock: Mock) {
   await openReview(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Combine the changes', exact: true })).toBeVisible();
   await checkScreen(page, 'clash-combine', { dir: shots });
 }
@@ -283,7 +282,6 @@ test('a result that was released says so, and Discard stays available', async ({
   mock.keep = { status: 409, code: 'result_released', message: releasedMessage };
   await openReview(browser, mock);
   await browser.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await browser.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(browser.locator('[data-message="error"]').filter({ hasText: releasedMessage })).toBeVisible();
   await expect(browser.getByRole('button', { name: 'Keep these changes', exact: true })).toHaveCount(0);
   await expect(browser.getByRole('button', { name: 'Combine the changes', exact: true })).toHaveCount(0);

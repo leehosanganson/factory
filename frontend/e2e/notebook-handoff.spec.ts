@@ -378,7 +378,7 @@ test('a notebook job shows the review wording and hides the code-check and pull 
   await openNotebookJob(page, (await fixture()).submitterToken);
   const review = page.locator('.thread-result');
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
-  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Approve these changes', exact: true })).toBeVisible();
   await review.locator('.request-details > summary').click();
   await expect(review.getByText('Notes: house-plan', { exact: true })).toBeVisible();
   await expect(review.getByRole('heading', { name: 'What changed', exact: true })).toHaveCount(0);

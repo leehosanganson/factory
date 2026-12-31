@@ -281,7 +281,6 @@ test('a result shows the pictures it adds, changes and removes, and none of them
   expect([...new Set(asked)].sort()).toEqual(['after/Kitchen%20plan.png', 'after/Tiles.jpg', 'before/Old%20wall.webp', 'before/Tiles.jpg']);
   const names = page.getByRole('list', { name: 'Changed pages', exact: true }).getByRole('heading');
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(names.getByRole('link')).toHaveText(['Questions for the builder', 'Renovation plan']);
   await page.getByRole('button', { name: 'Restore the version before this', exact: true }).click();
   await page.getByRole('button', { name: 'Yes, restore it', exact: true }).click();
@@ -447,15 +446,10 @@ test('a truncated review says so and gives the reason in plain words', async ({ 
   await expectNoBannedNotebookWords(page);
 });
 
-test('Keep asks first, then keeps the result, names the changed pages and offers Restore the version before this', async ({ page }) => {
+test('Keep immediately saves the result, names the changed pages and offers Restore the version before this', async ({ page }) => {
   const mock = keepableMock();
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await expect(page.getByText('Keep these changes in your notes. You can restore the version before this from History.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Yes, keep these changes', exact: true })).toBeFocused();
-  expect(mock.calls).toEqual(['review']);
-  await checkScreen(page, 'keep-confirm', { dir: reviewShots });
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeFocused();
   expect(mock.calls).toEqual(['review', 'keep']);
@@ -479,7 +473,6 @@ test('Keep refused because some pages changed names the pages, offers Discard, a
   };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   const alert = page.locator('[data-message="error"]').filter({ hasText: 'Your pages changed while Factory was working' });
   await expect(alert).toContainText("Combine them into one page you can review, or discard Factory's changes.");
   await expect(alert.getByRole('link', { name: 'History for Renovation plan', exact: true })).toHaveAttribute('href', '#notebook/house-plan/plan.md/history');
@@ -495,7 +488,6 @@ test('Keep refused because the result is already kept shows the server message a
   mock.keep = { status: 409, code: 'result_kept', message: 'This result is already kept. Use Restore instead.' };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText('This result is already kept. Use Restore instead.');
   await expect(page.locator('[data-message="error"]')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Restore the version before this', exact: true })).toBeVisible();
@@ -599,8 +591,7 @@ for (const restore of [false, true]) {
     const status = review.locator('.status-chip').first();
     const card = (lane: string) => page.locator(`[data-lane="${lane}"] [data-thread-id="${askThread}"]`);
     await expect(status).toContainText('Ready to review');
-    await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-    await review.getByRole('button', { name: 'Yes, keep these changes' }).click();
+    await review.getByRole('button', { name: 'Approve these changes', exact: true }).click();
     await expect(status).toContainText('Done');
     await expect(card('done')).toHaveCount(1);
     if (restore) {
@@ -636,10 +627,9 @@ test('a ticket that stays open after Keep offers Complete', async ({ page }) => 
   await openThread(page, (await fixture()).submitterToken, { ...keepableMock(), open: true });
   const review = page.locator('.thread-result');
   const complete = review.getByRole('button', { name: 'Complete', exact: true });
-  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Approve these changes', exact: true })).toBeVisible();
   await expect(complete).toHaveCount(0);
-  await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await review.getByRole('button', { name: 'Yes, keep these changes' }).click();
+  await review.getByRole('button', { name: 'Approve these changes', exact: true }).click();
   await complete.click();
   await expect(review.locator('.status-chip').first()).toContainText('Done');
   await expect(complete).toHaveCount(0);
@@ -651,7 +641,7 @@ test('a submitter can review their own hand-off and choose Keep or Discard', asy
   await openThread(page, runtime.submitterToken, mock);
   const review = page.locator('.thread-result');
   await expect(review.getByRole('heading', { name: 'Review', exact: true, level: 3 })).toBeVisible();
-  await expect(review.getByRole('button', { name: 'Keep these changes', exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: 'Approve these changes', exact: true })).toBeVisible();
   await expect(review.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
   await checkScreen(page, 'submitter-view', { tap: false, scope: '.thread-result', dir: reviewShots });
 });
@@ -703,7 +693,6 @@ test('Keep refused because the result was restored shows the server message and 
   mock.keep = { status: 409, code: 'result_restored', message: 'This result was kept and then restored. Hand the work to an agent again to redo it.' };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   const alert = page.locator('[data-message="error"]');
   await expect(alert).toHaveText(mock.keep.message);
   await expect(alert).toBeFocused();
@@ -728,7 +717,6 @@ test('Keep refused as unsupported shows the server message and offers Discard', 
   mock.keep = { status: 422, code: 'result_unsupported', message };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText(message);
   await expect(page.getByRole('button', { name: 'Discard these changes', exact: true })).toBeVisible();
 });
@@ -749,7 +737,6 @@ test('Keep refused because the notebook is full shows the server message and kee
   mock.keep = { status: 409, code: 'notebook_full', message: 'This notebook is full (200 pages).' };
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="error"]')).toHaveText('This notebook is full (200 pages).');
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toHaveCount(0);
 });
@@ -773,12 +760,11 @@ test('an answer the page cannot read shows the plain load failure, not a raw err
   await expect(page.getByText('internal error')).toHaveCount(0);
 });
 
-test('a double click on Yes, keep sends one request', async ({ page }) => {
+test('a double click on Keep sends one request', async ({ page }) => {
   const mock = keepableMock();
   mock.delayMs = 400;
   await openResult(page, mock);
-  await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).dblclick();
+  await page.getByRole('button', { name: 'Keep these changes', exact: true }).dblclick();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   expect(mock.calls.filter((call) => call === 'keep')).toHaveLength(1);
 });
@@ -949,13 +935,11 @@ test('the sticky bar leaves the last diff and decision panels visible on a phone
     const box = (await content.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(top);
   }
-  for (const name of ['Keep these changes', 'Discard these changes']) {
-    await bar.getByRole('button', { name }).click();
-    const confirm = page.locator('.review-confirm');
-    await expect(confirm).toBeInViewport({ ratio: 1 });
-    await expect(bar).toBeHidden();
-    await confirm.getByRole('button', { name: 'Cancel' }).click();
-  }
+  await bar.getByRole('button', { name: 'Discard these changes' }).click();
+  const confirm = page.locator('.review-confirm');
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await expect(bar).toBeHidden();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
   await ask.click();
   await page.getByRole('button', { name: 'Change this', exact: true }).click();
   const form = page.getByRole('form', { name: 'Change this' });
@@ -1031,7 +1015,6 @@ test('a result that is kept no longer offers Change this', async ({ page }) => {
   await askRoutes(page, mock);
   await openResult(page, mock);
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Review options', exact: true })).toHaveCount(0);
   expect(mock.asks).toHaveLength(0);
@@ -1093,7 +1076,6 @@ test('Keep after a sent change shows no Sent line, and reopening the form clears
   await page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toBeVisible();
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await page.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(page.locator('[data-message="note"]').filter({ hasText: keptNotice })).toBeVisible();
   await expect(page.locator('[data-message="note"]').filter({ hasText: askSent })).toHaveCount(0);
   await expect(page.getByText(askSent, { exact: false })).toHaveCount(0);

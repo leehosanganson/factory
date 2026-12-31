@@ -27,6 +27,7 @@ type ReviewPage = { path: string; title: string; status: string; problem?: strin
 type ReviewResult = RunDetails & { checks_skipped?: boolean; kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
 // Keep, Discard and Restore each send one request. Combine starts an agent job; the three choices settle the result by hand.
 type ReviewAction = 'keep' | 'keep-rest' | 'discard' | 'restore' | 'combine' | 'mine' | 'factory' | 'both';
+type QuestionAction = Exclude<ReviewAction, 'keep'>;
 type ReviewOutcome = '' | 'kept' | 'discarded' | 'restored' | 'settled' | 'superseded';
 type ReviewLoad = '' | 'missing' | 'failed';
 type ChoiceAction = 'mine' | 'factory' | 'both';
@@ -93,7 +94,6 @@ function nameList(names: string[]): string {
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
 const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
-const keepWords = 'Keep these changes in your notes. You can restore the version before this from History.';
 const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
 const keptWords = 'Kept. These changes are now in your notes.';
@@ -275,7 +275,7 @@ type Decided = {
   loadError: ReviewLoad;
   loadAttempt: number;
   // The question that is open, and what it was asked about.
-  pending: ReviewAction | '';
+  pending: QuestionAction | '';
   askedFor: string;
   // The last action, which says where its error belongs.
   last: ReviewAction | '';
@@ -310,7 +310,7 @@ type ReviewOptions = {
 };
 export type NotebookDecision = ReturnType<typeof useNotebookReview>;
 
-// useNotebookReview holds one result and everything a person can decide about it, so a ticket can offer Keep in its
+// useNotebookReview holds one result and everything a person can decide about it, so a ticket can offer Approve in its
 // decision row and the rest beside the changes. Without a jobID it does nothing.
 export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpdate, ticket }: ReviewOptions) {
   const [held, setHeld] = useState(() => undecided(jobID));
@@ -395,7 +395,7 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
   const subject = JSON.stringify([ticket?.run, ticket?.done, loadError, kept, closed, combining, handChoices, pages.map((page) => [page.path, page.problem])]);
   const pending = state.askedFor === subject ? state.pending : '';
   if (state.pending && !pending) set({ pending: '', askedFor: '' });
-  const ask = (action: ReviewAction) => set({ pending: action, askedFor: subject });
+  const ask = (action: QuestionAction) => set({ pending: action, askedFor: subject });
   const step: ReviewAction | '' = loadError || kept || closed || released || elsewhere || combining || handChoices ? ''
     : clash ? 'combine' : keepSome ? 'keep-rest' : keepNone ? '' : 'keep';
 
@@ -538,21 +538,21 @@ function refused(caught: NotebookError, now: Decided): Partial<Decided> {
   }
 }
 
-// ReviewStep is the main step: Keep, Keep the pages that can be kept, or Combine. The words are short; the name says it whole.
-function ReviewStep({ decision }: { decision: NotebookDecision }) {
-  const { step, busy, ask, stepRef, keepablePages } = decision;
+// ReviewStep is the main step: Approve (Keep outside a ticket), Keep the pages that can be kept, or Combine. The words are short; the name says it whole.
+function ReviewStep({ decision, ticket = false }: { decision: NotebookDecision; ticket?: boolean }) {
+  const { step, busy, ask, act, stepRef, keepablePages } = decision;
   if (!step) return null;
-  const words = step === 'keep' ? 'Keep' : step === 'combine' ? 'Combine' : `Keep ${changeCount(keepablePages)}`;
+  const words = step === 'keep' ? (ticket ? 'Approve' : 'Keep') : step === 'combine' ? 'Combine' : `Keep ${changeCount(keepablePages)}`;
   const label = words + (step === 'keep' ? ' these changes' : step === 'combine' ? ' the changes' : ' that can be kept');
-  return <button ref={stepRef} type="button" data-action={step} onClick={() => ask(step)} disabled={busy} aria-label={label} title={label}>{words}</button>;
+  return <button ref={stepRef} type="button" data-action={step} onClick={() => step === 'keep' ? void act(step) : ask(step)} disabled={busy} aria-label={label} title={label}>{words}</button>;
 }
 
 // ReviewQuestion asks before a change and names what it does.
 function ReviewQuestion({ decision }: { decision: NotebookDecision }) {
   const { pending, busy, act, cancel, keepablePages, cannotKeepPages, questionRef, jobID } = decision;
   if (!pending) return null;
-  const asks: Record<ReviewAction, string> = { keep: keepWords, 'keep-rest': keepSomeAsk(keepablePages, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
-  const yes: Record<ReviewAction, string> = { keep: 'Yes, keep these changes', 'keep-rest': `Yes, keep the ${changeCount(keepablePages)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
+  const asks: Record<QuestionAction, string> = { 'keep-rest': keepSomeAsk(keepablePages, cannotKeepPages), discard: discardWords, restore: restoreWords, combine: combineWords, ...choiceAsks };
+  const yes: Record<QuestionAction, string> = { 'keep-rest': `Yes, keep the ${changeCount(keepablePages)}`, discard: 'Yes, discard these changes', restore: 'Yes, restore it', combine: 'Yes, combine the changes', ...choiceYes };
   return (
     <div className="review-confirm" ref={questionRef} role="group" tabIndex={-1} aria-labelledby={`review-question-${jobID}`}>
       <p id={`review-question-${jobID}`}>{asks[pending]}</p>
@@ -608,8 +608,8 @@ export function notebookRow(decision: NotebookDecision, complete?: ReactNode) {
     button: isStep(pending) ? undefined : failed ? <button type="button" className="secondary" onClick={retry}>Try again</button>
       : kept && busy && last !== 'restore' ? <button type="button" disabled>Keeping…</button>
       : kept ? complete
-      : decision.review ? <ReviewStep decision={decision} />
-      : <button type="button" disabled aria-label="Keep these changes">Keep</button>,
+      : decision.review ? <ReviewStep decision={decision} ticket />
+      : <button type="button" disabled aria-label="Approve these changes">Approve</button>,
   };
 }
 
@@ -771,7 +771,7 @@ export function NotebookChanges({ decision, inRow = false, level, standalone = f
         </div>
       )}
       {!(inRow && isStep(last)) && <ReviewError error={error} />}
-      {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep' || pending === 'keep-rest') && (
+      {cannotKeep > 0 && !closed && !kept && !released && !elsewhere && !combining && !handChoices && (!pending || pending === 'keep-rest') && (
         <p className="review-cannot-keep">{keepSome ? cannotKeepSomeWords(cannotKeepPages, keepablePages) : cannotKeepWords(cannotKeepPages)}</p>
       )}
       {!closed && !(inRow && isStep(pending)) && <ReviewQuestion decision={decision} />}

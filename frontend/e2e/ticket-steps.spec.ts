@@ -39,7 +39,8 @@ async function picture(page: Page, name: string) {
 }
 
 test('choose a different checker, require criteria and start both once', async ({ page }, info) => {
-  const state = await mockTickets(page, [], 'alice', agents);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const state = await mockTickets(page, [], 'alice', agents, ['local', 'fixture']);
   await signIn(page, info);
   await page.locator('#new-request').click();
   await page.getByLabel('Ticket title', { exact: true }).fill(title);
@@ -50,7 +51,16 @@ test('choose a different checker, require criteria and start both once', async (
   await page.getByLabel('Success criteria', { exact: true }).fill(criteria.map(row => row.text).join('\n'));
   await page.getByRole('button', { name: 'Check: Skip check' }).click();
   await expect(page.getByRole('menuitemradio', { name: 'Builder' })).toHaveCount(0);
-  await page.getByRole('menuitemradio', { name: 'Tester' }).click();
+  const tester = page.getByRole('menuitemradio', { name: 'Tester' });
+  const name = tester.locator('.assignee-option-name');
+  await expect(name).toBeInViewport({ ratio: 1 });
+  expect(await name.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return range.getClientRects().length;
+  })).toBe(1);
+  if (process.env.STEP_PICTURES && !info.repeatEachIndex) await page.screenshot({ path: '../bin/pictures/menu-computer.png', animations: 'disabled' });
+  await tester.click();
   const start = page.getByRole('button', { name: 'Start now', exact: true });
   await picture(page, '01-new');
   const put = page.waitForRequest(request => request.url().endsWith('/agent') && request.method() === 'PUT');
@@ -59,7 +69,37 @@ test('choose a different checker, require criteria and start both once', async (
   expect(sent.postDataJSON()).toEqual({ agent: 'builder', checker: 'tester', shown: { agent: '', owner: '', step: '', revision: 0 } });
   expect(sent.headers()['idempotency-key']).toBeTruthy();
   expect(state.created).toHaveLength(1);
+  expect(state.created[0].repository).toBe('fixture');
   await expect.poll(() => state.agentPuts.length).toBe(1);
+});
+
+for (const repositories of [['local', 'fixture'], ['local', 'fixture', 'site']]) test(`project choice: ${repositories.length - 1} own projects`, async ({ page }, info) => {
+  const state = await mockTickets(page, [], 'alice', [agents[0]], repositories);
+  await signIn(page, info);
+  await page.locator('#new-request').click();
+  await page.getByLabel('Ticket title', { exact: true }).fill(title);
+  const start = page.getByRole('button', { name: 'Start now', exact: true });
+  if (repositories.length > 2) return expect(start).toBeDisabled();
+  await start.click();
+  await expect.poll(() => state.created[0]?.repository).toBe('fixture');
+});
+
+test('hand-off entries omit the repeated title but keep text, files and pictures', async ({ page }) => {
+  const entries = [title, `${title}\n  `, `${title}\nCheck this`, '[Plan](plan.pdf)', '![Garden](garden.png)'].map((body, i) => ({
+    id: `start-${i}`, kind: 'request', job_id: i ? 'two' : 'one', author: 'alice', author_kind: 'person', body, created_at: '2026-12-21T10:00:00Z',
+  }));
+  await openReview(page, { thread: { title }, jobs: [result({ id: 'one' }), result({ id: 'two' })], entries });
+  const requests = review(page).locator('[data-kind=request]');
+  await expect(requests).toHaveCount(3);
+  await expect(requests.filter({ hasText: 'Check this' })).toHaveCount(1);
+  await expect(requests.filter({ hasText: 'Plan' })).toHaveCount(1);
+});
+
+test('sending a pass back leaves the criteria open and the previous proof in the discussion', async ({ page }) => {
+  await open(page, [build, { ...check, report: report(true) }, { ...fix, state: 'running' }]);
+  for (const row of criteria) await expect(review(page).getByRole('checkbox', { name: row.text })).not.toBeChecked();
+  await expect(review(page).locator('.success-criteria')).not.toContainText('Passed');
+  await expect(review(page).locator('.thread-block').getByText(/Empty after sending/)).toBeVisible();
 });
 
 for (const [i, steps, phase] of [
@@ -70,7 +110,10 @@ for (const [i, steps, phase] of [
   await expect(review(page).getByText(phase, { exact: true })).toBeVisible();
   await expect(review(page).locator('[aria-current=step]')).toContainText(active.at(-1)!.agent);
   await expect(choice(page)).toHaveCount(0);
-  if (i >= 4) await expect(review(page).getByText(/Sent text returned/)).toBeVisible();
+  if (i >= 4) {
+    await expect(review(page).locator('.success-criteria .step-proof')).toHaveCount(0);
+    await expect(review(page).locator('.thread-block').getByText(/Sent text returned/)).toBeVisible();
+  }
   await expect(review(page).locator('.thread-block[data-status=running]')).toHaveCount(0);
   await picture(page, `0${i}-turn`);
 });
@@ -281,6 +324,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
   await picture(page, '08-disagreement');
   await line.getByText('Round 1', { exact: true }).click();
   await expect(line.getByText(/Sent text returned/)).toBeVisible();
+  await expect(review(page).getByText(/Sent text returned/)).toHaveCount(1);
   await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { message: 'A newer run started.' } }));
   await choice(page).getByRole('button', { name: 'Send back' }).click();
   await expect(choice(page)).toContainText('A newer run started.');

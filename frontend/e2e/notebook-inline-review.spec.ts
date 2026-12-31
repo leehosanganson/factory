@@ -74,7 +74,6 @@ test('keeping an inline result shows the updated text on the page', async ({ pag
   const review = await handOff(page);
   const reads = notebook.pageReads;
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notes.');
   await expectPageValue(page.locator('#page-text'), after);
   expect(notebook.actions).toEqual(['keep']);
@@ -88,7 +87,6 @@ test('keeping an inline result does not replace text typed on the page and not y
   await page.locator('#page-text').fill(typed);
   const reads = notebook.pageReads;
   await review.getByRole('button', { name: 'Keep these changes', exact: true }).click();
-  await review.getByRole('button', { name: 'Yes, keep these changes', exact: true }).click();
   await expect(review.locator('[data-message="note"]')).toHaveText('Kept. These changes are now in your notes.');
   // The page is read again after Keep; the typed draft stays because it is not saved yet.
   await expect.poll(() => notebook.pageReads).toBeGreaterThan(reads);
