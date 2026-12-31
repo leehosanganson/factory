@@ -3,8 +3,9 @@ bin
 factory.test
 **/*_test.go
 
-# The images build the dashboard themselves, with their own packages.
+# The images build the dashboard and install the coding agents themselves, with their own packages.
 frontend/node_modules
+agent-tools/node_modules
 internal/web/assets/*
 !internal/web/assets/README.md
 
