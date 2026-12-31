@@ -2,6 +2,8 @@
 
 Step 2 is implemented for job downloads, and [step 3](#order-of-work) has its tables and store. For step 4, any updated Worker can fetch a reading copy of notes already kept in the database, with their pictures. This does not move notebook work off its Worker. The other steps describe the proposed design. On 2026-12-25 the owner asked for "a better solution for file persistency in general", with "a storage account like garage or s3 bucket as a dependency" for assets, and "for code then maybe we need to rely on github". The owner approved the file store design; [Choices for the owner](#choices-for-the-owner) lists them.
 
+The whole picture, with the ways to deploy Factory, is in [The architecture we want](architecture.md).
+
 ## The problem
 
 A Worker is the program that runs agents, and it can be on another computer than the server. Today that computer also holds the only copy of most files. This is what the code did on 2026-12-25:
