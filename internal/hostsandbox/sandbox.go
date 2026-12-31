@@ -136,7 +136,7 @@ func (s *Sandbox) probe(ctx context.Context, programs []string) error {
 // sandbox it also starts a session of its own, which takes the Worker's terminal away from the program. bubblewrap's
 // --new-session would do that too, but it leaves the group, and a stop at the very start would miss the program.
 func (s *Sandbox) Command(ctx context.Context, job Job, name string, args ...string) *Cmd {
-	cmd, err := s.command(ctx, job, name, args)
+	cmd, err := s.command(ctx, job, name, args, "")
 	if err != nil {
 		// The callers replace this error with a general one, so the reason is only here.
 		log.Printf("host sandbox did not run a program: %v", err)
@@ -147,7 +147,7 @@ func (s *Sandbox) Command(ctx context.Context, job Job, name string, args ...str
 	return cmd
 }
 
-func (s *Sandbox) command(ctx context.Context, job Job, name string, args []string) (*Cmd, error) {
+func (s *Sandbox) command(ctx context.Context, job Job, name string, args []string, lookup string) (*Cmd, error) {
 	if s == nil {
 		return &Cmd{Cmd: exec.CommandContext(ctx, name, args...)}, nil
 	}
@@ -168,6 +168,10 @@ func (s *Sandbox) command(ctx context.Context, job Job, name string, args []stri
 	launch, err := s.launchStep()
 	if err != nil {
 		return nil, err
+	}
+	if lookup != "" {
+		launch[1] += lookupSuffix
+		name = lookup
 	}
 	argv := append([]string{"--args", "3", "--"}, launch...)
 	argv = append(append(argv, name), args...)

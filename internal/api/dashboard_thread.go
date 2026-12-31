@@ -599,6 +599,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 				// An operator keeps the check descriptions that the submitter projection removes.
 				full.Verification = operatorTerminalVerification(job)
 			}
+			h.showCheckComputer(full.Verification, job.Worker, caller.Role == "operator")
 			full.Interrupted, full.Download = h.interrupted(job), downloads[job.ID]
 			info := copies[job.ID]
 			full.DownloadLeftOut = info.LeftOut
@@ -607,6 +608,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			projected, pullRequest = full, full.PullRequest
 		case holds:
 			outcome := projectTeammateThreadJob(job, false)
+			h.showCheckComputer(outcome.Verification, job.Worker, caller.Role == "operator")
 			outcome.Proof = proof[job.ID]
 			outcome.Interrupted = h.interrupted(job)
 			if delivery != nil {
@@ -812,7 +814,30 @@ func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationE
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		evidence.Notes, evidence.NotesLeftOut = nil, nil
 		evidence.Checks = slices.Clone(evidence.Checks)
+		for index := range evidence.Checks {
+			evidence.Checks[index].Confirmed = nil
+		}
 		return &evidence
 	}
 	return nil
+}
+
+func (h *Handler) showCheckComputer(evidence *restjobs.VerificationEvidence, worker *restjobs.WorkerSummary, operator bool) {
+	if evidence == nil || worker == nil {
+		return
+	}
+	for index, check := range evidence.Checks {
+		if check.Setup == nil {
+			continue
+		}
+		setup := *check.Setup
+		h.harness.mu.Lock()
+		setup.WorkerName = h.harness.compute[worker.WorkerID].name
+		h.harness.mu.Unlock()
+		if operator {
+			setup.WorkerID = worker.WorkerID
+			setup.WorkerName = cmp.Or(setup.WorkerName, worker.WorkerID)
+		}
+		evidence.Checks[index].Setup = &setup
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -288,7 +289,7 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 		wantChecks []restjobs.VerificationCheck
 		wantLimit  string
 	}{
-		{preset: "", wantChecks: []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed, Output: "using [redacted]"}}},
+		{preset: "", wantChecks: []restjobs.VerificationCheck{{Name: restjobs.VerificationCheckTests, Outcome: restjobs.VerificationPassed, Output: "using [redacted]", Confirmed: &[]restjobs.CheckSetup{{Program: "make", Environment: "host"}}}}},
 		{preset: "", configured: [][]string{{"sh", "-c", "echo operator uses test-secret"}}, wantChecks: []restjobs.VerificationCheck{{Name: "check-01", Outcome: restjobs.VerificationPassed, Output: "operator uses [redacted]"}}},
 		{preset: restjobs.ProjectChecksNone, wantChecks: []restjobs.VerificationCheck{}, wantLimit: restjobs.LimitationChecksChosenNone},
 	} {
@@ -342,7 +343,7 @@ func TestRemoteWorkerExecutableProfileFollowsProjectChecks(t *testing.T) {
 			if err := runRemoteWorkerAttempt(context.Background(), config, client, claim); err != nil {
 				t.Fatal(err)
 			}
-			if finished.Status != restjobs.StatusSucceeded || fmt.Sprint(untimed(finished.Evidence.Checks)) != fmt.Sprint(tt.wantChecks) {
+			if finished.Status != restjobs.StatusSucceeded || !reflect.DeepEqual(untimed(finished.Evidence.Checks), tt.wantChecks) {
 				t.Fatalf("finish = %+v, want checks %+v", finished, tt.wantChecks)
 			}
 			ran, _ := os.ReadFile(filepath.Join(out, "make-ran"))

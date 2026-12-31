@@ -1,10 +1,13 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { programLabel, setupNeed, type CheckEvidence, type CheckSetup } from './check-setup';
+import { computeHref } from './compute';
 import { Icon } from './icons';
 
 // The project checks of a run, by name and result, in plain words.
 const checkWords: Record<string, string> = {
   passed: 'passed',
   failed: 'failed',
+  setup: 'stopped by a setup problem',
   not_completed: 'did not finish',
   not_run: 'did not run',
   canceled: 'was canceled',
@@ -21,9 +24,14 @@ const namedCheckWords: Record<string, string> = {
   build: 'Project build',
   website: 'Website pages and links',
 };
-// The server sends a check's description (the command it ran) only to operators, so it is shown only when present.
-// output is the end of what the check printed. The server sends it only to people who may read the changed lines.
-export type CheckEvidence = { name: string; outcome: string; detail?: string; description?: string; output?: string; output_truncated?: boolean; duration_ms?: number };
+
+function SetupReason({ setup }: { setup: CheckSetup }) {
+  const worker = setup.worker_name || setup.worker_id;
+  return <div className="check-setup">
+    <div>{programLabel(setup)}{!setup.installed && ' missing'}{worker && <> on {setup.worker_id ? <a href={computeHref(setup.worker_id)}>{worker}</a> : worker}</>}</div>
+    {setup.minimum && <div>{setupNeed(setup)}</div>}
+  </div>;
+}
 
 export const checkLabel = (name: string) => namedCheckWords[name] ?? (/^check-\d+$/.test(name) ? `Project check ${Number(name.slice(6))}` : name);
 const checkCommand = (check: CheckEvidence) => (/^check-\d+$/.test(check.name) ? check.description : undefined);
@@ -84,7 +92,7 @@ function CheckRow({ check, command }: { check: CheckEvidence; command?: string }
   const printed = !!check.output || !!check.output_truncated;
   const mark = ({ passed: 'check', failed: 'close' } as const)[check.outcome] ?? 'warning';
   const word = ` ${outcomeWords(check)}`;
-  const marked = ['passed', 'failed', 'not_completed'].includes(check.outcome);
+  const marked = ['passed', 'failed', 'not_completed', 'setup'].includes(check.outcome);
   const row = (
     <>
       <Icon name={mark} />
@@ -102,6 +110,7 @@ function CheckRow({ check, command }: { check: CheckEvidence; command?: string }
       ) : <div className="check-row">{row}</div>}
       {command && <p className="check-detail"><code>{command}</code></p>}
       {check.detail && <p className="check-detail">{check.detail}</p>}
+      {check.setup && <SetupReason setup={check.setup} />}
       {printed && open && <CheckOutput id={id} label={`${checkLabel(check.name)} output`} check={check} />}
     </li>
   );

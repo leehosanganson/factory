@@ -895,6 +895,15 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 	for i, result := range results {
 		check := &evidence.Checks[i]
 		check.Outcome, check.DurationMS = string(result.Outcome), result.DurationMS
+		if argv := plan.checks[i].Argv; len(argv) != 0 && knownCheckProgram(argv[0]) {
+			program := restjobs.CheckSetup{Program: argv[0], Environment: "sandbox"}
+			switch {
+			case result.Outcome == sandbox.CheckNotCompleted && result.Reason == sandbox.CheckMissingTool:
+				check.Setup = &program
+			case result.Outcome == sandbox.CheckPassed:
+				check.Confirmed = &[]restjobs.CheckSetup{program}
+			}
+		}
 		// The helper has cleaned and cut the output. Clean it again: it comes from the sandbox.
 		check.Output, check.OutputTruncated = checkoutput.Clean(result.Output, check.Outcome, plan.redact)
 		check.OutputTruncated = check.OutputTruncated || result.OutputTruncated

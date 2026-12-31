@@ -27,16 +27,20 @@ const (
 // Any program with this package can be the launch step, a test too, so it does not depend on the command line of Factory.
 // It runs here because nothing else of the program may run first.
 func init() {
-	if len(os.Args) < 3 || os.Args[0] != launchPath || os.Args[1] != launchClosed && os.Args[1] != launchOpen {
+	if len(os.Args) < 3 || os.Args[0] != launchPath {
 		return
 	}
-	fmt.Fprintln(os.Stderr, "host sandbox cannot start the program:", launch(os.Args[1] == launchClosed, os.Args[2:]))
+	mode, lookup := strings.CutSuffix(os.Args[1], lookupSuffix)
+	if mode != launchClosed && mode != launchOpen {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "host sandbox cannot start the program:", launch(mode == launchClosed, lookup, os.Args[2:]))
 	os.Exit(126)
 }
 
 // launch replaces this process with command. What it closes holds for one thread, the one that becomes the program, and
 // for every process that the program starts.
-func launch(closeSockets bool, command []string) error {
+func launch(closeSockets, lookup bool, command []string) error {
 	runtime.LockOSThread()
 	const joinSessionKeyring = 1
 	if _, _, errno := syscall.Syscall(syscall.SYS_KEYCTL, joinSessionKeyring, 0, 0); errno != 0 && errno != syscall.ENOSYS {
@@ -53,6 +57,10 @@ func launch(closeSockets bool, command []string) error {
 	}
 	if err := denyKeyCalls(); err != nil {
 		return fmt.Errorf("system call filter: %w", err)
+	}
+	if lookup {
+		fmt.Print(programStatus(command[0], os.Getenv("PATH"), os.Getenv("PWD")))
+		os.Exit(0)
 	}
 	path, err := exec.LookPath(command[0])
 	if err != nil {

@@ -194,3 +194,44 @@ for (const scheme of ['light', 'dark'] as const) {
     });
   }
 }
+
+test('a mixed failure stays failed, with no link or log when withheld', async ({ page }) => {
+  const setup = { program: 'cmp', environment: 'sandbox', worker_name: 'Spruce', mixed: true };
+  await openReview(page, { jobs: [checked({ name: 'tests', outcome: 'failed', setup })] });
+  await expect(review(page).getByRole('button', { name: /^1 failed:/ })).toBeVisible();
+  await expect(review(page).getByText('cmp missing on Spruce')).toBeVisible();
+  await expect(review(page).getByRole('link', { name: 'Spruce' })).toHaveCount(0);
+  await expect(output(page, 'Project tests')).toHaveCount(0);
+});
+
+test('an incomplete version pair cannot turn a failed check into a setup problem', async ({ page }) => {
+  await openReview(page, { jobs: [checked({ ...failed, setup: { program: 'Go', environment: 'host', installed: '1.26.11' } })] });
+  await expect(review(page).getByRole('button', { name: /^1 failed:/ })).toBeVisible();
+  await expect(review(page).getByText(/1\.26\.11/)).toHaveCount(0);
+});
+
+test('a setup problem and a separate failed test both count on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const setup = { program: 'go', environment: 'host', installed: '1.26.11', minimum: '1.26.12', worker_name: 'Spruce' };
+  await openReview(page, { jobs: [checked({ ...long, setup }, failed)] });
+  await expect(review(page).getByRole('button', { name: /^1 failed, 1 setup problem:/ })).toBeVisible();
+  await expect(review(page).getByText('Go 1.26.11 on Spruce')).toBeVisible();
+  await expect(review(page).getByText('Needs 1.26.12 or later')).toBeVisible();
+  await expect(output(page, 'Project lint check')).toHaveText(failed.output);
+});
+
+test('unfinished direct checks count only confirmed setup, not skips or truncated output', async ({ page }) => {
+  const setup = { program: 'docker', environment: 'host', worker_name: 'Spruce' };
+  await openReview(page, { jobs: [checked(
+    { name: 'check-01', outcome: 'not_completed', setup },
+    { name: 'check-02', outcome: 'not_completed', setup: { ...setup, program: 'cmp' }, output: 'cmp not found' },
+    { name: 'check-03', outcome: 'not_completed', detail: 'Check skipped.', setup },
+    { name: 'check-04', outcome: 'not_completed', output_truncated: true },
+    { name: 'check-05', outcome: 'skipped', setup },
+  )] });
+  await expect(review(page).getByText('2 setup problems', { exact: true })).toBeVisible();
+  await expect(review(page).getByText('docker missing on Spruce')).toBeVisible();
+  await expect(review(page).getByText('cmp missing on Spruce')).toBeVisible();
+  await expect(output(page, 'Project check 2')).toHaveText('cmp not found');
+  await expect(output(page, 'Project check 1')).toHaveCount(0);
+});

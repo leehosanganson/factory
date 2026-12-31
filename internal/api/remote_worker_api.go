@@ -302,9 +302,11 @@ type remoteVerificationCheckDTO struct {
 	// Description is optional; Workers that predate it omit it.
 	Description string `json:"description,omitempty"`
 	// Output and DurationMS are optional; Workers that predate them omit them.
-	Output          string `json:"output,omitempty"`
-	OutputTruncated bool   `json:"output_truncated,omitempty"`
-	DurationMS      int64  `json:"duration_ms,omitempty"`
+	Output          string                 `json:"output,omitempty"`
+	OutputTruncated bool                   `json:"output_truncated,omitempty"`
+	DurationMS      int64                  `json:"duration_ms,omitempty"`
+	Setup           *restjobs.CheckSetup   `json:"setup,omitempty"`
+	Confirmed       *[]restjobs.CheckSetup `json:"confirmed,omitempty"`
 }
 
 func isRemoteWorkerPath(path string) bool {
