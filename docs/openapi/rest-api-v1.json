@@ -5111,7 +5111,7 @@
       },
       "NotebookPageSearch": {
         "type": "object",
-        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/search?q=... finds pages in every notebook, for operators and submitters. q is 1 to 200 characters after trimming; every word must be in the page's title or text, in any case. Pages with every word in the title come first, then the newest change. One search reads at most 8 MB of pages for about 2 seconds. A Worker too old to search answers 409 worker_outdated.",
+        "description": "Dashboard only: GET /ui/api/v1/folder/notebooks/search?q=... finds pages in notebooks the caller may open, across Workers and the database. q is 1 to 200 characters after trimming; every word must be in the page's title or text, in any case. Pages with every word in the title come first, then the newest change. Each Worker reads at most 8 MB of pages for about 2 seconds. Workers are asked in parallel, once per holder, with a shared wait of up to 10 seconds. If a Worker fails, other answers are returned with truncated true. If only a Worker too old to search answers, the search fails with 409 worker_outdated.",
         "required": ["results", "truncated"],
         "properties": {
           "results": {

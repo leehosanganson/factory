@@ -659,8 +659,7 @@ func (f *folderRegistry) actionHolderLocked(action *folderAction) string {
 	return holder
 }
 
-// holder is holderLocked for a server that may have no projects folder. Without a name it is the Worker for new notebooks and
-// for a search: one that has notebooks, when there is one, so a Worker without a folder is not asked.
+// Without a name, pick a Worker with notebooks for creation and single-Worker searches.
 func (f *folderRegistry) holder(name string) (worker string, away bool) {
 	if f == nil {
 		return "", false
