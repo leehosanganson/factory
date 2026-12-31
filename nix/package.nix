@@ -27,9 +27,13 @@ buildGoModule {
     ];
   };
 
+  # The hash covers what go.mod and go.sum name, not only the packages that the code
+  # imports today. A new import alone would otherwise make it stale without a check.
+  proxyVendor = true;
+
   # Update when go.mod or go.sum changes: set it to lib.fakeHash, run
   # `nix build .#factory`, and copy the hash from the error.
-  vendorHash = "sha256-pr7tm7CeenE3v1/qnaiTTnxGIQZi3poyDbABkHZ7V3Q=";
+  vendorHash = "sha256-fhSONwEHZfKsorqJIyfb8rvvi3TkpRPnr9+SWA1R41s=";
 
   subPackages = [ "cmd/factory" ];
 
