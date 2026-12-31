@@ -365,13 +365,9 @@ func (r *handInRun) made(ctx context.Context, title string, ref restjobs.AssetRe
 
 // newAgentPage makes a page that an agent wrote for a person. It never changes a page that is there.
 func (h *Handler) newAgentPage(ctx context.Context, notebook, pagePath, content, person string, agent ActingAgent) (json.RawMessage, error) {
-	pages, err := h.workerOnly(ctx, notebook)
-	if err != nil {
-		return nil, err
-	}
 	credit := h.contribution(person, "")
 	credit.Agent, credit.Label, credit.Direct = "connected-"+agent.ID, agent.Name, true
-	return pages.Save(ctx, notebook, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))
+	return h.pages.Save(ctx, notebook, pagePath, content, "", projectsfolder.EncodeContributors([]projectsfolder.Contribution{credit}))
 }
 
 // wroteOwnPage reports whether the agent has written a version of the page.

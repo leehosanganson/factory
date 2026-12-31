@@ -1494,6 +1494,7 @@
       "get": {
         "operationId": "openLivePage",
         "summary": "Open live page",
+        "description": "Join a shared editing session for a page stored on a Worker or in PostgreSQL. Pages in PostgreSQL need no connected Worker. One API process must serve all clients of the same live page.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},

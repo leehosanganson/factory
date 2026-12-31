@@ -197,6 +197,26 @@ func (s *PostgresStore) ListNotes(ctx context.Context, notebook string) ([]Note,
 	return notes, err
 }
 
+// NoteID checks the name without fetching the whole page on every keystroke.
+func (s *PostgresStore) NoteID(ctx context.Context, notebook, path string) (id string, err error) {
+	err = s.readNotebook(ctx, notebook, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM factory_notes WHERE notebook=$1 AND path=$2 AND deleted_us IS NULL`, notebook, path).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return projectsfolder.ErrPageNotFound
+		}
+		return err
+	})
+	return id, err
+}
+
+func (s *PostgresStore) ReadNoteByID(ctx context.Context, ref NoteRef) (note Note, text string, err error) {
+	err = s.readNotebook(ctx, ref.Notebook, func(tx *sql.Tx) error {
+		note, text, err = presentNote(ctx, tx, ref)
+		return err
+	})
+	return note, text, err
+}
+
 func (s *PostgresStore) ReadNote(ctx context.Context, notebook, path string) (note Note, text string, err error) {
 	err = s.readNotebook(ctx, notebook, func(tx *sql.Tx) error {
 		note, err = scanNote(tx.QueryRowContext(ctx, noteColumns+`,b.body`+presentNotes+` AND n.path=$2`, notebook, path), &text)

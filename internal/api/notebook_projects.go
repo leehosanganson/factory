@@ -961,7 +961,12 @@ func (h *Handler) restoreVersion(w http.ResponseWriter, r *http.Request, name, p
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if live := h.live.lookup(name, pagePath); live != nil {
+	key, err := h.livePageKey(r.Context(), name, pagePath)
+	if err != nil {
+		writePageAnswer(w, nil, err)
+		return
+	}
+	if live := h.live.lookup(name, key); live != nil {
 		h.restoreLivePage(w, r, live, version, input.BaseHash, principal)
 		return
 	}
@@ -1110,7 +1115,16 @@ func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePat
 		h.agentPage(w, r, name, pagePath, input.Content, input.BaseHash, caller, agent)
 		return
 	}
-	if live := h.live.lookup(name, pagePath); live != nil {
+	key := pagePath
+	if input.BaseHash != "" {
+		var err error
+		key, err = h.livePageKey(r.Context(), name, pagePath)
+		if err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
+	}
+	if live := h.live.lookup(name, key); live != nil {
 		h.saveLivePage(w, r, live, input.Content, input.BaseHash, caller.ID)
 		return
 	}
