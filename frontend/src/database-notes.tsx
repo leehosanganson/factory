@@ -39,6 +39,8 @@ function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
   const select = (value: Pick) => choose({ ...picks, [id]: value });
   const removed = status === 'removed';
   const finished = database?.result;
+  // The icon already says that a whole note is new or removed.
+  const block = removed || status === 'added' ? 'review-block note-whole' : 'review-block';
   const recheck = !finished && changed?.includes(id);
   const mine = 'Your version';
   const agent = `${database?.agent || 'Agent'}’s version`;
@@ -83,7 +85,7 @@ function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
     {runs && <div className="note-words">{runs.map(({ kind, text }, i) => kind === 'same' ? text : kind === 'added'
       ? <ins key={i}><span className="visually-hidden">Added: </span>{text}</ins>
       : <del key={i}><span className="visually-hidden">Removed: </span>{text}</del>)}</div>}
-    {!runs && before && <div className="review-block"><span className="visually-hidden">Before</span><div className="review-text"><PictureFolder value={currentPictures}><Markdown source={before} shift={3} /></PictureFolder></div></div>}
-    {!runs && after && <div className="review-block review-after"><span className="visually-hidden">After</span><div className="review-text"><PictureFolder value={`${folder}/after`}><Markdown source={after} shift={3} /></PictureFolder></div></div>}
+    {!runs && before && <div className={block}><span className="visually-hidden">Before</span><div className="review-text"><PictureFolder value={currentPictures}><Markdown source={before} shift={3} /></PictureFolder></div></div>}
+    {!runs && after && <div className={`${block} review-after`}><span className="visually-hidden">After</span><div className="review-text"><PictureFolder value={`${folder}/after`}><Markdown source={after} shift={3} /></PictureFolder></div></div>}
   </li>;
 }

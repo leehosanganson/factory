@@ -22,7 +22,10 @@ Given('the agent updated the trip notes', async ({ factory, paper }) => {
   ];
   for (const change of changes) await call('note-result', { change });
   await call('note-result', { changes: changes.length, files: 1 });
-  await call('finish', { status: 'succeeded', evidence: { checks: [], limitations: ['Factory did not run checks because this is a notebook.'], reply: 'I updated the packing list and the route.', changes: [{ path: 'pages/Packing list.md', added: 1, deleted: 1 }] } });
+  await call('finish', { status: 'succeeded', evidence: { checks: [], limitations: ['Factory did not run checks because this is a notebook.'], reply: 'I updated the packing list and the route.', changes: [
+    { path: 'pages/Packing list.md', added: 1, deleted: 1 }, { path: 'pages/Lake trail.md', added: 1, deleted: 0 },
+    { path: 'pages/Base camp.md', added: 1, deleted: 0 }, { path: 'pages/Campsite.md', added: 0, deleted: 1 }, { path: 'pages/Bus times.md', added: 0, deleted: 1 },
+  ] } });
   factory.tripNotes(true);
 });
 
@@ -39,6 +42,8 @@ When('I open the trip review', async ({ page, paper }) => {
   for (const [name, computer, mobile] of [['Accept all', 95, 100], ['Choose version', 134, 137], ['Keep', 60, 63], ['Drop', 57, 58], ['Remove', 80, 87], ['Keep note', 95, 96], ['Confirm', 81, 186]] as const) {
     await expectSizes(button(name), { width: phone ? mobile : computer, height: phone ? 44 : 30, radius: 7, text: phone ? 15 : 14 });
   }
+  // The icon says new or removed; the words of a whole note stay plain.
+  for (const words of ['Follow the shore.', 'Last bus at 6 pm.']) await expect(notes.locator('.review-text', { hasText: words })).toHaveCSS('text-decoration-line', 'none');
   await notes.evaluate(el => el.scrollIntoView({ block: 'start' }));
 });
 When('I keep the note about bus times', async ({ page }) => {
@@ -70,4 +75,7 @@ Then('I confirm and the notes are saved', async ({ page, factory }) => {
   await expect(page.getByRole('button', { name: 'Confirm' })).toHaveCount(0);
   await expect(page.getByText('No pages changed.')).toHaveCount(0);
   await expect(page.locator('.status-chip', { hasText: 'Done' }).first()).toBeVisible();
+  const made = page.getByRole('region', { name: /^Changed/ });
+  for (const name of ['Packing list', 'Lake trail', 'Base camp']) await expect(made.getByText(name, { exact: true })).toBeVisible();
+  await expect(made.getByText('Bus times')).toHaveCount(0);
 });
