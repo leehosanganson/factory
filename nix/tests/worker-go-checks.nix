@@ -20,7 +20,6 @@ pkgs.runCommand "worker-go-checks" { } ''
   cp -r ${factory.src} source
   chmod -R u+w source
   cd source
-  ln -s ${factory.goModules} vendor
   (
     export PATH=${workerPath [ ]}
     test -z "$(command -v go)"
@@ -28,7 +27,7 @@ pkgs.runCommand "worker-go-checks" { } ''
     export PATH=${workerPath ([ owner ] ++ packages)}
     test "$(ps)" = owner
     export PATH=${workerPath packages}
-    export HOME=$TMPDIR CGO_ENABLED=0 GOPROXY=off GOFLAGS=-buildvcs=false
+    export HOME=$TMPDIR CGO_ENABLED=0 GOPROXY=file://${factory.goModules} GOSUMDB=off GOFLAGS=-buildvcs=false
     command -v ps
     test "$(command -v ps)" = ${pkgs.procps}/bin/ps
     go test -count=1 -v ./cmd/factory -run '^TestDetached(ImplementCrashIsInspectableAndNotReplayed|TidyCLIUsesDefaultDescriptionAndNeverPublishes)$'
