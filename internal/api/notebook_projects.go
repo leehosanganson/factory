@@ -461,6 +461,7 @@ var notebookTypingRoutes = []string{"{name}/pages/{file}/live/steps", "{name}/pa
 // each takes. Every other notebook route takes none.
 var notebookRouteQueries = map[string][]string{
 	"search":                          {"q"},
+	"{name}/sources":                  {"file", "download"},
 	"{name}/pages":                    {"links"},
 	"{name}/pages/{file}/history":     {"latest"},
 	"{name}/pages/{file}/live/events": {"client_id", "epoch", "from_seq"},
@@ -543,6 +544,9 @@ func NotebookRouteQueryAllowed(path, method string, query url.Values) bool {
 	if !ok || !slices.Contains(spec.methods, method) {
 		return false
 	}
+	if spec.pattern == "{name}/sources" && len(query) > 0 && (method != http.MethodGet || !query.Has("file") || query.Has("download") && query.Get("download") != "true") {
+		return false
+	}
 	allowed := notebookRouteQueries[spec.pattern]
 	for key, values := range query {
 		if !slices.Contains(allowed, key) || len(values) != 1 || values[0] == "" {
@@ -602,7 +606,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		return
 	}
 	if route.download {
-		h.downloadNotebook(w, r, route.name)
+		h.downloadNotebook(w, r, route.name, person)
 		return
 	}
 	if route.docx {
@@ -613,21 +617,28 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 		h.downloadPageDocx(w, r, route.name, route.file)
 		return
 	}
-	if route.pictures {
-		if route.picture != "" {
-			h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture})
-			return
-		}
-		h.addPicture(w, r, route.name, caller)
+	if (route.pictures || route.sources) && r.Method == http.MethodPost {
+		h.addNotebookFile(w, r, route, person)
 		return
 	}
-	if route.sources && r.Method == http.MethodPost {
-		h.addSource(w, r, route.name)
+	if route.pictures {
+		h.servePicture(w, r, person, pictureKey{notebook: route.name, file: route.picture})
+		return
+	}
+	if route.sources && r.URL.Query().Has("file") {
+		h.serveSource(w, r, route.name, person)
 		return
 	}
 	if route.sources {
 		data, ok := h.awaitNotebookCall(w, r, "list_sources", route.name, map[string]string{})
 		if !ok {
+			return
+		}
+		if homes, err := notebookHomes(r.Context(), h.notes, route.name); err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		} else if len(homes) > 0 && !homes[0].Copying {
+			writeNotebookAnswer(w, data)
 			return
 		}
 		data = withReviewField(data, "web_research", h.webResearchError(r.Context(), route.name) == "")
@@ -691,7 +702,7 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		return
 	}
 	if route.picture != "" {
-		h.servePicture(w, r, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})
+		h.servePicture(w, r, person, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})
 		return
 	}
 	args := map[string]any{"short_id": route.result[:8]}
@@ -859,9 +870,9 @@ type notebookExport struct {
 }
 
 // downloadNotebook sends the notebook's pages and pictures as one zip, with one entry for each, named as the page list
-// names them. The Worker reads them, so only what the page list shows is in the zip. The pages come in one answer. The
+// names them. Only what the page list shows is in the zip. The pages come in one answer. The
 // pictures follow one after another, so a notebook with many of them can still be downloaded.
-func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name string) {
+func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name string, person viewer) {
 	data, ok := h.awaitNotebookCall(w, r, "export_pages", name, map[string]string{})
 	if !ok {
 		return
@@ -899,7 +910,7 @@ func (h *Handler) downloadNotebook(w http.ResponseWriter, r *http.Request, name 
 			return
 		}
 	}
-	if h.zipPictures(r.Context(), w, archive, name, list.Pictures) == nil {
+	if h.zipPictures(r.Context(), w, archive, name, list.Pictures, person) == nil {
 		_ = archive.Close()
 	}
 }

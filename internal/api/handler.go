@@ -140,7 +140,8 @@ type Handler struct {
 	// backend keeps the notebooks: the Worker does, through notebooks, or routedPages picks the database.
 	backend notebookBackend
 	// notes keeps the notebooks of the database. It is nil on a server without PostgreSQL.
-	notes restjobs.NoteStore
+	notes       restjobs.NoteStore
+	noteUploads noteUploads
 	// pages reads and writes notebook pages; it is backend unless a test replaces it.
 	pages notebookPages
 	// live holds the live sessions of the pages people have open.

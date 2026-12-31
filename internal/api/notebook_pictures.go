@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/projectsfolder"
-	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
 // The Worker calls for the pictures beside a notebook's pages: add one in pieces, stop adding it, and read a piece.
@@ -63,64 +62,13 @@ var (
 	}}
 )
 
-// addPicture passes one piece of a picture the person adds to the Worker, or stops that picture. The piece is checked
-// here so a bad one never reaches the Worker; the Worker checks the name, the kind and the size again as it writes.
-func (h *Handler) addPicture(w http.ResponseWriter, r *http.Request, name string, caller restserver.Principal) {
-	var input struct {
-		Upload string `json:"upload"`
-		File   string `json:"file"`
-		Offset int64  `json:"offset"`
-		Data   []byte `json:"data"`
-		Done   bool   `json:"done"`
-		Abort  bool   `json:"abort"`
-	}
-	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
-		return
-	}
-	if !projectsfolder.ValidSourceUploadID(input.Upload) {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return
-	}
-	if input.Abort {
-		if input.File != "" || input.Offset != 0 || input.Data != nil || input.Done {
-			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-			return
-		}
-		h.notebookCall(w, r, http.StatusOK, notebookAbortPictureKind, name, map[string]string{"upload": input.Upload})
-		return
-	}
-	if !projectsfolder.ValidPictureName(input.File) {
-		writeError(w, http.StatusBadRequest, "invalid_request", projectsfolder.ErrBadPictureName.Error())
-		return
-	}
-	if input.Offset < 0 || len(input.Data) > projectsfolder.MaxPictureChunkBytes || len(input.Data) == 0 && !input.Done {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
-		return
-	}
-	if input.Offset > projectsfolder.MaxPictureBytes-int64(len(input.Data)) {
-		writeError(w, http.StatusRequestEntityTooLarge, "picture_too_large", projectsfolder.ErrPictureTooLarge.Error())
-		return
-	}
-	args := map[string]any{"upload": input.Upload, "file": input.File, "offset": input.Offset, "data": input.Data, "done": input.Done, "credits": h.pageCredits(caller.ID, "")}
-	data, ok := h.awaitNotebookCall(w, r, notebookAddPictureKind, name, args)
-	if !ok {
-		return
-	}
-	var added projectsfolder.Picture
-	if input.Done && json.Unmarshal(data, &added) == nil {
-		// The name may have been another picture's a moment ago.
-		h.pictures.forget(name, added.File)
-	}
-	writeNotebookAnswer(w, data)
-}
-
 // servePicture sends one picture. The caller was already found to have access to the notebook, and to the result.
-func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, key pictureKey) {
+func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, person viewer, key pictureKey) {
 	if !projectsfolder.ValidPictureName(key.file) {
 		writeNotFound(w)
 		return
 	}
-	data, err := h.pictures.get(r.Context(), key)
+	data, err := h.pictureData(r.Context(), key, false, person)
 	var refusal *notebookCallError
 	switch {
 	case refusedAs(err, "not_found"):
@@ -433,7 +381,7 @@ const (
 // zipPictures adds the pictures to a notebook's zip, a few at a time. They are not kept in memory afterwards, so a
 // download does not push out what people look at. A picture that can't be read is named in a text file in the zip. Once
 // the Worker stops answering, the rest is named there too. It returns an error when the browser left.
-func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archive *zip.Writer, notebook string, pictures []projectsfolder.Picture) error {
+func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archive *zip.Writer, notebook string, pictures []projectsfolder.Picture, person viewer) error {
 	ctx, stop := context.WithCancel(ctx)
 	var reading sync.WaitGroup
 	defer reading.Wait()
@@ -460,7 +408,7 @@ func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archiv
 				}
 				ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 				defer cancel()
-				data, _, err := h.pictures.read(ctx, pictureKey{notebook: notebook, file: picture.File})
+				data, err := h.pictureData(ctx, pictureKey{notebook: notebook, file: picture.File}, true, person)
 				one <- read{picture.File, data, err}
 			})
 		}

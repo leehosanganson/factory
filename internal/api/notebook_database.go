@@ -230,13 +230,31 @@ func (p databasePages) answer(ctx context.Context, kind, notebook string, args n
 	switch {
 	case kind == "page_links" || kind == "reminders" || kind == "list_pages" && args.Links == "true":
 		return p.scan(ctx, kind, notebook, args.Path)
+	case kind == "export_pages":
+		notes, more, err := p.notes.ScanNotes(ctx, []string{notebook}, projectsfolder.MaxExportBytes)
+		if err != nil {
+			return nil, err
+		}
+		if more {
+			return nil, projectsfolder.ErrNotebookTooLarge
+		}
+		pages := make([]projectsfolder.PageText, len(notes))
+		for i, note := range notes {
+			pages[i] = projectsfolder.PageText{File: strings.TrimPrefix(note.Path, "pages/"), Content: *note.Text}
+		}
+		return map[string]any{"pages": pages}, nil
+	case kind == "list_sources":
+		return p.listSources(ctx, notebook)
 	case kind == "list_pages":
 		notes, err := p.notes.ListNotes(ctx, notebook)
 		pages := make([]notePage, len(notes))
 		for i, note := range notes {
 			pages[i] = notePageOf(note)
 		}
-		return map[string]any{"pages": pages, "pictures": []projectsfolder.Picture{}, "truncated": false, "skipped": []projectsfolder.SkippedPage{}}, err
+		if err != nil {
+			return nil, err
+		}
+		return p.withPictures(ctx, notebook, pages, false)
 	case kind == "read_page":
 		note, text, err := p.note(ctx, notebook, args.Path)
 		return map[string]any{"page": notePageOf(note), "content": text}, err
@@ -336,7 +354,10 @@ func (p databasePages) scan(ctx context.Context, kind, notebook, target string) 
 		pages[i] = notePageOf(note.Note)
 		pages[i].Links = links[note.Path]
 	}
-	return map[string]any{"pages": pages, "pictures": []projectsfolder.Picture{}, "truncated": list.Truncated, "skipped": []projectsfolder.SkippedPage{}}, err
+	if err != nil {
+		return nil, err
+	}
+	return p.withPictures(ctx, notebook, pages, list.Truncated)
 }
 
 func (p databasePages) note(ctx context.Context, notebook, path string) (restjobs.Note, string, error) {
@@ -403,6 +424,8 @@ func noteFailure(ctx context.Context, err error) error {
 		{projectsfolder.ErrPageTooLarge, "page_too_large"},
 		{projectsfolder.ErrPageUnsupported, "unsupported"},
 		{projectsfolder.ErrNotebookFull, "notebook_full"},
+		{projectsfolder.ErrNotebookTooLarge, "notebook_too_large"},
+		{projectsfolder.ErrPicturesFull, "notebook_full"},
 	} {
 		if errors.Is(err, known.err) {
 			return notebookFailure(known.code, known.err.Error())
@@ -560,5 +583,5 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 
 // inDatabase reports whether the route's own calls enforce the notebook's location.
 func (route notebookRoute) inDatabase() bool {
-	return route.result == "" && !route.delegations && !route.download && !route.docx && !route.pictures && !route.sources
+	return route.result == "" && !route.delegations && !route.docx
 }
