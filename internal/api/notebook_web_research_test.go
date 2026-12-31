@@ -46,7 +46,9 @@ func TestNotebookWebResearchAvailability(t *testing.T) {
 	handler.folders.sync(report)
 	check(true)
 	*clock = clock.Add(folderReportTTL + time.Second)
-	check(false)
+	if handler.folders.offersWebResearch("plan") {
+		t.Fatal("a Worker that is gone still offers web research")
+	}
 }
 
 func TestNotebookWebResearchConflictingRepository(t *testing.T) {

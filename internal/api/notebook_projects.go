@@ -91,6 +91,8 @@ type notebookRegistry struct {
 	reportedAt time.Time
 	hotUntil   time.Time
 	ops        []*notebookOp
+	// makers holds the Worker that made a notebook, until the notebook is in the folder list.
+	makers map[string]string
 	// combines maps a combine request's idempotency key to the job it admitted, so a retry
 	// returns that job without running the Worker's checks again. It is kept in memory only.
 	combines map[combineKey]combineReplay
@@ -194,8 +196,22 @@ type notebookOpDeliver struct {
 	QueuedMS int64           `json:"queued_ms"`
 }
 
-// sync records the Worker's answers, and hands the Worker every call not yet claimed.
-func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
+// takeMaker returns the Worker that made a notebook, once.
+func (n *notebookRegistry) takeMaker(notebook string) string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	worker := n.makers[notebook]
+	delete(n.makers, notebook)
+	return worker
+}
+
+// syncNotebooks answers one notebook sync. Each call goes to the Worker that has the notebook.
+func (h *Handler) syncNotebooks(req notebookSyncRequest) notebookSyncResponse {
+	return h.notebooks.sync(req, h.folders.mayTake)
+}
+
+// sync records the Worker's answers, and hands the Worker every call that is not yet claimed and not another Worker's.
+func (n *notebookRegistry) sync(req notebookSyncRequest, mayTake func(worker, notebook string) bool) notebookSyncResponse {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	now := n.now()
@@ -206,6 +222,15 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 				continue
 			}
 			op.result = notebookOpResult{ok: result.OK, code: result.Code, message: clipMessage(result.Message), data: result.Data}
+			var made notebookSummary
+			if op.kind == "create" || op.kind == notebookCreateNamedKind {
+				if result.OK && json.Unmarshal(result.Data, &made) == nil && made.Name != "" {
+					if n.makers == nil {
+						n.makers = map[string]string{}
+					}
+					n.makers[made.Name] = req.WorkerID
+				}
+			}
 			close(op.done)
 			n.ops = slices.Delete(n.ops, i, i+1)
 			break
@@ -220,6 +245,13 @@ func (n *notebookRegistry) sync(req notebookSyncRequest) notebookSyncResponse {
 	delivered := 0
 	for _, op := range n.ops {
 		if op.claimed {
+			continue
+		}
+		where := op.notebook
+		if op.kind == notebookCreateNamedKind {
+			where = "" // It does not exist yet, so nobody has it.
+		}
+		if !mayTake(req.WorkerID, where) {
 			continue
 		}
 		if op.kind == "search_pages" {
@@ -280,7 +312,7 @@ func (h *Handler) remoteNotebookSync(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, h.notebooks.sync(request))
+	writeJSON(w, http.StatusOK, h.syncNotebooks(request))
 }
 
 // notebookRoute is a parsed /v1/folder/notebooks path.
@@ -1137,6 +1169,11 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 			writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		})
 	}
+	if _, away := p.h.folders.holder(notebook); away {
+		return nil, refuse("", func(w http.ResponseWriter) {
+			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
+		})
+	}
 	var op *notebookOp
 	enqueue := func() { op, err = p.h.notebooks.enqueue(kind, notebook, raw) }
 	if p.h.notes != nil && notebook != "" && !slices.Contains(notebookReadKinds, kind) {
@@ -1229,12 +1266,16 @@ func (h *Handler) noteNotebookCreated(data json.RawMessage) string {
 	if json.Unmarshal(data, &created) != nil || created.Name == "" {
 		return ""
 	}
+	worker := ""
+	if h.notebooks != nil {
+		worker = h.notebooks.takeMaker(created.Name)
+	}
 	f := h.folders
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	entry := FolderProject{Name: created.Name, Versioned: true, State: string(projectsfolder.StateReady), Kind: projectsfolder.NotebookKind, Title: created.Title}
-	f.made = append(f.made, madeFolder{project: entry, at: f.now()})
-	f.refresh = true
+	f.made = append(f.made, madeFolder{project: entry, at: f.now(), worker: worker})
+	f.askRefreshLocked()
 	for i := range f.projects {
 		if f.projects[i].Name == created.Name {
 			f.projects[i] = entry
