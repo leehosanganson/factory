@@ -15,6 +15,12 @@ test('each kind of typed value is found with its line', () => {
   ]);
 });
 
+test('window widths, sums and colour words are read as they are written', () => {
+  assert.deepEqual(seen('@custom-media --compact (width < 713px);\n@media (width < 640px) and (height < 480px) { .a { font-size: calc(100% / 2 + 8px) } }\n@media (400px <= width) { .b { background: white; border: 1px solid var(--white) } }'), [
+    '1 window 713px', '2 window 640px', '3 window 400px', '2 text 8px', '3 colour white',
+  ]);
+});
+
 test('names, fine lines, shares, comments, words and pictures are not typed values', () => {
   assert.deepEqual(seen(`/* padding: 6px; */ .a { padding: var(--space-2) 1px 2px 0; border-radius: 50%; box-shadow: var(--shadow); width: 300px; margin: .5em;
   background: url(data:image/svg+xml;fill=#fff;padding:9px); content: "margin: 9px;"; font: var(--type-body); --own-gap: 6px }`), []);
@@ -29,7 +35,7 @@ test('base.css and print.css may type colours, other files may not, also not und
 test('one value more, another value, a new file and a value less are all named', () => {
   const two = typedValues('a.css', '.a { gap: 6px }\n.b { gap: 6px }');
   assert.deepEqual(compare({ 'a.css': { 'space 6px': 2 } }, { 'a.css': two }), { more: [], fewer: [] });
-  assert.deepEqual(compare({ 'a.css': { 'space 6px': 1 } }, { 'a.css': two }).more, ['a.css:1,2 space 6px (1 allowed)']);
-  assert.deepEqual(compare({}, { 'a.css': two }).more, ['a.css:1,2 space 6px (0 allowed)']);
+  assert.deepEqual(compare({ 'a.css': { 'space 6px': 1 } }, { 'a.css': two }).more, ['a.css:1,2 space 6px: 2, allowed 1']);
+  assert.deepEqual(compare({}, { 'a.css': two }).more, ['a.css:1,2 space 6px: 2, allowed 0']);
   assert.deepEqual(compare({ 'a.css': { 'space 6px': 2, 'space 7px': 1 } }, { 'a.css': two }).fewer, ['a.css space 7px: 0, not 1']);
 });

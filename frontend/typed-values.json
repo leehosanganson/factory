@@ -265,10 +265,10 @@
   "window 375px": 1,
   "window 600px": 1,
   "window 640px": 1,
-  "window 720px": 1,
-  "window 940px": 1
+  "window 720px": 1
  },
  "styles/buttons.css": {
+  "colour black": 2,
   "corner 2px": 1,
   "corner 3px": 1,
   "shadow 0 0 0 3px var(--button-down)": 1,
@@ -418,7 +418,7 @@
   "window 700px": 1,
   "window 760px": 1,
   "window 940px": 1,
-  "window 941px": 13
+  "window 941px": 12
  },
  "styles/notebooks.css": {
   "corner 2px": 1,
@@ -533,12 +533,11 @@
   "window 22rem": 1,
   "window 340px": 1,
   "window 350px": 1,
-  "window 400px": 3,
+  "window 400px": 2,
   "window 560px": 2,
   "window 600px": 1,
   "window 680px": 2,
-  "window 860px": 1,
-  "window 980px": 1
+  "window 860px": 1
  },
  "styles/schedules.css": {
   "corner 22px": 1,
@@ -620,7 +619,6 @@
   "space 9px": 2,
   "text 13px": 1,
   "text 14px": 1,
-  "window 1200px": 1,
   "window 941px": 5
  },
  "styles/sign-in.css": {
