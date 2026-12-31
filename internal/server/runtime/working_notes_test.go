@@ -54,7 +54,7 @@ func TestPostgresWorkingRoundTrip(t *testing.T) {
 			t.Fatal("missing test claim")
 		}
 		a := claim.Attempt
-		files, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string) error {
+		result, err := c.withWorkingNotes(ctx, a, t.TempDir(), func(dir string) error {
 			path := filepath.Join(dir, "pages", "start.md")
 			photo := filepath.Join(dir, "pages", "photo.png")
 			data, e := os.ReadFile(path)
@@ -80,6 +80,7 @@ func TestPostgresWorkingRoundTrip(t *testing.T) {
 			return nil
 		})
 		check(err)
+		files := result.files
 		if len(files) != 2 {
 			t.Fatalf("wrong changed files: %v", files)
 		}
@@ -198,7 +199,7 @@ func TestPostgresWorkingInterrupted(t *testing.T) {
 }
 
 func TestWorkingNotes(t *testing.T) {
-	for _, name := range []string{"unchanged", "swap", "case", "empty", "large", "replace", "taken", "link", "git", "remove picture", "hard link", "unsupported", "uncertain", "limits", "broken copy", "stop", "restart", "bad version", "bad cursor"} {
+	for _, name := range []string{"binary", "folder", "leftovers", "unchanged", "swap", "case", "empty", "large", "replace", "taken", "link", "git", "remove picture", "hard link", "unsupported", "uncertain", "limits", "broken copy", "stop", "restart", "bad version", "bad cursor"} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -276,7 +277,7 @@ func TestWorkingNotes(t *testing.T) {
 			}))
 			parent := t.TempDir()
 			ran := false
-			files, err := client.withWorkingNotes(ctx, remoteWorkerAttempt{JobID: "test"}, parent, func(dir string) error {
+			result, err := client.withWorkingNotes(ctx, remoteWorkerAttempt{JobID: "test"}, parent, func(dir string) error {
 				ran = true
 				entries, e := os.ReadDir(filepath.Join(dir, "pages"))
 				if e != nil || len(entries) != pages+pictures {
@@ -316,6 +317,19 @@ func TestWorkingNotes(t *testing.T) {
 					} else {
 						check(os.Link(outside, a))
 					}
+				case "binary":
+					check(os.WriteFile(a, []byte{0}, 0600))
+				case "folder":
+					check(os.Rename(p(""), filepath.Join(dir, "old")))
+					check(os.Mkdir(p(""), 0700))
+				case "leftovers":
+					check(os.WriteFile(a, []byte("ok"), 0600))
+					check(os.Symlink(a, p("extra.md")))
+					check(os.Mkdir(p("folder"), 0700))
+					check(os.WriteFile(filepath.Join(dir, "README.txt"), nil, 0600))
+					for i := range 80 {
+						check(os.WriteFile(p(fmt.Sprintf("long\nfile%03d.txt", i)), nil, 0600))
+					}
 				case "unsupported":
 					check(os.Rename(a, p("a.txt")))
 				case "git":
@@ -343,7 +357,12 @@ func TestWorkingNotes(t *testing.T) {
 					t.Fatal("ran on incomplete copy")
 				}
 				fallthrough
-			case "large", "replace", "taken", "remove picture", "link", "hard link", "unsupported":
+			case "large", "binary", "link", "hard link":
+				if ran && (err == nil || !strings.Contains(err.Error(), "000.md")) {
+					t.Fatalf("missing unsafe note: %v", err)
+				}
+				fallthrough
+			case "folder":
 				if len(changes) != 0 {
 					t.Fatal("partial hand-in")
 				}
@@ -353,6 +372,8 @@ func TestWorkingNotes(t *testing.T) {
 					t.Fatal("expected failure before counts")
 				}
 				return
+			case "leftovers":
+				want = []string{"edit:0:"}
 			case "swap":
 				want = []string{"rename:0:pages/001.md", "rename:1:pages/000.md"}
 			case "case":
@@ -364,6 +385,18 @@ func TestWorkingNotes(t *testing.T) {
 			}
 			if err != nil || !final || !ran {
 				t.Fatalf("not completed: %v", err)
+			}
+			files := result.files
+			warning := result.warning(client, remoteWorkerClaim{})
+			switch name {
+			case "leftovers":
+				if strings.Contains(warning, "\n") || !strings.HasSuffix(warning, "...") || !strings.Contains(warning, "README.txt, extra.md, folder") {
+					t.Error(warning)
+				}
+			case "unsupported", "replace", "taken", "remove picture":
+				if warning == "" {
+					t.Error("no warning")
+				}
 			}
 			var got []string
 			for _, c := range changes {
