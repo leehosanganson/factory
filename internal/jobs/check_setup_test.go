@@ -56,6 +56,15 @@ func TestCheckSetupFollowsWorkerAcrossBoots(t *testing.T) {
 	if err != nil || original.Verification.Checks[0].Output != failure.Output || *original.Verification.Checks[0].Setup != missing {
 		t.Fatalf("original changed: %v", err)
 	}
+	absent := CheckSetup{Program: "go", Environment: "sandbox"}
+	finish("spruce", VerificationCheck{Outcome: VerificationFailed, Setup: &absent})
+	if current, err := store.ProjectCheckProblems(ctx); err != nil || len(current["spruce"]) != 1 || current["spruce"][0] != absent {
+		t.Fatalf("missing Go: %v %v", current, err)
+	}
+	pass("spruce", CheckSetup{Program: "go", Environment: "sandbox", Installed: "1.26.11"})
+	if current, err := store.ProjectCheckProblems(ctx); err != nil || len(current["spruce"]) != 1 || current["spruce"][0] != old {
+		t.Fatalf("reinstalled Go still too old: %v %v", current, err)
+	}
 	pass("spruce", CheckSetup{Program: "go", Environment: "sandbox", Installed: "1.26.12"})
 	if left, err := store.ProjectCheckProblems(ctx); err != nil || len(left) != 0 {
 		t.Fatalf("left: %v %v", left, err)

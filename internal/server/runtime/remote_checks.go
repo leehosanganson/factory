@@ -335,7 +335,7 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		if outcome == restjobs.VerificationFailed && diskFullOutput.MatchString(evidence.Checks[i].Output) {
 			evidence.Checks[i].Outcome, evidence.Checks[i].Detail = restjobs.VerificationNotCompleted, checkDiskFull
 		} else {
-			diagnoseCheck(ctx, runner, workdir, check.Argv[0], checkEnv, errors.Is(runErr, exec.ErrNotFound), &evidence.Checks[i])
+			diagnoseCheck(ctx, runner, workdir, check.Argv, checkEnv, errors.Is(runErr, exec.ErrNotFound), &evidence.Checks[i])
 		}
 		if outcome == restjobs.VerificationPassed || detail == restjobs.VerificationSkippedDetail {
 			continue

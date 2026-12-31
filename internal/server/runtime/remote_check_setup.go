@@ -24,7 +24,9 @@ func knownCheckProgram(name string) bool {
 
 var (
 	shellMissing   = regexp.MustCompile(`^(?:(?:[^: ]*/)?(?:sh|bash|dash|zsh): )?(?:(?:line )?[0-9]+: )?([a-z0-9]+): (?:command )?not found$`)
-	makeMissing    = regexp.MustCompile(`^make(?:\[[0-9]+\])?: \*\*\* \[[^\]]+\] Error 127$`)
+	makeMissing    = regexp.MustCompile(`^make(?:\[[0-9]+\])?: ([a-z0-9]+): No such file or directory$`)
+	makeError      = regexp.MustCompile(`^make(?:\[[0-9]+\])?: \*\*\* \[[^\]]+\] Error 127$`)
+	simpleCommand  = regexp.MustCompile(`^[ \t]*([a-z0-9]+)(?:[ \t]+[a-zA-Z0-9_./-]+)*[ \t]*$`)
 	execMissing    = regexp.MustCompile(`(?:^|: )exec: "([a-z0-9]+)": executable file not found in \$PATH$`)
 	goTooOld       = regexp.MustCompile(`^go: go\.mod requires go >= ([0-9.]+) \(running go ([0-9.]+)(?:; GOTOOLCHAIN=[a-z]+)?\)$`)
 	releaseVersion = regexp.MustCompile(`^1\.[0-9]{1,4}(?:\.[0-9]{1,4})?$`)
@@ -40,12 +42,14 @@ func setupCandidate(check *restjobs.VerificationCheck) restjobs.CheckSetup {
 		var candidate restjobs.CheckSetup
 		if match := shellMissing.FindStringSubmatch(line); match != nil {
 			candidate.Program = match[1]
+		} else if match := makeMissing.FindStringSubmatch(line); match != nil {
+			candidate.Program = match[1]
 		} else if match := execMissing.FindStringSubmatch(line); match != nil {
 			candidate.Program = match[1]
 		} else if match := goTooOld.FindStringSubmatch(line); match != nil {
 			candidate.Program, candidate.Minimum, candidate.Installed = "go", match[1], match[2]
 		} else {
-			if line != "" && !(found.Program != "" && found.Minimum == "" && makeMissing.MatchString(line)) {
+			if line != "" && !(found.Program != "" && found.Minimum == "" && makeError.MatchString(line)) {
 				mixed = true
 			}
 			continue
@@ -59,7 +63,8 @@ func setupCandidate(check *restjobs.VerificationCheck) restjobs.CheckSetup {
 	return found
 }
 
-func diagnoseCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir, command string, env []string, missingCommand bool, check *restjobs.VerificationCheck) {
+func diagnoseCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, missingCommand bool, check *restjobs.VerificationCheck) {
+	command := argv[0]
 	program := restjobs.CheckSetup{Program: command, Environment: "host"}
 	if runner.Sandbox != nil {
 		program.Environment = "sandbox"
@@ -76,11 +81,16 @@ func diagnoseCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheck
 	}
 	switch check.Outcome {
 	case restjobs.VerificationPassed:
-		if !knownCheckProgram(command) {
+		if len(argv) == 3 && (command == "/bin/sh" || command == "sh") && argv[1] == "-c" {
+			if match := simpleCommand.FindStringSubmatch(argv[2]); match != nil {
+				program.Program = match[1]
+			}
+		}
+		if !knownCheckProgram(program.Program) {
 			return
 		}
-		if command == "go" {
-			_, program.Installed = probe(command)
+		if program.Program == "go" {
+			_, program.Installed = probe(program.Program)
 		}
 		check.Confirmed = &[]restjobs.CheckSetup{program}
 	case restjobs.VerificationFailed:

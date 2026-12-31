@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -131,6 +132,37 @@ func TestCheckSetupMissing(t *testing.T) {
 	}
 }
 
+func TestCheckSetupShellRecovery(t *testing.T) {
+	dir, bin := t.TempDir(), t.TempDir()
+	mustWrite(t, filepath.Join(dir, "Makefile"), "test:\n\t@cmp Makefile Makefile\n", 0600)
+	makePath, err := exec.LookPath("make")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	want := restjobs.CheckSetup{Program: "cmp", Environment: "host"}
+	shell := []string{"/bin/sh", "-c", "cmp Makefile Makefile"}
+	for _, argv := range [][]string{shell, {makePath, "test"}} {
+		check := setupResult(t, nil, dir, argv...)
+		if check.Setup == nil || *check.Setup != want {
+			t.Errorf("missing cmp via %s: %+v", argv[0], check)
+		}
+	}
+	for _, script := range []string{"true || cmp a b", "cmp a b || true", "cmp a b\nexit 0"} {
+		if check := setupResult(t, nil, dir, "/bin/sh", "-c", script); check.Confirmed != nil {
+			t.Errorf("ambiguous pass: %+v", check)
+		}
+	}
+	mustWrite(t, filepath.Join(bin, "cmp"), "#!/bin/sh\n[ \"$1\" = \"$2\" ]\n", 0700)
+	if check := setupResult(t, nil, dir, "/bin/sh", "-c", "echo 'make: cmp: No such file or directory'; exit 2"); check.Setup != nil {
+		t.Errorf("cmp is present: %+v", check)
+	}
+	check := setupResult(t, nil, dir, shell...)
+	if check.Confirmed == nil || len(*check.Confirmed) != 1 || (*check.Confirmed)[0] != want {
+		t.Errorf("repaired cmp: %+v", check)
+	}
+}
+
 func TestCheckSetupGo(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
@@ -138,6 +170,10 @@ func TestCheckSetupGo(t *testing.T) {
 	check := setupResult(t, nil, dir, "go", "version")
 	if check.Confirmed == nil || (*check.Confirmed)[0].Installed != installed {
 		t.Fatalf("go version: %+v", check)
+	}
+	check = setupResult(t, nil, dir, "/bin/sh", "-c", "go version")
+	if check.Confirmed == nil || (*check.Confirmed)[0].Installed != installed {
+		t.Fatalf("shell go version: %+v", check)
 	}
 	script := "echo 'go: go.mod requires go >= 1.99.0 (running go " + installed + "; GOTOOLCHAIN=local)'; exit 1"
 	if check = setupResult(t, nil, dir, "/bin/sh", "-c", script); check.Setup != nil {
