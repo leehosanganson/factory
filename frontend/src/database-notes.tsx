@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import { Icon } from './icons';
 import { Markdown, pictureLinks } from './markdown';
-import { acceptAll, changedLines, takenName, wordChanges, type Pick } from './note-picks';
+import { acceptAll, changedLines, namesPicture, takenName, wordChanges, type Pick } from './note-picks';
 import type { NotebookDecision } from './notebook-review';
 import { PageLinks } from './page-links';
 import { Picture, PictureFolder } from './picture';
@@ -72,10 +72,10 @@ function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
   const shownText = choice ? proposed : after;
   const extraPictures = useMemo(() => {
     if (!keptText || !database?.pictures.length) return [];
-    const used = pictureLinks(keptText);
+    const labels = pictureLinks(keptText);
     const visible = pictureLinks(shownText ?? '', true);
-    return database.pictures.filter(({ file }) => used.has(file) && !visible.has(file))
-      .map(({ file }) => <Picture key={file} address={encodeURIComponent(file)} alt={used.get(file)!} />);
+    return database.pictures.filter(({ file }) => namesPicture(keptText, file) && !visible.has(file))
+      .map(({ file }) => <Picture key={file} address={encodeURIComponent(file)} alt={labels.get(file) ?? file} />);
   }, [keptText, shownText, database?.pictures]);
   return <li className="review-page" data-recheck={recheck || undefined} tabIndex={recheck ? -1 : undefined}>
     <div className="review-page-head">
@@ -99,6 +99,6 @@ function Note({ page, decision, folder, Heading }: Props & { page: NotePage }) {
       : <del key={i}><span className="visually-hidden">Removed: </span>{text}</del>)}</div>}
     {!runs && before && <div className={block}><span className="visually-hidden">Before</span><div className="review-text"><PictureFolder value={currentPictures}><Markdown source={before} shift={3} /></PictureFolder></div></div>}
     {!runs && after && <div className={`${block} review-after`}><span className="visually-hidden">After</span><div className="review-text"><PictureFolder value={`${folder}/after`}><Markdown source={after} shift={3} /></PictureFolder></div></div>}
-    {(!choice || pick !== 'mine' || (open && !finished)) && extraPictures.length > 0 && <PictureFolder value={`${folder}/after`}>{extraPictures}</PictureFolder>}
+    {(!choice || pick !== 'mine' || (open && !finished)) && extraPictures.length > 0 && <div className="review-block review-after"><div className="review-text"><PictureFolder value={`${folder}/after`}>{extraPictures}</PictureFolder></div></div>}
   </li>;
 }

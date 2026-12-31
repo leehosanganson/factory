@@ -227,7 +227,7 @@
 .review-page-head a:hover { color: var(--accent); }
 .note-decisions { gap: var(--space-2); overflow-wrap: anywhere; }
 .note-decisions .review-page { gap: var(--space-1); padding-top: var(--space-1); }
-.note-decisions .review-page-head > :last-child { margin-left: auto; max-width: 100%; }
+.note-decisions .review-page-head > :last-child:not(:only-child) { margin-left: auto; max-width: 100%; }
 .note-decisions .review-page-head button { white-space: normal; }
 .note-decisions [data-recheck] { border-color: var(--warn); }
 .note-decisions .review-block.note-whole { color: inherit; }
@@ -242,6 +242,7 @@
 .note-version:has(:checked) { background: var(--accent-tint); }
 .note-version input[type="radio"] { width: var(--space-4); height: var(--space-4); min-height: 0; flex: none; margin: 0; }
 .note-version > div { min-width: 0; }
+.note-version > div:only-child { margin-left: calc(var(--space-4) + var(--space-2)); }
 .note-decisions .markdown > :first-child { margin-top: 0; }
 .note-decisions .markdown > :last-child { margin-bottom: 0; }
 .note-decisions .page-picture img { max-height: 320px; }

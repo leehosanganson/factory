@@ -1,4 +1,4 @@
-import { fenceClose, fenceLine, tableEnd, tableStart } from './markdown-lines.ts';
+import { fenceClose, fenceLine, quoteLine, tableEnd, tableStart } from './markdown-lines.ts';
 
 export type Pick = 'keep' | 'drop' | 'mine' | 'agent';
 export type Picks = Record<string, Pick>;
@@ -45,7 +45,9 @@ export function changedLines(current: string, combined: string) {
   for (const lines of [a, b]) {
     for (let i = 0; i < lines.length - end;) {
       const fence = fenceLine.exec(lines[i]);
-      const next = fence ? fenceClose(lines, i, fence[1]) + 1 : tableStart(lines, i) ? tableEnd(lines, i) : i + 1;
+      let quoted = i;
+      while (quoted < lines.length && quoteLine.test(lines[quoted])) quoted++;
+      const next = quoted > i ? quoted : fence ? fenceClose(lines, i, fence[1]) + 1 : tableStart(lines, i) ? tableEnd(lines, i) : i + 1;
       if (next > start) {
         start = Math.min(start, i);
         end = Math.min(end, Math.max(0, lines.length - next));
@@ -54,6 +56,18 @@ export function changedLines(current: string, combined: string) {
     }
   }
   return { before: a.slice(start, a.length - end).join('\n'), after: b.slice(start, b.length - end).join('\n') };
+}
+
+// The server publishes a picture that any link in the note names, also one that the screen does not draw, such as a
+// link with a title. Look for the name itself, so that no picture is kept unseen.
+export function namesPicture(text: string, file: string) {
+  const plain = text.replace(/(?:%[0-9a-f]{2})+/gi, code => {
+    try { return decodeURIComponent(code); } catch { return code; }
+  }).normalize('NFC');
+  for (let at = plain.indexOf(file); at >= 0; at = plain.indexOf(file, at + 1)) {
+    if ('(</ \t'.includes(plain[at - 1] ?? ' ')) return true;
+  }
+  return false;
 }
 
 type Run = { kind: 'same' | 'added' | 'removed'; text: string };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { acceptAll, decisions, reloadPicks, changedLines, wordChanges } from '../src/note-picks.ts';
+import { acceptAll, decisions, reloadPicks, changedLines, namesPicture, wordChanges } from '../src/note-picks.ts';
 
 const one = { id: 'one', seen: 'a', choice: false, text: 'never sent' };
 const conflict = { id: 'two', seen: 'b', choice: true };
@@ -44,4 +44,16 @@ test('word changes leave shared words unmarked, even between edits', () => {
 
 test('compare current with combined without marking unchanged lines', () => {
   assert.deepEqual(changedLines('mine\na\nend', 'mine\nb\nend'), { before: 'a', after: 'b' });
+});
+
+test('a changed line in a quote keeps the whole quote', () => {
+  const quote = (line: string) => '> ```\n> ' + line + '\n> ```';
+  assert.deepEqual(changedLines('Start\n' + quote('---') + '\nEnd', 'Start\n' + quote('***') + '\nEnd'), { before: quote('---'), after: quote('***') });
+});
+
+test('a picture counts as named in every way a link can be written', () => {
+  for (const text of ['![Map](map.png "Trip map")', '![Map](./map.png)', '[Map](<map.png>)', '![Map]( map.png )', '![Map](map%2Epng)']) assert.ok(namesPicture(text, 'map.png'), text);
+  assert.ok(namesPicture('![Map](lake%20map.png)', 'lake map.png'));
+  assert.ok(namesPicture('100% ![Map](caf%C3%A9.png)', 'café.png'));
+  for (const text of ['![Map](roadmap.png)', 'No picture', '']) assert.ok(!namesPicture(text, 'map.png'), text);
 });

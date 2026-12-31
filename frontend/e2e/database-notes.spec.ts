@@ -106,11 +106,13 @@ test('an existing note blocks a proposed addition', async ({ page }) => {
 test('new pictures in unchanged lines appear once under each note that uses them', async ({ page }) => {
   const text = '![Map](./map.png)';
   const combined = text + '\n![Peak](peak.png)';
+  const titled = '![Shore](shore.png "At noon")';
   const pages = [
     { ...note('Lake', text), status: 'renamed', original: { path: 'pages/Pond.md', text }, proposed: text, combined: text },
     { ...note('Hill', text), proposed: combined, combined },
+    { ...note('Titled', titled), status: 'renamed', original: { path: 'pages/Tarn.md', text: titled }, proposed: titled, combined: titled },
   ];
-  const pictures = ['map.png', 'peak.png', 'unused.png'].map(file => ({ file, size: 10 }));
+  const pictures = ['map.png', 'peak.png', 'shore.png', 'unused.png'].map(file => ({ file, size: 10 }));
   await open(page, route => route.request().url().includes('/pictures/after/') ? route.fulfill({ path: 'public/icon-192.png' })
     : route.fulfill({ json: { ...review, pages, pictures } }));
   for (const title of ['Lake', 'Hill']) {
@@ -119,6 +121,7 @@ test('new pictures in unchanged lines appear once under each note that uses them
     await expect(row.getByRole('img')).toHaveCount(title === 'Lake' ? 1 : 2);
   }
   await expect(page.getByAltText('Peak')).toHaveJSProperty('naturalWidth', 192);
+  await expect(page.getByAltText('shore.png')).toHaveJSProperty('naturalWidth', 192);
   await picture(page, 'new-pictures');
 });
 
