@@ -61,7 +61,7 @@ try {
   writeFileSync(file, source);
   const tsc = spawnSync(
     process.execPath,
-    [join(frontend, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--allowImportingTsExtensions', '--skipLibCheck', file],
+    [join(frontend, 'node_modules/.bin/tsc'), '--ignoreConfig', '--noEmit', '--strict', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--allowImportingTsExtensions', '--skipLibCheck', file],
     { stdio: 'inherit' },
   );
   status = tsc.status ?? 1;

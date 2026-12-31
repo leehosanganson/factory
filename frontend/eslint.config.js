@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import { defineConfig } from 'eslint/config';
+// package.json aliases TypeScript 6 as "typescript" for typescript-eslint (and import-rules.mjs) alongside tsc 7 ("@typescript/native"); drop it once typescript-eslint supports TypeScript 7.
 import tseslint from 'typescript-eslint';
 
 export default defineConfig(
