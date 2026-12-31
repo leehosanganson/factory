@@ -89,16 +89,24 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	var leftOut []string
 	var notesErr error
 	if len(claim.ProjectNotes) > 0 {
-		folder, notesErr = openProjectsFolder(projectsFolder)
+		if folder, notesErr = openProjectsFolder(projectsFolder); notesErr != nil {
+			claim.ProjectNotes = nil // The notes that the server keeps do not need the folder.
+		}
 	}
-	if notesErr == nil && len(claim.ProjectNotes)+len(claim.DatabaseNotes) > 0 {
-		notes, pictures, leftOut, notesErr = readProjectNotes(ctx, folder, claim)
+	if len(claim.ProjectNotes)+len(claim.DatabaseNotes) > 0 {
+		var err error
+		notes, pictures, leftOut, err = readProjectNotes(ctx, folder, claim)
+		notesErr = cmp.Or(notesErr, err)
 	}
 	if len(notes) == 0 && len(claim.PastTickets) == 0 || ctx.Err() != nil {
 		return "", nil, notesErr
 	}
 	if notesErr != nil {
-		leftOut = []string{"Factory could not copy the project's notes."}
+		missing := "Factory could not copy the project's notes."
+		if len(notes) > 0 {
+			missing = "Factory could not copy some of the project's notes."
+		}
+		leftOut = append(leftOut, missing)
 	}
 	if len(notes) == 0 {
 		pictures = nil

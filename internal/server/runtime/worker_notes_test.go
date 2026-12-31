@@ -293,3 +293,16 @@ func TestWorkerNotesRefusedNotebookKeepsTheOthers(t *testing.T) {
 		t.Errorf("index = %s", index)
 	}
 }
+
+func TestWorkerNotesWithoutTheProjectsFolder(t *testing.T) {
+	batch := map[string]any{"pages": []any{map[string]any{"path": "pages/Kept.md", "text": []byte("# Kept")}}}
+	claim := mockNotesClaim(t, batch, nil)
+	claim.ProjectNotes = []remoteWorkerNotebook{{"local", "Local"}}
+	gone := filepath.Join(resolvedTempDir(t), "gone")
+	mustWrite(t, gone, "not a folder", 0o600)
+	dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{ProjectsFolder: gone}, *claim, resolvedTempDir(t), false)
+	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
+	if len(notes) != 1 || notes[0].File != "Kept.md" || !bytes.Contains(index, []byte("could not copy some of the project's notes")) {
+		t.Errorf("notes = %v, index = %s", notes, index)
+	}
+}
