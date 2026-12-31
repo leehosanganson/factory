@@ -1,43 +1,129 @@
 package projectsfolder
 
 import (
-	"context"
-	"errors"
-	"os"
-	"os/exec"
-	"path/filepath"
+	"slices"
+	"strings"
 )
 
-// MergeNoteText runs Git's normal text merge, as for a folder Keep, without creating a repository.
-// A nil result without an error means the reviewer must choose. Never return conflict markers.
-func MergeNoteText(ctx context.Context, original, current, proposed string) (*string, error) {
+// maxMergeEdits bounds the time and memory of one comparison. Beyond it, the reviewer chooses.
+const maxMergeEdits = 2000
+
+// MergeNoteText joins two edits of the same note line by line. It does not need Git, which the
+// Controller's image does not have. ok is false when the reviewer must choose: both sides changed
+// the same or neighbouring lines, the texts differ too much, or the result is too large.
+func MergeNoteText(original, current, proposed string) (text string, ok bool) {
 	switch {
 	case current == original || current == proposed:
-		return &proposed, nil
+		return proposed, true
 	case proposed == original:
-		return &current, nil
+		return current, true
 	}
-	dir, err := os.MkdirTemp("", "note-merge-")
-	if err != nil {
-		return nil, err
+	base, ours, theirs := noteLines(original), noteLines(current), noteLines(proposed)
+	inOurs, ok := matchLines(base, ours)
+	if !ok {
+		return "", false
 	}
-	defer os.RemoveAll(dir)
-	for name, body := range map[string]string{"current": current, "original": original, "proposed": proposed} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
-			return nil, err
+	inTheirs, ok := matchLines(base, theirs)
+	if !ok {
+		return "", false
+	}
+	var merged strings.Builder
+	o, a, b := 0, 0, 0
+	for {
+		// Up to the next line that both sides kept, at most one side may differ from the original.
+		next := o
+		for next < len(base) && (inOurs[next] < 0 || inTheirs[next] < 0) {
+			next++
 		}
-	}
-	text, err := gitRunRaw(ctx, dir, "merge-file", "-p", "current", "original", "proposed")
-	if err != nil {
-		// merge-file exits with the number of conflicts, capped at 127, or a negative value on error.
-		var exit *exec.ExitError
-		if errors.As(err, &exit) && exit.ExitCode() > 0 && exit.ExitCode() <= 127 && text != "" {
-			return nil, nil
+		endA, endB := len(ours), len(theirs)
+		if next < len(base) {
+			endA, endB = inOurs[next], inTheirs[next]
 		}
-		return nil, err
+		was, mine, other := base[o:next], ours[a:endA], theirs[b:endB]
+		switch {
+		case slices.Equal(mine, was):
+			mine = other
+		case !slices.Equal(other, was) && !slices.Equal(mine, other):
+			return "", false
+		}
+		for _, line := range mine {
+			merged.WriteString(line)
+		}
+		if next == len(base) {
+			return merged.String(), merged.Len() <= MaxPageBytes
+		}
+		merged.WriteString(base[next])
+		o, a, b = next+1, endA+1, endB+1
 	}
-	if len(text) > MaxPageBytes {
-		return nil, nil
+}
+
+func noteLines(text string) []string {
+	lines := strings.SplitAfter(text, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
 	}
-	return &text, nil
+	return lines
+}
+
+// matchLines returns, for each line of from, its place in to, or -1 when it is gone. It finds the
+// fewest edits (Myers' algorithm) and gives up after maxMergeEdits.
+func matchLines(from, to []string) ([]int, bool) {
+	match := make([]int, len(from))
+	for i := range match {
+		match[i] = -1
+	}
+	start := 0
+	for start < len(from) && start < len(to) && from[start] == to[start] {
+		match[start] = start
+		start++
+	}
+	n, m := len(from), len(to)
+	for n > start && m > start && from[n-1] == to[m-1] {
+		n, m = n-1, m-1
+		match[n] = m
+	}
+	from, to = from[start:n], to[start:m]
+	n, m = len(from), len(to)
+	// far[d][k+d] is the furthest line of from reached with d edits on diagonal k = x - y.
+	var far [][]int32
+	reach := func(d, k int) (x int, down bool) {
+		if d == 0 {
+			return 0, false
+		}
+		last := far[d-1]
+		at := func(k int) int { return int(last[k+d-1]) }
+		if k == -d || k != d && at(k-1) < at(k+1) {
+			return at(k + 1), true
+		}
+		return at(k-1) + 1, false
+	}
+	for d := 0; d <= maxMergeEdits; d++ {
+		row := make([]int32, 2*d+1)
+		for k := -d; k <= d; k += 2 {
+			x, _ := reach(d, k)
+			for x < n && x-k >= 0 && x-k < m && from[x] == to[x-k] {
+				x++
+			}
+			row[k+d] = int32(x)
+			if x < n || x-k < m {
+				continue
+			}
+			for x = n; ; d-- {
+				before, down := reach(d, k)
+				for ; x > before; x-- {
+					match[start+x-1] = start + x - 1 - k
+				}
+				if d == 0 {
+					return match, true
+				}
+				if down {
+					k++
+				} else {
+					k, x = k-1, x-1
+				}
+			}
+		}
+		far = append(far, row)
+	}
+	return nil, false
 }

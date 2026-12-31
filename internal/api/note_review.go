@@ -35,7 +35,7 @@ type noteReview struct {
 	Pictures []projectsfolder.Picture `json:"pictures"`
 }
 
-func reviewPage(ctx context.Context, n restjobs.ReviewNote) (noteReviewPage, error) {
+func reviewPage(n restjobs.ReviewNote) noteReviewPage {
 	p := noteReviewPage{Original: n.Original, Current: n.Current, Proposed: n.Proposed}
 	p.Path = n.Path
 	p.Title = strings.TrimSuffix(path.Base(n.Path), ".md")
@@ -64,13 +64,13 @@ func reviewPage(ctx context.Context, n restjobs.ReviewNote) (noteReviewPage, err
 	case n.Proposed == nil:
 		p.Choice = n.Current.Version != n.Original.Version
 	default:
-		text, err := projectsfolder.MergeNoteText(ctx, n.Original.Text, n.Current.Text, *n.Proposed)
-		if err != nil {
-			return noteReviewPage{}, err
+		if text, ok := projectsfolder.MergeNoteText(n.Original.Text, n.Current.Text, *n.Proposed); ok {
+			p.Combined = &text
+		} else {
+			p.Choice = true
 		}
-		p.Combined, p.Choice = text, text == nil
 	}
-	return p, nil
+	return p
 }
 
 func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, route notebookRoute, job restjobs.Snapshot, person viewer) {
@@ -128,11 +128,7 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 		Pictures:      make([]projectsfolder.Picture, len(files)),
 	}
 	for i, n := range notes {
-		review.Pages[i], err = reviewPage(ctx, n)
-		if err != nil {
-			allowed(err)
-			return
-		}
+		review.Pages[i] = reviewPage(n)
 	}
 	for i, f := range files {
 		review.Pictures[i] = projectsfolder.Picture{File: f.Name, Size: f.Size}
