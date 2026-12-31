@@ -610,17 +610,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	if errors.Is(err, errCheckNotPassed) && awaitingAnswer != nil && ctx.Err() == nil {
 		unpublished, err = true, nil
 	}
-	usage := harnessTask.Usage.Report()
-	if usage != nil && redact(usage.Model) != usage.Model {
-		usage.Model = ""
-		if !usage.Valid() {
-			usage = nil
-		}
-	}
-	evidence.Run = &restjobs.RunSummary{Isolation: restjobs.IsolationProcess, Usage: usage}
-	if sandboxed {
-		evidence.Run.Isolation = restjobs.IsolationSandbox
-	}
+	evidence.Run = runSummary(harnessTask, sandboxed, redact)
 	evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
 	if research && len(webSources) == 0 {
 		evidence.Limitations = append(evidence.Limitations, restjobs.LimitationWebResearchEmpty)
@@ -928,6 +918,21 @@ func sandboxCheckEvidence(plan remoteCheckPlan, results []sandbox.CheckResult) (
 		}
 	}
 	return evidence, err
+}
+
+func runSummary(task harness.Task, sandboxed bool, redact func(string) string) *restjobs.RunSummary {
+	usage := task.Usage.Report()
+	if usage != nil && redact(usage.Model) != usage.Model {
+		usage.Model = ""
+		if !usage.Valid() {
+			usage = nil
+		}
+	}
+	run := &restjobs.RunSummary{Isolation: restjobs.IsolationProcess, Usage: usage}
+	if sandboxed {
+		run.Isolation = restjobs.IsolationSandbox
+	}
+	return run
 }
 
 // Clean the same final message for successful and failed runs, before it can enter a PR or evidence.

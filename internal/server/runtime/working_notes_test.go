@@ -18,8 +18,10 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/filestore"
+	"github.com/leehosanganson/factory/internal/hostsandbox"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
+	"github.com/leehosanganson/factory/internal/sandbox"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -199,6 +201,191 @@ func TestPostgresWorkingChanges(t *testing.T) {
 		t.Fatal("cross-ticket disclosure")
 	}
 
+}
+
+func TestWorkingHostRename(t *testing.T) {
+	base := resolvedTempDir(t)
+	host := requireHostSandbox(t, hostsandbox.Config{Home: t.TempDir(), Protected: []string{base}})
+	dir := filepath.Join(base, "work")
+	state := filepath.Join(base, "state")
+	for _, d := range []string{dir, state} {
+		if err := os.Mkdir(d, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := filepath.Join(dir, "old.md")
+	if err := os.WriteFile(old, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := host.Command(t.Context(), hostsandbox.Job{WorkDir: dir, StateDir: state}, "sh", "-ec", "mv old.md new.md; touch ../outside || :")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if _, err = os.Stat(filepath.Join(base, "outside")); !os.IsNotExist(err) {
+		t.Fatal("escaped work directory")
+	}
+	after, err := os.Stat(filepath.Join(dir, "new.md"))
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("lost file identity")
+	}
+}
+
+func TestWorkingNotesSweep(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	base, err := serverResultsBase()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lockNativeWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(base, workingNotesRoot, "leftover")
+	if err = os.MkdirAll(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if another, e := lockNativeWorker(); e == nil {
+		another.Close()
+		t.Fatal("second Worker acquired the lock")
+	}
+	if _, err = os.Stat(path); err != nil {
+		t.Fatal("lost live notes")
+	}
+	lock.Close()
+	next, err := lockNativeWorker()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if _, err = os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("leftover not removed")
+	}
+}
+
+func TestPostgresWorkingRun(t *testing.T) {
+	ctx := t.Context()
+	s := runtimePostgresStore(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+	check(err)
+	s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
+	check(s.CreateNotebook(ctx, "widget", "Widget"))
+	note, err := s.CreateNote(ctx, "widget", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	check(err)
+	thread, _, err := s.AdmitSessionThreadAs("first", "admin", restjobs.Request{Repository: "widget", Task: "edit"})
+	check(err)
+	c := notesClient(t, h)
+	var prior string
+	for i, script := range []string{`mv pages/start.md pages/end.md; echo revised > pages/end.md; touch ignored.txt`, `test "$(cat pages/start.md)" = first; test "$(cat .factory-followup/after/pages/end.md)" = revised; mv pages/start.md pages/end.md; echo approved > pages/end.md`, `test "$(cat pages/end.md)" = approved; echo final > pages/end.md`} {
+		key := fmt.Sprintf("run%d", i)
+		if i == 1 {
+			_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, key, "admin", restjobs.Request{Repository: "widget", Task: "revise"})
+			check(err)
+		}
+		if i == 2 {
+			c = notesClient(t, h)
+			c.workerID = "second"
+			c.bootID = "other-boot"
+			_, _, err = s.AdmitSessionThreadAs(key, "admin", restjobs.Request{Repository: "widget", Task: "last"})
+			check(err)
+		}
+		claim, err := c.claim(ctx, key)
+		check(err)
+		if claim == nil {
+			t.Fatal("missing claim")
+		}
+		if i == 1 {
+			claim.NotebookFollowup = &remoteWorkerNotebookFollowup{Previous: prior}
+		}
+		var config restserver.RemoteWorkerConfig
+		config.Limits.HarnessOutputBytes = 8192
+		config.Limits.JobTimeout = "30s"
+		parent := t.TempDir()
+		jobCtx, cancel := context.WithCancel(ctx)
+		hb := make(chan remoteHeartbeatResult, 1)
+		hb <- remoteHeartbeatResult{}
+		var prompt string
+		check(runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, scriptAgent{script: script, prompt: &prompt}, parent))
+		cancel()
+		if !strings.Contains(prompt, "colleague") {
+			t.Fatal("no preamble")
+		}
+		entries, err := os.ReadDir(filepath.Join(parent, workingNotesRoot))
+		check(err)
+		if len(entries) != 0 {
+			t.Fatal("copy left behind")
+		}
+		prior = claim.Job.ID
+		job, err := s.Get(prior)
+		check(err)
+		if job.Status != restjobs.StatusSucceeded || job.Verification == nil || !strings.Contains(job.Verification.Reply, "done") {
+			t.Fatalf("bad outcome %v %+v", job.Status, job.Verification)
+		}
+		changes, _, _, err := s.ReviewProposal(ctx, prior, "widget")
+		check(err)
+		if len(changes) != 1 || changes[0].ID != note.ID {
+			t.Fatal("wrong proposal")
+		}
+		n := changes[0]
+		if i == 0 {
+			if !strings.Contains(job.Verification.Reply, "Not included: ignored.txt") {
+				t.Fatal(job.Verification.Reply)
+			}
+			continue
+		}
+		_, _, err = s.DecideProposal(ctx, "widget", "admin", restjobs.NoteChange{Actor: projectsfolder.ActorFactory, RunID: prior}, []restjobs.NoteDecision{{ID: n.DecisionID(), Seen: n.Seen(), Pick: "keep"}})
+		check(err)
+	}
+	_, body, err := s.ReadNote(ctx, "widget", "pages/end.md")
+	check(err)
+	if body != "final\n" {
+		t.Fatal("lost result")
+	}
+	_, _, err = s.AdmitSessionThreadAs("sandbox", "admin", restjobs.Request{Repository: "widget", Task: "sandbox"})
+	check(err)
+	claim, err := c.claim(ctx, "sandbox")
+	check(err)
+	if claim == nil {
+		t.Fatal("no sandbox claim")
+	}
+	executor, _, _ := newTestSandboxExecutor(t, func(_ context.Context, _ sandbox.Job, dir, out string) error {
+		data, err := os.ReadFile(filepath.Join(dir, "pages/end.md"))
+		if err != nil || string(data) != "final\n" {
+			return fmt.Errorf("missing page: %v", err)
+		}
+		result := succeeded("done")
+		result.files = map[string]string{"pages/other.md": "final\n"}
+		result.deleted = []string{"pages/end.md"}
+		return result.write(t, out)
+	})
+	var config restserver.RemoteWorkerConfig
+	config.Limits.HarnessOutputBytes = 8192
+	config.Limits.JobTimeout = "30s"
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	hb := make(chan remoteHeartbeatResult, 1)
+	hb <- remoteHeartbeatResult{}
+	check(runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, testAgent(executor), resolvedTempDir(t)))
+	saved, err := s.Get(claim.Job.ID)
+	check(err)
+	if saved.Status != restjobs.StatusSucceeded {
+		t.Fatalf("sandbox failed: %s %s", saved.Verification.Failure, saved.Verification.Reply)
+	}
+	changes, _, _, err := s.ReviewProposal(ctx, claim.Job.ID, "widget")
+	check(err)
+	if len(changes) != 2 || changes[0].Operation != "remove" || changes[1].Operation != "create" {
+		t.Fatal("sandbox guessed a rename")
+	}
 }
 
 func TestPostgresWorkingInterrupted(t *testing.T) {
