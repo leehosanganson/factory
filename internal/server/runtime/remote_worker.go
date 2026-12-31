@@ -195,7 +195,9 @@ type remoteWorkerClaim struct {
 	// ChecksPreset is the project's check preset. An empty or unknown value means automatic.
 	ChecksPreset string `json:"checks_preset,omitempty"`
 	// ProjectNotes are the other notebooks of the job's project that the agent may read.
-	ProjectNotes []remoteWorkerNotebook `json:"project_notes,omitempty"`
+	ProjectNotes  []remoteWorkerNotebook `json:"project_notes,omitempty"`
+	DatabaseNotes []remoteWorkerNotebook `json:"database_notes,omitempty"`
+	noteClient    *remoteWorkerClient
 	// PastTickets are the project's finished tickets that the agent may read, the newest first.
 	PastTickets []remoteWorkerPastTicket `json:"past_tickets,omitempty"`
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
@@ -361,6 +363,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Ticket-Files", "1")
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
+		req.Header.Set("Factory-Database-Notes", "1")
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -651,6 +654,19 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		return !c.folderProjects || !projectsfolder.ValidName(notes.Alias)
 	}) {
 		return nil, errors.New("remote Worker project notes claim is invalid")
+	}
+	if len(claim.DatabaseNotes) > 0 {
+		seen := map[string]bool{}
+		for _, book := range claim.ProjectNotes {
+			seen[book.Alias] = true
+		}
+		for _, book := range claim.DatabaseNotes {
+			if !projectsfolder.ValidName(book.Alias) || seen[book.Alias] || book.Alias == claim.Job.Request.Repository {
+				return nil, errors.New("invalid database notebook")
+			}
+			seen[book.Alias] = true
+		}
+		claim.noteClient = c
 	}
 	pastIDs := map[string]bool{}
 	for _, ticket := range claim.PastTickets {

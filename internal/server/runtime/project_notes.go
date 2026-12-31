@@ -54,6 +54,7 @@ type projectNote struct {
 
 type projectPicture struct {
 	notebook, alias string
+	checksum        string
 	projectsfolder.Picture
 }
 
@@ -88,9 +89,10 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	var leftOut []string
 	var notesErr error
 	if len(claim.ProjectNotes) > 0 {
-		if folder, notesErr = openProjectsFolder(projectsFolder); notesErr == nil {
-			notes, pictures, leftOut, notesErr = readProjectNotes(ctx, folder, claim)
-		}
+		folder, notesErr = openProjectsFolder(projectsFolder)
+	}
+	if notesErr == nil && len(claim.ProjectNotes)+len(claim.DatabaseNotes) > 0 {
+		notes, pictures, leftOut, notesErr = readProjectNotes(ctx, folder, claim)
 	}
 	if len(notes) == 0 && len(claim.PastTickets) == 0 || ctx.Err() != nil {
 		return "", nil, notesErr
@@ -129,7 +131,11 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	for _, picture := range pictures {
 		content, err := []byte(nil), projectsfolder.ErrPicturesNoRoom
 		if len(copied) < maxProjectNotesPictures && size+picture.Size <= maxProjectNotesPictureBytes {
-			content, err = folder.PictureFile(ctx, picture.alias, picture.File)
+			if picture.checksum != "" {
+				content, err = claim.databasePicture(ctx, picture)
+			} else {
+				content, err = folder.PictureFile(ctx, picture.alias, picture.File)
+			}
 		}
 		if ctx.Err() != nil {
 			return "", nil, ctx.Err()
@@ -219,11 +225,20 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 	newest := func(a, b projectNote) int {
 		return cmp.Or(b.changed.Compare(a.changed), cmp.Compare(a.file, b.file))
 	}
-	for _, notebook := range claim.ProjectNotes {
+	for i, notebook := range slices.Concat(claim.ProjectNotes, claim.DatabaseNotes) {
 		if notebook.Alias == claim.Job.Request.Repository {
 			continue
 		}
-		list, contents, err := folder.PagesWithText(ctx, notebook.Alias)
+		var list projectsfolder.PageList
+		var contents, checksums map[string]string
+		if i < len(claim.ProjectNotes) {
+			list, contents, err = folder.PagesWithText(ctx, notebook.Alias)
+		} else {
+			list, contents, checksums, err = claim.databasePages(ctx, notebook.Alias)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+		}
 		if ctx.Err() != nil {
 			return nil, nil, nil, ctx.Err()
 		}
@@ -239,7 +254,7 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 			notes = append(notes, projectNote{title: page.Title, kind: page.Type, notebook: title, file: path.Join(notebook.Alias, path.Base(page.Path)), content: contents[page.Path], changed: page.UpdatedAt})
 		}
 		for _, picture := range list.Pictures {
-			pictures = append(pictures, projectPicture{notebook: title, alias: notebook.Alias, Picture: picture})
+			pictures = append(pictures, projectPicture{notebook: title, alias: notebook.Alias, Picture: picture, checksum: checksums[picture.File]})
 		}
 		// After each notebook, so that never more than the limit and one notebook are in memory.
 		slices.SortFunc(notes, func(a, b projectNote) int {

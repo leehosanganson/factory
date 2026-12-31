@@ -50,6 +50,8 @@ var rawReadsAllowed = map[string]string{
 	"handler.go reconcileProvider":              "recovery",
 	"handler.go getProviderRecovery":            "recovery",
 
+	"worker_notes.go readingNotebooks": "database homes filtered by sharedFolders for the claimed job",
+	"worker_notes.go remoteNotes":      "pictures after the live attempt and shared notebook checks",
 	// serveNotebook asks CanOpen before any of these.
 	"notebook_projects.go":               "holds that check, and defines the notebook calls",
 	"notebook_choose.go":                 "review of a result",

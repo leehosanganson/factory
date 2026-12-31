@@ -140,7 +140,8 @@ type remoteClaimResponse struct {
 	// ChecksPreset is the project's check preset, sent with the job. A Worker that does not know the field runs automatic checks.
 	ChecksPreset string `json:"checks_preset,omitempty"`
 	// ProjectNotes are the other notebooks of the job's project that the agent may read.
-	ProjectNotes []remoteProjectNotesDTO `json:"project_notes,omitempty"`
+	ProjectNotes  []remoteProjectNotesDTO `json:"project_notes,omitempty"`
+	DatabaseNotes []remoteProjectNotesDTO `json:"database_notes,omitempty"`
 	// PastTickets are the project's finished tickets that the agent may read, the newest first.
 	PastTickets []remotePastTicketDTO `json:"past_tickets,omitempty"`
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
@@ -156,7 +157,7 @@ type remoteProjectReplyDTO struct {
 	ThreadID string `json:"thread_id,omitempty"`
 }
 
-// remoteProjectNotesDTO names one notebook. The Worker reads its pages itself.
+// remoteProjectNotesDTO names one notebook in the folder or database list.
 type remoteProjectNotesDTO struct {
 	Alias string `json:"alias"`
 	Title string `json:"title"`
@@ -807,6 +808,14 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 	}
+	var databaseNotes []remoteProjectNotesDTO
+	if inProject && r.Header.Get("Factory-Database-Notes") == "1" {
+		databaseNotes, err = h.readingNotebooks(r.Context(), claim.Job.Request.Repository)
+		if err != nil {
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+	}
 	var pastTickets []remotePastTicketDTO
 	if inProject && request.PastTickets {
 		var err error
@@ -886,6 +895,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		NotebookFollowup: notebookFollowup,
 		ChecksPreset:     checksPreset,
 		ProjectNotes:     projectNotes,
+		DatabaseNotes:    databaseNotes,
 		PastTickets:      pastTickets,
 		ProjectReply:     projectReply,
 		HandIn:           handIn,
