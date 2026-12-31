@@ -333,7 +333,8 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .assignee-groups { display: grid; align-items: start; }
 /* Keep the entire inspection target out of the assignment button, even when a report disappears. */
 .assignee-agent { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0; }
-.assignee-agent[data-tools] { grid-template-columns: minmax(0, 1fr) 6rem; }
+.assignee-groups[data-tools] .assignee-agent { grid-template-columns: minmax(0, 1fr) 6rem; }
+.assignee-agent .agent-role { white-space: normal; }
 .assignee-agent > .assignee-option { min-width: 0; }
 .assignee-agent > .icon-action { display: flex; flex-direction: row-reverse; justify-content: flex-start; gap: var(--space-1); width: 100%; padding-right: var(--space-1); scroll-margin-top: 72px; outline-offset: -2px; }
 .assignee-missing { font: var(--type-small); font-variant-numeric: tabular-nums; color: var(--warn); white-space: nowrap; }
@@ -363,7 +364,7 @@ button.file-total::after { content: ''; width: 7px; height: 7px; margin: 0 var(-
 .thread-result .assignee-picker > .assignee-menu[data-search] { width: 440px; left: -48px; padding: var(--space-2); background: var(--raised); max-width: min(60vw, 440px); }
 :is(.thread-result, .assignee-sheet) .assignee-menu[data-search]:not(:has(.assignee-check)) .assignee-groups:has(> :nth-child(2)) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--space-1); }
 @media (--phone) {
-  .assignee-agent[data-tools] { grid-template-columns: minmax(0, 1fr) 5rem; }
+  .assignee-groups[data-tools] .assignee-agent { grid-template-columns: minmax(0, 1fr) 5rem; }
   .assignee-agent > .icon-action { flex-direction: column; justify-content: center; gap: 0; padding: 0; }
   .assignee-menu[data-search] > input { font-size: 16px; }
   .assignee-menu[data-search] .assignee-option { gap: var(--space-1); padding-inline: var(--space-1); }

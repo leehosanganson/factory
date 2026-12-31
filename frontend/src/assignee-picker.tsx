@@ -72,8 +72,8 @@ function inspectButton(button: HTMLButtonElement | null) {
   };
 }
 
-function AgentOption({ agent, option, checked, pick, start, inspecting, inspect }: OptionProps & {
-  agent: AgentChoice; inspecting: boolean; inspect: (open: boolean) => void;
+function AgentOption({ agent, option, checked, pick, start, inspecting, inspect, keepRoom }: OptionProps & {
+  agent: AgentChoice; inspecting: boolean; inspect: (open: boolean) => void; keepRoom: () => void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
@@ -86,9 +86,7 @@ function AgentOption({ agent, option, checked, pick, start, inspecting, inspect 
     return () => observer.disconnect();
   }, [inspecting]);
   const { report, profileFailed } = useAgentProfile(agent.name, visible || inspecting);
-  // The room for the button stays after a report goes, so a tap meant for the button never picks the agent.
-  const [hadReport, setHadReport] = useState(false);
-  if (report && !hadReport) setHadReport(true);
+  useLayoutEffect(() => { if (report) keepRoom(); }, [report, keepRoom]);
   const missing = report?.stale || profileFailed ? 0 : report?.items?.filter(item => item.state === 'missing').length;
   const returning = useRef(false);
   useLayoutEffect(() => {
@@ -104,7 +102,7 @@ function AgentOption({ agent, option, checked, pick, start, inspecting, inspect 
     <ToolsAndSkills compact report={report} failed={profileFailed || !report} loading={false}/>
     <button type="button" className="main" disabled={option.disabled || (checked && !start)} onClick={pick}>{start ? 'Start' : 'Assign'}</button>
   </div>;
-  return <div ref={row} className="assignee-agent" data-tools={hadReport || undefined}>
+  return <div ref={row} className="assignee-agent">
     <PickOption start={start} option={option} checked={checked} pick={pick}/>
     {report && <IconButton ref={inspectButton} role="menuitem" icon="info" label={'Tools and skills for ' + agent.label}
       aria-description={missing ? missing + ' missing' : undefined} onClick={() => inspect(true)}>
@@ -148,6 +146,10 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
   runAgent?: string;
 }) {
   const phone = useNarrowScreen(phoneLayout);
+  // Once one agent has shown its tools button, every row keeps the room for it, also when that agent or its report goes
+  // away. So a tap meant for the button never picks an agent.
+  const [tools, setTools] = useState(false);
+  const keepRoom = useCallback(() => setTools(true), []);
   const inviteNote = useContext(AdminInvites) ? adminInvites : undefined;
   const { opening: choice, begin: setChoice, close: dismiss } = useMenuOpening<PickerChoice>();
   const open = !!choice;
@@ -304,11 +306,11 @@ export function AssigneePicker({ id, value, options, placeholder, onPick, onOpen
     </div>}
     {failure && <p className="error">{failure}</p>}
     {!groups.length && <p className="muted">No matches</p>}
-    <div role={inspecting ? undefined : 'menu'} aria-label={inspecting ? undefined : label} className="assignee-groups">
+    <div role={inspecting ? undefined : 'menu'} aria-label={inspecting ? undefined : label} className="assignee-groups" data-tools={tools || undefined}>
     {groups.map((group) => <div role={inspecting ? undefined : 'group'} aria-label={inspecting ? undefined : group.name} aria-description={group.note} key={group.name} className="assignee-group">
       {!inspecting && <p className="assignee-group-name" aria-hidden="true">{group.name}{group.note && <span>{group.note}</span>}</p>}
       {group.rows.map((option) => option.choice ? <AgentOption start={!!startAgent} key={option.value} option={option} agent={option.choice}
-        checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)} inspecting={inspecting} inspect={show => {
+        checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)} inspecting={inspecting} keepRoom={keepRoom} inspect={show => {
           menu.current?.focus({ preventScroll: true });
           setInspected(show ? option.value : '');
         }}/> : <PickOption start={!!startAgent && option.agent} key={option.value} option={option} checked={option.value === (choice?.value ?? selected.value)} pick={() => pick(option)}/>)}

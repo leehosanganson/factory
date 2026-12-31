@@ -77,6 +77,25 @@ test.describe('inspection safety', () => {
     await unchanged();
   });
 
+  test('an agent that moves up into a removed agent’s row is not picked by a tap on the old button', async ({ page }, info) => {
+    const { choices, inspect, unchanged } = await open(page, info);
+    const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.route(/\/agents\/(claude|zed)$/, route => route.fulfill({ status: 404, json: {} }));
+    choices.push({ ...kit, name: 'zed', label: 'Zed' });
+    await refresh();
+    await expect(page.getByRole('menuitemradio', { name: /Zed/ })).toBeVisible();
+    const box = (await inspect.locator('svg').boundingBox())!;
+    choices.shift();
+    await refresh();
+    await expect(inspect).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: /Tools and skills/ })).toHaveCount(0);
+    const row = (await page.getByRole('menuitemradio', { name: /Kit/ }).boundingBox())!;
+    expect(box.y).toBeGreaterThan(row.y - 1);
+    expect(box.y).toBeLessThan(row.y + row.height);
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await unchanged();
+  });
+
   test('arrows reach inspection in both directions', async ({ page }, info) => {
     const { inspect, unchanged } = await open(page, info);
     const pipName = page.getByRole('menuitemradio', { name: /Pip/ });
@@ -221,7 +240,8 @@ test('a long list refreshes without assigning or counting old results', async ({
   expect(state.created).toEqual([]);
 });
 
-for (const place of ['new ticket', 'ticket'] as const) test(`agents without a tools report show their whole name and job: ${place}`, async ({ page }, info) => {
+for (const place of ['new ticket', 'ticket'] as const) for (const width of [1280, 390, 320]) test(`agents without a tools report show their whole name and job: ${place}, ${width} wide`, async ({ page }, info) => {
+  await page.setViewportSize({ width, height: 720 });
   const team = [['Designer', 'Screens and design'], ['Builder', 'Features and fixes'], ['Product', 'What is worth building']]
     .map(([label, role], index) => ({ ...agents[0], id: `agent-${index}`, name: `agent-${index}`, label, role, ready: true }));
   await mockTickets(page, [todoRow('draft', 'Draft the January newsletter')], undefined, team);
@@ -238,6 +258,7 @@ for (const place of ['new ticket', 'ticket'] as const) test(`agents without a to
   for (const { label, role } of team) {
     const row = page.getByRole('menuitemradio', { name: new RegExp(label) });
     await expect(row).toBeVisible();
+    await expect(row.locator('.agent-role')).toHaveText(role);
     const cut = await row.evaluate(element => [...element.querySelectorAll<HTMLElement>('.assignee-option-name, .agent-role')].some(part => part.scrollWidth > part.clientWidth));
     expect(cut, `${role} is cut off`).toBe(false);
     const lines = await row.locator('.assignee-option-name').evaluate(name => { const range = document.createRange(); range.selectNode(name.firstChild!); return range.getClientRects().length; });
