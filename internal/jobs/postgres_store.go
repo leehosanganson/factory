@@ -526,10 +526,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if existingWorker != workerID || existingBoot != bootID || existingCapabilityHash != repositoryCapabilityHash {
 				return AttemptClaim{}, ErrRemoteClaimConflict
 			}
-			var running, active, planning bool
+			var running, active, planning, database, moving bool
 			if err = tx.QueryRowContext(ctx, `SELECT j.status='running',o.lease_until>clock_timestamp() AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5,
- EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.plan_goal IS NOT NULL)
- FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 FOR UPDATE OF j,o`, existingJob, existingGeneration, existingToken, workerID, bootID).Scan(&running, &active, &planning); errors.Is(err, sql.ErrNoRows) {
+ EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.plan_goal IS NOT NULL),
+ (home.home='database') IS TRUE,(home.state<>'ready') IS TRUE
+ FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id
+ LEFT JOIN factory_notebook_homes home ON home.notebook=j.request_json::jsonb->>'repository'
+ WHERE j.id=$1 FOR UPDATE OF j,o`, existingJob, existingGeneration, existingToken, workerID, bootID).Scan(&running, &active, &planning, &database, &moving); errors.Is(err, sql.ErrNoRows) {
 				return AttemptClaim{}, ErrStaleAttempt
 			} else if err != nil {
 				return AttemptClaim{}, postgresClaimContextError(ctx, "read PostgreSQL remote claim")
@@ -555,6 +558,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			claim.Review, claim.StepPrompt = settings.Review, settings.StepPrompt
 			claim.Harness, claim.Attempt.criteria = settings.HarnessSelection, settings.Criteria
 			claim.TicketStart = settings.TicketStart
+			claim.WorkingNotes = settings.WorkingNotes
+			if moving || database != claim.WorkingNotes {
+				return AttemptClaim{}, ErrStaleAttempt
+			}
+			if claim.WorkingNotes && !folders.WorkingNotes {
+				return AttemptClaim{}, ErrRemoteClaimConflict
+			}
 			if threadSessions {
 				if err := loadClaimThread(ctx, tx, &claim); err != nil {
 					return AttemptClaim{}, err
@@ -634,7 +644,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	}
 	var requestedAgent string
 	var source, project string
-	var missing bool
+	// A move can also insert the first home row. Keep that switch out of the claim transaction.
+	if _, err = tx.ExecContext(ctx, "LOCK TABLE factory_notebook_homes IN SHARE MODE"); err != nil {
+		return AttemptClaim{}, postgresClaimContextError(ctx, "lock notebook homes")
+	}
+	var missing, workingNotes bool
 	var ticketStart int
 	var review RemotePublicationPolicy
 	policies, _ := json.Marshal(folders.ReviewDestinations)
@@ -644,6 +658,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, '' FROM factory_jobs j WHERE j.status='queued' AND j.queue_sequence>$1
 				AND COALESCE(j.request_json::jsonb->>'agent','')=''
 				AND COALESCE(j.request_json::jsonb->>'web_research','false')='false'
+                AND NOT EXISTS (SELECT 1 FROM factory_notebook_homes home WHERE home.notebook=j.request_json::jsonb->>'repository' AND (home.home='database' OR home.state<>'ready'))
 				AND j.request_json::jsonb->>'update_of' IS NULL
 				AND NOT EXISTS (SELECT 1 FROM factory_thread_jobs m JOIN factory_threads t ON t.id=m.thread_id WHERE m.job_id=j.id AND t.thread_sessions)
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, after).Scan(&id, &sequence, &requestedAgent)
@@ -651,8 +666,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			// Check Thread order under the capacity lock, including predecessors this worker cannot claim.
 			err = tx.QueryRowContext(ctx, `SELECT j.id, j.queue_sequence, COALESCE(j.request_json::jsonb->>'agent',''),
                 COALESCE(files.worker_id,''), COALESCE(files.missing,false), j.request_json::jsonb->>'repository',
-                retry.resume_start
+                retry.resume_start, COALESCE(home.home='database',false)
                 FROM factory_jobs j
+                LEFT JOIN factory_notebook_homes home ON home.notebook=j.request_json::jsonb->>'repository'
 				LEFT JOIN factory_thread_jobs m ON m.job_id=j.id
 				LEFT JOIN factory_threads t ON t.id=m.thread_id
                 `+postgresFilesSource("j.request_json::jsonb->>'repository'=ANY($6::text[])")+`
@@ -663,8 +679,11 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				AND ($17 OR j.request_json::jsonb->>'update_of' IS NULL)
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
-				AND j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
-					THEN $4::text[] ELSE $1::text[] END)
+				AND COALESCE(home.state,'ready')='ready'
+                AND CASE WHEN home.home='database' THEN $18 AND j.request_json::jsonb->>'web_research' IS DISTINCT FROM 'true'
+                    AND j.request_json::jsonb->>'sources' IS NULL AND j.request_json::jsonb->>'combine' IS NULL
+                    ELSE j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
+                    THEN $4::text[] ELSE $1::text[] END) END
 				AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
 				AND NOT EXISTS (
 					SELECT 1 FROM factory_thread_jobs member
@@ -682,7 +701,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     AND result.provider_json::jsonb->>'provider'='github')))
                  OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
 		}
 		return id, sequence, err
 	})
@@ -767,7 +786,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "read claimed PostgreSQL job")
 	}
-	claim := AttemptClaim{Job: snap}
+	claim := AttemptClaim{Job: snap, WorkingNotes: workingNotes}
 	claim.Attempt.WorkerID = workerID
 	if selection != nil {
 		claim.Harness = *selection
@@ -779,13 +798,13 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			return AttemptClaim{}, err
 		}
 	}
-	if folders.TicketStart && claim.PriorWork && !slices.Contains(folders.Notebooks, project) {
+	if !workingNotes && folders.TicketStart && claim.PriorWork && !slices.Contains(folders.Notebooks, project) {
 		claim.TicketStart = ticketStart
 		if claim.FreshCopy || review.Moved || missing {
 			claim.TicketStart = claim.ThreadPosition
 		}
 	}
-	settings := claimSettings{HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart}
+	settings := claimSettings{WorkingNotes: workingNotes, HarnessSelection: claim.Harness, Criteria: criteria, TicketStart: claim.TicketStart}
 	if claimID != "" && folders.TicketSteps {
 		if err := s.prepareStep(ctx, tx, &claim, &settings); err != nil {
 			return AttemptClaim{}, err
@@ -912,6 +931,7 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
+	WorkingNotes       bool
 	TicketSteps        bool
 	TicketFiles        bool
 	TicketStart        bool

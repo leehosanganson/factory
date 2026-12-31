@@ -174,6 +174,7 @@ type remoteWorkerAttempt struct {
 	BootID     string `json:"boot_id"`
 }
 type remoteWorkerClaim struct {
+	WorkingNotes  bool                              `json:"working_notes,omitempty"`
 	PriorWork     *bool                             `json:"prior_work,omitempty"`
 	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
@@ -364,6 +365,9 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Steps", "1")
 		req.Header.Set("Factory-Secret-Check", "1")
 		req.Header.Set("Factory-Database-Notes", "1")
+		if c.offersWorkingNotes() {
+			req.Header.Set("Factory-Working-Notes", "1")
+		}
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -599,6 +603,10 @@ func (c *remoteWorkerClient) claim(ctx context.Context, id string) (*remoteWorke
 	return c.validateClaim(&claim)
 }
 
+func (c *remoteWorkerClient) offersWorkingNotes() bool {
+	return c.threadSessions && (c.sandbox == nil || c.sandbox.workingNotes)
+}
+
 func (c *remoteWorkerClient) offersWebResearch() bool {
 	return c.folderProjects && c.research != nil && !c.webResearchRejected.Load()
 }
@@ -635,6 +643,9 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 	if !remoteWorkerJobIDPattern.MatchString(claim.Job.ID) || claim.Attempt.JobID != claim.Job.ID || claim.Attempt.Generation < 1 || claim.Attempt.WorkerID != c.workerID || claim.Attempt.BootID != c.bootID || !remoteWorkerTokenPattern.MatchString(claim.Attempt.OwnerToken) {
 		return nil, errors.New("remote Worker claim is invalid")
 	}
+	if claim.WorkingNotes && (!c.offersWorkingNotes() || claim.FolderProject != nil || claim.GitHubProject != nil || claim.GitProject != nil || !projectsfolder.ValidName(claim.Job.Request.Repository)) {
+		return nil, errors.New("invalid working notes claim")
+	}
 	if claim.FolderProject != nil {
 		if !c.folderProjects || claim.GitHubProject != nil || claim.GitProject != nil || !projectsfolder.ValidName(claim.FolderProject.Alias) {
 			return nil, errors.New("remote Worker folder claim is invalid")
@@ -646,7 +657,7 @@ func (c *remoteWorkerClient) validateClaim(claim *remoteWorkerClaim) (*remoteWor
 		}
 	}
 	if followup := claim.NotebookFollowup; followup != nil {
-		if claim.FolderProject == nil || !remoteWorkerJobIDPattern.MatchString(followup.Previous) {
+		if claim.FolderProject == nil && !claim.WorkingNotes || !remoteWorkerJobIDPattern.MatchString(followup.Previous) {
 			return nil, errors.New("remote Worker follow-up claim is invalid")
 		}
 	}
@@ -1452,7 +1463,7 @@ func (c *remoteWorkerClient) claimRunner(profile restserver.RemoteHarnessConfig,
 
 // bringsProject reports whether the claim names a project that this Worker does not have in its config.
 func (claim remoteWorkerClaim) bringsProject() bool {
-	return claim.GitHubProject != nil || claim.GitProject != nil || claim.FolderProject != nil
+	return claim.WorkingNotes || claim.GitHubProject != nil || claim.GitProject != nil || claim.FolderProject != nil
 }
 
 func (claim remoteWorkerClaim) ticketStart(notebook bool) restjobs.TicketStart {
@@ -1508,7 +1519,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 	if claim.Review != nil {
 		claim.ProjectReply = &remoteWorkerProjectReply{ThreadID: claim.Job.ThreadID}
 	}
-	if claim.Job.Request.Reply || claim.Review != nil {
+	if !claim.WorkingNotes && (claim.Job.Request.Reply || claim.Review != nil) {
 		return runRemoteReplyAttempt(parent, jobCtx, cancel, heartbeatDone, config, client, claim)
 	}
 	folder := claim.FolderProject != nil
@@ -1521,7 +1532,7 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureStart)
 	}
 	// Native continuations get their source from the review, not the base branch.
-	if claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter) {
+	if !claim.WorkingNotes && (claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter)) {
 		if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {
 			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 		}
@@ -1541,6 +1552,9 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
 	}
 	if isNativeAdapter(profile.Adapter) {
+		if claim.WorkingNotes {
+			return runWorkingNotes(parent, jobCtx, cancel, heartbeatDone, config, client, claim, client.claimRunner(profile, claim), resultsBase)
+		}
 		attemptConfig := config
 		if project != nil {
 			// Project commits belong to the person who connected GitHub, not to the Worker operator.

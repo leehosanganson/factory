@@ -34,6 +34,7 @@ type PreflightOptions struct {
 // PreflightReport is what the preflight found. Use Runtime as
 // DockerConfig.Runtime.
 type PreflightReport struct {
+	WorkingNotes  bool
 	ServerVersion string
 	// Runtime is the runtime to request: "runsc", "runc", or "" for the
 	// daemon's default, DefaultRuntime.
@@ -90,6 +91,8 @@ func Preflight(ctx context.Context, cfg DockerConfig, opts PreflightOptions) (Pr
 	if err := d.checkImage(ctx); err != nil {
 		return report, &PreflightError{Check: "image", Err: err}
 	}
+	label, inspectErr := d.commandContext(ctx, dockerCommandTimeout, "image", "inspect", `--format={{index .Config.Labels "factory.working-notes"}}`, d.cfg.Image)
+	report.WorkingNotes = inspectErr == nil && strings.TrimSpace(string(label)) == "1"
 	if opts.CheckGateway != nil {
 		if err := opts.CheckGateway(ctx); err != nil {
 			return report, &PreflightError{Check: "gateway", Err: err}

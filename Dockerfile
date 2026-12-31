@@ -92,6 +92,7 @@ ENTRYPOINT ["/factory-sandbox-helper"]
 # writable, so HOME is under /work and /tmp points there. tini is the first
 # process; the helper itself stops what agents and checks leave running.
 FROM node:24-alpine AS sandbox-agent
+LABEL factory.working-notes="1"
 ARG PI_VERSION
 ARG CLAUDE_CODE_VERSION
 ARG CODEX_VERSION

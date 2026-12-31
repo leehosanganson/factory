@@ -47,7 +47,7 @@ func removeWorkingTree(root string) error {
 
 // The caller supplies a private parent outside the agent's writable tree. Only the
 // agent's turn sees the copy; the attempt must stay live through the final counts.
-func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string, *sandbox.NoteReport) error) (result *workingResult, err error) {
+func (c *remoteWorkerClient) runInNotes(ctx context.Context, a remoteWorkerAttempt, parent string, readOnly bool, run func(string, *sandbox.NoteReport) error) (result *workingResult, err error) {
 	claim := remoteWorkerClaim{Attempt: a, noteClient: c}
 	ids := map[string]string{}
 	list, contents, pictures, err := claim.fetchPages(ctx, "", ids, "", false)
@@ -93,7 +93,7 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 		return nil, err
 	}
 	var report sandbox.NoteReport
-	if err = run(dir, &report); err != nil {
+	if err = run(dir, &report); err != nil || readOnly {
 		return nil, err
 	}
 	if report.Entries == nil {

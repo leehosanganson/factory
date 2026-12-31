@@ -25,8 +25,11 @@ import (
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
-// Like the API working-copy fixtures, explicitly allow the alias as a test
-// repository. This exercises the transfer protocol, not capability routing.
+func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string, *sandbox.NoteReport) error) (*workingResult, error) {
+	return c.runInNotes(ctx, a, parent, false, run)
+}
+
+// Exercise the transfer protocol even when the Worker also reports the name.
 func TestPostgresWorkingRoundTrip(t *testing.T) {
 	ctx := t.Context()
 	s := runtimePostgresStore(t)
@@ -309,6 +312,7 @@ func TestWorkingNotesFullRename(t *testing.T) {
 
 func TestPostgresWorkingRun(t *testing.T) {
 	ctx := t.Context()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	s := runtimePostgresStore(t)
 	check := func(err error) {
 		t.Helper()
@@ -319,24 +323,29 @@ func TestPostgresWorkingRun(t *testing.T) {
 	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
 	check(err)
 	s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
-	check(s.CreateNotebook(ctx, "widget", "Widget"))
-	note, err := s.CreateNote(ctx, "widget", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	check(s.CreateNotebook(ctx, "journal", "Widget"))
+	note, err := s.CreateNote(ctx, "journal", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
 	check(err)
-	thread, _, err := s.AdmitSessionThreadAs("first", "admin", restjobs.Request{Repository: "widget", Task: "edit"})
+	thread, _, err := s.AdmitSessionThreadAs("first", "admin", restjobs.Request{Repository: "journal", Task: "edit", InitialCriteria: []string{"Rename the page"}})
 	check(err)
 	c := notesClient(t, h)
 	var prior string
 	for i, script := range []string{`mv pages/start.md pages/end.md; echo revised > pages/end.md; touch ignored.txt`, `test "$(cat pages/start.md)" = first; test ! -e .factory-followup; test "$(cat "$REF/after/pages/end.md")" = revised; mv pages/start.md pages/end.md; echo approved > pages/end.md`, `test "$(cat pages/end.md)" = approved; echo final > pages/end.md`} {
 		key := fmt.Sprintf("run%d", i)
 		if i == 1 {
-			_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, key, "admin", restjobs.Request{Repository: "widget", Task: "revise"})
+			c = notesClient(t, h)
+			c.workerID = "second"
+			c.bootID = "other-boot"
+			_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, key, "admin", restjobs.Request{Repository: "journal", Task: "revise"})
 			check(err)
 		}
 		if i == 2 {
 			c = notesClient(t, h)
-			c.workerID = "second"
-			c.bootID = "other-boot"
-			_, _, err = s.AdmitSessionThreadAs(key, "admin", restjobs.Request{Repository: "widget", Task: "last"})
+			_, err = s.FinishKeptThreadAs(thread.Thread.ID, "admin", true, prior, prior)
+			check(err)
+			_, err = s.ReopenKeptThreadAs(thread.Thread.ID, "admin", true, prior)
+			check(err)
+			_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, key, "admin", restjobs.Request{Repository: "journal", Task: "last"})
 			check(err)
 		}
 		claim, err := c.claim(ctx, key)
@@ -344,22 +353,24 @@ func TestPostgresWorkingRun(t *testing.T) {
 		if claim == nil {
 			t.Fatal("missing claim")
 		}
-		if i == 1 {
-			claim.NotebookFollowup = &remoteWorkerNotebookFollowup{Previous: prior}
+		if !claim.WorkingNotes || claim.FolderProject != nil || i == 1 && (claim.NotebookFollowup == nil || claim.NotebookFollowup.Previous != prior) {
+			t.Fatal("wrong dispatch or previous proposal")
 		}
-		var config restserver.RemoteWorkerConfig
-		config.Limits.HarnessOutputBytes = 8192
-		config.Limits.JobTimeout = "30s"
-		parent := t.TempDir()
-		jobCtx, cancel := context.WithCancel(ctx)
-		hb := make(chan remoteHeartbeatResult, 1)
-		hb <- remoteHeartbeatResult{}
-		var prompt string
-		check(runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, referenceAgent{scriptAgent{script: script, prompt: &prompt}}, parent))
-		cancel()
-		if !strings.Contains(prompt, "colleague") {
-			t.Fatal("no preamble")
-		}
+		program := filepath.Join(t.TempDir(), "agent")
+		check(os.WriteFile(program, []byte(`#!/bin/sh
+set -eu
+prompt=$(cat)
+echo "$prompt" | grep -q colleague
+REF=$(printf '%s' "$prompt" | awk '/Compare .*before\// {sub("/before/.*","" );sub(".*Compare ","");print;exit}')
+`+script+`
+id=$(printf '%s' "$prompt" | awk '/^open / {print $2;exit}')
+marker=$(printf '%s' "$prompt" | awk '/^FACTORY-CRITERIA-/ {print;exit}')
+printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done\\n%s: done\\n%s"}]}}\n' "$id" "$marker"
+`), 0700))
+		config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "pi", Executable: program}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "30s", HarnessOutputBytes: 8192}}
+		check(runRemoteWorkerAttempt(ctx, config, c, *claim))
+		parent, err := serverResultsBase()
+		check(err)
 		entries, err := os.ReadDir(filepath.Join(parent, workingNotesRoot))
 		check(err)
 		if len(entries) != 0 {
@@ -371,7 +382,12 @@ func TestPostgresWorkingRun(t *testing.T) {
 		if job.Status != restjobs.StatusSucceeded || job.Verification == nil || !strings.Contains(job.Verification.Reply, "done") {
 			t.Fatalf("bad outcome %v %+v", job.Status, job.Verification)
 		}
-		changes, _, _, err := s.ReviewProposal(ctx, prior, "widget")
+		lines, err := s.ThreadCriteria(ctx, thread.Thread.ID)
+		check(err)
+		if len(lines) != 1 || !lines[0].Checked || strings.Contains(job.Verification.Reply, "FACTORY-CRITERIA-") {
+			t.Fatal("missing criteria or leaked report", job.Verification.Reply)
+		}
+		changes, _, _, err := s.ReviewProposal(ctx, prior, "journal")
 		check(err)
 		if len(changes) != 1 || changes[0].ID != note.ID {
 			t.Fatal("wrong proposal")
@@ -383,15 +399,83 @@ func TestPostgresWorkingRun(t *testing.T) {
 			}
 			continue
 		}
-		_, _, err = s.DecideProposal(ctx, "widget", "admin", restjobs.NoteChange{Actor: projectsfolder.ActorFactory, RunID: prior}, []restjobs.NoteDecision{{ID: n.DecisionID(), Seen: n.Seen(), Pick: "keep"}})
+		_, _, err = s.DecideProposal(ctx, "journal", "admin", restjobs.NoteChange{Actor: projectsfolder.ActorFactory, RunID: prior}, []restjobs.NoteDecision{{ID: n.DecisionID(), Seen: n.Seen(), Pick: "keep"}})
 		check(err)
 	}
-	_, body, err := s.ReadNote(ctx, "widget", "pages/end.md")
+	_, body, err := s.ReadNote(ctx, "journal", "pages/end.md")
 	check(err)
 	if body != "final\n" {
 		t.Fatal("lost result")
 	}
 
+}
+
+func TestPostgresWorkingFailure(t *testing.T) {
+	for _, timeout := range []bool{false, true} {
+		t.Run(fmt.Sprint(timeout), func(t *testing.T) {
+			ctx := t.Context()
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			s := runtimePostgresStore(t)
+			h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(string) bool { return true }, IsEnabled: func(string) bool { return true }})
+			if err = s.CreateNotebook(ctx, "journal", "Journal"); err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = s.AdmitSessionThreadAs("try", "admin", restjobs.Request{Repository: "journal", Task: "write"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := notesClient(t, h)
+			claim, err := c.claim(ctx, "try")
+			if err != nil || claim == nil {
+				t.Fatal(err)
+			}
+			program := filepath.Join(t.TempDir(), "agent")
+			if err = os.WriteFile(program, []byte(`#!/bin/sh
+cat >/dev/null
+echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"last words"}]}}'
+exit 1
+`), 0700); err != nil {
+				t.Fatal(err)
+			}
+			config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "pi", Executable: program}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "30s", HarnessOutputBytes: 8192}}
+			if timeout {
+				config.Limits.JobTimeout = "1ns"
+			}
+			if err = runRemoteWorkerAttempt(ctx, config, c, *claim); err != nil {
+				t.Fatal(err)
+			}
+			job, err := s.Get(claim.Job.ID)
+			if err != nil || job.Status != restjobs.StatusFailed || job.Verification == nil {
+				t.Fatal(job.Status, err)
+			}
+			if timeout && job.Verification.Failure != restjobs.FailureTimeout || !timeout && !strings.Contains(job.Verification.Reply, "last words") {
+				t.Fatal(job.Verification.Failure, job.Verification.Reply)
+			}
+		})
+	}
+}
+
+func TestWorkingNotesOffer(t *testing.T) {
+	c := &remoteWorkerClient{}
+	if c.offersWorkingNotes() {
+		t.Fatal("non-native Worker")
+	}
+	c.threadSessions = true
+	if !c.offersWorkingNotes() {
+		t.Fatal("native Worker")
+	}
+	c.sandbox = &sandboxExecutor{}
+	if c.offersWorkingNotes() {
+		t.Fatal("old image")
+	}
+	c.sandbox.workingNotes = true
+	if !c.offersWorkingNotes() {
+		t.Fatal("new image")
+	}
 }
 
 func TestPostgresWorkingInterrupted(t *testing.T) {

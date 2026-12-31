@@ -342,7 +342,7 @@ func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	s.want(200, "", "GET", planPages+"?links=true", "")
 	for _, kind := range []string{
 		"create", "create_named", "add_picture", "read_picture", "add_source", "prepare_source_file", "review",
-		"result_page", "keep", "keep_supported", "keep_reviewed", "keep_both", "discard", "restore_before", "combine_check", "working", "tick_line", "one of a later version",
+		"result_page", "keep", "keep_supported", "keep_reviewed", "keep_both", "discard", "restore_before", "combine_check", "tick_line", "one of a later version",
 	} {
 		if data, err := s.handler.backend.callNotebook(t.Context(), kind, "plan", map[string]any{"path": "pages/a.md", "links": "true"}); !refusedAs(err, notebookNotAvailableCode) {
 			t.Errorf("%s = %s %v", kind, data, err)
@@ -387,16 +387,142 @@ func TestPostgresTheDatabaseOverrulesFolderReports(t *testing.T) {
 			}
 			names, err := s.handler.claimableFolderNames(t.Context())
 			s.check(err)
-			if s.handler.repositoryAllowed("plan") || slices.Contains(names, "plan") || s.handler.assignmentAllowed("plan") {
-				t.Error("an agent may work in the old folder")
+			if !s.handler.repositoryAllowed("plan") || slices.Contains(names, "plan") || !s.handler.assignmentAllowed("plan") {
+				t.Error("wrong admission or old folder still eligible")
 			}
-			s.want(422, "not_available", "POST", "/v1/threads", `{"repository":"plan","task":"Draft"}`)
+			s.want(202, "", "POST", "/v1/threads", `{"repository":"plan","task":"Draft"}`)
 			s.noWorker()
 		})
 	}
 }
 
-// A run that was queued before the notebook moved is not given to a Worker any more.
+func workingClaim(h *Handler, id, worker, boot string) *httptest.ResponseRecorder {
+	body := fmt.Sprintf(`{"claim_id":%q,"worker_id":%q,"boot_id":%q,"repositories":["widget"],"thread_sessions":true,"execution_ready":true}`, id, worker, boot)
+	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+	req.Header.Set("Factory-Working-Notes", "1")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	return w
+}
+
+func TestPostgresWorkingClaims(t *testing.T) {
+	s := newNoteServer(t)
+	s.report("garden")
+	if created := principalRequest(s.handler, "POST", "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin")); created.Code >= 300 {
+		t.Fatalf("create %d %s", created.Code, created.Body)
+	}
+	if got := claimFolderJob(s.handler, "old"); got.Code != 204 {
+		t.Fatal(got.Code)
+	}
+	if wait := s.handler.placeWait("", "", "plan"); !strings.Contains(wait, "helper") {
+		t.Fatal(wait)
+	}
+	for _, extra := range []string{`"sources":["report.pdf"]`, `"web_research":true`} {
+		r := principalRequest(s.handler, "POST", "/v1/threads", `{"repository":"plan","task":"Draft",`+extra+"}", namedPrincipalToken("admin"))
+		if r.Code != 400 || !strings.Contains(r.Body.String(), unsupportedNoteWork) {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+	claimed := make(chan string, 2)
+	for _, worker := range []string{"east", "west"} {
+		go func() {
+			w := workingClaim(s.handler, worker, worker, "boot")
+			switch w.Code {
+			case 204:
+				claimed <- ""
+			case 200:
+				if !strings.Contains(w.Body.String(), `"working_notes":true`) || strings.Contains(w.Body.String(), `"folder_project"`) {
+					t.Error("bad routing")
+				}
+				claimed <- worker
+			default:
+				t.Error(w.Code)
+				claimed <- ""
+			}
+		}()
+	}
+	first, second := <-claimed, <-claimed
+	if (first == "") == (second == "") {
+		t.Fatal("want exactly one claim")
+	}
+	winner := first + second
+	if w := workingClaim(s.handler, winner, winner, "boot"); w.Code != 200 || !strings.Contains(w.Body.String(), `"working_notes":true`) {
+		t.Fatal("replay", w.Code)
+	}
+	if w := workingClaim(s.handler, winner, winner, "restart"); w.Code == 200 {
+		t.Fatal("boot replay")
+	}
+	if _, _, err := s.store.AdmitSessionThreadAs("other", "admin", restjobs.Request{Repository: "plan", Task: "Another"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := workingClaim(s.handler, "other", "another", "boot"); w.Code != 200 {
+		t.Fatal("independent ticket", w.Code)
+	}
+}
+
+func TestPostgresWorkingPinnedAgent(t *testing.T) {
+	s := newNoteServer(t)
+	h := s.handler
+	h.config.HarnessSettingsFile = t.TempDir() + "/agents.json"
+	h.config.DashboardOperatorID = "admin"
+	h.config.People = []Person{{ID: "alice", Role: "submitter", Enabled: true}}
+	f := &harnessFixture{t: t, h: h}
+	w := f.join("one", "boot", map[string]string{"claude": "passed"})
+	w.moves, w.makes = true, true
+	w.keys = []string{"anthropic"}
+	w.report()
+	id := f.create("Writer", w.id, "claude")
+	rounds(2, w)
+	_, _, err := s.store.AdmitSessionThreadAs("pinned", "alice", restjobs.Request{Repository: "plan", Task: "Draft", Agent: id})
+	s.check(err)
+	claim := func(worker, capability string) int {
+		body := fmt.Sprintf(`{"claim_id":%q,"worker_id":%q,"boot_id":"boot","repositories":["widget"],"thread_sessions":true,"sandboxed":true,"ready_agents":[%q]}`, worker+capability, worker, id)
+		req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Factory-Agent-Sessions", "1")
+		req.Header.Set("Factory-Working-Notes", capability)
+		res := httptest.NewRecorder()
+		h.ServeHTTP(res, req)
+		return res.Code
+	}
+	if code := claim("other", "1"); code != 204 {
+		t.Fatal("wrong computer", code)
+	}
+	if code := claim("one", ""); code != 204 {
+		t.Fatal("old image", code)
+	}
+	if wait := h.placeWait("", id, "plan"); !strings.Contains(wait, "sandbox image") {
+		t.Fatal(wait)
+	}
+	if code := claim("one", "1"); code != 200 {
+		t.Fatal("chosen computer", code)
+	}
+}
+
+func TestPostgresWorkingMove(t *testing.T) {
+	s := newNoteServer(t)
+	s.report("moved")
+	_, _, err := s.store.AdmitSessionThreadAs("moving", "admin", restjobs.Request{Repository: "moved", Task: "Write"})
+	s.check(err)
+	s.check(s.store.CreateNotebook(t.Context(), "moved", "Moved"))
+	for _, state := range []string{"copying", "frozen"} {
+		_, err := s.db.Exec("UPDATE factory_notebook_homes SET home='worker',state=$1 WHERE notebook='moved'", state)
+		s.check(err)
+		if workingClaim(s.handler, state, "east", "boot").Code != 204 || claimFolderJob(s.handler, "old-"+state).Code != 204 {
+			t.Fatal(state)
+		}
+	}
+	_, err = s.db.Exec("UPDATE factory_notebook_homes SET home='database',state='ready' WHERE notebook='moved'")
+	s.check(err)
+	if w := workingClaim(s.handler, "ready", "east", "boot"); w.Code != 200 || !strings.Contains(w.Body.String(), `"working_notes":true`) {
+		t.Fatal(w.Code)
+	}
+}
+
+// A run queued before a move must not start in the old folder.
 func TestPostgresNoRunStartsInTheOldFolder(t *testing.T) {
 	s := newNoteServer(t)
 	s.report("plan", "garden", "moved")

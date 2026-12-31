@@ -38,7 +38,10 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	evidence := notebookCheckPlan().evidence()
 	var reply harness.Reply
 	var agentErr error
-	result, err := client.withWorkingNotes(ctx, claim.Attempt, output, func(dir string, report *sandbox.NoteReport) error {
+	readOnly := job.Request.Reply || claim.Review != nil
+
+	limit := min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)
+	result, err := client.runInNotes(ctx, claim.Attempt, output, readOnly, func(dir string, report *sandbox.NoteReport) error {
 		agent, sandboxed := runner.(sandboxAgent)
 		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
@@ -59,6 +62,9 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 				request = fmt.Sprintf("An earlier change is still waiting for review. Compare %[1]s/before/ with %[1]s/after/. Carry its changes forward where needed, including new pages. Copy needed pictures from %[1]s/pages/ to pages/. Do not edit %[1]s/.\n\n", filepath.Join(seen, projectsfolder.FollowupDirName)) + request
 			}
 		}
+		if readOnly {
+			request = job.Request.Task
+		}
 		state := filepath.Join(output, "state")
 		if os.Mkdir(state, 0700) != nil {
 			return errWorkingCopy
@@ -67,7 +73,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx, notebook: report}
 		}
 		prompt := briefPrompt(claim) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
-		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
+		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: limit, Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
 		reply, agentErr = runHarnessTask(ctx, runner, task)
 		evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
 		evidence.Run = runSummary(task, sandboxed, func(text string) string { return redactAttemptSecrets(text, client, claim) })
@@ -78,9 +84,14 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		err = ctx.Err()
 		evidence.Failure = restjobs.FailureTimeout
 	case agentErr != nil:
-		evidence.Failure = restjobs.FailureUnknown
-		if _, ok := runner.(*sandboxTurns); ok {
-			reply.Text = "The agent did not finish, or its sandbox could not return the notes. No notes were changed. If this happens every time, update the sandbox image."
+		evidence.Failure = cmp.Or(harnessFailure(agentErr), restjobs.FailureUnknown)
+		if _, ok := runner.(*sandboxTurns); ok && !sandboxBlamesAgent(ctx, agentErr) {
+			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationSandboxUnavailable)
+			if reply.Text == "" {
+				reply.Text = "The sandbox could not return the notes. No notes were changed."
+			}
+		} else if claim.Harness != nil {
+			client.reportHarnessExecutionFailure(parent, claim.Harness.Agent, claim.Harness.HarnessSettings)
 		}
 	case err != nil:
 		evidence.Failure = restjobs.FailureSave
@@ -88,10 +99,13 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 			evidence.Failure = restjobs.FailureStart
 		}
 		reply = harness.Reply{Text: err.Error()}
-	case len(result.omitted) > 0:
+	case !readOnly && len(result.omitted) > 0:
 		reply.Text = result.warning(client, claim) + "\n" + reply.Text
 	}
-	reply = cleanTaskReply(reply, restjobs.MaxTaskReplyBytes, client, claim)
+	reply = cleanTaskReply(reply, limit, client, claim)
+	if job.Request.Reply && err == nil {
+		reply, err = threadReply(reply)
+	}
 	evidence.Reply, evidence.ReplyTruncated = sandbox.ProofText(reply.Text, false), reply.Truncated
 	return finishRemoteExecution(parent, cancel, heartbeat, config, client, claim, evidence, err)
 }

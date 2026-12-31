@@ -51,7 +51,9 @@ func (h *Handler) repositoryAdmission(ctx context.Context, alias string) (allowe
 		return true, false, nil
 	}
 	if h.folders != nil && !h.folderTaken()(alias) {
-		if err := h.refuseInDatabase(ctx, alias); err != nil {
+		if err := h.refuseInDatabase(ctx, alias); err == errNotebookNotAvailable {
+			return true, true, nil
+		} else if err != nil {
 			return false, true, err
 		}
 		return h.folders.readyProject(alias), true, nil

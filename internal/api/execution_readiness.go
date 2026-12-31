@@ -70,6 +70,16 @@ func (h *Handler) ProjectNames(person restserver.Principal) (all, folder, limite
 			return nil, nil, nil, err
 		}
 		folder = append(folder, ready...)
+		kept, err := h.databaseNotebooks(context.Background())
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		taken := h.folderTaken()
+		for _, book := range kept {
+			if !taken(book.Name) {
+				folder = append(folder, book.Name)
+			}
+		}
 	}
 	names = append(names, folder...)
 	sort.Strings(names)

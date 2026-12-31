@@ -87,6 +87,52 @@ func newDecision(t *testing.T, names ...string) *workFixture {
 	return f
 }
 
+func TestPostgresDecideReplacement(t *testing.T) {
+	for _, outcome := range []string{"changed", "nothing", "failed", "stopped"} {
+		t.Run(outcome, func(t *testing.T) {
+			f := newDecision(t, "first")
+			old := f.a
+			oldPicks := f.picks()
+			_, _, _, err := f.s.AdmitThreadJobAs(f.thread, "revise", "alice", restjobs.Request{Repository: "widget", Task: "revise"})
+			f.check(err)
+			f.claim("second")
+			f.call("notes", 200, nil)
+			want := "first"
+			keep := old
+			switch outcome {
+			case "changed":
+				f.changes(restjobs.ProposedNote{Operation: "create", Path: "pages/second.md", Text: []byte("second")})
+				want = "second"
+				keep = f.a
+				f.review("alice", old.JobID, "", 404)
+				if w := f.decide("alice", old.JobID, oldPicks); w.Code == 200 {
+					t.Fatal("stale decision accepted")
+				}
+			case "nothing":
+				f.changes()
+			case "failed", "stopped":
+				status := restjobs.StatusFailed
+				failure := restjobs.FailureUnknown
+				if outcome == "stopped" {
+					_, err := f.s.Cancel(f.a.JobID)
+					f.check(err)
+					status = restjobs.StatusCanceled
+					failure = ""
+				}
+				f.check(f.s.FinishRemoteAttempt(f.a, status, restjobs.VerificationEvidence{Failure: failure, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}))
+			}
+			ids, err := f.s.WaitingNotes(t.Context(), "widget")
+			f.check(err)
+			if len(ids) != 1 || ids[0] != keep.JobID[:8] {
+				t.Fatal(ids)
+			}
+			f.a = keep
+			f.confirm(f.picks(), 200)
+			f.readSaved(want, want)
+		})
+	}
+}
+
 func TestPostgresDecideEmpty(t *testing.T) {
 	f := newDecision(t)
 	if !strings.Contains(f.confirm(f.picks(), 200), `"kept":false`) {

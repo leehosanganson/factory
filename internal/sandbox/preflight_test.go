@@ -165,6 +165,16 @@ func TestPreflightNeverPullsAnImagePinnedByID(t *testing.T) {
 	}
 }
 
+func TestPreflightWorkingNotes(t *testing.T) {
+	for _, mode := range []string{"ok", "notes"} {
+		cfg, _ := preflightSetup(t, mode, hostInfo)
+		report, err := sandbox.Preflight(t.Context(), cfg, sandbox.PreflightOptions{})
+		if err != nil || report.WorkingNotes != (mode == "notes") {
+			t.Fatal(mode, report.WorkingNotes, err)
+		}
+	}
+}
+
 func TestPreflightChecksTheGatewayAndAttemptNetworks(t *testing.T) {
 	cfg, dir := preflightSetup(t, "ok", hostInfo)
 	cfg.WorkerID, cfg.Gateway = "worker-a", "factory-model-gateway"
