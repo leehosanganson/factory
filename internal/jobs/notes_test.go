@@ -638,7 +638,7 @@ func TestPostgresNotesAfterARestart(t *testing.T) {
 	if got, text, err := store.ReadNote(t.Context(), "plan", note.Path); err != nil || got != saved || text != "![](a.png)" {
 		t.Fatal(got, text, err)
 	}
-	scan, cut, err := store.ScanNotes(t.Context(), []string{"plan"})
+	scan, cut, err := store.ScanNotes(t.Context(), []string{"plan"}, projectsfolder.MaxSearchBytes)
 	if err != nil || cut || len(scan) != 1 || scan[0].Note != saved || scan[0].Text == nil || *scan[0].Text != "![](a.png)" {
 		t.Fatalf("scan after restart: %+v, truncated %v, %v", scan, cut, err)
 	}

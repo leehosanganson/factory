@@ -125,8 +125,14 @@ func TestPostgresSearchLimitsAndFailures(t *testing.T) {
 		_, err := s.store.CreateNote(ctx, "plan", fmt.Sprintf("pages/x%02d.md", i), strings.Repeat("x", projectsfolder.MaxPageBytes), change)
 		s.check(err)
 	}
-	_, err := s.store.CreateNote(ctx, "plan", "pages/z.md", "# Beyond\n", change)
+	_, err := s.store.CreateNote(ctx, "plan", "pages/z.md", "# Beyond\nLast [link](00.md) @2026-12-29\n", change)
 	s.check(err)
+	if due, _ := s.handler.dueReminders(ctx, "2026-12-29"); len(due) != 1 || due[0].line.Page != "z.md" {
+		t.Fatalf("a reminder beyond the byte limit: %+v", due)
+	}
+	if body := s.want(200, "", "GET", planPages+"?links=true", ""); !strings.Contains(body, `"z.md"`) || !strings.Contains(body, `"truncated":false`) {
+		t.Fatalf("a full list of pages reads as cut: %s", body)
+	}
 	if got := s.search("beyond"); len(got.Results) != 0 || !got.Truncated {
 		t.Fatalf("byte limit: %+v", got)
 	}

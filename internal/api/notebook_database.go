@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -149,7 +150,7 @@ func (p routedPages) search(ctx context.Context, asked pageSearchArgs, homes []r
 		return p.worker.callNotebook(ctx, "search_pages", "", asked)
 	}
 	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
-	notes, more, err := p.notes.ScanNotes(limited, database)
+	notes, more, err := p.notes.ScanNotes(limited, database, projectsfolder.MaxSearchBytes)
 	cancel()
 	if err != nil {
 		return nil, noteFailure(ctx, err)
@@ -298,11 +299,16 @@ func (p databasePages) scan(ctx context.Context, kind, notebook, target string) 
 	if kind == "page_links" && !projectsfolder.ValidPagePath(target) {
 		return nil, projectsfolder.ErrBadPageName
 	}
-	notes, more, err := p.notes.ScanNotes(ctx, []string{notebook})
+	limit := int64(projectsfolder.MaxSearchBytes)
+	if kind == "reminders" {
+		limit = math.MaxInt64 // A reminder that is left out is never sent, so every page is read, as in a folder.
+	}
+	notes, _, err := p.notes.ScanNotes(ctx, []string{notebook}, limit)
 	if err != nil {
 		return nil, err
 	}
-	list := projectsfolder.PageList{Truncated: more}
+	// Every page is listed, also when the text of some is not read for links.
+	list := projectsfolder.PageList{}
 	contents := map[string]string{}
 	var title string
 	for _, note := range notes {

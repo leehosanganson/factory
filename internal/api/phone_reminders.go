@@ -80,6 +80,10 @@ func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueRemind
 	if notebooks == nil {
 		return nil, false
 	}
+	// Those of the database come first, so a Worker that does not answer cannot use up the time for them.
+	if kept, err := h.databaseNotebooks(ctx); err == nil && len(kept) > 0 {
+		notebooks = append(kept, slices.DeleteFunc(notebooks, func(folder FolderProject) bool { return namesFolder(kept, folder.Name) })...)
+	}
 	if len(notebooks) > digestMaxReminderNotebooks {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}

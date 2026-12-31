@@ -124,7 +124,7 @@ func TestPostgresConnectedAgentDatabaseReads(t *testing.T) {
 		{planPages, 200, "welcome.md"},
 		{agentPagePath, 200, "Hello"},
 		{agentPagePath + "/history", 403, "agent_not_allowed"},
-		{planPages + "?links=true", 422, "not_available"},
+		{planPages + "?links=true", 200, "welcome.md"},
 	} {
 		if status, data := x.sendAgent("GET", c.path, ""); status != c.status || !strings.Contains(string(data), c.want) {
 			t.Errorf("%s: %d %s", c.path, status, data)

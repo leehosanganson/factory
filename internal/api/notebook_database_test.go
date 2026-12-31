@@ -576,6 +576,17 @@ func TestPostgresSearchBothHomes(t *testing.T) {
 			t.Errorf("old %v: search = %+v", old, found)
 		}
 	}
+	// An equal match on the Worker is newer than the one in the database, so the order does not follow the home.
+	s.want(200, "", "PUT", "/v1/folder/notebooks/plan/pages/body.md", saveBody("Some paint", ""))
+	if _, err := s.db.Exec(`UPDATE factory_note_versions SET created_us=-62135596800000001 WHERE path='pages/body.md'`); err != nil {
+		t.Fatal(err)
+	}
+	if found := s.search("paint"); len(found.Results) != 3 || found.Results[1].Notebook != openNotebook || found.Results[2].File != "body.md" {
+		t.Errorf("newest first across homes: %+v", found)
+	}
+	body, _, err := s.store.ReadNote(t.Context(), "plan", "pages/body.md")
+	s.check(err)
+	s.check(s.store.RemoveNote(t.Context(), body.NoteRef, body.Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou}))
 	s.report("plan", limitedNotebook)
 	s.rename("a.md", "new.md")
 	if got := s.search("paint"); len(got.Results) != 1 || got.Results[0].File != "new.md" || got.Truncated {
@@ -610,6 +621,16 @@ func TestPostgresRemindersIncludeDatabaseNotebooks(t *testing.T) {
 	s.noWorker()
 	if body := s.want(200, "", "GET", "/v1/digest?tz=UTC&week_start=2026-12-28", ""); !strings.Contains(body, "Pay rent") {
 		t.Errorf("digest = %s", body)
+	}
+	// A Worker that reports its folders and then says nothing does not hold up the notes of the database.
+	budget := reminderPassBudget
+	reminderPassBudget = 300 * time.Millisecond
+	defer func() { reminderPassBudget = budget }()
+	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
+	s.report("plan", "garden")
+	notebookWorkerSync(s.handler)
+	if due, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); complete || len(due) != 1 {
+		t.Errorf("silent Worker: due %+v, complete %v", due, complete)
 	}
 	s.handler.folders.now = func() time.Time { return time.Now().Add(2 * folderReportTTL) }
 	if due, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); complete || len(due) != 1 {

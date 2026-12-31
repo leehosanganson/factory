@@ -150,7 +150,7 @@ func scanNote(row interface{ Scan(...any) error }, more ...any) (Note, error) {
 }
 
 // Keep metadata beyond the byte limit so links can still resolve their destinations.
-func (s *PostgresStore) ScanNotes(ctx context.Context, notebooks []string) ([]ScannedNote, bool, error) {
+func (s *PostgresStore) ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error) {
 	if err := s.checkLiveOpen(); err != nil {
 		return nil, false, err
 	}
@@ -158,7 +158,7 @@ func (s *PostgresStore) ScanNotes(ctx context.Context, notebooks []string) ([]Sc
 	rows, err := s.db.QueryContext(ctx, noteColumns+`,
  CASE WHEN sum(octet_length(b.body)) OVER (`+order+`) <= $2 THEN b.body END`+currentVersions+`
  JOIN factory_notebook_homes h ON h.notebook=n.notebook AND h.home='database'
- WHERE n.deleted_us IS NULL AND n.notebook=ANY($1::text[])`+order, notebooks, projectsfolder.MaxSearchBytes)
+ WHERE n.deleted_us IS NULL AND n.notebook=ANY($1::text[])`+order, notebooks, maxBytes)
 	if err != nil {
 		return nil, false, err
 	}
