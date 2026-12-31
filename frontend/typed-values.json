@@ -371,7 +371,6 @@
   "space 10px": 1,
   "space 28px": 1,
   "space 6px": 2,
-  "space 7px": 3,
   "space 8px": 1,
   "space 9px": 1,
   "text 16px": 1,
@@ -385,7 +384,6 @@
   "window 640px": 1
  },
  "styles/ticket-columns.css": {
-  "shadow 0 -7px var(--sunk)": 1,
   "space 16px": 1,
   "space 8px": 1,
   "space 9px": 1,

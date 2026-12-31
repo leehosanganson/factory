@@ -17,7 +17,7 @@
   .workbench .request-top { position: sticky; top: 0; z-index: 5; background: var(--paper); }
   /* Keep the bar at the workbench inset when a fold starts the page scrolling. */
   @media (min-width: 941px) {
-    .workbench .ticket-page .request-top { top: 7px; box-shadow: 0 -7px var(--sunk); }
+    .workbench .ticket-page .request-top { top: var(--space-2); box-shadow: 0 calc(-1 * var(--space-2)) var(--sunk); }
   }
   .workbench .ticket-page > .thread-review { max-width: 1440px; padding-bottom: 0; }
   .thread-result { --side-width: 332px; margin-right: calc(-1 * var(--space-2)); }
