@@ -107,7 +107,7 @@
 .settings-page .settings-list, .project-directory { font-size: var(--text); }
 
 /* Who may open a project: a group mark, or a lock and overlapping faces, in a column of its own at the end of the row. */
-.project-people-cell { display: flex; justify-content: end; flex: none; width: 156px; margin-right: calc(-1 * var(--space-2)); }
+.project-people-cell { display: flex; justify-content: end; flex: none; width: 156px; margin-right: -6px; }
 :is(.settings-page, .project-page) .project-people { display: flex; align-items: center; justify-content: end; flex: none; gap: var(--space-2); min-height: var(--button-height); margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius); background: transparent; color: var(--muted); box-shadow: none; }
 :is(.settings-page, .project-page) .project-people:is(:hover, [aria-expanded="true"]) { background: var(--hover); color: var(--ink); }
 .project-page .project-people-cell { width: auto; margin-right: 0; }

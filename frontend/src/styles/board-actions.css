@@ -53,7 +53,7 @@
 @media (--phone), (pointer: coarse) {
   /* A swipe or keyboard focus opens the tools as the card's own last line, so they never cover what the card says. */
   .workbench .request-card:not(.draft-ticket) { display: flex; flex-direction: column; align-items: stretch; }
-  .request-card .card-tools { position: static; order: 1; justify-content: flex-end; margin: var(--space-1) 0 calc(-1 * var(--space-1)); background: transparent; box-shadow: none; }
+  .request-card .card-tools { position: static; order: 1; justify-content: flex-end; margin: var(--space-1) 0 -5px; background: transparent; box-shadow: none; }
   .workbench .ticket-rows .request-card .card-tools { margin-bottom: 0; }
   .request-card:not([data-revealed="true"], :has(:focus-visible)) .card-tools { display: none; }
   /* A tapped card shows no tools, but Tab still goes to them, and then they show. */
@@ -98,7 +98,7 @@
 .review-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .review-state > p { margin: 0; }
 /* The Undo chip left on a card or line after its toast ends: one word, with a 44px target in a compact row. */
-.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: calc(-1 * var(--space-3)); padding: 0 var(--space-1); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
+.undo-chip { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; margin-block: -10px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--accent); font-size: var(--text); font-weight: 500; scroll-margin-block: var(--space-3); }
 .undo-chip:hover { background: var(--accent-tint); }
 /* On a card the chip joins the details row; the time caption gives way to it. A Backlog line has no chip, so it keeps its time. */
 .workbench .ticket-label > .undo-chip { flex: none; margin-left: auto; margin-right: calc(-1 * var(--space-1)); }
@@ -133,7 +133,7 @@ textarea::-webkit-resizer { background: transparent; }
   :is(.assignee-sheet, .request-composer) > .sheet-handle { display: grid; }
 }
 /* The bar of a sheet a finger pulls down. It takes the whole top edge, and the bar itself stays 4px high. */
-.sheet-handle { display: none; flex: none; place-items: start center; height: 26px; margin: calc(-1 * var(--space-4)) 0 0; padding-top: var(--space-3); touch-action: none; cursor: ns-resize; }
+.sheet-handle { display: none; flex: none; place-items: start center; height: 26px; margin: calc(-1 * var(--space-4)) 0 0; padding-top: 10px; touch-action: none; cursor: ns-resize; }
 .sheet-handle::before { content: ''; width: 44px; height: 4px; border-radius: var(--radius); background: var(--control-line); }
 @media (min-width: 1200px) {
   .workbench:has(.request-peek:where(:not(.is-leaving *))) [data-page="requests"] .page-subtitle { display: none; }

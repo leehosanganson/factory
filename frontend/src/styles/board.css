@@ -129,7 +129,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assignee-ready { flex: none; color: var(--muted); white-space: nowrap; }
 /* No one yet: a dashed place where a face would stand. */
-.is-compact .assignee-trigger > svg { box-sizing: border-box; width: var(--face-size); height: var(--face-size); padding: var(--space-2); border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
+.is-compact .assignee-trigger > svg { box-sizing: border-box; width: var(--face-size); height: var(--face-size); padding: calc(var(--face-size) / 4); border: 1px dashed var(--line-strong); border-radius: 50%; color: var(--muted); }
 /* No one has no face; its row keeps the place of one, so the names line up. */
 .assignee-no-face { flex: none; width: var(--face-size); }
 .assignee-menu { display: grid; gap: 2px; padding: var(--space-1); }
@@ -166,7 +166,7 @@ body:has(.request-composer[open]:where(:not(.is-leaving))) { overflow: hidden; }
 .ticket-task { min-width: 0; }
 @media (--phone) {
   .assignee-trigger, .assignee-picker.is-compact .assignee-trigger { min-height: 44px; min-width: 44px; justify-content: center; }
-  .assignee-picker.is-compact .assignee-trigger { margin-inline: calc(-1 * var(--space-2)); }
+  .assignee-picker.is-compact .assignee-trigger { margin-inline: -9px; }
 }
 .workbench .ticket-open { display: block; width: 100%; min-height: var(--button-height); padding: 2px 0; color: var(--ink); font-weight: 500; font-size: var(--text); line-height: 1.4; letter-spacing: 0; }
 /* The three dots leave out whole words: each word is one box (thread-card.tsx). */
