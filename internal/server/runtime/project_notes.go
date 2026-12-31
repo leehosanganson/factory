@@ -235,12 +235,15 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 			list, contents, err = folder.PagesWithText(ctx, notebook.Alias)
 		} else {
 			list, contents, checksums, err = claim.databasePages(ctx, notebook.Alias)
-			if err != nil {
-				return nil, nil, nil, err
-			}
 		}
 		if ctx.Err() != nil {
 			return nil, nil, nil, ctx.Err()
+		}
+		if err != nil && i >= len(claim.ProjectNotes) {
+			// Not by name: a refusal can mean that the notebook is private now.
+			log.Printf("job %s: a notebook of its project could not be copied from the server", claim.Job.ID)
+			leftOut = append(leftOut, "Factory could not copy one of the project's notebooks.")
+			continue
 		}
 		if errors.Is(err, projectsfolder.ErrNotFound) || errors.Is(err, projectsfolder.ErrNotReady) || errors.Is(err, projectsfolder.ErrNotNotebook) {
 			continue // This machine does not hold the notebook.

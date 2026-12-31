@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -266,5 +267,29 @@ func TestWorkerNotesMixed(t *testing.T) {
 	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
 	if len(notes) != 32 || notes[31].File != "old.md" || !bytes.Contains(index, []byte("Pages left out: 1")) || !bytes.Contains(index, []byte(`Pictures left out: "plan/old.png"`)) {
 		t.Fatalf("mixed limits: got %d notes, missing omissions or decision", len(notes))
+	}
+}
+
+func TestWorkerNotesRefusedNotebookKeepsTheOthers(t *testing.T) {
+	root := resolvedTempDir(t)
+	folder, err := openProjectsFolder(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias, err := folder.NewNotebook(t.Context(), "Local", "blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeNote(t, root, alias, "Kept.md", "still here", 1)
+	claim := mockNotesClaim(t, nil, nil)
+	claim.ProjectNotes = []remoteWorkerNotebook{{alias, "Local"}}
+	claim.DatabaseNotes[0].Title = "Private now"
+	dir, _, notes := notesForAgent(t.Context(), restserver.RemoteWorkerConfig{ProjectsFolder: root}, *claim, resolvedTempDir(t), false)
+	index, _ := os.ReadFile(filepath.Join(dir, projectNotesIndex))
+	if !slices.ContainsFunc(notes, func(n restjobs.RunNote) bool { return n.File == "Kept.md" }) {
+		t.Errorf("notes = %v, want the ones of the other notebook", notes)
+	}
+	if !bytes.Contains(index, []byte("could not copy one of the project's notebooks")) || bytes.Contains(index, []byte("Private now")) {
+		t.Errorf("index = %s", index)
 	}
 }
