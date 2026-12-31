@@ -391,6 +391,8 @@ export class Factory {
       outgoing.on('close', () => passed.destroy());
       incoming.pipe(passed);
     });
+    // Node closes an idle connection after 5 seconds, and a request sent at that moment fails.
+    this.https.keepAliveTimeout = 0;
     return new Promise((done) => this.https?.listen(0, '127.0.0.1', () => {
       const address = this.https?.address();
       done(`https://localhost:${typeof address === 'object' && address ? address.port : 0}`);
