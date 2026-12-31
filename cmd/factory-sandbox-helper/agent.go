@@ -253,6 +253,17 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 			return err
 		}
 		defer root.Close()
+		// Notes go first, so that pictures can never take their room.
+		order := func(e sandbox.NoteEntry) int {
+			if strings.HasSuffix(e.Path, ".md") {
+				return 0
+			}
+			return 1
+		}
+		slices.SortStableFunc(report.Entries, func(a, b sandbox.NoteEntry) int { return order(a) - order(b) })
+		if !out.budget.take([]resultFile{{data: make([]byte, sandbox.MaxNoteReportBytes)}}, sandbox.ResultLimits()) {
+			return sandbox.ErrUnsafe
+		}
 		var files []resultFile
 		for i, e := range report.Entries {
 			if out.holdsSecret([]byte(e.Path)) {
@@ -269,8 +280,12 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 				report.Entries[i].SHA256 = sum
 				continue
 			}
-			if out.holdsSecret(file.data) || !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+			if out.holdsSecret(file.data) {
 				return sandbox.ErrUnsafe
+			}
+			if !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+				report.Entries[i].Kind = "no room"
+				continue
 			}
 			file.name = fmt.Sprintf("notebook/%d", i)
 			files = append(files, file)
@@ -280,7 +295,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 			return err
 		}
 		index := resultFile{name: "notebook/report.json", data: data}
-		if len(data) > sandbox.MaxNoteReportBytes || !out.budget.take([]resultFile{index}, sandbox.ResultLimits()) || out.holdsSecret(data) {
+		if len(data) > sandbox.MaxNoteReportBytes || out.holdsSecret(data) {
 			return sandbox.ErrUnsafe
 		}
 		out.files = append(append(out.files, files...), index)

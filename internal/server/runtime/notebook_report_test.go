@@ -41,6 +41,9 @@ func TestPostgresNotebookReport(t *testing.T) {
 			{"link", "rm pages/a.md; ln -s b.md pages/a.md; printf C > pages/b.md", "A", "B", true},
 			{"ignore", "echo draft.md > .gitignore; printf C > pages/draft.md", "A", "B", false},
 			{"pictures", "printf C > pages/a.md; printf x > pages/p0.png", "AC", "B", false},
+			{"scratch", "printf C > pages/a.md; for i in 1 2 3 4 5 6; do head -c 12000000 /dev/zero > scratch$i; done", "AC", "B", false},
+			{"room", "printf C > pages/b.md; for i in 1 2 3 4 5 6 7; do { printf '\\211PNG\\r\\n\\032\\n'; head -c 9900000 /dev/zero; } > pages/aa$i.png; done", "A", "BC", false},
+			{"readonly", "printf C > pages/a.md; mkdir locked; touch locked/x; chmod 500 locked", "AC", "B", false},
 			{"last", "test ! -e .git; rm pages/*.md; test -z \"$(ls -A pages)\"", "", "", false},
 			{"reference", `test ! -e .factory-followup; test "$(cat "$REF/after/pages/a.md")" = prior; mv pages/a.md "$REF/"`, "A", "B", false},
 			{"unclaimed", "rm pages/a.md; printf C > pages/a.md", "new", "B", false},
@@ -124,6 +127,9 @@ func TestPostgresNotebookReport(t *testing.T) {
 					}
 					scratch := t.TempDir()
 					bin := filepath.Dir(helper)
+					if tc.name == "readonly" {
+						t.Cleanup(func() { os.Chmod(filepath.Join(scratch, "project", "locked"), 0700) })
+					}
 					check(os.WriteFile(filepath.Join(bin, "claude"), []byte(`#!/bin/sh
 set -e
 cat >/dev/null
@@ -224,6 +230,9 @@ echo '{"type":"result","subtype":"success","result":"done"}'
 					}
 				} else {
 					if tc.name == "pictures" && !strings.Contains(job.Verification.Reply, "Not included: p0.png (existing pictures cannot be changed)") {
+						t.Errorf("unexpected reply %q", job.Verification.Reply)
+					}
+					if tc.name == "room" && mode == "helper" && !strings.Contains(job.Verification.Reply, "Not included: aa") {
 						t.Errorf("unexpected reply %q", job.Verification.Reply)
 					}
 					changes, _, _, e := s.ReviewProposal(ctx, job.ID, "widget")

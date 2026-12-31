@@ -34,6 +34,17 @@ type workingPage struct {
 	id, text, old string
 }
 
+// removeWorkingTree also removes folders that the agent made read-only, as Go's module cache does.
+func removeWorkingTree(root string) error {
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			_ = os.Chmod(path, 0700)
+		}
+		return nil
+	})
+	return os.RemoveAll(root)
+}
+
 // The caller supplies a private parent outside the agent's writable tree. Only the
 // agent's turn sees the copy; the attempt must stay live through the final counts.
 func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string, *sandbox.NoteReport) error) (result *workingResult, err error) {
@@ -47,11 +58,8 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 	if err != nil {
 		return nil, errWorkingCopy
 	}
-	defer func() {
-		if os.RemoveAll(dir) != nil {
-			err = errors.New("Factory could not remove the temporary notes.")
-		}
-	}()
+	// What stays behind goes at the next start. It must not fail work that is already saved.
+	defer removeWorkingTree(dir)
 	if os.Mkdir(filepath.Join(dir, "pages"), 0700) != nil {
 		return nil, errWorkingCopy
 	}
@@ -193,8 +201,17 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 	after := map[string]workingPage{}
 	seen := map[string]bool{}
 	changed := map[string]restjobs.ChangedFile{}
-	// Existing paths take precedence over extra files at the size or name limit.
-	slices.SortStableFunc(entries, func(a, b sandbox.NoteEntry) int { return strings.Compare(before[b.Path].id, before[a.Path].id) })
+	// Existing notes, also renamed ones, take precedence over extra files at the size or name limit.
+	rank := func(e sandbox.NoteEntry) int {
+		switch {
+		case before[e.Path].id != "":
+			return 0
+		case before[e.Original].id != "":
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(entries, func(a, b sandbox.NoteEntry) int { return rank(a) - rank(b) })
 	for _, entry := range entries {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
