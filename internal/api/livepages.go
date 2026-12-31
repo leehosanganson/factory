@@ -733,6 +733,7 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 		if err != nil {
 			return livepage.SaveResponse{}, err
 		}
+		live.session.TrySave(state.Rev, state.Hash)
 		_, err = pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash, projectsfolder.EncodeContributors(people))
 		if errors.Is(err, projectsfolder.ErrPageChanged) && attempt == 0 {
 			text, hash, readErr := readLivePage(ctx, pages, live.notebook, live.page)
