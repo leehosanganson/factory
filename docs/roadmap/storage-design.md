@@ -1,6 +1,6 @@
 # Storage design: nothing important lives only on a Worker
 
-Step 2 is implemented for job downloads, and [step 3](#order-of-work) has its tables and store. The server can serve the notes of a notebook in the database, but nothing makes such a notebook yet. The other steps describe the proposed design. On 2026-12-25 the owner asked for "a better solution for file persistency in general", with "a storage account like garage or s3 bucket as a dependency" for assets, and "for code then maybe we need to rely on github". The owner approved the file store design; [Choices for the owner](#choices-for-the-owner) lists them.
+Step 2 is implemented for job downloads, and [step 3](#order-of-work) has its tables and store. For step 4, any updated Worker can fetch a reading copy of notes already kept in the database, with their pictures. This does not move notebook work off its Worker. The other steps describe the proposed design. On 2026-12-25 the owner asked for "a better solution for file persistency in general", with "a storage account like garage or s3 bucket as a dependency" for assets, and "for code then maybe we need to rely on github". The owner approved the file store design; [Choices for the owner](#choices-for-the-owner) lists them.
 
 ## The problem
 

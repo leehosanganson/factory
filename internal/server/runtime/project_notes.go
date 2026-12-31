@@ -54,6 +54,7 @@ type projectNote struct {
 
 type projectPicture struct {
 	notebook, alias string
+	checksum        string
 	projectsfolder.Picture
 }
 
@@ -88,15 +89,24 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	var leftOut []string
 	var notesErr error
 	if len(claim.ProjectNotes) > 0 {
-		if folder, notesErr = openProjectsFolder(projectsFolder); notesErr == nil {
-			notes, pictures, leftOut, notesErr = readProjectNotes(ctx, folder, claim)
+		if folder, notesErr = openProjectsFolder(projectsFolder); notesErr != nil {
+			claim.ProjectNotes = nil // The notes that the server keeps do not need the folder.
 		}
+	}
+	if len(claim.ProjectNotes)+len(claim.DatabaseNotes) > 0 {
+		var err error
+		notes, pictures, leftOut, err = readProjectNotes(ctx, folder, claim)
+		notesErr = cmp.Or(notesErr, err)
 	}
 	if len(notes) == 0 && len(claim.PastTickets) == 0 || ctx.Err() != nil {
 		return "", nil, notesErr
 	}
 	if notesErr != nil {
-		leftOut = []string{"Factory could not copy the project's notes."}
+		missing := "Factory could not copy the project's notes."
+		if len(notes) > 0 {
+			missing = "Factory could not copy some of the project's notes."
+		}
+		leftOut = append(leftOut, missing)
 	}
 	if len(notes) == 0 {
 		pictures = nil
@@ -129,7 +139,11 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 	for _, picture := range pictures {
 		content, err := []byte(nil), projectsfolder.ErrPicturesNoRoom
 		if len(copied) < maxProjectNotesPictures && size+picture.Size <= maxProjectNotesPictureBytes {
-			content, err = folder.PictureFile(ctx, picture.alias, picture.File)
+			if picture.checksum != "" {
+				content, err = claim.databasePicture(ctx, picture)
+			} else {
+				content, err = folder.PictureFile(ctx, picture.alias, picture.File)
+			}
 		}
 		if ctx.Err() != nil {
 			return "", nil, ctx.Err()
@@ -219,13 +233,25 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 	newest := func(a, b projectNote) int {
 		return cmp.Or(b.changed.Compare(a.changed), cmp.Compare(a.file, b.file))
 	}
-	for _, notebook := range claim.ProjectNotes {
+	for i, notebook := range slices.Concat(claim.ProjectNotes, claim.DatabaseNotes) {
 		if notebook.Alias == claim.Job.Request.Repository {
 			continue
 		}
-		list, contents, err := folder.PagesWithText(ctx, notebook.Alias)
+		var list projectsfolder.PageList
+		var contents, checksums map[string]string
+		if i < len(claim.ProjectNotes) {
+			list, contents, err = folder.PagesWithText(ctx, notebook.Alias)
+		} else {
+			list, contents, checksums, err = claim.databasePages(ctx, notebook.Alias)
+		}
 		if ctx.Err() != nil {
 			return nil, nil, nil, ctx.Err()
+		}
+		if err != nil && i >= len(claim.ProjectNotes) {
+			// Not by name: a refusal can mean that the notebook is private now.
+			log.Printf("job %s: a notebook of its project could not be copied from the server", claim.Job.ID)
+			leftOut = append(leftOut, "Factory could not copy one of the project's notebooks.")
+			continue
 		}
 		if errors.Is(err, projectsfolder.ErrNotFound) || errors.Is(err, projectsfolder.ErrNotReady) || errors.Is(err, projectsfolder.ErrNotNotebook) {
 			continue // This machine does not hold the notebook.
@@ -239,7 +265,7 @@ func readProjectNotes(ctx context.Context, folder *projectsfolder.Folder, claim 
 			notes = append(notes, projectNote{title: page.Title, kind: page.Type, notebook: title, file: path.Join(notebook.Alias, path.Base(page.Path)), content: contents[page.Path], changed: page.UpdatedAt})
 		}
 		for _, picture := range list.Pictures {
-			pictures = append(pictures, projectPicture{notebook: title, alias: notebook.Alias, Picture: picture})
+			pictures = append(pictures, projectPicture{notebook: title, alias: notebook.Alias, Picture: picture, checksum: checksums[picture.File]})
 		}
 		// After each notebook, so that never more than the limit and one notebook are in memory.
 		slices.SortFunc(notes, func(a, b projectNote) int {

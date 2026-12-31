@@ -149,8 +149,28 @@ func scanNote(row interface{ Scan(...any) error }, more ...any) (Note, error) {
 	return note, nil
 }
 
+// ReadingFolder derives the project folder from a live remote claim, without extending its lease.
+func (s *PostgresStore) ReadingFolder(ctx context.Context, a AttemptHandle) (string, error) {
+	tx, err := s.beginAttempt(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var folder string
+	err = tx.QueryRowContext(ctx, `SELECT j.request_json::jsonb->>'repository' FROM factory_jobs j
+ JOIN factory_rest_remote_claims c ON c.job_id=j.id
+ WHERE j.id=$1 AND NOT j.cancellation_requested AND c.generation=$2 AND c.owner_token=$3 AND c.worker_id=$4 AND c.boot_id=$5`,
+		a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&folder)
+	return folder, err
+}
+
 // Keep metadata beyond the byte limit so links can still resolve their destinations.
 func (s *PostgresStore) ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error) {
+	return s.ScanNotesAfter(ctx, notebooks, maxBytes, "")
+}
+
+// ScanNotesAfter reads whole versions. A path cursor still works if a previous page disappears.
+func (s *PostgresStore) ScanNotesAfter(ctx context.Context, notebooks []string, maxBytes int64, after string) ([]ScannedNote, bool, error) {
 	if err := s.checkLiveOpen(); err != nil {
 		return nil, false, err
 	}
@@ -158,7 +178,7 @@ func (s *PostgresStore) ScanNotes(ctx context.Context, notebooks []string, maxBy
 	rows, err := s.db.QueryContext(ctx, noteColumns+`,
  CASE WHEN sum(octet_length(b.body)) OVER (`+order+`) <= $2 THEN b.body END`+currentVersions+`
  JOIN factory_notebook_homes h ON h.notebook=n.notebook AND h.home='database'
- WHERE n.deleted_us IS NULL AND n.notebook=ANY($1::text[])`+order, notebooks, maxBytes)
+ WHERE n.deleted_us IS NULL AND n.notebook=ANY($1::text[]) AND n.path COLLATE "C">$3`+order, notebooks, maxBytes, after)
 	if err != nil {
 		return nil, false, err
 	}
