@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -230,6 +231,46 @@ func TestPostgresNoteFilesInterrupted(t *testing.T) {
 	s.handler.config.FileStore = objects
 	s.check(objects.Delete(ctx, files[0].Key))
 	s.want(503, "file_unavailable", "GET", planPictures+"/a.png", "")
+	s.want(200, "", "POST", planPictures, upload)
+	s.want(200, "", "GET", planPictures+"/a.png", "")
+}
+
+func TestPostgresNoteFilesLastPieceAgain(t *testing.T) {
+	s := fileServer(t)
+	added := func(want int, code, upload string) string {
+		var picture projectsfolder.Picture
+		s.check(json.Unmarshal([]byte(s.want(want, code, "POST", planPictures, upload)), &picture))
+		return picture.File
+	}
+	end := []byte("the same end")
+	last := notePiece("a.png", 100, end, true)
+	for n, name := range []string{"a.png", "a 2.png"} {
+		id := strings.Repeat(string("cd"[n]), len(testUpload))
+		mine := func(piece string) string { return strings.Replace(piece, testUpload, id, 1) }
+		added(200, "", mine(notePiece("a.png", 0, testPicture(100, byte(n+1)), false)))
+		if got := added(200, "", mine(last)); got != name {
+			t.Fatalf("picture %d is %q", n, got)
+		}
+	}
+	for n, name := range []string{"a.png", "a 2.png"} {
+		if got := added(200, "", strings.Replace(last, testUpload, strings.Repeat(string("cd"[n]), len(testUpload)), 1)); got != name {
+			t.Fatalf("sent again, picture %d is %q", n, got)
+		}
+	}
+	added(409, "upload_lost", last) // Its first pieces never came.
+}
+
+func TestPostgresNoteFilesAccessDuringDownload(t *testing.T) {
+	s := fileServer(t)
+	for _, name := range []string{"secret-a.png", "secret-b.png"} {
+		s.want(200, "", "POST", planPictures, notePiece(name, 0, testPicture(100, name[7]), true))
+	}
+	var once sync.Once
+	s.handler.config.FileStore = slowNoteRead{s.handler.config.FileStore, func() { once.Do(s.limitFiles) }}
+	r := asFileUser(s.handler, "alice", "GET", "/v1/folder/notebooks/plan/download", "")
+	if strings.Contains(r.Body.String(), "secret-") || strings.Contains(r.Body.String(), zipLeftOutFile) {
+		t.Fatal("names after losing access")
+	}
 }
 
 type corruptNoteStore struct{ filestore.Store }

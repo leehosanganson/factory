@@ -380,7 +380,8 @@ const (
 
 // zipPictures adds the pictures to a notebook's zip, a few at a time. They are not kept in memory afterwards, so a
 // download does not push out what people look at. A picture that can't be read is named in a text file in the zip. Once
-// the Worker stops answering, the rest is named there too. It returns an error when the browser left.
+// the Worker stops answering, the rest is named there too. It returns an error when the browser left
+// or the person may no longer open the notebook.
 func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archive *zip.Writer, notebook string, pictures []projectsfolder.Picture, person viewer) error {
 	ctx, stop := context.WithCancel(ctx)
 	var reading sync.WaitGroup
@@ -419,6 +420,9 @@ func (h *Handler) zipPictures(ctx context.Context, w http.ResponseWriter, archiv
 		picture := <-one
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if !person.fresh().CanOpen(notebook) {
+			return missingNoteFile // Not even the names of the rest.
 		}
 		sent++
 		if picture.err != nil {

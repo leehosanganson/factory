@@ -64,11 +64,12 @@ func sourceType(file string) string {
 }
 
 func (h *Handler) readNoteFile(ctx context.Context, notebook, kind, name string) ([]byte, error) {
+	request := ctx
 	ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 	defer cancel()
 	files, err := h.notes.ReadyNoteFiles(ctx, notebook)
 	if err != nil {
-		return nil, noteFailure(ctx, err)
+		return nil, noteFailure(request, err)
 	}
 	for _, file := range files {
 		if file.Kind != kind || file.Name != name {

@@ -107,9 +107,46 @@ type partialNoteFile struct {
 	data  []byte
 	timer *time.Timer
 }
+
+// storedNoteFile is an upload whose last piece was stored, so that a browser that missed the answer can send it again.
+type storedNoteFile struct {
+	file, name string // as sent, and as stored
+	offset     int64
+	last       [sha256.Size]byte
+}
 type noteUploads struct {
 	mu     sync.Mutex
 	active map[noteUploadID]*partialNoteFile
+	stored map[noteUploadID]*storedNoteFile
+}
+
+const noteUploadKept = 2 * time.Minute
+
+func (u *noteUploads) keepAnswer(id noteUploadID, in notePieceInput, name string) {
+	kept := &storedNoteFile{in.File, name, in.Offset, sha256.Sum256(in.Data)}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.stored == nil {
+		u.stored = make(map[noteUploadID]*storedNoteFile)
+	}
+	u.stored[id] = kept
+	time.AfterFunc(noteUploadKept, func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if u.stored[id] == kept {
+			delete(u.stored, id)
+		}
+	})
+}
+
+func (u *noteUploads) answered(id noteUploadID, in notePieceInput) (string, bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	kept := u.stored[id]
+	if !in.Done || kept == nil || kept.file != in.File || kept.offset != in.Offset || kept.last != sha256.Sum256(in.Data) {
+		return "", false
+	}
+	return kept.name, true
 }
 
 func (u *noteUploads) piece(id noteUploadID, in notePieceInput) ([]byte, error) {
@@ -164,7 +201,7 @@ func (u *noteUploads) piece(id noteUploadID, in notePieceInput) ([]byte, error) 
 			return nil, notebookFailure("uploads_busy", projectsfolder.ErrSourceUploadsBusy.Error())
 		}
 		next := &partialNoteFile{name: f.name, data: f.data}
-		next.timer = time.AfterFunc(2*time.Minute, func() {
+		next.timer = time.AfterFunc(noteUploadKept, func() {
 			u.mu.Lock()
 			defer u.mu.Unlock()
 			if u.active[id] == next {
@@ -218,14 +255,14 @@ func (h *Handler) addStoredFile(w http.ResponseWriter, r *http.Request, person v
 	size := in.Offset + int64(len(in.Data))
 	name := in.File
 	if errors.Is(err, projectsfolder.ErrSourceUploadLost) {
-		if in.Done {
-			name, err = h.repeatedLastPiece(ctx, id, in, size)
-		}
-		if err != nil {
-			err = notebookFailure("upload_lost", projectsfolder.ErrSourceUploadLost.Error())
+		err = notebookFailure("upload_lost", projectsfolder.ErrSourceUploadLost.Error())
+		if stored, ok := h.noteUploads.answered(id, in); ok {
+			name, err = stored, nil
 		}
 	} else if err == nil && in.Done {
-		name, err = h.storeNoteFile(ctx, person, id, in.File, data)
+		if name, err = h.storeNoteFile(ctx, person, id, in.File, data); err == nil {
+			h.noteUploads.keepAnswer(id, in, name)
+		}
 	}
 	if err != nil {
 		writePageAnswer(w, nil, noteFailure(r.Context(), err))
@@ -236,28 +273,6 @@ func (h *Handler) addStoredFile(w http.ResponseWriter, r *http.Request, person v
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"file": name, "size": size, "done": in.Done})
-}
-
-func (h *Handler) repeatedLastPiece(ctx context.Context, id noteUploadID, in notePieceInput, size int64) (string, error) {
-	files, err := h.notes.ReadyNoteFiles(ctx, id.notebook)
-	if err != nil {
-		return "", err
-	}
-	names := map[string]bool{in.File: true}
-	if id.kind == restjobs.NotePicture {
-		for name := range projectsfolder.PictureNames(in.File, len(files)) {
-			names[name] = true
-		}
-	}
-	for _, file := range files {
-		if file.Kind == id.kind && names[file.Name] && file.Size == size {
-			data, err := h.readNoteFile(ctx, id.notebook, id.kind, file.Name)
-			if err == nil && int64(len(data)) == size && bytes.Equal(data[in.Offset:], in.Data) {
-				return file.Name, nil
-			}
-		}
-	}
-	return "", projectsfolder.ErrSourceUploadLost
 }
 
 func (h *Handler) storeNoteFile(ctx context.Context, person viewer, id noteUploadID, name string, data []byte) (string, error) {
@@ -272,8 +287,11 @@ func (h *Handler) storeNoteFile(ctx context.Context, person viewer, id noteUploa
 			return "", err
 		}
 		final, same, err := uploadName(f, files)
-		if err != nil || same {
-			return final, err
+		if err != nil {
+			return "", err
+		}
+		if same {
+			return final, h.repairNoteFile(ctx, id, final, files, data)
 		}
 		pending := f
 		pending.Name = final
@@ -292,6 +310,22 @@ func (h *Handler) storeNoteFile(ctx context.Context, person viewer, id noteUploa
 			return final, err
 		}
 	}
+}
+
+// repairNoteFile writes the bytes again when the file store lost those of a file that is added a second time.
+func (h *Handler) repairNoteFile(ctx context.Context, id noteUploadID, name string, files []restjobs.NoteFile, data []byte) error {
+	for _, file := range files {
+		if file.Kind != id.kind || file.Name != name {
+			continue
+		}
+		if _, err := readStoredFile(ctx, h.config.FileStore, file.Key, file.Size, file.SHA256); err == nil {
+			return nil
+		}
+		if h.config.FileStore.Put(ctx, file.Key, bytes.NewReader(data), file.Size, file.SHA256) != nil {
+			return fileUnavailable("added")
+		}
+	}
+	return nil
 }
 
 func uploadName(f restjobs.NoteFile, files []restjobs.NoteFile) (string, bool, error) {

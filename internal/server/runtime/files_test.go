@@ -50,6 +50,11 @@ func TestPostgresNoteFilesCleanup(t *testing.T) {
 	now := time.Now()
 	later := now.Add(8 * 24 * time.Hour)
 	check(removeExpiredFiles(ctx, store, objects, now.Add(6*24*time.Hour)))
+	for _, key := range []string{pending, deleted, ready} {
+		r, err := objects.Get(ctx, key)
+		check(err)
+		check(r.Close())
+	}
 	if err := removeExpiredFiles(ctx, store, oneStuckFile{objects, pending}, later); err == nil {
 		t.Fatal("failed delete was ignored")
 	}
