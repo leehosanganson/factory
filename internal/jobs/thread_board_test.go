@@ -44,8 +44,8 @@ func rewindTicketSteps(postgres bool) []string {
 		`DROP TABLE factory_ticket_steps`,
 	}
 	if postgres {
-		stmts = append(stmts, `DROP TABLE factory_removed_note_copies, factory_note_proposals, factory_note_snapshot_pages, factory_note_snapshot_pictures, factory_note_snapshots`,
-			`DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%note_proposals.sql'`,
+		stmts = append(stmts, `DROP TABLE factory_note_proposal_pictures, factory_removed_note_copies, factory_note_proposals, factory_note_snapshot_pages, factory_note_snapshot_pictures, factory_note_snapshots`,
+			`DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%note_proposals.sql' OR name LIKE '%note_proposal_pictures.sql'`,
 			`DROP TABLE factory_project_check_problems`, `DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%project_check_problems.sql'`,
 			`ALTER TABLE factory_threads DROP COLUMN personal_step`,
 			`ALTER TABLE factory_threads ADD CONSTRAINT factory_threads_check CHECK (NOT backlog OR (started_at IS NULL AND completed_at IS NULL AND initial_job_id IS NULL))`)

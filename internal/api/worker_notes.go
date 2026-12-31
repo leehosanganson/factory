@@ -71,6 +71,8 @@ type workingStore interface {
 	WorkingPicture(context.Context, restjobs.AttemptHandle, string) (restjobs.NoteFile, error)
 	CheckWorkingNotes(context.Context, restjobs.AttemptHandle) error
 	SubmitNotes(context.Context, restjobs.AttemptHandle, restjobs.NoteResult) error
+	ReserveProposalPicture(context.Context, restjobs.AttemptHandle, string, restjobs.NoteFile) (string, bool, error)
+	StoreProposalPicture(context.Context, restjobs.AttemptHandle, string) error
 }
 
 func workingStoreFor(w http.ResponseWriter, store RemoteWorkerStore) (workingStore, bool) {
@@ -85,6 +87,7 @@ func (h *Handler) remoteNoteResult(w http.ResponseWriter, r *http.Request, store
 	var req struct {
 		remoteAttemptRequest
 		restjobs.NoteResult
+		Picture *proposalPiece `json:"picture"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &req, maxRemoteWorkerRequestBytes) {
 		return
@@ -98,7 +101,27 @@ func (h *Handler) remoteNoteResult(w http.ResponseWriter, r *http.Request, store
 		denyWorkerNotes(w)
 		return
 	}
-	err := s.SubmitNotes(r.Context(), a, req.NoteResult)
+	var err error
+	if req.Picture != nil {
+		if s.CheckWorkingNotes(r.Context(), a) != nil {
+			denyWorkerNotes(w)
+			return
+		}
+		if req.Change != nil || req.Changes != nil || req.Files != nil {
+			err = restjobs.ErrNoteResult
+		} else {
+			if !req.Picture.valid(w, true) {
+				return
+			}
+			if req.Picture.Size > projectsfolder.MaxPictureBytes {
+				writeError(w, 413, "picture_too_large", projectsfolder.ErrPictureTooLarge.Error())
+				return
+			}
+			err = h.proposePicture(r.Context(), s, a, *req.Picture)
+		}
+	} else {
+		err = s.SubmitNotes(r.Context(), a, req.NoteResult)
+	}
 	if errors.Is(err, restjobs.ErrNoteResult) {
 		writeError(w, http.StatusConflict, "invalid_result", "Invalid or conflicting note changes.")
 		return

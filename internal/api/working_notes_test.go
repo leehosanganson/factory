@@ -151,7 +151,7 @@ func TestPostgresWorkingNotes(t *testing.T) {
 	f.call("note-result", 409, map[string]any{"change": restjobs.ProposedNote{Operation: "create", Path: "pages/NEW.md", Text: []byte("x")}})
 	final := map[string]any{"changes": 4, "files": 0}
 	f.call("note-result", 409, map[string]any{"changes": 4, "files": 1})
-	if _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
+	if _, _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("partial review", err)
 	}
 	f.h = newPostgresRemoteWorkerHandler(t, f.s)
@@ -167,7 +167,7 @@ func TestPostgresWorkingNotes(t *testing.T) {
 	}
 	f.call("note-result", 409, map[string]any{"changes": 3, "files": 0})
 	f.call("note-result", 409, map[string]any{"change": restjobs.ProposedNote{ID: notes[0].ID, Operation: "remove"}})
-	rows, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation)
+	rows, _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation)
 	f.check(err)
 	if len(rows) != 4 {
 		t.Fatal("unexpected changes", len(rows))
@@ -209,7 +209,7 @@ func TestPostgresWorkingNotes(t *testing.T) {
 		t.Fatal("disclosed after revocation")
 	}
 	f.check(f.s.RemoveProjectAccess(ctx, "widget", "admin"))
-	if _, err = f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
+	if _, _, err = f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("removed project retained proposal", err)
 	}
 }
@@ -227,12 +227,12 @@ func TestPostgresWorkingRetry(t *testing.T) {
 	f.claim("retry")
 	f.call("notes", 200, nil)
 	f.call("note-result", 200, map[string]any{"changes": 0, "files": 0})
-	rows, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation)
+	rows, _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation)
 	f.check(err)
 	if len(rows) != 0 {
 		t.Fatal("inherited draft")
 	}
-	if _, err = f.s.NoteProposal(ctx, old.JobID, old.Generation); !errors.Is(err, sql.ErrNoRows) {
+	if _, _, err = f.s.NoteProposal(ctx, old.JobID, old.Generation); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("draft visible", err)
 	}
 	_, err = f.db.Exec(`DELETE FROM factory_threads WHERE id=$1`, f.thread)
@@ -311,7 +311,7 @@ func TestPostgresWorkingExpired(t *testing.T) {
  CREATE TRIGGER expire_on_final AFTER UPDATE ON factory_note_snapshots FOR EACH ROW EXECUTE FUNCTION expire_on_final()`)
 	f.check(err)
 	f.call("note-result", 404, map[string]any{"changes": 0, "files": 0})
-	if _, err := f.s.NoteProposal(t.Context(), f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
+	if _, _, err := f.s.NoteProposal(t.Context(), f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("expired final committed", err)
 	}
 	_, err = f.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, f.a.JobID)
@@ -337,7 +337,7 @@ func TestPostgresWorkingGroupDeletion(t *testing.T) {
 	f.call("notes", 200, nil)
 	f.call("note-result", 200, map[string]any{"changes": 0, "files": 0})
 	f.check(f.s.ChangeProjectGroups(ctx, "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error { return tx.Delete(ctx, group) }))
-	if _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
+	if _, _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("group deletion retained proposal", err)
 	}
 	f.call("notes", 404, nil)
@@ -404,7 +404,7 @@ func TestPostgresWorkingRenames(t *testing.T) {
 			if good.Code != 200 || bad.Code != 409 {
 				t.Fatalf("concurrent counts: %d, %d", good.Code, bad.Code)
 			}
-			rows, err := f.s.NoteProposal(t.Context(), f.a.JobID, f.a.Generation)
+			rows, _, err := f.s.NoteProposal(t.Context(), f.a.JobID, f.a.Generation)
 			f.check(err)
 			want := map[string]string{a: path, b: target}
 			for _, row := range rows {
