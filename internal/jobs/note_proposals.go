@@ -3,6 +3,7 @@ package restjobs
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -275,7 +276,7 @@ const reviewSnapshot = ` FROM factory_note_snapshots s
  WHERE s.job_id=$1 AND s.notebook=$2 AND s.complete AND j.status='succeeded'
  AND h.home='database' AND h.state='ready'`
 
-func (s *PostgresStore) ReviewProposal(ctx context.Context, job, notebook string) ([]ReviewNote, []NoteFile, error) {
+func (s *PostgresStore) ReviewProposal(ctx context.Context, job, notebook string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
 	return s.noteProposal(ctx, job, 0, notebook)
 }
 
@@ -290,23 +291,35 @@ func (s *PostgresStore) ReviewPicture(ctx context.Context, job, notebook, name s
 }
 
 func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, []NoteFile, error) {
-	return s.noteProposal(ctx, job, generation, "")
+	notes, files, _, err := s.noteProposal(ctx, job, generation, "")
+	return notes, files, err
 }
 
-func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation int64, notebook string) ([]ReviewNote, []NoteFile, error) {
+func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation int64, notebook string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer tx.Rollback()
+	var saved *string
 	if notebook != "" {
-		err = tx.QueryRowContext(ctx, `SELECT s.generation`+reviewSnapshot, job, notebook).Scan(&generation)
+		err = tx.QueryRowContext(ctx, `SELECT s.generation,s.decision`+reviewSnapshot, job, notebook).Scan(&generation, &saved)
 	} else {
 		err = tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook)
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	if saved != nil {
+		var result NoteReceipt
+		err = json.Unmarshal([]byte(*saved), &result)
+		return nil, nil, &result, err
+	}
+	notes, files, err := loadProposal(ctx, tx, job, generation, notebook)
+	return notes, files, nil, err
+}
+
+func loadProposal(ctx context.Context, tx *sql.Tx, job string, generation int64, notebook string) ([]ReviewNote, []NoteFile, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(r.note_id,''),r.operation,r.path,r.body,p.version,p.path,b.body FROM factory_note_proposals r
  LEFT JOIN factory_note_snapshot_pages p USING(job_id,generation,note_id)
  LEFT JOIN factory_note_versions v ON v.note_id=p.note_id AND v.version=p.version

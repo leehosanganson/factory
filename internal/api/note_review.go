@@ -3,6 +3,7 @@ package restapi
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path"
@@ -13,12 +14,14 @@ import (
 )
 
 type proposalReader interface {
-	ReviewProposal(context.Context, string, string) ([]restjobs.ReviewNote, []restjobs.NoteFile, error)
+	ReviewProposal(context.Context, string, string) ([]restjobs.ReviewNote, []restjobs.NoteFile, *restjobs.NoteReceipt, error)
 	ReviewPicture(context.Context, string, string, string, bool) (restjobs.NoteFile, error)
 }
 
 type noteReviewPage struct {
 	projectsfolder.ReviewPage
+	ID       string                `json:"id"`
+	Seen     string                `json:"seen"`
 	Original *restjobs.NoteContent `json:"original"`
 	Occupied *restjobs.NoteContent `json:"occupied,omitempty"`
 	Current  *restjobs.NoteContent `json:"current"`
@@ -28,8 +31,9 @@ type noteReviewPage struct {
 }
 
 type noteReview struct {
-	Kept      bool `json:"kept"`
-	Truncated bool `json:"truncated"`
+	Result    *restjobs.NoteReceipt `json:"result,omitempty"`
+	Kept      bool                  `json:"kept"`
+	Truncated bool                  `json:"truncated"`
 	reviewDetails
 	Pages    []noteReviewPage         `json:"pages"`
 	Pictures []projectsfolder.Picture `json:"pictures"`
@@ -50,26 +54,9 @@ func reviewPage(n restjobs.ReviewNote) noteReviewPage {
 	case "edit":
 		p.Status = "changed"
 	}
-	switch {
-	case n.Occupied != nil:
-		p.Occupied = n.Occupied
-		p.Choice = true
-	case n.Original == nil:
-		p.Choice = n.Current != nil
-		if !p.Choice {
-			p.Combined = n.Proposed
-		}
-	case n.Current == nil || n.Current.Path != n.Original.Path:
-		p.Choice = true
-	case n.Proposed == nil:
-		p.Choice = n.Current.Version != n.Original.Version
-	default:
-		if text, ok := projectsfolder.MergeNoteText(n.Original.Text, n.Current.Text, *n.Proposed); ok {
-			p.Combined = &text
-		} else {
-			p.Choice = true
-		}
-	}
+	p.Occupied = n.Occupied
+	p.ID, p.Seen = n.DecisionID(), n.Seen()
+	p.Combined, p.Choice = n.Combined()
 	return p
 }
 
@@ -117,15 +104,16 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 		}
 		return
 	}
-	notes, files, err := store.ReviewProposal(ctx, job.ID, route.name)
+	notes, files, result, err := store.ReviewProposal(ctx, job.ID, route.name)
 	if err != nil {
 		allowed(err)
 		return
 	}
 	review := noteReview{
 		reviewDetails: h.reviewDetails(job),
-		Pages:         make([]noteReviewPage, len(notes)),
-		Pictures:      make([]projectsfolder.Picture, len(files)),
+		Result:        result, Kept: result != nil && result.Kept,
+		Pages:    make([]noteReviewPage, len(notes)),
+		Pictures: make([]projectsfolder.Picture, len(files)),
 	}
 	for i, n := range notes {
 		if ctx.Err() != nil {
@@ -139,5 +127,49 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 	}
 	if allowed(nil) {
 		writeJSON(w, http.StatusOK, review)
+	}
+}
+
+func (h *Handler) decideDatabaseResult(w http.ResponseWriter, r *http.Request, job restjobs.Snapshot, person viewer) {
+	store, ok := h.notes.(interface {
+		DecideProposal(context.Context, string, string, restjobs.NoteChange, []restjobs.NoteDecision) (restjobs.NoteReceipt, []string, error)
+	})
+	if !ok {
+		writeNotFound(w)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	var input struct {
+		Decisions []restjobs.NoteDecision `json:"decisions"`
+	}
+	if !decodeRemoteWorkerJSON(w, r, &input, maxNotebookRequestBytes) {
+		return
+	}
+	name := job.Request.Repository
+	change := restjobs.NoteChange{Actor: projectsfolder.ActorFactory, RunID: job.ID, Credits: h.pageCredits(person.caller.ID, job.ClaimedAgent)}
+	ctx := r.Context()
+	receipt, stale, err := store.DecideProposal(ctx, name, person.caller.ID, change, input.Decisions)
+	fresh := person.fresh()
+	if _, e := fresh.Job(job.ID); e != nil || !fresh.CanOpen(name) || errors.Is(err, sql.ErrNoRows) {
+		writeNotFound(w)
+		return
+	}
+	switch {
+	case errors.Is(err, restjobs.ErrAlreadyDecided):
+		writeJSON(w, 409, map[string]any{"error": map[string]string{"code": "result_decided", "message": "These changes were already reviewed."}, "result": receipt})
+	case len(stale) > 0:
+		writeJSON(w, 409, map[string]any{"error": map[string]string{"code": "notes_changed", "message": "Review these notes again."}, "notes": stale})
+	case errors.Is(err, projectsfolder.ErrBadInput):
+		writeError(w, 400, "invalid_request", "Choose once for each note.")
+	case err != nil:
+		writePageAnswer(w, nil, noteFailure(ctx, err))
+	default:
+		if receipt.Kept {
+			data, _ := json.Marshal(receipt)
+			h.linkKept(ctx, job, data)
+			_ = h.finishKept(ctx, person, job)
+			h.live.refreshNotebook(ctx, h.pages, name)
+		}
+		writeJSON(w, 200, receipt)
 	}
 }

@@ -385,12 +385,17 @@ func (s *PostgresStore) RemoveNote(ctx context.Context, ref NoteRef, baseHash st
 		if note.Hash != baseHash {
 			return projectsfolder.ErrPageChanged
 		}
-		if note, err = putNote(ctx, tx, note, note.Path, text, "remove", 0, change); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE factory_notes SET deleted_us=$1 WHERE id=$2`, note.UpdatedAt.UnixMicro(), note.ID)
-		return err
+		return removeNote(ctx, tx, note, text, change)
 	})
+}
+
+func removeNote(ctx context.Context, tx *sql.Tx, note Note, text string, change NoteChange) error {
+	note, err := putNote(ctx, tx, note, note.Path, text, "remove", 0, change)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE factory_notes SET deleted_us=$1 WHERE id=$2`, note.UpdatedAt.UnixMicro(), note.ID)
+	return err
 }
 
 // putNote writes the next version of a note, with the pictures it shows, and makes it the present one.
@@ -493,10 +498,14 @@ func (s *PostgresStore) BeginNoteFile(ctx context.Context, file NoteFile) error 
 		if err := checkNoteFileRoom(ctx, tx, file); err != nil {
 			return err
 		}
-		result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_files(object_key,notebook,kind,name,media_type,size_bytes,sha256,state,created_us,changed_us) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$8) ON CONFLICT DO NOTHING`,
-			file.Key, file.Notebook, file.Kind, file.Name, file.MediaType, file.Size, file.SHA256, time.Now().UnixMicro())
-		return changedOneFile(result, err)
+		return beginNoteFile(ctx, tx, file)
 	})
+}
+
+func beginNoteFile(ctx context.Context, tx *sql.Tx, file NoteFile) error {
+	result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_files(object_key,notebook,kind,name,media_type,size_bytes,sha256,state,created_us,changed_us) VALUES($1,$2,$3,$4,$5,$6,$7,'pending',$8,$8) ON CONFLICT DO NOTHING`,
+		file.Key, file.Notebook, file.Kind, file.Name, file.MediaType, file.Size, file.SHA256, time.Now().UnixMicro())
+	return changedOneFile(result, err)
 }
 
 func changedOneFile(result sql.Result, err error) error {

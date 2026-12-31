@@ -252,7 +252,7 @@ func TestNotebookRouteTableAllowsExactlyTheNotebookRoutes(t *testing.T) {
 		"GET /house/download": true, "GET /house/download/plan.docx": true,
 		"GET /house/sources": true, "POST /house/sources": true,
 		"GET " + result: true, "POST " + result + "/keep": true, "POST " + result + "/discard": true,
-		"POST " + result + "/restore-before": true, "POST " + result + "/combine": true, "POST " + result + "/choose": true,
+		"POST " + result + "/restore-before": true, "POST " + result + "/combine": true, "POST " + result + "/choose": true, "POST " + result + "/decide": true,
 		"GET " + result + "/pictures/before/a.png": true, "GET " + result + "/pictures/after/a.png": true,
 		"GET " + result + "/pictures/before/junk": true, "GET " + result + "/pictures/after/junk": true,
 	}

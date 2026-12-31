@@ -20,7 +20,7 @@ var rawReads = []string{
 	"manager", "pages", "backend", "notes", "workerOnly",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "databaseNotebooks", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
-	"ProjectNames", "WorkingCopy", "WorkingPicture", "SubmitNotes", "ReviewProposal", "ReviewPicture",
+	"ProjectNames", "WorkingCopy", "WorkingPicture", "SubmitNotes", "ReviewProposal", "ReviewPicture", "DecideProposal",
 	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }
 
@@ -50,6 +50,7 @@ var rawReadsAllowed = map[string]string{
 	"handler.go reconcileProvider":              "recovery",
 	"handler.go getProviderRecovery":            "recovery",
 
+	"note_review.go decideDatabaseResult": "serveNotebookResult checks current job and notebook access; transaction checks again",
 	"note_review.go reviewDatabaseResult": "serveNotebookResult checks current notebook and job access; checks again after reading",
 	"worker_notes.go readingNotebooks":    "database homes filtered by sharedFolders for the claimed job",
 	"worker_notes.go remoteNotes":         "shared notebooks or the working copy authorized by the current attempt",
