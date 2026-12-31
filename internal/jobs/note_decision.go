@@ -20,11 +20,17 @@ type NoteDecision struct {
 }
 
 type NoteReceipt struct {
+	Replay    bool           `json:"-"`
 	Done      bool           `json:"done"`
 	Kept      bool           `json:"kept"`
 	Decisions []NoteDecision `json:"decisions"`
 	Changed   []string       `json:"changed"`
 }
+
+// Keep the ticket version private. Reopening a ticket changes its row even when the latest run is the same.
+const decisionTicket = `SELECT t.xmin::text || ':' || j.id || ':' || j.xmin::text FROM factory_threads t
+ JOIN factory_thread_jobs m ON m.thread_id=t.id JOIN factory_jobs j ON j.id=m.job_id
+ WHERE t.id=$1 ORDER BY m.position DESC LIMIT 1`
 
 var ErrAlreadyDecided = errors.New("proposal already decided")
 
@@ -88,10 +94,15 @@ func (s *PostgresStore) DecideProposal(ctx context.Context, notebook, person str
 			if err := json.Unmarshal([]byte(*saved), &answer); err != nil {
 				return err
 			}
+			answer.Replay = true
 			if !slices.Equal(answer.Decisions, picks) {
 				return ErrAlreadyDecided
 			}
 			return nil
+		}
+		var ticket string
+		if err := tx.QueryRowContext(ctx, decisionTicket, thread).Scan(&ticket); err != nil {
+			return err
 		}
 		notes, files, err := loadProposal(ctx, tx, job, gen, notebook)
 		if err != nil {
@@ -114,7 +125,10 @@ func (s *PostgresStore) DecideProposal(ctx context.Context, notebook, person str
 				answer.Changed = append(answer.Changed, strings.TrimPrefix(n.Path, "pages/"))
 			}
 		}
-		data, err := json.Marshal(answer)
+		data, err := json.Marshal(struct {
+			NoteReceipt
+			Ticket string `json:"ticket"`
+		}{answer, ticket})
 		if err != nil {
 			return err
 		}
@@ -163,13 +177,35 @@ func applyNotes(ctx context.Context, tx *sql.Tx, notebook string, keep []ReviewN
 	if len(keep) == 0 {
 		return nil, nil
 	}
-	var ids []string
+	var touched, ids, moves []string
+	for _, r := range keep {
+		if r.ID != "" {
+			touched = append(touched, r.ID)
+		}
+		if r.ID != "" && (r.Current == nil || r.Proposed == nil || r.Current.Path != r.Path) {
+			moves = append(moves, r.ID)
+		}
+	}
+	// Lock before reading the journal: a step may have landed after the API checkpoint or on another server.
+	if _, err := tx.ExecContext(ctx, `SELECT id FROM factory_notes WHERE notebook=$1 AND id=ANY($2) FOR UPDATE`, notebook, touched); err != nil {
+		return nil, err
+	}
+	pending, err := queryNames(ctx, tx, `SELECT substr(page,7) FROM factory_live_pages l WHERE notebook=$1 AND page LIKE 'notes/%' AND substr(page,7)=ANY($2)
+ AND (rev>(state::json->>'saved_rev')::int OR EXISTS (SELECT 1 FROM factory_live_page_steps s WHERE s.notebook=l.notebook AND s.page=l.page AND s.rev>l.rev))`, notebook, touched)
+	if err != nil || len(pending) > 0 {
+		return pending, err
+	}
+	if err := parkNoteAssets(ctx, tx, notebook, moves); err != nil {
+		return nil, err
+	}
 	for _, r := range keep {
 		if r.Current == nil || r.ID == "" {
 			continue
 		}
 		if r.Proposed != nil {
-			ids = append(ids, r.ID)
+			if r.Current.Path != r.Path {
+				ids = append(ids, r.ID)
+			}
 			continue
 		}
 		// A rename may take the name of a removed note. Record the removal first.
@@ -197,8 +233,11 @@ func applyNotes(ctx context.Context, tx *sql.Tx, notebook string, keep []ReviewN
 		if r.Proposed == nil {
 			continue
 		}
-		conflict := checkNoteName(r.Path, names) != nil
-		names = append(names, r.Path)
+		conflict := false
+		if r.Current == nil || r.ID == "" || r.Current.Path != r.Path {
+			conflict = checkNoteName(r.Path, names) != nil
+			names = append(names, r.Path)
+		}
 		pictures := projectsfolder.PagePictures(*r.Proposed)
 		for _, file := range files {
 			if !slices.Contains(pictures, file.Name) {
@@ -241,6 +280,10 @@ func applyNotes(ctx context.Context, tx *sql.Tx, notebook string, keep []ReviewN
 			return nil, err
 		}
 	}
+	if err := restoreNoteAssets(ctx, tx, notebook, moves); err != nil {
+		return nil, err
+	}
+	var publish []NoteFile
 	for _, file := range files {
 		if !shown[file.Name] {
 			continue
@@ -248,12 +291,10 @@ func applyNotes(ctx context.Context, tx *sql.Tx, notebook string, keep []ReviewN
 		if err := beginNoteFile(ctx, tx, file); err != nil {
 			return nil, err
 		}
-		if err := makeFileReady(ctx, tx, file, "pending"); err != nil {
-			return nil, err
-		}
+		publish = append(publish, file)
 		if err := changedOneFile(tx.ExecContext(ctx, `DELETE FROM factory_note_proposal_pictures WHERE object_key=$1`, file.Key)); err != nil {
 			return nil, err
 		}
 	}
-	return nil, nil
+	return nil, makeFilesReady(ctx, tx, publish, "pending")
 }

@@ -277,7 +277,11 @@ To confirm, send `POST /v1/folder/notebooks/{notebook}/results/{job}/decide` wit
 
 The Controller saves all changes and the new pictures they show together. It never overwrites an occupied name. A 409 `notes_changed` lists affected page IDs in `notes`. Reload and review again. Drop a blocked change or free the name first. Missing, repeated or invalid choices give 400. A moving notebook gives 409 `notebook_busy`.
 
-Success returns `done: true`, `kept`, the decisions and `changed` (saved file names). Dropping everything discards the proposal and leaves the ticket open. A keep follows the same ticket rules as a folder Keep. A repeat returns the same answer. A different decision gives 409 `result_decided` with the first answer in `result`. The review now has that same `result` and empty lists of pages and pictures.
+Before saving, Factory saves pending live edits to the notes you chose to change. If that makes a note newer than the review, review it again. A rename keeps the note’s asset ID and ticket links, even when two notes trade names.
+
+Success returns `done: true`, `kept`, the decisions and `changed` (saved file names). Dropping everything discards the proposal and leaves the ticket open. A keep follows the same ticket rules as a folder Keep. A repeat returns the same answer and can finish an interrupted ticket update only if the ticket and its latest run have not changed. A different decision gives 409 `result_decided` with the first answer in `result`. The review now has that same `result` and empty lists of pages and pictures.
+
+Upgrade all Controllers before accepting decisions: an older Controller can show a settled proposal as pending with missing pictures.
 
 ### Folder notebook results
 

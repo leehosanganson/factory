@@ -2183,7 +2183,7 @@
       "post": {
         "operationId": "actOnNoteResult",
         "summary": "Act on note result",
-        "description": "Only decide applies to PostgreSQL proposals. Supply decisions for every page once. Same set replays the saved response. All other actions are for folder notebooks.",
+        "description": "Only decide applies to PostgreSQL proposals. Supply decisions for every page once. The same set replays the saved response and can finish an interrupted ticket update only if the ticket and its latest run have not changed. Pending live edits can require a fresh review. All other actions are for folder notebooks.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},

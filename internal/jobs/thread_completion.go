@@ -182,6 +182,17 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	} else if err != nil {
 		return ThreadSnapshot{}, errors.New("lock PostgreSQL Thread completion")
 	}
+	if keptID != "" {
+		// A retry may finish an interrupted keep, but not work that followed it. Folder results have no database receipt.
+		var changed bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_note_snapshots WHERE job_id=$2 AND decision IS NOT NULL
+ AND decision::json->>'ticket' IS DISTINCT FROM (`+decisionTicket+`))`, id, keptID).Scan(&changed); err != nil {
+			return ThreadSnapshot{}, err
+		}
+		if changed {
+			return ThreadSnapshot{}, ErrNotFound
+		}
+	}
 	if merged {
 		if completedAt.Valid || hasCompletionHistory {
 			return ThreadSnapshot{}, ErrNotFound

@@ -130,8 +130,22 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
+func (h *Handler) decisionSessions(name string, picks []restjobs.NoteDecision) map[string]*liveSession {
+	sessions := map[string]*liveSession{}
+	for _, p := range picks {
+		if p.Pick != "keep" && p.Pick != "agent" {
+			continue
+		}
+		if live := h.live.lookup(name, liveNotePrefix+p.ID); live != nil {
+			sessions[p.ID] = live
+		}
+	}
+	return sessions
+}
+
 func (h *Handler) decideDatabaseResult(w http.ResponseWriter, r *http.Request, job restjobs.Snapshot, person viewer) {
 	store, ok := h.notes.(interface {
+		proposalReader
 		DecideProposal(context.Context, string, string, restjobs.NoteChange, []restjobs.NoteDecision) (restjobs.NoteReceipt, []string, error)
 	})
 	if !ok {
@@ -147,8 +161,24 @@ func (h *Handler) decideDatabaseResult(w http.ResponseWriter, r *http.Request, j
 	}
 	name := job.Request.Repository
 	change := restjobs.NoteChange{Actor: projectsfolder.ActorFactory, RunID: job.ID, Credits: h.pageCredits(person.caller.ID, job.ClaimedAgent)}
-	ctx := r.Context()
-	receipt, stale, err := store.DecideProposal(ctx, name, person.caller.ID, change, input.Decisions)
+	ctx, cancel := context.WithTimeout(r.Context(), notebookWaitTimeout)
+	defer cancel()
+	var receipt restjobs.NoteReceipt
+	var stale []string
+	var err error
+	// Only checkpoint notes from this still-open proposal, never arbitrary IDs supplied by a caller.
+	if sessions := h.decisionSessions(name, input.Decisions); len(sessions) > 0 {
+		var notes []restjobs.ReviewNote
+		notes, _, _, err = store.ReviewProposal(ctx, job.ID, name)
+		for _, n := range notes {
+			if live := sessions[n.ID]; live != nil && err == nil {
+				_, err = h.checkpointLive(ctx, live, false)
+			}
+		}
+	}
+	if err == nil {
+		receipt, stale, err = store.DecideProposal(ctx, name, person.caller.ID, change, input.Decisions)
+	}
 	fresh := person.fresh()
 	if _, e := fresh.Job(job.ID); e != nil || !fresh.CanOpen(name) || errors.Is(err, sql.ErrNoRows) {
 		writeNotFound(w)
@@ -162,13 +192,17 @@ func (h *Handler) decideDatabaseResult(w http.ResponseWriter, r *http.Request, j
 	case errors.Is(err, projectsfolder.ErrBadInput):
 		writeError(w, 400, "invalid_request", "Choose once for each note.")
 	case err != nil:
-		writePageAnswer(w, nil, noteFailure(ctx, err))
+		writePageAnswer(w, nil, noteFailure(r.Context(), err))
 	default:
 		if receipt.Kept {
-			data, _ := json.Marshal(receipt)
-			h.linkKept(ctx, job, data)
+			if !receipt.Replay {
+				data, _ := json.Marshal(receipt)
+				h.linkKept(ctx, job, data)
+			}
 			_ = h.finishKept(ctx, person, job)
-			h.live.refreshNotebook(ctx, h.pages, name)
+			refresh, stop := context.WithTimeout(context.WithoutCancel(ctx), finishKeptTimeout)
+			defer stop()
+			h.live.refreshNotebook(refresh, h.pages, name)
 		}
 		writeJSON(w, 200, receipt)
 	}

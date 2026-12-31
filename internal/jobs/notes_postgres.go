@@ -357,6 +357,34 @@ func saveNote(ctx context.Context, tx *sql.Tx, ref NoteRef, text, baseHash, kind
 	return putNote(ctx, tx, note, note.Path, text, kind, restoredFrom, change)
 }
 
+// Move outgoing names aside together, before assigning any destinations. A removed note's
+// number stays at its private ref until that same note is brought back, even if its name is reused.
+func parkNoteAssets(ctx context.Context, tx *sql.Tx, notebook string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if err := (sqlAssetIDs{postgres: true}).lock(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE factory_asset_ids a SET ref='/notes/'||n.id FROM factory_notes n
+ WHERE n.notebook=$1 AND n.id=ANY($2) AND n.deleted_us IS NULL AND a.kind='page' AND a.ref=n.notebook||'/'||substr(n.path,7)`, notebook, ids)
+	return err
+}
+
+func restoreNoteAssets(ctx context.Context, tx *sql.Tx, notebook string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	// A server predating this move can have left a number at a now vacant name.
+	if _, err := tx.ExecContext(ctx, `UPDATE factory_asset_ids a SET ref='/retired/'||a.number FROM factory_notes n
+ WHERE n.notebook=$1 AND n.id=ANY($2) AND n.deleted_us IS NULL AND a.kind='page' AND a.ref=n.notebook||'/'||substr(n.path,7)`, notebook, ids); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE factory_asset_ids a SET ref=n.notebook||'/'||substr(n.path,7) FROM factory_notes n
+ WHERE n.notebook=$1 AND n.id=ANY($2) AND n.deleted_us IS NULL AND a.kind='page' AND a.ref='/notes/'||n.id`, notebook, ids)
+	return err
+}
+
 func (s *PostgresStore) RenameNote(ctx context.Context, ref NoteRef, path string, change NoteChange) (note Note, err error) {
 	err = s.changeNotebook(ctx, ref.Notebook, func(tx *sql.Tx) error {
 		var text string
@@ -370,8 +398,15 @@ func (s *PostgresStore) RenameNote(ctx context.Context, ref NoteRef, path string
 		if err := checkNoteName(path, others); err != nil {
 			return err
 		}
+		ids := []string{ref.ID}
+		if err := parkNoteAssets(ctx, tx, ref.Notebook, ids); err != nil {
+			return err
+		}
 		note, err = putNote(ctx, tx, note, path, text, "rename", 0, change)
-		return err
+		if err != nil {
+			return err
+		}
+		return restoreNoteAssets(ctx, tx, ref.Notebook, ids)
 	})
 	return note, err
 }
@@ -384,6 +419,9 @@ func (s *PostgresStore) RemoveNote(ctx context.Context, ref NoteRef, baseHash st
 		}
 		if note.Hash != baseHash {
 			return projectsfolder.ErrPageChanged
+		}
+		if err := parkNoteAssets(ctx, tx, ref.Notebook, []string{ref.ID}); err != nil {
+			return err
 		}
 		return removeNote(ctx, tx, note, text, change)
 	})
@@ -539,36 +577,50 @@ func (s *PostgresStore) PublishNoteFile(ctx context.Context, key string) error {
 }
 
 func makeFileReady(ctx context.Context, tx *sql.Tx, file NoteFile, from string) error {
-	result, err := tx.ExecContext(ctx, `UPDATE factory_note_files SET state='ready',changed_us=$1 WHERE object_key=$2 AND state=$3`, time.Now().UnixMicro(), file.Key, from)
-	if err := changedOneFile(result, err); err != nil || file.Kind != NotePicture {
-		return err
-	}
-	// A note may have named the picture before it was here, and now shows it.
-	ids, err := notesShowing(ctx, tx, file)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO factory_note_version_files(note_id,version,object_key) SELECT id,version,$1 FROM factory_notes WHERE id=ANY($2) ON CONFLICT DO NOTHING`, file.Key, ids)
-	return err
+	return makeFilesReady(ctx, tx, []NoteFile{file}, from)
 }
 
-func notesShowing(ctx context.Context, tx *sql.Tx, file NoteFile) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT n.id,b.body`+presentNotes, file.Notebook)
+// All files belong to one notebook. Even notes outside a proposal can already name one of its pictures.
+func makeFilesReady(ctx context.Context, tx *sql.Tx, files []NoteFile, from string) error {
+	pictures := map[string]string{}
+	for _, file := range files {
+		result, err := tx.ExecContext(ctx, `UPDATE factory_note_files SET state='ready',changed_us=$1 WHERE object_key=$2 AND state=$3`, time.Now().UnixMicro(), file.Key, from)
+		if err := changedOneFile(result, err); err != nil {
+			return err
+		}
+		if file.Kind == NotePicture {
+			pictures[file.Name] = file.Key
+		}
+	}
+	if len(pictures) == 0 {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT n.id,b.body`+presentNotes, files[0].Notebook)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
-	var ids []string
+	showing := map[string][]string{}
 	for rows.Next() {
 		var id, text string
 		if err := rows.Scan(&id, &text); err != nil {
-			return nil, err
+			return err
 		}
-		if slices.Contains(projectsfolder.PagePictures(text), file.Name) {
-			ids = append(ids, id)
+		for _, name := range projectsfolder.PagePictures(text) {
+			if key, ok := pictures[name]; ok {
+				showing[key] = append(showing[key], id)
+			}
 		}
 	}
-	return ids, rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for key, ids := range showing {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_note_version_files(note_id,version,object_key) SELECT id,version,$1 FROM factory_notes WHERE id=ANY($2) ON CONFLICT DO NOTHING`, key, ids); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *PostgresStore) ReadyNoteFiles(ctx context.Context, notebook string) (files []NoteFile, err error) {

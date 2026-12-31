@@ -2,6 +2,7 @@ package restapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
@@ -42,8 +43,11 @@ func (f *workFixture) picks() []testPick {
 }
 
 func (f *workFixture) decide(who, job string, picks any) *httptest.ResponseRecorder {
+	return f.decideContext(context.Background(), who, job, picks)
+}
+func (f *workFixture) decideContext(ctx context.Context, who, job string, picks any) *httptest.ResponseRecorder {
 	body, _ := json.Marshal(map[string]any{"decisions": picks})
-	r := httptest.NewRequest("POST", "/v1/folder/notebooks/widget/results/"+job+"/decide", bytes.NewReader(body))
+	r := httptest.NewRequestWithContext(ctx, "POST", "/v1/folder/notebooks/widget/results/"+job+"/decide", bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	if who == "admin" {
@@ -381,6 +385,7 @@ func TestPostgresDecideIndex(t *testing.T) {
 func TestPostgresDecideRestore(t *testing.T) {
 	f := workingFixture(t)
 	n := f.note("gone", "first")
+	asset := f.h.pageAssetID("widget", "gone.md")
 	f.call("notes", 200, nil)
 	f.check(f.s.RemoveNote(t.Context(), n.NoteRef, n.Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou}))
 	f.changes(restjobs.ProposedNote{Operation: "edit", ID: n.ID, Text: []byte("back")})
@@ -390,26 +395,267 @@ func TestPostgresDecideRestore(t *testing.T) {
 	}
 	f.confirm(p, 200)
 	got := f.readSaved("gone", "back")
-	if got.ID != n.ID || got.Version != 3 {
+	if got.ID != n.ID || got.Version != 3 || f.h.pageAssetID("widget", "gone.md") != asset {
 		t.Fatal(got)
 	}
 }
 
-func TestPostgresDecideLive(t *testing.T) {
+func TestPostgresDecideLive(t *testing.T)       { testPendingLive(t, "edit") }
+func TestPostgresDecideLiveRemove(t *testing.T) { testPendingLive(t, "remove") }
+func TestPostgresDecideLiveRename(t *testing.T) { testPendingLive(t, "rename") }
+
+func testPendingLive(t *testing.T, op string) {
 	f := workingFixture(t)
 	ctx := t.Context()
-	n, err := f.s.CreateNote(ctx, "widget", "pages/live.md", "abc", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
-	f.check(err)
+	n := f.note("live", "a\nb\nc")
 	f.call("notes", 200, nil)
-	f.changes(restjobs.ProposedNote{ID: n.ID, Operation: "edit", Text: []byte("abc!")})
+	proposal := restjobs.ProposedNote{ID: n.ID, Operation: op}
+	if op == "edit" {
+		proposal.Text = []byte("a\nb\nc!")
+	}
+	if op == "rename" {
+		proposal.Path = "pages/new.md"
+	}
+	f.changes(proposal)
 	live, opened, err := f.h.live.open(ctx, f.h.pages, "widget", liveNotePrefix+n.ID, livepage.User{ID: "alice", Kind: livepage.KindPerson}, true)
 	f.check(err)
 	var changes livepage.ChangeSet
-	f.check(json.Unmarshal([]byte(`[[0,"?"],3]`), &changes))
+	f.check(json.Unmarshal([]byte(`[[0,"?"],5]`), &changes))
 	_, err = live.session.Step(livepage.StepsRequest{Epoch: opened.Epoch, ClientID: opened.You.ClientID, StepID: "a1", Changes: changes})
 	f.check(err)
-	f.confirm(f.picks(), 200)
-	if got := live.session.State().Text; got != "?abc!" {
+	if got := f.confirm(f.picks(), 409); !strings.Contains(got, "notes_changed") || !strings.Contains(got, n.ID) {
 		t.Fatal(got)
+	}
+	f.readSaved("live", "?a\nb\nc")
+	if op == "edit" {
+		f.confirm(f.picks(), 200)
+		if got := live.session.State().Text; got != "?a\nb\nc!" {
+			t.Fatal(got)
+		}
+	}
+}
+
+func TestPostgresDecideLiveRacingRemove(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		f := workingFixture(t)
+		n := f.note("a", "abc")
+		f.call("notes", 200, nil)
+		f.changes(restjobs.ProposedNote{ID: n.ID, Operation: "remove"})
+		p := f.picks()
+		live, opened, err := f.h.live.open(t.Context(), f.h.pages, "widget", liveNotePrefix+n.ID, livepage.User{ID: "alice", Kind: livepage.KindPerson}, true)
+		f.check(err)
+		if late {
+			f.confirm(p, 200)
+		}
+		var changes livepage.ChangeSet
+		f.check(json.Unmarshal([]byte(`[[0,"?"],3]`), &changes))
+		_, err = live.session.Step(livepage.StepsRequest{Epoch: opened.Epoch, ClientID: opened.You.ClientID, StepID: "racing", Changes: changes})
+		if late {
+			if err == nil {
+				t.Error("accepted a step after removal")
+			}
+			continue
+		}
+		f.check(err)
+		// A different handler cannot checkpoint this session but must see the journal.
+		f.h = newPostgresRemoteWorkerHandler(t, f.s)
+		f.people()
+		if got := f.decide("alice", f.a.JobID, p); got.Code != 409 {
+			t.Errorf("removed with a pending step: %d", got.Code)
+		}
+	}
+}
+
+func TestPostgresDecideReplay(t *testing.T) {
+	for _, mode := range []string{"stopped", "reopened", "lost", "lostThenChanged"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newDecision(t, "a")
+			p := f.picks()
+			next := func() string {
+				_, run, _, err := f.s.AdmitThreadJobAs(f.thread, "later", "alice", restjobs.Request{Repository: "widget", Task: "again"})
+				f.check(err)
+				return run.ID
+			}
+			var id string
+			if mode == "stopped" {
+				id = next()
+			}
+			if strings.HasPrefix(mode, "lost") {
+				_, err := f.db.Exec(`CREATE FUNCTION fail_finish() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'lost'; END $$; CREATE TRIGGER lost BEFORE UPDATE OF completed_at ON factory_threads FOR EACH ROW EXECUTE FUNCTION fail_finish()`)
+				f.check(err)
+			}
+			first := f.confirm(p, 200)
+			if strings.HasPrefix(mode, "lost") {
+				_, err := f.db.Exec("DROP TRIGGER lost ON factory_threads")
+				f.check(err)
+				if mode == "lostThenChanged" {
+					id = next()
+				}
+			}
+			if id != "" {
+				_, err := f.s.Cancel(id)
+				f.check(err)
+			}
+			if mode == "reopened" {
+				_, err := f.s.ReopenKeptThreadAs(f.thread, "alice", false, f.a.JobID)
+				f.check(err)
+			}
+			ticket, err := f.s.GetThread(f.thread)
+			f.check(err)
+			if ticket.Thread.KeptJobID != "" {
+				t.Fatal("expected open ticket")
+			}
+			f.h = newPostgresRemoteWorkerHandler(t, f.s)
+			f.people()
+			if got := f.confirm(p, 200); got != first {
+				t.Fatal("receipt changed")
+			}
+			ticket, err = f.s.GetThread(f.thread)
+			f.check(err)
+			if (ticket.Thread.KeptJobID == f.a.JobID) != (mode == "lost") {
+				t.Fatalf("unexpected ticket completion %q", ticket.Thread.KeptJobID)
+			}
+		})
+	}
+}
+
+func TestPostgresDecideAssets(t *testing.T) {
+	f := workingFixture(t)
+	notes := map[string]restjobs.Note{}
+	ids := map[string]string{}
+	asset := func(name string) string { return f.h.pageAssetID("widget", name+".md") }
+	for _, name := range []string{"a", "b", "c", "d", "e", "f", "g", "ordinary"} {
+		notes[name] = f.note(name, name)
+		ids[name] = asset(name)
+		number, _ := assetNumber(ids[name])
+		f.check(f.s.LinkThreadAsset(t.Context(), f.thread, restjobs.ThreadAsset{Number: number, Origin: restjobs.ThreadAssetRun, AddedBy: "pi", AddedByKind: "agent"}))
+	}
+	actor := restjobs.NoteChange{Actor: projectsfolder.ActorYou}
+	_, err := f.s.RenameNote(t.Context(), notes["ordinary"].NoteRef, "pages/plain.md", actor)
+	f.check(err)
+	if asset("plain") != ids["ordinary"] {
+		t.Error("ordinary rename lost asset")
+	}
+	f.call("notes", 200, nil)
+	moves := map[string]string{"a": "b", "b": "a", "c": "d", "d": "e", "e": "c", "f": "g"}
+	changes := []restjobs.ProposedNote{{ID: notes["g"].ID, Operation: "remove"}}
+	for from, to := range moves {
+		changes = append(changes, restjobs.ProposedNote{ID: notes[from].ID, Operation: "rename", Path: notes[to].Path})
+	}
+	f.changes(changes...)
+	p := f.picks()
+	f.confirm(p, 200)
+	f.confirm(p, 200)
+	for from, to := range moves {
+		if asset(to) != ids[from] {
+			t.Errorf("%s -> %s lost asset", from, to)
+		}
+	}
+	links, err := f.s.ThreadAssets(t.Context(), f.thread)
+	f.check(err)
+	if len(links) != len(ids) {
+		t.Fatalf("%d links, want %d", len(links), len(ids))
+	}
+	removed, _ := assetNumber(ids["g"])
+	if _, err := f.s.AssetByNumber(t.Context(), removed); !errors.Is(err, restjobs.ErrNotFound) {
+		t.Error("removed note is still addressable")
+	}
+	rows, err := f.s.AssetsByNumber(t.Context(), []int64{removed})
+	f.check(err)
+	if len(rows) > 0 {
+		t.Error("removed note visible in links")
+	}
+	f.note("f", "replacement")
+	if got := asset("f"); got == ids["g"] || got == ids["f"] {
+		t.Error("replacement inherited links")
+	}
+}
+
+func TestPostgresDecideAssetsVacant(t *testing.T) {
+	f := workingFixture(t)
+	n := f.note("old", "note")
+	id := f.h.pageAssetID("widget", "old.md")
+	// A previous server could leave a number behind at a vacant name.
+	abandoned := f.h.pageAssetID("widget", "new.md")
+	f.call("notes", 200, nil)
+	f.changes(restjobs.ProposedNote{Operation: "rename", ID: n.ID, Path: "pages/new.md"})
+	f.confirm(f.picks(), 200)
+	if got := f.h.pageAssetID("widget", "new.md"); got != id || got == abandoned {
+		t.Fatal(got)
+	}
+}
+
+func TestPostgresDecideLegacy(t *testing.T) {
+	f := workingFixture(t)
+	n := f.note("old", "old")
+	_, err := f.db.Exec("UPDATE factory_notes SET path='pages/con.md' WHERE id=$1", n.ID)
+	f.check(err)
+	f.call("notes", 200, nil)
+	f.changes(restjobs.ProposedNote{ID: n.ID, Operation: "edit", Text: []byte("new")})
+	f.confirm(f.picks(), 200)
+	f.readSaved("con", "new")
+}
+
+type disconnectDecision struct {
+	*restjobs.PostgresStore
+	cancel  context.CancelFunc
+	bounded bool
+}
+
+func (s *disconnectDecision) DecideProposal(ctx context.Context, name, who string, change restjobs.NoteChange, picks []restjobs.NoteDecision) (restjobs.NoteReceipt, []string, error) {
+	_, s.bounded = ctx.Deadline()
+	answer, stale, err := s.PostgresStore.DecideProposal(ctx, name, who, change, picks)
+	s.cancel()
+	return answer, stale, err
+}
+func TestPostgresDecideContext(t *testing.T) {
+	f := workingFixture(t)
+	n := f.note("a", "old")
+	f.call("notes", 200, nil)
+	f.changes(restjobs.ProposedNote{ID: n.ID, Operation: "edit", Text: []byte("updated")})
+	p := f.picks()
+	live, _, err := f.h.live.open(t.Context(), f.h.pages, "widget", liveNotePrefix+n.ID, livepage.User{ID: "alice", Kind: livepage.KindPerson}, true)
+	f.check(err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &disconnectDecision{PostgresStore: f.s, cancel: cancel}
+	f.h.notes = store
+	if w := f.decideContext(ctx, "alice", f.a.JobID, p); w.Code != 200 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if !store.bounded {
+		t.Error("decision has no deadline")
+	}
+	if got := live.session.State().Text; got != "updated" {
+		t.Errorf("live after disconnect: %q", got)
+	}
+}
+
+func TestPostgresDecidePictureScan(t *testing.T) {
+	f := workingFixture(t)
+	f.h.config.FileStore = filestore.NewFolder(t.TempDir())
+	const body = "![a](a.png) ![b](b.png) ![c](c.png)"
+	prior := f.note("prior", body)
+	f.call("notes", 200, nil)
+	for _, name := range []string{"a.png", "b.png", "c.png"} {
+		f.piece(200, proposedPicture(name, testPicture(512, 'x')))
+	}
+	f.call("note-result", 200, map[string]any{"change": restjobs.ProposedNote{Operation: "create", Path: "pages/photo.md", Text: []byte(body)}})
+	f.call("note-result", 200, map[string]any{"changes": 1, "files": 3})
+	f.succeed()
+	// Count reads of version bodies between the first and last picture becoming ready.
+	_, err := f.db.Exec(`CREATE TABLE reads(n bigint);
+ CREATE FUNCTION count_reads() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+   INSERT INTO reads SELECT seq_tup_read+idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relid='factory_note_versions'::regclass;
+   RETURN NEW;
+ END $$;
+ CREATE TRIGGER seen AFTER UPDATE OF state ON factory_note_files FOR EACH ROW EXECUTE FUNCTION count_reads()`)
+	f.check(err)
+	f.confirm(f.picks(), 200)
+	var delta, count int
+	f.check(f.db.QueryRow("SELECT max(n)-min(n) FROM reads").Scan(&delta))
+	f.check(f.db.QueryRow("SELECT count(*) FROM factory_note_version_files WHERE note_id=$1", prior.ID).Scan(&count))
+	if delta != 0 || count != 3 {
+		t.Fatalf("read %d extra version rows, linked %d pictures", delta, count)
 	}
 }
