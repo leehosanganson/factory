@@ -43,6 +43,8 @@ const (
 	// maxSavedTexts caps the texts a session remembers it saved, to find which revision an agent's
 	// result started from.
 	maxSavedTexts = 64
+	// maxTriedTexts caps the saves a session remembers while none of them is known to have reached the disk.
+	maxTriedTexts = 256
 	// stateEvery is how many steps may follow the last kept state before the session keeps it again,
 	// which bounds the steps replayed when the session is restored.
 	stateEvery = 100
@@ -120,6 +122,7 @@ type Kept struct {
 	// DiskText is the text last known on disk.
 	DiskText    string       `json:"disk_text"`
 	Saved       []SavedText  `json:"saved"`
+	Tried       []SavedText  `json:"tried,omitempty"`
 	AuthorMarks []AuthorMark `json:"author_marks"`
 	// Suggestions holds every undecided suggestion and the last decided ones.
 	Suggestions []Suggestion `json:"suggestions"`
@@ -215,12 +218,12 @@ type Session struct {
 
 	savedRev int
 	// diskText is the text last known on disk, and diskPending the changes since then, in order,
-	// so a change on disk can be mapped onto the current text. diskPendingOK is false when the
-	// pending changes are no longer known.
+	// so a change on disk can be mapped onto the current text. Past the limits they are kept as one change.
 	diskText         string
 	diskPending      []ChangeSet
 	diskPendingBytes int
-	diskPendingOK    bool
+	// tried holds the saves begun since the text last known on disk. Each of them may have reached it.
+	tried []SavedText
 
 	// authorMarks lists the person-authored steps since the last commit, one mark per run of
 	// consecutive revisions by one person, so every revision in a mark is that person's step and a
@@ -276,7 +279,6 @@ func newSession(opts Options) *Session {
 		keys:          map[string]stepAnswer{},
 		commentWrites: map[string]commentAnswer{},
 		diskText:      opts.Text,
-		diskPendingOK: true,
 		saved:         []SavedText{{Rev: 0, Hash: hashText(opts.Text)}},
 		journal:       opts.Journal,
 	}
@@ -659,6 +661,7 @@ func (s *Session) keptState() Kept {
 		SavedRev:    s.savedRev,
 		DiskText:    s.diskText,
 		Saved:       slices.Clone(s.saved),
+		Tried:       slices.Clone(s.tried),
 		AuthorMarks: slices.Clone(s.authorMarks),
 		Suggestions: []Suggestion{},
 		Comments:    s.commentAnchors(),
@@ -692,6 +695,7 @@ func Restore(opts Options, state Kept, steps []Step) (*Session, error) {
 	if len(state.Saved) > 0 {
 		s.saved = slices.Clone(state.Saved)
 	}
+	s.tried = slices.Clone(state.Tried)
 	s.authorMarks = slices.Clone(state.AuthorMarks)
 	for _, suggestion := range state.Suggestions {
 		suggestion := suggestion
@@ -735,10 +739,7 @@ func Restore(opts Options, state Kept, steps []Step) (*Session, error) {
 	}
 	s.waiting = nil
 	// The changes since the text on disk, as one change.
-	s.diskPending, s.diskPendingBytes, s.diskPendingOK = nil, 0, true
-	if s.diskText != s.text {
-		s.addDiskPending(Diff(s.diskText, s.text))
-	}
+	s.joinDiskPending()
 	s.events, s.eventSizes, s.eventBytes = nil, nil, 0
 	s.seq = state.Seq + restoreSeqGap
 	s.stepSeq = s.seq
@@ -1265,7 +1266,7 @@ func (s *Session) keepOne(c *client, suggestion *Suggestion) error {
 // last known on disk is mapped over the steps accepted since and applied as a step authored by
 // DiskUser. It reports false when the text on disk adds nothing. A file that holds the session's text
 // is that text saved, not a change: for example when the API stopped after writing the page but
-// before it kept the save.
+// before it kept the save. The same goes for the text of a save that was tried earlier.
 func (s *Session) ImportDisk(text string) (Step, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1275,24 +1276,25 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 		}
 		return Step{}, false, nil
 	}
-	var changes ChangeSet
-	pending := make([]ChangeSet, 0, len(s.diskPending))
-	if s.diskPendingOK {
-		changes = Diff(s.diskText, text)
-		for _, step := range s.diskPending {
-			rebased, err := step.Map(changes, true)
-			if err != nil {
-				return Step{}, false, err
-			}
-			if changes, err = changes.Map(step, false); err != nil {
-				return Step{}, false, err
-			}
-			pending = append(pending, rebased)
+	// Taken as a change, a save that reached the disk unnoticed would add its text a second time.
+	hash := hashText(text)
+	for _, tried := range s.tried {
+		if tried.Hash == hash {
+			s.markSaved(tried.Rev, text, false, "")
+			return Step{}, false, nil
 		}
-	} else {
-		// The changes since the last flush are unknown: the text on disk wins.
-		changes = Diff(s.text, text)
-		pending = nil
+	}
+	changes := Diff(s.diskText, text)
+	pending := make([]ChangeSet, 0, len(s.diskPending))
+	for _, step := range s.diskPending {
+		rebased, err := step.Map(changes, true)
+		if err != nil {
+			return Step{}, false, err
+		}
+		if changes, err = changes.Map(step, false); err != nil {
+			return Step{}, false, err
+		}
+		pending = append(pending, rebased)
 	}
 	next, err := changes.Apply(s.text)
 	if err != nil {
@@ -1309,9 +1311,9 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 		}
 	}
 	// Accepted: the file holds text and still lacks the session's changes, rebased onto it.
-	s.resetDiskPending(text)
-	for _, rebased := range pending {
-		s.addDiskPending(rebased)
+	s.diskText, s.diskPending, s.diskPendingBytes, s.tried = text, pending, 0, nil
+	for _, change := range pending {
+		s.diskPendingBytes += jsonSize(change)
 	}
 	if !changes.Empty() {
 		s.applyStep(next, step, nil)
@@ -1321,21 +1323,42 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 	return step, !changes.Empty(), nil
 }
 
-// resetDiskPending records that the file on disk holds text and nothing is pending.
-func (s *Session) resetDiskPending(text string) {
-	s.diskText, s.diskPending, s.diskPendingBytes, s.diskPendingOK = text, nil, 0, true
+// TrySave records that the text at rev is about to be written to disk. The answer can be lost, or the API can stop
+// before it comes; ImportDisk then knows the text it finds. Call refused when the save certainly wrote nothing.
+func (s *Session) TrySave(rev int, hash string) (refused func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.tried) > 0 && s.tried[len(s.tried)-1].Rev == rev {
+		return func() {} // The earlier try at this revision may have written it.
+	}
+	s.tried = append(s.tried, SavedText{Rev: rev, Hash: hash})
+	if len(s.tried) > maxTriedTexts {
+		s.tried = s.tried[1:]
+	}
+	_ = s.saveState()
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.tried = slices.DeleteFunc(s.tried, func(tried SavedText) bool { return tried.Rev == rev })
+		_ = s.saveState()
+	}
 }
 
-// addDiskPending records a change the file on disk does not have yet. Past the step log's limits
-// the pending changes are forgotten, and the next change found on disk wins.
+// addDiskPending records a change that s.text has and the file on disk does not have yet.
 func (s *Session) addDiskPending(changes ChangeSet) {
-	if !s.diskPendingOK {
-		return
-	}
 	s.diskPending = append(s.diskPending, changes)
 	s.diskPendingBytes += jsonSize(changes)
 	if len(s.diskPending) > MaxLogSteps || s.diskPendingBytes > MaxLogBytes {
-		s.diskPending, s.diskPendingBytes, s.diskPendingOK = nil, 0, false
+		s.joinDiskPending()
+	}
+}
+
+// joinDiskPending keeps everything the file on disk does not have yet as one change.
+func (s *Session) joinDiskPending() {
+	s.diskPending, s.diskPendingBytes = nil, 0
+	if s.diskText != s.text {
+		s.diskPending = []ChangeSet{Diff(s.diskText, s.text)}
+		s.diskPendingBytes = jsonSize(s.diskPending[0])
 	}
 }
 
@@ -1354,13 +1377,15 @@ func (s *Session) MarkSaved(rev int, text string, committed bool, commit string)
 // markSaved is MarkSaved once rev is checked. The caller holds the session's lock.
 func (s *Session) markSaved(rev int, text string, committed bool, commit string) SavedEvent {
 	s.savedRev = rev
-	s.resetDiskPending(text)
+	s.diskText, s.tried = text, nil
 	if rev >= s.logBase() {
+		s.diskPending, s.diskPendingBytes = nil, 0
 		for _, step := range s.log[rev-s.logBase():] {
-			s.addDiskPending(step.Changes)
+			s.diskPending = append(s.diskPending, step.Changes)
+			s.diskPendingBytes += jsonSize(step.Changes)
 		}
 	} else {
-		s.diskPending, s.diskPendingOK = nil, false
+		s.joinDiskPending()
 	}
 	if committed {
 		s.authorMarks = slices.DeleteFunc(s.authorMarks, func(mark AuthorMark) bool { return mark.To <= rev })
