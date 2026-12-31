@@ -22,7 +22,7 @@ func notebookTestHandler(t *testing.T, clock *time.Time) *Handler {
 
 // notebookWorkerSync is one sync from a Worker that has the folder mounted.
 func notebookWorkerSync(handler *Handler, results ...notebookResultDTO) notebookSyncResponse {
-	return handler.notebooks.sync(notebookSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Results: results})
+	return handler.syncNotebooks(notebookSyncRequest{WorkerID: "worker-one", BootID: "boot-one", Results: results})
 }
 
 // awaitNotebookCall polls the Worker's sync until a call is delivered, then returns it.

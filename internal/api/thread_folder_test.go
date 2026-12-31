@@ -72,7 +72,7 @@ func TestApproveFolder(t *testing.T) {
 				}
 				return
 			case "unavailable":
-				h.folders.sync(folderSyncRequest{})
+				h.folders.sync(folderSyncRequest{WorkerID: "worker", BootID: "boot"})
 				approve("alice", 503)
 				return
 			case "applied":

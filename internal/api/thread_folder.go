@@ -115,6 +115,9 @@ func (h *Handler) approveFolder(w http.ResponseWriter, r *http.Request, threadID
 	}
 	action.ConfirmedBranch = confirmed
 	action.approval = a
+	if job.Worker != nil {
+		action.worker = job.Worker.WorkerID
+	}
 	action.Status = "preparing"
 	f.mu.Unlock()
 	// The queue is volatile. Leave a durable receipt before the Worker can take the action.
