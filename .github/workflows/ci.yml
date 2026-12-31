@@ -147,8 +147,9 @@ jobs:
           bwrap --ro-bind / / --unshare-pid --proc /proc true
 
       - name: Install Caddy for the Ingress route test
-        # The same version as the UI image.
+        # The same version as the UI image. Docker Hub sometimes fails for a moment, so the download is tried three times.
         run: |
+          for wait in 10 30 0; do docker pull --quiet caddy:2.11-alpine && break; sleep "$wait"; done
           id=$(docker create caddy:2.11-alpine)
           sudo docker cp "$id:/usr/bin/caddy" /usr/local/bin/caddy
           docker rm "$id"
