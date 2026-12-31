@@ -16,10 +16,14 @@ import (
 // serveNotebookWorker answers the notebook calls that answer returns data for, as a Worker does. A call
 // that answer does not handle is left unanswered, as a silent Worker leaves it. stop ends the answering.
 func serveNotebookWorker(handler *Handler, answer func(op notebookOpDeliver) (any, bool)) (stop func()) {
+	return serveNamedNotebookWorker(handler, "worker-one", answer)
+}
+
+func serveNamedNotebookWorker(handler *Handler, id string, answer func(op notebookOpDeliver) (any, bool)) (stop func()) {
 	done := make(chan struct{})
 	var once sync.Once
 	// The first sync runs before the caller asks, so the Controller already has a Worker when the request starts.
-	notebookWorkerSync(handler)
+	handler.syncNotebooks(notebookSyncRequest{WorkerID: id, BootID: "boot-one"})
 	go func() {
 		var results []notebookResultDTO
 		for {
@@ -28,7 +32,7 @@ func serveNotebookWorker(handler *Handler, answer func(op notebookOpDeliver) (an
 				return
 			default:
 			}
-			response := notebookWorkerSync(handler, results...)
+			response := handler.syncNotebooks(notebookSyncRequest{WorkerID: id, BootID: "boot-one", Results: results})
 			results = nil
 			for _, op := range response.Ops {
 				data, ok := answer(op)

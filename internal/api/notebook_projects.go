@@ -66,6 +66,7 @@ var (
 // notebookOp is one call the Controller hands to the Worker: a notebook operation the
 // Worker runs against the projects folder and answers with a result.
 type notebookOp struct {
+	worker    string // Only this Worker may take and answer a partition of a search.
 	id        string
 	kind      string
 	notebook  string
@@ -107,6 +108,10 @@ func newNotebookRegistry(now func() time.Time) *notebookRegistry {
 // enqueue adds a call for the Worker. It refuses when no Worker has synced recently or
 // when too many calls are already waiting, in total or for one notebook.
 func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) (*notebookOp, error) {
+	return n.enqueueFor("", kind, notebook, args)
+}
+
+func (n *notebookRegistry) enqueueFor(worker, kind, notebook string, args json.RawMessage) (*notebookOp, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	now := n.now()
@@ -120,24 +125,24 @@ func (n *notebookRegistry) enqueue(kind, notebook string, args json.RawMessage) 
 		if pictures >= maxPictureReads {
 			return nil, errNotebookBusy
 		}
-	} else if len(n.ops)-pictures >= maxNotebookOps || n.pendingForLocked(kind, notebook) >= maxNotebookOpsPerNotebook {
+	} else if len(n.ops)-pictures >= maxNotebookOps || n.pendingForLocked(worker, kind, notebook) >= maxNotebookOpsPerNotebook {
 		return nil, errNotebookBusy
 	}
 	id, err := randomHex()
 	if err != nil {
 		return nil, errNotebookUnavailable
 	}
-	op := &notebookOp{id: id, kind: kind, notebook: notebook, args: args, createdAt: now, done: make(chan struct{})}
+	op := &notebookOp{worker: worker, id: id, kind: kind, notebook: notebook, args: args, createdAt: now, done: make(chan struct{})}
 	n.ops = append(n.ops, op)
 	n.hotUntil = now.Add(notebookHotWindow)
 	return op, nil
 }
 
-// Global searches have their own quota, not the empty-name quota for notebook creation.
-func (n *notebookRegistry) pendingForLocked(kind, notebook string) int {
+// Searches have their own quota per Worker, separate from notebook creation.
+func (n *notebookRegistry) pendingForLocked(worker, kind, notebook string) int {
 	count := 0
 	for _, op := range n.ops {
-		if op.kind != notebookReadPictureKind && op.notebook == notebook && (kind == "search_pages") == (op.kind == "search_pages") {
+		if op.worker == worker && op.kind != notebookReadPictureKind && op.notebook == notebook && (kind == "search_pages") == (op.kind == "search_pages") {
 			count++
 		}
 	}
@@ -218,7 +223,7 @@ func (n *notebookRegistry) sync(req notebookSyncRequest, mayTake func(worker, no
 	n.reportedAt = now
 	for _, result := range req.Results {
 		for i, op := range n.ops {
-			if op.id != result.ID || !op.claimed {
+			if op.id != result.ID || !op.claimed || op.worker != "" && op.worker != req.WorkerID {
 				continue
 			}
 			op.result = notebookOpResult{ok: result.OK, code: result.Code, message: clipMessage(result.Message), data: result.Data}
@@ -251,7 +256,11 @@ func (n *notebookRegistry) sync(req notebookSyncRequest, mayTake func(worker, no
 		if op.kind == notebookCreateNamedKind {
 			where = "" // It does not exist yet, so nobody has it.
 		}
-		if !mayTake(req.WorkerID, where) {
+		if op.worker != "" {
+			if op.worker != req.WorkerID {
+				continue
+			}
+		} else if !mayTake(req.WorkerID, where) {
 			continue
 		}
 		if op.kind == "search_pages" {
@@ -1156,6 +1165,23 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 // callNotebook queues one call and waits for the Worker's answer. A call the Worker does not answer in time is
 // abandoned. A call that gets no data returns a *notebookCallError, or ctx's error when ctx ended first.
 func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
+	if asked, ok := args.(pageSearchArgs); kind == "search_pages" && ok {
+		if groups := p.h.folders.searchGroups(asked.Notebooks); groups != nil {
+			return p.searchGroups(ctx, asked, groups)
+		}
+	}
+	return p.callWorker(ctx, "", kind, notebook, args)
+}
+
+var errNoNotebookWorker = &notebookCallError{respond: func(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
+}}
+
+var errNotebookTimeout = &notebookCallError{respond: func(w http.ResponseWriter) {
+	writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
+}}
+
+func (p workerPages) callWorker(ctx context.Context, worker, kind, notebook string, args any) (json.RawMessage, error) {
 	refuse := func(code string, respond func(http.ResponseWriter)) error {
 		return &notebookCallError{code: code, respond: respond}
 	}
@@ -1166,12 +1192,10 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 		})
 	}
 	if _, away := p.h.folders.holder(notebook); away {
-		return nil, refuse("", func(w http.ResponseWriter) {
-			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		})
+		return nil, errNoNotebookWorker
 	}
 	var op *notebookOp
-	enqueue := func() { op, err = p.h.notebooks.enqueue(kind, notebook, raw) }
+	enqueue := func() { op, err = p.h.notebooks.enqueueFor(worker, kind, notebook, raw) }
 	if p.h.notes != nil && notebook != "" && !slices.Contains(notebookReadKinds, kind) {
 		limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 		guardErr := p.h.notes.GuardWorkerWrite(limited, notebook, enqueue)
@@ -1189,9 +1213,7 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 	case errors.Is(err, errNotebookBusy):
 		return nil, refuse("", func(w http.ResponseWriter) { writeError(w, http.StatusConflict, "notebook_busy", notebookBusyMessage) })
 	case err != nil:
-		return nil, refuse("", func(w http.ResponseWriter) {
-			writeError(w, http.StatusServiceUnavailable, "notebook_unavailable", notebookUnavailable)
-		})
+		return nil, errNoNotebookWorker
 	}
 	timer := time.NewTimer(notebookWaitTimeout)
 	defer timer.Stop()
@@ -1199,9 +1221,7 @@ func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, ar
 	case <-op.done:
 	case <-timer.C:
 		p.h.notebooks.abandon(op)
-		return nil, refuse("", func(w http.ResponseWriter) {
-			writeError(w, http.StatusGatewayTimeout, "notebook_timeout", notebookTimeoutMessage)
-		})
+		return nil, errNotebookTimeout
 	case <-ctx.Done():
 		p.h.notebooks.abandon(op)
 		return nil, ctx.Err()

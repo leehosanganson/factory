@@ -13,6 +13,21 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
+func TestPostgresSearchDatabaseAndTwoWorkers(t *testing.T) {
+	s := newNoteServer(t)
+	s.report("plan", openNotebook)
+	s.want(200, "", "PUT", planPage, saveBody("# Paint", ""))
+	s.handler.folders.sync(folderSyncRequest{WorkerID: "worker-two", BootID: "boot-one", Projects: []FolderProject{
+		{Name: limitedNotebook, State: "ready", Kind: projectsfolder.NotebookKind},
+	}})
+	second := &leakWorker{}
+	t.Cleanup(serveNamedNotebookWorker(s.handler, "worker-two", second.answer))
+	got := s.search("paint")
+	if len(got.Results) != 4 || got.Results[0].Notebook != "plan" || got.Results[1].Notebook != openNotebook || got.Results[2].Notebook != limitedNotebook || got.Results[3].Notebook != limitedNotebook {
+		t.Fatalf("database and two Workers: %+v", got)
+	}
+}
+
 func TestPostgresSearchLikeAFolder(t *testing.T) {
 	s := newNoteServer(t)
 	s.report("plan")
