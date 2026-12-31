@@ -147,6 +147,8 @@ func TestPostgresWorkingNotes(t *testing.T) {
 	} {
 		f.call("note-result", 200, map[string]any{"change": c})
 	}
+	f.call("note-result", 200, map[string]any{"change": restjobs.ProposedNote{ID: notes[2].ID, Operation: "edit", Text: []byte("agent")}})
+	f.call("note-result", 409, map[string]any{"change": restjobs.ProposedNote{ID: notes[2].ID, Operation: "edit", Text: []byte("other")}})
 	f.call("note-result", 409, map[string]any{"change": restjobs.ProposedNote{ID: notes[2].ID, Operation: "remove"}})
 	f.call("note-result", 409, map[string]any{"change": restjobs.ProposedNote{Operation: "create", Path: "pages/NEW.md", Text: []byte("x")}})
 	final := map[string]any{"changes": 4, "files": 0}

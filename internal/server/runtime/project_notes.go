@@ -140,7 +140,7 @@ func prepareProjectNotes(ctx context.Context, projectsFolder string, claim remot
 		content, err := []byte(nil), projectsfolder.ErrPicturesNoRoom
 		if len(copied) < maxProjectNotesPictures && size+picture.Size <= maxProjectNotesPictureBytes {
 			if picture.checksum != "" {
-				content, err = claim.databasePicture(ctx, picture)
+				content, err = claim.databasePicture(ctx, picture, "")
 			} else {
 				content, err = folder.PictureFile(ctx, picture.alias, picture.File)
 			}

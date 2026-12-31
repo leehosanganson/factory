@@ -14,6 +14,7 @@ import (
 
 // WorkerNotes carries whole pages. Base64 bounds the expansion even for text full of JSON escapes.
 type WorkerNotes struct {
+	Settled  bool            `json:"settled,omitempty"`
 	Pages    []WorkerPage    `json:"pages,omitempty"`
 	Pictures []WorkerPicture `json:"pictures,omitempty"`
 	Next     string          `json:"next,omitempty"`
@@ -67,6 +68,7 @@ func denyWorkerNotes(w http.ResponseWriter) {
 }
 
 type workingStore interface {
+	PreviousNotes(context.Context, restjobs.AttemptHandle, string, string, string, bool) ([]restjobs.ScannedNote, []restjobs.NoteFile, bool, error)
 	WorkingCopy(context.Context, restjobs.AttemptHandle, string) ([]restjobs.ScannedNote, []restjobs.NoteFile, bool, error)
 	WorkingPicture(context.Context, restjobs.AttemptHandle, string) (restjobs.NoteFile, error)
 	CheckWorkingNotes(context.Context, restjobs.AttemptHandle) error
@@ -138,6 +140,8 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 		remoteAttemptRequest
 		Notebook string `json:"notebook"`
 		Working  bool   `json:"working"`
+		Previous string `json:"previous"`
+		Before   bool   `json:"before"`
 		Cursor   string `json:"cursor,omitempty"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &req, maxRemoteWorkerRequestBytes) {
@@ -146,7 +150,7 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 	ctx := r.Context()
 	reader, supported := store.(readingStore)
 	attempt, ok := remoteAttemptHandle(jobID, req.remoteAttemptRequest)
-	if !ok || req.Cursor != "" && !projectsfolder.ValidPagePath(req.Cursor) {
+	if !ok || req.Before && req.Previous == "" || !req.Working && req.Previous != "" || req.Cursor != "" && !projectsfolder.ValidPagePath(req.Cursor) {
 		denyWorkerNotes(w)
 		return
 	}
@@ -166,7 +170,15 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 		allowed = func() bool { return s.CheckWorkingNotes(ctx, attempt) == nil }
-		pages, files, more, err = s.WorkingCopy(ctx, attempt, req.Cursor)
+		if req.Previous != "" {
+			pages, files, more, err = s.PreviousNotes(ctx, attempt, req.Previous, req.Cursor, "", req.Before)
+			if errors.Is(err, projectsfolder.ErrResultMissing) {
+				batch.Settled = true
+				err = nil
+			}
+		} else {
+			pages, files, more, err = s.WorkingCopy(ctx, attempt, req.Cursor)
+		}
 		if errors.Is(err, projectsfolder.ErrNotebookFull) && allowed() {
 			writeError(w, 413, "notebook_full", "Working copies allow 200 notes and 500 pictures.")
 			return
@@ -200,7 +212,7 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 			break
 		}
 		p := WorkerPage{Path: page.Path, Text: []byte(*page.Text), UpdatedAt: page.UpdatedAt}
-		if req.Working {
+		if req.Working && req.Previous == "" {
 			p.ID, p.Version = page.ID, page.Version
 		}
 		batch.Pages = append(batch.Pages, p)
@@ -239,6 +251,7 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 		Notebook string `json:"notebook"`
 		Working  bool   `json:"working"`
 		File     string `json:"file"`
+		Previous string `json:"previous"`
 		Offset   int    `json:"offset"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &req, maxRemoteWorkerRequestBytes) {
@@ -247,7 +260,7 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 	ctx := r.Context()
 	reader, supported := store.(readingStore)
 	attempt, ok := remoteAttemptHandle(jobID, req.remoteAttemptRequest)
-	if !ok || !projectsfolder.ValidPictureName(req.File) || req.Offset < 0 {
+	if !ok || !req.Working && req.Previous != "" || !projectsfolder.ValidPictureName(req.File) || req.Offset < 0 {
 		denyWorkerNotes(w)
 		return
 	}
@@ -260,8 +273,18 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 			return
 		}
 		allowed = func() bool { return s.CheckWorkingNotes(ctx, attempt) == nil }
-		file, e := s.WorkingPicture(ctx, attempt, req.File)
-		if e != nil || req.Notebook != "" || h.config.FileStore == nil || file.Size > projectsfolder.MaxPictureBytes {
+		var file restjobs.NoteFile
+		if req.Previous != "" {
+			_, files, _, e := s.PreviousNotes(ctx, attempt, req.Previous, "", req.File, false)
+			if e != nil || len(files) != 1 {
+				denyWorkerNotes(w)
+				return
+			}
+			file = files[0]
+		} else {
+			file, err = s.WorkingPicture(ctx, attempt, req.File)
+		}
+		if err != nil || req.Notebook != "" || h.config.FileStore == nil || file.Size > projectsfolder.MaxPictureBytes {
 			denyWorkerNotes(w)
 			return
 		}

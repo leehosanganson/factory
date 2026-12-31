@@ -272,7 +272,7 @@ func scanPostgresSnapshot(row interface{ Scan(...any) error }) (Snapshot, error)
 	}
 	if evidenceJSON.Valid {
 		var evidence VerificationEvidence
-		if json.Unmarshal([]byte(evidenceJSON.String), &evidence) != nil || validateVerificationEvidence(evidence) != nil {
+		if json.Unmarshal([]byte(evidenceJSON.String), &evidence) != nil || !validStoredEvidence(evidence) {
 			return Snapshot{}, errors.New("invalid persisted verification evidence")
 		}
 		snap.Verification = &evidence
@@ -1905,7 +1905,14 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return errors.New("record remote publication retry identity")
 		}
 	}
-	if settings.Criteria != nil {
+	var proposal bool
+	if threadID != "" && status == StatusSucceeded && !replyJob && publication == nil {
+		proposal, err = proposalEvidence(ctx, tx, a, &evidence)
+		if err != nil {
+			return err
+		}
+	}
+	if settings.Criteria != nil || proposal {
 		encoded, err = json.Marshal(evidence)
 		if err != nil {
 			return ErrInvalidInput

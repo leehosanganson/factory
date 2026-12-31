@@ -1,0 +1,97 @@
+package runtime
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/leehosanganson/factory/internal/harness"
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
+	"github.com/leehosanganson/factory/internal/sandbox"
+	restserver "github.com/leehosanganson/factory/internal/server"
+)
+
+const workingNotesRoot = "working-notes"
+
+// The native Worker owns the results lock. Nothing here is a reusable checkout,
+// including the agent state and reading copies beside the writable directory.
+func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, resultsBase string) error {
+	timeout, _ := time.ParseDuration(config.Limits.JobTimeout)
+	ctx, stop := context.WithTimeout(jobCtx, timeout)
+	defer stop()
+	job := claim.Job
+	base := filepath.Join(resultsBase, workingNotesRoot)
+	if len(job.Request.Sources) > 0 || job.Request.WebResearch || os.MkdirAll(base, 0700) != nil {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureStart)
+	}
+	output, err := os.MkdirTemp(base, "run-")
+	if err != nil {
+		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureWorkspace)
+	}
+	defer os.RemoveAll(output)
+	claim.noteClient = client
+	evidence := notebookCheckPlan().evidence()
+	var reply harness.Reply
+	var agentErr error
+	result, err := client.withWorkingNotes(ctx, claim.Attempt, output, func(dir string, report *sandbox.NoteReport) error {
+		agent, sandboxed := runner.(sandboxAgent)
+		notesDir, intro, notes := notesForAgent(ctx, config, claim, output, sandboxed)
+		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
+		if previous := claim.NotebookFollowup; previous != nil {
+			reference := cmp.Or(notesDir, filepath.Join(output, "references"))
+			missing, err := claim.previousNotes(ctx, reference, previous.Previous)
+			if err != nil {
+				return errWorkingCopy
+			}
+			if missing {
+				request = notebookFreshFollowupPrompt(job.ID, job.Request.Task)
+			} else {
+				notesDir = reference
+				seen := notesDir
+				if sandboxed {
+					seen = sandbox.AgentNotesDir
+				}
+				request = fmt.Sprintf("An earlier change is still waiting for review. Compare %[1]s/before/ with %[1]s/after/. Carry its changes forward where needed, including new pages. Copy needed pictures from %[1]s/pages/ to pages/. Do not edit %[1]s/.\n\n", filepath.Join(seen, projectsfolder.FollowupDirName)) + request
+			}
+		}
+		state := filepath.Join(output, "state")
+		if os.Mkdir(state, 0700) != nil {
+			return errWorkingCopy
+		}
+		if sandboxed {
+			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx, notebook: report}
+		}
+		prompt := briefPrompt(claim) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
+		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes), Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
+		reply, agentErr = runHarnessTask(ctx, runner, task)
+		evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
+		evidence.Run = runSummary(task, sandboxed, func(text string) string { return redactAttemptSecrets(text, client, claim) })
+		return agentErr
+	})
+	switch {
+	case ctx.Err() != nil:
+		err = ctx.Err()
+		evidence.Failure = restjobs.FailureTimeout
+	case agentErr != nil:
+		evidence.Failure = restjobs.FailureUnknown
+		if _, ok := runner.(*sandboxTurns); ok {
+			reply.Text = "The agent did not finish, or its sandbox could not return the notes. No notes were changed. If this happens every time, update the sandbox image."
+		}
+	case err != nil:
+		evidence.Failure = restjobs.FailureSave
+		if errors.Is(err, errWorkingCopy) {
+			evidence.Failure = restjobs.FailureStart
+		}
+		reply = harness.Reply{Text: err.Error()}
+	case len(result.omitted) > 0:
+		reply.Text = result.warning(client, claim) + "\n" + reply.Text
+	}
+	reply = cleanTaskReply(reply, restjobs.MaxTaskReplyBytes, client, claim)
+	evidence.Reply, evidence.ReplyTruncated = sandbox.ProofText(reply.Text, false), reply.Truncated
+	return finishRemoteExecution(parent, cancel, heartbeat, config, client, claim, evidence, err)
+}

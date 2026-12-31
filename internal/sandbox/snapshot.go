@@ -65,7 +65,13 @@ func BuildSnapshot(ctx context.Context, project string, spec JobSpec, stateDir, 
 	if spec.TextOnly {
 		return Snapshot{Files: []SourceFile{job}}, nil
 	}
-	files, skipped, err := ProjectFiles(ctx, project)
+	var files []SourceFile
+	var skipped []Skipped
+	if spec.Notebook {
+		files, err = TreeFiles(project)
+	} else {
+		files, skipped, err = ProjectFiles(ctx, project)
+	}
 	if err != nil {
 		return Snapshot{}, err
 	}
