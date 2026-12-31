@@ -81,7 +81,11 @@ func (h *Handler) servePicture(w http.ResponseWriter, r *http.Request, person vi
 	case err != nil:
 		return // The request ended first.
 	}
-	w.Header().Set("Content-Type", projectsfolder.PictureContentType(key.file))
+	writePicture(w, key.file, data)
+}
+
+func writePicture(w http.ResponseWriter, file string, data []byte) {
+	w.Header().Set("Content-Type", projectsfolder.PictureContentType(file))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")

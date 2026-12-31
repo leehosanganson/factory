@@ -2068,6 +2068,7 @@
       "get": {
         "operationId": "reviewNoteResult",
         "summary": "Review note result",
+        "description": "For a PostgreSQL notebook the response includes pictures and full note versions instead of regions. Only a complete proposal for the successful attempt is visible to an authorized sender or operator. Database reviews are read-only.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},
@@ -6055,6 +6056,17 @@
           "after": {"type": "string"}
         }
       },
+      "ReviewNoteVersion": {
+        "type": "object",
+        "nullable": true,
+        "required": ["id", "path", "text", "version"],
+        "properties": {
+          "id": {"type": "string"},
+          "path": {"type": "string"},
+          "text": {"type": "string"},
+          "version": {"type": "integer", "format": "int64"}
+        }
+      },
       "ReviewPage": {
         "type": "object",
         "required": ["path", "title", "status", "regions"],
@@ -6063,7 +6075,13 @@
           "title": {"type": "string"},
           "status": {"type": "string"},
           "problem": {"type": "string"},
-          "regions": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewRegion"}}
+          "regions": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewRegion"}},
+          "original": {"$ref": "#/components/schemas/ReviewNoteVersion"},
+          "current": {"$ref": "#/components/schemas/ReviewNoteVersion"},
+          "occupied": {"$ref": "#/components/schemas/ReviewNoteVersion"},
+          "proposed": {"type": "string", "nullable": true, "description": "Database only. Full proposed Markdown, null on removal. Path is the target, or original path for a removal. Status is added, changed, renamed or removed."},
+          "combined": {"type": "string", "nullable": true, "description": "Database only. Merged Markdown, null for a removal or when choice is true."},
+          "choice": {"type": "boolean", "description": "Database only. Show both versions instead of automatically combining. Current can name a conflicting occupant for an addition; occupied identifies a blocked rename."}
         }
       },
       "ReviewResult": {
@@ -6072,6 +6090,7 @@
         "properties": {
           "kept": {"type": "boolean"},
           "pages": {"type": "array", "items": {"$ref": "#/components/schemas/ReviewPage"}},
+          "pictures": {"type": "array", "description": "Database only. New pictures available from the result pictures/after route.", "items": {"$ref": "#/components/schemas/NotebookPicture"}},
           "truncated": {"type": "boolean"},
           "truncated_reason": {"type": "string"},
           "agent": {"type": "string"},

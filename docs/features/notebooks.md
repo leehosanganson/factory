@@ -267,6 +267,14 @@ A ticket's run records which notes its agent was given, also when it failed, was
 
 ## Reviewing agent results
 
+For PostgreSQL notes, the sender or an operator with access can read a completed proposal from a successful run at `GET /v1/folder/notebooks/{notebook}/results/{job}`. The Controller does not ask a Worker. A missing proposal or a result the caller cannot see gives the same 404. This is read-only: the actions below still apply only to folder notebooks.
+
+A database review includes `pictures` (new file names and sizes) and `pages`. Each page has a `status` of `added`, `changed`, `renamed` or `removed`. Read the whole texts instead of `regions`. Compare `original` (the copy the agent got) and `current` (what is saved now) with `path` and `proposed` (the agent's path and text). A missing version is null, not an empty note. A new note can have a current occupant; a rename to a taken name shows that other note as `occupied`.
+
+When Git can combine the edits, `combined` is the text to keep. When `choice` is true, show both versions instead. This includes overlapping edits, a note renamed or removed since the run started, a taken name, a removal after someone edited the note, or a combined text over 256 KB. An uncontested removal has `choice: false` and no combined text. Read pictures under the same result at `pictures/before/{file}` for the copy the agent got or `pictures/after/{file}` for the proposal. These calls check access again and do not publish pictures.
+
+### Folder notebook results
+
 Everyone who can open a result sees the agent’s display name (`agent`), the AI service (`run.service_label`), the model (`run.model`) and whether the agent ran in a sandbox or directly on the server (`run.isolation`), when known. Notebooks are open to all members, and the Users page already names the AI service and model for everyone. This does not change who can open the result. Notebook jobs skip automatic checks (`checks_skipped: true`), so read the changes before keeping them. Older results can lack run or check details.
 
 A hand-off creates a request on the sender's board through `POST /v1/threads`. Only the sender or an operator can read its result or act on it under `/v1/folder/notebooks/{notebook}/results/{job}` (Keep, Discard, restore-before, combine or choose). Other submitters get 404. Sending more instructions uses the existing sender-only Thread controls. An agent's changes do not update the shared pages until a person keeps them.
