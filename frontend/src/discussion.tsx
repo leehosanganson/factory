@@ -429,8 +429,8 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     const steer = entry.kind === 'steer_note' ? ' steer-state' : '';
     const mark = delivery && deliveryMarks[delivery];
     const body = entry.kind === 'request' ? requestWords(entry.body, thread.title ?? '') : entry.body;
-    // A hand-off can repeat just the title. Files and pictures are Markdown in the remaining body.
-    if (entry.kind === 'request' && entry !== request && !body.trim()) return null;
+    // A hand-off can repeat just the title. The first request stays: it names who made the ticket and can hold its buttons. Files and pictures are Markdown in the remaining body.
+    if (entry.kind === 'request' && entry.id !== request?.id && !body.trim()) return null;
     const byline = reply ? <><Face className="comment-avatar agent" name={person} agent captioned/>{person}</> :
       entry.author_kind === 'person' ? <><Face className="comment-avatar" name={person} captioned/>{person}</> :
       <AgentChip name={job?.agent || entry.author_name || 'Any agent'} />;

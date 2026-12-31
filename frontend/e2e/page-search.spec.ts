@@ -249,7 +249,7 @@ test('a failed search says so in one line and leaves the commands usable', async
   await box(page).fill('x'.repeat(201));
   await expect(menu(page).getByText('Use up to 200 characters to search pages.', { exact: true })).toBeVisible();
   await box(page).fill('notebooks');
-  await expect(menu(page).getByText(outdated, { exact: true })).toBeVisible();
+  await expect(menu(page).getByRole('paragraph').filter({ hasText: outdated })).toBeVisible();
   await box(page).fill('goals');
   await expect(menu(page).getByText('Could not search pages. Try again.', { exact: true })).toBeVisible();
   await expect(menu(page).locator('[data-message]')).toHaveCount(1);
