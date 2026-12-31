@@ -86,6 +86,9 @@ function AgentOption({ agent, option, checked, pick, start, inspecting, inspect 
     return () => observer.disconnect();
   }, [inspecting]);
   const { report, profileFailed } = useAgentProfile(agent.name, visible || inspecting);
+  // The room for the button stays after a report goes, so a tap meant for the button never picks the agent.
+  const [hadReport, setHadReport] = useState(false);
+  if (report && !hadReport) setHadReport(true);
   const missing = report?.stale || profileFailed ? 0 : report?.items?.filter(item => item.state === 'missing').length;
   const returning = useRef(false);
   useLayoutEffect(() => {
@@ -101,7 +104,7 @@ function AgentOption({ agent, option, checked, pick, start, inspecting, inspect 
     <ToolsAndSkills compact report={report} failed={profileFailed || !report} loading={false}/>
     <button type="button" className="main" disabled={option.disabled || (checked && !start)} onClick={pick}>{start ? 'Start' : 'Assign'}</button>
   </div>;
-  return <div ref={row} className="assignee-agent">
+  return <div ref={row} className="assignee-agent" data-tools={hadReport || undefined}>
     <PickOption start={start} option={option} checked={checked} pick={pick}/>
     {report && <IconButton ref={inspectButton} role="menuitem" icon="info" label={'Tools and skills for ' + agent.label}
       aria-description={missing ? missing + ' missing' : undefined} onClick={() => inspect(true)}>

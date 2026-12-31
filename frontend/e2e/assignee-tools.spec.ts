@@ -220,3 +220,28 @@ test('a long list refreshes without assigning or counting old results', async ({
   await expect(page.getByRole('menuitemradio', { name: /Claude/ })).toBeVisible();
   expect(state.created).toEqual([]);
 });
+
+for (const place of ['new ticket', 'ticket'] as const) test(`agents without a tools report show their whole name and job: ${place}`, async ({ page }, info) => {
+  const team = [['Designer', 'Screens and design'], ['Builder', 'Features and fixes'], ['Product', 'What is worth building']]
+    .map(([label, role], index) => ({ ...agents[0], id: `agent-${index}`, name: `agent-${index}`, label, role, ready: true }));
+  await mockTickets(page, [todoRow('draft', 'Draft the January newsletter')], undefined, team);
+  await page.route('**/threads/draft/entries?*', route => route.fulfill({ json: { entries: [] } }));
+  await page.route('**/ui/api/v1/agents/agent-*', route => route.fulfill({ json: {} }));
+  await signIn(page, info);
+  if (place === 'ticket') {
+    await page.locator('[data-thread-id="draft"]').click();
+    await page.locator('#thread-assignee').click();
+  } else {
+    await page.keyboard.press('c');
+    await page.getByRole('dialog').getByRole('button', { name: /^Assignee/ }).click();
+  }
+  for (const { label, role } of team) {
+    const row = page.getByRole('menuitemradio', { name: new RegExp(label) });
+    await expect(row).toBeVisible();
+    const cut = await row.evaluate(element => [...element.querySelectorAll<HTMLElement>('.assignee-option-name, .agent-role')].some(part => part.scrollWidth > part.clientWidth));
+    expect(cut, `${role} is cut off`).toBe(false);
+    const lines = await row.locator('.assignee-option-name').evaluate(name => { const range = document.createRange(); range.selectNode(name.firstChild!); return range.getClientRects().length; });
+    expect(lines, `${label} is on one line`).toBe(1);
+  }
+  await page.screenshot({ path: info.outputPath('menu.png') });
+});
