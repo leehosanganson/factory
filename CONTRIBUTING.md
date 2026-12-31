@@ -147,7 +147,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 
 | Changed files | Checks |
 | --- | --- |
-| Documents only | None of the tests. A few documents are read by tests, such as the OpenAPI file; those run the tests that read them. |
+| Documents only | Ordinary `.md` files anywhere skip the build and test suites. PR format and CI result checks still run. Documents read by tests or embedded in the app (such as workflow prompts and notebook templates) still trigger the relevant checks. |
 | Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL and sandbox tests, user journeys, the end-to-end suite, and the browser tests that read answers of the real server. |
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, user journeys and the end-to-end suite. |
 | Both, or anything else | Everything. |

@@ -100,7 +100,22 @@ assert_path style-direction docs/ux/taste.md 'build=true server=false web=false'
 assert_path agent-guide AGENTS.md "$none"
 assert_path agent-skill .agents/skills/ui-design/SKILL.md "$none"
 assert_path issue-template .github/ISSUE_TEMPLATE/feature.md "$none"
-assert_path nested-readme frontend/README.md "$all"
+assert_path claude-guide CLAUDE.md "$none"
+assert_path pr-template .github/PULL_REQUEST_TEMPLATE.md "$none"
+assert_path nested-readme frontend/README.md "$none"
+assert_path embedded-prompt internal/workflow/prompts/implement.md "$server"
+assert_path notebook-template internal/projectsfolder/templates/blank/pages/welcome.md "$server"
+assert_path embedded-asset internal/web/assets/README.md "$all"
+
+new_repo markdown-only
+add_and_commit CLAUDE.md
+add_and_commit .github/PULL_REQUEST_TEMPLATE.md
+classify "$none"
+
+new_repo markdown-and-screen
+add_and_commit CLAUDE.md
+add_and_commit frontend/src/change.tsx
+classify "$web"
 
 new_repo server-and-screen
 add_and_commit internal/api/change.go
@@ -192,7 +207,7 @@ classify "$all"
 
 assert_path other-workflow .github/workflows/release.yml "$all"
 assert_path other-script .github/workflows/new-helper.sh "$all"
-assert_path ci-test-doc .github/workflows/README.md "$all"
+assert_path ci-test-doc .github/workflows/README.md "$none"
 
 new_repo mixed-docker-and-go
 add_and_commit Dockerfile

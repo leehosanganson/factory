@@ -14,7 +14,10 @@ classify_path() {
     docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true consumers=internal/localstack/prepare_test.go ;;
     docs/ux/taste.md) build=true ;;
 
-    docs/* | README.md | AGENTS.md | CONTRIBUTING.md | LICENSE | .agents/* | .github/ISSUE_TEMPLATE/*) ;;
+    # These Markdown files are embedded in the binaries, not just documentation.
+    internal/workflow/prompts/*.md | internal/projectsfolder/templates/*.md) build=true server=true ;;
+    internal/web/assets/*.md) build=true server=true web=true ;;
+    *.md | docs/* | LICENSE | .agents/* | .github/ISSUE_TEMPLATE/*) ;;
 
     # Parts of the web app that Go tests read.
     frontend/src/notebook-api.ts) build=true server=true web=true consumers=internal/jobs/notebook_limitation_test.go ;;
