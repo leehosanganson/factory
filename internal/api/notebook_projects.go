@@ -687,7 +687,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 
 // serveNotebookResult answers the review of an agent result in a notebook, and its Keep,
 // Discard and restore-before actions. The job must be a succeeded job of this notebook. The
-// Worker checks the saved result itself, so a result that is gone is answered there.
+// current home checks the saved result itself.
 func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, route notebookRoute, caller restserver.Principal) {
 	principal := caller.ID
 	if !remoteJobIDPattern.MatchString(route.result) {
@@ -700,6 +700,21 @@ func (h *Handler) serveNotebookResult(w http.ResponseWriter, r *http.Request, ro
 		(caller.Role == "submitter" && job.Submitter != principal) {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
 		return
+	}
+	if route.resultAction == "" {
+		homes, err := notebookHomes(r.Context(), h.notes, route.name)
+		if err != nil {
+			writePageAnswer(w, nil, err)
+			return
+		}
+		if len(homes) > 0 {
+			if homes[0].Copying {
+				writePageAnswer(w, nil, errNotebookMoving)
+				return
+			}
+			h.reviewDatabaseResult(w, r, route, job, person)
+			return
+		}
 	}
 	if route.picture != "" {
 		h.servePicture(w, r, person, pictureKey{notebook: route.name, file: route.picture, result: route.result[:8], before: route.before})

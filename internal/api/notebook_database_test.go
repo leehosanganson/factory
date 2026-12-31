@@ -332,6 +332,10 @@ func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 			if method != http.MethodGet {
 				body = "{}"
 			}
+			if method == "GET" && strings.Contains(spec.pattern, "/results/") {
+				s.want(404, "not_found", method, path, body)
+				continue
+			}
 			s.want(422, "not_available", method, path, body)
 		}
 	}

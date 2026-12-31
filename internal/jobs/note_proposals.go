@@ -257,21 +257,54 @@ func addProposal(ctx context.Context, tx *sql.Tx, a AttemptHandle, c ProposedNot
 type ReviewNote struct {
 	ID, Operation, Path string
 	Original, Current   *NoteContent
+	Occupied            *NoteContent
 	Proposed            *string
 }
 type NoteContent struct {
-	ID, Path, Text string
-	Version        int64
+	ID      string `json:"id"`
+	Path    string `json:"path"`
+	Text    string `json:"text"`
+	Version int64  `json:"version"`
+}
+
+// Only the attempt that finished the job can supply a review. Never fall back to an older complete copy.
+const reviewSnapshot = ` FROM factory_note_snapshots s
+ JOIN factory_rest_worker_ownership o USING(job_id,generation)
+ JOIN factory_jobs j ON j.id=s.job_id
+ JOIN factory_notebook_homes h ON h.notebook=s.notebook
+ WHERE s.job_id=$1 AND s.notebook=$2 AND s.complete AND j.status='succeeded'
+ AND h.home='database' AND h.state='ready'`
+
+func (s *PostgresStore) ReviewProposal(ctx context.Context, job, notebook string) ([]ReviewNote, []NoteFile, error) {
+	return s.noteProposal(ctx, job, 0, notebook)
+}
+
+func (s *PostgresStore) ReviewPicture(ctx context.Context, job, notebook, name string, before bool) (file NoteFile, err error) {
+	// A new picture cannot replace one in the snapshot.
+	err = s.db.QueryRowContext(ctx, `WITH review AS (SELECT s.job_id,s.generation`+reviewSnapshot+`)
+ SELECT object_key,name,size_bytes,sha256 FROM review JOIN factory_note_proposal_pictures USING(job_id,generation)
+ WHERE name=$3 AND stored AND NOT $4
+ UNION ALL SELECT object_key,name,size_bytes,sha256 FROM review JOIN factory_note_snapshot_pictures USING(job_id,generation)
+ JOIN factory_note_files USING(object_key) WHERE name=$3`, job, notebook, name, before).Scan(&file.Key, &file.Name, &file.Size, &file.SHA256)
+	return
 }
 
 func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, []NoteFile, error) {
+	return s.noteProposal(ctx, job, generation, "")
+}
+
+func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation int64, notebook string) ([]ReviewNote, []NoteFile, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	var notebook string
-	if err := tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook); err != nil {
+	if notebook != "" {
+		err = tx.QueryRowContext(ctx, `SELECT s.generation`+reviewSnapshot, job, notebook).Scan(&generation)
+	} else {
+		err = tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook)
+	}
+	if err != nil {
 		return nil, nil, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(r.note_id,''),r.operation,r.path,r.body,p.version,p.path,b.body FROM factory_note_proposals r
@@ -306,6 +339,13 @@ func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation
 		return nil, nil, err
 	}
 	defer current.Close()
+	// A swap is not a name collision when considering the whole proposal.
+	vacated := make(map[string]bool)
+	for _, r := range changes {
+		if r.Operation == "rename" || r.Operation == "remove" {
+			vacated[r.ID] = true
+		}
+	}
 	for current.Next() {
 		var n NoteContent
 		if err := current.Scan(&n.ID, &n.Path, &n.Text, &n.Version); err != nil {
@@ -314,6 +354,8 @@ func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation
 		for i, r := range changes {
 			if n.ID == r.ID || r.ID == "" && projectsfolder.SamePageFile(n.Path, r.Path) {
 				changes[i].Current = &n
+			} else if r.Operation == "rename" && !vacated[n.ID] && projectsfolder.SamePageFile(n.Path, r.Path) {
+				changes[i].Occupied = &n
 			}
 		}
 	}

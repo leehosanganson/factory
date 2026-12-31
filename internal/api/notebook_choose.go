@@ -104,25 +104,17 @@ func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name stri
 	}
 	var review struct {
 		projectsfolder.ReviewResult
-		Agent         string            `json:"agent,omitempty"`
-		Run           *ownerRun         `json:"run,omitempty"`
-		ChecksSkipped bool              `json:"checks_skipped,omitempty"`
-		Combined      map[string]string `json:"combined,omitempty"`
-		Sources       []string          `json:"sources,omitempty"`
-		CombineJob    string            `json:"combine_job,omitempty"`
+		reviewDetails
+		Combined   map[string]string `json:"combined,omitempty"`
+		Sources    []string          `json:"sources,omitempty"`
+		CombineJob string            `json:"combine_job,omitempty"`
 	}
 	// Only the saved Job supplies run details, never the Worker's review payload.
 	if err := json.Unmarshal(data, &review.ReviewResult); err != nil {
 		writeError(w, http.StatusInternalServerError, "notebook_failed", notebookFailedMessage)
 		return
 	}
-	// Everyone who can open this review sees the same labels. Notebooks are shared
-	// with all teammates and the hand-off already names the AI service for everyone.
-	review.Agent = agentLabel(job.ClaimedAgent, h.agentStatuses())
-	if evidence := job.Verification; evidence != nil {
-		review.Run = projectRun(evidence.Run)
-		review.ChecksSkipped = slices.Contains(evidence.Limitations, restjobs.LimitationNotebookChecksSkipped)
-	}
+	review.reviewDetails = h.reviewDetails(job)
 	if combine := job.Request.Combine; combine != nil {
 		review.Combined = map[string]string{"request": combine.Request}
 	}
@@ -134,6 +126,21 @@ func (h *Handler) reviewResult(w http.ResponseWriter, r *http.Request, name stri
 	}
 	review.CombineJob = pending
 	writeJSON(w, http.StatusOK, review)
+}
+
+type reviewDetails struct {
+	Agent         string    `json:"agent,omitempty"`
+	Run           *ownerRun `json:"run,omitempty"`
+	ChecksSkipped bool      `json:"checks_skipped,omitempty"`
+}
+
+func (h *Handler) reviewDetails(job restjobs.Snapshot) reviewDetails {
+	review := reviewDetails{Agent: agentLabel(job.ClaimedAgent, h.agentStatuses())}
+	if evidence := job.Verification; evidence != nil {
+		review.Run = projectRun(evidence.Run)
+		review.ChecksSkipped = slices.Contains(evidence.Limitations, restjobs.LimitationNotebookChecksSkipped)
+	}
+	return review
 }
 
 // withReviewField adds one field to a review. Data that is not a JSON object is returned unchanged.
