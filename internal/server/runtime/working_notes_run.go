@@ -80,7 +80,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	case agentErr != nil:
 		evidence.Failure = restjobs.FailureUnknown
 		if _, ok := runner.(*sandboxTurns); ok {
-			reply.Text = "The sandbox could not return the notes. Check that the sandbox image supports database notes."
+			reply.Text = "The agent did not finish, or its sandbox could not return the notes. No notes were changed. If this happens every time, update the sandbox image."
 		}
 	case err != nil:
 		evidence.Failure = restjobs.FailureSave

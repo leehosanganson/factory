@@ -174,7 +174,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		checkStart = restworker.CleanProjectCommit(ctx, r.project, "HEAD")
 	}
 	var base map[string]fileState
-	notebook := sandbox.Notebook{}
+	notebook, unchanged := sandbox.Notebook{}, map[string]string{}
 	if r.spec.Notebook {
 		pages := filepath.Join(r.project, "pages")
 		if err := os.MkdirAll(pages, 0700); err != nil {
@@ -188,6 +188,17 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 			f, err := os.Open(file.Path)
 			if err != nil {
 				return err
+			}
+			// Pictures can be larger together than a result may be, so an unchanged one goes back as its checksum.
+			if file.Name != "pages" && !strings.HasSuffix(file.Name, ".md") {
+				hash := sha256.New()
+				_, err := io.Copy(hash, f)
+				f.Close()
+				if err != nil {
+					return err
+				}
+				unchanged[file.Name] = fmt.Sprintf("%x", hash.Sum(nil))
+				continue
 			}
 			defer f.Close()
 			notebook[file.Name] = f
@@ -242,14 +253,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 			return err
 		}
 		defer root.Close()
-		data, err := json.Marshal(report)
-		if err != nil {
-			return err
-		}
-		files := []resultFile{{name: "notebook/report.json", data: data}}
-		if !out.budget.take(files, sandbox.ResultLimits()) || out.holdsSecret(data) {
-			return sandbox.ErrUnsafe
-		}
+		var files []resultFile
 		for i, e := range report.Entries {
 			if out.holdsSecret([]byte(e.Path)) {
 				return sandbox.ErrUnsafe
@@ -258,13 +262,28 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 				continue
 			}
 			file, ok, err := readRegular(root, e.Path, e.Size)
-			if err != nil || !ok || out.holdsSecret(file.data) || !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+			if err != nil || !ok {
+				return sandbox.ErrUnsafe
+			}
+			if sum := fmt.Sprintf("%x", sha256.Sum256(file.data)); unchanged[e.Path] == sum {
+				report.Entries[i].SHA256 = sum
+				continue
+			}
+			if out.holdsSecret(file.data) || !out.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
 				return sandbox.ErrUnsafe
 			}
 			file.name = fmt.Sprintf("notebook/%d", i)
 			files = append(files, file)
 		}
-		out.files = append(out.files, files...)
+		data, err := json.Marshal(report)
+		if err != nil {
+			return err
+		}
+		index := resultFile{name: "notebook/report.json", data: data}
+		if len(data) > sandbox.MaxNoteReportBytes || !out.budget.take([]resultFile{index}, sandbox.ResultLimits()) || out.holdsSecret(data) {
+			return sandbox.ErrUnsafe
+		}
+		out.files = append(append(out.files, files...), index)
 	}
 	if task.TextOnly || r.spec.Notebook {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}

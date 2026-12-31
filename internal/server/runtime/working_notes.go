@@ -212,6 +212,10 @@ func scanWorkingNotes(ctx context.Context, dir string, before map[string]working
 		}
 		_, existing := before[path]
 		if old == "" && !existing && projectsfolder.ValidPictureName(name) {
+			if entry.SHA256 != "" && pictures[name] == entry.SHA256 {
+				seen[name] = true
+				continue
+			}
 			data, _, err := readWorkingFile(root, entry.Source, projectsfolder.MaxPictureBytes)
 			sum := fmt.Sprintf("%x", sha256.Sum256(data))
 			if original, ok := pictures[name]; ok {

@@ -3,6 +3,7 @@ package runtime
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	restapi "github.com/leehosanganson/factory/internal/api"
@@ -39,6 +40,7 @@ func TestPostgresNotebookReport(t *testing.T) {
 			{"move", "mv pages/a.md pages/b.md; printf C > pages/a.md", "new", "A", false},
 			{"link", "rm pages/a.md; ln -s b.md pages/a.md; printf C > pages/b.md", "A", "B", true},
 			{"ignore", "echo draft.md > .gitignore; printf C > pages/draft.md", "A", "B", false},
+			{"pictures", "printf C > pages/a.md; printf x > pages/p0.png", "AC", "B", false},
 			{"last", "test ! -e .git; rm pages/*.md; test -z \"$(ls -A pages)\"", "", "", false},
 			{"reference", `test ! -e .factory-followup; test "$(cat "$REF/after/pages/a.md")" = prior; mv pages/a.md "$REF/"`, "A", "B", false},
 			{"unclaimed", "rm pages/a.md; printf C > pages/a.md", "new", "B", false},
@@ -59,7 +61,8 @@ func TestPostgresNotebookReport(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+				store := filestore.NewFolder(t.TempDir())
+				h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: store})
 				check(err)
 				s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
 				check(s.CreateNotebook(ctx, "widget", "Widget"))
@@ -72,6 +75,17 @@ func TestPostgresNotebookReport(t *testing.T) {
 					n, e := s.CreateNote(ctx, "widget", "pages/"+strings.ToLower(letter)+".md", letter, restjobs.NoteChange{Actor: projectsfolder.ActorYou})
 					check(e)
 					ids[letter] = n.ID
+				}
+				if tc.name == "pictures" {
+					// Together more than a sandbox may return.
+					for i := range 8 {
+						data := append([]byte("\x89PNG\r\n\x1a\n"), bytes.Repeat([]byte{byte(i)}, 9<<20)...)
+						key := filestore.NewKey()
+						size, sum := int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data))
+						check(s.BeginNoteFile(ctx, restjobs.NoteFile{Key: key, Notebook: "widget", Kind: restjobs.NotePicture, Name: fmt.Sprintf("p%d.png", i), Size: size, SHA256: sum}))
+						check(store.Put(ctx, key, bytes.NewReader(data), size, sum))
+						check(s.PublishNoteFile(ctx, key))
+					}
 				}
 				thread, _, err := s.AdmitSessionThreadAs("first", "admin", restjobs.Request{Repository: "widget", Task: "edit"})
 				check(err)
@@ -209,6 +223,9 @@ echo '{"type":"result","subtype":"success","result":"done"}'
 						t.Error("missing image warning")
 					}
 				} else {
+					if tc.name == "pictures" && !strings.Contains(job.Verification.Reply, "Not included: p0.png (existing pictures cannot be changed)") {
+						t.Errorf("unexpected reply %q", job.Verification.Reply)
+					}
 					changes, _, _, e := s.ReviewProposal(ctx, job.ID, "widget")
 					check(e)
 					var decisions []restjobs.NoteDecision

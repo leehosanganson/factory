@@ -11,9 +11,14 @@ import (
 // Keep deleted inodes alive until collection so new files cannot reuse their identities.
 type Notebook map[string]*os.File
 
+// MaxNoteReportBytes bounds what a hostile report can make the Worker allocate while decoding it.
+const MaxNoteReportBytes = 1 << 20
+
+// NoteEntry has a SHA256 instead of its bytes when the file is as it was before the turn.
 type NoteEntry struct {
 	Path, Original, Kind string
 	Size                 int64
+	SHA256               string `json:",omitempty"`
 	Source               string `json:"-"`
 }
 type NoteReport struct {
@@ -79,7 +84,7 @@ func (e NoteEntry) Regular() bool {
 
 func ReadNoteReport(bundle Bundle) (NoteReport, error) {
 	var r NoteReport
-	data, ok, err := readBundleFile(bundle, "notebook/report.json", ResultLimits().MaxFileBytes)
+	data, ok, err := readBundleFile(bundle, "notebook/report.json", MaxNoteReportBytes)
 	if err != nil || !ok || decodeStrict(data, &r) != nil || len(r.Entries) != r.Count || r.Count > ResultLimits().MaxEntries || len(r.Linked) > ResultLimits().MaxEntries {
 		return r, ErrMalformed
 	}
@@ -99,7 +104,7 @@ func ReadNoteReport(bundle Bundle) (NoteReport, error) {
 		if e.Path == "pages" && (e.Original != "pages" || e.Kind != os.ModeDir.String()) {
 			return r, ErrMalformed
 		}
-		if e.Regular() {
+		if e.Regular() && e.SHA256 == "" {
 			source := fmt.Sprintf("notebook/%d", i)
 			if size, ok := sizes[source]; !ok || size != e.Size {
 				return r, ErrMalformed
