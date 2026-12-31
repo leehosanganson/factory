@@ -37,11 +37,10 @@ export function patchThread(thread: Thread, fields: Partial<Thread>): Thread {
   return { ...thread, backlog: changed && thread.backlog ? false : thread.backlog, state: changed || resetStart ? undefined : thread.state, started_at: resetStart ? undefined : thread.started_at, can_stop: 'status' in fields ? undefined : thread.can_stop, ...fields };
 }
 
-// A saved priority, label list or place holds over every read that started before it was saved, so a slow refresh never
-// puts the old value back for a moment.
-export type SavedFields = Map<string, { fields: Partial<Thread>; order: number }>;
-export const savedAfter = (saved: SavedFields, id: string, order: number) => (saved.get(id)?.order ?? 0) > order;
+// A saved assignee, priority, label list or place holds over every read that started before it was saved, so a slow
+// refresh never puts the old value back. Each write keeps its own order: a later write must not renew an earlier one.
+export type SavedFields = Map<string, { fields: Partial<Thread>; order: number }[]>;
+export const savedAfter = (saved: SavedFields, id: string, order: number) => (saved.get(id)?.at(-1)?.order ?? 0) > order;
 export function withSaved(saved: SavedFields, thread: Thread, order: number) {
-  const row = saved.get(thread.id);
-  return row && order < row.order ? patchThread(thread, row.fields) : thread;
+  return (saved.get(thread.id) ?? []).reduce((row, write) => order < write.order ? patchThread(row, write.fields) : row, thread);
 }

@@ -958,7 +958,7 @@ function App() {
   // applyAssignee shows a saved assignee on the open request and on its board cards. An agent that started work moves
   // the request out of Todo, so the list and the open request are read again.
   function applyAssignee(id: string, fields: Partial<Thread>) {
-    applyFields(id, fields);
+    applySaved(id, fields);
     if (fields.status === undefined && !('owner' in fields && threads.some(row => row.id === id && personWorking(row)))) return;
     void ticketChanged(id);
   }
@@ -969,9 +969,9 @@ function App() {
     setProjectThreads((rows) => rows.map((row) => row.id === id ? patchThread(row, fields) : row));
   }
 
-  // applySaved shows a saved priority, label list or place, and keeps it over reads that started earlier.
+  // applySaved shows a saved assignee, priority, label list or place, and keeps it over reads that started earlier.
   function applySaved(id: string, fields: Partial<Thread>) {
-    savedFields.current.set(id, { fields: { ...savedFields.current.get(id)?.fields, ...fields }, order: ++threadReadOrder.current });
+    savedFields.current.set(id, [...savedFields.current.get(id) ?? [], { fields, order: ++threadReadOrder.current }]);
     applyFields(id, fields);
   }
 
