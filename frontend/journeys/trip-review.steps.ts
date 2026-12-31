@@ -39,7 +39,7 @@ When('I open the trip review', async ({ page, paper }) => {
   await expect(button('Confirm')).toBeDisabled();
   await expect(button('Remove')).toHaveAttribute('aria-pressed', 'true');
   const phone = page.viewportSize()!.width < 600;
-  for (const [name, computer, mobile] of [['Accept all', 95, 100], ['Choose version', 134, 137], ['Keep', 60, 63], ['Drop', 57, 58], ['Remove', 80, 87], ['Keep note', 95, 96], ['Confirm', 81, 186]] as const) {
+  for (const [name, computer, mobile] of [['Accept all', 95, 100], ['Choose version for Packing list', 134, 137], ['Keep', 60, 63], ['Drop', 57, 58], ['Remove', 80, 87], ['Keep note', 95, 96], ['Confirm', 81, 186]] as const) {
     await expectSizes(button(name), { width: phone ? mobile : computer, height: phone ? 44 : 30, radius: 7, text: phone ? 15 : 14 });
   }
   // The icon says new or removed; the words of a whole note stay plain.

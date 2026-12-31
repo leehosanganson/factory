@@ -21,6 +21,13 @@ test('accept all selects every ordinary change, never a version', () => {
   assert.equal(decisions([{ ...conflict, occupied: true }], { two: 'agent' }), undefined);
 });
 
+test('an existing note blocks an addition even without occupied', () => {
+  const added = { ...conflict, status: 'added', current: { path: 'pages/Lake.md', text: 'Already here' } };
+  assert.equal(decisions([added], { two: 'agent' }), undefined);
+  assert.deepEqual(reloadPicks([conflict], { two: 'agent' }, [added], []), {});
+  assert.deepEqual(decisions([added], { two: 'mine' }), [{ id: 'two', seen: 'b', pick: 'mine' }]);
+});
+
 test('reload clears named or newly changed notes and preserves unchanged choices by ID', () => {
   const other = { ...one, id: 'other' };
   const picks = reloadPicks([one, conflict, other], { one: 'drop', two: 'agent', other: 'keep' }, [conflict, { ...other, seen: 'later' }, one], ['one']);

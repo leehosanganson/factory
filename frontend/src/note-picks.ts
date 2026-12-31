@@ -1,8 +1,14 @@
+import { fenceClose, fenceLine, tableEnd, tableStart } from './markdown-lines.ts';
+
 export type Pick = 'keep' | 'drop' | 'mine' | 'agent';
 export type Picks = Record<string, Pick>;
-type Subject = { id: string; seen: string; choice: boolean; occupied?: unknown };
+type Subject<T = unknown> = { id: string; seen: string; choice: boolean; status?: string; current?: T | null; occupied?: T };
 type Decision = { id: string; seen: string; pick: Pick };
 export type Receipt = { kept: boolean; decisions: Decision[] };
+
+export function takenName<T>(page: Subject<T>) {
+  return page.occupied ?? (page.status === 'added' ? page.current : null);
+}
 
 export function acceptAll(pages: Subject[]): Picks {
   return Object.fromEntries(pages.filter(page => !page.choice).map(page => [page.id, 'keep']));
@@ -11,9 +17,10 @@ export function acceptAll(pages: Subject[]): Picks {
 export function decisions(pages: Subject[], picks: Picks): Decision[] | undefined {
   if (!pages.length) return;
   const result: Decision[] = [];
-  for (const { id, seen, choice, occupied } of pages) {
+  for (const page of pages) {
+    const { id, seen, choice } = page;
     const pick = picks[id];
-    if (choice ? pick !== 'mine' && (pick !== 'agent' || occupied) : pick !== 'keep' && pick !== 'drop') return;
+    if (choice ? pick !== 'mine' && (pick !== 'agent' || takenName(page)) : pick !== 'keep' && pick !== 'drop') return;
     result.push({ id, seen, pick });
   }
   return result;
@@ -22,7 +29,10 @@ export function decisions(pages: Subject[], picks: Picks): Decision[] | undefine
 export function reloadPicks(previous: Subject[], picks: Picks, pages: Subject[], changed: string[]): Picks {
   const seen = new Map(previous.map(page => [page.id, page.seen]));
   const reset = new Set(changed);
-  return Object.fromEntries(pages.filter(({ id, seen: now }) => picks[id] && !reset.has(id) && seen.get(id) === now).map(({ id }) => [id, picks[id]]));
+  return Object.fromEntries(pages.filter(page => {
+    const pick = picks[page.id];
+    return pick && !reset.has(page.id) && seen.get(page.id) === page.seen && !(pick === 'agent' && takenName(page));
+  }).map(({ id }) => [id, picks[id]]));
 }
 
 // Trim shared lines before comparing words. Keep Markdown intact for the review renderer.
@@ -31,6 +41,18 @@ export function changedLines(current: string, combined: string) {
   let start = 0, end = 0;
   while (start < a.length && a[start] === b[start]) start++;
   while (end < Math.min(a.length, b.length) - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  if (start === a.length && start === b.length) return { before: '', after: '' };
+  for (const lines of [a, b]) {
+    for (let i = 0; i < lines.length - end;) {
+      const fence = fenceLine.exec(lines[i]);
+      const next = fence ? fenceClose(lines, i, fence[1]) + 1 : tableStart(lines, i) ? tableEnd(lines, i) : i + 1;
+      if (next > start) {
+        start = Math.min(start, i);
+        end = Math.min(end, Math.max(0, lines.length - next));
+      }
+      i = next;
+    }
+  }
   return { before: a.slice(start, a.length - end).join('\n'), after: b.slice(start, b.length - end).join('\n') };
 }
 

@@ -68,6 +68,72 @@ test('an empty proposal offers no decision', async ({ page }) => {
   await picture(page, 'empty');
 });
 
+for (const reload of [false, true]) {
+  test('stale receipt hides all pages on ' + (reload ? 'reload' : 'result_decided'), async ({ page }) => {
+    const decisions = [{ id: 'Lake', seen: 'old', pick: 'drop' }, { id: 'Hill', seen: 'later', pick: reload ? 'drop' : 'keep' }];
+    const result = { kept: !reload, decisions };
+    let decided = false;
+    await open(page, route => {
+      if (decided) return route.fulfill({ json: { ...review, pages: [], result } });
+      if (route.request().method() === 'GET') return route.fulfill({ json: { ...review, pages: [note('Lake'), note('Hill')] } });
+      decided = true;
+      return route.fulfill({ status: 409, json: reload ? { error: { code: 'notes_changed' }, notes: ['Hill'] } : { error: { code: 'result_decided' }, result } });
+    });
+    await button(page, 'Confirm').click();
+    await expect(page.getByText(reload ? 'Discarded. These changes are not in your notes.' : 'Notes saved')).toBeVisible();
+    await expect(page.getByRole('list', { name: 'Changed notes' })).toHaveCount(0);
+  });
+}
+
+test('an existing note blocks a proposed addition', async ({ page }) => {
+  const lake = { ...note('Lake'), status: 'added', original: null, choice: true, combined: null };
+  await open(page, route => route.request().method() === 'GET' ? route.fulfill({ json: { ...review, pages: [lake] } })
+    : route.fulfill({ json: { kept: false, ...route.request().postDataJSON() } }));
+  const choose = page.getByRole('button', { name: /^Choose version/ });
+  await expect.soft(choose).toHaveAccessibleName('Choose version for Lake');
+  await choose.click();
+  const versions = page.getByRole('radiogroup', { name: 'Lake' });
+  await expect(versions.getByRole('radio')).toHaveCount(1);
+  await expect(versions.getByText('Name taken by Lake')).toBeVisible();
+  await expect(versions.getByText('Look east.')).toBeVisible();
+  await versions.getByRole('radio', { name: 'Existing note' }).check();
+  await picture(page, 'existing-note');
+  await button(page, 'Confirm').click();
+  await expect(page.getByText('Discarded. These changes are not in your notes.')).toBeVisible();
+  await expect(page.getByText('Existing note')).toBeVisible();
+});
+
+test('new pictures in unchanged lines appear once under each note that uses them', async ({ page }) => {
+  const text = '![Map](./map.png)';
+  const combined = text + '\n![Peak](peak.png)';
+  const pages = [
+    { ...note('Lake', text), status: 'renamed', original: { path: 'pages/Pond.md', text }, proposed: text, combined: text },
+    { ...note('Hill', text), proposed: combined, combined },
+  ];
+  const pictures = ['map.png', 'peak.png', 'unused.png'].map(file => ({ file, size: 10 }));
+  await open(page, route => route.request().url().includes('/pictures/after/') ? route.fulfill({ path: 'public/icon-192.png' })
+    : route.fulfill({ json: { ...review, pages, pictures } }));
+  for (const title of ['Lake', 'Hill']) {
+    const row = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: title }) });
+    await expect(row.getByAltText('Map')).toHaveJSProperty('naturalWidth', 192);
+    await expect(row.getByRole('img')).toHaveCount(title === 'Lake' ? 1 : 2);
+  }
+  await expect(page.getByAltText('Peak')).toHaveJSProperty('naturalWidth', 192);
+  await picture(page, 'new-pictures');
+});
+
+test('empty addition and whole blocks in changed notes', async ({ page }) => {
+  const pages = ['| Stop |\n| --- |\n| Lake |\n| Hill |', '```txt\nLake\nHill\n```'].map((text, i) => {
+    const combined = text.replace('Lake', 'Pond');
+    return { ...note(String(i), text), proposed: combined, combined };
+  });
+  const empty = { ...note('Blank'), status: 'added', current: null, original: null, proposed: '', combined: '' };
+  await open(page, route => route.fulfill({ json: { ...review, pages: [...pages, empty] } }));
+  await expect.soft(page.getByText('Empty note')).toBeVisible();
+  await expect.soft(page.getByRole('table')).toHaveCount(2);
+  await expect(page.locator('pre').filter({ hasText: 'Hill' })).toHaveCount(2);
+});
+
 test('another reviewer finished first', async ({ page }) => {
   const result = { kept: false, decisions: [{ id: 'Lake', seen: 'old', pick: 'drop' }] };
   let finished = false;
@@ -86,7 +152,7 @@ test('review disappears when access is lost', async ({ page }) => {
   await open(page, route => route.request().method() === 'GET' ? route.fulfill({ json: { ...review, pages: [note('Lake')] } })
     : route.fulfill({ status: 404, json: { error: { code: 'not_found' } } }));
   await button(page, 'Confirm').click();
-  await expect(page.getByText('This result is no longer saved.', { exact: false })).toBeVisible();
+  await expect(page.getByText('This review is no longer available.')).toBeVisible();
   await expect(page.getByText('Lake')).toHaveCount(0);
   await picture(page, 'access-lost');
 });
@@ -107,7 +173,7 @@ test('taken name, renamed and removed notes, version pictures and keyboard choic
   await expect(button(page, 'Keep')).toHaveAttribute('aria-pressed', 'true');
   const confirm = button(page, 'Confirm');
   await expect(confirm).toBeDisabled();
-  for (const choose of await button(page, 'Choose version').all()) await choose.press('Enter');
+  for (const choose of await page.getByRole('button', { name: /^Choose version/ }).all()) await choose.press('Enter');
   const taken = page.getByRole('radiogroup', { name: 'New' });
   await expect(taken.getByText('Name taken by New')).toBeVisible();
   await expect(taken.getByText('Renamed to Other')).toBeVisible();

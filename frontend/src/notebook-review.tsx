@@ -28,13 +28,18 @@ type ReviewRegion = { before_start: number; before_end: number; after_start: num
 type ReviewPage = { path: string; title: string; status: string; problem?: string; regions: ReviewRegion[] };
 type ReviewResult = RunDetails & { checks_skipped?: boolean; kept: boolean; pages: ReviewPage[]; truncated: boolean; truncated_reason?: string; combined?: { request: string }; combine_job?: string; sources?: string[] };
 // Only a database result has a pictures list, even when there are no pages.
-type DatabaseReview = Omit<ReviewResult, 'pages'> & { pictures: unknown[]; pages: NotePage[]; result?: Receipt };
+type DatabaseReview = Omit<ReviewResult, 'pages'> & { pictures: { file: string }[]; pages: NotePage[]; result?: Receipt };
 const databaseReview = (review?: ReviewResult | DatabaseReview): review is DatabaseReview => !!review && 'pictures' in review && Array.isArray(review.pictures);
 
 function loaded(review: ReviewResult | DatabaseReview, now: Decided, changed: string[] = []): Partial<Decided> {
   if (!databaseReview(review)) return { review: { ...review, pages: review.pages ?? [] } };
-  // After a decision the server returns only a receipt. Keep the reviewed text until we leave.
-  const pages = review.result && !review.pages.length && databaseReview(now.review) ? now.review.pages : review.pages;
+  let pages = review.pages;
+  if (review.result) {
+    // A receipt has no text. Never attach it to a different set of versions.
+    if (!pages.length && databaseReview(now.review)) pages = now.review.pages;
+    const seen = new Map(review.result.decisions.map(d => [d.id, d.seen]));
+    if (pages.length !== seen.size || pages.some(page => seen.get(page.id) !== page.seen)) pages = [];
+  }
   const picks = review.result ? Object.fromEntries(review.result.decisions.map(d => [d.id, d.pick]))
     : databaseReview(now.review) ? reloadPicks(now.review.pages, now.picks, review.pages, changed) : acceptAll(review.pages);
   return { review: { ...review, pages }, picks, outcome: review.result ? review.result.kept ? 'kept' : 'discarded' : '' };
@@ -108,7 +113,7 @@ function nameList(names: string[]): string {
 }
 const reviewLoadFailure = "Factory couldn't load this review. Try again.";
 const reviewActionFailure = "Factory couldn't finish that. Try again.";
-const reviewMissingWords = 'This result is no longer saved. It may have been discarded.';
+const reviewMissingWords = (database?: DatabaseReview) => database ? 'This review is no longer available.' : 'This result is no longer saved. It may have been discarded.';
 const discardWords = "Discard these changes? This can't be undone.";
 const restoreWords = "Restore the version before this? The pages this result changed go back to how they were before it was kept. The newer text stays in each page's History.";
 const keptWords = 'Kept. These changes are now in your notes.';
@@ -423,7 +428,7 @@ export function useNotebookReview({ name, jobID, csrf, standalone = false, onUpd
   // A refusal of the main step that leaves nothing to decide. The row stays to say it, as the review can be out of sight.
   // Once the ticket is finished or opened again, that is history, and the words stand beside the changes.
   const done = !!ticket?.done;
-  const refusal = !isStep(last) || (state.settledDone !== undefined && state.settledDone !== done) ? '' : loadError === 'missing' ? reviewMissingWords : closed || kept ? error : '';
+  const refusal = !isStep(last) || (state.settledDone !== undefined && state.settledDone !== done) ? '' : loadError === 'missing' ? reviewMissingWords(database) : closed || kept ? error : '';
 
   useEffect(() => { if (settled && !busy) set((now) => now.settledDone === undefined ? { settledDone: done } : {}); }, [settled, busy, done, set]);
 
@@ -719,7 +724,7 @@ export function NotebookChanges({ decision, inRow = false, level, standalone = f
     );
   }
   if (loadError === 'missing') {
-    return <section {...section}>{heading}{!inRow && <p className="muted" data-message="note" tabIndex={-1} data-outcome>{reviewMissingWords}</p>}</section>;
+    return <section {...section}>{heading}{!inRow && <p className="muted" data-message="note" tabIndex={-1} data-outcome>{reviewMissingWords(decision.database)}</p>}</section>;
   }
   if (!review) {
     return <section {...section}>{heading}<p className="muted" data-message="note">Loading the review…</p></section>;

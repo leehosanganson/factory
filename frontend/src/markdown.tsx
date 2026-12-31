@@ -6,7 +6,7 @@ import { AssetPicture, Picture } from './picture';
 import { AssetAnchor, assetAddress, assetWords } from './asset-links';
 import { ReplyText } from './reply-text';
 import { PageAnchor } from './page-links';
-import { linkedPage } from './page-names';
+import { linkedPage, linkedPicture } from './page-names';
 import type { ReactNode } from 'react';
 
 // Markdown renders the small subset notebook pages use: headings, paragraphs, bullet and numbered
@@ -160,6 +160,27 @@ export function renderInline(text: string, keyPrefix: string, links = true): Rea
   }
   if (last < text.length) nodes.push(words(text.slice(last), keyPrefix + '-tail'));
   return nodes;
+}
+
+// A file link can publish a picture even when it isn't an inline image.
+export function pictureLinks(source: string, imagesOnly = false) {
+  const files = new Map<string, string>();
+  const lines = source.split('\n');
+  function collect(blocks: Block[]) {
+    for (const block of blocks) {
+      if (block.kind === 'code') continue;
+      if (block.kind === 'quote') { collect(block.blocks); continue; }
+      for (const line of lines.slice(block.start - 1, block.end)) {
+        for (const match of line.matchAll(inlinePattern)) {
+          if (!match[3] || (imagesOnly && !match[0].startsWith('!'))) continue;
+          const file = linkedPicture(match[3].replace(/^<(.*)>$/, '$1'));
+          if (file) files.set(file, match[2] || file);
+        }
+      }
+    }
+  }
+  collect(parseBlocks(lines, 1, 0));
+  return files;
 }
 
 // plainInline is one line of Markdown as the words a reader sees, without its marks or link addresses.
