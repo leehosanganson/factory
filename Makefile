@@ -61,6 +61,7 @@ DASHBOARD_E2E_SCRIPT ?= test:e2e
 
 test-dashboard-e2e: build $(NODE_MODULES)
 	@if [ -z "$$PLAYWRIGHT_CHROMIUM_EXECUTABLE" ]; then npm exec --prefix frontend -- playwright install $(PLAYWRIGHT_INSTALL_FLAGS) chromium; fi
+	cd frontend && node --test library.test.mjs
 	npm run $(DASHBOARD_E2E_SCRIPT) --prefix frontend -- $(PLAYWRIGHT_ARGS)
 
 # Run dashboard browser specs in the Playwright image the end-to-end suite uses, so no local browser is needed:
