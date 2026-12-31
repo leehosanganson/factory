@@ -9,6 +9,12 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
+// Keep only the attempt key when a project is removed. The ticket and home can outlive it.
+const invalidateCopies = `WITH removed AS (
+ DELETE FROM factory_note_snapshots WHERE notebook=$1 OR notebook IN
+ (SELECT alias FROM factory_project_group_folders WHERE group_id=$2) RETURNING job_id,generation)
+ INSERT INTO factory_removed_note_copies SELECT job_id,generation FROM removed`
+
 // beginAttempt locks the job and ownership, serializing even the first copy and concurrent final calls.
 func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do func(*sql.Tx, string) error) error {
 	tx, err := s.beginAttempt(ctx, a)
@@ -16,16 +22,17 @@ func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do fu
 		return err
 	}
 	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended('factory_project_access',0))`); err != nil {
+		return err
+	}
 	var notebook, submitter, thread string
 	err = tx.QueryRowContext(ctx, `SELECT h.notebook,j.submitter,t.thread_id FROM factory_jobs j
  JOIN factory_thread_jobs t ON t.job_id=j.id JOIN factory_rest_remote_claims c ON c.job_id=j.id
  JOIN factory_notebook_homes h ON h.notebook=j.request_json::jsonb->>'repository'
  WHERE j.id=$1 AND NOT j.cancellation_requested AND c.generation=$2 AND c.owner_token=$3 AND c.worker_id=$4 AND c.boot_id=$5
+ AND NOT EXISTS(SELECT FROM factory_removed_note_copies WHERE job_id=$1 AND generation=$2)
  AND h.home='database' AND h.state='ready' FOR SHARE OF h`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&notebook, &submitter, &thread)
 	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended('factory_project_access',0))`); err != nil {
 		return err
 	}
 	rule, canRead, err := s.threadReader(ctx, tx, thread, true)
@@ -34,6 +41,15 @@ func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do fu
 	}
 	if err := do(tx, notebook); err != nil {
 		return err
+	}
+	var valid bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_rest_worker_ownership
+ WHERE job_id=$1 AND generation=$2 AND lease_until>clock_timestamp())`, a.JobID, a.Generation).Scan(&valid)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return ErrStaleAttempt
 	}
 	return tx.Commit()
 }
@@ -161,7 +177,18 @@ func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result
 			if complete {
 				return nil
 			}
-			_, err := tx.ExecContext(ctx, `UPDATE factory_note_snapshots SET complete=true WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation)
+			paths, err := proposalPaths(ctx, tx, a, true)
+			if err != nil {
+				return err
+			}
+			for i, path := range paths {
+				for _, other := range paths[:i] {
+					if projectsfolder.SamePageFile(path, other) {
+						return ErrNoteResult
+					}
+				}
+			}
+			_, err = tx.ExecContext(ctx, `UPDATE factory_note_snapshots SET complete=true WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation)
 			return err
 		}
 		if complete || result.Changes != nil || result.Files != nil || count >= projectsfolder.MaxNotebookPages {
@@ -169,6 +196,13 @@ func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result
 		}
 		return addProposal(ctx, tx, a, *c)
 	})
+}
+
+// A rename can target a snapshot page that a later change moves or removes.
+func proposalPaths(ctx context.Context, tx *sql.Tx, a AttemptHandle, includeUnchanged bool) ([]string, error) {
+	return queryNames(ctx, tx, `SELECT p.path FROM factory_note_snapshot_pages p WHERE job_id=$1 AND generation=$2 AND $3
+ AND NOT EXISTS(SELECT FROM factory_note_proposals r WHERE r.job_id=$1 AND r.generation=$2 AND r.note_id=p.note_id)
+ UNION ALL SELECT path FROM factory_note_proposals WHERE job_id=$1 AND generation=$2 AND operation<>'remove'`, a.JobID, a.Generation, includeUnchanged)
 }
 
 func addProposal(ctx context.Context, tx *sql.Tx, a AttemptHandle, c ProposedNote) error {
@@ -191,9 +225,7 @@ func addProposal(ctx context.Context, tx *sql.Tx, a AttemptHandle, c ProposedNot
 		if c.Operation == "create" && c.Text == nil || c.Path == original {
 			return ErrNoteResult
 		}
-		paths, err := queryNames(ctx, tx, `SELECT p.path FROM factory_note_snapshot_pages p WHERE job_id=$1 AND generation=$2 AND note_id<>$3
- AND NOT EXISTS(SELECT FROM factory_note_proposals r WHERE r.job_id=$1 AND r.generation=$2 AND r.note_id=p.note_id)
- UNION ALL SELECT path FROM factory_note_proposals WHERE job_id=$1 AND generation=$2 AND operation<>'remove'`, a.JobID, a.Generation, c.ID)
+		paths, err := proposalPaths(ctx, tx, a, c.Operation == "create")
 		if err != nil {
 			return err
 		}

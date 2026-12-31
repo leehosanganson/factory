@@ -1,3 +1,9 @@
+CREATE TABLE factory_removed_note_copies (
+    job_id text NOT NULL REFERENCES factory_thread_jobs(job_id) ON DELETE CASCADE,
+    generation bigint NOT NULL,
+    PRIMARY KEY (job_id, generation)
+);
+
 CREATE TABLE factory_note_snapshots (
     job_id text NOT NULL REFERENCES factory_thread_jobs(job_id) ON DELETE CASCADE,
     generation bigint NOT NULL,

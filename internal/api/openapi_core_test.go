@@ -69,6 +69,26 @@ func TestRemoteWorkerOpenAPIContract(t *testing.T) {
 			t.Errorf("OpenAPI POST %s operation=%s, want operationId %q", route, raw, wantID)
 			continue
 		}
+		if wantID == "readWorkerNotes" || wantID == "readWorkerNoteFile" {
+			var read struct {
+				RequestBody struct {
+					Content map[string]struct {
+						Schema struct {
+							OneOf      []json.RawMessage
+							Properties map[string]json.RawMessage
+						}
+					}
+				}
+				Responses map[string]json.RawMessage
+			}
+			if err := json.Unmarshal(raw, &read); err != nil {
+				t.Fatal(err)
+			}
+			schema := read.RequestBody.Content["application/json"].Schema
+			if len(schema.OneOf) != 2 || schema.Properties["working"] == nil || schema.Properties["notebook"] == nil || read.Responses["501"] == nil {
+				t.Errorf("%s must document exclusive notebook and working modes and 501", route)
+			}
+		}
 		if len(operation.Security) != 1 {
 			t.Errorf("OpenAPI POST %s security=%v, want remote Worker bearer auth only", route, operation.Security)
 			continue

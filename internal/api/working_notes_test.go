@@ -279,11 +279,14 @@ func TestPostgresWorkingPicture(t *testing.T) {
 	size := int64(len(pic))
 	f.check(f.s.BeginNoteFile(ctx, restjobs.NoteFile{Key: key, Notebook: "widget", Name: "one.png", Kind: restjobs.NotePicture, Size: size, SHA256: hash}))
 	f.check(f.s.PublishNoteFile(ctx, key))
-	f.call("notes", 200, nil)
+	first := f.call("notes", 200, nil)
 	file := map[string]any{"file": "one.png", "offset": 0}
 	f.call("note-file", 404, file)
 	f.check(f.h.config.FileStore.Put(ctx, key, bytes.NewReader(pic), size, hash))
 	f.check(f.s.DeleteNoteFile(ctx, "widget", key))
+	if !bytes.Equal(first, f.call("notes", 200, nil)) {
+		t.Fatal("picture directory changed on replay")
+	}
 	keys, err := f.s.ExpiredNoteFiles(ctx, time.Now().Add(2*restjobs.NoteFileKeep))
 	f.check(err)
 	if len(keys) != 0 {
@@ -299,7 +302,19 @@ func TestPostgresWorkingPicture(t *testing.T) {
 func TestPostgresWorkingExpired(t *testing.T) {
 	f := workingFixture(t)
 	f.call("notes", 200, nil)
-	_, err := f.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, f.a.JobID)
+	// Expire the locked lease during the final write, without a timing race.
+	_, err := f.db.Exec(`CREATE FUNCTION expire_on_final() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+ UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp() WHERE job_id=NEW.job_id;
+ RETURN NEW;
+ END $$;
+ CREATE TRIGGER expire_on_final AFTER UPDATE ON factory_note_snapshots FOR EACH ROW EXECUTE FUNCTION expire_on_final()`)
+	f.check(err)
+	f.call("note-result", 404, map[string]any{"changes": 0, "files": 0})
+	if _, err := f.s.NoteProposal(t.Context(), f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("expired final committed", err)
+	}
+	_, err = f.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, f.a.JobID)
 	f.check(err)
 	denied := f.call("notes", 404, nil)
 	if !bytes.Equal(f.call("note-result", 404, map[string]any{"changes": 0, "files": 0}), denied) {
@@ -324,6 +339,84 @@ func TestPostgresWorkingGroupDeletion(t *testing.T) {
 	f.check(f.s.ChangeProjectGroups(ctx, "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error { return tx.Delete(ctx, group) }))
 	if _, err := f.s.NoteProposal(ctx, f.a.JobID, f.a.Generation); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("group deletion retained proposal", err)
+	}
+	f.call("notes", 404, nil)
+	f.call("note-result", 404, map[string]any{"changes": 0, "files": 0})
+}
+
+func (f *workFixture) race(action string, a, b map[string]any) (*httptest.ResponseRecorder, *httptest.ResponseRecorder) {
+	start := make(chan struct{})
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		<-start
+		first <- f.request(action, a)
+	}()
+	close(start)
+	second := f.request(action, b)
+	return <-first, second
+}
+
+func TestPostgresWorkingProjectDeletion(t *testing.T) {
+	f := workingFixture(t)
+	ctx := t.Context()
+	for i := range 3 {
+		_, err := f.s.CreateNote(ctx, "widget", fmt.Sprintf("pages/%d.md", i), strings.Repeat("x", projectsfolder.MaxPageBytes), restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+		f.check(err)
+	}
+	a, b := f.race("notes", nil, nil)
+	if a.Code != 200 || b.Code != 200 || !bytes.Equal(a.Body.Bytes(), b.Body.Bytes()) {
+		t.Fatalf("first copies differ: %d, %d", a.Code, b.Code)
+	}
+	var batch WorkerNotes
+	f.check(json.Unmarshal(a.Body.Bytes(), &batch))
+	if batch.Next == "" {
+		t.Fatal("expected another batch")
+	}
+	f.check(f.s.RemoveProjectAccess(ctx, "widget", "admin"))
+	f.call("notes", 404, map[string]any{"cursor": batch.Next})
+	f.call("notes", 404, nil)
+	f.call("note-result", 404, map[string]any{"changes": 0, "files": 0})
+}
+
+func TestPostgresWorkingRenames(t *testing.T) {
+	for _, target := range []string{"pages/c.md", "pages/a.md"} {
+		t.Run(target, func(t *testing.T) {
+			f := workingFixture(t)
+			create := func(path string) string {
+				n, err := f.s.CreateNote(t.Context(), "widget", path, "x", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+				f.check(err)
+				return n.ID
+			}
+			a, b := create("pages/a.md"), create("pages/b.md")
+			f.call("notes", 200, nil)
+			rename := func(id, path string) {
+				f.call("note-result", 200, map[string]any{"change": restjobs.ProposedNote{Operation: "rename", ID: id, Path: path}})
+			}
+			path := "pages/b.md"
+			if target == "pages/c.md" {
+				path = "pages/B.md"
+			}
+			rename(a, path)
+			one := map[string]any{"changes": 1, "files": 0}
+			f.call("note-result", 409, one)
+			rename(b, target)
+			good, bad := f.race("note-result", map[string]any{"changes": 2, "files": 0}, one)
+			if good.Code != 200 || bad.Code != 409 {
+				t.Fatalf("concurrent counts: %d, %d", good.Code, bad.Code)
+			}
+			rows, err := f.s.NoteProposal(t.Context(), f.a.JobID, f.a.Generation)
+			f.check(err)
+			want := map[string]string{a: path, b: target}
+			for _, row := range rows {
+				if row.Path != want[row.ID] {
+					t.Fatal("wrong rename target")
+				}
+				delete(want, row.ID)
+			}
+			if len(want) != 0 {
+				t.Fatal("lost rename")
+			}
+		})
 	}
 }
 

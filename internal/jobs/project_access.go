@@ -408,7 +408,7 @@ func (s *PostgresStore) RemoveProjectAccess(ctx context.Context, alias, actor st
 		return err
 	}
 	return changeProjectAccess(ctx, s.db, lockProjectAccess, func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_note_snapshots WHERE notebook=$1`, alias); err != nil {
+		if _, err := tx.ExecContext(ctx, invalidateCopies, alias, nil); err != nil {
 			return err
 		}
 		return removeProjectAccessTx(ctx, tx, alias, actor)

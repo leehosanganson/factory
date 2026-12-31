@@ -4042,10 +4042,14 @@
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
           "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id"],
+          "oneOf": [
+            { "required": ["notebook"], "not": { "required": ["working"] } },
+            { "required": ["working"], "not": { "required": ["notebook"] } }
+          ],
           "properties": {
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string" },
-            "working": { "type": "boolean", "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
+            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string", "minLength": 1 },
+            "working": { "type": "boolean", "enum": [true], "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
             "cursor": { "type": "string" }
           }
         } } } },
@@ -4094,17 +4098,23 @@
           "503": { "$ref": "#/components/responses/NotReady" }
         }
       }
-    },    "/v1/worker/attempts/{id}/note-file": {
+    },
+    "/v1/worker/attempts/{id}/note-file": {
       "post": {
         "operationId": "readWorkerNoteFile",
         "summary": "Read up to 512 KiB of a picture at the byte offset. Verify the complete size and SHA-256 against the directory.",
         "security": [ { "remoteWorkerBearer": [] } ],
         "parameters": [ { "$ref": "#/components/parameters/JobId" } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
-          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id", "notebook", "file", "offset"],
+          "type": "object", "additionalProperties": false, "required": ["generation", "owner_token", "worker_id", "boot_id", "file", "offset"],
+          "oneOf": [
+            { "required": ["notebook"], "not": { "required": ["working"] } },
+            { "required": ["working"], "not": { "required": ["notebook"] } }
+          ],
           "properties": {
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string" },
+            "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string", "minLength": 1 },
+            "working": { "type": "boolean", "enum": [true], "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
             "file": { "type": "string" }, "offset": { "type": "integer", "minimum": 0 }
           }
         } } } },
@@ -4115,6 +4125,7 @@
           "404": { "description": "Unavailable, including stale attempts and denied access." },
           "405": { "description": "POST only." },
           "413": { "description": "Request too large." },
+          "501": { "description": "Working copies require PostgreSQL." },
           "503": { "$ref": "#/components/responses/NotReady" }
         }
       }

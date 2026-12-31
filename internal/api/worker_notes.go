@@ -166,6 +166,9 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	for _, file := range files {
 		if file.Kind == restjobs.NotePicture {
+			if req.Working {
+				file.ChangedAt = time.Time{}
+			}
 			batch.Pictures = append(batch.Pictures, WorkerPicture{projectsfolder.Picture{File: file.Name, Size: file.Size, UpdatedAt: file.ChangedAt}, file.SHA256})
 		}
 	}
