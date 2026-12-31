@@ -272,6 +272,12 @@ func TestPostgresTwoPeopleSaveADatabasePageAtOnce(t *testing.T) {
 	if late < 0 || codes[1-late] != http.StatusOK || !strings.Contains(bodies[late], `"page_changed"`) {
 		t.Errorf("two saves = %v %q", codes, bodies)
 	}
+	s.report("plan")
+	for i, word := range []string{"alice", "bob"} {
+		if hits := s.search(word).Results; (len(hits) == 1) != (codes[i] == http.StatusOK) {
+			t.Errorf("search for %s after concurrent writes: %+v", word, hits)
+		}
+	}
 	if versions := s.history(planPage).Versions; len(versions) != 2 {
 		t.Errorf("versions: %+v", versions)
 	}
@@ -313,7 +319,7 @@ func TestPostgresASaveFollowsARenamedNote(t *testing.T) {
 func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("start", ""))
-	served := []string{"", "working", "{name}/pages", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore"}
+	served := []string{"", "working", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore"}
 	fill := strings.NewReplacer("{name}", "plan", "{file}", "a.md", "{docx}", "a.docx", "{version}", noteVersionID(1), "{suggestion}", "s-1", "{decision}", "keep",
 		"{comment}", "pc-1", "{message}", "m-1", "{delegation}", "d-1", "{result}", unknownID, "{action}", "keep")
 	for _, spec := range notebookRoutes {
@@ -337,10 +343,10 @@ func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 			s.want(422, "not_available", method, path, body)
 		}
 	}
-	s.want(422, "not_available", "GET", planPages+"?links=true", "")
+	s.want(200, "", "GET", planPages+"?links=true", "")
 	for _, kind := range []string{
-		"create", "create_named", "search_pages", "page_links", "export_pages", "add_picture", "read_picture", "list_sources", "add_source", "prepare_source_file", "review",
-		"result_page", "keep", "keep_supported", "keep_reviewed", "keep_both", "discard", "restore_before", "combine_check", "working", "reminders", "tick_line", "one of a later version",
+		"create", "create_named", "export_pages", "add_picture", "read_picture", "list_sources", "add_source", "prepare_source_file", "review",
+		"result_page", "keep", "keep_supported", "keep_reviewed", "keep_both", "discard", "restore_before", "combine_check", "working", "tick_line", "one of a later version",
 	} {
 		if data, err := s.handler.backend.callNotebook(t.Context(), kind, "plan", map[string]any{"path": "pages/a.md", "links": "true"}); !refusedAs(err, notebookNotAvailableCode) {
 			t.Errorf("%s = %s %v", kind, data, err)
@@ -549,23 +555,49 @@ func TestPostgresNoteFailuresHaveWordsForPeople(t *testing.T) {
 	}
 }
 
-func TestPostgresSearchLeavesDatabaseNotebooksOut(t *testing.T) {
+func (s *noteServer) search(q string) projectsfolder.PageSearch {
+	s.t.Helper()
+	var found projectsfolder.PageSearch
+	s.check(json.Unmarshal([]byte(s.want(200, "", "GET", "/v1/folder/notebooks/search?q="+q, "")), &found))
+	return found
+}
+
+func TestPostgresSearchBothHomes(t *testing.T) {
 	s := newNoteServer(t)
 	s.check(s.store.CreateNotebook(t.Context(), limitedNotebook, "Moved"))
 	s.report("plan", openNotebook, limitedNotebook)
+	s.want(200, "", "PUT", planPage, saveBody("# Paint", ""))
 	for _, old := range []bool{false, true} {
 		s.worker.mu.Lock()
 		s.worker.old = old
 		s.worker.mu.Unlock()
-		var found projectsfolder.PageSearch
-		s.check(json.Unmarshal([]byte(s.want(200, "", "GET", "/v1/folder/notebooks/search?q=paint", "")), &found))
-		if len(found.Results) != 1 || found.Results[0].Notebook != openNotebook || !found.Truncated {
-			t.Errorf("search = %+v", found)
+		found := s.search("paint")
+		if len(found.Results) != 2 || found.Results[0].Notebook != "plan" || found.Results[1].Notebook != openNotebook || found.Truncated != old {
+			t.Errorf("old %v: search = %+v", old, found)
 		}
 	}
-	// With no folder left to search, the empty answer would read as "nothing found".
+	// An equal match on the Worker is newer than the one in the database, so the order does not follow the home.
+	s.want(200, "", "PUT", "/v1/folder/notebooks/plan/pages/body.md", saveBody("Some paint", ""))
+	if _, err := s.db.Exec(`UPDATE factory_note_versions SET created_us=-62135596800000001 WHERE path='pages/body.md'`); err != nil {
+		t.Fatal(err)
+	}
+	if found := s.search("paint"); len(found.Results) != 3 || found.Results[1].Notebook != openNotebook || found.Results[2].File != "body.md" {
+		t.Errorf("newest first across homes: %+v", found)
+	}
+	body, _, err := s.store.ReadNote(t.Context(), "plan", "pages/body.md")
+	s.check(err)
+	s.check(s.store.RemoveNote(t.Context(), body.NoteRef, body.Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou}))
 	s.report("plan", limitedNotebook)
-	s.want(422, "not_available", "GET", "/v1/folder/notebooks/search?q=paint", "")
+	s.rename("a.md", "new.md")
+	if got := s.search("paint"); len(got.Results) != 1 || got.Results[0].File != "new.md" || got.Truncated {
+		t.Fatalf("rename: %+v", got)
+	}
+	note, _, err := s.store.ReadNote(t.Context(), "plan", "pages/new.md")
+	s.check(err)
+	s.check(s.store.RemoveNote(t.Context(), note.NoteRef, note.Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou}))
+	if got := s.search("paint"); len(got.Results) != 0 || got.Truncated {
+		t.Fatal(got)
+	}
 }
 
 // A Worker names a new notebook after its title. It does not know the names of the database.
@@ -577,18 +609,32 @@ func TestPostgresANewFolderCannotTakeADatabaseName(t *testing.T) {
 	}
 }
 
-func TestPostgresRemindersPassOverDatabaseNotebooks(t *testing.T) {
+func TestPostgresRemindersIncludeDatabaseNotebooks(t *testing.T) {
 	s := newNoteServer(t)
-	if _, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); !complete {
-		t.Error("the reminders of the other notebooks wait for ever")
+	s.want(200, "", "PUT", planPage, saveBody("Pay rent @2026-12-29", ""))
+	if due, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); !complete || len(due) != 1 || due[0].notebook != "plan" || due[0].line.Text != "Pay rent" {
+		t.Errorf("due = %+v, complete %v", due, complete)
 	}
 	if calls := s.worker.asked("garden"); len(calls) != 1 {
 		t.Errorf("the Worker was asked %q", calls)
 	}
 	s.noWorker()
+	if body := s.want(200, "", "GET", "/v1/digest?tz=UTC&week_start=2026-12-28", ""); !strings.Contains(body, "Pay rent") {
+		t.Errorf("digest = %s", body)
+	}
+	// A Worker that reports its folders and then says nothing does not hold up the notes of the database.
+	budget := reminderPassBudget
+	reminderPassBudget = 300 * time.Millisecond
+	defer func() { reminderPassBudget = budget }()
+	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
+	s.report("plan", "garden")
+	notebookWorkerSync(s.handler)
+	if due, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); complete || len(due) != 1 {
+		t.Errorf("silent Worker: due %+v, complete %v", due, complete)
+	}
 	s.handler.folders.now = func() time.Time { return time.Now().Add(2 * folderReportTTL) }
-	if _, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); complete {
-		t.Error("the pass is complete without the Worker's notebooks")
+	if due, complete := s.handler.dueReminders(t.Context(), "2026-12-29"); complete || len(due) != 1 {
+		t.Errorf("stale Worker: due %+v, complete %v", due, complete)
 	}
 }
 
@@ -646,11 +692,30 @@ func TestLimitedNotebooksOfTheDatabase(t *testing.T) {
 	w.check(notes.CreateNotebook(t.Context(), limitedNotebook, leakMarker))
 	_, err := notes.CreateNote(t.Context(), limitedNotebook, "pages/"+leakMarker+".md", leakText, restjobs.NoteChange{Actor: projectsfolder.ActorYou})
 	w.check(err)
+	for i := range 21 {
+		_, err = notes.CreateNote(t.Context(), limitedNotebook, fmt.Sprintf("pages/hidden%d.md", i), "# Paint "+leakMarker, restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+		w.check(err)
+	}
 	compare("fresh ", fresh)
 	old()
 	compare("stale ", stale)
 	w.handler.folders.now = time.Now
 
+	// The hidden matches cannot crowd out an accessible database result or change its flags.
+	w.check(notes.CreateNotebook(t.Context(), openNotebook, "Open notes"))
+	_, err = notes.CreateNote(t.Context(), openNotebook, "pages/visible.md", "# Paint", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	w.check(err)
+	for _, caller := range outsiders {
+		if !caller.dashboard {
+			continue
+		} // Tokens cannot use the search route.
+		var found projectsfolder.PageSearch
+		body := w.notebooks(caller, "/search?q=paint")
+		w.check(json.Unmarshal([]byte(body), &found))
+		if len(found.Results) != 1 || found.Results[0].File != "visible.md" || found.Truncated || strings.Contains(body, leakMarker) {
+			t.Errorf("%s sees %s", caller, body)
+		}
+	}
 	// Every call for the notebook reads like one for a notebook that never was.
 	eachLeakCall(t, func(route route, method string, call leakCall) {
 		if route.access != accessNotebook && !strings.Contains(call.path+call.body, "{notebook}") {

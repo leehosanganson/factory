@@ -77,22 +77,27 @@ func reminderMessage(due dueReminder, link string, named bool) alertMessage {
 func (h *Handler) dueReminders(ctx context.Context, day string) (due []dueReminder, complete bool) {
 	ctx = h.notebookOperation(ctx)
 	notebooks := h.readyNotebooks(ctx)
-	if notebooks == nil || !h.folders.fresh() {
+	if notebooks == nil {
 		return nil, false
+	}
+	// Those of the database come first, so a Worker that does not answer cannot use up the time for them.
+	if kept, err := h.databaseNotebooks(ctx); err == nil && len(kept) > 0 {
+		notebooks = append(kept, slices.DeleteFunc(notebooks, func(folder FolderProject) bool { return namesFolder(kept, folder.Name) })...)
 	}
 	if len(notebooks) > digestMaxReminderNotebooks {
 		notebooks = notebooks[:digestMaxReminderNotebooks]
 	}
 	ctx, cancel := context.WithTimeout(ctx, reminderPassBudget)
 	defer cancel()
-	complete = true
+	complete = h.folders.fresh() // A stale report still leaves database notebooks to check.
 	for _, notebook := range notebooks {
 		data, err := h.backend.callNotebook(ctx, "reminders", notebook.Name, map[string]string{})
-		if refusedAs(err, notebookNotAvailableCode) {
-			continue // Reminders of notes in the database come later. The others must not wait for them.
-		}
 		if err != nil {
-			return due, false
+			if h.notes == nil || ctx.Err() != nil {
+				return due, false
+			}
+			complete = false
+			continue
 		}
 		var answer struct {
 			Reminders []notebookReminderLine `json:"reminders"`

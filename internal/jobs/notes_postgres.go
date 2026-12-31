@@ -129,9 +129,10 @@ func (s *PostgresStore) inNotebook(ctx context.Context, notebook string, options
 }
 
 const (
-	noteColumns  = `SELECT n.id,n.notebook,n.path,n.title,n.type,n.version,v.sha256,octet_length(b.body),v.created_us`
-	versionText  = ` JOIN factory_note_versions b ON b.note_id=v.note_id AND b.version=v.body_version`
-	presentNotes = ` FROM factory_notes n JOIN factory_note_versions v ON v.note_id=n.id AND v.version=n.version` + versionText + ` WHERE n.deleted_us IS NULL AND n.notebook=$1`
+	noteColumns     = `SELECT n.id,n.notebook,n.path,n.title,n.type,n.version,v.sha256,octet_length(b.body),v.created_us`
+	versionText     = ` JOIN factory_note_versions b ON b.note_id=v.note_id AND b.version=v.body_version`
+	currentVersions = ` FROM factory_notes n JOIN factory_note_versions v ON v.note_id=n.id AND v.version=n.version` + versionText
+	presentNotes    = currentVersions + ` WHERE n.deleted_us IS NULL AND n.notebook=$1`
 )
 
 func scanNote(row interface{ Scan(...any) error }, more ...any) (Note, error) {
@@ -146,6 +147,34 @@ func scanNote(row interface{ Scan(...any) error }, more ...any) (Note, error) {
 	}
 	note.UpdatedAt = time.UnixMicro(updated).UTC()
 	return note, nil
+}
+
+// Keep metadata beyond the byte limit so links can still resolve their destinations.
+func (s *PostgresStore) ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error) {
+	if err := s.checkLiveOpen(); err != nil {
+		return nil, false, err
+	}
+	const order = ` ORDER BY n.notebook COLLATE "C",n.path COLLATE "C"`
+	rows, err := s.db.QueryContext(ctx, noteColumns+`,
+ CASE WHEN sum(octet_length(b.body)) OVER (`+order+`) <= $2 THEN b.body END`+currentVersions+`
+ JOIN factory_notebook_homes h ON h.notebook=n.notebook AND h.home='database'
+ WHERE n.deleted_us IS NULL AND n.notebook=ANY($1::text[])`+order, notebooks, maxBytes)
+	if err != nil {
+		return nil, false, err
+	}
+	defer rows.Close()
+	var notes []ScannedNote
+	truncated := false
+	for rows.Next() {
+		var text *string
+		note, err := scanNote(rows, &text)
+		if err != nil {
+			return nil, false, err
+		}
+		truncated = truncated || text == nil
+		notes = append(notes, ScannedNote{Note: note, Text: text})
+	}
+	return notes, truncated, rows.Err()
 }
 
 func (s *PostgresStore) ListNotes(ctx context.Context, notebook string) ([]Note, error) {

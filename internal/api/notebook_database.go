@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -89,11 +90,18 @@ func (p routedPages) callNotebook(ctx context.Context, kind, notebook string, ar
 	return nil, errNotebookMoving
 }
 
-// callForNoNotebook makes a notebook in a Worker's folder, or searches the notebooks there.
+// callForNoNotebook creates a folder or searches the notebooks the caller may open.
 func (p routedPages) callForNoNotebook(ctx context.Context, kind string, args any) (json.RawMessage, error) {
 	homes, err := notebookHomes(ctx, p.notes)
 	if err != nil {
 		return nil, err
+	}
+	if kind == "search_pages" {
+		search, ok := args.(pageSearchArgs)
+		if !ok {
+			return nil, noteFailure(ctx, projectsfolder.ErrBadInput)
+		}
+		return p.search(ctx, search, homes)
 	}
 	inDatabase := func(name string) bool {
 		return slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return home.Notebook == name && !home.Copying })
@@ -102,8 +110,7 @@ func (p routedPages) callForNoNotebook(ctx context.Context, kind string, args an
 	if err != nil {
 		return nil, err
 	}
-	switch kind {
-	case "create":
+	if kind == "create" {
 		var made struct {
 			Name string `json:"name"`
 		}
@@ -111,32 +118,68 @@ func (p routedPages) callForNoNotebook(ctx context.Context, kind string, args an
 			// The Worker chose the name of a notebook it does not know. Its new folder must not change who opens that one.
 			return nil, notebookFailure("page_exists", "A notebook with this name already exists. Choose another title.")
 		}
-	case "search_pages":
-		return withoutDatabasePages(data, args, inDatabase, homes)
 	}
 	return data, nil
 }
 
-// withoutDatabasePages takes the old text of notebooks that moved to the database out of a Worker's search. The answer
-// then reads as truncated for a person who may open one of them, because their pages are not searched yet.
-func withoutDatabasePages(data json.RawMessage, args any, inDatabase func(string) bool, homes []restjobs.NotebookHome) (json.RawMessage, error) {
-	asked := func(string) bool { return true }
-	if search, ok := args.(map[string]any); ok {
-		if names, ok := search["notebooks"].([]string); ok {
-			asked = func(name string) bool { return slices.Contains(names, name) }
+// Only the query and optional allowlist go over the wire. The gate also supplies
+// ready, accessible names to split a search across homes without leaking hidden ones.
+type pageSearchArgs struct {
+	Notebooks *[]string `json:"notebooks,omitempty"`
+	Query     string    `json:"q"`
+	ready     []string
+	stale     bool
+}
+
+func (p routedPages) search(ctx context.Context, asked pageSearchArgs, homes []restjobs.NotebookHome) (json.RawMessage, error) {
+	titles := map[string]string{}
+	for _, home := range homes {
+		if !home.Copying {
+			titles[home.Notebook] = home.Title
 		}
 	}
-	missing := slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return !home.Copying && asked(home.Notebook) })
-	var found projectsfolder.PageSearch
-	if json.Unmarshal(data, &found) != nil {
-		return nil, notebookFailure("", "")
+	var database, folders []string
+	for _, name := range asked.ready {
+		if _, ok := titles[name]; ok {
+			database = append(database, name)
+		} else {
+			folders = append(folders, name)
+		}
 	}
-	kept := slices.DeleteFunc(slices.Clone(found.Results), func(page projectsfolder.SearchResult) bool { return inDatabase(page.Notebook) })
-	if !missing && len(kept) == len(found.Results) {
-		return data, nil
+	if len(database) == 0 {
+		return p.worker.callNotebook(ctx, "search_pages", "", asked)
 	}
-	found.Results, found.Truncated = append([]projectsfolder.SearchResult{}, kept...), found.Truncated || missing
-	return json.Marshal(found)
+	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+	notes, more, err := p.notes.ScanNotes(limited, database, projectsfolder.MaxSearchBytes)
+	cancel()
+	if err != nil {
+		return nil, noteFailure(ctx, err)
+	}
+	search := projectsfolder.NewPageSearch(asked.Query)
+	for _, note := range notes {
+		if note.Text != nil {
+			search.Add(note.Notebook, titles[note.Notebook], note.Page, *note.Text)
+		}
+	}
+	var worker projectsfolder.PageSearch
+	if len(folders) > 0 {
+		data, err := p.worker.callNotebook(ctx, "search_pages", "", pageSearchArgs{Query: asked.Query, Notebooks: &folders})
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil || json.Unmarshal(data, &worker) != nil {
+			worker = projectsfolder.PageSearch{Truncated: true}
+		}
+		// Older Workers may search everything. Discard their stale and inaccessible matches before ranking.
+		worker.Results = slices.DeleteFunc(worker.Results, func(page projectsfolder.SearchResult) bool {
+			return !slices.Contains(folders, page.Notebook)
+		})
+		worker.Truncated = worker.Truncated || !worker.Limited
+	}
+	answer := search.Finish(worker)
+	answer.Truncated = answer.Truncated || more || asked.stale
+	answer.Limited = asked.Notebooks != nil
+	return json.Marshal(answer)
 }
 
 // databasePages is the notebookBackend of the notebooks in the database. Its answers have the JSON of a Worker's.
@@ -150,6 +193,7 @@ type notePage struct {
 	Hash      string    `json:"hash"`
 	Size      int64     `json:"size"`
 	UpdatedAt time.Time `json:"updated_at"`
+	Links     []string  `json:"links,omitempty"`
 }
 
 func notePageOf(note restjobs.Note) notePage {
@@ -181,10 +225,12 @@ func (p databasePages) callNotebook(ctx context.Context, kind, notebook string, 
 	return json.Marshal(answer)
 }
 
-func (p databasePages) answer(ctx context.Context, kind, notebook string, args notebookArgs) (map[string]any, error) {
+func (p databasePages) answer(ctx context.Context, kind, notebook string, args notebookArgs) (any, error) {
 	change := restjobs.NoteChange{Actor: projectsfolder.ActorYou, Credits: args.Credits}
 	switch {
-	case kind == "list_pages" && args.Links != "true":
+	case kind == "page_links" || kind == "reminders" || kind == "list_pages" && args.Links == "true":
+		return p.scan(ctx, kind, notebook, args.Path)
+	case kind == "list_pages":
 		notes, err := p.notes.ListNotes(ctx, notebook)
 		pages := make([]notePage, len(notes))
 		for i, note := range notes {
@@ -247,6 +293,50 @@ func (p databasePages) answer(ctx context.Context, kind, notebook string, args n
 		return map[string]any{"version": pageVersionOf(version, args), "content": text}, err
 	}
 	return nil, errNotebookNotAvailable
+}
+
+func (p databasePages) scan(ctx context.Context, kind, notebook, target string) (any, error) {
+	if kind == "page_links" && !projectsfolder.ValidPagePath(target) {
+		return nil, projectsfolder.ErrBadPageName
+	}
+	limit := int64(projectsfolder.MaxSearchBytes)
+	if kind == "reminders" {
+		limit = math.MaxInt64 // A reminder that is left out is never sent, so every page is read, as in a folder.
+	}
+	notes, _, err := p.notes.ScanNotes(ctx, []string{notebook}, limit)
+	if err != nil {
+		return nil, err
+	}
+	// Every page is listed, also when the text of some is not read for links.
+	list := projectsfolder.PageList{}
+	contents := map[string]string{}
+	var title string
+	for _, note := range notes {
+		list.Pages = append(list.Pages, note.Page)
+		if note.Text != nil {
+			contents[note.Path] = *note.Text
+		}
+		if note.Path == target {
+			title = note.Title
+		}
+	}
+	switch kind {
+	case "page_links":
+		if title == "" {
+			return nil, projectsfolder.ErrPageNotFound
+		}
+		links, err := list.PageLinks(ctx, contents, target, title)
+		return map[string]any{"links": links}, err
+	case "reminders":
+		return list.PageReminders(contents), nil
+	}
+	links, err := list.FileLinks(ctx, contents)
+	pages := make([]notePage, len(notes))
+	for i, note := range notes {
+		pages[i] = notePageOf(note.Note)
+		pages[i].Links = links[note.Path]
+	}
+	return map[string]any{"pages": pages, "pictures": []projectsfolder.Picture{}, "truncated": list.Truncated, "skipped": []projectsfolder.SkippedPage{}}, err
 }
 
 func (p databasePages) note(ctx context.Context, notebook, path string) (restjobs.Note, string, error) {
@@ -398,12 +488,6 @@ func (h *Handler) blockedFolders(ctx context.Context) (func(string) bool, error)
 	return func(name string) bool {
 		return slices.ContainsFunc(homes, func(home restjobs.NotebookHome) bool { return home.Notebook == name })
 	}, nil
-}
-
-// onlyInDatabase reports whether the database keeps all these notebooks, so a search of the Workers' finds nothing.
-func (h *Handler) onlyInDatabase(ctx context.Context, names []string) bool {
-	kept, err := h.databaseNotebooks(ctx)
-	return err == nil && len(names) > 0 && !slices.ContainsFunc(names, func(name string) bool { return !namesFolder(kept, name) })
 }
 
 func namesFolder(folders []FolderProject, name string) bool {

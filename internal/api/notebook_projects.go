@@ -556,10 +556,6 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			writeError(w, http.StatusBadRequest, "invalid_request", "Enter 1 to 200 characters to search pages.")
 			return
 		}
-		if h.notes != nil && h.onlyInDatabase(r.Context(), person.NotebookNames()) {
-			writePageAnswer(w, nil, errNotebookNotAvailable)
-			return
-		}
 		if data, ok := h.awaitNotebookCall(w, r, "search_pages", "", person.pageSearch(q)); ok {
 			writeNotebookAnswer(w, h.withPageIDs("", person.OpenPages(data)))
 		}

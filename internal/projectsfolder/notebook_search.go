@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	// maxSearchBytes is the most page text one search reads over all notebooks, and one list of links looks at.
-	maxSearchBytes   = 8 << 20
+	// MaxSearchBytes bounds page text across all notebooks in one scan.
+	MaxSearchBytes   = 8 << 20
+	maxSearchBytes   = MaxSearchBytes
 	maxSearchResults = 20
 )
 
@@ -60,8 +61,9 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 	if !ValidPageQuery(q) {
 		return PageSearch{}, ErrBadInput
 	}
-	words := strings.Fields(strings.ToLower(q))
-	answer := PageSearch{Results: []SearchResult{}, Limited: only != nil}
+	search := NewPageSearch(q)
+	answer := &search.answer
+	answer.Limited = only != nil
 	entries, err := os.ReadDir(f.root)
 	if err != nil {
 		return PageSearch{}, ErrRootInvalid
@@ -97,11 +99,7 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 		}
 		answer.Truncated = answer.Truncated || list.Truncated
 		for _, page := range list.Pages {
-			content := PageBody(contents[page.Path])
-			found, titleMatch := matchWords(strings.ToLower(page.Title), strings.ToLower(content), words)
-			if found {
-				answer.Results = append(answer.Results, SearchResult{PageMatch: pageMatch(page), Notebook: name, NotebookTitle: meta.Title, content: content, titleMatch: titleMatch, UpdatedAt: page.UpdatedAt})
-			}
+			search.Add(name, meta.Title, page, contents[page.Path])
 		}
 	}
 	if err := ctx.Err(); errors.Is(err, context.DeadlineExceeded) {
@@ -109,6 +107,35 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 	} else if err != nil {
 		return PageSearch{}, err
 	}
+	return search.Finish(PageSearch{}), nil
+}
+
+// PageSearcher ranks saved pages and an optional Worker's matches together.
+type PageSearcher struct {
+	words  []string
+	answer PageSearch
+}
+
+func NewPageSearch(q string) *PageSearcher {
+	return &PageSearcher{words: strings.Fields(strings.ToLower(q)), answer: PageSearch{Results: []SearchResult{}}}
+}
+
+func (s *PageSearcher) Add(name, title string, page Page, text string) {
+	content := PageBody(text)
+	found, titleMatch := matchWords(strings.ToLower(page.Title), strings.ToLower(content), s.words)
+	if found {
+		s.answer.Results = append(s.answer.Results, SearchResult{PageMatch: pageMatch(page), Notebook: name, NotebookTitle: title, content: content, titleMatch: titleMatch, UpdatedAt: page.UpdatedAt})
+	}
+}
+
+func (s *PageSearcher) Finish(worker PageSearch) PageSearch {
+	answer := s.answer
+	answer.Truncated = answer.Truncated || worker.Truncated
+	for i := range worker.Results {
+		result := &worker.Results[i]
+		_, result.titleMatch = matchWords(strings.ToLower(result.Title), "", s.words)
+	}
+	answer.Results = append(answer.Results, worker.Results...)
 	slices.SortStableFunc(answer.Results, func(a, b SearchResult) int {
 		if a.titleMatch != b.titleMatch {
 			if a.titleMatch {
@@ -125,9 +152,11 @@ func (f *Folder) SearchPages(ctx context.Context, q string, only []string) (Page
 	for i := range answer.Results {
 		result := &answer.Results[i]
 		// The title is shown beside the snippet, so the snippet does not repeat it.
-		result.Snippet = pageSnippet(titleLine.ReplaceAllString(result.content, "$1"), words)
+		if result.content != "" {
+			result.Snippet = pageSnippet(titleLine.ReplaceAllString(result.content, "$1"), s.words)
+		}
 	}
-	return answer, nil
+	return answer
 }
 
 // matchWords reports whether every word is in a page's title or text, and whether the title alone has them all.
@@ -212,8 +241,12 @@ func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatc
 	if err != nil {
 		return nil, err
 	}
+	return list.PageLinks(ctx, contents, target, pageTitle(target, text))
+}
+
+// PageLinks finds backlinks even when the target itself falls beyond the scan.
+func (list PageList) PageLinks(ctx context.Context, contents map[string]string, target, title string) ([]PageMatch, error) {
 	file := strings.TrimPrefix(target, "pages/")
-	title := pageTitle(target, text)
 	links := []PageMatch{}
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {

@@ -45,6 +45,8 @@ type NoteStore interface {
 	NotebookTitle(ctx context.Context, notebook string) (string, bool, error)
 
 	ListNotes(ctx context.Context, notebook string) ([]Note, error)
+	// ScanNotes returns current pages in notebook and path order. Text is nil from the first page beyond maxBytes.
+	ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error)
 	ReadNote(ctx context.Context, notebook, path string) (Note, string, error)
 	// CreateNote refuses a name that some computers treat as the same file as another note's.
 	CreateNote(ctx context.Context, notebook, path, text string, change NoteChange) (Note, error)
@@ -93,6 +95,11 @@ type NotebookHome struct {
 // NoteRef names a note by its ID, which a rename keeps. The notebook is part of it so that a caller who may open one
 // notebook cannot reach the notes of another.
 type NoteRef struct{ Notebook, ID string }
+
+type ScannedNote struct {
+	Note
+	Text *string
+}
 
 type Note struct {
 	NoteRef

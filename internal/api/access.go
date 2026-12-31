@@ -2013,13 +2013,17 @@ func (v viewer) AskNotebookForDigest(ctx context.Context, kind, name string) (js
 
 // pageSearch is what the Worker is asked to search. For a person who may not open everything it names the notebooks they
 // may open, so what the Worker leaves out for its limits says nothing about the others.
-func (v viewer) pageSearch(q string) map[string]any {
-	args := map[string]any{"q": q}
+func (v viewer) pageSearch(q string) pageSearchArgs {
+	args := pageSearchArgs{Query: q}
+	if v.h.notes != nil {
+		args.ready = v.NotebookNames()
+		args.stale = !v.h.folders.fresh()
+	}
 	if open, err := v.openProjects(); err != nil || !open.All {
 		// Never null, which asks for every notebook. The empty alias stands for work without a project.
 		names := slices.DeleteFunc(append([]string{}, open.Aliases...), func(alias string) bool { return alias == "" })
 		slices.Sort(names)
-		args["notebooks"] = names
+		args.Notebooks = &names
 	}
 	return args
 }
