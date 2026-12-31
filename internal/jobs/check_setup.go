@@ -76,7 +76,7 @@ func recordProjectChecks(ctx context.Context, tx *sql.Tx, worker string, checks 
     USING (SELECT $4::text AS installed) AS confirmed
     ON problem.worker_id=$1 AND problem.environment=$2 AND problem.program=$3
     WHEN MATCHED AND (problem.minimum='' OR string_to_array(problem.minimum,'.')::int[] <= string_to_array(confirmed.installed,'.')::int[]) THEN DELETE
-    WHEN MATCHED AND problem.installed='' AND confirmed.installed<>'' THEN UPDATE SET installed=confirmed.installed`, worker, program.Environment, program.Program, program.Installed); err != nil {
+    WHEN MATCHED AND confirmed.installed<>'' THEN UPDATE SET installed=confirmed.installed`, worker, program.Environment, program.Program, program.Installed); err != nil {
 				return err
 			}
 		}

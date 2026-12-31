@@ -165,7 +165,11 @@ func TestCheckSetupShellRecovery(t *testing.T) {
 
 func TestCheckSetupGo(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("PATH", filepath.Join(runtime.GOROOT(), "bin"))
+	goPath, err := exec.LookPath("go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(goPath))
 	installed := strings.TrimPrefix(runtime.Version(), "go")
 	check := setupResult(t, nil, dir, "go", "version")
 	if check.Confirmed == nil || (*check.Confirmed)[0].Installed != installed {

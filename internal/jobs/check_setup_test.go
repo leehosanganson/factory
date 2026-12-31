@@ -49,7 +49,7 @@ func TestCheckSetupFollowsWorkerAcrossBoots(t *testing.T) {
 	}
 	pass("spruce", missing)
 	problems, err = store.ProjectCheckProblems(ctx)
-	if err != nil || len(problems["spruce"]) != 1 || problems["spruce"][0].Minimum != old.Minimum || problems["spruce"][0].Installed != lower.Installed {
+	if err != nil || len(problems["spruce"]) != 1 || problems["spruce"][0] != old {
 		t.Fatalf("remaining: %v %v", problems, err)
 	}
 	original, err := store.Get(first)
