@@ -367,6 +367,8 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Database-Notes", "1")
 		if c.offersWorkingNotes() {
 			req.Header.Set("Factory-Working-Notes", "1")
+		} else if c.threadSessions {
+			req.Header.Set("Factory-Working-Notes", "0")
 		}
 	}
 	if body != nil {

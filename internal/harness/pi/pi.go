@@ -143,9 +143,11 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		cmd.Stdout = &stream
 	}
 	cmd.Stderr = task.Log
-	runErr := harness.RunStarted(cmd, task.Started)
-	if runErr != nil && ctx.Err() != nil {
-		return harness.Reply{}, ctx.Err()
+	if err := harness.RunStarted(cmd, task.Started); err != nil {
+		if ctx.Err() != nil {
+			return harness.Reply{}, ctx.Err()
+		}
+		return harness.Reply{}, errors.New("Pi did not complete successfully")
 	}
 	stream.Flush()
 	if failure != "" {
@@ -156,13 +158,5 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	}
 	raw := strings.ToValidUTF8(strings.TrimSuffix(output.String(), workflow.OutputTruncatedMarker), "")
 	reply := strings.TrimSpace(workflow.TerminalSafeText(raw))
-	answer := harness.Reply{Text: reply, Truncated: reply != "" && output.Truncated()}
-	if runErr != nil {
-		// Only a complete assistant event is safe to show. Raw output may contain diagnostics.
-		if task.TextOnly {
-			answer = harness.Reply{}
-		}
-		return answer, errors.New("Pi did not complete successfully")
-	}
-	return answer, nil
+	return harness.Reply{Text: reply, Truncated: reply != "" && output.Truncated()}, nil
 }

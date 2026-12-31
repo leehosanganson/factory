@@ -429,6 +429,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.updatePR = canUpdate && request.ThreadSessions
 			worker.movePR = canMoveReview
 			worker.workingNotes = workingNotes
+			worker.oldNotesImage = r.Header.Get("Factory-Working-Notes") == "0"
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")

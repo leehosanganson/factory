@@ -410,6 +410,74 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 
 }
 
+// A second agent checks the proposal, not today's notes, and never without it.
+func TestPostgresWorkingCheck(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	s, db := runtimePostgresStoreWithDB(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+	check(err)
+	s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(string) bool { return true }, IsEnabled: func(string) bool { return true }})
+	check(s.CreateNotebook(ctx, "journal", "Journal"))
+	_, err = s.CreateNote(ctx, "journal", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	check(err)
+	thread, _, err := s.AdmitSessionThreadAs("build", "admin", restjobs.Request{Repository: "journal", Task: "edit"})
+	check(err)
+	run := func(key, script string, change func(*remoteWorkerClaim)) restjobs.Snapshot {
+		t.Helper()
+		c := notesClient(t, h)
+		claim, err := c.claim(ctx, key)
+		check(err)
+		if claim == nil {
+			t.Fatal("missing claim")
+		}
+		change(claim)
+		program := filepath.Join(t.TempDir(), "agent")
+		check(os.WriteFile(program, []byte("#!/bin/sh\nset -eu\nprompt=$(cat)\n"+script), 0700))
+		config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "pi", Executable: program}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "30s", HarnessOutputBytes: 64 << 10}}
+		check(runRemoteWorkerAttempt(ctx, config, c, *claim))
+		job, err := s.Get(claim.Job.ID)
+		check(err)
+		return job
+	}
+	say := `printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' `
+	built := run("build", "echo revised > pages/start.md; echo new > pages/more.md; "+say+"built", func(*remoteWorkerClaim) {})
+	if built.Status != restjobs.StatusSucceeded {
+		t.Fatal(built.Status)
+	}
+	for _, found := range []bool{true, false} {
+		key := fmt.Sprint("check", found)
+		_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, key, "admin", restjobs.Request{Repository: "journal", Task: "look"})
+		check(err)
+		job := run(key, `REF=$(printf '%s' "$prompt" | sed -n 's|.*Check the change in \(.*\)/: before/.*|\1|p')
+test "$(cat "$REF/before/pages/start.md")" = first
+test "$(cat "$REF/after/pages/start.md")" = revised
+test "$(cat "$REF/after/pages/more.md")" = new
+printf '%s' "$prompt" | grep -q 'fit in 8192 bytes'
+echo changed > pages/start.md
+`+say+"checked", func(claim *remoteWorkerClaim) {
+			claim.Review = &restjobs.StepReview{Files: true}
+			_, err := db.Exec(`UPDATE factory_rest_remote_claims SET harness_json=(harness_json::jsonb||'{"review":{"files":true}}')::text WHERE job_id=$1`, claim.Job.ID)
+			check(err)
+			if !found {
+				claim.NotebookFollowup = nil
+			}
+		})
+		if found && (job.Status != restjobs.StatusSucceeded || job.Verification.Reply != "checked") || !found && job.Verification.Failure != restjobs.FailureStart {
+			t.Fatal(found, job.Status, job.Verification)
+		}
+		if waiting, err := s.WaitingNotes(ctx, "journal"); err != nil || len(waiting) != 1 || waiting[0] != built.ID[:8] {
+			t.Fatal("the check replaced the proposal", waiting, err)
+		}
+	}
+}
+
 func TestPostgresWorkingFailure(t *testing.T) {
 	for _, timeout := range []bool{false, true} {
 		t.Run(fmt.Sprint(timeout), func(t *testing.T) {
@@ -452,7 +520,11 @@ exit 1
 			if err != nil || job.Status != restjobs.StatusFailed || job.Verification == nil {
 				t.Fatal(job.Status, err)
 			}
-			if timeout && job.Verification.Failure != restjobs.FailureTimeout || !timeout && !strings.Contains(job.Verification.Reply, "last words") {
+			want := restjobs.FailureUnknown
+			if timeout {
+				want = restjobs.FailureTimeout
+			}
+			if job.Verification.Failure != want {
 				t.Fatal(job.Verification.Failure, job.Verification.Reply)
 			}
 		})

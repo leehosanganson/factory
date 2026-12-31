@@ -1926,7 +1926,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		}
 	}
 	var proposal bool
-	if threadID != "" && status == StatusSucceeded && !replyJob && publication == nil {
+	// A check reads a copy of the notes and hands none back.
+	if threadID != "" && status == StatusSucceeded && !replyJob && settings.Review == nil && publication == nil {
 		proposal, err = proposalEvidence(ctx, tx, a, &evidence)
 		if err != nil {
 			return err

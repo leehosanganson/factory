@@ -492,6 +492,12 @@ func TestPostgresWorkingPinnedAgent(t *testing.T) {
 		t.Fatal("wrong computer", code)
 	}
 	if code := claim("one", ""); code != 204 {
+		t.Fatal("old Worker", code)
+	}
+	if wait := h.placeWait("", id, "plan"); !strings.Contains(wait, "Waiting for a helper") {
+		t.Fatal(wait)
+	}
+	if code := claim("one", "0"); code != 204 {
 		t.Fatal("old image", code)
 	}
 	if wait := h.placeWait("", id, "plan"); !strings.Contains(wait, "sandbox image") {

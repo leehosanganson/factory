@@ -243,6 +243,8 @@ type workerIsolation struct {
 	movePR       bool
 	ticketStart  bool
 	workingNotes bool
+	// oldNotesImage says that only the Worker's sandbox image keeps it from working on notes in the database.
+	oldNotesImage bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -901,7 +903,7 @@ func (h *Handler) placeWait(job, agent, project string) string {
 	case errNotebookMoving:
 		return "These notes are being moved. The ticket will start after the move."
 	case errNotebookNotAvailable:
-		limited := h.limitedProject(project)
+		limited, sandbox := h.limitedProject(project), h.sandboxWait(project)
 		h.harness.mu.Lock()
 		defer h.harness.mu.Unlock()
 		paused, image := false, false
@@ -910,7 +912,7 @@ func (h *Handler) placeWait(job, agent, project string) string {
 				continue
 			}
 			if !w.workingNotes {
-				image = image || w.sandboxed
+				image = image || w.oldNotesImage
 				continue
 			}
 			if !h.harness.compute[id].paused {
@@ -924,7 +926,7 @@ func (h *Handler) placeWait(job, agent, project string) string {
 		if image {
 			return "Update the sandbox image for Factory's helper to work on these notes."
 		}
-		return "Waiting for a helper that can work on these notes."
+		return cmp.Or(sandbox, "Waiting for a helper that can work on these notes.")
 	}
 	return cmp.Or(h.filesWait(job, agent, project), h.sandboxWait(project), h.pausedWait(agent, project))
 }

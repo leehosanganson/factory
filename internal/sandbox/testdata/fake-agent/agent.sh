@@ -15,7 +15,8 @@
 # makes it wait to be stopped instead, and "edit, then wait" makes it change a
 # file and save its session, as claude does, before it waits. A prompt that says
 # "You were paused" makes it reply with what it finds of the run before it: the
-# resume flag, the changed file, the saved session and the note.
+# resume flag, the changed file, the saved session and the note. A prompt that says
+# "swap the notes" makes it work in a notebook, without a call to the gateway.
 set -eu
 name=$(basename "$0")
 prompt=$(cat)
@@ -32,6 +33,14 @@ case "$prompt" in *"edit, then wait"*)
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl" ;;
 esac
 case "$prompt" in *wait*) exec sleep 600 ;; esac
+case "$prompt" in *"swap the notes"*)
+  mv pages/a.md pages/c.md && mv pages/b.md pages/a.md && mv pages/c.md pages/b.md
+  echo more >> pages/b.md
+  printf 'draft.md\n' > .gitignore
+  echo new > pages/draft.md
+  printf '{"type":"result","subtype":"success","result":"swapped"}\n'
+  exit 0 ;;
+esac
 
 base=
 key=
