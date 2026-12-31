@@ -225,6 +225,30 @@
 .review-page-head > :is(h2, h3, h4) { flex: 0 1 auto; min-width: 0; }
 .review-page-head a { display: inline-flex; align-items: center; min-width: var(--button-height); min-height: var(--button-height); color: inherit; text-decoration: none; }
 .review-page-head a:hover { color: var(--accent); }
+.note-decisions { gap: var(--space-2); overflow-wrap: anywhere; }
+.note-decisions .review-page { gap: var(--space-1); padding-top: var(--space-1); }
+.note-decisions .review-page-head > :last-child:not(:only-child) { margin-left: auto; max-width: 100%; }
+.note-decisions .review-page-head button { white-space: normal; }
+.note-decisions [data-recheck] { border-color: var(--warn); }
+.note-decisions .review-block.note-whole { color: inherit; }
+.note-decisions .review-block.note-whole .review-text, .note-decisions .review-block.note-whole .review-text :is(p, li) { background: none; text-decoration: none; }
+.note-decisions .review-block.note-whole .page-picture img { opacity: 1; }
+.note-words { white-space: pre-wrap; min-width: 0; }
+.note-words del { color: var(--muted); }
+.note-words ins { color: var(--accent); background: var(--accent-tint); }
+.note-words del + ins { margin-inline-start: var(--space-1); }
+.note-versions { display: grid; gap: var(--space-1); min-width: 0; }
+.note-version { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--sunk); border-radius: var(--radius); min-width: 0; }
+.note-version:has(:checked) { background: var(--accent-tint); }
+.note-version input[type="radio"] { width: var(--space-4); height: var(--space-4); min-height: 0; flex: none; margin: 0; }
+.note-version > div { min-width: 0; }
+.note-version > div:only-child { margin-left: calc(var(--space-4) + var(--space-2)); }
+.note-decisions .markdown > :first-child { margin-top: 0; }
+.note-decisions .markdown > :last-child { margin-bottom: 0; }
+.note-decisions .page-picture img { max-height: 320px; }
+.note-decisions .review-after .page-picture img { max-width: min(100%, 96px); max-height: 52px; }
+.note-decisions .review-after .page-picture { vertical-align: middle; }
+.note-decisions .note-version label { display: inline-flex; align-items: center; min-height: var(--button-height); cursor: pointer; }
 .review-page-mark { display: inline-flex; color: var(--accent); }
 .review-page-mark[data-status="added"] { color: var(--ok); }
 .review-page-mark[data-status="removed"] { color: var(--bad); }

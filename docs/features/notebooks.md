@@ -267,6 +267,12 @@ A ticket's run records which notes its agent was given, also when it failed, was
 
 ## Reviewing agent results
 
+For notes in the database, review each change in the ticket or on the review page. **Keep** starts selected for ordinary changes and **Remove** for removals. Choose **Drop** or **Keep note** to leave a note alone. **Accept all** resets these picks without choosing between versions. Open **Choose version** to compare the whole notes and pick yours or the agent’s. If another note has the proposed name, you cannot choose the agent’s version. For a new note, **Existing note** leaves the note with that name untouched. Free the name and reopen the review to take the agent’s version.
+
+The review shows new pictures even when the lines that refer to them did not change. It shows a whole table or fenced code block when a line inside it changes.
+
+Change any pick until you press **Confirm**. It saves the set together and is available only when every note has a pick. If a note changed, review the marked notes again. The other picks stay. If the connection fails, press **Confirm** again. A completed review shows **Notes saved** or the discarded result. If someone else finished first, you see the notes only if every version matches their decision.
+
 For PostgreSQL notes, the sender or an operator with access can read a completed proposal from a successful run at `GET /v1/folder/notebooks/{notebook}/results/{job}`. The Controller does not ask a Worker. A missing proposal or a result the caller cannot see gives the same 404. The only action for a database proposal is `decide`.
 
 A database review includes `pictures` (new file names and sizes) and `pages`. Each page has a `status` of `added`, `changed`, `renamed` or `removed`. Read the whole texts instead of `regions`. Compare `original` (the copy the agent got) and `current` (what is saved now) with `path` and `proposed` (the agent's path and text). A missing version is null, not an empty note. A new note can have a current occupant; a rename to a taken name shows that other note as `occupied`.
