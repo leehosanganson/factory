@@ -1324,18 +1324,24 @@ func (s *Session) ImportDisk(text string) (Step, bool, error) {
 }
 
 // TrySave records that the text at rev is about to be written to disk. The answer can be lost, or the API can stop
-// before it comes; ImportDisk then knows the text it finds.
-func (s *Session) TrySave(rev int, hash string) {
+// before it comes; ImportDisk then knows the text it finds. Call refused when the save certainly wrote nothing.
+func (s *Session) TrySave(rev int, hash string) (refused func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.tried) > 0 && s.tried[len(s.tried)-1].Rev == rev {
-		return
+		return func() {} // The earlier try at this revision may have written it.
 	}
 	s.tried = append(s.tried, SavedText{Rev: rev, Hash: hash})
 	if len(s.tried) > maxTriedTexts {
 		s.tried = s.tried[1:]
 	}
 	_ = s.saveState()
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.tried = slices.DeleteFunc(s.tried, func(tried SavedText) bool { return tried.Rev == rev })
+		_ = s.saveState()
+	}
 }
 
 // addDiskPending records a change that s.text has and the file on disk does not have yet.

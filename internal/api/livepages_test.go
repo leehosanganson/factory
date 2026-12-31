@@ -1193,3 +1193,23 @@ func TestLivePageOpenedAgainNeverReplacesAVersionItCannotMerge(t *testing.T) {
 		t.Fatal("the newer version is gone")
 	}
 }
+
+// A refused save wrote nothing, so the same text on disk later is someone else's.
+func TestLivePageRefusedSaveIsForgotten(t *testing.T) {
+	for _, test := range []struct{ code, want string }{{"notebook_full", "Xabc!"}, {"failed", "Xabc"}} {
+		x := newLiveHarness(t, "abc")
+		admin := x.open("admin")
+		x.mustStep("admin", admin, 0, "a1", `[3,[0,"!"]]`)
+		x.pages.failNext = &notebookCallError{code: test.code}
+		if _, err := x.handler.checkpointLive(t.Context(), x.handler.live.lookup("plan", "pages/welcome.md"), true); err == nil {
+			t.Fatal("the save did not fail")
+		}
+		x.mustStep("admin", admin, 1, "a2", `[3,[1]]`)
+		x.mustStep("admin", admin, 2, "a3", `[[0,"X"],3]`)
+		x.pages.setDisk("abc!")
+		x.save("admin", admin, "save-1")
+		if x.pages.disk() != test.want {
+			t.Fatalf("%s: disk %q, want %q", test.code, x.pages.disk(), test.want)
+		}
+	}
+}

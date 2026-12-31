@@ -1367,6 +1367,7 @@ func TestImportDiskKeepsAChangeThatLooksLikeEarlierTyping(t *testing.T) {
 	session, _ := newTestSession("abc")
 	a := open(t, session, ana, true)
 	mustStep(t, session, a.You.ClientID, 0, "s1", `[3,[0,"!"]]`)
+	session.TrySave(1, hashText("abc!"))() // Refused, so it wrote nothing.
 	mustStep(t, session, a.You.ClientID, 1, "s2", `[3,[1]]`)
 	mustStep(t, session, a.You.ClientID, 2, "s3", `[[0,"X"],3]`)
 	if _, _, err := session.ImportDisk("abc!"); err != nil {

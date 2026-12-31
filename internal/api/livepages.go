@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -733,8 +734,11 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 		if err != nil {
 			return livepage.SaveResponse{}, err
 		}
-		live.session.TrySave(state.Rev, state.Hash)
+		refused := live.session.TrySave(state.Rev, state.Hash)
 		_, err = pages.Save(ctx, live.notebook, live.page, state.Text, live.diskHash, projectsfolder.EncodeContributors(people))
+		if wroteNothing(err) {
+			refused()
+		}
 		if errors.Is(err, projectsfolder.ErrPageChanged) && attempt == 0 {
 			text, hash, readErr := readLivePage(ctx, pages, live.notebook, live.page)
 			if readErr != nil {
@@ -755,6 +759,16 @@ func (h *Handler) checkpointLive(ctx context.Context, live *liveSession, explici
 		}
 		return livepage.SaveResponse{Rev: state.Rev, Hash: state.Hash, Committed: true}, nil
 	}
+}
+
+// wroteNothing reports whether a save was refused before it touched the page. Other failures, such as a late answer
+// or a failed commit, can leave the new text on disk.
+func wroteNothing(err error) bool {
+	var refusal *notebookCallError
+	if errors.As(err, &refusal) {
+		return slices.Contains([]string{"page_changed", "page_exists", "page_too_large", "not_found", "notebook_full"}, refusal.code)
+	}
+	return errors.Is(err, projectsfolder.ErrPageChanged)
 }
 
 // saveLivePage answers a plain PUT of a page that has a live session. While the session holds steps
