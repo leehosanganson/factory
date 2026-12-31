@@ -1896,6 +1896,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	if _, err = tx.ExecContext(ctx, `INSERT INTO factory_rest_remote_results(job_id,generation,worker_id,boot_id,owner_token,status,evidence_json) VALUES($1,$2,$3,$4,$5,$6,$7)`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken, status, string(encoded)); err != nil {
 		return errors.New("record PostgreSQL remote result")
 	}
+	if err := recordProjectChecks(ctx, tx, a.WorkerID, evidence.Checks); err != nil {
+		return errors.New("record PostgreSQL project check problems")
+	}
 	if publication != nil {
 		data, _ := json.Marshal(publication)
 		if _, err = tx.ExecContext(ctx, `UPDATE factory_rest_remote_results SET publication_json=$3 WHERE job_id=$1 AND generation=$2`, a.JobID, a.Generation, string(data)); err != nil {

@@ -3,6 +3,7 @@ import { api, type ApiError } from './api';
 import { announce, useAnnounce } from './announcer';
 import { useClockWords } from './card-clock';
 import { saveSettingsDraft, settingsDraft } from './draft-storage';
+import { confirmedSetup, programLabel, setupNeed, type CheckSetup } from './check-setup';
 import { Face } from './face';
 import { Icon, IconButton, IconLink } from './icons';
 import { checkReason } from './model-step';
@@ -13,6 +14,7 @@ import { updatedAgo } from './dates';
 type Harness = { name: string; program?: string; ready: boolean; reason?: string };
 export type Compute = {
   id: string; name?: string; online: boolean; paused: boolean; last_seen_at?: string;
+  project_checks?: CheckSetup[];
   sandboxed: boolean; needs_update: boolean; running: number; harnesses: Harness[]; agents: { name: string; label: string }[];
 };
 export const computeGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-worker.md#standalone-http-worker';
@@ -46,6 +48,17 @@ export function useCompute(enabled: boolean) {
     return () => { controller.abort(); clearTimeout(timer); };
   }, [enabled, attempt]);
   return { rows, unsupported: failure === 'unsupported', failed: failure === 'failed', refresh: () => setAttempt(value => value + 1), setRows };
+}
+
+function ProjectChecks({ checks }: { checks?: CheckSetup[] }) {
+  const problems = checks?.filter(confirmedSetup);
+  if (!problems?.length) return null;
+  return <section><h3>Project checks</h3><ul className="agent-rows">
+    {problems.map(problem => <li className="agent-row" key={`${problem.environment}:${problem.program}`}>
+      <strong>{programLabel(problem)} <small className="muted">{problem.environment === 'sandbox' ? 'Sandbox' : 'Host'}</small></strong>
+      <span className="check-setup">{setupNeed(problem)}</span>
+    </li>)}
+  </ul></section>;
 }
 
 function State({ item }: { item: Compute }) {
@@ -138,6 +151,7 @@ function Detail({ item, csrf, changed, forgotten }: { item: Compute; csrf: strin
         <li className="agent-row"><strong>New work</strong><button className="secondary" disabled={busy} onClick={() => void change({ paused: !item.paused })}>{item.paused ? 'Resume' : 'Pause'}</button></li>
       </ul>
     </section>
+    <ProjectChecks checks={item.project_checks} />
     {!!item.harnesses.length && <section><h3>Agent harnesses</h3><ul className="agent-rows">
       {item.harnesses.map(h => <li className="agent-row" key={h.name}><strong>{h.program || h.name}{h.program && item.harnesses.some(other => other !== h && other.program === h.program) && ` · ${h.name}`}</strong>
         <span className="agent-state" data-tone={h.ready ? 'ready' : 'waiting'}>{h.ready ? 'Ready' : reason(h.reason)}</span></li>)}

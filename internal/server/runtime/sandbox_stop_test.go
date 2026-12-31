@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -521,7 +521,7 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 				t.Fatalf("finished %+v, %v", finished, err)
 			}
 			want := []restjobs.VerificationCheck{
-				{Name: "check-01", Outcome: restjobs.VerificationPassed, Description: "make lint", Output: "clean [redacted]", DurationMS: 5},
+				{Name: "check-01", Outcome: restjobs.VerificationPassed, Description: "make lint", Output: "clean [redacted]", DurationMS: 5, Confirmed: &[]restjobs.CheckSetup{{Program: "make", Environment: "sandbox"}}},
 				{Name: "check-02", Outcome: restjobs.VerificationNotCompleted, Description: "make test", Detail: "Time ran out (15 minutes per check)."},
 				{Name: "check-03", Outcome: tc.outcome, Description: "make build", Output: "halfway", DurationMS: 7},
 			}
@@ -532,7 +532,7 @@ func TestAnEndedSandboxedRunSaysWhatItsChecksPrinted(t *testing.T) {
 			if name == "container limit" {
 				want[2].Detail = "Sandbox run time limit reached."
 			}
-			if !slices.Equal(finished.Evidence.Checks, want) {
+			if !reflect.DeepEqual(finished.Evidence.Checks, want) {
 				t.Errorf("checks = %+v, want %+v", finished.Evidence.Checks, want)
 			}
 			if ticket.publisher.calls != 0 || len(finished.Evidence.Changes) != 0 {

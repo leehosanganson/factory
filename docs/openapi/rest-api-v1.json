@@ -5293,6 +5293,7 @@
         "required": [ "id", "online", "sandboxed", "paused", "needs_update", "running", "harnesses", "agents" ],
         "properties": {
           "id": { "type": "string", "description": "The worker_id that the computer chose itself." },
+          "project_checks": { "type": "array", "description": "Unresolved program requirements on this computer, one per environment and program. No project output or commands.", "items": { "$ref": "#/components/schemas/CheckSetup" } },
           "name": { "type": "string", "maxLength": 40, "description": "An admin's name for it. Omitted when there is none." },
           "online": { "type": "boolean" },
           "last_seen_at": { "type": "string", "format": "date-time", "description": "Omitted when the computer was not there since the server started." },
@@ -6900,9 +6901,22 @@
           "preview_truncated": { "type": "boolean", "description": "True when the preview holds only the start of the file's diff." }
         }
       },
+      "CheckSetup": {
+        "type": "object", "additionalProperties": false, "required": [ "program", "environment" ],
+        "description": "A known program in the check environment. An outdated Go report includes both versions. Missing programs have neither. A passing check can confirm the installed Go version without a minimum. The Controller derives the computer from the attempt.",
+        "properties": {
+          "program": { "type": "string", "enum": [ "cmp", "make", "npm", "node", "python3", "cargo", "dotnet", "git", "go" ] },
+          "environment": { "type": "string", "enum": [ "host", "sandbox" ] },
+          "installed": { "type": "string", "pattern": "^1[.][0-9]{1,4}([.][0-9]{1,4})?$" },
+          "minimum": { "type": "string", "pattern": "^1[.][0-9]{1,4}([.][0-9]{1,4})?$" },
+          "mixed": { "type": "boolean", "description": "The failure may have another cause as well. Keep it in the failure count." }
+        }
+      },
       "RemoteWorkerVerificationCheck": {
         "type": "object", "additionalProperties": false, "required": [ "name", "outcome" ],
         "properties": {
+          "setup": { "$ref": "#/components/schemas/CheckSetup" },
+          "confirmed": { "type": "array", "maxItems": 9, "items": { "$ref": "#/components/schemas/CheckSetup" }, "description": "Only on a passing check: programs the Worker knows the check used." },
           "name": { "type": "string", "pattern": "^(check-(0[1-9]|1[0-6])|tests|lint|vet|build|website)$", "description": "Generated check-01 through check-16 labels for operator-configured checks, or the named IDs tests, lint, vet, and build for project checks the Worker detected. A list uses one form, never both, and each named ID appears at most once." },
           "outcome": { "type": "string", "enum": [ "not_completed", "passed", "failed", "canceled" ] },
           "detail": { "type": "string", "maxLength": 240, "description": "Plain sentence about an incomplete or failed check. For a deliberate skip, outcome is not_completed and detail is Check skipped. Never a command output." },

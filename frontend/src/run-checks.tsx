@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { CheckList, checkLabel, checkResult, problemsFirst } from './check-results';
+import { displayedCheck } from './check-setup';
 import { Icon, type IconName } from './icons';
 import { isNotebookRepository, notebookChecksSkippedLimitation } from './notebook-api';
 import { chosenNoChecksLimitation, noProjectChecksLimitation, noWebPagesLimitation } from './project-checks';
@@ -88,22 +89,27 @@ export function useRunChecks(job?: Job, { words, asking = false }: { words?: Rec
   const panel = useId();
   const state = job && checkState(job);
   if (!job || !state && !onlyDocuments(job) && !skippedUnchanged(job)) return { mark: null, below: null, opened: null };
-  const checks = problemsFirst(job.verification?.checks ?? []);
+  const checks = problemsFirst(job.verification?.checks ?? []).map(displayedCheck);
   const problems = checks.filter((check) => check.outcome !== 'passed');
   const limitations = job.verification?.limitations ?? [];
   const open = !asking && openFor === job.id && checks.length > 0;
   const review = job.pull_request?.review?.state;
   const readFirst = words && open && job.status === 'succeeded' && review !== 'approved' && review !== 'merged' && limitations.includes(agentNotVerdictLimitation);
   const said = limitations.filter((limitation) => limitation === unchangedLimitation ? skippedUnchanged(job) : words && !saidByMark.includes(limitation));
-  const count = problems.length ? problems.filter((check) => state?.tone !== 'failed' || check.outcome === 'failed').length : checks.length;
-  const counted = state && `${count} ${state.word.toLowerCase()}`;
-  const missing = problems.length === 1 && state?.tone !== 'failed' ? checkResult(problems[0]) : undefined;
-  const summary = checks.length > 3
-    ? `${count} of ${checks.length} ${state?.word.toLowerCase()}${missing ? `: ${missing}` : ''}`
+  const setups = problems.filter(check => check.outcome === 'setup').length;
+  const failures = problems.filter(check => check.outcome === 'failed').length;
+  const tone = failures ? 'failed' : setups ? 'setup' : state?.tone;
+  const count = failures || problems.length || checks.length;
+  const counted = setups
+    ? `${failures ? `${failures} failed, ` : ''}${setups} setup problem${setups === 1 ? '' : 's'}`
+    : `${count} ${failures ? 'failed' : state?.word.toLowerCase()}`;
+  const missing = problems.length === 1 && !failures && !setups ? checkResult(problems[0]) : undefined;
+  const summary = checks.length > 3 && !setups
+    ? `${count} of ${checks.length} ${failures ? 'failed' : state?.word.toLowerCase()}${missing ? `: ${missing}` : ''}`
     : `${counted}: ${checks.map(checkResult).join(', ')}`;
   const mark = !state || asking || job.failure_reason && !checks.length ? null : checks.length ? (
-    <button type="button" className="check-mark" data-check={state.tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={summary} onClick={() => setOpenFor(open ? undefined : job.id)}>
-      <Icon name={state.icon} />
+    <button type="button" className="check-mark" data-check={tone} aria-expanded={open} aria-controls={open ? panel : undefined} aria-label={summary} onClick={() => setOpenFor(open ? undefined : job.id)}>
+      <Icon name={tone === 'setup' ? 'warning' : failures ? 'failed' : state.icon} />
       <span>{checks.length === 1 && state.tone === 'passed' ? checkLabel(checks[0].name) : missing ?? counted}</span>
       <Icon name="chevronDown" />
     </button>

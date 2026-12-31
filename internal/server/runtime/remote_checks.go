@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -327,12 +328,14 @@ func runRemoteCheckPlanIn(ctx context.Context, host *hostsandbox.Sandbox, workdi
 		}
 		printed = checkoutput.Recorder{}
 		checkEnv, marker, cleanup := checkoutput.Environment(env, scratch, paths, readErr)
-		outcome, detail := runRemoteCheck(ctx, runner, workdir, check.Argv, checkEnv, marker, budgetEnd, &printed)
+		outcome, detail, runErr := runRemoteCheck(ctx, runner, workdir, check.Argv, checkEnv, marker, budgetEnd, &printed)
 		cleanup()
 		evidence.Checks[i].Outcome, evidence.Checks[i].Detail = outcome, detail
 		printed.Record(&evidence.Checks[i], plan.redact)
 		if outcome == restjobs.VerificationFailed && diskFullOutput.MatchString(evidence.Checks[i].Output) {
 			evidence.Checks[i].Outcome, evidence.Checks[i].Detail = restjobs.VerificationNotCompleted, checkDiskFull
+		} else {
+			diagnoseCheck(ctx, runner, workdir, check.Argv, checkEnv, errors.Is(runErr, exec.ErrNotFound), &evidence.Checks[i])
 		}
 		if outcome == restjobs.VerificationPassed || detail == restjobs.VerificationSkippedDetail {
 			continue
@@ -392,13 +395,13 @@ const checkBudgetLimit = "Time ran out (checks share 40% of the remaining run ti
 
 // runRemoteCheck runs one check under the per-check timeout and the remaining
 // budget. The process group is killed on timeout or cancellation.
-func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, marker string, budgetEnd time.Time, printed *checkoutput.Recorder) (string, string) {
+func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineCheckRunner, workdir string, argv, env []string, marker string, budgetEnd time.Time, printed *checkoutput.Recorder) (string, string, error) {
 	if ctx.Err() != nil {
-		return restjobs.VerificationCanceled, ""
+		return restjobs.VerificationCanceled, "", nil
 	}
 	remaining := time.Until(budgetEnd)
 	if remaining <= 0 {
-		return restjobs.VerificationNotCompleted, checkBudgetLimit
+		return restjobs.VerificationNotCompleted, checkBudgetLimit, nil
 	}
 	limit := min(remoteCheckTimeout, remaining)
 	checkCtx, stop := context.WithTimeout(ctx, limit)
@@ -407,20 +410,20 @@ func runRemoteCheck(ctx context.Context, runner restworkflow.ProcessPipelineChec
 	code, err := runner.Run(checkCtx, workdir, argv, printed, env)
 	switch {
 	case ctx.Err() != nil:
-		return restjobs.VerificationCanceled, ""
+		return restjobs.VerificationCanceled, "", nil
 	case checkCtx.Err() != nil:
 		if remaining < remoteCheckTimeout {
-			return restjobs.VerificationNotCompleted, checkBudgetLimit
+			return restjobs.VerificationNotCompleted, checkBudgetLimit, nil
 		}
-		return restjobs.VerificationNotCompleted, checkTimeLimit()
+		return restjobs.VerificationNotCompleted, checkTimeLimit(), nil
 	case errors.Is(err, syscall.ENOSPC):
-		return restjobs.VerificationNotCompleted, checkDiskFull
+		return restjobs.VerificationNotCompleted, checkDiskFull, nil
 	case err == nil && checkoutput.Skipped(code, marker):
-		return restjobs.VerificationNotCompleted, restjobs.VerificationSkippedDetail
+		return restjobs.VerificationNotCompleted, restjobs.VerificationSkippedDetail, nil
 	case err == nil:
-		return restjobs.VerificationPassed, ""
+		return restjobs.VerificationPassed, "", nil
 	default:
-		return restjobs.VerificationFailed, ""
+		return restjobs.VerificationFailed, "", err
 	}
 }
 

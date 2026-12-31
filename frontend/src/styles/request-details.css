@@ -58,6 +58,9 @@
 .workbench .thread-review .more-checks > summary { min-height: max(36px, var(--button-height)); font-weight: 400; }
 .more-checks > .check-results { margin: 0; }
 .more-checks > summary > span { flex: 1; min-width: 0; }
+.check-setup, .workbench .thread-review .decision-actions .check-mark[data-check="setup"] { color: var(--warn); }
+.check-results .check-setup { margin: 0 var(--space-2) var(--space-2) var(--space-12); overflow-wrap: anywhere; }
+.check-setup a { text-decoration: underline; }
 .check-results .check-detail { margin: 0 0 var(--space-1); padding: 0 var(--space-2) 0 var(--space-12); line-height: 1.5; color: var(--ink-soft); }
 .check-results code { font-size: var(--text); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .check-output { margin: 0 0 var(--space-2); padding-block: var(--space-2); background: var(--sunk); }

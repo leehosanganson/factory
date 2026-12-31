@@ -271,7 +271,6 @@ func (outcome ProviderOutcome) Equal(other ProviderOutcome) bool {
 	return outcome.Provider == other.Provider && outcome.Repository == other.Repository && outcome.Number == other.Number && outcome.URL == other.URL && outcome.Branch == other.Branch && outcome.Commit == other.Commit && outcome.State == other.State && slices.Equal(outcome.Additional, other.Additional)
 }
 
-// VerificationCheck contains only a generated safe label and outcome.
 type VerificationCheck struct {
 	Name    string `json:"name"`
 	Outcome string `json:"outcome"`
@@ -286,7 +285,9 @@ type VerificationCheck struct {
 	// OutputTruncated reports that the check printed more than Output holds.
 	OutputTruncated bool `json:"output_truncated,omitempty"`
 	// DurationMS is how long the check ran. A check that did not run has none.
-	DurationMS int64 `json:"duration_ms,omitempty"`
+	DurationMS int64         `json:"duration_ms,omitempty"`
+	Setup      *CheckSetup   `json:"setup,omitempty"`
+	Confirmed  *[]CheckSetup `json:"confirmed,omitempty"`
 }
 
 // MaxVerificationDetailBytes bounds one check's plain detail sentence.
@@ -562,6 +563,9 @@ func ValidVerificationChecks(checks []VerificationCheck) bool {
 	named := len(checks) > 0 && namedVerificationCheck(checks[0].Name)
 	seen := make(map[string]bool, len(checks))
 	for index, check := range checks {
+		if !check.validSetup() {
+			return false
+		}
 		if !validVerificationOutcome(check.Outcome) || !validText(check.Detail, 0, MaxVerificationDetailBytes, false) || !validText(check.Description, 0, MaxVerificationDescriptionBytes, false) || !ValidCheckOutput(check.Outcome, check.Output, check.DurationMS) {
 			return false
 		}
@@ -598,6 +602,7 @@ func ChecksWithoutOutput(checks []VerificationCheck) []VerificationCheck {
 	checks = slices.Clone(checks)
 	for index := range checks {
 		checks[index].Output, checks[index].OutputTruncated = "", false
+		checks[index].Setup, checks[index].Confirmed = nil, nil
 	}
 	return checks
 }
@@ -2557,6 +2562,17 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 		evidence.Run = &run
 	}
 	evidence.Checks = slices.Clone(evidence.Checks)
+	for index := range evidence.Checks {
+		check := &evidence.Checks[index]
+		if check.Setup != nil {
+			setup := *check.Setup
+			check.Setup = &setup
+		}
+		if check.Confirmed != nil {
+			confirmed := slices.Clone(*check.Confirmed)
+			check.Confirmed = &confirmed
+		}
+	}
 	evidence.Limitations = slices.Clone(evidence.Limitations)
 	evidence.Changes = slices.Clone(evidence.Changes)
 	evidence.Notes, evidence.NotesLeftOut = slices.Clone(evidence.Notes), maps.Clone(evidence.NotesLeftOut)

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 // computeRecord is what the Controller itself keeps about one computer that runs agents, by Worker ID. The name and the
@@ -46,16 +48,17 @@ type computeAgentView struct {
 
 // computeView is one computer as an admin sees it. The computer chose its ID and the names of its harnesses.
 type computeView struct {
-	ID          string               `json:"id"`
-	Name        string               `json:"name,omitempty"`
-	Online      bool                 `json:"online"`
-	LastSeenAt  *time.Time           `json:"last_seen_at,omitempty"`
-	Sandboxed   bool                 `json:"sandboxed"`
-	Paused      bool                 `json:"paused"`
-	NeedsUpdate bool                 `json:"needs_update"`
-	Running     int                  `json:"running"`
-	Harnesses   []computeHarnessView `json:"harnesses"`
-	Agents      []computeAgentView   `json:"agents"`
+	ProjectChecks []restjobs.CheckSetup `json:"project_checks,omitempty"`
+	ID            string                `json:"id"`
+	Name          string                `json:"name,omitempty"`
+	Online        bool                  `json:"online"`
+	LastSeenAt    *time.Time            `json:"last_seen_at,omitempty"`
+	Sandboxed     bool                  `json:"sandboxed"`
+	Paused        bool                  `json:"paused"`
+	NeedsUpdate   bool                  `json:"needs_update"`
+	Running       int                   `json:"running"`
+	Harnesses     []computeHarnessView  `json:"harnesses"`
+	Agents        []computeAgentView    `json:"agents"`
 }
 
 const computePausedWait = "The computer for this work is paused. This starts when an admin resumes it."
@@ -191,13 +194,14 @@ func (h *Handler) hasMadeAgentsLocked(id string) bool {
 	return false
 }
 
-func (h *Handler) computeViewLocked(id string, running int) computeView {
+func (h *Handler) computeViewLocked(id string, running int, problems []restjobs.CheckSetup) computeView {
 	record, worker := h.harness.compute[id], h.harness.isolation[id]
 	view := computeView{ID: id, Name: record.name, Online: h.workerThereLocked(id), Sandboxed: worker.sandboxed, Paused: record.paused, Running: running, Harnesses: []computeHarnessView{}, Agents: []computeAgentView{}}
 	if !record.seen.IsZero() {
 		seen := record.seen.UTC()
 		view.LastSeenAt = &seen
 	}
+	view.ProjectChecks = problems
 	// A Worker without harness setups has no agent to tell anything.
 	view.NeedsUpdate = view.Online && len(worker.setups) > 0 && worker.offer != nil && !worker.briefs
 	for _, name := range slices.Sorted(maps.Keys(worker.setups)) {
@@ -260,18 +264,23 @@ func (h *Handler) harnessProblemLocked(workerID, setupName string, setup harness
 	return ""
 }
 
-// runningByWorker counts the runs that go on now, by Worker ID. Only a store that hands out runs to Workers knows.
-func (h *Handler) runningByWorker(ctx context.Context) (map[string]int, error) {
+func (h *Handler) computeActivity(ctx context.Context) (map[string]int, map[string][]restjobs.CheckSetup, error) {
 	if h.config.RemoteWorkerAPI == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	store, ok := h.config.RemoteWorkerAPI.Store.(interface {
 		RunningByWorker(context.Context) (map[string]int, error)
+		ProjectCheckProblems(context.Context) (map[string][]restjobs.CheckSetup, error)
 	})
 	if !ok {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return store.RunningByWorker(ctx)
+	running, err := store.RunningByWorker(ctx)
+	if err != nil {
+		return running, nil, err
+	}
+	problems, err := store.ProjectCheckProblems(ctx)
+	return running, problems, err
 }
 
 func (h *Handler) listCompute(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +288,7 @@ func (h *Handler) listCompute(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Query parameters are not supported.")
 		return
 	}
-	running, err := h.runningByWorker(r.Context())
+	running, problems, err := h.computeActivity(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "The runs could not be read.")
 		return
@@ -287,6 +296,9 @@ func (h *Handler) listCompute(w http.ResponseWriter, r *http.Request) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	known := map[string]bool{}
+	for id := range problems {
+		known[id] = true
+	}
 	for id := range h.harness.isolation {
 		known[id] = true
 	}
@@ -300,14 +312,14 @@ func (h *Handler) listCompute(w http.ResponseWriter, r *http.Request) {
 	}
 	views := make([]computeView, 0, len(known))
 	for _, id := range slices.Sorted(maps.Keys(known)) {
-		views = append(views, h.computeViewLocked(id, running[id]))
+		views = append(views, h.computeViewLocked(id, running[id], problems[id]))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"compute": views})
 }
 
 func (h *Handler) serveCompute(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method == http.MethodDelete {
-		h.forgetCompute(w, id)
+		h.forgetCompute(w, r.Context(), id)
 		return
 	}
 	var input struct {
@@ -330,14 +342,14 @@ func (h *Handler) serveCompute(w http.ResponseWriter, r *http.Request, id string
 		}
 		name = chosen.Name
 	}
-	running, err := h.runningByWorker(r.Context())
+	running, problems, err := h.computeActivity(r.Context())
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "The runs could not be read.")
 		return
 	}
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
-	if !h.computeKnownLocked(id) {
+	if !h.computeKnownLocked(id) && len(problems[id]) == 0 {
 		writeNotFound(w)
 		return
 	}
@@ -376,22 +388,36 @@ func (h *Handler) serveCompute(w http.ResponseWriter, r *http.Request, id string
 		writeError(w, http.StatusServiceUnavailable, "unavailable", "The computer could not be saved.")
 		return
 	}
-	writeJSON(w, http.StatusOK, h.computeViewLocked(id, running[id]))
+	writeJSON(w, http.StatusOK, h.computeViewLocked(id, running[id], problems[id]))
 }
 
 // forgetCompute drops a computer that is gone. When it connects again it is a new one.
-func (h *Handler) forgetCompute(w http.ResponseWriter, id string) {
+func (h *Handler) forgetCompute(w http.ResponseWriter, ctx context.Context, id string) {
 	h.harness.mu.Lock()
 	defer h.harness.mu.Unlock()
 	switch {
-	case !h.computeKnownLocked(id):
-		writeNotFound(w)
-		return
 	case h.workerThereLocked(id):
 		writeError(w, http.StatusConflict, "online", "This computer is connected. Stop Factory on it first.")
 		return
 	case h.hasMadeAgentsLocked(id):
 		writeError(w, http.StatusConflict, "has_agents", "Agents live on this computer. Remove them first.")
+		return
+	}
+	forgotChecks := false
+	if api := h.config.RemoteWorkerAPI; api != nil {
+		if store, ok := api.Store.(interface {
+			ForgetProjectChecks(context.Context, string) (bool, error)
+		}); ok {
+			var err error
+			forgotChecks, err = store.ForgetProjectChecks(ctx, id)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "unavailable", "The computer could not be forgotten.")
+				return
+			}
+		}
+	}
+	if !forgotChecks && !h.computeKnownLocked(id) {
+		writeNotFound(w)
 		return
 	}
 	previous := h.harness.compute[id]

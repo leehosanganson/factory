@@ -37,7 +37,7 @@ import { threadAgentLabel, type AgentChoice } from './agent-field';
 import { StopRequest } from './stop-request';
 import { FolderResultLine, otherBranchWords, type FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
-import type { CheckEvidence } from './check-results';
+import type { CheckEvidence } from './check-setup';
 import { RunCommit, checkState, isNotebookJob, isUnfinishedJob, documentsResult, skippedUnchanged, useRunChecks } from './run-checks';
 import { useShownWhole } from './whole-documents';
 import { approvalDoubts, approvalEffect, ApproveQuestion } from './approve-question';
