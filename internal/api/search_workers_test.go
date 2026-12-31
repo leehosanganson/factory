@@ -145,3 +145,61 @@ func TestConcurrentWorkerSearches(t *testing.T) {
 		synctest.Wait()
 	})
 }
+
+// Someone without notebooks gets the same answer whether or not others have notebooks.
+func TestSearchWithoutNotebooksSaysNothingAboutOthers(t *testing.T) {
+	for _, reported := range []string{"", "has-notes"} {
+		synctest.Test(t, func(t *testing.T) {
+			now := time.Now()
+			h, report := notesAndEmptyWorker(t, &now)
+			if reported != "" {
+				report(reported)
+			}
+			data, err := h.backend.callNotebook(t.Context(), "search_pages", "", pageSearchArgs{Query: "tea", Notebooks: &[]string{}})
+			if err != nil || string(data) != `{"results":[],"truncated":false,"limited":true}` {
+				t.Fatalf("%q: %s, %v", reported, data, err)
+			}
+		})
+	}
+}
+
+// A second Worker that reports notebooks while a search waits must not take it.
+func TestSearchWaitsForTheWorkerItWasMeantFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		h, report := notesAndEmptyWorker(t, &now)
+		report("has-notes")
+		response := make(chan *httptest.ResponseRecorder, 1)
+		go func() { response <- operatorRequest(h, "GET", "/v1/folder/notebooks/search?q=tea", "") }()
+		synctest.Wait()
+		h.folders.sync(folderSyncRequest{WorkerID: "a-new-one", BootID: "boot", Projects: []FolderProject{{Name: "tea", Kind: projectsfolder.NotebookKind, State: "ready"}}})
+		if ops := h.syncNotebooks(notebookSyncRequest{WorkerID: "a-new-one", BootID: "boot"}).Ops; len(ops) != 0 {
+			t.Fatalf("the new Worker took %+v", ops)
+		}
+		ops := h.syncNotebooks(notebookSyncRequest{WorkerID: "has-notes", BootID: "boot"}).Ops
+		if len(ops) != 1 {
+			t.Fatalf("want one search, got %+v", ops)
+		}
+		answerSearch(t, h, "has-notes", ops[0].ID, `{"results":[{"notebook":"plan","title":"Tea"}]}`)
+		if r := <-response; r.Code != 200 || !strings.Contains(r.Body.String(), `"Tea"`) {
+			t.Fatalf("%d: %s", r.Code, r.Body)
+		}
+	})
+}
+
+// A Worker reports a limited number of projects. A notebook beyond them is not asked for, so the answer must say so.
+func TestSearchSaysWhenAWorkerHasMoreProjects(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := searchWorkers(t)
+		h.folders.sync(folderSyncRequest{WorkerID: "second", BootID: "boot", Truncated: true, Projects: []FolderProject{{Name: "tea", Kind: projectsfolder.NotebookKind, State: "ready"}}})
+		response := make(chan *httptest.ResponseRecorder, 1)
+		go func() { response <- operatorRequest(h, "GET", "/v1/folder/notebooks/search?q=tea", "") }()
+		synctest.Wait()
+		first, second := takeSearch(t, h, "has-notes", "plan"), takeSearch(t, h, "second", "tea")
+		answerSearch(t, h, "has-notes", first, `{"limited":true,"results":[]}`)
+		answerSearch(t, h, "second", second, `{"limited":true,"results":[]}`)
+		if r := <-response; r.Code != 200 || !strings.Contains(r.Body.String(), `"truncated":true`) {
+			t.Fatalf("%d: %s", r.Code, r.Body)
+		}
+	})
+}

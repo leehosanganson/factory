@@ -10,16 +10,27 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-// A nil map keeps the original single-Worker request, including its optional allowlist.
-// A non-nil empty map means there is nothing this person can search.
-func (f *folderRegistry) searchGroups(allowed *[]string) map[string][]string {
+// searchPlan says which Workers a search asks.
+type searchPlan struct {
+	// groups holds the notebooks to ask each Worker for, when several Workers have notebooks.
+	groups map[string][]string
+	// only is the one Worker that has notebooks. It gets the request unchanged, so older Workers keep working.
+	only string
+	// partial is true when a Worker has more projects than it could report, so a match there can be missed.
+	partial bool
+}
+
+func (f *folderRegistry) searchPlan(allowed *[]string) searchPlan {
+	plan := searchPlan{groups: map[string][]string{}}
+	// Answer before looking at the Workers: someone without notebooks must not learn that others have some.
+	if allowed != nil && len(*allowed) == 0 {
+		return plan
+	}
 	if f == nil {
-		return nil
+		return searchPlan{}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	groups := map[string][]string{}
-	var first string
 	several := false
 	for _, project := range f.projects {
 		if project.Kind != projectsfolder.NotebookKind || project.State != string(projectsfolder.StateReady) {
@@ -29,21 +40,24 @@ func (f *folderRegistry) searchGroups(allowed *[]string) map[string][]string {
 		if worker == "" {
 			continue
 		}
-		if first == "" {
-			first = worker
+		if plan.only == "" {
+			plan.only = worker
 		}
-		several = several || first != worker
+		several = several || plan.only != worker
 		if allowed == nil || slices.Contains(*allowed, project.Name) {
-			groups[worker] = append(groups[worker], project.Name)
+			plan.groups[worker] = append(plan.groups[worker], project.Name)
 		}
 	}
-	if !several && (allowed == nil || len(groups) > 0 || first == "") {
-		return nil
+	if !several {
+		return searchPlan{only: plan.only}
 	}
-	return groups
+	// Only for someone who may open everything: it would tell others about projects they cannot see.
+	plan.partial = allowed == nil && f.truncated
+	return plan
 }
 
-func (p workerPages) searchGroups(ctx context.Context, asked pageSearchArgs, groups map[string][]string) (json.RawMessage, error) {
+func (p workerPages) searchGroups(ctx context.Context, asked pageSearchArgs, plan searchPlan) (json.RawMessage, error) {
+	groups := plan.groups
 	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	defer cancel()
 	type reply struct {
@@ -64,7 +78,7 @@ func (p workerPages) searchGroups(ctx context.Context, asked pageSearchArgs, gro
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	var joined projectsfolder.PageSearch
+	joined := projectsfolder.PageSearch{Truncated: plan.partial}
 	var failure error
 	answered := false
 	for i, r := range replies {

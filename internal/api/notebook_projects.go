@@ -1166,9 +1166,11 @@ func (h *Handler) answerNotebookCall(r *http.Request, kind, notebook string, arg
 // abandoned. A call that gets no data returns a *notebookCallError, or ctx's error when ctx ended first.
 func (p workerPages) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
 	if asked, ok := args.(pageSearchArgs); kind == "search_pages" && ok {
-		if groups := p.h.folders.searchGroups(asked.Notebooks); groups != nil {
-			return p.searchGroups(ctx, asked, groups)
+		plan := p.h.folders.searchPlan(asked.Notebooks)
+		if plan.groups != nil {
+			return p.searchGroups(ctx, asked, plan)
 		}
+		return p.callWorker(ctx, plan.only, kind, notebook, args)
 	}
 	return p.callWorker(ctx, "", kind, notebook, args)
 }
