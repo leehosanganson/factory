@@ -189,7 +189,7 @@ for (const scope of ['Mine', 'Everyone']) {
     await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
     await expect(focused).toBeFocused();
     // Another refresh may repeat the pages in any order, but never reads more of them.
-    expect([...new Set(reads)].sort((a, b) => a - b)).toEqual([0, 50]);
+    await expect.poll(() => [...new Set(reads)].sort((a, b) => a - b)).toEqual([0, 50]);
   });
 
   test(`history bounds reads when the last ticket disappears in ${scope}`, async ({ page }, info) => {
@@ -199,7 +199,7 @@ for (const scope of ['Mine', 'Everyone']) {
     await expect(title(page, '99')).toHaveCount(0);
     await expect(title(page, '100')).toBeVisible();
     // Another refresh may repeat the pages in any order, but never reads more of them.
-    expect([...new Set(reads)].sort((a, b) => a - b)).toEqual([0, 50, 100]);
+    await expect.poll(() => [...new Set(reads)].sort((a, b) => a - b)).toEqual([0, 50, 100]);
   });
 }
 
