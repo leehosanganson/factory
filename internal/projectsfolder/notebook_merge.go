@@ -10,7 +10,7 @@ const maxMergeEdits = 2000
 
 // MergeNoteText joins two edits of the same note line by line. It does not need Git, which the
 // Controller's image does not have. ok is false when the reviewer must choose: both sides changed
-// the same or neighbouring lines, the texts differ too much, or the result is too large.
+// the same or neighbouring lines, both moved one line to different places, the texts differ too much, or the result is too large.
 func MergeNoteText(original, current, proposed string) (text string, ok bool) {
 	switch {
 	case current == original || current == proposed:
@@ -28,6 +28,7 @@ func MergeNoteText(original, current, proposed string) (text string, ok bool) {
 		return "", false
 	}
 	var merged strings.Builder
+	count := map[string]int{}
 	o, a, b := 0, 0, 0
 	for {
 		// Up to the next line that both sides kept, at most one side may differ from the original.
@@ -48,13 +49,33 @@ func MergeNoteText(original, current, proposed string) (text string, ok bool) {
 		}
 		for _, line := range mine {
 			merged.WriteString(line)
+			count[line]++
 		}
 		if next == len(base) {
-			return merged.String(), merged.Len() <= MaxPageBytes
+			return merged.String(), merged.Len() <= MaxPageBytes && !movedTwice(base, ours, theirs, inOurs, inTheirs, count)
 		}
 		merged.WriteString(base[next])
+		count[base[next]]++
 		o, a, b = next+1, endA+1, endB+1
 	}
+}
+
+// movedTwice reports whether a line that both sides took from its place is in the joined text more
+// often than on either side: each side put it somewhere else.
+func movedTwice(base, ours, theirs []string, inOurs, inTheirs []int, count map[string]int) bool {
+	mine, other := map[string]int{}, map[string]int{}
+	for _, line := range ours {
+		mine[line]++
+	}
+	for _, line := range theirs {
+		other[line]++
+	}
+	for i, line := range base {
+		if inOurs[i] < 0 && inTheirs[i] < 0 && strings.TrimSpace(line) != "" && count[line] > max(mine[line], other[line]) {
+			return true
+		}
+	}
+	return false
 }
 
 func noteLines(text string) []string {

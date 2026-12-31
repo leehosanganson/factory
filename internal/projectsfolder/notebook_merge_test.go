@@ -32,6 +32,8 @@ func TestMergeNoteText(t *testing.T) {
 		{"removed and changed", "a\nb\nc\n", "a\nc\n", "a\nB\nc\n", "", false},
 		{"removed and added apart", "a\nb\nc\nd\n", "a\nc\nd\n", "a\nb\nc\nd\ne\n", "a\nc\nd\ne\n", true},
 		{"repeated lines", "\n\na\n\n\nb\n\n", "\n\nA\n\n\nb\n\n", "\n\na\n\n\nB\n\n", "\n\nA\n\n\nB\n\n", true},
+		{"one line moved to two places", "a\nb\nc\nd\ne\n", "b\nc\na\nd\ne\n", "b\nc\nd\ne\na\n", "", false},
+		{"one line moved, another changed", "a\nb\nc\nd\ne\n", "b\na\nc\nd\ne\n", "a\nb\nc\nd\nE\n", "b\na\nc\nd\nE\n", true},
 		{"no last newline", "a\nb\nc", "A\nb\nc", "a\nb\nc\nd", "A\nb\nc\nd", true},
 		{"both start an empty note", "", "a\n", "b\n", "", false},
 		{"cleared and changed", "a\n", "", "b\n", "", false},

@@ -128,6 +128,10 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 		Pictures:      make([]projectsfolder.Picture, len(files)),
 	}
 	for i, n := range notes {
+		if ctx.Err() != nil {
+			allowed(ctx.Err())
+			return
+		}
 		review.Pages[i] = reviewPage(n)
 	}
 	for i, f := range files {
