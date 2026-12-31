@@ -41,7 +41,7 @@ type workingPage struct {
 func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorkerAttempt, parent string, run func(string) error) (result *workingResult, err error) {
 	claim := remoteWorkerClaim{Attempt: a, noteClient: c}
 	ids := map[string]string{}
-	list, contents, pictures, err := claim.fetchPages(ctx, "", ids)
+	list, contents, pictures, err := claim.fetchPages(ctx, "", ids, "", false)
 	if err != nil {
 		return nil, errWorkingCopy
 	}
@@ -80,7 +80,7 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 		before[path] = workingPage{ids[path], body, info, f}
 	}
 	for _, picture := range list.Pictures {
-		data, e := claim.databasePicture(ctx, projectPicture{Picture: picture, checksum: pictures[picture.File]})
+		data, e := claim.databasePicture(ctx, projectPicture{Picture: picture, checksum: pictures[picture.File]}, "")
 		if e != nil || os.WriteFile(filepath.Join(dir, "pages", picture.File), data, 0600) != nil {
 			return nil, errWorkingCopy
 		}
@@ -104,6 +104,32 @@ func (c *remoteWorkerClient) withWorkingNotes(ctx context.Context, a remoteWorke
 		return nil, err
 	}
 	return result, nil
+}
+
+// Build beside the current copy. Never overlay a pending proposal on today's notes.
+func (claim remoteWorkerClaim) previousNotes(ctx context.Context, dir, previous string) (bool, error) {
+	root := filepath.Join(dir, projectsfolder.FollowupDirName)
+	for _, side := range []string{"before", "after"} {
+		list, pages, sums, err := claim.fetchPages(ctx, "", nil, previous, side == "before")
+		if errors.Is(err, projectsfolder.ErrResultMissing) {
+			return true, os.RemoveAll(root)
+		}
+		if err != nil || os.MkdirAll(filepath.Join(root, side, "pages"), 0700) != nil {
+			return false, errWorkingCopy
+		}
+		for path, body := range pages {
+			if os.WriteFile(filepath.Join(root, side, path), []byte(body), 0400) != nil {
+				return false, errWorkingCopy
+			}
+		}
+		for _, p := range list.Pictures {
+			data, err := claim.databasePicture(ctx, projectPicture{Picture: p, checksum: sums[p.File]}, previous)
+			if err != nil || os.MkdirAll(filepath.Join(root, "pages"), 0700) != nil || os.WriteFile(filepath.Join(root, "pages", p.File), data, 0400) != nil {
+				return false, errWorkingCopy
+			}
+		}
+	}
+	return false, nil
 }
 
 type workingResult struct {

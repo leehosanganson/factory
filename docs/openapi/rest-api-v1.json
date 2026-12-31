@@ -4058,6 +4058,8 @@
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
             "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string", "minLength": 1 },
             "working": { "type": "boolean", "enum": [true], "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
+            "previous": { "type": "string", "description": "With working only. Job ID of the last successful proposal with changes in this ticket and notebook." },
+            "before": { "type": "boolean", "description": "With previous only. Return originals instead of proposed pages and new picture names." },
             "cursor": { "type": "string" }
           }
         } } } },
@@ -4135,6 +4137,7 @@
             "generation": { "type": "integer", "format": "int64", "minimum": 1 }, "owner_token": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
             "worker_id": { "type": "string" }, "boot_id": { "type": "string" }, "notebook": { "type": "string", "minLength": 1 },
             "working": { "type": "boolean", "enum": [true], "description": "Send true instead of notebook for the ticket’s own pinned copy. Requires PostgreSQL." },
+            "previous": { "type": "string", "description": "With working only. Job ID of the last successful proposal with changes in this ticket and notebook." },
             "file": { "type": "string" }, "offset": { "type": "integer", "minimum": 0 }
           }
         } } } },
@@ -6756,6 +6759,7 @@
       "WorkerNotes": {
         "type": "object", "additionalProperties": false,
         "properties": {
+          "settled": { "type": "boolean", "description": "The earlier proposal was already decided. Start fresh." },
           "next": { "type": "string", "description": "Path of the last returned page when there are more." },
           "pages": { "type": "array", "items": { "type": "object", "required": ["path", "text", "updated_at"], "properties": {
             "id": { "type": "string", "description": "Working copy only." }, "version": { "type": "integer", "format": "int64", "description": "Working copy only." },

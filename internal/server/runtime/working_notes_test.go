@@ -132,7 +132,7 @@ func TestPostgresWorkingChanges(t *testing.T) {
 	check(s.CreateNotebook(ctx, "widget", "Widget"))
 	_, err = s.CreateNote(ctx, "widget", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
 	check(err)
-	_, _, err = s.AdmitSessionThreadAs("many", "admin", restjobs.Request{Repository: "widget", Task: "edit"})
+	thread, _, err := s.AdmitSessionThreadAs("many", "admin", restjobs.Request{Repository: "widget", Task: "edit"})
 	check(err)
 	c := notesClient(t, h)
 	claim, err := c.claim(ctx, "many")
@@ -155,6 +155,50 @@ func TestPostgresWorkingChanges(t *testing.T) {
 	if job.Verification == nil || len(job.Verification.Changes) != 58 || !slices.Equal(job.Verification.Changes, result.files) || job.Verification.ChangesTruncated {
 		t.Fatal("incomplete evidence")
 	}
+	_, _, _, err = s.AdmitThreadJobAs(thread.Thread.ID, "again", "admin", restjobs.Request{Repository: "widget", Task: "try again"})
+	check(err)
+	c = notesClient(t, h)
+	next, err := c.claim(ctx, "again")
+	check(err)
+	if next == nil {
+		t.Fatal("no follow-up claim")
+	}
+	next.noteClient = c
+	dir := t.TempDir()
+	missing, err := next.previousNotes(ctx, dir, a.JobID)
+	check(err)
+	if missing {
+		t.Fatal("missing prior proposal")
+	}
+	for path, want := range map[string]string{"before/pages/start.md": "first", "after/pages/end.md": "first", "after/pages/new9.md": "new", "pages/new.png": "\x89PNG\r\n\x1a\n1234"} {
+		data, err := os.ReadFile(filepath.Join(dir, projectsfolder.FollowupDirName, path))
+		check(err)
+		if string(data) != want {
+			t.Fatal(path)
+		}
+	}
+	_, text, err := s.ReadNote(ctx, "widget", "pages/start.md")
+	check(err)
+	if text != "first" {
+		t.Fatal("applied automatically")
+	}
+	_, _, receipt, err := s.ReviewProposal(ctx, a.JobID, "widget")
+	check(err)
+	if receipt != nil {
+		t.Fatal("earlier proposal decided")
+	}
+	_, _, err = s.AdmitSessionThreadAs("other", "admin", restjobs.Request{Repository: "widget", Task: "other"})
+	check(err)
+	other, err := c.claim(ctx, "other")
+	check(err)
+	if other == nil {
+		t.Fatal("no other claim")
+	}
+	other.noteClient = c
+	if _, err = other.previousNotes(ctx, t.TempDir(), a.JobID); err == nil {
+		t.Fatal("cross-ticket disclosure")
+	}
+
 }
 
 func TestPostgresWorkingInterrupted(t *testing.T) {

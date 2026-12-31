@@ -93,6 +93,70 @@ func pinNotes(ctx context.Context, tx *sql.Tx, a AttemptHandle, notebook string)
 
 const snapshotPictures = `object_key IN (SELECT object_key FROM factory_note_snapshot_pictures WHERE job_id=$1 AND generation=$2)`
 
+// Only the latest earlier successful proposal with changes in this ticket can
+// be carried forward. A decision hides it, not a reason to revive an older one.
+func (s *PostgresStore) PreviousNotes(ctx context.Context, a AttemptHandle, previous, cursor, file string, before bool) (pages []ScannedNote, pictures []NoteFile, more bool, err error) {
+	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		var job string
+		var gen int64
+		var settled bool
+		err := tx.QueryRowContext(ctx, `SELECT s.job_id,s.generation,s.decision IS NOT NULL FROM factory_thread_jobs now
+ JOIN factory_thread_jobs past ON past.thread_id=now.thread_id AND past.position<now.position
+ JOIN factory_note_snapshots s ON s.job_id=past.job_id JOIN factory_jobs j ON j.id=s.job_id
+ JOIN factory_rest_worker_ownership o ON o.job_id=s.job_id AND o.generation=s.generation
+ WHERE now.job_id=$1 AND s.notebook=$2 AND s.complete AND j.status='succeeded'
+ AND (EXISTS(SELECT FROM factory_note_proposals r WHERE r.job_id=s.job_id AND r.generation=s.generation)
+ OR EXISTS(SELECT FROM factory_note_proposal_pictures r WHERE r.job_id=s.job_id AND r.generation=s.generation))
+ ORDER BY past.position DESC LIMIT 1 FOR SHARE OF s`, a.JobID, notebook).Scan(&job, &gen, &settled)
+		if err != nil || job != previous {
+			return ErrStaleAttempt
+		}
+		if settled {
+			return projectsfolder.ErrResultMissing
+		}
+		if file != "" {
+			f := NoteFile{Name: file, Kind: NotePicture}
+			err := tx.QueryRowContext(ctx, `SELECT object_key,size_bytes,sha256 FROM factory_note_proposal_pictures WHERE job_id=$1 AND generation=$2 AND name=$3 AND stored`, job, gen, file).Scan(&f.Key, &f.Size, &f.SHA256)
+			pictures = []NoteFile{f}
+			return err
+		}
+		if cursor == "" && !before {
+			pictures, err = proposalPictures(ctx, tx, job, gen, notebook)
+			if err != nil {
+				return err
+			}
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT path,body FROM (
+ SELECT CASE WHEN $4 THEN p.path ELSE r.path END AS path,CASE WHEN $4 THEN b.body ELSE COALESCE(r.body,b.body) END AS body
+ FROM factory_note_proposals r LEFT JOIN factory_note_snapshot_pages p USING(job_id,generation,note_id)
+ LEFT JOIN factory_note_versions v ON v.note_id=p.note_id AND v.version=p.version
+ LEFT JOIN factory_note_versions b ON b.note_id=v.note_id AND b.version=v.body_version
+ WHERE r.job_id=$1 AND r.generation=$2 AND r.operation<>CASE WHEN $4 THEN 'create' ELSE 'remove' END) changes
+ WHERE path COLLATE "C">$3 ORDER BY path COLLATE "C"`, job, gen, cursor, before)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		size := 0
+		for rows.Next() {
+			var page ScannedNote
+			var text string
+			if err := rows.Scan(&page.Path, &text); err != nil {
+				return err
+			}
+			size += len(text)
+			if size > 512<<10 {
+				more = true
+				break
+			}
+			page.Text = &text
+			pages = append(pages, page)
+		}
+		return rows.Err()
+	})
+	return
+}
+
 func (s *PostgresStore) WorkingCopy(ctx context.Context, a AttemptHandle, after string) (pages []ScannedNote, pictures []NoteFile, more bool, err error) {
 	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
 		if err := pinNotes(ctx, tx, a, notebook); err != nil {
@@ -435,19 +499,24 @@ func loadProposal(ctx context.Context, tx *sql.Tx, job string, generation int64,
 	if err := current.Err(); err != nil {
 		return nil, nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT object_key,name,size_bytes,sha256 FROM factory_note_proposal_pictures WHERE job_id=$1 AND generation=$2 AND stored ORDER BY name COLLATE "C"`, job, generation)
+	pictures, err := proposalPictures(ctx, tx, job, generation, notebook)
+	return changes, pictures, err
+}
+
+func proposalPictures(ctx context.Context, tx *sql.Tx, job string, generation int64, notebook string) ([]NoteFile, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT object_key,name,size_bytes,sha256 FROM factory_note_proposal_pictures WHERE job_id=$1 AND generation=$2 AND stored ORDER BY name COLLATE "C"`, job, generation)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	defer rows.Close()
 	var pictures []NoteFile
 	for rows.Next() {
 		f := NoteFile{Notebook: notebook, Kind: NotePicture}
 		if err := rows.Scan(&f.Key, &f.Name, &f.Size, &f.SHA256); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		f.MediaType = projectsfolder.PictureContentType(f.Name)
 		pictures = append(pictures, f)
 	}
-	return changes, pictures, rows.Err()
+	return pictures, rows.Err()
 }

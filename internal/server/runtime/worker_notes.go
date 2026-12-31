@@ -25,18 +25,20 @@ func hasNoteName[V any](names map[string]V, name string) bool {
 }
 
 func (claim remoteWorkerClaim) databasePages(ctx context.Context, alias string) (projectsfolder.PageList, map[string]string, map[string]string, error) {
-	return claim.fetchPages(ctx, alias, nil)
+	return claim.fetchPages(ctx, alias, nil, "", false)
 }
 
 // Only working copies have stable page IDs. A reading copy always names another notebook.
-func (claim remoteWorkerClaim) fetchPages(ctx context.Context, alias string, ids map[string]string) (projectsfolder.PageList, map[string]string, map[string]string, error) {
+func (claim remoteWorkerClaim) fetchPages(ctx context.Context, alias string, ids map[string]string, previous string, before bool) (projectsfolder.PageList, map[string]string, map[string]string, error) {
 	a := claim.Attempt
 	request := struct {
 		remoteWorkerAttemptRequest
 		Notebook string `json:"notebook,omitempty"`
 		Working  bool   `json:"working,omitempty"`
 		Cursor   string `json:"cursor,omitempty"`
-	}{liveAttemptRequest(a), alias, ids != nil, ""}
+		Previous string `json:"previous,omitempty"`
+		Before   bool   `json:"before,omitempty"`
+	}{liveAttemptRequest(a), alias, ids != nil || previous != "", "", previous, before}
 	seen := map[string]bool{}
 	var list projectsfolder.PageList
 	contents := map[string]string{}
@@ -46,6 +48,9 @@ func (claim remoteWorkerClaim) fetchPages(ctx context.Context, alias string, ids
 		status, err := claim.noteClient.do(ctx, http.MethodPost, remoteAttemptPath(a.JobID, "notes"), request, &batch)
 		if err != nil {
 			return list, nil, nil, err
+		}
+		if batch.Settled && previous != "" {
+			return list, nil, nil, projectsfolder.ErrResultMissing
 		}
 		if status != http.StatusOK || len(list.Pages)+len(batch.Pages) > projectsfolder.MaxNotebookPages || len(batch.Pictures) > projectsfolder.MaxNotebookPictures || request.Cursor != "" && len(batch.Pictures) > 0 {
 			return list, nil, nil, errReadingCopy
@@ -83,7 +88,7 @@ func (claim remoteWorkerClaim) fetchPages(ctx context.Context, alias string, ids
 	}
 }
 
-func (claim remoteWorkerClaim) databasePicture(ctx context.Context, picture projectPicture) ([]byte, error) {
+func (claim remoteWorkerClaim) databasePicture(ctx context.Context, picture projectPicture, previous string) ([]byte, error) {
 	a := claim.Attempt
 	request := struct {
 		remoteWorkerAttemptRequest
@@ -91,7 +96,8 @@ func (claim remoteWorkerClaim) databasePicture(ctx context.Context, picture proj
 		Working  bool   `json:"working,omitempty"`
 		File     string `json:"file"`
 		Offset   int    `json:"offset"`
-	}{liveAttemptRequest(a), picture.alias, picture.alias == "", picture.File, 0}
+		Previous string `json:"previous,omitempty"`
+	}{liveAttemptRequest(a), picture.alias, picture.alias == "", picture.File, 0, previous}
 	data := make([]byte, 0, picture.Size)
 	for len(data) < int(picture.Size) {
 		var piece struct {
