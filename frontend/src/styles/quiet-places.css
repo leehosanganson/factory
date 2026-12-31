@@ -138,7 +138,7 @@
 .notice-row:is(:hover, :focus-within) { background: var(--sunk); border-radius: var(--radius); }
 @media (--wide) {
   .notice-row { min-height: 40px; }
-  .notice-row[data-question] .notice-title { grid-template-columns: minmax(0, 7fr) minmax(0, 2fr); row-gap: 1px; padding-block: 6px; }
+  .notice-row[data-question] .notice-title { grid-template-columns: minmax(0, 7fr) minmax(0, 2fr); row-gap: 1px; padding-block: var(--space-2); }
   .notice-row[data-question] .notice-ask { grid-area: 2 / 1; }
   .notice-row[data-question] .notice-project { grid-area: 1 / 2 / span 2; }
 }
@@ -152,7 +152,7 @@
   .workbench .notice-title { grid-template-columns: minmax(0, 1fr); gap: 1px; }
   .notice-project { text-align: left; }
   .workbench .notice-row:not([data-question]) .notice-answer, .notice-project { display: none; }
-  .notice-row { grid-template-rows: repeat(2, minmax(var(--face-size), auto)); row-gap: 0; padding-block: 6px; }
+  .notice-row { grid-template-rows: repeat(2, minmax(var(--face-size), auto)); row-gap: 0; padding-block: var(--space-2); }
   .notice-row time { grid-area: 1 / 3; justify-self: end; }
   .notice-faces { grid-area: 2 / 3; justify-self: end; gap: var(--space-1); }
   .notice-row .notice-title { grid-row: 1 / 3; grid-template-rows: subgrid; min-height: 48px; padding-block: 0; }
@@ -166,11 +166,11 @@
   .workbench .notice-answer { grid-column: 5; }
 }
 
-.tab-alerts { display: flex; flex-wrap: wrap; gap: 0 20px; border: none; margin: var(--space-3) 0 0; padding: 0; }
+.tab-alerts { display: flex; flex-wrap: wrap; gap: 0 var(--space-6); border: none; margin: var(--space-3) 0 0; padding: 0; }
 .tab-alerts legend { color: var(--muted); font: var(--type-small); }
 .tab-alerts label { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--button-height); cursor: pointer; }
 @media (--phone) {
   /* The three choices stay on one line on a phone 360px wide. */
   .tab-alerts { column-gap: var(--space-2); }
-  .tab-alerts label { gap: 6px; }
+  .tab-alerts label { gap: var(--space-2); }
 }

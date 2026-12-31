@@ -2,12 +2,12 @@
 :is(.sidebar, .sidebar-scroll) > * { flex-shrink: 0; }
 .sidebar .project-nav { display: flex; flex-direction: column; flex-shrink: 1; min-height: 120px; padding-top: var(--space-1); }
 /* The space at the sides keeps the focus ring whole where the list cuts off what scrolls. */
-.project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 calc(-1 * var(--space-1)); padding: 3px var(--space-1); overflow-y: auto; scrollbar-width: thin; scroll-padding-block: var(--space-6); }
+.project-nav-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; margin: 0 calc(-1 * var(--space-1)); padding: var(--space-1) var(--space-1); overflow-y: auto; scrollbar-width: thin; scroll-padding-block: var(--space-6); }
 /* The names fade at an edge that hides more of them. */
 .project-nav-list:is([data-above], [data-below]) { mask-image: linear-gradient(transparent, #000 var(--above, 0px), #000 calc(100% - var(--below, 0px)), transparent); }
 .project-nav-list[data-above] { --above: 24px; }
 .project-nav-list[data-below] { --below: 24px; }
-.project-nav-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--icon-size); padding-left: 10px; color: var(--muted); font-weight: 500; }
+.project-nav-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--icon-size); padding-left: var(--space-3); color: var(--muted); font-weight: 500; }
 .project-nav a span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-tile { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); color: var(--accent); }
 .project-nav a[aria-current] .project-tile { background: color-mix(in srgb, var(--accent) 26%, var(--panel)); }
@@ -74,7 +74,7 @@
 .project-book-error > span:first-of-type { font-weight: 500; color: var(--ink); }
 .project-caption > svg { flex: none; }
 .project-card { border-radius: var(--radius-md); background: var(--panel); gap: 0; border: 1px solid var(--line); }
-.project-card .project-caption { padding: 10px var(--space-3) 6px; min-height: 44px; gap: var(--space-2); }
+.project-card .project-caption { padding: var(--space-3) var(--space-3) var(--space-2); min-height: 44px; gap: var(--space-2); }
 /* Every card is as high as its neighbours from the start, so nothing jumps when the words arrive. */
 .project-card .project-paper { border: none; height: 76px; min-height: 0; padding: 0 var(--space-3) var(--space-3); color: var(--ink-soft); }
 .project-links { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); margin: 0 var(--space-3); border-top: 1px solid var(--line); color: var(--muted); }
@@ -114,7 +114,7 @@
   .project-types:has(> section:only-child[data-single="true"]) { grid-template-columns: minmax(0, 1fr); }
   .project-types > section[data-single="true"] .project-pages { grid-template-columns: minmax(0, 1fr); }
   .project-desk:not([data-first]):has(aside:not(:empty)):has(.project-folders:not(:empty)) { grid-template-columns: minmax(0, 1.35fr) minmax(18rem, 1fr); gap: var(--space-8); }
-  .project-sources .folder-caption { gap: 6px; }
+  .project-sources .folder-caption { gap: var(--space-2); }
 }
 @media (--phone) {
   .project-page:not(.has-canvas) .page-head > .page-actions, .project-page.has-canvas .page-actions { grid-column: 3; grid-row: 1; margin: 0; }

@@ -17,7 +17,7 @@
   .workbench .request-top { position: sticky; top: 0; z-index: 5; background: var(--paper); }
   /* Keep the bar at the workbench inset when a fold starts the page scrolling. */
   @media (min-width: 941px) {
-    .workbench .ticket-page .request-top { top: 7px; box-shadow: 0 -7px var(--sunk); }
+    .workbench .ticket-page .request-top { top: var(--space-2); box-shadow: 0 calc(-1 * var(--space-2)) var(--sunk); }
   }
   .workbench .ticket-page > .thread-review { max-width: 1440px; padding-bottom: 0; }
   .thread-result { --side-width: 332px; margin-right: calc(-1 * var(--space-2)); }
@@ -64,7 +64,7 @@
   .ticket-properties > svg { display: block; grid-column: 1; color: var(--muted); }
   .workbench .ticket-facts .ticket-marks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-1); max-width: 100%; margin: 0; }
   .workbench .ticket-facts :is(.ticket-chip, .thread-meta-line) { text-align: left; }
-  .ticket-properties > :is(.thread-meta-line, .goal-link) { padding-left: 6px; }
+  .ticket-properties > :is(.thread-meta-line, .goal-link) { padding-left: var(--space-2); }
 }
 @media screen {
   @container ticket (width >= 860px) {

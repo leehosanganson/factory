@@ -14,7 +14,7 @@
 .team-work-name { flex: 1; min-width: 0; }
 .team-work .notebook-link > :not(.team-work-name) { flex: none; }
 .team-work .notebook-link time { font-weight: 400; }
-.github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 18px; }
+.github-settings .git-link-form { border-top: 1px solid var(--line); padding-top: var(--space-4); margin-top: var(--space-4); }
 
 .empty-requests > h2 { font: var(--type-title); color: var(--ink); margin: 0; }
 .empty-requests > svg { max-width: min(100%, 360px); border-radius: var(--radius-lg); }

@@ -1,11 +1,11 @@
 /* Users: make an invite in one row, then the people, then open invites, all as rows of faces. */
 .settings-page .teammates-settings form { margin: 0; }
-.settings-page .teammates-settings form label { display: block; margin: 0 0 6px; color: var(--ink); font-weight: 500; }
+.settings-page .teammates-settings form label { display: block; margin: 0 0 var(--space-2); color: var(--ink); font-weight: 500; }
 .teammates-invite-form { display: grid; grid-template-columns: minmax(0, 1fr) 9rem auto; align-items: end; gap: var(--space-3); max-width: 720px; }
 .teammates-settings .teammates-invite-form > :is(p) { grid-column: 1 / -1; }
 .teammates-link .teammates-password code { flex: 1; min-width: 0; }
 .teammates-link-facts { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
-.teammates-clock, .shown-once { display: inline-flex; align-items: center; gap: 6px; }
+.teammates-clock, .shown-once { display: inline-flex; align-items: center; gap: var(--space-2); }
 .teammates-clock svg, .shown-once svg { flex: none; }
 .shown-once { color: var(--warn); font-weight: 500; }
 .workbench .teammates-settings .teammates-invites-title { margin: var(--space-8) 0 0; font-size: .875rem; font-weight: 600; }

@@ -29,7 +29,7 @@ a:is(.main, .secondary, .page-create) { display: inline-flex; align-items: cente
 .danger { --face: var(--bad); color: var(--on-accent); }
 
 .segments { display: inline-flex; }
-.segments > :is(button, label) { position: relative; padding-inline: 10px; }
+.segments > :is(button, label) { position: relative; padding-inline: var(--space-3); }
 .segments label { display: grid; place-items: center; }
 .segments input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .segments > :is([aria-pressed=true], label:has(:checked))::before {

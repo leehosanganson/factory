@@ -1,7 +1,7 @@
 .connected-agent-name { display: grid; min-width: 0; font-size: .875rem; overflow-wrap: anywhere; }
 .connected-agent-name .agent-role { white-space: normal; }
 .workbench .connected-agent-limits { margin: 0; color: var(--muted); font: var(--type-small); overflow-wrap: anywhere; }
-.workbench .new-agent-form .connected-agent-project label { margin-bottom: 6px; }
+.workbench .new-agent-form .connected-agent-project label { margin-bottom: var(--space-2); }
 .connected-agent-confirm { display: flex; gap: var(--space-2); }
 .connected-agent-key { margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel); }
 .workbench .connected-agent-key h3 { margin: 0; font-size: .875rem; font-weight: 600; }

@@ -1,3 +1,3 @@
 .workbench select:disabled { opacity: 1; color: var(--muted); background: var(--button-off); cursor: not-allowed; }
 /* A failed or Needs you card's reason, at most two lines cut between words; the full reason is its tooltip and on the request page. */
-.workbench .ticket .ticket-reason { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0 0 6px; overflow: hidden; overflow-wrap: break-word; color: var(--muted); font-size: .875rem; }
+.workbench .ticket .ticket-reason { grid-column: 1 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin: 0 0 var(--space-2); overflow: hidden; overflow-wrap: break-word; color: var(--muted); font-size: .875rem; }

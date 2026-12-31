@@ -26,7 +26,7 @@
 .project-checks-settings .project-checks-name { font-weight: 500; overflow-wrap: anywhere; min-width: 0; }
 @media (max-width: 480px) { .project-checks-save { width: 100%; } }
 .project-setup-checks { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); min-width: 0; }
-.project-setup-checks h3 { margin: 0 0 6px; }
+.project-setup-checks h3 { margin: 0 0 var(--space-2); }
 .project-setup-checks .project-checks-form { margin: 0; }
 /* ===== Project check presets (project-checks.tsx) — end ===== */
 /* Next-step controls on the GitHub and issue intake cards: buttons that move to the field that fixes a problem. */
@@ -48,29 +48,29 @@
 /* Notifications on the Requests board: "On this device" and "On your phone" side by side. */
 .notify { display: grid; gap: var(--space-4); }
 /* On Settings › Notifications each card is only as tall as its own content. */
-.notify-fallback { margin-top: 10px; }
+.notify-fallback { margin-top: var(--space-3); }
 .notify .phone-alerts, .notify .phone-alerts-form { max-width: none; }
 .notify-choice { min-width: 0; color: var(--ink-soft); font-size: .875rem; }
 .notify-choice .alerts-panel { background: transparent; }
 .notify-choice > h2, .notify-choice h3 { margin: 0 0 2px; font-size: .875rem; }
 .notify-choice p { margin: var(--space-1) 0 0; }
-.notify-choice .alerts-control { margin-top: 6px; max-width: none; }
+.notify-choice .alerts-control { margin-top: var(--space-2); max-width: none; }
 .notify-choice .alerts-panel { margin-top: 0; max-width: none; padding: 0; border: 0; }
 .notify-choice .alerts-title { display: none; }
 .notify-choice .phone-alerts { margin-top: var(--space-2); max-width: none; }
-.notify-choice .phone-alerts-form { max-width: none; margin-top: var(--space-2); padding: var(--space-3) 14px; }
+.notify-choice .phone-alerts-form { max-width: none; margin-top: var(--space-2); padding: var(--space-3) var(--space-4); }
 .notify-choice a { color: var(--ink); text-decoration: underline; white-space: nowrap; }
-.notify-choice .notify-app-row { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) 10px; }
-.notify code { white-space: nowrap; padding: 1px 6px; border-radius: var(--radius-sm); background: var(--sunk); }
+.notify-choice .notify-app-row { margin-top: var(--space-3); display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.notify code { white-space: nowrap; padding: 1px var(--space-2); border-radius: var(--radius-sm); background: var(--sunk); }
 .phone-alerts .phone-alerts-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0; }
-.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: 6px; }
-.notify-address code { flex: 1 1 260px; min-width: 0; padding: 9px var(--space-3); border-radius: var(--radius-sm); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
-.notify-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: 10px; }
-.notify-app-helper { margin: 6px 0 0; }
+.notify-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.notify-address code { flex: 1 1 260px; min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--sunk); white-space: nowrap; overflow-x: auto; }
+.notify-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+.notify-app-helper { margin: var(--space-2) 0 0; }
 
 /* ---- Batch 9: reasons for disabled actions ---- */
 /* A short line names what is missing. In a wide action row it takes its own line below the buttons, so the buttons stay in one row. On a phone the row is a column and the line sits directly under the primary button. */
-.disabled-reason { margin: 6px 0 0; font-size: 14px; line-height: 1.5; }
+.disabled-reason { margin: var(--space-2) 0 0; font-size: 14px; line-height: 1.5; }
 .actions:has(> .disabled-reason), .goal-actions:has(> .disabled-reason), .thread-goal:has(> .disabled-reason), .thread-owner-actions:has(> .disabled-reason) { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .actions > .disabled-reason, .goal-actions > .disabled-reason, .thread-goal > .disabled-reason { order: 1; flex: 0 0 100%; margin: 0; }
 /* In a narrow column the buttons wrap, so the line sits directly under the primary button rather than after the secondary one. */

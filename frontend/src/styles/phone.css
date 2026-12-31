@@ -7,7 +7,7 @@
   .workbench .thread-review .thread-result { min-width: 0; }
   .workbench .thread-review { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
   .workbench .thread-controls { margin-top: 0; }
-  .workbench .thread-controls .thread-form { margin-top: 10px; }
+  .workbench .thread-controls .thread-form { margin-top: var(--space-3); }
   .detail-grid { grid-template-columns: minmax(0, 1fr); }
   .phone-alerts p, .phone-alerts-failure, .muted { overflow-wrap: anywhere; }
   .actions:not(:has(> .icon-action)) { flex-direction: column; align-items: stretch; }
@@ -15,7 +15,7 @@
   .topbar, .workbench .topbar { height: auto; min-height: 56px; flex-wrap: wrap; }
   input, select, textarea, .thread-form, .schedule-form, .github-form, .harness-form, .draft-form, .narrow form, .phone-alerts-form, .alerts-panel { width: 100%; max-width: 100%; min-width: 0; }
   .phone-alerts { max-width: 100%; }
-  .phone-alerts-form { padding: 14px; }
+  .phone-alerts-form { padding: var(--space-4); }
   .phone-alerts-actions button, .thread-form > button, .thread-controls button, .narrow form button, .schedule-form button:where(:not(.icon-action)), .github-form button { width: 100%; }
   button, [role="button"], summary { min-width: 44px; min-height: 44px; }
   .brand, .topbar a:not(.brand), .thread-select, .job-link, .schedule-run-link, .download-link, .phone-alerts .quiet, .alerts-control .quiet { display: inline-flex; align-items: center; min-height: 44px; }
@@ -26,10 +26,10 @@
 dialog.command-menu.confirm-layer[open] { display: flex; flex-direction: column; width: min(600px, 94vw); max-height: 80dvh; margin: 10dvh auto auto; padding: var(--space-3); }
 .command-menu .command-search { flex: none; border: none; background: var(--well); border-radius: var(--radius-md); padding-inline: var(--space-4) var(--space-2); }
 .command-menu .command-search:focus-within { box-shadow: 0 1px 0 var(--accent); color: var(--accent); }
-.command-menu .command-search input[role=combobox] { min-width: 0; flex: 1; font-weight: 600; padding-inline: 10px; }
+.command-menu .command-search input[role=combobox] { min-width: 0; flex: 1; font-weight: 600; padding-inline: var(--space-3); }
 .command-menu .command-search input[role=combobox]:focus-visible { outline: none; box-shadow: none; }
 .command-menu #commands { min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
-.command-menu .command-pages { padding: var(--space-4) var(--space-3) 6px; font: var(--type-small); }
+.command-menu .command-pages { padding: var(--space-4) var(--space-3) var(--space-2); font: var(--type-small); }
 .command-menu #commands [role=option] { padding: var(--space-2) var(--space-3); font: var(--type-item); overflow-wrap: anywhere; }
 .command-menu .command-page { flex: 1; padding: 0; }
 .command-menu .command-page .muted { font: var(--type-small); }

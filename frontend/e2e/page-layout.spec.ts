@@ -120,6 +120,8 @@ for (const [width, height] of [[1280, 900], [1920, 1080], [390, 844]] as const) 
         await expect(frame.locator('.loading-rows')).toHaveCount(0);
         await expect(frame.locator('.page-messages > [data-message="note"]').filter({ hasText: /Loading/ })).toHaveCount(0);
         const measured = await frame.evaluate(geometry);
+        // A short page fits the window with its margins, so it does not scroll.
+        if (['Account', 'Add agent'].includes(name)) expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
         if (width === 390 && name === 'Board') {
           expect(measured.height).toBe(101);
           expect(measured.scopeGap).toBe(4);

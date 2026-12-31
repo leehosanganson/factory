@@ -13,8 +13,8 @@
   .everything-page .every-search input, .everything-page .every-project-field .select-trigger { height: var(--button-height); min-height: var(--button-height); padding-block: 0; }
 }
 .every-search input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.every-kinds { grid-area: 2 / 1 / 3 / -1; display: flex; gap: 6px; overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: thin; }
-.workbench .every-kinds button { flex: none; display: grid; place-items: center; min-width: max(44px, var(--icon-size)); min-height: var(--button-height); padding: 0 9px; background: transparent; border-radius: var(--radius); color: var(--ink-soft); scroll-margin: var(--space-1); }
+.every-kinds { grid-area: 2 / 1 / 3 / -1; display: flex; gap: var(--space-2); overflow-x: auto; padding: var(--space-1); margin: calc(-1 * var(--space-1)); scrollbar-width: thin; }
+.workbench .every-kinds button { flex: none; display: grid; place-items: center; min-width: max(44px, var(--icon-size)); min-height: var(--button-height); padding: 0 var(--space-2); background: transparent; border-radius: var(--radius); color: var(--ink-soft); scroll-margin: var(--space-1); }
 .workbench .every-kinds button[aria-pressed=true] { background: var(--hover); color: var(--ink); box-shadow: none; }
 .workbench .every-kinds button[aria-pressed=false]:hover { background: var(--hover); color: var(--ink); }
 .every-kinds button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -122,7 +122,7 @@
   .every-project { font-size: var(--text); }
   .every-tools { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 40%); }
   .every-kinds { flex-wrap: wrap; gap: 2px; padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
-  .workbench .every-kinds button { flex: 1 0 auto; min-height: 44px; padding: 0 6px; font: var(--type-small); }
+  .workbench .every-kinds button { flex: 1 0 auto; min-height: 44px; padding: 0 var(--space-2); font: var(--type-small); }
   .every-search input { font-size: 1rem; min-height: 44px; }
   .every-row:has(.every-project) .every-mark { grid-row: 1 / -1; }
   .every-row[data-scoped] { height: 52px; }
