@@ -133,6 +133,8 @@ func gitLinkArgs(command ...string) ([]string, []string) {
 		"-c", "core.fsmonitor=false",
 		"-c", "credential.helper=",
 		"-c", "submodule.recurse=false",
+		// No work that goes on in the background after the command has ended.
+		"-c", "maintenance.auto=false",
 	}
 	env := []string{
 		"GIT_ALLOW_PROTOCOL=https",
@@ -269,6 +271,9 @@ func directorySize(root string) (int64, error) {
 		}
 		if entry.Type().IsRegular() {
 			info, err := entry.Info()
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // Git removes its own temporary files while it works.
+			}
 			if err != nil {
 				return err
 			}

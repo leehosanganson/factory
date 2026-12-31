@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"log"
 	"net/netip"
 	"os"
@@ -94,7 +95,7 @@ func TestGitLinkCloneArgsAreHardened(t *testing.T) {
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false",
-		"core.hooksPath=/dev/null", "credential.helper=", "submodule.recurse=false",
+		"core.hooksPath=/dev/null", "credential.helper=", "submodule.recurse=false", "maintenance.auto=false",
 		"--depth=1", "--single-branch", "--no-tags", "--no-recurse-submodules",
 	} {
 		if !strings.Contains(joined, want) {
@@ -332,5 +333,36 @@ func TestCloneGitLinkStopsAtTimeout(t *testing.T) {
 	}
 	if time.Since(start) > 10*time.Second {
 		t.Fatalf("timeout did not stop the clone: %s", time.Since(start))
+	}
+}
+
+// Git makes and removes files while the size is counted. A file that is gone by then does not count.
+func TestDirectorySizeWhileFilesDisappear(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "kept"), []byte("1234"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				for i := range 20 {
+					_ = os.WriteFile(filepath.Join(dir, fmt.Sprint("lock", i)), nil, 0o600)
+				}
+				for i := range 20 {
+					_ = os.Remove(filepath.Join(dir, fmt.Sprint("lock", i)))
+				}
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for range 2000 {
+		if size, err := directorySize(dir); err != nil || size != 4 {
+			t.Fatalf("size %d, %v", size, err)
+		}
 	}
 }
