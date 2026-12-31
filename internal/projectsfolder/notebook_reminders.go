@@ -49,18 +49,22 @@ func (f *Folder) PageReminders(ctx context.Context, name string) (PageReminderLi
 	if err != nil {
 		return PageReminderList{}, err
 	}
+	return list.PageReminders(contents), nil
+}
+
+func (list PageList) PageReminders(contents map[string]string) PageReminderList {
 	result := PageReminderList{Reminders: []PageReminder{}, Truncated: list.Truncated}
 	for _, page := range list.Pages {
 		file := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
 		for _, found := range pageReminderLines(contents[page.Path]) {
 			if len(result.Reminders) == MaxPageReminders {
 				result.Truncated = true
-				return result, nil
+				return result
 			}
 			result.Reminders = append(result.Reminders, PageReminder{Page: file, PageTitle: page.Title, Line: found.line, Text: found.text, Date: found.date, Time: found.time})
 		}
 	}
-	return result, nil
+	return result
 }
 
 type reminderLine struct {
