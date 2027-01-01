@@ -156,11 +156,14 @@ test('a repair of several checks counts them and says why an output is missing',
 test('after the correction the ticket needs you and names the check', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const data = ticket('failed');
-  Object.assign(data.thread.steps[1], { round: 2, github_checks: { state: 'failed', failed: [tests] } });
+  Object.assign(data.thread.steps[1], { round: 3, github_checks: { state: 'failed', failed: [tests], stuck: 'The new plan did not help. What should the builder try next?' } });
   Object.assign(data.thread, { github_failed: ['export-csv'] });
   await openReview(page, data);
   const line = review(page).locator('.ticket-steps');
-  await expect(line.getByText('GitHub check failed · Correction 1', { exact: true })).toBeVisible();
+  await expect(line.getByText('New plan failed · Correction 2', { exact: true })).toBeVisible();
+  await expect(review(page).locator('.decision-review')).toHaveText('New plan failed · Correction 2');
+  await expect(line).toContainText('5 of 5 met');
+  await expect(line).toContainText('The new plan did not help. What should the builder try next?');
   await expect(line.getByRole('link', { name: 'export-csv failed' })).toBeVisible();
   await expect(line.getByText('Last output')).toBeVisible();
   await expect(line.locator('[aria-current=step]')).toContainText('You');

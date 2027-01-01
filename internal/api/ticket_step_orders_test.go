@@ -162,7 +162,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		order{path: []string{"finish", "pass", "reopen", "ticket"}},
 		order{path: []string{"fail", "ticket"}},
 		order{path: []string{"skip-build", "instruct", "ticket"}},
-		order{path: []string{"publish", "changes", "publish", "changes", "owner", "ticket"}},
+		order{path: []string{"publish", "changes", "publish", "changes", "publish", "changes", "owner", "ticket"}},
 		order{path: []string{"skip-check", "skip-build", "pin", "undo", "ticket"}},
 		order{path: []string{"skip-check", "skip-build", "delete", "board"}},
 		order{path: []string{"skip-build", "skip-check", "delete", "ticket"}},
@@ -176,7 +176,7 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 		order{state{turn: "review", report: true, criteria: 1}, []string{"skip-build", "pass", "owner", "edit", "recheck", "pass"}},
 		order{state{turn: "review", report: true, criteria: 0, stale: true}, []string{"skip-build", "pass", "owner", "delete"}},
 		order{state{turn: "review", result: "publish", paired: true, report: true, criteria: 0, stale: true}, []string{"publish", "pass", "owner", "delete"}},
-		order{state{turn: "tester", paired: true, second: true, question: true, dispute: true, report: true, stale: true}, []string{"publish", "changes", "publish", "changes", "delete"}},
+		order{state{turn: "tester", paired: true, second: true, question: true, dispute: true, report: true, stale: true}, []string{"publish", "changes", "publish", "changes", "publish", "changes", "delete"}},
 	)
 	// A claim changes which edits are legal. Replay a prefix on a new ticket
 	// to claim work that the next action might cancel, replace or skip.
@@ -574,6 +574,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							e = changed("title")
 						case "publish":
 							out := githubOutcome(project.published)
+							if step.Round > 1 {
+								out.Commit = project.corrections[step.Round-2]
+							}
 							policy, err := s.BindRemotePublicationPolicy(c.Attempt, restjobs.RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
 							must(err)
 							out.Branch = policy.TargetBranch(c.Attempt.JobID)

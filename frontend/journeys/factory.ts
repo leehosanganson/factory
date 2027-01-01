@@ -52,12 +52,14 @@ elif asked 'Write the recipe'; then
     write recipe 'Bread'
   elif asked 'Bread missing'; then
     if ! asked 'without bread'; then write recipe 'Bread'
-    elif grep -q 'More toast' recipe.md; then write recipe 'More toast with butter'
+    elif asked 'Try a new plan'; then write recipe 'More toast with butter'
     else write recipe 'More toast'; fi
   else
     write recipe 'Toast'
   fi
-  echo 'I wrote the recipe.'
+  if asked 'without bread' && asked 'Try a new plan'; then echo 'I tried toast with butter.'
+  elif asked 'without bread' && asked 'Bread missing'; then echo 'I added more toast.'
+  else echo 'I wrote the recipe.'; fi
 elif asked '^Count the ideas'; then
   if [ "\${0##*/}" = reviewer ] && asked 'Write three ideas' && asked 'I wrote a note with three ideas.' && grep -q 'Bake bread' hello.md; then
     echo 'I found three ideas in the same file.'

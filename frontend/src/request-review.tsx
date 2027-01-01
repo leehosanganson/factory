@@ -1429,6 +1429,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
   const approval = approvalJob(thread, threadJobs);
   const moved = !thread.completed_at && !answerPending(thread) ? threadJobs.find(changedHead) : undefined;
   const decided = (approval ?? moved ?? (answerPending(thread) ? undefined : threadJobs.at(-1)))?.id === job.id;
+  const rejected = !earlier && review.answering && thread.steps?.at(-1)?.report?.answer === 'needs_changes';
   return (
     <>
       {earlier && (
@@ -1454,7 +1455,7 @@ function Attempt({ review, job, index }: { review: OwnerProps; job: Job; index: 
         <p className="outcome-sentence">No files were changed.</p>
       )}
       {!(earlier && decided) && !isNotebookJob(job) && <ChangedFiles job={job} copyShown={!earlier && !job.folder_result && !job.pull_request} previewed={!earlier && decided ? leadPage(approval) : undefined} notes={earlier ? undefined : noteScope(review, job)} />}
-      {!decided && !isNotebookJob(job) && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
+      {!decided && !isNotebookJob(job) && !(rejected && checkState(job)?.word === 'Not checked') && <RunLine job={earlier ? job : { ...job, pull_request: undefined, download: false }} words={review.limitationWords} />}
     </>
   );
 }

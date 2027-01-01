@@ -98,11 +98,12 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	paired := step.Builder != SkipStep && step.Checker != SkipStep && step.Checker != OwnerStep
 	if s.Thread.CompletedAt == nil && step.JobID == latest.ID {
 		stopped := latest.Status == StatusFailed || latest.Status == StatusCanceled
-		pairDecision := paired && (stopped || step.Report != nil)
+		stuck := step.stuck && latest.AwaitingAnswer()
+		pairDecision := paired && (stopped || step.Report != nil || stuck)
 		d.Paired = pairDecision && s.hasCriteria
 		d.SendBack = d.Paired
 		d.CommentBack = !s.hasCriteria && stopped && step.Kind == "check"
-		d.TakeOver = d.Paired && step.Round == 2 && step.Report != nil && step.Report.Answer == "needs_changes" && latest.AwaitingAnswer()
+		d.TakeOver = d.Paired && stuck
 		d.Restart = !paired && stopped
 		if step.Kind == "check" {
 			d.Restart = s.hasCriteria && (d.Restart || step.finished && step.Report == nil || step.Report != nil && step.Report.Stale)
