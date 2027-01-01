@@ -121,6 +121,7 @@ type remoteAttemptRequest struct {
 }
 
 type remoteClaimResponse struct {
+	WorkingNotes  bool                              `json:"working_notes,omitempty"`
 	PriorWork     *bool                             `json:"prior_work,omitempty"`
 	Review        *restjobs.StepReview              `json:"review,omitempty"`
 	Published     string                            `json:"published,omitempty"`
@@ -410,6 +411,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	workingNotes := request.ThreadSessions && r.Header.Get("Factory-Working-Notes") == "1" && h.notes != nil
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
 	kept := h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
@@ -427,6 +429,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.continuePR = canContinue
 			worker.updatePR = canUpdate && request.ThreadSessions
 			worker.movePR = canMoveReview
+			worker.workingNotes = workingNotes
+			worker.oldNotesImage = r.Header.Get("Factory-Working-Notes") == "0"
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
 				w.Header().Set("Factory-Steps", "1")
@@ -491,6 +495,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			folders.ResearchNotebooks = nil
 		}
 	}
+	folders.WorkingNotes = workingNotes
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
 	folders.TicketFiles = request.ThreadSessions && r.Header.Get("Factory-Ticket-Files") == "1"
@@ -573,7 +578,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			claim.Job.Comments.Notes[i].Uncertain = false
 		}
 	}
-	if err == nil && request.LiveNotes && h.liveNotesEligible(claim.Job) {
+	if err == nil && !claim.WorkingNotes && request.LiveNotes && h.liveNotesEligible(claim.Job) {
 		if live, ok := store.(liveNotesStore); ok {
 			// Best effort: when the announcement fails, the notes wait for the next claim.
 			_ = live.AnnounceLiveNotes(claim.Attempt)
@@ -584,13 +589,13 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var project *GitHubProject
 	var projectToken string
 	var projectIdentity gitHubIdentity
-	if err == nil && inProject && projectsClaimable {
+	if err == nil && !claim.WorkingNotes && inProject && projectsClaimable {
 		if found, token, ok := h.github.projectLocked(claim.Job.Request.Repository); ok {
 			project, projectToken, projectIdentity = &found, token, h.github.identityLocked()
 		}
 	}
 	var gitProject *GitLinkProject
-	if err == nil && inProject && gitProjectsClaimable {
+	if err == nil && !claim.WorkingNotes && inProject && gitProjectsClaimable {
 		if found, ok := h.gitLinks.project(claim.Job.Request.Repository); ok {
 			gitProject = &found
 		}
@@ -599,7 +604,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var notebookCombine *remoteNotebookCombineDTO
 	// Only folder jobs can be assigned outside the repository set. The report
 	// that made the job eligible may have expired before this retry.
-	if err == nil && inProject && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
+	if err == nil && !claim.WorkingNotes && inProject && request.FolderProjects && !slices.Contains(repositories, claim.Job.Request.Repository) {
 		folderProject = &remoteFolderProjectDTO{Alias: claim.Job.Request.Repository}
 		if combine := claim.Job.Request.Combine; combine != nil {
 			notebookCombine = &remoteNotebookCombineDTO{Result: combine.Result, Request: combine.Request}
@@ -632,7 +637,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	_, configured := h.config.RepositoryAliases[claim.Job.Request.Repository]
 	sources := 0
-	for _, present := range []bool{configured, project != nil, gitProject != nil, folderProject != nil} {
+	for _, present := range []bool{claim.WorkingNotes, configured && !claim.WorkingNotes, project != nil, gitProject != nil, folderProject != nil} {
 		if present {
 			sources++
 		}
@@ -663,7 +668,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	task := claim.Job.Request.WorkerTask()
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
-	handIn = claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	handIn = !claim.WorkingNotes && claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
 	thread := claim.ThreadID
 	if reply {
 		thread = claim.Job.Request.Reply.ThreadID
@@ -738,7 +743,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	} else if bindable {
 		// A reply never inherits the repository's publication policy.
 		var desired restjobs.RemotePublicationPolicy
-		if !reply && claim.Review == nil {
+		if !reply && claim.Review == nil && !claim.WorkingNotes {
 			desired = h.config.RemoteWorkerAPI.PublicationPolicies[claim.Job.Request.Repository]
 		}
 		policy, err := policyStore.BindRemotePublicationPolicy(claim.Attempt, desired)
@@ -828,7 +833,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	start := restjobs.TicketStart{PriorWork: claim.PriorWork, Review: claim.Review, Fresh: claim.FreshCopy, Published: publication != nil && publication.PullNumber > 0}
 	switch {
-	case folderProject != nil && slices.Contains(folders.Notebooks, folderProject.Alias):
+	case claim.WorkingNotes, folderProject != nil && slices.Contains(folders.Notebooks, folderProject.Alias):
 		start.Project = restjobs.NotesProject
 	case folderProject != nil:
 		start.Project = restjobs.FolderProject
@@ -881,6 +886,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		job.ThreadPosition = 1
 	}
 	writeJSON(w, http.StatusOK, remoteClaimResponse{
+		WorkingNotes:     claim.WorkingNotes,
 		Review:           claim.Review,
 		TicketHistory:    history,
 		PriorWork:        prior,

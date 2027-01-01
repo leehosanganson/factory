@@ -41,6 +41,7 @@ var rawReadsAllowed = map[string]string{
 	"intake_handler.go":                         "issue intake settings, and the poller",
 	"project_checks.go serveProjectChecks":      "a project's checks",
 	"project_people.go":                         "who may open each project",
+	"git_link_projects.go namesForNewProject":   "names that a new repository must not take",
 	"github_handler.go connectGitHub":           "GitHub settings",
 	"github_handler.go cancelQueuedProjectJobs": "stops the runs of a removed project",
 	"handler.go listWorkerSessions":             "Workers",

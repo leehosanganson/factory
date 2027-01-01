@@ -122,7 +122,16 @@ func (m *LocalManager) ThreadReaders(ctx context.Context, ids []string) (map[str
 // no way to tell another process about a write, and the read is one lookup by primary key.
 const threadChangePoll = time.Second
 
-func (s *SQLiteStore) WatchThreadChanges(ctx context.Context, ready func(), report func(ids []string) error) error {
+// watchStopped names the end of the watch itself when that is what broke off a read or a connection.
+func watchStopped(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func (s *SQLiteStore) WatchThreadChanges(ctx context.Context, ready func(), report func(ids []string) error) (err error) {
+	defer func() { err = watchStopped(ctx, err) }()
 	if err := s.checkOpen(); err != nil {
 		return err
 	}
@@ -188,7 +197,8 @@ const (
 // WatchThreadChanges listens on one connection taken from the pool for as long as it runs. The triggers of
 // migration 0041 notify on commit. LISTEN needs a session, so a proxy that pools per transaction in front of
 // PostgreSQL does not carry it.
-func (s *PostgresStore) WatchThreadChanges(ctx context.Context, ready func(), report func(ids []string) error) error {
+func (s *PostgresStore) WatchThreadChanges(ctx context.Context, ready func(), report func(ids []string) error) (err error) {
+	defer func() { err = watchStopped(ctx, err) }()
 	if err := s.checkOpen(); err != nil {
 		return err
 	}

@@ -151,6 +151,7 @@ func postgresFilesSource(notebook string) string {
 		LEFT JOIN factory_rest_remote_claims claimed ON claimed.job_id=run.id AND claimed.generation=owner.generation
 ` + postgresMoveState + `
 		WHERE t.thread_sessions AND earlier.thread_id=m.thread_id AND earlier.position<m.position
+        AND NOT EXISTS (SELECT 1 FROM factory_notebook_homes home WHERE home.notebook=j.request_json::jsonb->>'repository' AND (home.home='database' OR home.state<>'ready'))
 		AND run.request_json::jsonb->>'repository'=j.request_json::jsonb->>'repository'
 		-- Checks discard their copies; a return still belongs to the builder's Worker.
 		AND NOT EXISTS (SELECT 1 FROM factory_ticket_steps WHERE job_id=run.id AND kind='check')

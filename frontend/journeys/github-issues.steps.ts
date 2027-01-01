@@ -1,10 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 import { activateAgent, choose, Given, review, Then, When } from './shared.js';
 
-Given('an agent ready to queue GitHub work', async ({ factory, request }) => {
+Given(/^an agent ready to queue (?:GitHub )?work$/, async ({ factory, request }) => {
   const worker = factory.startWorker('good-login');
   await activateAgent(request, factory.url);
-  // Leave the agent enabled but never let a Worker try to clone the simulated repository.
+  // Leave the agent enabled. The real Worker must not take the work of a simulated repository or Worker.
   worker.kill('SIGINT');
   await new Promise<void>(done => worker.once('exit', () => done()));
 });

@@ -56,6 +56,10 @@ func fakeDocker(dir, mode string, args []string) int {
 		return 0
 	case "image":
 		// image inspect --format=... IMAGE
+		if mode == "notes" && strings.Contains(args[2], "factory.working-notes") {
+			fmt.Println("1")
+			return 0
+		}
 		if _, err := os.Stat(filepath.Join(dir, "image-present")); err != nil {
 			fmt.Fprintln(os.Stderr, "Error response from daemon: No such image")
 			return 1

@@ -14,8 +14,8 @@ import (
 // Keep only the attempt key when a project is removed. The ticket and home can outlive it.
 const invalidateCopies = `WITH removed AS (
  DELETE FROM factory_note_snapshots WHERE notebook=$1 OR notebook IN
- (SELECT alias FROM factory_project_group_folders WHERE group_id=$2) RETURNING job_id,generation)
- INSERT INTO factory_removed_note_copies SELECT job_id,generation FROM removed`
+ (SELECT alias FROM factory_project_group_folders WHERE group_id=$2) RETURNING job_id,generation,thread_id)
+ INSERT INTO factory_removed_note_copies SELECT job_id,generation,thread_id FROM removed`
 
 // beginAttempt locks the job and ownership, serializing even the first copy and concurrent final calls.
 func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do func(*sql.Tx, string) error) error {
@@ -28,10 +28,12 @@ func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do fu
 		return err
 	}
 	var notebook, submitter, thread string
-	err = tx.QueryRowContext(ctx, `SELECT h.notebook,j.submitter,t.thread_id FROM factory_jobs j
- JOIN factory_thread_jobs t ON t.job_id=j.id JOIN factory_rest_remote_claims c ON c.job_id=j.id
+	err = tx.QueryRowContext(ctx, `SELECT h.notebook,j.submitter,COALESCE(t.thread_id,r.thread_id) FROM factory_jobs j
+ LEFT JOIN factory_thread_jobs t ON t.job_id=j.id LEFT JOIN factory_agent_replies r ON r.job_id=j.id
+ JOIN factory_rest_remote_claims c ON c.job_id=j.id
  JOIN factory_notebook_homes h ON h.notebook=j.request_json::jsonb->>'repository'
  WHERE j.id=$1 AND NOT j.cancellation_requested AND c.generation=$2 AND c.owner_token=$3 AND c.worker_id=$4 AND c.boot_id=$5
+ AND c.harness_json::jsonb->>'working_notes'='true'
  AND NOT EXISTS(SELECT FROM factory_removed_note_copies WHERE job_id=$1 AND generation=$2)
  AND h.home='database' AND h.state='ready' FOR SHARE OF h`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&notebook, &submitter, &thread)
 	if err != nil {
@@ -62,7 +64,8 @@ func (s *PostgresStore) CheckWorkingNotes(ctx context.Context, a AttemptHandle) 
 
 // The shared home lock excludes changeNotebook until both directories are pinned.
 func pinNotes(ctx context.Context, tx *sql.Tx, a AttemptHandle, notebook string) error {
-	result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_snapshots(job_id,generation,notebook) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, a.JobID, a.Generation, notebook)
+	result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_snapshots(job_id,generation,notebook,thread_id)
+ VALUES($1,$2,$3,COALESCE((SELECT thread_id FROM factory_thread_jobs WHERE job_id=$1),(SELECT thread_id FROM factory_agent_replies WHERE job_id=$1))) ON CONFLICT DO NOTHING`, a.JobID, a.Generation, notebook)
 	if err != nil {
 		return err
 	}
@@ -278,6 +281,9 @@ var ErrNoteResult = errors.New("invalid or conflicting note proposal")
 
 func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result NoteResult) error {
 	return s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		if err := rejectReplyWrite(ctx, tx, a.JobID); err != nil {
+			return err
+		}
 		var complete bool
 		var count int
 		err := tx.QueryRowContext(ctx, `SELECT complete,(SELECT count(*) FROM factory_note_proposals WHERE job_id=$1 AND generation=$2) FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND notebook=$3`, a.JobID, a.Generation, notebook).Scan(&complete, &count)
@@ -392,13 +398,42 @@ type NoteContent struct {
 	Version int64  `json:"version"`
 }
 
+// Only a successful replacement with actual changes supersedes a pending review.
+const latestChangedNotes = `SELECT DISTINCT ON (m.thread_id) s.job_id,s.decision
+ FROM factory_note_snapshots s JOIN factory_rest_worker_ownership o USING(job_id,generation)
+ JOIN factory_jobs j ON j.id=s.job_id JOIN factory_thread_jobs m ON m.job_id=s.job_id
+ WHERE s.notebook=$2 AND s.complete AND j.status='succeeded'
+ AND (EXISTS(SELECT FROM factory_note_proposals p WHERE (p.job_id,p.generation)=(s.job_id,s.generation))
+ OR EXISTS(SELECT FROM factory_note_proposal_pictures p WHERE (p.job_id,p.generation)=(s.job_id,s.generation)))
+ ORDER BY m.thread_id,m.position DESC`
+
+func (s *PostgresStore) WaitingNotes(ctx context.Context, notebook string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT left(job_id,$1) FROM (`+latestChangedNotes+`) latest WHERE decision IS NULL`, 8, notebook)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // Only the attempt that finished the job can supply a review. Never fall back to an older complete copy.
 const reviewSnapshot = ` FROM factory_note_snapshots s
  JOIN factory_rest_worker_ownership o USING(job_id,generation)
  JOIN factory_jobs j ON j.id=s.job_id
  JOIN factory_notebook_homes h ON h.notebook=s.notebook
  WHERE s.job_id=$1 AND s.notebook=$2 AND s.complete AND j.status='succeeded'
- AND h.home='database' AND h.state='ready'`
+ AND h.home='database' AND h.state='ready'
+ AND (s.decision IS NOT NULL OR NOT EXISTS (SELECT FROM factory_thread_jobs earlier
+ JOIN factory_thread_jobs later ON earlier.thread_id=later.thread_id AND earlier.position<later.position
+ JOIN (` + latestChangedNotes + `) latest ON latest.job_id=later.job_id WHERE earlier.job_id=s.job_id))`
 
 func (s *PostgresStore) ReviewProposal(ctx context.Context, job, notebook string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
 	return s.noteProposal(ctx, job, 0, notebook)

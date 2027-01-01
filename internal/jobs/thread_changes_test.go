@@ -258,3 +258,18 @@ func TestThreadChangesPostgresLostConnectionEndsWatch(t *testing.T) {
 		t.Fatal("watch did not notice the lost connection")
 	}
 }
+
+// Stopping can break off a read. The watch then ends as stopped, not as a failed read.
+func TestThreadChangesStoppedDuringARead(t *testing.T) {
+	postgres, _ := postgresStorePair(t)
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	for name, store := range map[string]ThreadChangeStore{
+		"sqlite":   openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "changes.db")),
+		"postgres": postgres,
+	} {
+		if err := store.WatchThreadChanges(stopped, func() {}, func([]string) error { return nil }); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s: watch ended with %v, want canceled", name, err)
+		}
+	}
+}

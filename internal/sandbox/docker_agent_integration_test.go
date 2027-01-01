@@ -209,6 +209,76 @@ func TestDockerIntegrationAgentRoundTrip(t *testing.T) {
 	}
 }
 
+// TestDockerIntegrationNotebook has the real helper report what an agent did to
+// the notes of a database notebook: which file became which, what is new, also
+// when Git would ignore it, and that an untouched picture is not sent back.
+func TestDockerIntegrationNotebook(t *testing.T) {
+	image := agentTestImage(t)
+	label, err := exec.Command("docker", "image", "inspect", `--format={{index .Config.Labels "factory.working-notes"}}`, image).Output()
+	if err != nil || strings.TrimSpace(string(label)) != "1" {
+		t.Fatalf("the image says %q about database notebooks, %v", label, err)
+	}
+	job := sandbox.Job{ID: "notebook-" + randomHex(t), Generation: 1}
+	gw := startGateway(t, job.ID)
+	job.Gateway = sandbox.GatewayAccess{Network: gw.network, URL: "http://model-gateway:8080", Token: gw.token}
+	d, err := sandbox.NewDocker(sandbox.DockerConfig{Image: image, MemoryBytes: 1 << 30, ScratchBytes: 256 << 20, PIDs: 128, RunTimeout: 2 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { assertNoJobContainers(t, job) })
+	notes := t.TempDir()
+	if err := os.Mkdir(filepath.Join(notes, "pages"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b", "same"} {
+		mustWrite(t, filepath.Join(notes, "pages", name+".md"), "# "+name+"\n", 0o644)
+	}
+	mustWrite(t, filepath.Join(notes, "pages", "plan.png"), "a picture", 0o644)
+	spec := sandbox.JobSpec{Version: 1, Mode: sandbox.ModeAgent, Adapter: "claude", Provider: "anthropic", Model: "test-model", Prompt: "swap the notes", ReplyLimit: 8 << 10, Notebook: true}
+	snapshot, err := sandbox.BuildSnapshot(context.Background(), notes, spec, t.TempDir(), t.TempDir())
+	if err != nil {
+		t.Fatalf("BuildSnapshot: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	bundle, err := sandbox.Run(ctx, d, job, snapshot.Files, t.TempDir())
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	result, err := sandbox.ReadResult(bundle)
+	if err != nil || result.Status.Outcome != sandbox.OutcomeSucceeded || result.Reply != "swapped" {
+		log, _ := os.ReadFile(filepath.Join(bundle.Dir, "logs", "agent.txt"))
+		t.Fatalf("result %+v, %v\n%s", result, err, log)
+	}
+	report, err := sandbox.ReadNoteReport(bundle)
+	if err != nil {
+		t.Fatalf("ReadNoteReport: %v", err)
+	}
+	got := map[string]string{}
+	for _, entry := range report.Entries {
+		text := "unchanged"
+		if entry.Regular() && entry.SHA256 == "" {
+			data, err := os.ReadFile(filepath.Join(bundle.Dir, filepath.FromSlash(entry.Source)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text = string(data)
+		}
+		got[entry.Path] = entry.Original + "|" + text
+	}
+	for path, want := range map[string]string{
+		"pages/a.md": "pages/b.md|# b\n", "pages/b.md": "pages/a.md|# a\nmore\n",
+		"pages/same.md": "pages/same.md|# same\n", "pages/draft.md": "|new\n", "pages/plan.png": "|unchanged",
+	} {
+		if got[path] != want {
+			t.Errorf("%s = %q, want %q", path, got[path], want)
+		}
+	}
+	if len(report.Linked) != 0 {
+		t.Errorf("gone notes = %v, want none", report.Linked)
+	}
+}
+
 // TestDockerIntegrationOperatorLogin runs each agent with an operator login
 // from the test's own environment, passed to the sandbox by name only. The
 // fake agent has no gateway route: it calls the provider's API host with the
