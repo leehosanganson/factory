@@ -316,10 +316,18 @@ func (f *Folder) IncomingPages(ctx context.Context, name, file string, mentions 
 		return PageList{}, err
 	}
 	list.Pictures = nil
+	if err := list.KeepIncoming(ctx, contents, file, title, mentions); err != nil {
+		return PageList{}, err
+	}
+	return list, nil
+}
+
+// KeepIncoming leaves only the pages that link to the file, by its name or title, or whose text mentions finds.
+func (list *PageList) KeepIncoming(ctx context.Context, contents map[string]string, file, title string, mentions func(string) bool) error {
 	found := list.Pages[:0]
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {
-			return PageList{}, err
+			return err
 		}
 		body := PageBody(contents[page.Path])
 		if mentions(body) || file != "" && linkLine(body, file, title) != "" {
@@ -327,7 +335,7 @@ func (f *Folder) IncomingPages(ctx context.Context, name, file string, mentions 
 		}
 	}
 	list.Pages = found
-	return list, nil
+	return nil
 }
 
 // FileLinks resolves notebook links from the same scan used for asset IDs.

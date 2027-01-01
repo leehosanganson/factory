@@ -269,11 +269,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 			if parseErr != nil || target <= 0 {
 				return nil, projectsfolder.ErrBadInput
 			}
-			list, err = folder.IncomingPages(ctx, call.Notebook, args.File, func(body string) bool {
-				found := false
-				restjobs.VisitAssetLinks(body, func(n int64) bool { found = n == target; return !found })
-				return found
-			})
+			list, err = folder.IncomingPages(ctx, call.Notebook, args.File, restjobs.LinksToAsset(target))
 			assets = make(map[string][]int64)
 			for _, page := range list.Pages {
 				assets[notebookPageFor(page).File] = []int64{target}
@@ -285,27 +281,10 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 				return nil, err
 			}
 			links, err = list.FileLinks(ctx, contents)
-			assets = make(map[string][]int64)
-			remaining := 2000
-			for _, page := range list.Pages {
-				if err := ctx.Err(); err != nil {
-					return nil, err
-				}
-				file := notebookPageFor(page).File
-				seen := map[int64]bool{}
-				restjobs.VisitAssetLinks(projectsfolder.PageBody(contents[page.Path]), func(number int64) bool {
-					if !seen[number] {
-						if remaining == 0 {
-							list.Truncated = true
-							return false
-						}
-						seen[number] = true
-						assets[file] = append(assets[file], number)
-						remaining--
-					}
-					return true
-				})
+			if err != nil {
+				return nil, err
 			}
+			assets, err = restjobs.PageAssetLinks(ctx, &list, contents)
 		} else if args.Links == "true" {
 			list, links, err = folder.PagesWithLinks(ctx, call.Notebook)
 		} else {

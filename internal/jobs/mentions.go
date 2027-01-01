@@ -1,12 +1,15 @@
 package restjobs
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
 type Mention struct {
@@ -127,4 +130,42 @@ func resolveMentions(body string, choices []Mention) []Mention {
 		}
 	}
 	return mentions
+}
+
+// LinksToAsset finds a link to one asset in a text.
+func LinksToAsset(target int64) func(string) bool {
+	return func(body string) bool {
+		found := false
+		VisitAssetLinks(body, func(n int64) bool { found = n == target; return !found })
+		return found
+	}
+}
+
+// maxPageAssetLinks bounds the links of one notebook to assets.
+const maxPageAssetLinks = 2000
+
+// PageAssetLinks are the assets each page links to, by its file, once each and in the order of the text. It marks the
+// list as truncated when there are more than it gives.
+func PageAssetLinks(ctx context.Context, list *projectsfolder.PageList, contents map[string]string) (map[string][]int64, error) {
+	links, remaining := make(map[string][]int64), maxPageAssetLinks
+	for _, page := range list.Pages {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		file := strings.TrimPrefix(page.Path, "pages/")
+		seen := map[int64]bool{}
+		VisitAssetLinks(projectsfolder.PageBody(contents[page.Path]), func(number int64) bool {
+			if seen[number] {
+				return true
+			}
+			if remaining == 0 {
+				list.Truncated = true
+				return false
+			}
+			seen[number], remaining = true, remaining-1
+			links[file] = append(links[file], number)
+			return true
+		})
+	}
+	return links, nil
 }
