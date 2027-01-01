@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +21,8 @@ import (
 	"testing"
 	"time"
 
+	restapi "github.com/leehosanganson/factory/internal/api"
+	"github.com/leehosanganson/factory/internal/harness"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	restserver "github.com/leehosanganson/factory/internal/server"
 	"github.com/leehosanganson/factory/internal/webresearch"
@@ -415,6 +418,92 @@ func TestMissingFilesFinishesOnOlderController(t *testing.T) {
 	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: "no_files"}}
 	if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestQuotaFailureFinishesOnOlderController(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		replies map[restjobs.Failure]int
+		want    []restjobs.Failure
+		fails   bool
+	}{
+		{"current", map[restjobs.Failure]int{"quota": 204}, []restjobs.Failure{"quota"}, false},
+		{"older", map[restjobs.Failure]int{"quota": 400, "service": 204}, []restjobs.Failure{"quota", "service"}, false},
+		{"already finished", map[restjobs.Failure]int{"quota": 409}, []restjobs.Failure{"quota"}, true},
+		{"unavailable", map[restjobs.Failure]int{"quota": 503}, []restjobs.Failure{"quota"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var seen []restjobs.Failure
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var value remoteWorkerFinish
+				if err := json.NewDecoder(r.Body).Decode(&value); err != nil {
+					t.Error(err)
+				}
+				if value.Evidence.Usage == nil {
+					t.Error("the fallback lost the usage")
+				}
+				seen = append(seen, value.Evidence.Failure)
+				w.WriteHeader(tc.replies[value.Evidence.Failure])
+			}))
+			defer server.Close()
+			client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+			result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: restjobs.FailureQuota, Usage: &restjobs.ModelUsage{}}}
+			if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); (err != nil) != tc.fails {
+				t.Fatal(err)
+			}
+			if !slices.Equal(seen, tc.want) {
+				t.Fatalf("sent %v, want %v", seen, tc.want)
+			}
+		})
+	}
+}
+
+func TestQuotaFallbacksEndWhenTheControllerKeepsRefusing(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+	// As sent, then without quota, usage, and any failure.
+	result := remoteWorkerFinish{Status: restjobs.StatusFailed, Evidence: remoteWorkerEvidence{Failure: restjobs.FailureQuota, Usage: &restjobs.ModelUsage{}}}
+	if err := client.finish(t.Context(), remoteWorkerAttempt{JobID: sandboxTestJob}, &result); err == nil || requests != 4 {
+		t.Errorf("finish sent %d requests, want 4: %v", requests, err)
+	}
+	// As sent, then without quota, capabilities, created agents, and isolation.
+	requests = 0
+	report := harnessAgentsReport{CreatedAgents: true, Agents: []harnessAgentReport{{Name: "claude", Result: "failed", Reason: harness.ReasonQuotaExhausted, Capabilities: make([]restapi.Capability, 1)}}}
+	if err := client.sendAgentReport(t.Context(), report, &restapi.WorkerHarnessReply{}); err == nil || requests != 5 {
+		t.Errorf("report sent %d requests, want 5: %v", requests, err)
+	}
+}
+
+func TestQuotaReasonReportFallsBackOnOlderController(t *testing.T) {
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var report harnessAgentsReport
+		if err := json.NewDecoder(r.Body).Decode(&report); err != nil {
+			t.Error(err)
+		}
+		reason := report.Agents[0].Reason
+		seen = append(seen, reason)
+		if reason == harness.ReasonQuotaExhausted {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "secret"}
+	report := harnessAgentsReport{WorkerID: "worker-1", BootID: "boot-1", Agents: []harnessAgentReport{{Name: "claude", Adapter: "claude", Result: "failed", Reason: harness.ReasonQuotaExhausted}}}
+	var reply restapi.WorkerHarnessReply
+	if err := client.sendAgentReport(t.Context(), report, &reply); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seen, []string{harness.ReasonQuotaExhausted, harness.ReasonUnknown}) {
+		t.Fatalf("seen reasons = %v", seen)
 	}
 }
 

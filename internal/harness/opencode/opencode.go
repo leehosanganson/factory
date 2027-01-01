@@ -121,10 +121,13 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 			return harness.Reply{}, err
 		}
 	}
+	if runErr != nil && ctx.Err() != nil {
+		return harness.Reply{}, ctx.Err()
+	}
+	if isQuotaExhausted(events.failure) {
+		return harness.Reply{}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}
+	}
 	if runErr != nil {
-		if ctx.Err() != nil {
-			return harness.Reply{}, ctx.Err()
-		}
 		return harness.Reply{}, errors.New("OpenCode did not complete successfully")
 	}
 	if events.failed {
@@ -186,7 +189,11 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	if reply, _ := terminalText(events.reply, maxDiagnosticBytes); runErr == nil && !events.failed && reply != "" {
 		return nil
 	}
-	return harness.ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
+	text := output.String()
+	if events.reply != "" {
+		text = events.failure // The output also holds the model's answer.
+	}
+	return harness.ValidationError{Reason: classifyFailure(text, errors.Is(ctx.Err(), context.DeadlineExceeded))}
 }
 
 // CredentialsReady reports whether the Worker's environment has an API key for
@@ -305,14 +312,15 @@ func storedSession(stateDir string) (string, error) {
 }
 
 // eventReader reads the JSON lines that `opencode run --format json` prints.
-// It keeps the first session ID, the latest text part, and whether an error
-// event appeared. A line longer than maxEventBytes is dropped, not kept.
+// It keeps the first session ID, the latest text part, whether an error event
+// appeared, and the latest such event. A line longer than maxEventBytes is dropped, not kept.
 type eventReader struct {
 	line     []byte
 	overflow bool
 	session  string
 	reply    string
 	failed   bool
+	failure  string
 }
 
 type event struct {
@@ -360,7 +368,7 @@ func (e *eventReader) flush() {
 			}
 			switch {
 			case ev.Type == "error":
-				e.failed = true
+				e.failed, e.failure = true, string(e.line)
 			case ev.Type == "text" && ev.Part.Type == "text" && ev.Part.Text != "":
 				e.reply = ev.Part.Text
 			}
@@ -380,8 +388,9 @@ func terminalText(text string, limit int) (string, bool) {
 }
 
 var (
-	authRejected = regexp.MustCompile(`\b40[13]\b`)
-	modelMissing = regexp.MustCompile(`\b404\b`)
+	authRejected  = regexp.MustCompile(`\b40[13]\b`)
+	modelMissing  = regexp.MustCompile(`\b404\b`)
+	quotaExceeded = regexp.MustCompile(`(?:^|[^a-z0-9_])quota[-_\s]?exceeded\b`)
 )
 
 // classifyFailure maps OpenCode diagnostics to the shared fixed reasons.
@@ -390,6 +399,8 @@ func classifyFailure(output string, timedOut bool) string {
 	switch {
 	case timedOut:
 		return harness.ReasonTimeout
+	case isQuotaExhausted(output):
+		return harness.ReasonQuotaExhausted
 	case containsAny(text, "api key is missing", "no api key", "missing api key", "not logged in"):
 		return harness.ReasonCredentialsUnavailable
 	case containsAny(text, "invalid x-api-key", "invalid_api_key", "incorrect api key", "unauthorized", "authentication_error") || authRejected.MatchString(text):
@@ -400,6 +411,46 @@ func classifyFailure(output string, timedOut bool) string {
 		return harness.ReasonProviderUnreachable
 	}
 	return harness.ReasonUnknown
+}
+
+func isQuotaExhausted(text string) bool {
+	text = strings.ToLower(text)
+	if containsAny(text,
+		"insufficient_quota",
+		"insufficient quota",
+		"insufficient_balance",
+		"insufficient balance",
+		"billing_error",
+		"contract_spend_limit_reached",
+		"enforced_spend_limit_reached",
+		"gousagelimiterror",
+		"budgetlimiterror",
+		"freeusagelimiterror",
+		"freelimitgoactiveerror",
+		"creditlimitexceeded",
+		"subscription_sharing_usage_limit_exceeded",
+		"subscription_sharing_workplace_individual_usage_limit_exceeded",
+		"chatgpt usage limit reached",
+		"free usage limit reached",
+		"workspace usage limit reached",
+		"reached the spend limit for this model",
+		"budget exceeded",
+		"credit balance is too low",
+		"credit balance too low",
+		"provider.free-limit",
+		"provider.go-limit",
+		"provider.go-active",
+		"provider.budget-limit",
+		"provider.model-budget-limit",
+		"provider.chatgpt-limit",
+		"provider.chatgpt-workspace-limit",
+	) {
+		return true
+	}
+	if strings.Contains(text, "opencode go") && strings.Contains(text, "usage limit reached") {
+		return true
+	}
+	return quotaExceeded.MatchString(text) && !strings.Contains(text, "token_quota_exceeded") && !harness.ShortLimit(text) && !harness.ZeroLimit(text)
 }
 
 func containsAny(text string, needles ...string) bool {

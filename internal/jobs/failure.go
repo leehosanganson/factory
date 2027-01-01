@@ -33,6 +33,7 @@ const (
 	FailureChecks             Failure = "checks"
 	FailureStart              Failure = "start"
 	FailureService            Failure = "service"
+	FailureQuota              Failure = "quota"
 	FailureSave               Failure = "save"
 	FailurePublish            Failure = "publish"
 	FailureSecret             Failure = "secret"
@@ -75,7 +76,8 @@ var failureReasons = map[Failure]string{
 	FailureTimeout:            "The run reached its time limit.",
 	FailureChecks:             "A check failed.",
 	FailureStart:              "The agent could not start.",
-	FailureService:            "The AI service refused the request or ran out of quota.",
+	FailureService:            "The AI service refused the request.",
+	FailureQuota:              "The AI service's limit is reached. Try again later or choose another agent.",
 	FailureSave:               "Factory could not save the result.",
 	FailurePublish:            "Factory could not confirm that the changes were published.",
 	FailureSecret:             "Factory found a possible secret and did not send the work.",

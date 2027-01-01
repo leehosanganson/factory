@@ -41,7 +41,7 @@ func TestOneFailedRunRechecksTheAgentInsteadOfRemovingIt(t *testing.T) {
 }
 
 func TestPassingCheckFailureIsRetriedUntilTheAgentIsBack(t *testing.T) {
-	for _, reason := range []string{"timeout", "provider_unreachable", "unknown"} {
+	for _, reason := range []string{"timeout", "provider_unreachable", "quota_exhausted", "unknown"} {
 		t.Run(reason, func(t *testing.T) {
 			f, now := newClockFixture(t)
 			f.report("execution_failed", "")

@@ -434,7 +434,7 @@ func (e *sandboxExecutor) validate(ctx context.Context, adapter string, settings
 // Controller shows for a model check.
 func validationReason(reason sandbox.Reason) string {
 	switch reason := string(reason); reason {
-	case harness.ReasonUnknownProvider, harness.ReasonCredentialsUnavailable, harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable, harness.ReasonProviderUnreachable, harness.ReasonTimeout:
+	case harness.ReasonUnknownProvider, harness.ReasonCredentialsUnavailable, harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable, harness.ReasonProviderUnreachable, harness.ReasonQuotaExhausted, harness.ReasonTimeout:
 		return reason
 	}
 	return harness.ReasonUnknown
@@ -720,7 +720,7 @@ func (a sandboxAgent) keepStopped(bundle sandbox.Bundle, result sandbox.Result, 
 		if err := checkFinished(result, task, checks); err != nil {
 			return err
 		}
-	case result.Status.Reason != sandbox.ReasonStopped && result.Status.Reason != sandbox.ReasonAgentFailed:
+	case result.Status.Reason != sandbox.ReasonStopped && result.Status.Reason != sandbox.ReasonAgentFailed && result.Status.Reason != harness.ReasonQuotaExhausted:
 		return fmt.Errorf("the run ended with %s", result.Status.Reason)
 	}
 	if err := sandbox.CheckPatchSent(bundle, task.WorkDir, sent); err != nil {

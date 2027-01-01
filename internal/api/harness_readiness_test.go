@@ -94,7 +94,7 @@ func TestHarnessReportCarriesFailureReasonAndWorkerModels(t *testing.T) {
 }
 
 func TestHarnessReportAcceptsEveryWorkerFailureReason(t *testing.T) {
-	for _, reason := range []string{harness.ReasonUnknownProvider, harness.ReasonCredentialsUnavailable, harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable, harness.ReasonProviderUnreachable, harness.ReasonTimeout, harness.ReasonUnknown} {
+	for _, reason := range []string{harness.ReasonUnknownProvider, harness.ReasonCredentialsUnavailable, harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable, harness.ReasonProviderUnreachable, harness.ReasonQuotaExhausted, harness.ReasonTimeout, harness.ReasonUnknown} {
 		if !validHarnessReport(harnessReport{Result: "failed", Reason: reason}) {
 			t.Errorf("Controller rejects Worker reason %q", reason)
 		}

@@ -237,3 +237,31 @@ func TestTextOnlyRunHasNoToolsSessionOrContextFiles(t *testing.T) {
 		}
 	}
 }
+
+func TestRunReportsOnlyAUsedUpPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		textOnly     bool
+		want         error
+	}{
+		{"error message", `echo '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"You have hit your ChatGPT usage limit (plus plan).","content":[{"type":"text","text":""}]}}'; exit 0`, false, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"error message with status 1", `echo '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"You have hit your ChatGPT usage limit (plus plan).","content":[{"type":"text","text":""}]}}'; exit 1`, false, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"rejected key", `echo '{"type":"message_end","message":{"role":"assistant","stopReason":"error","errorMessage":"401 invalid api key","content":[{"type":"text","text":""}]}}'; exit 0`, false, errors.New("Pi did not complete successfully")},
+		{"answer", `echo '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","errorMessage":"","content":[{"type":"text","text":"You have hit your ChatGPT usage limit (plus plan)."}]}}'; exit 1`, false, errors.New("Pi did not complete successfully")},
+		{"tool output", `echo '{"type":"tool_execution_end","toolName":"bash","result":"insufficient_quota"}'; echo insufficient_quota >&2; exit 1`, false, errors.New("Pi did not complete successfully")},
+		{"text only, stderr", `echo 'You have hit your ChatGPT usage limit (plus plan).' >&2; exit 1`, true, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"text only, answer", `echo 'You have hit your ChatGPT usage limit (plus plan).'; exit 1`, true, errors.New("Pi did not complete successfully")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			exe := filepath.Join(root, "pi")
+			if err := os.WriteFile(exe, []byte("#!/bin/sh\n"+tc.script+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Runner{Executable: exe}.Run(context.Background(), harness.Task{WorkDir: root, StateDir: root, ReplyLimit: 64, TextOnly: tc.textOnly})
+			if err == nil || err.Error() != tc.want.Error() {
+				t.Fatalf("Run = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}

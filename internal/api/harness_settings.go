@@ -149,7 +149,7 @@ var agentRecheckDelays = []time.Duration{
 // passingFailureReasons are the check failures that can end by themselves. A
 // missing or rejected credential, an unknown provider or a missing model needs
 // a person, and so does a failure without a reason.
-var passingFailureReasons = map[string]bool{harness.ReasonTimeout: true, harness.ReasonProviderUnreachable: true, harness.ReasonUnknown: true}
+var passingFailureReasons = map[string]bool{harness.ReasonTimeout: true, harness.ReasonProviderUnreachable: true, harness.ReasonQuotaExhausted: true, harness.ReasonUnknown: true}
 
 // recheckPlan is when a failed check runs again by itself.
 type recheckPlan struct {
@@ -362,7 +362,7 @@ type harnessFileAgent struct {
 	InUse *harnessFileChoice `json:"in_use,omitempty"`
 }
 
-var harnessFailureReasons = map[string]bool{"unknown_provider": true, "credentials_unavailable": true, "authentication_rejected": true, "model_unavailable": true, "provider_unreachable": true, "timeout": true, "unknown": true}
+var harnessFailureReasons = map[string]bool{"unknown_provider": true, "credentials_unavailable": true, "authentication_rejected": true, "model_unavailable": true, "provider_unreachable": true, "quota_exhausted": true, "timeout": true, "unknown": true}
 var harnessResults = map[string]bool{"idle": true, "passed": true, "failed": true, "execution_failed": true}
 
 // ValidHarnessChoice reports whether id is a bounded provider or model ID, not a URL or command.

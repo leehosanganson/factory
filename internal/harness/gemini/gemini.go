@@ -148,7 +148,8 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Stdin = strings.NewReader(task.Prompt)
 	cmd.Env = append(baseEnv, "HOME="+home, "GEMINI_CLI_HOME="+home)
 	cmd.Stdout = output
-	cmd.Stderr = diagnostics
+	stderr := &harness.BoundedCapture{Max: maxOutputBytes}
+	cmd.Stderr = io.MultiWriter(diagnostics, stderr)
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	runErr := harness.RunStarted(cmd, task.Started)
@@ -163,10 +164,13 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if strings.Contains(diagnostics.String(), skippedSystemSettings) {
 		return harness.Reply{}, errors.New("Gemini system settings were not loaded")
 	}
+	if runErr != nil && ctx.Err() != nil {
+		return harness.Reply{}, ctx.Err()
+	}
+	if (runErr != nil || result.Error != nil) && isQuotaExhausted(runError(result, stderr.String(), session)) {
+		return harness.Reply{}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}
+	}
 	if runErr != nil {
-		if ctx.Err() != nil {
-			return harness.Reply{}, ctx.Err()
-		}
 		return harness.Reply{}, errors.New("Gemini did not complete successfully")
 	}
 	if parseErr != nil {
@@ -243,12 +247,14 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	if strings.Contains(diagnostics.String(), skippedSystemSettings) {
 		return errors.New("Gemini system settings were not loaded")
 	}
-	if result, perr := parseOutput(output.String()); runErr == nil && perr == nil && result.Error == nil {
-		if reply, _ := terminalText(result.Response, maxDiagnosticBytes); reply != "" {
+	text := output.String()
+	if result, perr := parseOutput(text); perr == nil && result.Error == nil {
+		if reply, _ := terminalText(result.Response, maxDiagnosticBytes); runErr == nil && reply != "" {
 			return nil
 		}
+		text = "" // It is the model's answer.
 	}
-	return harness.ValidationError{Reason: classifyFailure(output.String()+diagnostics.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
+	return harness.ValidationError{Reason: classifyFailure(text+diagnostics.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
 }
 
 // CredentialsReady reports whether the Worker's environment has a Gemini API
@@ -375,6 +381,7 @@ type output struct {
 	SessionID string `json:"session_id"`
 	Response  string `json:"response"`
 	Error     *struct {
+		Type    string `json:"type"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -383,6 +390,27 @@ func parseOutput(text string) (output, error) {
 	var out output
 	err := json.Unmarshal([]byte(text), &out)
 	return out, err
+}
+
+// runError returns the error that ended a run. Gemini CLI prints it as the same JSON, on stdout or as the last error on
+// stderr, where messages with a tool's output can come before it. It reports a tool's own failure the same way.
+func runError(result output, stderr, session string) string {
+	if result.Error == nil {
+		const mark = "[ERROR] {"
+		start := strings.LastIndex(stderr, mark)
+		if start < 0 {
+			return ""
+		}
+		result = output{}
+		err := json.NewDecoder(strings.NewReader(stderr[start+len(mark)-1:])).Decode(&result)
+		if err != nil || result.Error == nil || result.SessionID != session {
+			return ""
+		}
+	}
+	if strings.HasPrefix(result.Error.Message, "Error executing tool ") {
+		return ""
+	}
+	return result.Error.Type + " " + result.Error.Message
 }
 
 // terminalText makes the reply safe to show and trims it to limit bytes.
@@ -398,6 +426,7 @@ func terminalText(text string, limit int) (string, bool) {
 var (
 	authRejected = regexp.MustCompile(`\b40[13]\b`)
 	modelMissing = regexp.MustCompile(`\b404\b`)
+	spendingCap  = regexp.MustCompile(`\b(spending|spend)\s+cap\b`)
 )
 
 // classifyFailure maps Gemini diagnostics to the shared fixed reasons.
@@ -406,6 +435,8 @@ func classifyFailure(text string, timedOut bool) string {
 	switch {
 	case timedOut:
 		return harness.ReasonTimeout
+	case isQuotaExhausted(text):
+		return harness.ReasonQuotaExhausted
 	case containsAny(text, "must specify the gemini_api_key", "api key is missing", "no api key"):
 		return harness.ReasonCredentialsUnavailable
 	case containsAny(text, "api key not valid", "unauthenticated", "permission_denied", "permission denied") || authRejected.MatchString(text):
@@ -416,6 +447,18 @@ func classifyFailure(text string, timedOut bool) string {
 		return harness.ReasonProviderUnreachable
 	}
 	return harness.ReasonUnknown
+}
+
+func isQuotaExhausted(text string) bool {
+	text = strings.ToLower(text)
+	if containsAny(text, "model_capacity_exhausted", "model_capacity_exceeded") || harness.ZeroLimit(text) {
+		return false
+	}
+	return containsAny(text,
+		"you have exhausted your daily quota",
+		"quota_exhausted",
+		"insufficient_g1_credits_balance",
+	) || spendingCap.MatchString(text) || containsAny(text, "exhausted your capacity", "terminalquotaerror") && !harness.ShortLimit(text)
 }
 
 func containsAny(text string, needles ...string) bool {

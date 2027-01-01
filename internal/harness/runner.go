@@ -87,6 +87,7 @@ const (
 	ReasonAuthenticationRejected = "authentication_rejected"
 	ReasonModelUnavailable       = "model_unavailable"
 	ReasonProviderUnreachable    = "provider_unreachable"
+	ReasonQuotaExhausted         = "quota_exhausted"
 	ReasonTimeout                = "timeout"
 	ReasonUnknown                = "unknown"
 )
@@ -95,6 +96,16 @@ const (
 type ValidationError struct{ Reason string }
 
 func (ValidationError) Error() string { return "model connection validation failed" }
+
+var shortLimit = regexp.MustCompile(`(?i)per[ _-]?(?:minute|second)|\b(?:retry|try again) (?:in|after) \d{1,2}(?:\.\d+)?\s*s`)
+
+// ShortLimit reports whether a service's message is about a limit that passes within a minute or so, not a used-up plan.
+func ShortLimit(text string) bool { return shortLimit.MatchString(text) }
+
+var zeroLimit = regexp.MustCompile(`(?i)limit:\s*0(?:[^\d.]|$)`)
+
+// ZeroLimit reports whether a service's message names a limit of zero: the plan never included the model.
+func ZeroLimit(text string) bool { return zeroLimit.MatchString(text) }
 
 // BoundedCapture keeps the first Max bytes written and discards the rest
 // without failing the child process.

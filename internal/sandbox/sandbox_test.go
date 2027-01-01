@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
 
@@ -88,6 +89,12 @@ func TestRunRefusesUnsafeSnapshotBeforeStarting(t *testing.T) {
 		t.Fatalf("Run error = %v, want %v", err, sandbox.ErrUnsafe)
 	}
 	assertEmptyDir(t, fake.Root)
+}
+
+func TestValidationReasonAcceptsQuotaExhausted(t *testing.T) {
+	if got := sandbox.ValidationReason(harness.ValidationError{Reason: harness.ReasonQuotaExhausted}); got != harness.ReasonQuotaExhausted {
+		t.Fatalf("ValidationReason = %q, want %q", got, harness.ReasonQuotaExhausted)
+	}
 }
 
 func treeFiles(t *testing.T, root string) []sandbox.SourceFile {

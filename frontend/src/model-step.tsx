@@ -9,6 +9,7 @@ export function checkReason(reason?: string) {
     case 'authentication_rejected': return 'Sign in again on the compute.';
     case 'model_unavailable': case 'unknown_provider': return 'Check the harness settings on the compute.';
     case 'provider_unreachable': return 'Check the network connection.';
+    case 'quota_exhausted': return "The AI service's limit is reached. Try again later or choose another agent.";
     case 'timeout': return 'The check timed out. Try again.';
     default: return 'Check the harness on the compute.';
   }
