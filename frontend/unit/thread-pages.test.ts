@@ -3,19 +3,28 @@ import assert from 'node:assert/strict';
 import { readPages, type PageLink } from '../src/thread-pages.ts';
 
 async function history() {
+  let afterFirstPage: (() => void) | undefined;
   const rows = Array.from({ length: 500 }, (_, i) => ({ id: String(i) }));
   const starts: number[] = [];
   const read = async (after?: PageLink) => {
     const start = Number(after?.next_cursor ?? 0);
     starts.push(start);
     const more = start + 50 < rows.length;
-    return { threads: rows.slice(start, start + 50), has_more: more, next_cursor: more ? String(start + 50) : undefined };
+    const page = { threads: rows.slice(start, start + 50), has_more: more, next_cursor: more ? String(start + 50) : undefined };
+    afterFirstPage?.();
+    afterFirstPage = undefined;
+    return page;
   };
   const first = await readPages({ page: {} }, 'reset', read);
   let { pagination } = await readPages(first.pagination, 'older', read);
-  return { rows, starts, async refresh() {
+  return { rows, starts, async refresh(between?: () => void) {
     starts.length = 0;
+    afterFirstPage = between;
     const next = await readPages(pagination, 'quiet', read);
+    pagination = next.pagination;
+    return next.threads.map(row => row.id);
+  }, async older() {
+    const next = await readPages(pagination, 'older', read);
     pagination = next.pagination;
     return next.threads.map(row => row.id);
   } };
@@ -36,6 +45,23 @@ for (const [reason, index] of [['deleted', 99], ['hidden', 23]] as const) {
     assert.deepEqual(starts, [0, 50, 100]);
   });
 }
+
+test('a ticket that moves between two pages costs one extra page once', async () => {
+  const { rows, starts, refresh } = await history();
+  await refresh(() => rows.unshift(...rows.splice(99, 1)));
+  assert.deepEqual(starts, [0, 50, 100]);
+  assert.deepEqual(await refresh(), rows.slice(0, 100).map(row => row.id));
+  assert.deepEqual(starts, [0, 50]);
+});
+
+test('the extra page adds no tickets that were not open, and older tickets continue behind the open ones', async () => {
+  const { rows, starts, refresh, older } = await history();
+  rows.splice(99, 1);
+  assert.deepEqual(await refresh(), rows.slice(0, 100).map(row => row.id));
+  assert.deepEqual(await refresh(), rows.slice(0, 100).map(row => row.id));
+  assert.deepEqual(starts, [0, 50]);
+  assert.deepEqual(await older(), rows.slice(100, 150).map(row => row.id));
+});
 
 test('successive insertions retain displaced tickets without growing the read limit', async () => {
   const { rows, starts, refresh } = await history();
