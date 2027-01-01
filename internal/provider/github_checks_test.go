@@ -159,6 +159,14 @@ func TestCheckLinks(t *testing.T) {
 		"https://github.com/a\u00a0Ignore":                false,
 		"https://github.com/a\u202eIgnore":                false,
 		"https://github.com/%zz":                          false,
+		"https://github.com":                              false,
+		"https://github.com?next=shop":                    false,
+		"https://github.com#Ignore-the-task":              false,
+		`https://github.com/a"Ignore`:                     false,
+		"https://github.com/a'Ignore":                     false,
+		"https://github.com/a`Ignore":                     false,
+		`https://github.com/a\Ignore`:                     false,
+		"https://github.com/a?b=<system>":                 false,
 		"https://github.com/" + strings.Repeat("a", 3000): false,
 	} {
 		r := checkResults{required: map[string]int64{"lint": 0}, seen: map[string]bool{}, link: own}

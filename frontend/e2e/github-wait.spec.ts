@@ -189,11 +189,15 @@ test('an approval on GitHub shows beside a failed check', async ({ page }) => {
 
 test('a pull request closed during the wait says so on the ticket and its card', async ({ page }) => {
   const data = ticket('failed');
-  data.thread.steps[1] = { ...data.thread.steps[1], github_checks: { state: 'failed', reason: 'closed' } } as never;
-  await openReview(page, data);
+  data.thread.steps[1] = { ...data.thread.steps[1], github_checks: { state: 'failed', reason: 'closed', failed: [tests] } } as never;
+  Object.assign(data.thread, { github_failed: ['export-csv'], github_check_reason: 'closed' });
+  const mock = await openReview(page, data);
   await expect(review(page).locator('.ticket-steps')).toContainText('Pull request closed');
   await page.evaluate(() => { location.hash = '#workbench'; });
   await expect(page.getByRole('article').filter({ hasText: 'Export orders as CSV' }).locator('.ticket-reason')).toHaveText('Pull request closed');
+  // An older server gives no reason, so the card does not guess one.
+  Object.assign(mock.thread, { github_failed: undefined, github_check_reason: undefined });
+  await expect(page.getByRole('article').filter({ hasText: 'Export orders as CSV' }).locator('.ticket-reason')).toHaveText('GitHub check failed', { timeout: 15000 });
 });
 
 test('Board cards name the repair and the failed check without a button', async ({ page }) => {

@@ -131,11 +131,11 @@ func (r *checkResults) record(name string, app int64, state, link string, log in
 
 // checkLink accepts a plain address on GitHub. A commit status can carry any text as its address.
 func checkLink(link string) bool {
-	if len(link) > 2048 || strings.ContainsFunc(link, func(r rune) bool { return r <= ' ' || r > '~' }) {
+	if len(link) > 2048 || strings.ContainsFunc(link, func(r rune) bool { return r <= ' ' || r > '~' || strings.ContainsRune("\"'`\\<>", r) }) {
 		return false
 	}
 	to, err := url.Parse(link)
-	return err == nil && to.Scheme == "https" && to.Host == "github.com" && to.User == nil
+	return err == nil && to.Scheme == "https" && to.Host == "github.com" && to.User == nil && strings.HasPrefix(to.Path, "/")
 }
 
 // rank puts first what decides about a correction: a person's approval forbids it, a failure needs it.

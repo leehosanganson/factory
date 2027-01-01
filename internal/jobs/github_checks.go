@@ -134,6 +134,17 @@ func (s *PostgresStore) ClaimGitHubWait(ctx context.Context) (*GitHubWait, error
 	return &w, err
 }
 
+// CanCorrect reports whether these checks can start a correction. FinishGitHubWait still decides.
+func (w GitHubWait) CanCorrect(snapshot ThreadSnapshot, g *GitHubChecks) bool {
+	n := len(snapshot.Steps)
+	return n > 0 && g.fixable() && snapshot.Steps[n-1].canCorrect()
+}
+
+// canCorrect reports whether the step's change may still go back to an agent by itself.
+func (step TicketStep) canCorrect() bool {
+	return step.correctionLeft() && step.Builder != OwnerStep && step.Builder != SkipStep
+}
+
 func (w GitHubWait) Delivery(snapshot ThreadSnapshot) (*Snapshot, string) {
 	if !snapshot.githubChecks().blocks() {
 		return nil, ""
@@ -227,7 +238,7 @@ func (s *PostgresStore) startCorrection(ctx context.Context, tx *sql.Tx, w GitHu
 		return 0, err
 	}
 	step := current.Steps[len(current.Steps)-1]
-	if step.JobID != w.Job || !step.correctionLeft() || step.Builder == OwnerStep || step.Builder == SkipStep {
+	if step.JobID != w.Job || !step.canCorrect() {
 		return 0, nil
 	}
 	if blocked, err := blockedTx(ctx, tx, w.Thread); err != nil || blocked {

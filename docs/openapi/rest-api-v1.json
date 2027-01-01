@@ -8066,6 +8066,7 @@
           "github_issue": {"$ref":"#/components/schemas/GitHubIssue"},
           "review": {"$ref":"#/components/schemas/TicketReview"},
           "github_check_state": {"$ref":"#/components/schemas/GitHubCheckState"},
+          "github_check_reason": {"enum":["closed"],"description":"The pull request is closed, so no correction starts."},
           "github_failed": {"type":"array","items":{"type":"string"},"description":"Names of the required GitHub checks that hold up the ticket, or that the running correction repairs. Only for people who may see the ticket's steps."},
           "correction": {"type":"integer","minimum":1,"description":"Number of the correction that Factory started by itself for github_failed. Absent when none is under way."},
           "step_turn": {"$ref":"#/components/schemas/StepTurn"},

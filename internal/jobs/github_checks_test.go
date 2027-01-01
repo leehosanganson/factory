@@ -67,6 +67,14 @@ func TestSummaryNamesGitHubFailures(t *testing.T) {
 	if got.GitHubCheckState != "failed" || !slices.Equal(got.GitHubFailed, []string{"export-csv"}) || got.Correction != 0 {
 		t.Fatalf("needs you: %+v", got)
 	}
+	if got.GitHubReason != "" {
+		t.Fatalf("open pull request: %+v", got)
+	}
+	red.Reason = "closed"
+	if got = SummarizeThread(snapshot); got.GitHubReason != "closed" || !slices.Equal(got.GitHubFailed, []string{"export-csv"}) {
+		t.Fatalf("closed: %+v", got)
+	}
+	red.Reason = ""
 	red.Correction = 1
 	snapshot.Jobs = append(snapshot.Jobs, Snapshot{ID: "fix", Status: StatusQueued})
 	snapshot.Steps = append(snapshot.Steps, TicketStep{JobID: "fix", Kind: "build", Builder: "patch", Checker: "scout", Round: 2})

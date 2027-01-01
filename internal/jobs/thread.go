@@ -127,6 +127,8 @@ type ThreadSummary struct {
 	ActiveStep       string   `json:"-"`
 	OwnerRevision    int64    `json:"-"`
 	GitHubCheckState string   `json:"-"`
+	// GitHubReason is "closed" when a closed pull request holds up the ticket.
+	GitHubReason string `json:"-"`
 	// GitHubFailed names the checks that hold up the ticket or that Correction repairs.
 	GitHubFailed []string `json:"-"`
 	Correction   int      `json:"-"`
@@ -595,7 +597,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if g := snapshot.githubChecks(); g != nil {
-		summary.GitHubCheckState = g.State
+		summary.GitHubCheckState, summary.GitHubReason = g.State, g.Reason
 		if g.State == "failed" {
 			summary.GitHubFailed = g.names()
 		}

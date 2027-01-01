@@ -66,16 +66,19 @@ func (h *Handler) readGitHubChecks(ctx context.Context, w restjobs.GitHubWait, s
 		return result
 	}
 	first := read()
-	if first == nil || first.State != "failed" {
+	if first == nil || first.State != "failed" || first.Reason == "closed" {
 		return first
 	}
 	// The logs get what the final read leaves over.
 	logs, stop := context.WithDeadline(ctx, end.Add(-h.checkTimes.read))
-	h.readCheckOutput(logs, publisher, p.Repository, first)
+	asked := h.readCheckOutput(logs, publisher, p.Repository, first)
 	stop()
+	if !asked || !w.CanCorrect(snapshot, first) {
+		return first
+	}
 	// Reading the logs takes a moment. A rerun can be green by now, and a new commit makes this old news.
 	again := read()
-	if again == nil || again.State != "failed" {
+	if again == nil || again.State != "failed" || again.Reason == "closed" {
 		return again
 	}
 	if !copyOutput(again.Failed, first.Failed) {
@@ -100,7 +103,8 @@ func (h *Handler) missingCheckPermission(err error, effect string) bool {
 // maxCheckLogs bounds the logs of one correction. Any other failed check keeps its name and link.
 const maxCheckLogs = 5
 
-func (h *Handler) readCheckOutput(ctx context.Context, publisher *restprovider.GitHubPublisher, repository string, checks *restjobs.GitHubChecks) {
+// readCheckOutput reports whether it asked GitHub for a log.
+func (h *Handler) readCheckOutput(ctx context.Context, publisher *restprovider.GitHubPublisher, repository string, checks *restjobs.GitHubChecks) bool {
 	logs := 0
 	for i := range checks.Failed {
 		f := &checks.Failed[i]
@@ -119,6 +123,7 @@ func (h *Handler) readCheckOutput(ctx context.Context, publisher *restprovider.G
 			f.Output, f.OutputTruncated, f.NoOutput = checkEvidence(ctx, text)
 		}
 	}
+	return logs > 0
 }
 
 // checkEvidence makes the end of a log safe to keep: plain text, bounded, and all or nothing when the
