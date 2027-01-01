@@ -363,13 +363,14 @@ export function NotebookPage({ csrf, name, file: opened, setup }: { csrf: string
     }));
   };
 
-  // The page is opened live first. A server without live editing answers 404, and the page is then read and saved by hand.
+  // The page is opened live first. A server without live editing answers 404, and the page is then read and saved by hand. So
+  // is one that the server cannot tell from another page later.
   useEffect(() => {
     let active = true;
     let session: LiveSession | null = null;
     openLive(livePath(name, opened)).catch(() => null).then((snapshot) => {
       if (!active) return;
-      if (!snapshot) {
+      if (!snapshot?.identity) {
         setMode('plain');
         return;
       }

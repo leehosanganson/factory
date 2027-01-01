@@ -574,10 +574,14 @@ func (h *Handler) carryLivePage(ctx context.Context, notebook, key string) (bool
 	return carried, nil
 }
 
-// endMovedPage reports whether the page's address no longer leads to this session. One of a folder whose notebook is now in
+// endMovedPage reports whether the page's address no longer leads to this session: a page that a kept result removed has
+// none any more. One of a folder whose notebook is now in
 // the database ends: its note goes on with what it kept, and saves it also when nobody opens the note again. A location
 // that cannot be read now changes nothing.
 func (h *Handler) endMovedPage(live *liveSession, page string) bool {
+	if h.live.lookup(live.notebook, live.page) != live {
+		return true
+	}
 	if h.notes == nil {
 		return false
 	}

@@ -66,6 +66,8 @@ func (systemLiveClock) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, 
 // each page's session; several API replicas behind one page is a documented limit.
 type livePages struct {
 	clock livepage.Clock
+	// process is a random value of this process.
+	process string
 	// store keeps each page's state and the delegations, so an API restart resumes them. It is the
 	// server's job store; nil keeps nothing.
 	store restjobs.LivePageStore
@@ -92,6 +94,7 @@ type livePages struct {
 func newLivePages(clock livepage.Clock) *livePages {
 	return &livePages{
 		clock:          clock,
+		process:        newLiveEpoch(),
 		canEdit:        func(string) bool { return true },
 		slots:          newStreamSlots(),
 		access:         recentAccess{reuse: liveAccessReuse},
@@ -484,7 +487,26 @@ func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook,
 	h.live.clock.AfterFunc(livepage.StreamOpenTimeout+liveDropAfter, func() { h.dropLiveIfIdle(live) })
 	h.resumeSave(live)
 	snapshot.AssetID = h.pageAssetID(notebook, file)
+	if snapshot.Identity = h.pageIdentity(snapshot.AssetID); snapshot.Identity == "" {
+		// A tab that opens the page again later could not tell whether it is still the same one.
+		live.session.Leave(snapshot.You.ClientID)
+		writeLiveError(w, liveError(livepage.CodeNotebookUnavailable, "The page cannot be opened right now. Try again."))
+		return
+	}
 	writeJSON(w, http.StatusOK, snapshot)
+}
+
+// pageIdentity says which page has this asset ID, in a form that no other page ever has. Numbers that do not last are
+// given again after a restart, so this process is then a part of it. It is empty while that is not known.
+func (h *Handler) pageIdentity(assetID string) string {
+	store, ok := h.manager.(restjobs.AssetIDStore)
+	if !ok || assetID == "" {
+		return ""
+	}
+	if store.AssetNumbersLast() {
+		return assetID
+	}
+	return h.live.process + "-" + assetID
 }
 
 func (h *Handler) postLiveStep(w http.ResponseWriter, r *http.Request, live *liveSession, principal string) {
@@ -529,6 +551,11 @@ func (h *Handler) postLivePresence(w http.ResponseWriter, r *http.Request, live 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// liveRequest is what one write asks for. The page's address is left out, so that a retry after a rename is the same one.
+func liveRequest(route notebookRoute, body []byte) []byte {
+	return append([]byte(strings.Join([]string{route.live, route.suggestion, route.comment}, "\n")+"\n"), body...)
+}
+
 // postLiveDecision answers save and the four suggestion decisions. A retry with the same
 // Idempotency-Key and body gets the first answer.
 func (h *Handler) postLiveDecision(w http.ResponseWriter, r *http.Request, live *liveSession, route notebookRoute, principal string) {
@@ -552,7 +579,7 @@ func (h *Handler) postLiveDecision(w http.ResponseWriter, r *http.Request, live 
 	}
 	now := h.live.clock.Now()
 	answerKey := principal + "\x00" + key
-	request := sha256.Sum256(append([]byte(r.URL.Path+"\n"), body...))
+	request := sha256.Sum256(liveRequest(route, body))
 	if answer, ok := live.answer(answerKey, now); ok {
 		if answer.request != request {
 			writeLiveError(w, liveError(livepage.CodeIdempotencyConflict, "This key was used for a different request."))
@@ -608,7 +635,7 @@ func (h *Handler) postLiveComment(w http.ResponseWriter, r *http.Request, live *
 		writeLiveError(w, err)
 		return
 	}
-	write := livepage.CommentWrite{Key: textHash(principal + "\x00" + key), Request: textHash(r.URL.Path + "\n" + string(body))}
+	write := livepage.CommentWrite{Key: textHash(principal + "\x00" + key), Request: textHash(string(liveRequest(route, body)))}
 	var comment livepage.PageComment
 	switch route.live {
 	case "comment":

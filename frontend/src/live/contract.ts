@@ -53,6 +53,8 @@ export interface Limits {
 /** GET P */
 export interface Snapshot {
   asset_id?: string;
+  /** Says which note this is: the same note has the same one under every name, and no other note ever has it. */
+  identity?: string;
   epoch: string;
   rev: number;
   seq: number;

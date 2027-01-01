@@ -1669,14 +1669,16 @@ test('a comment half written when the note is removed can still be copied', asyn
   await expect(page.getByText('You can no longer comment here.', { exact: true })).toBeVisible();
 });
 
-test('a note without an asset ID that is not at its name any more says so', async ({ page }) => {
+test('a note that the server cannot identify is not opened live', async ({ page }) => {
   const mock = new LiveMock(pageText);
-  const editor = await openMoving(page, mock, '');
-  await page.keyboard.type(' and');
-  await expect.poll(() => mock.text).toBe(pageText + ' and');
-  mock.rename('kitchen.md');
-  await expect(gone(page)).toContainText(goneWords);
-  await expectPageValue(editor, body + ' and');
+  mock.identity = '';
+  await routeNotebook(page, mock);
+  await placePageCursor(await openNotebookPage(page));
+  await page.keyboard.type('!');
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(mock.openCount).toBe(1);
+  expect(mock.posts).toEqual([]);
 });
 
 test('a renamed note goes on under its new name, with the text typed meanwhile', async ({ page }) => {
@@ -1793,6 +1795,7 @@ test('after a restart that gives other asset IDs, no other note gets this text',
   await other.attach(page, 'house-plan', 'other.md');
   await typeOffline(page, mock, '!');
   mock.assetID = 'A-3';
+  mock.identity = 'another note';
   mock.restart();
   mock.offline = false;
   await expect(gone(page)).toContainText(goneWords);
@@ -1858,6 +1861,79 @@ for (const [answer, busyAs, busy] of [['503', 503, 3], ['one 404', 404, 1]] as c
     await expect(gone(page)).toHaveCount(0);
     await page.keyboard.type('!');
     await expect.poll(() => mock.text).toBe(pageText + '!');
+  });
+}
+
+// Two notes can have the same name, text and asset ID one after the other: two empty ones, when a server with memory
+// storage restarts.
+test('after a restart, another empty note with the same name and asset ID never gets this text', async ({ page }) => {
+  const mock = new LiveMock('');
+  mock.assetID = 'A-7';
+  await routeNotebook(page, mock);
+  await placePageCursor(await openNotebookPage(page, true, '', 'Plan'));
+  await typeOffline(page, mock, 'Order grout');
+  mock.restart();
+  mock.identity = 'another note';
+  const sent = mock.posts.length;
+  mock.offline = false;
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(page.getByLabel('Page text'), 'Order grout');
+  expect(mock.posts.length).toBe(sent);
+  expect(mock.text).toBe('');
+});
+
+test('a note is not followed while the server cannot say which one it is', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  const { identity } = mock;
+  await typeOffline(page, mock, '!');
+  // Another epoch, as after a restart. Until the server knows the note again, this can be another one.
+  mock.restart();
+  mock.identity = '';
+  const sent = mock.posts.length;
+  mock.offline = false;
+  await expect.poll(() => mock.openCount, { timeout: 15_000 }).toBeGreaterThan(2);
+  await expect(status(page)).toHaveText('Offline · 1 change waiting');
+  await expectPageValue(editor, body + '!');
+  expect(mock.posts.length).toBe(sent);
+  mock.identity = identity;
+  await gate(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 15_000 });
+  await expect.poll(() => mock.text).toBe(pageText + '!');
+});
+
+test('a note renamed and changed by others during a long absence goes on', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  await typeOffline(page, mock, ' and grout');
+  mock.restart();
+  mock.remote([[0, 'New '], pageText.length]);
+  mock.rename('kitchen.md');
+  mock.offline = false;
+  await gate(page).getByRole('button', { name: 'Send', exact: true }).click({ timeout: 15_000 });
+  await expect.poll(() => mock.text).toBe('New ' + pageText + ' and grout');
+  expect(new URL(page.url()).hash).toBe('#notebook/house-plan/kitchen.md');
+  await expect(gone(page)).toHaveCount(0);
+  await expect(editor).toBeVisible();
+});
+
+for (const [how, wait, busy] of [['slow', 10_500, 0], ['refused once', 300, 1]] as const) {
+  test(`text typed while a renamed note opens again waits for Send when that is ${how}`, async ({ page }) => {
+    const mock = new LiveMock(pageText);
+    const editor = await openMoving(page, mock);
+    let open = () => {};
+    mock.opening = new Promise((resolve) => { open = resolve; });
+    const asked = page.waitForRequest((request) => request.url().endsWith('/kitchen.md/live'));
+    mock.rename('kitchen.md');
+    await asked;
+    await page.keyboard.type(' and grout');
+    await page.waitForTimeout(wait);
+    mock.busy = busy;
+    open();
+    await expect(gate(page)).toBeVisible();
+    await expectPageValue(editor, body + ' and grout');
+    expect(mock.text).toBe(pageText);
+    await gate(page).getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => mock.text).toBe(pageText + ' and grout');
   });
 }
 

@@ -30,6 +30,8 @@ export const agentUser: User = { id: 'agent-research', name: 'Research agent', k
 // The server's participant palette (internal/livepage), in order of joining.
 const palette = ['#5e6ad2', '#d9730d', '#0f7b6c', '#e03e3e', '#9065b0', '#2f80ed', '#c4554d', '#448361'];
 
+let notes = 0;
+
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 export class LiveMock {
@@ -38,11 +40,15 @@ export class LiveMock {
   seq = 0;
   epoch = 'epoch-1';
   assetID?: string;
+  // identity says which note this is, whatever its name, text or epoch. Each mock is another note.
+  identity = `note-${++notes}`;
   // file is the page's file name once rename gave it another one, or null after remove. Until then attach's name holds.
   file?: string | null;
   // busy is how many of the next opens are refused, with busyAs: a server that restarts or cannot reach the note now.
   busy = 0;
   busyAs: 404 | 503 = 503;
+  // opening holds the answers of the next opens until it is resolved.
+  opening: Promise<void> = Promise.resolve();
   // posts records every steps POST as it arrived, accepted or not.
   readonly posts: Posted[] = [];
   // decisions records every keep and drop POST as it arrived.
@@ -223,6 +229,7 @@ export class LiveMock {
     return {
       ...template,
       asset_id: this.assetID,
+      identity: this.identity,
       epoch: this.epoch,
       rev: this.rev,
       seq: this.seq,
@@ -237,7 +244,8 @@ export class LiveMock {
     };
   }
 
-  private open(route: Route, user: User, page: Page) {
+  private async open(route: Route, user: User, page: Page) {
+    await this.opening;
     if (this.offline) return route.abort('internetdisconnected');
     if (this.busy > 0) {
       this.busy--;

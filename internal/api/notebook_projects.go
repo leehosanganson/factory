@@ -774,7 +774,7 @@ func (h *Handler) settleResult(w http.ResponseWriter, r *http.Request, kind stri
 	var refusal *notebookCallError
 	data, err := h.backend.callNotebook(r.Context(), kind, result.Request.Repository, args)
 	if err == nil {
-		h.moveAssetIDs(result.Request.Repository, data)
+		h.moveAssetIDs(result.Request.Repository, result.ID, data)
 	}
 	if err == nil || refusedAs(err, done) {
 		if kind == "restore_before" {

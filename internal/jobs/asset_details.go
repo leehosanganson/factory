@@ -18,7 +18,7 @@ func (m *LocalManager) AssetsByNumber(_ context.Context, numbers []int64) (map[i
 	defer m.mu.Unlock()
 	found := make(map[int64]AssetDetails)
 	for _, number := range numbers {
-		if number < 1 || number > int64(len(m.assetRefs)) {
+		if number < 1 || number > int64(len(m.assetRefs)) || hiddenPage(m.assetRefs[number-1]) {
 			continue
 		}
 		item := AssetDetails{AssetRef: m.assetRefs[number-1]}
