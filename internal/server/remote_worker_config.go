@@ -100,7 +100,7 @@ type RemoteSandboxLogin struct {
 	Env []string `json:"env"`
 }
 
-// RemoteHostSandboxConfig is the operator's choice for the host sandbox. See docs/features/rest-worker.md.
+// RemoteHostSandboxConfig is the operator's choice for the host sandbox. See "Host sandbox" in docs/features/rest-worker.md.
 type RemoteHostSandboxConfig struct {
 	Enabled bool `json:"enabled"`
 	// ReadOnly lists extra folders the agents may read, such as a shared toolchain. Each must be an absolute path that

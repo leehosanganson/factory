@@ -100,6 +100,9 @@ jobs:
       - name: Build
         run: make build
 
+      - name: Test the commands of the start guide
+        run: go test ./internal/localstack -run '^TestStartGuideMatchesTheComposeFile$'
+
       - name: Check Kubernetes manifests
         run: make kubernetes-check
 

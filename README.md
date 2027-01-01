@@ -80,13 +80,14 @@ Open Factory in your browser or [install it as an app](docs/features/rest-web-ui
 
 ## Try it
 
-You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes.
+You need a Linux computer with [Docker](https://docs.docker.com/engine/install/). For Claude Code, get an API key from Anthropic. A Claude subscription alone is not enough here. Docker Desktop on Mac or Windows has not been tried yet. These commands start Factory for this computer only. The first start takes a few minutes. If a command fails, for example because there is already a folder `factory`, the rest does not run. Run them as an ordinary user: as root, [change two numbers first](docs/features/start.md#docker).
 
 ```sh
-mkdir factory && cd factory
-curl -fsSLO https://raw.githubusercontent.com/leehosanganson/factory/main/deploy/compose/compose.yaml
-printf 'FACTORY_UI_HOSTNAME=localhost\nFACTORY_UI_BIND=127.0.0.1\nFACTORY_VERSION=dev\n' > .env
-docker compose up -d
+mkdir factory && cd factory &&
+curl -fsSLO https://raw.githubusercontent.com/leehosanganson/factory/main/deploy/compose/compose.yaml &&
+printf 'FACTORY_UI_HOSTNAME=localhost\nFACTORY_UI_BIND=127.0.0.1\nFACTORY_VERSION=dev\n' > .env &&
+printf 'FACTORY_UID=%s\nFACTORY_GID=%s\n' "$(id -u)" "$(id -g)" >> .env &&
+docker compose up -d &&
 docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-password
 ```
 
@@ -97,14 +98,14 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.
 
-**Ready to keep it?** Choose where it runs:
+**Ready to keep it?** [Start with Factory](docs/features/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. Each setup also has its own full guide:
 
 | Where | Guide |
 | --- | --- |
 | A server with Docker, under your own name | [Docker Compose](docs/features/docker-compose.md) |
 | A Kubernetes cluster | [Kubernetes](docs/features/kubernetes.md) |
 | A NixOS machine, without Docker | [NixOS](docs/features/nixos-server.md) |
-| Agents on another computer, such as a Mac mini | [Workers with Nix](docs/features/nix-worker.md) or [Workers on any computer](docs/features/rest-worker.md) |
+| Agents on another computer, such as a Mac mini | [Add a computer](docs/features/add-a-computer.md) |
 
 Does your team already run Factory? Ask for an invite link. Your team can also set up [sign-in with GitHub, Google or its own service](docs/features/rest-web-ui.md#sign-in-with-google-or-github).
 

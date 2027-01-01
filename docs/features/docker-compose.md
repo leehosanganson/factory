@@ -26,8 +26,8 @@ Each agent runs in a container of its own, without your keys, your other project
 Use this instead of the container Worker. You need systemd user services, bubblewrap, access to Docker Compose and at least one supported agent on your PATH. There is no release yet: run `make build` in the checkout and put its `bin/factory` on your PATH. Keep the program there. Use matching server images. Read the [host sandbox limits and sign-in rules](rest-worker.md#host-sandbox) before switching.
 
 1. Wait for jobs to finish, and approve or finish open tickets. The new Worker cannot open the old one's files, so a follow-up on an older ticket fails; start a new ticket instead. Notebook pages carry on as before. Copy [compose.host-worker.yaml](../../deploy/compose/compose.host-worker.yaml) beside `compose.yaml`. Set `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml` in `.env` and run `docker compose up -d`. This stops the Worker and gateway and opens the Controller only at `127.0.0.1:18080`. Change the port with `FACTORY_WORKER_PORT` if needed.
-2. From that folder, run `factory worker install` as the user who owns the projects and data. Follow any instruction about lingering so the service starts without a login. See [Worker commands](rest-worker.md#linux-user-service).
-3. Set up the login on the Worker and activate the program under **Users → Agents**. Claude Code cannot see your own sign-in in the sandbox, and Codex never uses it, with or without the sandbox. Pi can use its own login. To use a token instead, see [Keys for the service](rest-worker.md#keys-for-the-service).
+2. From that folder, run `factory worker install` as the user who owns the projects and data. Follow any instruction about lingering so the service starts without a login. See [Worker commands](add-a-computer.md#this-linux-computer).
+3. Set up the login on the Worker and activate the program under **Users → Agents**. Claude Code cannot see your own sign-in in the sandbox, and Codex never uses it, with or without the sandbox. Pi can use its own login. To use a token instead, see [Keys for the service](add-a-computer.md#keys-for-the-service).
 
 A `compose.override.yaml` is not loaded once `COMPOSE_FILE` is set. To keep one, add it to the end: `COMPOSE_FILE=compose.yaml:compose.host-worker.yaml:compose.override.yaml`. Changes you made to the container Worker's `remote-worker.json` do not carry over; make them again in the new Worker's config.
 
@@ -106,7 +106,7 @@ docker compose up -d
 systemctl --user start factory-host-worker.service
 ```
 
-To restore on another computer, unpack the first file and start Factory, unpack the second in your home folder, and run `factory worker install`. If you gave the service a token, add it to the service again; see [Keys for the service](rest-worker.md#keys-for-the-service).
+To restore on another computer, unpack the first file and start Factory, unpack the second in your home folder, and run `factory worker install`. If you gave the service a token, add it to the service again; see [Keys for the service](add-a-computer.md#keys-for-the-service).
 
 A backup holds every password and key and is not encrypted, so keep it private. To restore, unpack it with `sudo tar -xzpf` in an empty folder and run `docker compose up -d`. `factory server backup` is for the other kind of install and does not see this one.
 

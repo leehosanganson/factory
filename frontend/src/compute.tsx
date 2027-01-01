@@ -17,7 +17,7 @@ export type Compute = {
   project_checks?: CheckSetup[];
   sandboxed: boolean; needs_update: boolean; running: number; harnesses: Harness[]; agents: { name: string; label: string }[];
 };
-export const computeGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/rest-worker.md#standalone-http-worker';
+export const computeGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/add-a-computer.md';
 export const computeLink = '#settings/compute';
 export const computeHref = (id: string) => computeLink + '/' + encodeURIComponent(id);
 const endpoint = '/v1/compute';

@@ -1,0 +1,105 @@
+# Add a computer
+
+A computer that runs agents for your server is a **Worker**. Agents use the files, programs and network of that computer, so add only computers you trust. Your [server](start.md) already runs agents. Use this page to add another place.
+
+| Your server | What you can add |
+| --- | --- |
+| [Docker](start.md#docker) | [The same Linux computer](#this-linux-computer), outside the containers and instead of the Worker in them. Another computer cannot connect yet: the ready-made files have no way in for it |
+| [Kubernetes](start.md#kubernetes) | [Another computer](#another-computer), instead of the Worker in the cluster |
+| [NixOS](start.md#nixos) | [Another computer](#another-computer), instead of the Worker on the server or beside it |
+
+Every setting is in the [Worker reference](rest-worker.md).
+
+## Another computer
+
+It must be a Linux computer or a Mac with `git` and at least one agent, such as Claude Code, Codex, OpenCode or Pi. Linux can confine each agent to its own job. A Mac cannot.
+
+**With NixOS or nix-darwin**, do steps 1 and 2, then let the [Worker module](nix-worker.md) do the rest. It also keeps the Worker running after a restart. On any other system, follow all steps as your ordinary user, not as root.
+
+1. **Let the computer in.** Change the server as described for [Kubernetes](kubernetes.md#run-the-worker-on-another-machine) or [NixOS](nixos-server.md#run-the-worker-on-another-machine). If a Worker already runs in your cluster, finish its work and [make a backup](kubernetes.md#back-up) first: this change can delete it with its files, and nothing moves to the new computer by itself.
+2. **Trust the server.** With a public certificate there is nothing to do. If the server signs its own, such as NixOS with `internalTLS`, install its root certificate in the system list of the new computer. The Worker has no setting for it. The [NixOS guide](nixos-server.md#run-the-worker-on-another-machine) says which file it is and how to do it on NixOS and a Mac. For other Linux systems, see [Trust the certificate](compose-local-control-plane.md#trust-the-certificate).
+3. **Build Factory.** There is no download yet. You need `git` and Go 1.26.12 or later. This makes the program without the web app, which a Worker does not use:
+
+```sh
+git clone https://github.com/leehosanganson/factory.git
+cd factory
+go build -o bin/factory ./cmd/factory
+```
+
+4. **Make the folders and the settings.** These commands make a first project, `local`, and a folder for the others:
+
+```sh
+mkdir -p ~/factory-work/projects ~/.config/factory/remote
+git init --initial-branch=main ~/factory-work/local
+git -C ~/factory-work/local -c user.name=Factory -c user.email=factory@localhost commit --allow-empty -m 'Initial commit'
+```
+
+Copy the Worker secret from the server to `~/.config/factory/remote/secret` over a safe connection, such as `scp`, and run `chmod 600` on it. With Kubernetes it is `secrets/remote-worker-secret` in your overlay folder. With NixOS it is `/var/lib/factory-secrets/remote-worker-secret`, which only root can read. Whoever has this secret can take work and the keys that go with it.
+
+Then save this as `~/.config/factory/remote/worker.json`. Change the address, every `/home/you`, and the path of the agent, which `command -v claude` prints. Give each computer its own `worker_id` and keep it. On a Mac, remove the `host_sandbox` line. On Linux, [turn on the host sandbox](#turn-on-the-host-sandbox) first.
+
+```json
+{
+  "controller_base_url": "https://factory.home.arpa",
+  "shared_secret_file": "/home/you/.config/factory/remote/secret",
+  "worker_id": "office-computer",
+  "host_sandbox": {"enabled": true},
+  "repositories": {"local": "/home/you/factory-work/local"},
+  "projects_folder": "/home/you/factory-work/projects",
+  "harness_profiles": {
+    "claude": {"adapter": "claude", "executable": "/home/you/.local/bin/claude", "repositories": ["local"]}
+  },
+  "limits": {"job_timeout": "30m", "harness_output_bytes": 1048576}
+}
+```
+
+5. **Start it**, from the folder where you built Factory:
+
+```sh
+./bin/factory worker remote --config "$HOME/.config/factory/remote/worker.json"
+```
+
+The computer appears in **Settings → Compute**. Open its agent under **Users → Agents** and give it a key under **Model**. In the host sandbox, Claude Code cannot use the sign-in of your own account. Then assign the agent a ticket.
+
+The Worker stops when you close the terminal. Outside Nix there is no ready-made service for this yet, so make one with your system's own tools, such as systemd. The command to run is the one above, with full paths.
+
+If the Worker stops with `remote Worker Controller rejected request`, check its address, its secret and its repository names. For another agent, use its [adapter](rest-worker.md#standalone-worker-configuration).
+
+## This Linux computer
+
+Agents then run directly on the computer of your [Docker server](start.md#docker), where they can use the programs you installed. Follow the steps in [Run agents on this Linux computer](docker-compose.md#run-agents-on-this-linux-computer). They switch the server over and end with `factory worker install [--compose-dir <folder>]`. Build the program with `make build` for now.
+
+The command checks which agents are on PATH, not whether you are signed in. It runs Claude Code, Codex, OpenCode and Pi in the host sandbox by default. Gemini CLI is skipped there. Only `--no-sandbox` includes Gemini and lets agents read and change everything your account can. The installer never copies an agent login.
+
+Run install again after moving Factory, adding agents, changing the Worker secret or moving the program folders on your PATH, because the service keeps the PATH you installed with. That restarts the Worker, so wait until no job is running. It keeps the Compose Worker ID, asks Docker Compose for the port and folders, and saves its config in `~/.config/factory/host-worker/worker.json` and its secret in `~/.local/state/factory/host-worker`, or in your XDG folders. You can edit the config, for example to add `read_only` folders or a longer `job_timeout`, and then run install again. Install keeps your changes, except the server address, the folders of the Compose server and the path of each agent. It adds every supported agent it finds on PATH, also one you took out. `--no-sandbox` also drops `host_sandbox`. `factory worker status [--json]` succeeds only when the service is active, the Controller recently accepted its agent report and still accepts its secret. Read the log with `journalctl --user -u factory-host-worker.service`. `factory worker uninstall` leaves projects, logins and lingering alone.
+
+### Keys for the service
+
+The service does not see keys from your shell. For an original agent with **Model** under **Users → Agents**, you can save a key there. When its check fails because there is no login that works, **Use an API key** opens the same form. To use a token from this computer, such as the one `claude setup-token` makes, put it in a file that only you can read, for example `~/.config/factory/agent.env` with the line `CLAUDE_CODE_OAUTH_TOKEN=...` or `CODEX_API_KEY=...`. Then run `systemctl --user edit factory-host-worker.service`, add these lines, and restart the service. Installing again keeps them.
+
+```ini
+[Service]
+EnvironmentFile=%h/.config/factory/agent.env
+```
+
+## Turn on the host sandbox
+
+The [host sandbox](rest-worker.md#host-sandbox) confines each agent to its own job on a Linux computer without a container. Read there what an agent can still reach, such as your whole network. `factory worker install` turns it on for you, but you still need step 1.
+
+1. Install bubblewrap, so `bwrap` is on the Worker's `PATH`: `sudo apt install bubblewrap`, or your system's package of the same name.
+2. Run the Worker as an ordinary user. It refuses to start as root, because the sandbox would keep root's rights.
+3. Add this to the Worker config, and restart the Worker:
+
+```json
+"host_sandbox": {"enabled": true}
+```
+
+If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it. On Ubuntu 24.04 and later, AppArmor stops `bwrap` until you allow it. Allow `bwrap` alone rather than turning the protection off for every program: save this as `/etc/apparmor.d/bwrap`, and run `sudo apparmor_parser -r /etc/apparmor.d/bwrap`.
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+```
