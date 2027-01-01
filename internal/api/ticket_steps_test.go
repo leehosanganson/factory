@@ -570,7 +570,12 @@ func TestPostgresTicketStepApproval(t *testing.T) {
 				case "github failure":
 					github.checks = "failure"
 					h.pollGitHubChecks(ctx)
-					assertState("failed", restjobs.ThreadStateNeedsYou)
+					// The details are in TestPostgresGitHubCorrection.
+					after, err := s.GetThread(id)
+					must(err)
+					if len(after.Jobs) != 3 || after.Steps[2].Kind != "build" {
+						t.Fatal("a red check did not go back to the builder")
+					}
 				case "github moved":
 					github.head = strings.Repeat("b", 40)
 					h.pollGitHubChecks(ctx)

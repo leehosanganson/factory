@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
@@ -95,7 +96,7 @@ type checkResults struct {
 	link     string
 }
 
-func (r *checkResults) record(name string, app int64, state, link string) {
+func (r *checkResults) record(name string, app int64, state, link string, log int64) {
 	source, required := r.required[name]
 	required = required && (source <= 0 || app == anyApp || source == app)
 	if required {
@@ -108,15 +109,45 @@ func (r *checkResults) record(name string, app int64, state, link string) {
 		if required && r.result.State != "failed" {
 			r.result.State = "waiting"
 		}
+	case "cancelled":
+		// Somebody or a newer run stopped it, so it says nothing about the code. Wait for a rerun.
+		if required {
+			if r.result.State != "failed" {
+				r.result.State = "waiting"
+			}
+			r.list(name, link, restjobs.GitHubFailure{Required: true, Result: state})
+		}
 	default:
 		if required {
 			r.result.State = "failed"
 		}
-		if !strings.HasPrefix(link, "https://github.com/") {
-			link = r.link
+		failure := restjobs.GitHubFailure{Required: required, LogID: log}
+		if state == "action_required" {
+			failure.Result = state
 		}
-		r.result.Failed = append(r.result.Failed, restjobs.GitHubFailure{Name: name, URL: link, Required: required})
+		r.list(name, link, failure)
 	}
+}
+
+// Keep the list short enough for a ticket. Required checks go first, and the state never depends on the list.
+func (r *checkResults) list(name, link string, failure restjobs.GitHubFailure) {
+	if !strings.HasPrefix(link, "https://github.com/") {
+		link = r.link
+	}
+	if runes := []rune(name); len(runes) > 200 {
+		name = string(runes[:199]) + "…"
+	}
+	failure.Name, failure.URL = name, link
+	failed := r.result.Failed
+	at := len(failed)
+	if failure.Required {
+		at = 0
+		for at < len(failed) && failed[at].Required {
+			at++
+		}
+	}
+	failed = slices.Insert(failed, at, failure)
+	r.result.Failed = failed[:min(len(failed), 20)]
 }
 
 func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number int, branch, sha string) (*restjobs.GitHubChecks, error) {
@@ -155,7 +186,11 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 				Name, Status, Conclusion string
 				Head                     string `json:"head_sha"`
 				Link                     string `json:"html_url"`
-				App                      struct{ ID int64 }
+				ID                       int64
+				App                      struct {
+					ID   int64
+					Slug string
+				}
 			} `json:"check_runs"`
 			Total int `json:"total_count"`
 		}
@@ -176,7 +211,12 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 					return nil, errCheckResponse
 				}
 			}
-			r.record(run.Name, run.App.ID, state, run.Link)
+			// A check of GitHub Actions has the number of its job. Other apps keep their logs elsewhere.
+			var log int64
+			if run.App.Slug == "github-actions" {
+				log = run.ID
+			}
+			r.record(run.Name, run.App.ID, state, run.Link, log)
 		}
 		if page*50 >= list.Total {
 			break
@@ -205,7 +245,7 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 			if status.Context == "" || status.State == "" {
 				return nil, errCheckResponse
 			}
-			r.record(status.Context, anyApp, status.State, status.URL)
+			r.record(status.Context, anyApp, status.State, status.URL, 0)
 		}
 		if page*100 >= list.Total {
 			break
@@ -227,6 +267,10 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 		}
 		if latest.Base.Ref != pr.Base.Ref {
 			return nil, errCheckResponse
+		}
+		// Deleting the branch also closes the pull request.
+		if r.result.State == "failed" && latest.State == "closed" {
+			r.result.Reason = "closed"
 		}
 	}
 	return &r.result, nil

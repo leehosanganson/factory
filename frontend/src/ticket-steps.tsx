@@ -3,16 +3,19 @@ import { api } from './api';
 import { announce, useAnnounce, useAnnounceChange } from './announcer';
 import { agentLabel, type AgentChoice } from './agent-field';
 import { agentValue, assigneeOptions, AssigneePicker, parseAssignee, type ThreadAssign } from './assignee-picker';
+import { CheckOutput } from './check-results';
 import { Face } from './face';
 import { shownAssignment, writeOwner } from './thread-owner';
-import type { Thread } from './thread-card';
+import { repairWords, type Thread } from './thread-card';
 import type { Criterion } from './ticket-criteria';
 import './ticket-steps.css';
+
+type GitHubFailure = { name: string; url: string; required: boolean; result?: 'cancelled' | 'action_required'; output?: string; output_truncated?: boolean; no_output?: 'permission' | 'secret' | 'unavailable' };
 
 export type TicketStep = {
   job_id: string; kind: 'build' | 'check'; round: number; builder: string; checker: string; agent: string;
   state: string; wait_reason?: string;
-  github_checks?: { state: 'waiting' | 'offline' | 'failed' | 'passed' | 'stale' | 'stopped'; failed?: { name: string; url: string; required: boolean }[] };
+  github_checks?: { state: 'waiting' | 'offline' | 'failed' | 'passed' | 'stale' | 'stopped'; reason?: 'closed'; correction?: number; failed?: GitHubFailure[] };
   report?: { answer: 'good' | 'needs_changes'; stale?: boolean; results: { id: string; revision: number; passed: boolean; proof: string }[] };
 };
 
@@ -37,8 +40,14 @@ export function currentProof(step: TicketStep, criteria: Criterion[] = []) {
     criteria.every(row => report.results.some(result => result.id === row.id && result.revision === row.revision));
 }
 
-export function checkedCriteria(rows: Criterion[], steps?: TicketStep[]) {
-  const step = steps?.at(-1);
+// While a builder repairs a red GitHub check, the check before it still stands: the criteria were met.
+function standing(steps: TicketStep[]) {
+  const last = steps.at(-1);
+  return last?.kind === 'build' && ['queued', 'running'].includes(last.state) && steps.at(-2)?.github_checks?.correction ? steps.slice(0, -1) : steps;
+}
+
+export function checkedCriteria(rows: Criterion[], steps: TicketStep[] = []) {
+  const step = standing(steps).at(-1);
   if (!step || !currentProof(step, rows)) return rows;
   return rows.map(row => step.report!.results.some(p => p.id === row.id && p.passed) ? { ...row, checked: true } : row);
 }
@@ -56,9 +65,9 @@ function reports(steps: TicketStep[]) {
   return checks.slice(Math.max(0, start));
 }
 
-// reportsInCriteria gives the checks whose proof stands beside the criteria. While an agent works again, there are none.
+// reportsInCriteria gives the checks whose proof stands beside the criteria. While an agent works again on the criteria, there are none.
 function reportsInCriteria(steps: TicketStep[]) {
-  return steps.at(-1)?.report ? reports(steps) : [];
+  return standing(steps).at(-1)?.report ? reports(steps) : [];
 }
 
 // EarlierProof keeps the proof of a check in the discussion when the criteria do not show it.
@@ -88,6 +97,23 @@ export function manualStep(name: string) {
 
 const githubLabels = { waiting: 'Waiting for GitHub', offline: 'GitHub does not answer', passed: 'GitHub passed', failed: 'GitHub check failed', stale: 'Check out of date', stopped: 'Stopped' };
 
+const failureWords = { cancelled: 'cancelled', action_required: 'needs approval on GitHub' };
+const noOutputWords = { permission: 'Output not allowed', secret: 'Output hidden, possible secret', unavailable: '' };
+
+// A failed check links to GitHub. The end of its output stays folded.
+function FailedCheck({ failure, named }: { failure: GitHubFailure; named: boolean }) {
+  const [open, setOpen] = useState(false);
+  const { name, url, required, result, output, no_output } = failure;
+  const missing = no_output && noOutputWords[no_output];
+  return <div className="failed-check" data-result={result}>
+    <small><a href={url} target="_blank" rel="noreferrer">{named ? 'GitHub check failed' : `${name} ${result ? failureWords[result] : 'failed'}`}</a>{!required && ' · Not required'}{missing && ` · ${missing}`}</small>
+    {output && <details onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary>Last output<span className="visually-hidden"> of {name}</span></summary>
+      {open && <CheckOutput label={`Last output of ${name}`} check={failure}/>}
+    </details>}
+  </div>;
+}
+
 export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: string; thread: Thread; assign: ThreadAssign; refresh: (id: string) => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -95,7 +121,12 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
   const agents = assign.agents;
   const step = thread.steps?.at(-1);
   const github = step?.report?.stale && step.github_checks?.state !== 'stopped' ? undefined : step?.github_checks;
-  const githubLabel = github && githubLabels[github.state];
+  const repair = repairWords(thread);
+  // A repair belongs to the last check, which found the red result.
+  const red = repair ? thread.steps?.filter(item => item.kind === 'check').at(-1)?.github_checks : undefined;
+  const shown = github ?? red;
+  const used = github?.state === 'failed' && !github.reason && step && step.round > 1 ? ` · Correction ${step.round - 1}` : '';
+  const githubLabel = red ? repair : github && (github.reason === 'closed' ? 'Pull request closed' : githubLabels[github.state] + used);
   // Stop announces itself.
   useAnnounceChange(github?.state !== 'stopped' && githubLabel);
   if (!step || thread.step_turn === 'nobody' && thread.status === 'todo') return null;
@@ -103,7 +134,7 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
   const live = !thread.completed_at && !thread.stopping && (personal ? thread.state === 'working' : thread.step_turn !== 'nobody' && ['queued', 'running'].includes(step.state));
   const person = thread.owner && !thread.owner_mine ? thread.owner_name || thread.owner : 'You';
   const label = (name: string) => name === '@skip' ? 'Skipped' : name === '@owner' ? person : agentLabel(agents, name);
-  const names = [label(step.builder), label(step.checker), ...(github ? ['GitHub'] : []), person];
+  const names = [label(step.builder), label(step.checker), ...(shown ? ['GitHub'] : []), person];
   async function change(turn: TicketStep, kind: TicketStep['kind'], value: string) {
     if (busy || assign.reviewIssue?.() === false) return;
     const pick = parseAssignee(value);
@@ -137,20 +168,21 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
   const wait = !building && thread.waiting || (step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '');
   const phase = personal ? '' : live ? building ? step.round === 1 ? 'Building' : `Sent back to ${names[0]}` : step.round === 1 ? 'Checking' : 'Checking again'
     : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round === 2 ? `Disagreement · ${roundCount(thread.steps!)}` : '';
-  return <div className="ticket-steps">
+  const failures = shown?.failed?.filter(item => !red || item.required && !item.result);
+  return <div className="ticket-steps" data-repair={!!red || undefined} data-needs-you={github?.state === 'failed' || undefined}>
     <ol aria-label="Ticket steps">{names.map((name, i) => <li key={i} aria-current={i === current ? 'step' : undefined}>
       <span className="visually-hidden">{i === names.length - 1 ? 'Approve' : ['Build', 'Check', 'Checks'][i]}: </span>
       {live && (i === 0 && building && step.state === 'queued' || i === 1 && !!thread.criteria?.length && (building || step.state === 'queued'))
         ? picker(step, i === 0 ? 'build' : 'check')
-        : github && i === 2 ? (pullURL ? <a href={pullURL} target="_blank" rel="noreferrer">GitHub</a> : name) : <>{name !== 'Skipped' && <Face name={name} agent={i < 2 && !manualStep(i ? step.checker : step.builder)} captioned/>}{name}</>}
+        : shown && i === 2 ? (pullURL ? <a href={pullURL} target="_blank" rel="noreferrer">GitHub</a> : name) : <>{name !== 'Skipped' && <Face name={name} agent={i < 2 && !manualStep(i ? step.checker : step.builder)} captioned/>}{name}</>}
     </li>)}</ol>
     {error && <small data-message="error">{error}</small>}
-    {github && <div className="github-checks" data-state={github.state}>
+    {shown && <div className="github-checks" data-state={red ? 'repair' : shown.state}>
       <strong>{githubLabel}</strong>
-      {github.state === 'offline' ? <small>Retrying</small> : github.state !== 'failed' && step.report && !step.report.stale && <small>{step.report.results.length} of {step.report.results.length} met</small>}
-      {github.failed?.map(({ name, url, required }, i) => <small key={i}><a href={url} target="_blank" rel="noreferrer">{name} failed</a>{!required && ' · Not required'}</small>)}
+      {shown.state === 'offline' ? <small>Retrying</small> : shown.state !== 'failed' && step.report && !step.report.stale && <small>{step.report.results.length} of {step.report.results.length} met</small>}
+      {failures?.map((item, i) => <FailedCheck key={i} failure={item} named={!!red && failures.length === 1}/>)}
     </div>}
-    {!github && phase && <small>{phase}</small>}{live && wait && <small>{wait}</small>}
+    {!shown && phase && <small>{phase}</small>}{live && wait && <small>{wait}</small>}
   </div>;
 }
 

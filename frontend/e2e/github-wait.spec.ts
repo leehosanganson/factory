@@ -104,3 +104,93 @@ test('GitHub wait keeps the sizes of its drawing on a phone', async ({ page }) =
   await expectSizes(count, { text: 14 });
   await expectGap(state, count, 8);
 });
+
+const output = [...Array.from({ length: 30 }, (_, i) => `ok ${i + 1} - row ${i + 1}`), 'not ok 31 - totals include tax', 'expected 12.10, got 10.00', 'Error: Process completed with exit code 1.'].join('\n');
+const tests = { name: 'export-csv', url: run, required: true, output, output_truncated: true };
+// Scout passed the change, GitHub turned red, and Patch has it again.
+function repair(failed: object[] = [tests, { name: 'style', url: run, required: false }]) {
+  const { thread, jobs, criteria } = ticket('failed');
+  const [build, check] = thread.steps;
+  return { criteria,
+    thread: { ...thread, status: 'in_progress', state: 'working', step_turn: 'agent', ticket_turn: 'fix', github_check_state: undefined, github_failed: failed.filter(item => 'required' in item && item.required).map(item => (item as typeof tests).name), correction: 1, run_agent: 'Patch',
+      review: { latest_id: 'three' },
+      steps: [build, { ...check, github_checks: { state: 'failed', correction: 1, failed } }, { ...build, job_id: 'three', state: 'running', round: 2 }] },
+    jobs: [...jobs, result({ id: 'three', agent: 'Patch', status: 'running', specification: { repository: 'shop', task: thread.title }, reply: undefined, changes: undefined, pull_request: undefined, verification: undefined })] };
+}
+
+for (const width of [1440, 390]) test(`a repair names the check and folds its output at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await openReview(page, repair());
+  const line = review(page).locator('.ticket-steps');
+  await expect(line.getByText('Fixing export-csv · Correction 1', { exact: true })).toBeVisible();
+  await expect(line.locator('[aria-current=step]')).toContainText('Patch');
+  await expect(line.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute('href', url);
+  await expect(line.getByRole('link', { name: 'GitHub check failed' })).toHaveAttribute('href', run);
+  await expect(line).not.toContainText('style');
+  // The repair is about GitHub. What Scout verified still stands.
+  await expect(review(page).getByText('5 of 5', { exact: true })).toBeVisible();
+  const steps = await line.locator('li').all();
+  const tops = await Promise.all(steps.map(async step => { const box = (await step.boundingBox())!; return box.y + box.height / 2; }));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(1);
+  await expect(line.getByText('expected 12.10')).toHaveCount(0);
+  await picture(page, 'repair');
+  await page.setViewportSize({ width, height: 900 });
+  // The fold opens with the keyboard and starts at the end, where the reason is.
+  await line.getByText('Last output').focus();
+  await page.keyboard.press('Enter');
+  const box = line.getByRole('region', { name: 'Last output of export-csv' });
+  await expect(box).toContainText('expected 12.10, got 10.00');
+  expect(await box.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
+  expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const name of ['Approve', 'Send back']) await expect(review(page).getByRole('button', { name, exact: true })).toHaveCount(0);
+  await picture(page, 'repair-output');
+});
+
+test('a repair of several checks counts them and says why an output is missing', async ({ page }) => {
+  await openReview(page, repair([tests, { name: 'build', url: run, required: true, no_output: 'permission' }, { name: 'keys', url: run, required: true, no_output: 'secret' }, { name: 'legacy', url: run, required: true, no_output: 'unavailable' }]));
+  const line = review(page).locator('.ticket-steps');
+  await expect(line).toContainText('Fixing 4 checks · Correction 1');
+  await expect(line.locator('.failed-check')).toHaveText([/^export-csv failedLast output/, 'build failed · Output not allowed', 'keys failed · Output hidden, possible secret', 'legacy failed']);
+});
+
+test('after the correction the ticket needs you and names the check', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const data = ticket('failed');
+  Object.assign(data.thread.steps[1], { round: 2, github_checks: { state: 'failed', failed: [tests] } });
+  Object.assign(data.thread, { github_failed: ['export-csv'] });
+  await openReview(page, data);
+  const line = review(page).locator('.ticket-steps');
+  await expect(line.getByText('GitHub check failed · Correction 1', { exact: true })).toBeVisible();
+  await expect(line.getByRole('link', { name: 'export-csv failed' })).toBeVisible();
+  await expect(line.getByText('Last output')).toBeVisible();
+  await expect(line.locator('[aria-current=step]')).toContainText('You');
+  await picture(page, 'needs-you');
+});
+
+test('a closed pull request and a cancelled check are not repairs', async ({ page }) => {
+  const data = ticket('failed');
+  data.thread.steps[1] = { ...data.thread.steps[1], github_checks: { state: 'failed', reason: 'closed', failed: [tests] } } as never;
+  const mock = await openReview(page, data);
+  const line = review(page).locator('.ticket-steps');
+  await expect(line).toContainText('Pull request closed');
+  const waiting = ticket('waiting');
+  waiting.thread.steps[1] = { ...waiting.thread.steps[1], github_checks: { state: 'waiting', failed: [{ name: 'export-csv', url: run, required: true, result: 'cancelled' }] } } as never;
+  Object.assign(mock.thread, waiting.thread);
+  await expect(line).toContainText('export-csv cancelled', { timeout: 15000 });
+  await expect(line).toContainText('Waiting for GitHub');
+});
+
+test('Board cards name the repair and the failed check without a button', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const mock = await openReview(page, repair());
+  await page.evaluate(() => { location.hash = '#workbench'; });
+  const card = page.getByRole('article').filter({ hasText: 'Export orders as CSV' });
+  await expect(card.locator('.ticket-reason')).toHaveText('Fixing export-csv · Correction 1');
+  await expect(card.getByRole('img', { name: 'A check failed' })).toBeVisible();
+  await expect(card.getByRole('button', { name: /fix|check|log|output/i })).toHaveCount(0);
+  await picture(page, 'board-repair');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  Object.assign(mock.thread, ticket('failed').thread, { ticket_turn: undefined, correction: undefined, github_failed: ['export-csv'] });
+  await expect(card.locator('.ticket-reason')).toHaveText('export-csv failed', { timeout: 15000 });
+  await picture(page, 'board-needs-you');
+});

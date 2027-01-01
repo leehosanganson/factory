@@ -15,7 +15,7 @@ func TestGitHubChecks(t *testing.T) {
 		name, state string
 		failures    int
 	}{
-		{"unprotected", "", 0}, {"missing", "waiting", 0}, {"running", "waiting", 0}, {"success", "passed", 0}, {"rerun", "passed", 0}, {"failure", "failed", 2}, {"optional", "passed", 1}, {"wrong app", "waiting", 0}, {"moved", "stale", 0}, {"permission", "permission", 0}, {"status permission", "permission", 0}, {"rules permission", "permission", 0}, {"rate limit", "error", 0}, {"refused", "error", 0}, {"wrong commit", "error", 0}, {"legacy red", "failed", 1}, {"status from a named app", "passed", 0}, {"classic missing", "waiting", 0},
+		{"unprotected", "", 0}, {"missing", "waiting", 0}, {"running", "waiting", 0}, {"success", "passed", 0}, {"rerun", "passed", 0}, {"failure", "failed", 2}, {"optional", "passed", 1}, {"wrong app", "waiting", 0}, {"moved", "stale", 0}, {"cancelled", "waiting", 1}, {"skipped", "passed", 0}, {"action_required", "failed", 1}, {"closed", "failed", 1}, {"permission", "permission", 0}, {"status permission", "permission", 0}, {"rules permission", "permission", 0}, {"rate limit", "error", 0}, {"refused", "error", 0}, {"wrong commit", "error", 0}, {"legacy red", "failed", 1}, {"status from a named app", "passed", 0}, {"classic missing", "waiting", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const root = "/repos/example/shop"
@@ -27,7 +27,7 @@ func TestGitHubChecks(t *testing.T) {
 				denied := func() { w.WriteHeader(403); fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`) }
 				switch r.URL.Path {
 				case root + "/pulls/42":
-					fmt.Fprintf(w, `{"number":42,"head":{"ref":"work","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}`, head)
+					fmt.Fprintf(w, `{"number":42,"state":%q,"head":{"ref":"work","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}`, map[bool]string{true: "closed", false: "open"}[tc.name == "closed"], head)
 				case root + "/branches/main":
 					if tc.name == "unprotected" {
 						fmt.Fprint(w, `{"protected":false}`)
@@ -76,6 +76,10 @@ func TestGitHubChecks(t *testing.T) {
 					case "permission":
 						denied()
 						return
+					case "cancelled", "skipped", "action_required":
+						conclusion = tc.name
+					case "closed":
+						conclusion = "failure"
 					case "failure", "optional":
 						if tc.name == "failure" {
 							conclusion = "failure"
@@ -123,7 +127,13 @@ func TestGitHubChecks(t *testing.T) {
 				if err != nil || got == nil || got.State != tc.state || len(got.Failed) != tc.failures {
 					t.Fatal(got, err)
 				}
+				if (got.Reason == "closed") != (tc.name == "closed") {
+					t.Fatal(got)
+				}
 				for _, f := range got.Failed {
+					if want := map[string]string{"cancelled": "cancelled", "action_required": "action_required"}[tc.name]; f.Result != want {
+						t.Fatal(f)
+					}
 					if f.Required != (f.Name != "optional") || !strings.HasPrefix(f.URL, "https://github.com/example/shop/") {
 						t.Fatal(f)
 					}

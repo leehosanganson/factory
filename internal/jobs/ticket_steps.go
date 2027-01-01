@@ -127,6 +127,10 @@ func (s ThreadSnapshot) StepTurn() StepTurn { return s.turn().who }
 // check with a completed build still has a result to review.
 func (s ThreadSnapshot) PersonalWork() bool { return s.turn().personal }
 
+// correctionLeft is the one rule for work that goes back by itself, whether a checker or a GitHub
+// check found the fault. The first build is round one.
+func (step TicketStep) correctionLeft() bool { return step.Round < 2 }
+
 func (step TicketStep) sameAgent() bool {
 	return step.Builder == step.Checker && step.Builder != SkipStep && step.Builder != OwnerStep
 }
@@ -370,12 +374,13 @@ func (s *PostgresStore) MarkCheckedHead(ctx context.Context, step TicketStep, he
 	var stale bool
 	err := s.db.QueryRowContext(ctx, `UPDATE factory_ticket_steps
 		SET report=jsonb_set(report::jsonb, '{stale}', 'true')::text,
-            github_checks=CASE WHEN github_checks->>'state' IN ('waiting','offline','failed') THEN '{"state":"stale"}'::jsonb END
+            github_checks=CASE WHEN github_checks ? 'correction' THEN github_checks WHEN github_checks->>'state' IN ('waiting','offline','failed') THEN '{"state":"stale"}'::jsonb END
 		WHERE job_id=$1 AND NOT report::jsonb ? 'stale'
 		RETURNING report::jsonb->>'stale'`, step.JobID).Scan(&stale)
 	if err == nil {
 		r.Stale = stale
-		if step.GitHub.blocks() {
+		// A started correction keeps its reason: its own push is what moved the head.
+		if step.GitHub.blocks() && step.GitHub.Correction == 0 {
 			*step.GitHub = GitHubChecks{State: "stale"}
 		}
 	}
@@ -619,6 +624,9 @@ func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *Atte
 			}
 		}
 		b.WriteString(`Return only JSON: {"answer":"good","results":[{"id":"...","passed":true,"proof":"..."}]}. Use "needs_changes" for faults. Include each id once with concrete proof or findings (max 2048 bytes each). If unsure ask a question instead.`)
+	} else if red := thread.correcting(); red != nil {
+		b.WriteString(red.evidence())
+		b.WriteString("Fix these checks on the same change. Ask the person if you cannot, or have nothing to change.")
 	} else {
 		b.WriteString("Address the check findings on the same change. Ask the person if you disagree or have nothing to change.")
 	}
@@ -678,6 +686,35 @@ func changeQuestion(count int) string {
 		label = "Three checks"
 	}
 	return label + " asked for changes. What should we do next?"
+}
+
+// startStep queues the next turn on the ticket, or returns the question for the person when it may not
+// start by itself. The caller holds the ticket lock and sets the ticket's agent.
+func (s *PostgresStore) startStep(ctx context.Context, tx *sql.Tx, current ThreadSnapshot, step TicketStep, next string) (string, error) {
+	thread := current.Thread.ID
+	var closed bool
+	err := tx.QueryRowContext(ctx, `SELECT g.closed_at IS NOT NULL FROM factory_goal_threads m JOIN factory_goals g ON g.id=m.goal_id WHERE m.thread_id=$1 FOR SHARE OF g`, thread).Scan(&closed)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if closed {
+		return "The goal is closed. What should we do next?", nil
+	}
+	if current.Thread.GitHub != nil {
+		if err := checkIssueStartTx(ctx, tx, thread, &Request{}); errors.Is(err, ErrIssueChanged) {
+			return "The issue changed. Review the report before continuing.", nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	last := current.Jobs[len(current.Jobs)-1]
+	request := ticketRequest(ThreadRepository(current), current.assignmentTask(), next)
+	id, err := s.admitStepMemberTx(ctx, tx, thread, last.Submitter, last.Submitter, request, len(current.Jobs)+1)
+	if err != nil {
+		return "", err
+	}
+	step.selectPublication(current)
+	return "", step.save(ctx, tx, id)
 }
 
 // The caller holds the ticket and attempt locks and has already settled hand-ins.
@@ -759,7 +796,7 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 			} else if r.Answer == "needs_changes" {
 				if step.Builder == SkipStep {
 					e.AwaitingAnswer = &AwaitingAnswer{Question: "The check asked for changes. What should we do next?"}
-				} else if step.Round == 2 {
+				} else if !step.correctionLeft() {
 					count := 1
 					for _, prior := range current.Steps {
 						if prior.Report != nil && prior.Report.Answer == "needs_changes" {
@@ -776,33 +813,13 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		}
 	}
 	if next != "" {
-		var closed bool
-		err := tx.QueryRowContext(ctx, `SELECT g.closed_at IS NOT NULL FROM factory_goal_threads m JOIN factory_goals g ON g.id=m.goal_id WHERE m.thread_id=$1 FOR SHARE OF g`, thread).Scan(&closed)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		if closed {
-			next = ""
-			e.AwaitingAnswer = &AwaitingAnswer{Question: "The goal is closed. What should we do next?"}
-		}
-	}
-	if next != "" && current.Thread.GitHub != nil {
-		if err := checkIssueStartTx(ctx, tx, thread, &Request{}); errors.Is(err, ErrIssueChanged) {
-			next = ""
-			e.AwaitingAnswer = &AwaitingAnswer{Question: "The issue changed. Review the report before continuing."}
-		} else if err != nil {
-			return err
-		}
-	}
-	if next != "" {
-		request := ticketRequest(ThreadRepository(current), current.assignmentTask(), next)
-		id, err := s.admitStepMemberTx(ctx, tx, thread, last.Submitter, last.Submitter, request, n+1)
+		held, err := s.startStep(ctx, tx, current, step, next)
 		if err != nil {
 			return err
 		}
-		step.selectPublication(current)
-		if err = step.save(ctx, tx, id); err != nil {
-			return err
+		if held != "" {
+			next = ""
+			e.AwaitingAnswer = &AwaitingAnswer{Question: held}
 		}
 	}
 	if e.AwaitingAnswer != nil {

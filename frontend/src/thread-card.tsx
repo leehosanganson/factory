@@ -26,7 +26,7 @@ import { caught, glide, Tracker } from './motion';
 // mine is false for someone else's request in the project listing; those rows are read-only and carry the project alias.
 // question is the one-line preview of what the agent asked, sent only to the submitter while the request waits.
 // run_agent is the latest run's public label; assigned_agent is a saved choice.
-export type Thread = { github_check_state?: string; github_number?: number; github_issue?: import('./github-issues').GitHubIssue; review?: { latest_id?: string; job_id?: string; paired?: boolean; send_back?: boolean; comment_back?: boolean; take_over?: boolean; restart?: boolean }; step_turn?: 'agent' | 'person' | 'nobody'; active_step?: string; owner_revision?: number; steps?: import('./ticket-steps').TicketStep[]; ticket_turn?: 'build' | 'check' | 'fix' | 'recheck'; backlog?: boolean; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; updated_by?: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
+export type Thread = { github_check_state?: string; github_failed?: string[]; correction?: number; github_number?: number; github_issue?: import('./github-issues').GitHubIssue; review?: { latest_id?: string; job_id?: string; paired?: boolean; send_back?: boolean; comment_back?: boolean; take_over?: boolean; restart?: boolean }; step_turn?: 'agent' | 'person' | 'nobody'; active_step?: string; owner_revision?: number; steps?: import('./ticket-steps').TicketStep[]; ticket_turn?: 'build' | 'check' | 'fix' | 'recheck'; backlog?: boolean; id: string; criteria?: import('./ticket-criteria').Criterion[]; assets?: import('./ticket-assets').TicketAsset[]; step?: AgentStep; asset_id?: string; title?: string; task?: string; state?: string; started_at?: string; status: string; via?: string; via_for?: string; outcome?: 'failed' | 'stopped'; failure?: string; failure_reason?: string; question?: string; agent?: string; run_agent?: string; assigned_agent?: string; stopping?: boolean; can_stop?: boolean; queued?: boolean; waiting?: string; check?: string; check_count?: number; created_at: string; updated_at: string; updated_by?: string; completed_at?: string; mine?: boolean; project?: string; pull_request?: { url: string; number: number }; delivery?: 'folder' | 'download' | Delivery; owner?: string; owner_name?: string; owner_mine?: boolean; start_date?: string; due_date?: string; priority?: Priority; labels?: string[]; position?: number };
 
 // threadLabel is the card text: the owner-visible title, a ticket's task, or the day the request was made when neither is visible.
 export function threadLabel(thread: Pick<Thread, 'title' | 'task' | 'created_at'>) {
@@ -41,6 +41,12 @@ const canAskCheck = (thread: Thread) => !thread.step_turn && thread.delivery !==
 export type CardAction = 'answer' | 'followup' | 'stop' | 'due';
 export type SelectCard = (id: string, action?: CardAction) => void;
 
+// failedChecks names one failed GitHub check, or counts several.
+const failedChecks = (names: string[]) => names.length === 1 ? names[0] : `${names.length} checks`;
+// repairWords says what an automatic correction repairs. It is empty when none is under way.
+export const repairWords = (thread: Thread) => thread.github_failed?.length && thread.correction && !thread.completed_at && !thread.stopping && threadLane(thread) === 'work'
+  ? `Fixing ${failedChecks(thread.github_failed)} · Correction ${thread.correction}` : '';
+
 // cardReason is the one short line on a card or an Inbox row that says why it is in its lane, from the list row alone: why a request
 // needs you, or why its run failed. The list carries the question only for the person who can answer it; without it the
 // question is named but not quoted. Only fixed, coded reasons can be shared with others.
@@ -49,10 +55,12 @@ export function cardReason(thread: Thread) {
     switch (thread.github_check_state) {
       case 'waiting': return 'Waiting for GitHub';
       case 'offline': return 'GitHub does not answer';
-      case 'failed': return 'GitHub check failed';
+      case 'failed': return thread.github_failed?.length ? `${failedChecks(thread.github_failed)} failed` : 'GitHub check failed';
       case 'stale': return 'Check out of date';
     }
   }
+  const repair = repairWords(thread);
+  if (repair) return repair;
   if (thread.delivery && typeof thread.delivery === 'object') return deliveryWords(thread.delivery);
   const teammate = thread.mine === false;
   if (requestStatus(thread).key === 'failed' && (!teammate || thread.failure)) return thread.failure_reason?.trim() || undefined;
@@ -159,7 +167,7 @@ function Card({ thread, row, selected, registerTicket, onSelect, onCheck, asking
   const sameMonth = !!startDate && thread.start_date?.slice(0, 7) === thread.due_date?.slice(0, 7) && !!due && !due.text.endsWith('today') && /^\d/.test(startDate);
   const live = status.key === 'working' && !personWorking(thread);
   const running = live || status.key === 'queued';
-  const failedCheck = (status.key === 'review' || status.key === 'done') && thread.check === 'check_failed';
+  const failedCheck = (status.key === 'review' || status.key === 'done') && thread.check === 'check_failed' || !!repairWords(thread);
   const answer = answerPending(thread);
   // The submitter, the owner or an operator may pick the assignee of an open request; everyone else sees it.
   const canAssign = !!assign && (!teammate || !!thread.owner_mine) && status.key !== 'done';
