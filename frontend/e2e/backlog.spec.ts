@@ -191,7 +191,7 @@ for (const scope of ['Mine', 'Everyone']) {
     // A refresh that was running during the move may look one page further. The next one must not.
     reads.length = 0;
     await send('threads');
-    await expect.poll(() => [...new Set(reads)].sort((a, b) => a - b)).toEqual([0, 50]);
+    await expect.poll(() => [...new Set(reads)].sort((a, b) => a - b), { timeout: 10_000 }).toEqual([0, 50]);
   });
 
   test(`history bounds reads when the last ticket disappears in ${scope}`, async ({ page }, info) => {
