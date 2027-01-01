@@ -1721,6 +1721,27 @@ test('a renamed note waits for a slow answer to the change on its way', async ({
   await expect(gate(page)).toHaveCount(0);
 });
 
+test('a cursor refused under the old name does not ask about the change on its way', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  let answerCursor = () => {};
+  mock.placing = new Promise((resolve) => { answerCursor = resolve; });
+  mock.hold('client-1');
+  const cursor = page.waitForRequest((request) => request.url().endsWith('/presence'));
+  await page.keyboard.type(' and grout');
+  await cursor;
+  const refused = page.waitForResponse((response) => response.url().endsWith('/presence') && response.status() === 404);
+  mock.rename('kitchen.md');
+  answerCursor();
+  await refused;
+  await page.waitForTimeout(1_500);
+  expect(mock.openCount).toBe(1);
+  mock.release('client-1');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  await expect(status(page)).toHaveText('Saved');
+  await expect(gate(page)).toHaveCount(0);
+});
+
 test('typing in a note renamed before the change was sent needs no Send', async ({ page }) => {
   const mock = new LiveMock(pageText);
   await openMoving(page, mock);
@@ -1792,7 +1813,8 @@ test('a change that may have landed before a rename waits for Send', async ({ pa
   await page.keyboard.type('!');
   await expect.poll(() => mock.posts.length).toBe(1);
   mock.rename('kitchen.md');
-  await expect(gate(page)).toBeVisible();
+  // The answer never comes, so the page asks once it was offline for ten seconds.
+  await expect(gate(page)).toBeVisible({ timeout: 13_000 });
   expect(mock.text).toBe(pageText);
   await gate(page).getByRole('button', { name: 'Send', exact: true }).click();
   await expect.poll(() => mock.text).toBe(pageText + '!');

@@ -304,6 +304,8 @@ export class LiveSession {
   private offlineTimer: number | undefined;
   private silentTimer: number | undefined;
   private reconnectTimer: number | undefined;
+  // awaitsAnswer is true while opening the page again waits for the answer to the change on its way.
+  private awaitsAnswer = false;
   private reconnectAttempt = 0;
   private resyncing = false;
   private followed = new Set<{ from: number; to: number }>();
@@ -838,7 +840,7 @@ export class LiveSession {
           continue;
         }
         // An unknown comment or client, or a new epoch, means this tab's view of the page is out of date.
-        if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') void this.resync();
+        if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') this.outOfDate(error.code);
         return commentMessage(error);
       }
     }
@@ -932,7 +934,7 @@ export class LiveSession {
           continue;
         }
         // An unknown suggestion or client, or a new epoch, means this tab's view of the page is out of date.
-        if (error.code === 'epoch_changed' || error.code === 'not_found') void this.resync();
+        if (error.code === 'epoch_changed' || error.code === 'not_found') this.outOfDate(error.code);
         this.decisionError = decisionMessage(error);
         return null;
       }
@@ -1533,10 +1535,21 @@ export class LiveSession {
     this.stream?.close();
     this.stream = null;
     window.clearTimeout(this.reconnectTimer);
+    this.awaitsAnswer = Boolean(this.inFlight && !this.inFlight.answered && !this.offline);
     this.reconnectTimer = window.setTimeout(() => {
       if (this.inFlight && !this.inFlight.answered && !this.offline) this.resyncLater();
       else void this.resync();
     }, retryDelay(this.reconnectAttempt++));
+  }
+
+  // outOfDate opens the page again after the server refused something other than a change of the text. A page that only
+  // moved refuses a cursor or a comment too, and that can arrive before the answer to the change on its way.
+  private outOfDate(code: string) {
+    if (this.closed || this.gone) return;
+    if (code === 'not_found' && this.inFlight && !this.offline) {
+      this.lost();
+      this.resyncLater();
+    } else void this.resync();
   }
 
   private lost() {
@@ -1579,6 +1592,8 @@ export class LiveSession {
       this.queued = true;
     }
     this.notify();
+    // The wait for the answer is over, so the person is asked now and not after the rest of a long back-off.
+    if (this.awaitsAnswer) void this.resync();
   }
 
   // heard restarts the silence watchdog: a stream that hears nothing, not even a ping, is treated as lost.
@@ -1673,6 +1688,7 @@ export class LiveSession {
   private async resync(notLanded = false) {
     if (this.resyncing || this.closed || this.gone) return;
     this.resyncing = true;
+    this.awaitsAnswer = false;
     const wasCalled = this.file;
     const sure = !this.queued && (!this.inFlight || notLanded);
     window.clearTimeout(this.reconnectTimer);
@@ -1826,7 +1842,7 @@ export class LiveSession {
     this.sentCursor = cursor;
     this.lastPresence = Date.now();
     postPresence(this.path, this.csrf(), { epoch: this.epoch, client_id: this.clientID, cursor: this.cursor }).catch((caught) => {
-      if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) void this.resync();
+      if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) this.outOfDate(caught.code);
     });
   }
 

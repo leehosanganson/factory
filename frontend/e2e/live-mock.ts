@@ -82,6 +82,8 @@ export class LiveMock {
   // failDelegations makes the next N delegation POSTs fail as a lost network would, after they are recorded.
   failDelegations = 0;
   presence = 0;
+  // placing holds the answers to cursors until it is resolved.
+  placing: Promise<void> = Promise.resolve();
   // presenceFrom lists the client of each presence POST the mock accepted, in order.
   readonly presenceFrom: string[] = [];
   // cursorSent is the cursor in the last accepted presence POST, null when it took the cursor off the page.
@@ -144,7 +146,9 @@ export class LiveMock {
     const delegations = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/delegations`;
     await page.route((url) => url.pathname === delegations || url.pathname.startsWith(delegations + '/'), (route) => this.delegation(route, delegations, notebook, user));
     await page.route(at('/save'), (route) => this.save(route));
-    await page.route(at('/presence'), (route) => {
+    await page.route(at('/presence'), async (route) => {
+      await this.placing;
+      if (!at('/presence')(new URL(route.request().url()))) return this.error(route, 404, 'not_found');
       if (this.offline) return route.abort('internetdisconnected');
       const { client_id: client, cursor } = route.request().postDataJSON() as { client_id: string; cursor: unknown };
       if (!this.known.has(client)) return this.error(route, 404, 'not_found');
