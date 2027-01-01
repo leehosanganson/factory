@@ -365,6 +365,10 @@ test('a manually requested third check returns to the person with its own proof'
       await expect(review(page).getByText(/Three checks asked for changes/)).toBeVisible();
     }
   }
+  const earlierCheck = review(page).locator('[data-row="job:four"]');
+  await expect(earlierCheck).toHaveCount(0);
+  await review(page).getByRole('button', { name: /Show \d+ earlier/ }).click();
+  await expect(earlierCheck).toBeVisible();
   await picture(page, '13-extra');
 });
 

@@ -292,6 +292,10 @@ func TestPostgresGitHubCorrection(t *testing.T) {
 				if !slices.Equal(row.GitHubFailed, []string{"tests"}) {
 					t.Fatal(row.GitHubFailed)
 				}
+				entry, err := s.AddComment(ctx, restjobs.Comment{ThreadID: ticket.Thread.ID, Author: "alice", Key: "comment", Body: "Try a table", CanStart: true})
+				if err != nil || entry.JobID != "" || snapshot.Jobs[5].AwaitingAnswer() {
+					t.Fatal("plain comment restarted a red check", err)
+				}
 				poll()
 				want(6, restjobs.ThreadStateNeedsYou, "failed")
 				notices(1)
@@ -299,7 +303,7 @@ func TestPostgresGitHubCorrection(t *testing.T) {
 					t.Fatal("named a check to somebody who may not see it")
 				}
 			case "legacy waiting":
-				_, err = db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%ticket_corrections.sql'`)
+				_, err = db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%ticket_corrections.sql'`)
 				must(err)
 				s, err = restjobs.NewPostgresStore(db, config)
 				must(err)

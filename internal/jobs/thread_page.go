@@ -144,7 +144,7 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 			// An owner's turn depends on the check result even on the Board.
 			report = "CASE WHEN s.builder='@owner' THEN s.report ELSE '' END"
 		}
-		query = `SELECT m.thread_id,m.position IS NULL,COALESCE(s.kind,''),COALESCE(s.round,0),COALESCE(s.new_plan,false),COALESCE(s.builder,''),COALESCE(s.checker,''),COALESCE(s.finished,false),COALESCE(s.github_checks::text,''),COALESCE(` + report + `,''),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
+		query = `SELECT m.thread_id,m.position IS NULL,COALESCE(s.kind,''),COALESCE(s.round,0),COALESCE(s.new_plan,false),COALESCE(s.stuck,false),COALESCE(s.builder,''),COALESCE(s.checker,''),COALESCE(s.finished,false),COALESCE(s.github_checks::text,''),COALESCE(` + report + `,''),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
 	}
 	rows, err = tx.QueryContext(ctx, query+`JOIN `+members+` m ON m.job_id=j.id WHERE m.thread_id`+filter+` ORDER BY m.thread_id,m.position`, ids...)
 	if err != nil {
@@ -158,7 +158,7 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 			var expired, withdrawn bool
 			var step TicketStep
 			var report, github string
-			job, err = scanPostgresSnapshot(memberRow{rows, []any{&id, &withdrawn, &step.Kind, &step.Round, &step.NewPlan, &step.Builder, &step.Checker, &step.finished, &github, &report, &expired}})
+			job, err = scanPostgresSnapshot(memberRow{rows, []any{&id, &withdrawn, &step.Kind, &step.Round, &step.NewPlan, &step.stuck, &step.Builder, &step.Checker, &step.finished, &github, &report, &expired}})
 			if err != nil {
 				return nil, false, errors.New("decode Thread member")
 			}

@@ -93,7 +93,7 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	paired := step.Builder != SkipStep && step.Checker != SkipStep && step.Checker != OwnerStep
 	if s.Thread.CompletedAt == nil && step.JobID == latest.ID {
 		stopped := latest.Status == StatusFailed || latest.Status == StatusCanceled
-		stuck := step.Round > 1 && latest.AwaitingAnswer() && (step.Report != nil && step.Report.Answer == "needs_changes" || step.Kind == "build" && step.finished)
+		stuck := step.stuck && latest.AwaitingAnswer()
 		pairDecision := paired && (stopped || step.Report != nil || stuck)
 		d.Paired = pairDecision && s.hasCriteria
 		d.SendBack = d.Paired

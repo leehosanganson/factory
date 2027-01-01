@@ -12,7 +12,7 @@ func TestStuckQuestion(t *testing.T) {
 	for i := 1; i <= 5; i++ {
 		id := fmt.Sprint(i)
 		s.Steps = append(s.Steps, TicketStep{Kind: "build", Round: i + 1, JobID: id})
-		s.Jobs = append(s.Jobs, Snapshot{ID: id, Verification: &VerificationEvidence{Reply: strings.Repeat("語", 1000)}})
+		s.Jobs = append(s.Jobs, Snapshot{ID: id, Status: StatusSucceeded, Verification: &VerificationEvidence{Reply: strings.Repeat("語", 1000)}})
 	}
 	failed := false
 	report := &CheckReport{Results: []CriterionProof{{Passed: &failed, Proof: strings.Repeat("x", 2048)}}}
@@ -31,6 +31,19 @@ func TestStuckQuestion(t *testing.T) {
 	}
 }
 
+func TestStuckQuestionOmitsFailedBuild(t *testing.T) {
+	s := ThreadSnapshot{
+		Steps: []TicketStep{{Kind: "build", JobID: "failed", Round: 2}, {Kind: "build", JobID: "done", Round: 3}},
+		Jobs: []Snapshot{
+			{ID: "failed", Status: StatusFailed, Verification: &VerificationEvidence{Reply: "private"}},
+			{ID: "done", Status: StatusSucceeded, Verification: &VerificationEvidence{Reply: "public"}},
+		},
+	}
+	if q := s.stuck(nil, nil); strings.Contains(q, "private") || !strings.Contains(q, "public") {
+		t.Fatal("wrong build replies in question")
+	}
+}
+
 func TestPostgresCorrectionProgress(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -41,6 +54,8 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 		{"improving to limit", []string{"abcdef", "abcde", "abcd", "abc", "ab", "a"}, ""},
 		{"access", []string{"a", "a", ""}, "2"},
 		{"spending", []string{"abcdef", "abcde", "abcd", "abc", "ab", ""}, ""},
+		{"held", []string{"a", "a"}, ""},
+		{"checker question", []string{"a", "a"}, ""},
 		{"swapped", []string{"a", "b", "a"}, "2"},
 		{"best not last", []string{"a", "abc", "ab"}, "2"},
 		{"recovered", []string{"abc", "abc", "ab", "a", ""}, "2"},
@@ -100,6 +115,17 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 					answer = "good"
 				}
 				e := VerificationEvidence{Reply: fmt.Sprintf(`{"answer":%q,"results":[%s]}`, answer, strings.Join(results, ","))}
+				if i == 1 && test.name == "held" {
+					goal, err := s.CreateGoal("alice", GoalInput{Repository: "widget", Name: "Deliver"})
+					must(t, err)
+					must(t, s.SetThreadGoal("alice", id, goal.ID, "widget", false))
+					closed := true
+					_, err = s.UpdateGoal(goal.ID, "alice", false, GoalUpdate{Closed: &closed})
+					must(t, err)
+				}
+				if i == 1 && test.name == "checker question" {
+					e = VerificationEvidence{AwaitingAnswer: &AwaitingAnswer{Question: "What should the builder try next?"}}
+				}
 				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, e))
 			}
 			snap, err := s.GetThread(id)
@@ -108,12 +134,30 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 				t.Fatal("unexpected continuation or approval")
 			}
 			last := snap.Jobs[len(snap.Jobs)-1]
-			if test.name == "recovered" {
+			if test.name == "held" || test.name == "checker question" {
+				if !last.AwaitingAnswer() || snap.ReviewDecision().TakeOver {
+					t.Fatal("ordinary question treated as a stalled correction")
+				}
+				if test.name == "checker question" {
+					after, job, _, err := s.AdmitThreadJobAs(id, "answer", "alice", ticketRequest("widget", "Check the note", "builder"))
+					must(t, err)
+					if step := after.Steps[4]; step.Kind != "check" || step.Round != 2 || job.Request.Agent != "tester" {
+						t.Fatal("answer did not resume checker")
+					}
+				}
+			} else if test.name == "recovered" {
 				if last.AwaitingAnswer() || snap.ReviewDecision().JobID == "" {
 					t.Fatal("not ready for approval")
 				}
 			} else if !last.AwaitingAnswer() || !ValidAwaitingAnswer(last.Verification.AwaitingAnswer) || !strings.Contains(last.Verification.AwaitingAnswer.Question, "Tried 1") || !strings.Contains(last.Verification.AwaitingAnswer.Question, "Read line") || !snap.ReviewDecision().TakeOver {
 				t.Fatal("missing explanation or decision")
+			} else if test.name == "swapped" {
+				entry, err := s.AddComment(ctx, Comment{ThreadID: id, Author: "alice", Key: "answer", Body: "Try a table", Agent: "tester", CanStart: true})
+				must(t, err)
+				b := claim(3, "builder")
+				if b.Job.ID != entry.JobID || b.Job.Request.Task != "Try a table" || !strings.Contains(b.StepPrompt, "Read line") {
+					t.Fatal("comment did not send findings back")
+				}
 			}
 		})
 	}
@@ -176,7 +220,7 @@ func TestPostgresCorrectionIntervention(t *testing.T) {
 				case "legacy":
 					must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Tried", Changes: []ChangedFile{{Path: "file", Added: 1}}}))
 					must(t, s.FinishRemoteAttempt(claim("old", "tester").Attempt, StatusSucceeded, VerificationEvidence{Reply: "Needs help", AwaitingAnswer: &AwaitingAnswer{Question: "Two checks asked for changes. What should we do next?"}}))
-					_, err = s.db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%ticket_corrections.sql'`)
+					_, err = s.db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%ticket_corrections.sql'`)
 					must(t, err)
 					must(t, s.migrate(ctx))
 				}

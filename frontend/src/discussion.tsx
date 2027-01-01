@@ -420,7 +420,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     }
   }, [entries, selected, filter]);
   const lastStep = thread.steps?.at(-1);
-  const priorCheck = lastStep?.report && lastStep.round === 2 ? thread.steps?.at(-3) : undefined;
+  const priorCheck = lastStep?.report && lastStep.round > 1 ? thread.steps?.at(-3) : undefined;
   const foldRound = priorCheck && !sending.size ? history.findIndex(row => !('kind' in row) && row.id === priorCheck.job_id) + 1 : 0;
   const earlier = Math.max(foldRound, earlierRows(history, { placed, readOnly: threadReadOnly, actionable, boundary, firstUnsent: sending.keys().next().value }));
   function messageRow(entry: Entry, content?: React.ReactNode) {

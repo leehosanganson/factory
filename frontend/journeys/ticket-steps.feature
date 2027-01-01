@@ -68,6 +68,9 @@ Feature: Build and check on one ticket
     And I can send the recipe back or take over
     When I send the recipe back for one more check
     Then the decision comes back to me after three checks
+    When I answer "Add rye to the recipe"
+    Then Claude Code starts building with my answer
+    And the proof for the recipe says "Rye bread in recipe.md"
 
   Scenario: Answer Tester after deleting the last criterion
     When I give "Write the recipe without bread" to Claude Code and Tester

@@ -564,7 +564,7 @@ func rejection(id string) string {
 }
 
 func TestPostgresTicketSteps(t *testing.T) {
-	for _, scenario := range []string{"good", "unclear", "dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "removed during check", "empty", "comment", "answer", "concurrent"} {
+	for _, scenario := range []string{"good", "unclear", "dispute", "answer dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "removed during check", "empty", "comment", "answer", "concurrent"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := postgresTicketStore(t)
 			ctx := t.Context()
@@ -710,7 +710,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 					if !strings.Contains(c.StepPrompt, "needs_changes") {
 						t.Fatal("missing findings")
 					}
-					if scenario == "dispute" {
+					if scenario == "dispute" || scenario == "answer dispute" {
 						e.Changes = []ChangedFile{{Path: "note.md", Added: 1}}
 					}
 				}
@@ -766,11 +766,11 @@ func TestPostgresTicketSteps(t *testing.T) {
 				}
 			}
 			snap := get()
-			want := map[string]int{"good": 2, "unclear": 3, "failed": 2, "dispute": 6, "no change": 4, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 1, "removed during check": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
+			want := map[string]int{"good": 2, "unclear": 3, "failed": 2, "dispute": 6, "answer dispute": 6, "no change": 4, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 1, "removed during check": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
 			if len(snap.Steps) != want {
 				t.Fatalf("steps: %+v", snap.Steps)
 			}
-			question := scenario == "answer" || scenario == "comment" || scenario == "closed goal" || scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change"
+			question := scenario == "answer" || scenario == "comment" || scenario == "closed goal" || scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change" || scenario == "answer dispute"
 			if snap.Jobs[want-1].AwaitingAnswer() != question {
 				t.Fatalf("question: %+v", snap.Jobs[want-1].Verification)
 			}
@@ -783,6 +783,29 @@ func TestPostgresTicketSteps(t *testing.T) {
 			if scenario == "good" || scenario == "dispute" {
 				if again := start(); !again.Replayed || again.Job.ID != first.Job.ID || len(get().Jobs) != want {
 					t.Fatal("delayed retry restarted pair")
+				}
+			}
+			if scenario == "answer dispute" || scenario == "no change" {
+				answer := ticketRequest("widget", "Try a table", "tester")
+				answer.AgentOmitted = true
+				after, job, replay, err := s.AdmitThreadJobAs(id, "answer", "alice", answer)
+				must(t, err)
+				if step := after.Steps[want]; replay || step.Kind != "build" || step.Round != 1 || step.NewPlan || job.Request.Agent != "builder" {
+					t.Fatalf("answer did not restart build: %+v", step)
+				}
+				b, err := claim(want, "builder", true)
+				must(t, err)
+				if b.Job.Request.Task != answer.Task || !strings.Contains(b.StepPrompt, "Missing") {
+					t.Fatal("builder did not get answer with findings")
+				}
+				must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Fixed", Changes: []ChangedFile{{Path: "note.md", Added: 1}}}))
+				c, err := claim(want+1, "tester", true)
+				must(t, err)
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
+				after, again, replay, err := s.AdmitThreadJobAs(id, "answer", "alice", answer)
+				must(t, err)
+				if !replay || again.ID != job.ID || len(after.Jobs) != want+3 || after.Steps[want+2].Round != 2 {
+					t.Fatal("lost allowance or duplicated answer")
 				}
 			}
 			if scenario == "dispute" {

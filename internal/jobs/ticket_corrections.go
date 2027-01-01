@@ -121,7 +121,7 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) string 
 			continue
 		}
 		i := slices.IndexFunc(s.Jobs, func(j Snapshot) bool { return j.ID == turn.JobID })
-		if i >= 0 && s.Jobs[i].Verification != nil {
+		if i >= 0 && s.Jobs[i].Status == StatusSucceeded && s.Jobs[i].Verification != nil {
 			reply := strings.TrimSpace(s.Jobs[i].Verification.Reply)
 			if reply != "" {
 				attempts[turn.Round-2] = fmt.Sprintf("%d: %s", turn.Round-1, correctionSentence(reply, 55))

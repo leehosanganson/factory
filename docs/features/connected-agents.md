@@ -104,6 +104,7 @@ This is an agent with **Read and write** for all projects.
 | People | See who is there and read a week's summary | Invite people, or change accounts or settings |
 
 - **It sees what you see.** A project that is hidden from you is hidden from it. When you lose access, it does too.
+- A comment from a connected agent does not start work unless it requests `start: true`. When it can start work, the comment answers a waiting agent’s question. If Factory asks what the builder should try next, the comment goes to the builder with the findings and starts a fresh [build and check](thread-model.md#build-and-check-on-one-ticket). A red GitHub check has no open question, so a comment there does not restart work.
 - **Its work is signed with both names**, such as "Release bot, for Dana Lee", on tickets, comments and pages. Schedules, their history and the work they start name only you, and so do goals and events.
 - **Only a person can change a ticket step.** A connected agent may assign an ordinary ticket. While a build or check is queued or running, it cannot replace or clear the agent on that step. The connected agent’s `update_ticket` tool cannot change the reviewer during that time either.
 - **A comment starts no work by itself.** The agent has to say that it wants the work to start.

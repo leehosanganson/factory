@@ -121,6 +121,12 @@ When('I stop the queued agent', async ({ page }) => {
   await review(page).getByRole('group', { name: 'Confirm stop' }).getByRole('button', { name: 'Stop', exact: true }).click();
 });
 When('I start the stopped agent again', ({ page }) => review(page).getByRole('button', { name: 'Start again' }).click());
+Then('Claude Code starts building with my answer', async ({ page }) => {
+  const steps = review(page).locator('.ticket-steps');
+  await expect(steps).toContainText('Building');
+  await expect(steps.locator('[aria-current=step]')).toContainText('Claude Code');
+  await expect(steps).not.toContainText('Checking again');
+});
 Then('Tester gets the answer as ordinary work', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Assignee: Tester' })).toBeVisible();
 });
