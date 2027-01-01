@@ -163,6 +163,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 | Changed files | Checks |
 | --- | --- |
 | Documents only | Ordinary `.md` files anywhere skip the build and test suites. PR format and CI result checks still run. Documents read by tests or embedded in the app (such as workflow prompts and notebook templates) still trigger the relevant checks. |
+| A page in `workers/` | Build. A changed `worker.json` runs the server checks too, which compare it with the real images. |
 | Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL and sandbox tests, user journeys, the end-to-end suite, and the browser tests that read answers of the real server. |
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, user journeys and the end-to-end suite. |
 | Both, or anything else | Everything. |
@@ -197,7 +198,7 @@ Spaces, text sizes, corners, shadows, window widths and colours have names in `f
 
 ## Dependency vulnerabilities
 
-Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly minor and patch updates for Go modules, npm packages, GitHub Actions and Docker base images. Major versions, the Go image (which follows `go.mod`) and `@playwright/test` (which must match the pinned Playwright image) are upgraded by hand in a deliberate pull request.
+Run `make vulncheck` before changing dependencies or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) (vulnerabilities your Go code can reach) and `npm audit --audit-level=high` for `frontend/` and `e2e/`. CI runs the same target in **Dependency vulnerabilities**, and **CI result** must pass before a pull request can merge into `main`. Dependabot proposes weekly minor and patch updates for Go modules, npm packages, GitHub Actions and Docker base images. When an update changes an agent version in `agent-tools/` or what is in a Worker image, change the `worker.json` files and pages in [`workers/`](workers/README.md) in the same pull request and run `make workers-table`. CI names each difference. Major versions, the Go image (which follows `go.mod`) and `@playwright/test` (which must match the pinned Playwright image) are upgraded by hand in a deliberate pull request.
 
 ## Commit attribution
 

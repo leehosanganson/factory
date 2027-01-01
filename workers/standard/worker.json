@@ -1,0 +1,54 @@
+{
+  "name": "Standard",
+  "for": "Most people, with a Linux computer that runs Docker",
+  "system": {
+    "name": "Alpine Linux",
+    "version": "3.25",
+    "where": "in Docker containers"
+  },
+  "processors": [
+    "amd64",
+    "arm64"
+  ],
+  "sandbox": {
+    "each_job": "yes",
+    "words": "Each job gets a new container, which is removed afterwards"
+  },
+  "agents": {
+    "Claude Code": "2.1.358",
+    "Codex": "0.180.0",
+    "Gemini CLI": "0.74.1",
+    "OpenCode": "1.19.6",
+    "Pi": "1.12.0"
+  },
+  "images": [
+    {
+      "name": "factory-sandbox-agent",
+      "target": "sandbox-agent",
+      "base": "node:24-alpine",
+      "user": "65532:65532",
+      "runs_agents": true,
+      "tools": {
+        "bash": "5.3",
+        "fd": "10.5",
+        "git": "2.56",
+        "node": "24",
+        "ripgrep": "16.0",
+        "tini": "0.19"
+      }
+    },
+    {
+      "name": "factory-worker",
+      "target": "agent-worker",
+      "base": "node:24-alpine",
+      "user": "65532:65532",
+      "runs_agents": false,
+      "tools": {
+        "bash": "5.3",
+        "docker-cli": "29",
+        "git": "2.56",
+        "node": "24"
+      }
+    }
+  ]
+}

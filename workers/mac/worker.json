@@ -1,0 +1,21 @@
+{
+  "name": "Mac",
+  "for": "Projects that need a Mac",
+  "system": {
+    "name": "macOS",
+    "where": "directly on the computer"
+  },
+  "processors": [
+    "arm64"
+  ],
+  "sandbox": {
+    "each_job": "no",
+    "words": "Jobs run directly on the Mac, so an agent can read everything that the Worker's user can"
+  },
+  "packages": "own",
+  "tools": [
+    "bash",
+    "git"
+  ],
+  "user": "factory-worker"
+}
