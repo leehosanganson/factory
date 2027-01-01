@@ -24,10 +24,13 @@ import (
 )
 
 var (
-	errWorkingCopy    = errors.New("Factory could not copy every note and picture. The agent did not start.")
-	errWorkingFile    = errors.New("Only ordinary Markdown notes and new pictures in pages/ are supported. Check names, sizes and links.")
-	errWorkingPicture = errors.New("Pictures cannot be changed, removed or replaced. Give each new picture a new name.")
-	errWorkingResult  = errors.New("Factory could not send all the changes for review. No notes were saved.")
+	errWorkingDocument = errors.New("document unavailable")
+	errWorkingAccess   = errors.New("notes no longer open to this ticket")
+	errWorkingStart    = errors.New("Factory could not check that this ticket may still use these notes. The agent did not start.")
+	errWorkingCopy     = errors.New("Factory could not copy every note and picture. The agent did not start.")
+	errWorkingFile     = errors.New("Only ordinary Markdown notes and new pictures in pages/ are supported. Check names, sizes and links.")
+	errWorkingPicture  = errors.New("Pictures cannot be changed, removed or replaced. Give each new picture a new name.")
+	errWorkingResult   = errors.New("Factory could not send all the changes for review. No notes were saved.")
 )
 
 type workingPage struct {

@@ -235,3 +235,138 @@ func TestPostgresClaimLimitedDatabaseNotes(t *testing.T) {
 		t.Fatal(got.WorkingNotes, err)
 	}
 }
+
+// Only a Worker that can use what the ticket asks for gets it, and a ticket it cannot use holds up nothing behind it.
+func TestPostgresClaimNoteSources(t *testing.T) {
+	const documents, research = 1, 2
+	for _, test := range []struct {
+		name    string
+		request Request
+		needs   int
+	}{
+		{"documents", Request{Sources: []string{"a.pdf"}}, documents},
+		{"web research", Request{WebResearch: true}, research},
+		{"both", Request{Sources: []string{"a.pdf", "b.txt"}, WebResearch: true}, documents | research},
+	} {
+		for can := range 4 {
+			t.Run(fmt.Sprintf("%s, able %d", test.name, can), func(t *testing.T) {
+				s := postgresTicketStore(t)
+				noticeCheck(t, s.CreateNotebook(t.Context(), "journal", "Journal"))
+				request := test.request
+				request.Repository, request.Task = "journal", "first"
+				first, _, err := s.AdmitSessionThreadAs("first", "alice", request)
+				noticeCheck(t, err)
+				next, _, err := s.AdmitSessionThreadAs("next", "alice", Request{Repository: "journal", Task: "next"})
+				noticeCheck(t, err)
+				take := func(key string, can int) (AttemptClaim, error) {
+					return s.ClaimRemoteAttemptWithFolders(t.Context(), key, "worker", "boot", []string{"widget"}, FolderEligibility{WorkingNotes: true, NoteSources: can&documents != 0, NoteResearch: can&research != 0}, true, nil, []HarnessSelection{{}})
+				}
+				claim, err := take("claim", can)
+				noticeCheck(t, err)
+				if can&test.needs != test.needs {
+					if claim.Job.ID != next.Jobs[0].ID {
+						t.Fatal("a Worker got a ticket it cannot use")
+					}
+					return
+				}
+				if claim.Job.ID != first.Jobs[0].ID || !claim.WorkingNotes {
+					t.Fatal("an able Worker did not get the ticket")
+				}
+				if again, err := take("claim", can); err != nil || again.Attempt.OwnerToken != claim.Attempt.OwnerToken {
+					t.Fatal("repeated claim", err)
+				}
+				if _, err := take("claim", 0); !errors.Is(err, ErrRemoteClaimConflict) {
+					t.Fatal("the Worker went back to an older version", err)
+				}
+			})
+		}
+	}
+}
+
+// What a run may read is what its own ticket names, whatever the Worker asks for.
+func TestPostgresWorkingSourceIsTheTicketsOwn(t *testing.T) {
+	s := postgresTicketStore(t)
+	s.SetProjectPeople(rootAdmin)
+	ctx := t.Context()
+	for _, book := range []string{"secret", "widget"} {
+		noticeCheck(t, s.CreateNotebook(ctx, book, book))
+		for i, name := range []string{"named.txt", "other.txt", "gone.txt"} {
+			file := NoteFile{Notebook: book, Kind: NoteSource, Name: name, MediaType: "text/plain", Size: 1, SHA256: strings.Repeat("a", 64)}
+			if book == "widget" {
+				file.Key = strings.Repeat(fmt.Sprint(i+4), 31) + "b"
+			} else {
+				file.Key = strings.Repeat(fmt.Sprint(i), 31) + "a"
+			}
+			noticeCheck(t, s.BeginNoteFile(ctx, file))
+			noticeCheck(t, s.PublishNoteFile(ctx, file.Key))
+			if name == "gone.txt" {
+				noticeCheck(t, s.DeleteNoteFile(ctx, book, file.Key))
+			}
+		}
+	}
+	able := FolderEligibility{WorkingNotes: true, NoteSources: true, NoteResearch: true, Sandboxed: true}
+	_, _, err := s.AdmitSessionThreadAs("ticket", "alice", Request{Repository: "secret", Task: "use it", Sources: []string{"named.txt", "gone.txt"}})
+	noticeCheck(t, err)
+	claim, err := s.ClaimRemoteAttemptWithFolders(ctx, "claim", "worker", "boot", []string{"widget"}, able, true, nil, []HarnessSelection{{}})
+	noticeCheck(t, err)
+	if file, err := s.WorkingSource(ctx, claim.Attempt, "named.txt"); err != nil || file.Notebook != "secret" {
+		t.Fatal("the ticket's own document", file, err)
+	}
+	for _, name := range []string{"other.txt", "gone.txt", "missing.txt", ""} {
+		if _, err := s.WorkingSource(ctx, claim.Attempt, name); err == nil {
+			t.Errorf("read %q", name)
+		}
+	}
+	if _, err := s.WorkingResearch(ctx, claim.Attempt); err == nil {
+		t.Error("kept a web page that nobody asked for")
+	}
+	for _, change := range []func(*AttemptHandle){
+		func(a *AttemptHandle) { a.OwnerToken = strings.Repeat("0", 64) },
+		func(a *AttemptHandle) { a.WorkerID = "other" },
+		func(a *AttemptHandle) { a.BootID = "other" },
+		func(a *AttemptHandle) { a.Generation++ },
+	} {
+		stranger := claim.Attempt
+		change(&stranger)
+		if _, err := s.WorkingSource(ctx, stranger, "named.txt"); err == nil {
+			t.Error("another Worker read the document")
+		}
+	}
+	limited := limitSecret
+	limited.Members = []string{"carol"}
+	setAccess(t, s, limited)
+	if _, err := s.WorkingSource(ctx, claim.Attempt, "named.txt"); err == nil {
+		t.Error("read after the person lost access")
+	}
+}
+
+// A result that waited to be combined when its notes moved is only in the old folder.
+func TestPostgresClaimEndsOldCombine(t *testing.T) {
+	s := postgresTicketStore(t)
+	const result = "22222222-2222-4222-8222-222222222222"
+	admit := func(key, project string) Snapshot {
+		job, _, err := s.AdmitAs(key, "alice", Request{Repository: project, Task: "combine", Combine: &Combine{Result: result, Original: result, Request: "text"}})
+		noticeCheck(t, err)
+		return job
+	}
+	moved, moving, folder := admit("moved", "journal"), admit("moving", "garden"), admit("folder", "plan")
+	noticeCheck(t, s.CreateNotebook(t.Context(), "journal", "Journal"))
+	noticeCheck(t, s.CreateNotebook(t.Context(), "garden", "Garden"))
+	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home='worker',state='copying' WHERE notebook='garden'`)
+	noticeCheck(t, err)
+	// Any Worker that asks for work ends it, also one that knows nothing of database notes.
+	_, err = s.ClaimRemoteAttemptWithFolders(t.Context(), "claim", "worker", "boot", []string{"widget"}, FolderEligibility{}, true, nil, []HarnessSelection{{}})
+	if !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatal(err)
+	}
+	job, err := s.Get(moved.ID)
+	noticeCheck(t, err)
+	if job.Status != StatusFailed || job.Failure() != FailureOldCombine || !strings.Contains(job.Failure().Reason(), "Ask for the change again") {
+		t.Errorf("old combine = %s, %q", job.Status, job.Failure())
+	}
+	for _, other := range []string{moving.ID, folder.ID} {
+		if job, err := s.Get(other); err != nil || job.Status != StatusQueued {
+			t.Errorf("a combine in a folder = %s, %v", job.Status, err)
+		}
+	}
+}

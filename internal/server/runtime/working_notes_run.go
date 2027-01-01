@@ -27,7 +27,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	defer stop()
 	job := claim.Job
 	base := filepath.Join(resultsBase, workingNotesRoot)
-	if len(job.Request.Sources) > 0 || job.Request.WebResearch || os.MkdirAll(base, 0700) != nil {
+	if os.MkdirAll(base, 0700) != nil {
 		return finishRemoteWorkerFailure(parent, cancel, heartbeat, config, client, claim, restjobs.FailureStart)
 	}
 	output, err := os.MkdirTemp(base, "run-")
@@ -51,6 +51,24 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		request := notebookTaskPrompt(job.ID, job.Request.Task, nil)
 		if readOnly {
 			request = job.Request.Task
+		} else if len(job.Request.Sources) > 0 || job.Request.WebResearch {
+			reference := cmp.Or(notesDir, filepath.Join(output, "references"))
+			web, err := claim.workingSources(ctx, filepath.Join(reference, projectsfolder.SourcesWorkDirName))
+			// The search can take a minute. What was copied before it must not reach an agent that may not have it now.
+			if err := claim.checkNotes(ctx); err != nil {
+				return err
+			}
+			if err != nil {
+				return err
+			}
+			if len(job.Request.Sources)+len(web) > 0 {
+				notesDir = reference
+				seen := notesDir
+				if sandboxed {
+					seen = sandbox.AgentNotesDir
+				}
+				request = notebookTaskPromptIn(filepath.Join(seen, projectsfolder.SourcesWorkDirName), job.ID, job.Request.Task, job.Request.Sources, web...)
+			}
 		}
 		change := false
 		if previous := claim.NotebookFollowup; previous != nil && !job.Request.Reply {
@@ -112,10 +130,15 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		}
 	case err != nil:
 		evidence.Failure = restjobs.FailureSave
-		if errors.Is(err, errWorkingCopy) {
-			evidence.Failure = restjobs.FailureStart
-		}
 		reply = harness.Reply{Text: err.Error()}
+		if errors.Is(err, errWorkingCopy) || errors.Is(err, errWorkingStart) {
+			evidence.Failure = restjobs.FailureStart
+		} else if errors.Is(err, errWorkingAccess) {
+			// This failure and the next have the words for people.
+			evidence.Failure, reply = restjobs.FailureAccess, harness.Reply{}
+		} else if errors.Is(err, errWorkingDocument) {
+			evidence.Failure, reply = restjobs.FailureDocument, harness.Reply{}
+		}
 	case !readOnly && len(result.omitted) > 0:
 		reply.Text = result.warning(client, claim) + "\n" + reply.Text
 	}

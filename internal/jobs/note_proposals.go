@@ -17,8 +17,14 @@ const invalidateCopies = `WITH removed AS (
  (SELECT alias FROM factory_project_group_folders WHERE group_id=$2) RETURNING job_id,generation,thread_id)
  INSERT INTO factory_removed_note_copies SELECT job_id,generation,thread_id FROM removed`
 
-// beginAttempt locks the job and ownership, serializing even the first copy and concurrent final calls.
 func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do func(*sql.Tx, string) error) error {
+	return s.lockWorkingNotes(ctx, a, `SHARE`, do)
+}
+
+// beginAttempt locks the job and ownership, serializing even the first copy and concurrent final calls.
+// A change to the notebook itself takes the home lock `UPDATE` from the start: two attempts that both raise a
+// shared lock would wait for each other.
+func (s *PostgresStore) lockWorkingNotes(ctx context.Context, a AttemptHandle, home string, do func(*sql.Tx, string) error) error {
 	tx, err := s.beginAttempt(ctx, a)
 	if err != nil {
 		return err
@@ -35,7 +41,7 @@ func (s *PostgresStore) workingNotes(ctx context.Context, a AttemptHandle, do fu
  WHERE j.id=$1 AND NOT j.cancellation_requested AND c.generation=$2 AND c.owner_token=$3 AND c.worker_id=$4 AND c.boot_id=$5
  AND c.harness_json::jsonb->>'working_notes'='true'
  AND NOT EXISTS(SELECT FROM factory_removed_note_copies WHERE job_id=$1 AND generation=$2)
- AND h.home='database' AND h.state='ready' FOR SHARE OF h`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&notebook, &submitter, &thread)
+ AND h.home='database' AND h.state='ready' FOR `+home+` OF h`, a.JobID, a.Generation, a.OwnerToken, a.WorkerID, a.BootID).Scan(&notebook, &submitter, &thread)
 	if err != nil {
 		return err
 	}
@@ -213,6 +219,48 @@ func (s *PostgresStore) WorkingPicture(ctx context.Context, a AttemptHandle, nam
 		return nil
 	})
 	return
+}
+
+// WorkingSource finds a document that the ticket itself names. The Worker cannot ask for any other.
+func (s *PostgresStore) WorkingSource(ctx context.Context, a AttemptHandle, name string) (file NoteFile, err error) {
+	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		files, err := queryNoteFiles(ctx, tx, `notebook=$1 AND kind='source' AND name=$2 AND state='ready'
+ AND EXISTS(SELECT FROM factory_jobs WHERE id=$3 AND request_json::jsonb->>'reply' IS NULL AND request_json::jsonb->'sources' ? $2)`, notebook, name, a.JobID)
+		if err != nil {
+			return err
+		}
+		if len(files) != 1 {
+			return sql.ErrNoRows
+		}
+		file = files[0]
+		return nil
+	})
+	return
+}
+
+// WorkingResearch returns the notebook that may keep web pages of this attempt: only when a person asked for them.
+func (s *PostgresStore) WorkingResearch(ctx context.Context, a AttemptHandle) (notebook string, err error) {
+	err = s.workingNotes(ctx, a, func(tx *sql.Tx, name string) error {
+		notebook = name
+		var asked bool
+		err := tx.QueryRowContext(ctx, `SELECT request_json::jsonb->>'reply' IS NULL AND request_json::jsonb->>'web_research' IS NOT DISTINCT FROM 'true' FROM factory_jobs WHERE id=$1`, a.JobID).Scan(&asked)
+		if err == nil && !asked {
+			err = sql.ErrNoRows
+		}
+		return err
+	})
+	return
+}
+
+// PublishWebPage makes a stored page part of the notes. A stop or a change of access comes before it, and then the page
+// is refused, or after it, but never in between.
+func (s *PostgresStore) PublishWebPage(ctx context.Context, a AttemptHandle, file NoteFile) error {
+	return s.lockWorkingNotes(ctx, a, `UPDATE`, func(tx *sql.Tx, notebook string) error {
+		if file.Notebook != notebook || file.Kind != NoteSource {
+			return errFileState
+		}
+		return publishNoteFile(ctx, tx, file)
+	})
 }
 
 type ProposedNote struct {

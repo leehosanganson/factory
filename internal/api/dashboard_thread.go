@@ -326,7 +326,7 @@ type dashboardThreadAppendResponse struct {
 
 // Redacted cards show the outcome and known agent label. Holders also see the question; only the submitter sees
 // the agent ID. Failure reasons are fixed public sentences.
-func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, mine, holds bool) {
+func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.ThreadSummary, callerID string, mine, holds bool) {
 	if row.Title != "" {
 		row.Step = thread.Step
 	}
@@ -356,7 +356,16 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
-			row.Waiting = cmp.Or(waitingFor(thread.LatestAgent, row.RunAgent, statuses), h.placeWait(thread.LatestJob, thread.LatestAgent, thread.LatestRepository))
+			row.Waiting = waitingFor(thread.LatestAgent, row.RunAgent, statuses)
+			if row.Waiting == "" {
+				// Anyone but the operator of the dashboard is asked for access to the project.
+				role := "submitter"
+				if callerID == h.config.DashboardOperatorID {
+					role = "operator"
+				}
+				person := h.viewerOf(restserver.Principal{ID: callerID, Role: role})
+				row.Waiting = h.placeWait(thread.LatestJob, thread.LatestAgent, thread.LatestRepository, func() (restjobs.Snapshot, error) { return person.Job(thread.LatestJob) })
+			}
 		}
 	}
 }
@@ -387,7 +396,7 @@ func (h *Handler) projectDashboardThreadSummaries(threads []restjobs.ThreadSumma
 		row := dashboardThreadResponse{BlockerFields: thread.BlockerFields, AssetID: assets[thread.ID], ID: thread.ID, Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt, StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: thread.Title, threadCheckFields: summaryCheck(thread), threadOwnerFields: h.threadOwner(thread.Owner, callerID), threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate}, threadBoardFields: summaryBoardFields(thread)}
 		mine := callerID != "" && thread.Submitter == callerID
 		holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
-		h.setLatestJob(&row, thread, mine, holds)
+		h.setLatestJob(&row, thread, callerID, mine, holds)
 		h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 		if thread.GitHub != nil {
 			row.GitHubNumber = thread.GitHub.Number
@@ -466,7 +475,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	summary := restjobs.SummarizeThread(snapshot)
 	mine := callerID != "" && summary.Submitter == callerID
 	holds := restjobs.HoldsThread(callerID, thread.Submitter, thread.Owner)
-	h.setLatestJob(&row, summary, mine, holds)
+	h.setLatestJob(&row, summary, callerID, mine, holds)
 	h.setTicketFields(&row, thread.Task, thread.Agent, holds)
 	if thread.GitHub != nil {
 		row.GitHubNumber = thread.GitHub.Number
