@@ -167,6 +167,9 @@ type Request struct {
 	// each file again before the agent starts.
 	Sources     []string `json:"sources,omitempty"`
 	WebResearch bool     `json:"web_research,omitempty"`
+	// Note is the ID of the note in the database that the task names, for when it gets another name before the work
+	// starts. Only the Controller sets it; public admission refuses the field.
+	Note string `json:"note,omitempty"`
 }
 
 // Combine describes a combine job. Result is the job whose changes the job combines,
@@ -2405,6 +2408,9 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 		}
 		request.Combine = &combine
 	}
+	if len(request.Note) > 128 {
+		return "", Request{}, ErrInvalidInput
+	}
 	if request.Sources != nil {
 		sources, ok := normalizeSources(request.Sources)
 		if !ok {
@@ -2478,7 +2484,7 @@ func normalizeSources(sources []string) ([]string, bool) {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
+	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || a.Note != b.Note || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {

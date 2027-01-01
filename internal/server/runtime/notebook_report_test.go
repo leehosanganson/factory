@@ -235,7 +235,7 @@ echo '{"type":"result","subtype":"success","result":"done"}'
 					if tc.name == "room" && mode == "helper" && !strings.Contains(job.Verification.Reply, "Not included: aa") {
 						t.Errorf("unexpected reply %q", job.Verification.Reply)
 					}
-					changes, _, _, e := s.ReviewProposal(ctx, job.ID, "widget")
+					changes, _, _, e := s.ReviewProposal(ctx, job.ID, "widget", "admin")
 					check(e)
 					var decisions []restjobs.NoteDecision
 					for _, n := range changes {

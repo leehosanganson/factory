@@ -14,8 +14,8 @@ import (
 )
 
 type proposalReader interface {
-	ReviewProposal(context.Context, string, string) ([]restjobs.ReviewNote, []restjobs.NoteFile, *restjobs.NoteReceipt, error)
-	ReviewPicture(context.Context, string, string, string, bool) (restjobs.NoteFile, error)
+	ReviewProposal(context.Context, string, string, string) ([]restjobs.ReviewNote, []restjobs.NoteFile, *restjobs.NoteReceipt, error)
+	ReviewPicture(context.Context, string, string, string, string, bool) (restjobs.NoteFile, error)
 }
 
 type noteReviewPage struct {
@@ -86,7 +86,7 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 			writeNotFound(w)
 			return
 		}
-		file, err := store.ReviewPicture(ctx, job.ID, route.name, route.picture, route.before)
+		file, err := store.ReviewPicture(ctx, job.ID, route.name, person.caller.ID, route.picture, route.before)
 		if err != nil {
 			allowed(err)
 			return
@@ -104,7 +104,7 @@ func (h *Handler) reviewDatabaseResult(w http.ResponseWriter, r *http.Request, r
 		}
 		return
 	}
-	notes, files, result, err := store.ReviewProposal(ctx, job.ID, route.name)
+	notes, files, result, err := store.ReviewProposal(ctx, job.ID, route.name, person.caller.ID)
 	if err != nil {
 		allowed(err)
 		return
@@ -169,7 +169,7 @@ func (h *Handler) decideDatabaseResult(w http.ResponseWriter, r *http.Request, j
 	// Only checkpoint notes from this still-open proposal, never arbitrary IDs supplied by a caller.
 	if sessions := h.decisionSessions(name, input.Decisions); len(sessions) > 0 {
 		var notes []restjobs.ReviewNote
-		notes, _, _, err = store.ReviewProposal(ctx, job.ID, name)
+		notes, _, _, err = store.ReviewProposal(ctx, job.ID, name, person.caller.ID)
 		for _, n := range notes {
 			if live := sessions[n.ID]; live != nil && err == nil {
 				_, err = h.checkpointLive(ctx, live, false)

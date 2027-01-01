@@ -34,7 +34,8 @@ func rewindTicketSteps(postgres bool) []string {
 		`DROP TABLE factory_ticket_task_idempotency`,
 		`DROP TABLE factory_ticket_task_waits`,
 		`DROP TABLE factory_ticket_tasks`,
-		`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_tasks.sql'`,
+		// The migration after it goes too: the ledger has no gaps.
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_tasks.sql' OR name LIKE '%note_work_without_ticket.sql'`,
 		`DROP TABLE factory_returned_files`,
 		`DROP TABLE factory_retired_parts`,
 		`DELETE FROM ` + ledger + ` WHERE name LIKE '%returned_files.sql'`,
