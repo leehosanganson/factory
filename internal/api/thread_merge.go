@@ -107,7 +107,8 @@ func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Princ
 		job.Worker == nil || job.Provider == nil || job.Provider.Provider != restjobs.ProviderGitHub || job.Status != restjobs.StatusSucceeded {
 		return false
 	}
-	last := s.Jobs[len(s.Jobs)-1]
+	line := s.LineOf(job.ID)
+	last := line.Jobs[len(line.Jobs)-1]
 	// A retry can fetch a new head, but cannot approve it.
 	if !s.CanUpdate(job.ID) || last.Failure().DescriptionRefused() || (last.Status != restjobs.StatusFailed && !strings.EqualFold(review.Head, job.Provider.Commit)) {
 		return false
@@ -116,9 +117,9 @@ func (h *Handler) offerUpdate(s restjobs.ThreadSnapshot, caller restserver.Princ
 	if !h.viewerOf(caller).CanStartIn(project) {
 		return false
 	}
-	agent := h.followupAgent(s)
+	agent := h.followupAgent(line)
 	source := job.Worker.WorkerID
-	if last.Worker != nil && (len(s.Steps) == 0 || last.Request.UpdateOf != "") {
+	if last.Worker != nil && (len(line.Steps) == 0 || last.Request.UpdateOf != "") {
 		source = last.Worker.WorkerID
 	}
 	return h.updateWorker(source, agent, project)

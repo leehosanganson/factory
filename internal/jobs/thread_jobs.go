@@ -42,7 +42,8 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		}
 		return m.threadSnapshotLocked(thread), cloneSnapshot(entry.snapshot), true, nil
 	}
-	if normalized.UpdateOf != "" && (len(thread.jobIDs) == 0 || !m.jobs[thread.jobIDs[len(thread.jobIDs)-1]].snapshot.CanUpdate(normalized.UpdateOf)) {
+	current := m.threadSnapshotLocked(thread)
+	if normalized.UpdateOf != "" && !current.CanUpdate(normalized.UpdateOf) {
 		return ThreadSnapshot{}, Snapshot{}, false, ErrIdempotencyConflict
 	}
 	if thread.initialJobID == "" && normalized.Repository != thread.repository {
@@ -63,6 +64,7 @@ func (m *LocalManager) AdmitThreadJobAs(threadID, idempotencyKey, principalID st
 		}()
 		normalized.IssueVersion = ""
 	}
+	normalized.line = current.followupLine(normalized.UpdateOf)
 	created, err := m.admitMemberLocked(thread, principalID, normalized, key)
 	if err != nil {
 		return ThreadSnapshot{}, Snapshot{}, false, err
@@ -150,6 +152,9 @@ func (s *SQLiteStore) addThreadJob(ctx context.Context, threadID, key, principal
 	}
 	if position == 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("SQLite Thread has no initial membership")
+	}
+	if request.line, err = followupLine(ctx, tx, threadID, request.UpdateOf, s.threadSnapshotTx); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
 	}
 	jobID, err = s.admitMemberTx(ctx, tx, threadID, principalID, principalID, request, position)
 	if err != nil {
@@ -259,6 +264,9 @@ func (s *PostgresStore) addThreadJob(ctx context.Context, threadID, key, princip
 	if position <= 1 && initialJob.Valid {
 		return ThreadSnapshot{}, Snapshot{}, false, errors.New("PostgreSQL Thread has no initial membership")
 	}
+	if request.line, err = followupLine(ctx, tx, threadID, request.UpdateOf, s.threadSnapshotTx); err != nil {
+		return ThreadSnapshot{}, Snapshot{}, false, err
+	}
 	original := request
 	step, err := followupStep(ctx, tx, threadID, &request, true)
 	if err != nil {
@@ -314,6 +322,7 @@ func (s *PostgresStore) finishThreadJob(ctx context.Context, tx *sql.Tx, threadI
 
 // A finished Check reviews the delivery but does not replace it.
 func (s ThreadSnapshot) CanUpdate(id string) bool {
+	s = s.LineOf(id)
 	if len(s.Jobs) == 0 {
 		return false
 	}
@@ -325,7 +334,7 @@ func (s ThreadSnapshot) CanUpdate(id string) bool {
 	return d.Result != nil && d.Result.ID == id && (last.Request.UpdateOf == "" || last.CanUpdate(id))
 }
 
-// CanUpdate checks the latest job while admitting an update of a reviewed result.
+// CanUpdate checks the latest job of the line of work while admitting an update of a reviewed result.
 func (latest Snapshot) CanUpdate(result string) bool {
 	return result != "" && (latest.ID == result && latest.Status == StatusSucceeded || (latest.Status == StatusFailed || latest.Status == StatusCanceled) && latest.Request.UpdateOf == result)
 }
@@ -338,7 +347,7 @@ func checkUpdateTarget(ctx context.Context, tx *sql.Tx, threadID, expected strin
 	}
 	var latest Snapshot
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT j.id,j.status,j.request_json FROM factory_thread_jobs m JOIN factory_jobs j ON m.job_id=j.id WHERE m.thread_id=$1 ORDER BY m.position DESC LIMIT 1`, threadID).Scan(&latest.ID, &latest.Status, &raw)
+	err := tx.QueryRowContext(ctx, `SELECT j.id,j.status,j.request_json FROM factory_thread_jobs m JOIN factory_jobs j ON m.job_id=j.id WHERE m.thread_id=$1 AND m.line=(SELECT line FROM factory_thread_jobs WHERE job_id=$2) ORDER BY m.position DESC LIMIT 1`, threadID, expected).Scan(&latest.ID, &latest.Status, &raw)
 	if err == nil {
 		err = json.Unmarshal(raw, &latest.Request)
 	}
@@ -367,7 +376,7 @@ func readThreadSnapshot(ctx context.Context, tx *sql.Tx, threadID string, postgr
 	if len(snapshot.Jobs) == 0 {
 		return ThreadSnapshot{}, Snapshot{}, errors.New("Thread has no members")
 	}
-	snapshot.Thread.Status = DeriveThreadStatus(snapshot.Jobs, nil)
+	snapshot.settle(nil)
 	return snapshot, snapshot.Jobs[len(snapshot.Jobs)-1], nil
 }
 

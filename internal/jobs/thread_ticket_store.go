@@ -210,7 +210,7 @@ func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, s
 	if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,initial_job_id=? WHERE id=? AND initial_job_id IS NULL`, jobID, threadID); err != nil {
 		return "", errors.New("persist SQLite Thread initial Job")
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at) VALUES(?,?,?,?)`, threadID, jobID, position, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,created_at,line) VALUES(?,?,?,?,?)`, threadID, jobID, position, time.Now().UTC().Format(time.RFC3339Nano), request.line); err != nil {
 		return "", errors.New("persist SQLite Thread membership")
 	}
 	return jobID, recordStarterTx(ctx, tx, threadID, starter, false)
@@ -475,7 +475,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			return AgentAssignment{}, ErrTasksAndCheck
 		}
 	}
-	current, err := s.threadMembersTx(ctx, tx, id, "")
+	current, err := s.threadSnapshotTx(ctx, tx, id, "")
 	if err != nil {
 		return AgentAssignment{}, err
 	}
@@ -556,11 +556,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			if !session {
 				return AgentAssignment{}, ErrInvalidInput
 			}
-			step := TicketStep{Kind: "build", Builder: agent, Checker: checker, Round: 1}
-			// Round two is the exhausted automatic allowance, even on a manual retry.
-			if n := len(current.Steps); n > 0 {
-				step.Round = current.Steps[n-1].Round
-			}
+			step := firstBuild(agent, checker)
 			if err := step.save(ctx, tx, jobID); err != nil {
 				return AgentAssignment{}, err
 			}
@@ -612,7 +608,7 @@ func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threa
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position) VALUES($1,$2,$3)`, threadID, jobID, position); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_thread_jobs(thread_id,job_id,position,line) VALUES($1,$2,$3,$4)`, threadID, jobID, position, request.line); err != nil {
 		return "", errors.New("persist PostgreSQL Thread membership")
 	}
 	if request.UpdateOf != "" {

@@ -45,6 +45,36 @@ Feature: Tickets from the first idea to done
     When I open both sides again
     Then I can see the sidebar names and "Buy seeds"
 
+  @issue-1317
+  Scenario: Fold the left bar with the icon at its top
+    When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
+    And I open the ticket "Plant herbs"
+    And I open its full page
+    And I point at the icon beside the search
+    Then its tip says "Fold sidebar" and stands on one line with the logo
+    When I press that icon
+    Then the same icon leads the strip, at the same height
+    When I reload the ticket
+    And I point at the icon that leads the strip
+    Then its tip says "Open sidebar" and covers no other icon
+    When I press that icon again
+    Then the names in the left bar are back
+
+  @issue-1317
+  Scenario: Fold the left bar with one key
+    When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
+    And I open the ticket "Plant herbs"
+    And I open its full page
+    And I press the key "["
+    Then only the icons of the left bar are left
+    When I write "[x] Buy seeds" in the comment field
+    Then only the icons of the left bar are left
+    When I leave the comment field and press "["
+    Then the names in the left bar are back
+    And the keyboard shortcuts name "[" for "Fold sidebar"
+    When I choose "Fold sidebar" in the command menu
+    Then only the icons of the left bar are left
+
   Scenario: Keep track of success criteria
     When I write the ticket "Plant herbs" with criteria "Buy seeds" and "Water the soil"
     And I open the ticket "Plant herbs"

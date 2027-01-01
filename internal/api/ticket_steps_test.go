@@ -43,6 +43,12 @@ func TestTicketStepWait(t *testing.T) {
 	if got := h.projectDashboardThread(snap, "alice").Steps[0].WaitReason; got != "" {
 		t.Errorf("unexpected wait: %s", got)
 	}
+	// A Worker excludes agents with no quota from its ready list.
+	worker.offer.agents = nil
+	snap.Steps[0].Kind, snap.Steps[0].Round = "build", 3
+	if got := h.projectDashboardThread(snap, "alice").Steps[0]; got.WaitReason != "agent_unavailable" || got.Round != 3 || got.State != restjobs.StatusQueued {
+		t.Fatalf("lost waiting correction: %+v", got)
+	}
 }
 
 func shownAssignment(s restjobs.ThreadSnapshot) string {

@@ -52,12 +52,14 @@ elif asked 'Write the recipe'; then
     write recipe 'Bread'
   elif asked 'Bread missing'; then
     if ! asked 'without bread'; then write recipe 'Bread'
-    elif grep -q 'More toast' recipe.md; then write recipe 'More toast with butter'
+    elif asked 'Try a new plan'; then write recipe 'More toast with butter'
     else write recipe 'More toast'; fi
   else
     write recipe 'Toast'
   fi
-  echo 'I wrote the recipe.'
+  if asked 'without bread' && asked 'Try a new plan'; then echo 'I tried toast with butter.'
+  elif asked 'without bread' && asked 'Bread missing'; then echo 'I added more toast.'
+  else echo 'I wrote the recipe.'; fi
 elif asked '^Count the ideas'; then
   if [ "\${0##*/}" = reviewer ] && asked 'Write three ideas' && asked 'I wrote a note with three ideas.' && grep -q 'Bake bread' hello.md; then
     echo 'I found three ideas in the same file.'
@@ -533,10 +535,19 @@ export class Factory {
     return execFileSync('git', ['-C', clone, 'rev-parse', 'FETCH_HEAD^{tree}'], { encoding: 'utf8' }).trim();
   }
 
-  // Expire the one active lease in this scenario's private database instead of waiting a minute.
+  // sql changes this scenario's private database.
+  private sql(statement: string) {
+    execFileSync(postgresBinary('psql'), ['-X', '-v', 'ON_ERROR_STOP=1', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c', statement]);
+  }
+
+  // Expire the one active lease instead of waiting a minute.
   interruptRun() {
-    execFileSync(postgresBinary('psql'), ['-X', '-h', join(this.root, 'socket'), '-U', 'factory', '-d', 'postgres', '-c',
-      "UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()"]);
+    this.sql("UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()");
+  }
+
+  // People cannot start notes in the database on a screen yet.
+  addDatabaseNotes(title: string) {
+    this.sql(`INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES('${title.toLowerCase()}','${title}','database','ready',1)`);
   }
 
   logs() { return [this.log('server'), this.log('worker')].join('\n'); }

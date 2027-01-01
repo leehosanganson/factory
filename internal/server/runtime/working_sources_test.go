@@ -191,7 +191,7 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			if job.Status != restjobs.StatusSucceeded {
 				t.Fatalf("outcome %v %+v", job.Status, job.Verification)
 			}
-			changes, _, _, err := s.ReviewProposal(ctx, job.ID, "journal")
+			changes, _, _, err := s.ReviewProposal(ctx, job.ID, "journal", "admin")
 			check(err)
 			if len(changes) != 1 || changes[0].Path != "pages/new.md" {
 				t.Fatalf("proposal = %+v", changes)

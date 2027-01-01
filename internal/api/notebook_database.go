@@ -209,6 +209,7 @@ type notebookArgs struct {
 	// IncludeCredits is "yes" when the caller hides who wrote a version by itself.
 	IncludeCredits string `json:"include_credits"`
 	Links          string `json:"links"`
+	File           string `json:"file"`
 }
 
 func (p databasePages) callNotebook(ctx context.Context, kind, notebook string, args any) (json.RawMessage, error) {
@@ -230,6 +231,8 @@ func (p databasePages) answer(ctx context.Context, kind, notebook string, args n
 	switch {
 	case kind == "page_links" || kind == "reminders" || kind == "list_pages" && args.Links == "true":
 		return p.scan(ctx, kind, notebook, args.Path)
+	case kind == "list_pages" && args.Links != "":
+		return p.assetLinks(ctx, notebook, args.Links, args.File)
 	case kind == "working":
 		ids, err := p.notes.WaitingNotes(ctx, notebook)
 		return map[string]any{"short_ids": ids}, err
@@ -361,6 +364,69 @@ func (p databasePages) scan(ctx context.Context, kind, notebook, target string) 
 		return nil, err
 	}
 	return p.withPictures(ctx, notebook, pages, list.Truncated)
+}
+
+// assetLinks lists the pages with the assets their text links to: all of them, or only the pages that link to one asset,
+// which is also a file of this notebook when file is set. Only the server may ask, because it hides the IDs a person may
+// not know.
+func (p databasePages) assetLinks(ctx context.Context, notebook, asked, file string) (any, error) {
+	target, one := assetNumber(asked)
+	if !one && asked != "assets" {
+		return nil, projectsfolder.ErrBadInput
+	}
+	notes, more, err := p.notes.ScanNotes(ctx, []string{notebook}, projectsfolder.MaxSearchBytes)
+	if err != nil {
+		return nil, err
+	}
+	list := projectsfolder.PageList{Truncated: more}
+	contents, byPath := map[string]string{}, map[string]notePage{}
+	title, found := "", false
+	for _, note := range notes {
+		list.Pages = append(list.Pages, note.Page)
+		if note.Text != nil {
+			contents[note.Path] = *note.Text
+		}
+		page := notePageOf(note.Note)
+		byPath[note.Path] = page
+		if page.File == file {
+			title, found = note.Title, true
+		}
+	}
+	if one {
+		if strings.HasSuffix(file, ".md") && !found {
+			return nil, projectsfolder.ErrPageNotFound
+		}
+		if err := list.KeepIncoming(ctx, contents, file, title, restjobs.LinksToAsset(target)); err != nil {
+			return nil, err
+		}
+		assets := make(map[string][]int64)
+		pages := make([]notePage, len(list.Pages))
+		for i, page := range list.Pages {
+			pages[i] = byPath[page.Path]
+			assets[pages[i].File] = []int64{target}
+		}
+		return map[string]any{"pages": pages, "truncated": list.Truncated, "asset_links": assets}, nil
+	}
+	files, err := p.notes.ReadyNoteFiles(ctx, notebook)
+	if err != nil {
+		return nil, err
+	}
+	for _, file := range files {
+		if file.Kind == restjobs.NotePicture {
+			list.Pictures = append(list.Pictures, projectsfolder.Picture{File: file.Name, Size: file.Size, UpdatedAt: file.ChangedAt})
+		}
+	}
+	links, err := list.FileLinks(ctx, contents)
+	if err != nil {
+		return nil, err
+	}
+	assets, err := restjobs.PageAssetLinks(ctx, &list, contents)
+	pages := make([]notePage, len(list.Pages))
+	for i, page := range list.Pages {
+		pages[i] = byPath[page.Path]
+		pages[i].Links = links[page.Path]
+	}
+	return map[string]any{"pages": pages, "pictures": list.Pictures, "truncated": list.Truncated, "asset_links": assets}, err
 }
 
 func (p databasePages) note(ctx context.Context, notebook, path string) (restjobs.Note, string, error) {
@@ -645,5 +711,5 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 
 // inDatabase reports whether the route's own calls enforce the notebook's location.
 func (route notebookRoute) inDatabase() bool {
-	return (route.resultAction == "" || route.resultAction == "decide") && !route.delegations && !route.docx
+	return (route.resultAction == "" || route.resultAction == "decide") && !route.docx
 }

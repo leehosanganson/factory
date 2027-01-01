@@ -56,6 +56,16 @@ When('I edit the recipe criterion and ask for another check', async ({ page }) =
   await ticket.getByRole('button', { name: 'Edit The recipe names bread' }).hover();
   await expect(ticket.getByRole('button', { name: 'Approve', exact: true })).toBeVisible({ timeout: 45_000 });
 });
+Then('I see the recipe builder try correction 2', async ({ page }) => {
+  await expect(review(page).locator('.ticket-steps')).toContainText('0 of 1 met · Correction 2', { timeout: 45_000 });
+});
+Then('the ticket explains why the new plan stopped', async ({ page }) => {
+  const card = review(page).locator('.discussion-question');
+  await expect(card.locator('[data-kind=question]')).toHaveText(/The new plan did not help\.\n1: I added more toast\.\n2: I tried toast with butter\.\nMet 0 of 1\. Bread missing\.\nWhat should the builder try next\?/, { useInnerText: true });
+  await expect(card).not.toContainText('Not checked');
+  await expect(review(page).locator('.ticket-steps')).toContainText('New plan failed · Correction 2');
+  await expect(review(page).locator('.decision-review')).toHaveText('New plan failed · Correction 2');
+});
 Then('I can send the recipe back or take over', async ({ page }) => {
   const decision = review(page).getByRole('region', { name: 'Decision' });
   await expect(decision.getByRole('button', { name: 'Send back' })).toBeVisible();
@@ -63,7 +73,7 @@ Then('I can send the recipe back or take over', async ({ page }) => {
 });
 When('I send the recipe back for one more check', async ({ page }) => {
   await review(page).getByRole('region', { name: 'Decision' }).getByRole('button', { name: 'Send back' }).click();
-  await expect(review(page).getByText('Checking again', { exact: true })).toBeVisible({ timeout: 45_000 });
+  await expect(review(page).locator('.ticket-steps')).toContainText('Correction 1', { timeout: 45_000 });
 });
 Then('the empty comment field has focus and no work started', async ({ page }) => {
   await expect(review(page).locator('#thread-comment')).toBeFocused();
@@ -90,7 +100,7 @@ Then('I see {string} in the discussion', async ({ page }, words: string) => {
 });
 
 Then('the decision comes back to me after three checks', async ({ page }) => {
-  await expect(review(page)).toContainText('Three checks asked for changes.', { timeout: 45_000 });
+  await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText('Correction 2', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Take over' })).toBeVisible({ timeout: 45_000 });
 });
 When('I change the next check from {string} to {string}', async ({ page }, from: string, to: string) => {
@@ -111,6 +121,12 @@ When('I stop the queued agent', async ({ page }) => {
   await review(page).getByRole('group', { name: 'Confirm stop' }).getByRole('button', { name: 'Stop', exact: true }).click();
 });
 When('I start the stopped agent again', ({ page }) => review(page).getByRole('button', { name: 'Start again' }).click());
+Then('Claude Code starts building with my answer', async ({ page }) => {
+  const steps = review(page).locator('.ticket-steps');
+  await expect(steps).toContainText('Building');
+  await expect(steps.locator('[aria-current=step]')).toContainText('Claude Code');
+  await expect(steps).not.toContainText('Checking again');
+});
 Then('Tester gets the answer as ordinary work', async ({ page }) => {
   await expect(review(page).getByRole('button', { name: 'Assignee: Tester' })).toBeVisible();
 });

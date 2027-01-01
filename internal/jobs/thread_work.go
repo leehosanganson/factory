@@ -41,10 +41,11 @@ type workGroup struct {
 	first func(a, b *threadRecord) int
 }
 
-// threadLatestSQL reads one value of the latest run, which is latest with its verification evidence.
-func threadLatestSQL(value string) string {
-	return `(SELECT ` + value + ` FROM factory_thread_jobs m JOIN factory_jobs latest ON latest.id=m.job_id
-		LEFT JOIN factory_job_verification_evidence evidence ON evidence.job_id=latest.id WHERE m.thread_id=t.id ORDER BY m.position DESC LIMIT 1)`
+// threadLatestSQL is true when the latest run of a line of work meets the condition. The run is latest with its
+// verification evidence. Any line can speak for the ticket, so this finds more Threads than the group has.
+func threadLatestSQL(condition string) string {
+	return `EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs latest ON latest.id=m.job_id
+		LEFT JOIN factory_job_verification_evidence evidence ON evidence.job_id=latest.id WHERE m.thread_id=t.id AND ` + newestInLineSQL + ` AND ` + condition + `)`
 }
 
 var (
@@ -68,7 +69,7 @@ var (
 	}
 	waitingThreads = workGroup{
 		states: []ThreadState{ThreadStateNeedsYou, ThreadStateReview, ThreadStateFailed, ThreadStateStopped},
-		where:  `t.completed_at IS NULL AND ` + threadLatestSQL(`latest.status`) + ` IN ('succeeded','failed','canceled','running')`,
+		where:  `t.completed_at IS NULL AND ` + threadLatestSQL(`latest.status IN ('succeeded','failed','canceled','running')`),
 		order:  `t.position DESC,t.id`, first: higherFirst,
 	}
 	finishedThreads = workGroup{
@@ -186,7 +187,7 @@ func (s *PostgresStore) ListThreadWork(ctx context.Context, query ThreadWorkQuer
 // workSQL is what differs between the databases.
 type workSQL struct {
 	project projectSQL
-	// agent is the agent of the latest run; see ThreadSummary.LatestAgent.
+	// agent is true when $1 is the agent of a latest run; see ThreadSummary.LatestAgent.
 	agent string
 	// ran narrows the finished Threads down to those the agent $1 has to do with, before the latest run of each is looked
 	// up. IS TRUE makes PostgreSQL collect them once and still take the Threads in order, so it stops at the limit.
@@ -197,10 +198,10 @@ type workSQL struct {
 }
 
 var (
-	sqliteWorkSQL = workSQL{project: sqliteProjectSQL, agent: threadLatestSQL(`json_extract(latest.request_json,'$.agent')`),
+	sqliteWorkSQL = workSQL{project: sqliteProjectSQL, agent: threadLatestSQL(`json_extract(latest.request_json,'$.agent')=$1`),
 		time: `RTRIM(t.completed_at,'Z')`} // A text without the zeros at the end of its fraction.
 	postgresWorkSQL = workSQL{project: postgresProjectSQL, time: `t.completed_at`,
-		agent: threadLatestSQL(`COALESCE(NULLIF((SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=latest.id ORDER BY c.generation DESC LIMIT 1),''),latest.request_json::jsonb->>'agent')`),
+		agent: threadLatestSQL(`COALESCE(NULLIF((SELECT c.harness_json::jsonb->>'agent' FROM factory_rest_remote_claims c WHERE c.job_id=latest.id ORDER BY c.generation DESC LIMIT 1),''),latest.request_json::jsonb->>'agent')=$1`),
 		ran: `(t.id IN (SELECT id FROM factory_threads WHERE agent=$1
 			UNION ALL SELECT m.thread_id FROM factory_jobs asked JOIN factory_thread_jobs m ON m.job_id=asked.id WHERE asked.request_json::jsonb->>'agent'=$1
 			UNION ALL SELECT m.thread_id FROM factory_rest_remote_claims took JOIN factory_thread_jobs m ON m.job_id=took.job_id WHERE took.harness_json::jsonb->>'agent'=$1)) IS TRUE`}
@@ -219,7 +220,7 @@ func (s workSQL) query(q ThreadWorkQuery, group workGroup, limit, offset int) (s
 		if s.ran != "" && slices.Contains(group.states, ThreadStateDone) {
 			query += ` AND ` + s.ran
 		}
-		query += ` AND t.started_at IS NULL AND (t.agent=$1 OR ` + s.agent + `=$1)`
+		query += ` AND t.started_at IS NULL AND (t.agent=$1 OR ` + s.agent + `)`
 	case q.showsMaker() && slices.Contains(group.states, ThreadStateNeedsYou):
 		query += ` AND ` + holdsThreadSQL("t", "$1")
 	default:

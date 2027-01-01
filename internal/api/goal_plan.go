@@ -30,6 +30,7 @@ type goalPlan struct {
 }
 
 func canSendBackPlan(s restjobs.ThreadSnapshot, caller string) bool {
+	s = s.Current()
 	return restjobs.HoldsThread(caller, s.Thread.Submitter, s.Thread.Owner) && !s.PersonalWork() && s.StepTurn() != restjobs.NobodyTurn && s.Thread.Agent != ""
 }
 

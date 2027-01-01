@@ -615,14 +615,12 @@ func TestTicketTasksMigration(t *testing.T) {
 		default:
 			t.Skip("memory has no migration")
 		}
-		rewind := rewindTicketSteps(false)[:3]
-		rewind = append(rewind, `DELETE FROM `+ledger+` WHERE name LIKE '%ticket_tasks.sql'`)
-		if ledger == "factory_rest_schema_migrations" {
-			rewind = append(rewind, `DROP TABLE factory_worker_codes, factory_worker_keys, factory_shared_workers, factory_worker_join_tries`, `DELETE FROM `+ledger+` WHERE name LIKE '%worker_keys.sql'`)
-		}
-		for _, stmt := range rewind {
+		for _, stmt := range rewindTicketSteps(ledger == "factory_rest_schema_migrations") {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatal(err)
+			}
+			if strings.Contains(stmt, "ticket_tasks.sql") {
+				break // The older migrations stay.
 			}
 		}
 		if err := migrate(t.Context()); err != nil {

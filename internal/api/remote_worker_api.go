@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -674,6 +676,27 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	task := claim.Job.Request.WorkerTask()
+	if s, ok := store.(workingStore); ok && claim.WorkingNotes && claim.Job.Request.Note != "" {
+		path, err := s.WorkingNote(r.Context(), claim.Attempt, claim.Job.Request.Note)
+		switch {
+		case err == nil:
+			task = nameNote(task, path)
+		case errors.Is(err, projectsfolder.ErrResultMissing), errors.Is(err, projectsfolder.ErrNotebookFull), errors.Is(err, restjobs.ErrStaleAttempt):
+			// The name in the task can be another note's by now, so nobody starts.
+			evidence := restjobs.VerificationEvidence{Failure: restjobs.FailureStart, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}
+			if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, evidence); err != nil {
+				writeRemoteWorkerStoreError(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case errors.Is(err, sql.ErrNoRows):
+			// Stopped meanwhile: the Worker gets no notes for it, and ends it.
+		default:
+			writeRemoteWorkerStoreError(w, err)
+			return
+		}
+	}
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
 	handIn = !claim.WorkingNotes && claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")

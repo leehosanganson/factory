@@ -724,6 +724,8 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	filesDone := make(chan struct{})
 	files, _ := store.(restjobs.FileRegistry)
 	go cleanFiles(scheduleCtx, filesDone, files, objects, logger, config.WorkCopyDays)
+	notesDone := make(chan struct{})
+	go dropEndedNotes(scheduleCtx, notesDone, store, logger, time.Hour)
 	if workerServer != nil {
 		go func() { serveDone <- workerServer.Serve(workerListener) }()
 	}
@@ -782,6 +784,9 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 	}
 	if filesErr := waitForSweep(shutdownCtx, filesDone); scheduleErr == nil {
 		scheduleErr = filesErr
+	}
+	if err := waitForSweep(shutdownCtx, notesDone); scheduleErr == nil {
+		scheduleErr = err
 	}
 	var httpServers []*http.Server
 	httpServers = append(httpServers, server)
