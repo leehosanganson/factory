@@ -103,7 +103,7 @@ func (s *PostgresStore) AdmitThreadJobAs(threadID, key, principalID string, requ
 func (s *PostgresStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
 	snapshot, err := s.threadMembersTx(ctx, tx, id, principalID)
 	if err == nil {
-		snapshot.Thread.Status = snapshot.threadStatus(func(jobID string) bool { return s.recoveryNeededWithQuery(ctx, tx, jobID) })
+		snapshot.settle(func(jobID string) bool { return s.recoveryNeededWithQuery(ctx, tx, jobID) })
 	}
 	return snapshot, err
 }

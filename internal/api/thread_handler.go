@@ -323,6 +323,7 @@ func (h *Handler) inheritedAgent(threadID string, person viewer) string {
 
 func (h *Handler) followupAgent(thread restjobs.ThreadSnapshot) string {
 	name := thread.Thread.Agent
+	thread = thread.Current()
 	if thread.StepTurn() == restjobs.AgentTurn {
 		name = thread.Steps[len(thread.Steps)-1].Agent
 	}
@@ -438,8 +439,8 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 	}
 	if version := r.Header.Get("Factory-Issue-Version"); version != "" {
 		// Start again carries no task. Older pages copied the last specification.
-		if current.Thread.GitHub != nil && len(current.Jobs) > 0 && request.UpdateOf == "" {
-			last := current.Jobs[len(current.Jobs)-1]
+		if jobs := current.Current().Jobs; current.Thread.GitHub != nil && len(jobs) > 0 && request.UpdateOf == "" {
+			last := jobs[len(jobs)-1]
 			if _, sent := fields["task"]; !sent || (last.Status == restjobs.StatusFailed || last.Status == restjobs.StatusCanceled) && request.Task == last.Request.Task {
 				request.Task = current.Thread.Task
 			}

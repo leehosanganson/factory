@@ -251,7 +251,8 @@ func repeatsAssignment(snapshot ThreadSnapshot, key, agent string) bool {
 	if agent == AgentAutomatic {
 		agent = "" // A Job without a named agent lets the Controller pick.
 	}
-	return snapshot.Jobs[len(snapshot.Jobs)-1].Request.Agent == agent
+	jobs := snapshot.inLine("").Jobs // An assignment starts the ticket's own line of work.
+	return len(jobs) > 0 && jobs[len(jobs)-1].Request.Agent == agent
 }
 
 // ShownAssignment is compared only after locking the ticket. The job ID distinguishes
@@ -494,7 +495,7 @@ func (m *LocalManager) enqueueTicketJobLocked(thread *threadRecord, jobID, submi
 		return Snapshot{}, ErrQueueFull
 	}
 	now := time.Now().UTC()
-	created := Snapshot{ID: jobID, Submitter: submitter, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
+	created := Snapshot{ID: jobID, Submitter: submitter, Line: request.line, Request: request, Status: StatusQueued, CreatedAt: now, UpdatedAt: now}
 	entry := &job{snapshot: created, sequence: m.nextSequence + 1}
 	initialEvent := Event{Type: "queued", Message: "Job admitted"}
 	var identity string

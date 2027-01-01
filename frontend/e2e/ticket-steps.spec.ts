@@ -96,14 +96,14 @@ test('hand-off entries omit the repeated title but keep text, files and pictures
 });
 
 test('sending a pass back leaves the criteria open and the previous proof in the discussion', async ({ page }) => {
-  await open(page, [build, { ...check, report: report(true) }, { ...fix, state: 'running' }]);
+  await open(page, [build, { ...check, report: report(true) }, { ...build, job_id: 'sent-back', state: 'running' }]);
   for (const row of criteria) await expect(review(page).getByRole('checkbox', { name: row.text })).not.toBeChecked();
   await expect(review(page).locator('.success-criteria')).not.toContainText('Passed');
   await expect(review(page).locator('.thread-block').getByText(/Empty after sending/)).toBeVisible();
 });
 
 for (const [i, steps, phase] of [
-  [2, [build], 'Building'], [3, [build, check], 'Checking'], [4, [build, rejected, fix], 'Sent back to Builder'], [5, [build, rejected, fix, recheck], 'Checking again'],
+  [2, [build], 'Building'], [3, [build, check], 'Checking'], [4, [build, rejected, fix], '1 of 2 met · Correction 1'], [5, [build, rejected, fix, recheck], 'Checking again'],
 ] as const) test(`current turn: ${phase}`, async ({ page }) => {
   const active = steps.map((item, n) => n === steps.length - 1 ? { ...item, state: 'running' } : item);
   await open(page, active);
@@ -116,6 +116,26 @@ for (const [i, steps, phase] of [
   }
   await expect(review(page).locator('.thread-block[data-status=running]')).toHaveCount(0);
   await picture(page, `0${i}-turn`);
+});
+
+test('a new series does not borrow the previous count', async ({ page }) => {
+  await open(page, [build, rejected, { ...build, job_id: 'new' }, { ...fix, job_id: 'next', state: 'running' }]);
+  await expect(review(page).locator('.ticket-steps')).toContainText('Correction 1');
+  await expect(review(page).locator('.ticket-steps')).not.toContainText('1 of 2 met');
+});
+
+test('five corrections used on both lines', async ({ page }) => {
+  await open(page, [build, rejected, { ...fix, round: 6 }, { ...recheck, round: 6, report: report(false) }], 'needs_answer');
+  await expect(choice(page)).toContainText('Five corrections used');
+  await expect(review(page).locator('.ticket-steps')).toContainText('Five corrections used');
+});
+
+test('a new plan keeps the last count and shows the correction number', async ({ page }) => {
+  await open(page, [build, rejected, fix, { ...recheck, report: report(false) }, { ...fix, job_id: 'five', state: 'running', round: 3 }]);
+  await expect(review(page).locator('.ticket-steps')).toContainText('1 of 2 met · Correction 2');
+  await expect(review(page).getByRole('checkbox', { name: criteria[0].text })).toBeChecked();
+  await expect(review(page).getByRole('checkbox', { name: criteria[1].text })).not.toBeChecked();
+  await expect(choice(page)).toHaveCount(0);
 });
 
 test('phone keeps the turn under the status and tools', async ({ page }) => {
@@ -222,7 +242,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
     await page.evaluate(() => document.fonts.ready);
     const box = (await state.boundingBox())!;
     expect((await face.boundingBox())!.y).toBeLessThan(box.y + box.height);
-    await expect(line).toContainText('Disagreement · 2 rounds');
+    await expect(line).toContainText('Needs changes · Correction 1');
     const top = (await line.boundingBox())!.y;
     for (const status of ['in_progress', 'done', 'approved']) {
       mock.thread.status = status === 'in_progress' ? status : 'done';
@@ -322,7 +342,7 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
   await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeVisible();
   await expect(choice(page).getByRole('button', { name: 'Approve' })).toHaveCount(0);
   await picture(page, '08-disagreement');
-  await line.getByText('Round 1', { exact: true }).click();
+  await line.getByText('First check', { exact: true }).click();
   await expect(line.getByText(/Sent text returned/)).toBeVisible();
   await expect(review(page).getByText(/Sent text returned/)).toHaveCount(1);
   await page.route('**/threads/*/agent', route => route.fulfill({ status: 409, json: { message: 'A newer run started.' } }));
@@ -331,20 +351,24 @@ for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]
 });
 
 test('a manually requested third check returns to the person with its own proof', async ({ page }) => {
-  const third = { ...recheck, job_id: 'six', report: report(false) };
+  const third = { ...recheck, round: 3, new_plan: true, job_id: 'six', report: report(false) };
   third.report.results[1].proof = 'Still fails after another build.';
-  await open(page, [build, rejected, fix, { ...recheck, report: report(false) }, { ...fix, job_id: 'five' }, third], 'needs_answer');
-  await expect(review(page).locator('[data-line=line1]')).toContainText('Round 3 · Needs changes · Still fails after another build.');
-  await expect(choice(page)).toContainText('3 rounds');
+  await open(page, [build, rejected, fix, { ...recheck, report: report(false) }, { ...fix, job_id: 'five', round: 3 }, third], 'needs_answer');
+  await expect(review(page).locator('[data-line=line1]')).toContainText('Correction 2 · Needs changes · Still fails after another build.');
+  await expect(choice(page)).toContainText('New plan failed · Correction 2');
   await expect(choice(page).getByRole('button', { name: 'Take over' })).toBeVisible();
   for (const [width, height] of [[390, 844], [820, 1180], [1180, 820], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme });
-      await expect(review(page).locator('.ticket-steps')).toContainText('Disagreement · 3 rounds');
+      await expect(review(page).locator('.ticket-steps')).toContainText('New plan failed · Correction 2');
       await expect(review(page).getByText(/Three checks asked for changes/)).toBeVisible();
     }
   }
+  const earlierCheck = review(page).locator('[data-row="job:four"]');
+  await expect(earlierCheck).toHaveCount(0);
+  await review(page).getByRole('button', { name: /Show \d+ earlier/ }).click();
+  await expect(earlierCheck).toBeVisible();
   await picture(page, '13-extra');
 });
 

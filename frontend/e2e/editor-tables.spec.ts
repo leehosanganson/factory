@@ -619,6 +619,47 @@ for (const [where, body] of [['cell', short.replace('b', 'bee')], ['paragraph', 
   });
 }
 
+test('undo works as soon as a save finishes', async ({ page }) => {
+  const body = 'bee';
+  const { editor, notebook } = await openEditor(page, body);
+  let saveStarted!: () => void;
+  let releaseSave!: () => void;
+  const onSaveStart = new Promise<void>((resolve) => { saveStarted = resolve; });
+  const onRelease = new Promise<void>((resolve) => { releaseSave = resolve; });
+  let held = false;
+  await page.route('**/ui/api/v1/folder/notebooks**', async (route) => {
+    if (route.request().method() === 'PUT' && !held) {
+      held = true;
+      saveStarted();
+      await onRelease;
+    }
+    await route.fallback();
+  });
+  await put(editor, body, 'bee');
+  await page.keyboard.type('!');
+  await expectPageValue(editor, 'bee!');
+  await editor.press('ControlOrMeta+s');
+  await onSaveStart;
+  await expect.poll(() => editor.evaluate((node) => (node as Content).cmTile.root.view.state.readOnly)).toBe(true);
+  // Press Undo as soon as the page removes the Save button, before passive effects run.
+  await editor.evaluate((node) => {
+    const mac = /Mac/.test(navigator.platform);
+    (node as Content & { __undone?: Promise<void> }).__undone = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        if (document.querySelector('button[aria-label="Save"]')) return;
+        observer.disconnect();
+        node.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
+        resolve();
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+    });
+  });
+  releaseSave();
+  await editor.evaluate((node) => (node as Content & { __undone?: Promise<void> }).__undone);
+  await expect.poll(() => notebook.saves).toEqual([title + 'bee!']);
+  await expectPageValue(editor, body);
+});
+
 test('an input method at the hidden edges and over several cells keeps the row', async ({ page }) => {
   const { editor } = await openEditor(page, short);
   await placePageCursor(editor, 0);

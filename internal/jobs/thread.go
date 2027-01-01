@@ -74,7 +74,9 @@ type Thread struct {
 
 // ThreadSnapshot is a defensive, ordered view of a Thread and its Jobs.
 type ThreadSnapshot struct {
-	hasCriteria  bool
+	hasCriteria bool
+	// speaks is the line of work the status comes from; see settle.
+	speaks       *string
 	Steps        []TicketStep `json:"-"`
 	OpenCriteria int          `json:"open_criteria,omitempty"`
 	Thread       Thread       `json:"thread"`
@@ -593,29 +595,30 @@ func SummarizeThread(snapshot ThreadSnapshot) ThreadSummary { return threadSumma
 // threadSummary projects a list row from a snapshot that already carries the
 // Thread's Jobs, so listing needs no extra per-Thread read.
 func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
-	history := snapshot.stepHistory()
+	current := snapshot.Current()
+	history := current.stepHistory()
 	summary := ThreadSummary{
-		StepTurn: snapshot.StepTurn(), ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
+		StepTurn: current.StepTurn(), ActiveStep: snapshot.activeStep(), OwnerRevision: snapshot.Thread.OwnerRevision(),
 		ID: snapshot.Thread.ID, Status: snapshot.Thread.Status, CreatedAt: snapshot.Thread.CreatedAt, UpdatedAt: snapshot.Thread.UpdatedAt, UpdatedBy: snapshot.Thread.UpdatedBy,
 		StartedAt: snapshot.Thread.StartedAt, Submitter: snapshot.Thread.Submitter, Owner: snapshot.Thread.Owner, DueDate: snapshot.Thread.DueDate, StartDate: snapshot.Thread.StartDate,
 		Priority: snapshot.Thread.Priority, Labels: snapshot.Thread.Labels, Position: snapshot.Thread.Position, Backlog: snapshot.Thread.Backlog, Title: SnapshotTitle(snapshot), Stopping: ThreadStopping(history), Queued: ThreadQueued(history),
 		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
-	if g := snapshot.githubChecks(); g != nil {
+	if g := current.githubChecks(); g != nil {
 		summary.GitHubCheckState, summary.GitHubReason = g.State, g.Reason
 		if g.State == "failed" {
 			summary.GitHubFailed = g.names()
 		}
-	} else if g := snapshot.correcting(); g != nil && snapshot.Thread.CompletedAt == nil {
+	} else if g := current.correcting(); g != nil && snapshot.Thread.CompletedAt == nil {
 		summary.GitHubFailed, summary.Correction = g.names(), g.Correction
 	}
-	if !snapshot.PersonalWork() && len(history) > 0 {
+	if !current.PersonalWork() && len(history) > 0 {
 		latest := history[len(history)-1]
 		summary.LatestJob = latest.ID
-		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn {
-			step := snapshot.Steps[n-1]
+		if n := len(current.Steps); summary.StepTurn == AgentTurn {
+			step := current.Steps[n-1]
 			summary.TicketTurn = step.Kind
-			if step.Round == 2 {
+			if step.Round > 1 {
 				if step.Kind == "build" {
 					summary.TicketTurn = "fix"
 				} else {
@@ -644,24 +647,12 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	}
 	summary.Question = threadQuestion(snapshot)
 	summary.Check, summary.CheckCount = ThreadCheck(history, snapshot.Thread.Status)
-	if len(snapshot.Steps) > 0 {
-		summary.Result = snapshot.DeliveredResult()
-		if job := summary.Result; job != nil && job.Provider != nil {
-			summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
-		}
-	} else {
-		for index := len(snapshot.Jobs) - 1; index >= 0; index-- {
-			job := snapshot.Jobs[index]
-			published := job.Provider != nil && job.Provider.URL != ""
-			if job.Status != StatusSucceeded || !published && (job.Verification == nil || len(job.Verification.Changes) == 0) {
-				continue
-			}
-			summary.Result = &job
-			if published {
-				summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
-			}
-			break
-		}
+	// Another line of work can have the only result.
+	if summary.Result = current.shownResult(); summary.Result == nil && len(current.Jobs) < len(snapshot.Jobs) {
+		summary.Result = snapshot.shownResult()
+	}
+	if job := summary.Result; job != nil && job.Provider != nil && (job.Provider.URL != "" || len(current.Steps) > 0) {
+		summary.PullRequest = &ThreadPullRequest{URL: job.Provider.URL, Number: job.Provider.Number}
 	}
 	if snapshot.Thread.CompletedAt != nil {
 		completed := *snapshot.Thread.CompletedAt
@@ -670,16 +661,29 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 	return summary
 }
 
+// shownResult is the newest result with a pull request or changed files, or the delivery of a build and check.
+func (s ThreadSnapshot) shownResult() *Snapshot {
+	if len(s.Steps) > 0 {
+		return s.DeliveredResult()
+	}
+	for _, job := range slices.Backward(s.Jobs) {
+		if job.Status == StatusSucceeded && (job.Provider != nil && job.Provider.URL != "" || job.Verification != nil && len(job.Verification.Changes) > 0) {
+			return &job
+		}
+	}
+	return nil
+}
+
 // ThreadQuestionMaxRunes caps a question preview, including its ellipsis.
 const ThreadQuestionMaxRunes = 200
 
 // threadQuestion is the pending question as one bounded line. It is empty once a follow-up
-// replaces the Job that asked, or the Thread is closed.
+// in the same line of work replaces the Job that asked, or the Thread is closed.
 func threadQuestion(snapshot ThreadSnapshot) string {
 	if snapshot.Thread.Status != ThreadStatusNeedsAnswer || snapshot.Thread.CompletedAt != nil || len(snapshot.Jobs) == 0 {
 		return ""
 	}
-	history := snapshot.stepHistory()
+	history := snapshot.Current().stepHistory()
 	if len(history) == 0 || !history[len(history)-1].AwaitingAnswer() {
 		return ""
 	}
@@ -1141,7 +1145,7 @@ func (m *LocalManager) threadWithChangeLocked(thread *threadRecord, row *threadR
 		}
 		result.Jobs = append(result.Jobs, cloneSnapshot(entry.snapshot))
 	}
-	result.Thread.Status = DeriveThreadStatus(result.Jobs, nil)
+	result.settle(nil)
 	row.change.noteThread(result.Thread, result.Jobs, row.commentJob)
 	row.change.apply(&result.Thread)
 	return result
@@ -1195,26 +1199,11 @@ func DeriveThreadState(s ThreadSummary) ThreadState {
 	}
 }
 
-func (s ThreadSnapshot) threadStatus(recovery func(string) bool) ThreadStatus {
-	if s.PersonalWork() {
-		return ThreadStatusTodo
-	}
-	if g := s.githubChecks(); g.blocks() {
-		if g.State == "waiting" || g.State == "offline" {
-			return ThreadStatusInProgress
-		}
-		return ThreadStatusNeedsAnswer
-	}
-	if s.StepTurn() == NobodyTurn {
-		return ThreadStatusDone
-	}
-	return DeriveThreadStatus(s.stepHistory(), recovery)
-}
-
 // DeriveThreadStatus projects the aggregate status from authoritative Job
 // snapshots. recoveryNeeded may classify durable running Jobs that require
 // operator recovery; nil is appropriate only for stores with no such state.
-// Such a Job needs attention only while it is the Thread's latest Job: once the
+// The Jobs are one line of work; ThreadSnapshot.decide chooses between lines.
+// Such a Job needs attention only while it is the latest Job: once the
 // owner adds a newer Job, the status follows that Job, and the interrupted one
 // waits for the operator without holding the Thread.
 func DeriveThreadStatus(jobs []Snapshot, recoveryNeeded func(string) bool) ThreadStatus {
@@ -1248,7 +1237,7 @@ func DeriveThreadStatus(jobs []Snapshot, recoveryNeeded func(string) bool) Threa
 }
 
 // AwaitingAnswer reports whether this Job finished and its agent asked the
-// person a question. A follow-up Job replaces it as the Thread's latest Job, so
+// person a question. A follow-up Job replaces it as the latest Job of its line of work, so
 // the flag stops applying once the person sends an answer.
 func (s Snapshot) AwaitingAnswer() bool {
 	return s.Status == StatusSucceeded && s.Verification != nil && s.Verification.AwaitingAnswer != nil

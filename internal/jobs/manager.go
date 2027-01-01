@@ -152,6 +152,8 @@ type Request struct {
 	IssueVersion string `json:"-"`
 	// UpdateOf pins an explicit pull request update to the reviewed job.
 	UpdateOf string `json:"update_of,omitempty"`
+	// line is the line of work the run joins; see Snapshot.Line.
+	line string
 	// Agent names the Worker agent that must run the Job. Empty means the
 	// Controller picks the first ready agent in its default order.
 	Agent string `json:"agent,omitempty"`
@@ -740,7 +742,9 @@ type Snapshot struct {
 	Verification          *VerificationEvidence `json:"verification,omitempty"`
 	Worker                *WorkerSummary        `json:"worker,omitempty"`
 	Steps                 []Step                `json:"-"`
-	Progress              *ProgressSummary      `json:"progress,omitempty"`
+	// Line is the line of work in its ticket, empty for the runs of the ticket itself; see ThreadSnapshot.decide.
+	Line     string           `json:"-"`
+	Progress *ProgressSummary `json:"progress,omitempty"`
 	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
 	// from remote claim records and is never part of the public JSON form.
 	ClaimedAgent string `json:"-"`
