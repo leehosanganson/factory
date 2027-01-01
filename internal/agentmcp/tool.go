@@ -26,9 +26,12 @@ type Factory struct {
 	// Agents lists the agents that can be given a ticket.
 	Agents []Agent
 	// Person is the person's id, and Admin says that they are an admin.
-	Person     string
-	Admin      bool
-	Memory     func(ctx context.Context, repository, project, query, id string) (string, error)
+	Person string
+	Admin  bool
+	Memory func(ctx context.Context, repository, project, query, id string) (string, error)
+	// Remember keeps a decision. Without kept, text says why it was not kept.
+	Remember func(ctx context.Context, repository, project, title, text, replaces string) (answer string, kept bool, err error)
+	// MemoryOnly leaves only the tools of project memory, remember among them, also when ReadOnly is set.
 	MemoryOnly bool
 	// ReadOnly and OneProject are the limits the person gave the agent. The API keeps to them by itself.
 	ReadOnly   bool

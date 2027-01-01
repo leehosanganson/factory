@@ -364,6 +364,13 @@ func (h *Handler) factoryFor(r *http.Request, key restjobs.AgentKey, principal r
 			}
 			return h.api.AgentMemory(ctx, principal, actingAgent(key), restapi.MemoryRequest{Repository: repository, Project: project, Query: query, ID: id})
 		},
+		Remember: func(ctx context.Context, repository, project, title, text, replaces string) (string, bool, error) {
+			key, principal, err := h.agentCaller(r)
+			if err != nil {
+				return "", false, err
+			}
+			return h.api.Remember(ctx, principal, actingAgent(key), restapi.Decision{Repository: repository, Project: project, Title: title, Text: text, Replaces: replaces})
+		},
 		Folders: func() ([]string, error) {
 			key, principal, err := h.agentCaller(r)
 			if err != nil {
