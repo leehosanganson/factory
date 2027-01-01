@@ -32,7 +32,7 @@ Where you pick a folder, one in a project reads **Project / Folder**, and typing
 
 ## Where notebooks live
 
-For notes already kept in PostgreSQL, users can write together, save, see who changed the note and restore a version even when every Worker is off. A connected agent or a finished run can add a new note. Assigning text to an agent still needs a Worker folder. Reading saved notes from another ticket does not give the Worker permission to run a ticket in those notes. There is no command to move notes yet.
+For notes already kept in PostgreSQL, users can write together, save, see who changed the note and restore a version even when every Worker is off. A connected agent or a finished run can add a new note. Assigning selected text on a live page still needs a Worker folder. Reading saved notes from another ticket does not give the Worker permission to run a ticket in those notes. There is no command to move notes yet.
 
 The Controller keeps pictures and uploaded documents for these notes in its [file store](rest-server-config.md#job-downloads). You can add and view pictures, restore a note with its pictures, and use **Download all** without a Worker. The ZIP contains Markdown pages and pictures, not source documents. If the store cannot answer, text still opens and saves. Adding or reading a file returns 503 `file_unavailable`. Try again when the store is back.
 
@@ -232,6 +232,8 @@ Notebook jobs run no project checks. Neither the project's check preset nor oper
 The result is still one commit on the job's clone, stored in the notebook as `factory/<8-character job id>`. Reviewing, keeping and discarding it are described in [Reviewing agent results](#reviewing-agent-results).
 
 ## Sources
+
+For notes kept in PostgreSQL, make and assign a ticket as usual. If no connected Worker can run the chosen agent on these notes, the ticket waits and starts when one connects. The Worker needs no local copy. After **Send back**, another Worker can take the ticket. Only a successful run with changes replaces the proposal waiting for review. A failed or stopped run, or one without changes, leaves the previous proposal available. You cannot attach documents or ask for web research on these tickets yet.
 
 For notes in PostgreSQL, the dashboard API lists uploads with an empty `folder` and `web_research` set to false. Use `GET /v1/folder/notebooks/{notebook}/sources?file=report.pdf` to open a file or add `&download=true` to download it. These queries are only for database notes. They do not give an agent access to the files.
 

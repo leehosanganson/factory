@@ -51,7 +51,9 @@ func (h *Handler) repositoryAdmission(ctx context.Context, alias string) (allowe
 		return true, false, nil
 	}
 	if h.folders != nil && !h.folderTaken()(alias) {
-		if err := h.refuseInDatabase(ctx, alias); err != nil {
+		if err := h.refuseInDatabase(ctx, alias); err == errNotebookNotAvailable {
+			return true, true, nil
+		} else if err != nil {
 			return false, true, err
 		}
 		return h.folders.readyProject(alias), true, nil
@@ -207,12 +209,16 @@ func (h *Handler) addGitHubProject(w http.ResponseWriter, r *http.Request) {
 	}
 	h.projectAddMu.Lock()
 	_, _, _, projects := h.github.snapshot()
-	project, err := h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), h.takenProjectAliases(), func(alias string) error {
-		if err := h.closeNewProjectName(r.Context())(alias); err != nil {
-			return err
-		}
-		return h.syncGitHubConnections(r.Context(), append(projects, GitHubProject{Alias: alias, Repository: repo.FullName}))
-	})
+	var project GitHubProject
+	taken, err := h.namesForNewProject(r.Context())
+	if err == nil {
+		project, err = h.github.addProject(token, repo.FullName, repo.DefaultBranch, h.now().UTC(), taken, func(alias string) error {
+			if err := h.closeNewProjectName(r.Context())(alias); err != nil {
+				return err
+			}
+			return h.syncGitHubConnections(r.Context(), append(projects, GitHubProject{Alias: alias, Repository: repo.FullName}))
+		})
+	}
 	h.projectAddMu.Unlock()
 	if err != nil {
 		writeGitHubFailure(w, err)

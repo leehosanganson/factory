@@ -230,6 +230,9 @@ func (p databasePages) answer(ctx context.Context, kind, notebook string, args n
 	switch {
 	case kind == "page_links" || kind == "reminders" || kind == "list_pages" && args.Links == "true":
 		return p.scan(ctx, kind, notebook, args.Path)
+	case kind == "working":
+		ids, err := p.notes.WaitingNotes(ctx, notebook)
+		return map[string]any{"short_ids": ids}, err
 	case kind == "export_pages":
 		notes, more, err := p.notes.ScanNotes(ctx, []string{notebook}, projectsfolder.MaxExportBytes)
 		if err != nil {

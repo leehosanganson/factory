@@ -780,8 +780,7 @@ func randomHex() (string, error) {
 
 func (h *Handler) folderOffered() bool { return h.folders != nil }
 
-// claimableFolderNames are the ready folder projects whose aliases no other project uses. No agent works in a notebook of
-// the database yet.
+// claimableFolderNames excludes notes that no longer use a Worker folder.
 func (h *Handler) claimableFolderNames(ctx context.Context) ([]string, error) {
 	inDatabase, err := h.blockedFolders(ctx)
 	if err != nil {

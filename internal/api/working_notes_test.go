@@ -42,7 +42,7 @@ func (f *workFixture) people() {
 	f.s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
 }
 func (f *workFixture) claim(id string) {
-	r := claimFolderJob(f.h, id)
+	r := workingClaim(f.h, id, "worker-one", "boot-one")
 	var c remoteClaimResponse
 	f.check(json.Unmarshal(r.Body.Bytes(), &c))
 	if c.Attempt.JobID == "" {

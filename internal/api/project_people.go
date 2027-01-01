@@ -266,11 +266,13 @@ func (h *Handler) closeProjectName(ctx context.Context, alias string) error {
 	return store.RemoveProjectAccess(ctx, alias, h.config.DashboardOperatorID)
 }
 
+var errNewProjectNames = githubFailure{status: http.StatusServiceUnavailable, code: "projects_unavailable", message: "Projects are unavailable. Try again."}
+
 // closeNewProjectName is closeProjectName for a project that is being added, and its error says what failed.
 func (h *Handler) closeNewProjectName(ctx context.Context) func(alias string) error {
 	return func(alias string) error {
 		if err := h.closeProjectName(ctx, alias); err != nil {
-			return githubFailure{status: http.StatusServiceUnavailable, code: "projects_unavailable", message: "Projects are unavailable. Try again."}
+			return errNewProjectNames
 		}
 		return nil
 	}

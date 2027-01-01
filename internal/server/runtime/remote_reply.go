@@ -187,7 +187,7 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	if claim.Review != nil {
 		task.Prompt = briefPrompt(claim) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
 		task.ReplyLimit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
-		task.Prompt += fmt.Sprintf("\nThe whole JSON report must fit in %d bytes, including all proof and JSON syntax.\n", task.ReplyLimit)
+		task.Prompt += checkReportLimit(task.ReplyLimit)
 		task.Prompt += ticketHistory(task.Prompt, claim.TicketHistory)
 	}
 	var reply harness.Reply
@@ -284,6 +284,10 @@ func runThreadReply(ctx context.Context, runner harness.Runner, claim remoteWork
 		return harness.Reply{}, err
 	}
 	return threadReply(reply)
+}
+
+func checkReportLimit(bytes int) string {
+	return fmt.Sprintf("\nThe whole JSON report must fit in %d bytes, including all proof and JSON syntax.\n", bytes)
 }
 
 // threadReply makes what the agent said fit in a comment.

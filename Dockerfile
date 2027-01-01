@@ -91,6 +91,7 @@ ENTRYPOINT ["/factory-sandbox-helper"]
 # writable, so HOME is under /work and /tmp points there. tini is the first
 # process; the helper itself stops what agents and checks leave running.
 FROM agent-tools AS sandbox-agent
+LABEL factory.working-notes="1"
 RUN apk add --no-cache bash git ripgrep fd tini && addgroup -S -g 65532 factory && adduser -S -D -H -h /work/home -u 65532 -G factory factory \
     && mv /tmp /var/tmp/build && ln -s /work/tmp /tmp
 COPY internal/harness/gemini/system-settings.json /opt/factory/gemini-system-settings.json

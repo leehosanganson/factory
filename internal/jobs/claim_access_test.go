@@ -110,6 +110,48 @@ func TestPostgresAndSQLiteClaimNeedsProjectAccess(t *testing.T) {
 }
 
 // A refused run at the end of the queue stays refused, although the claim hands out nothing.
+func TestPostgresClaimNoteComment(t *testing.T) {
+	s := postgresTicketStore(t)
+	s.SetProjectPeople(rootAdmin)
+	ctx := t.Context()
+	noticeCheck(t, s.CreateNotebook(ctx, "journal", "Journal"))
+	ticket, _, err := s.AdmitSessionThreadAs("only", "bob", Request{Repository: "journal", Task: "only"})
+	noticeCheck(t, err)
+	_, err = s.Cancel(ticket.Jobs[0].ID)
+	noticeCheck(t, err)
+	_, err = s.CompleteThreadAs(ticket.Thread.ID, "bob", false)
+	noticeCheck(t, err)
+	_, err = s.AddComment(ctx, Comment{ThreadID: ticket.Thread.ID, Key: "ask", Author: "carol", Body: "@codex explain", Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: "codex"}}}, Reply: &ReplyPolicy{Repository: "journal", ReadyAgents: []string{"codex"}}})
+	noticeCheck(t, err)
+	c, err := s.ClaimRemoteAttemptWithFolders(ctx, "comment", "worker", "boot", []string{"widget"}, FolderEligibility{WorkingNotes: true}, true, []string{"codex"}, []HarnessSelection{{Agent: "codex"}})
+	noticeCheck(t, err)
+	if !c.WorkingNotes || c.Job.Request.Reply == nil {
+		t.Fatal("not a note reply")
+	}
+	_, _, _, err = s.WorkingCopy(ctx, c.Attempt, "")
+	noticeCheck(t, err)
+	if err = s.SubmitNotes(ctx, c.Attempt, NoteResult{}); err == nil {
+		t.Fatal("reply changed notes")
+	}
+	noticeCheck(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "answer"}))
+}
+
+func TestPostgresClaimDatabaseNotesAfterAccessRemoved(t *testing.T) {
+	s := postgresTicketStore(t)
+	s.SetProjectPeople(rootAdmin)
+	noticeCheck(t, s.CreateNotebook(t.Context(), "secret", "Secret"))
+	ticket, _, err := s.AdmitSessionThreadAs("only", "bob", Request{Repository: "secret", Task: "only"})
+	noticeCheck(t, err)
+	setAccess(t, s, limitSecret)
+	_, err = s.ClaimRemoteAttemptWithFolders(t.Context(), "claim", "worker", "boot", []string{"widget"}, FolderEligibility{WorkingNotes: true, Sandboxed: true}, true, nil, []HarnessSelection{{}})
+	if !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatal(err)
+	}
+	if job, err := s.Get(ticket.Jobs[0].ID); err != nil || job.Status != StatusFailed {
+		t.Fatal(job.Status, err)
+	}
+}
+
 func TestPostgresAndSQLiteClaimRefusesTheLastRun(t *testing.T) {
 	eachClaim(t, func(t *testing.T, store noticeAccessStore, _ *sql.DB, _ bool, claim func() (string, error)) {
 		store.SetProjectPeople(rootAdmin)
@@ -170,5 +212,26 @@ func TestPostgresAndSQLiteClaimChecksTheWholeTicket(t *testing.T) {
 				})
 			})
 		}
+	}
+}
+
+func TestPostgresClaimLimitedDatabaseNotes(t *testing.T) {
+	s := postgresTicketStore(t)
+	s.SetProjectPeople(rootAdmin)
+	noticeCheck(t, s.CreateNotebook(t.Context(), "secret", "Secret"))
+	setAccess(t, s, limitSecret)
+	ticket, _, err := s.AdmitSessionThreadAs("only", "root", Request{Repository: "secret", Task: "only"})
+	noticeCheck(t, err)
+	claim := func(id string, sandboxed bool) (AttemptClaim, error) {
+		return s.ClaimRemoteAttemptWithFolders(t.Context(), id, "worker", "boot", []string{"widget"}, FolderEligibility{WorkingNotes: true, Sandboxed: sandboxed}, true, nil, []HarnessSelection{{}})
+	}
+	if _, err = claim("open", false); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatal("a Worker without a sandbox got limited notes:", err)
+	}
+	if job, err := s.Get(ticket.Jobs[0].ID); err != nil || job.Status != StatusQueued {
+		t.Fatal(job.Status, err)
+	}
+	if got, err := claim("boxed", true); err != nil || !got.WorkingNotes {
+		t.Fatal(got.WorkingNotes, err)
 	}
 }

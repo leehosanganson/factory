@@ -34,6 +34,7 @@ var (
 // a notebook in one transaction; ExpiredNoteFiles has one for each notebook. Each note or file operation except ExpiredNoteFiles
 // answers ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
 type NoteStore interface {
+	WaitingNotes(ctx context.Context, notebook string) ([]string, error)
 	CreateNotebook(ctx context.Context, notebook, title string) error
 	// NotebookHomes tells which of the named notebooks, or of all when none is named, are in the database or on their
 	// way there, by name. A notebook it leaves out is a Worker's.

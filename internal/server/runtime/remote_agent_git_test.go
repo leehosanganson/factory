@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -2637,6 +2638,17 @@ func runtimePostgresStore(t *testing.T) *restjobs.PostgresStore {
 
 func runtimePostgresStoreWithExpiry(t *testing.T) (*restjobs.PostgresStore, func(string)) {
 	t.Helper()
+	store, db := runtimePostgresStoreWithDB(t)
+	return store, func(id string) {
+		t.Helper()
+		if _, err := db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func runtimePostgresStoreWithDB(t *testing.T) (*restjobs.PostgresStore, *sql.DB) {
+	t.Helper()
 	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
 	if dsn == "" {
 		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
@@ -2667,12 +2679,12 @@ func runtimePostgresStoreWithExpiry(t *testing.T) (*restjobs.PostgresStore, func
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.CloseStore() })
-	return store, func(id string) {
-		t.Helper()
-		if _, err := admin.Exec(`UPDATE `+schema+`.factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second' WHERE job_id=$1`, id); err != nil {
-			t.Fatal(err)
-		}
+	db, err := sql.Open("pgx", scoped.String())
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = db.Close() })
+	return store, db
 }
 
 func TestStartAgainAfterRefusedPush(t *testing.T) {

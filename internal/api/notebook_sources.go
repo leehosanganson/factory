@@ -9,7 +9,12 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
+const unsupportedNoteWork = "Tickets for these notes cannot use documents or web research yet."
+
 func (h *Handler) webResearchError(ctx context.Context, name string) string {
+	if h.refuseInDatabase(ctx, name) == errNotebookNotAvailable {
+		return unsupportedNoteWork
+	}
 	if !h.folders.offersWebResearch(name) {
 		return "Web research is not turned on. Ask an admin."
 	}
@@ -29,6 +34,9 @@ func (h *Handler) webResearchError(ctx context.Context, name string) string {
 func (h *Handler) notebookSourcesError(ctx context.Context, request restjobs.Request) string {
 	if len(request.Sources) == 0 {
 		return ""
+	}
+	if h.refuseInDatabase(ctx, request.Repository) == errNotebookNotAvailable {
+		return unsupportedNoteWork
 	}
 	notebooks := h.readyNotebookNames(ctx)
 	if notebooks == nil {

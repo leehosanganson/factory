@@ -100,6 +100,24 @@ func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (har
 
 var preparationSpace = restworkspace.CheckFreshSpace
 
+func harnessFailure(err error) restjobs.Failure {
+	var service harness.ValidationError
+	switch {
+	case errors.Is(err, sandbox.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		return restjobs.FailureTimeout
+	case errors.As(err, &service):
+		switch service.Reason {
+		case harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable:
+			return restjobs.FailureService
+		case harness.ReasonTimeout:
+			return restjobs.FailureTimeout
+		}
+	case errors.Is(err, errCheckNotPassed):
+		return restjobs.FailureChecks
+	}
+	return ""
+}
+
 // runRemoteHarnessAttempt runs a native agent. stateAgent names the agent's
 // own state directory; empty keeps the workspace's state directory.
 func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.CancelFunc, heartbeat <-chan remoteHeartbeatResult, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root, resultsBase string, publisher restprovider.Publisher, stateAgent string) error {
@@ -648,21 +666,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
 	}
-	if err != nil {
-		var service harness.ValidationError
-		switch {
-		case errors.Is(err, sandbox.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
-			evidence.Failure = restjobs.FailureTimeout
-		case errors.As(err, &service):
-			switch service.Reason {
-			case harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable:
-				evidence.Failure = restjobs.FailureService
-			case harness.ReasonTimeout:
-				evidence.Failure = restjobs.FailureTimeout
-			}
-		case errors.Is(err, errCheckNotPassed):
-			evidence.Failure = restjobs.FailureChecks
-		}
+	if failure := harnessFailure(err); failure != "" {
+		evidence.Failure = failure
 	}
 	prepare := func(change restprovider.Change) (string, error) {
 		if merging {

@@ -137,6 +137,9 @@ func mockNotesClaim(t *testing.T, batch any, data []byte) *remoteWorkerClaim {
 
 func TestWorkerNotesOlderController(t *testing.T) {
 	client := notesClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Factory-Working-Notes") != "1" {
+			t.Error("missing working notes offer")
+		}
 		// A strict Controller from before the header still accepts the same JSON fields.
 		var request struct {
 			ClaimID        string   `json:"claim_id"`

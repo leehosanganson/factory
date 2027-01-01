@@ -242,6 +242,9 @@ type workerIsolation struct {
 	updatePR     bool
 	movePR       bool
 	ticketStart  bool
+	workingNotes bool
+	// oldNotesImage says that only the Worker's sandbox image keeps it from working on notes in the database.
+	oldNotesImage bool
 }
 
 type workerOffer struct{ agents, projects []string }
@@ -896,6 +899,35 @@ func (h *Handler) folderWorkers() (workers []string) {
 
 // placeWait says why no computer takes a queued run now, although its agent is ready.
 func (h *Handler) placeWait(job, agent, project string) string {
+	switch h.refuseInDatabase(context.Background(), project) {
+	case errNotebookMoving:
+		return "These notes are being moved. The ticket will start after the move."
+	case errNotebookNotAvailable:
+		limited, sandbox := h.limitedProject(project), h.sandboxWait(project)
+		h.harness.mu.Lock()
+		defer h.harness.mu.Unlock()
+		paused, image := false, false
+		for id, w := range h.harness.isolation {
+			if !h.workerThereLocked(id) || w.offer == nil || limited && !w.sandboxed || len(w.offer.agents) == 0 || agent != "" && !slices.Contains(w.offer.agents, agent) {
+				continue
+			}
+			if !w.workingNotes {
+				image = image || w.oldNotesImage
+				continue
+			}
+			if !h.harness.compute[id].paused {
+				return ""
+			}
+			paused = true
+		}
+		if paused {
+			return computePausedWait
+		}
+		if image {
+			return "Update the sandbox image for Factory's helper to work on these notes."
+		}
+		return cmp.Or(sandbox, "Waiting for a helper that can work on these notes.")
+	}
 	return cmp.Or(h.filesWait(job, agent, project), h.sandboxWait(project), h.pausedWait(agent, project))
 }
 

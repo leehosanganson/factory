@@ -13,6 +13,9 @@ import (
 // only the same bytes. A reservation blocks completion until Put succeeds.
 func (s *PostgresStore) ReserveProposalPicture(ctx context.Context, a AttemptHandle, upload string, file NoteFile) (key string, stored bool, err error) {
 	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		if err := rejectReplyWrite(ctx, tx, a.JobID); err != nil {
+			return err
+		}
 		var complete bool
 		if err := tx.QueryRowContext(ctx, `SELECT complete FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND notebook=$3`, a.JobID, a.Generation, notebook).Scan(&complete); err != nil {
 			return err

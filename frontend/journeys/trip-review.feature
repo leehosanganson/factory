@@ -1,6 +1,6 @@
 Feature: Review changes to database notes
   Background:
-    Given a Factory that is ready for work
+    Given an agent ready to queue work
     And I am signed in
     And the agent updated the trip notes
 
