@@ -43,7 +43,7 @@ Seat all seven. Each reviewer works alone, uses the real app, and says which too
 ### What Factory is compared with
 
 - **The reviewer's tools of today, used together,** such as Obsidian with Linear and GitHub. This is the main comparison, because Factory wants to replace the spread, not one app.
-- **Single rivals:** Notion (with its agents), Linear (with its agent features), Obsidian (core app, Sync and Publish), and for seat 4 Orca, T3 Code or OpenBot. Seats 2, 3 and 7 may also score Leafen. Each reviewer scores at least two, and always Notion or Linear.
+- **Single rivals:** Notion (with its agents), Linear (with its agent features), Obsidian (core app, Sync and Publish), and for seat 4 Orca or T3 Code. Seat 4 may also score OpenBot, and seats 2, 3 and 7 Leafen. Each reviewer scores at least two, and always Notion or Linear.
 
 The owner added OpenBot and Leafen on 2027-01-01, so no run up to 27 has scored them. Their licences matter when we learn from them: OpenBot's is for noncommercial use only (PolyForm Noncommercial) and Leafen's is AGPL-3.0. Use ideas, never their code, pictures or exact screens.
 
