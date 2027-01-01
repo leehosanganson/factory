@@ -71,7 +71,10 @@ type workingStore interface {
 	PreviousNotes(context.Context, restjobs.AttemptHandle, string, string, string, bool) ([]restjobs.ScannedNote, []restjobs.NoteFile, bool, error)
 	WorkingCopy(context.Context, restjobs.AttemptHandle, string) ([]restjobs.ScannedNote, []restjobs.NoteFile, bool, error)
 	WorkingPicture(context.Context, restjobs.AttemptHandle, string) (restjobs.NoteFile, error)
+	WorkingSource(context.Context, restjobs.AttemptHandle, string) (restjobs.NoteFile, error)
+	WorkingResearch(context.Context, restjobs.AttemptHandle) (string, error)
 	CheckWorkingNotes(context.Context, restjobs.AttemptHandle) error
+	PublishWebPage(context.Context, restjobs.AttemptHandle, restjobs.NoteFile) error
 	SubmitNotes(context.Context, restjobs.AttemptHandle, restjobs.NoteResult) error
 	ReserveProposalPicture(context.Context, restjobs.AttemptHandle, string, restjobs.NoteFile) (string, bool, error)
 	StoreProposalPicture(context.Context, restjobs.AttemptHandle, string) error
@@ -90,6 +93,7 @@ func (h *Handler) remoteNoteResult(w http.ResponseWriter, r *http.Request, store
 		remoteAttemptRequest
 		restjobs.NoteResult
 		Picture *proposalPiece `json:"picture"`
+		WebPage *webPage       `json:"web_page"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &req, maxRemoteWorkerRequestBytes) {
 		return
@@ -104,7 +108,13 @@ func (h *Handler) remoteNoteResult(w http.ResponseWriter, r *http.Request, store
 		return
 	}
 	var err error
-	if req.Picture != nil {
+	if req.WebPage != nil {
+		if req.Picture != nil || req.Change != nil || req.Changes != nil || req.Files != nil {
+			writeError(w, http.StatusConflict, "invalid_result", "Invalid or conflicting note changes.")
+			return
+		}
+		err = h.keepWebPage(r.Context(), s, a, *req.WebPage)
+	} else if req.Picture != nil {
 		if s.CheckWorkingNotes(r.Context(), a) != nil {
 			denyWorkerNotes(w)
 			return
@@ -135,6 +145,61 @@ func (h *Handler) remoteNoteResult(w http.ResponseWriter, r *http.Request, store
 	writeJSON(w, http.StatusOK, map[string]bool{"accepted": true})
 }
 
+// webPage is a page that the Worker found for a ticket with web research. The Controller names the file.
+type webPage struct {
+	Number int    `json:"number"`
+	Data   []byte `json:"data"`
+}
+
+func (h *Handler) keepWebPage(ctx context.Context, s workingStore, a restjobs.AttemptHandle, page webPage) error {
+	ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
+	defer cancel()
+	notebook, err := s.WorkingResearch(ctx, a)
+	if err != nil {
+		return err
+	}
+	name := projectsfolder.WebSourceName(a.JobID, page.Number)
+	if page.Number < 1 || page.Number > projectsfolder.MaxWebSources || len(page.Data) == 0 || len(page.Data) > projectsfolder.MaxSourceChunkBytes || projectsfolder.CheckSourceUpload(name, page.Data, true) != nil {
+		return restjobs.ErrNoteResult
+	}
+	if h.config.FileStore == nil {
+		return missingNoteFile
+	}
+	id := noteUploadID{notebook: notebook, kind: restjobs.NoteSource}
+	_, err = h.storeNoteFile(ctx, func(file restjobs.NoteFile) error { return s.PublishWebPage(ctx, a, file) }, id, name, page.Data)
+	return err
+}
+
+// sendDocument answers with a piece of a document that the ticket names, and with the size and checksum of the whole.
+func (h *Handler) sendDocument(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, a restjobs.AttemptHandle, name string, offset int) {
+	s, ok := workingStoreFor(w, store)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pictureReadTimeout)
+	defer cancel()
+	file, err := s.WorkingSource(ctx, a, name)
+	if err != nil || h.config.FileStore == nil || file.Size > projectsfolder.MaxSourceBytes {
+		denyWorkerNotes(w)
+		return
+	}
+	data, err := readStoredFile(ctx, h.config.FileStore, file.Key, file.Size, file.SHA256)
+	// The person can lose access, or remove the document, while the file store answers.
+	again, goneErr := s.WorkingSource(ctx, a, name)
+	if err != nil || goneErr != nil || again.Key != file.Key || offset > len(data) {
+		denyWorkerNotes(w)
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkerDocument{Data: data[offset:min(len(data), offset+projectsfolder.SourceReadBytes)], Size: file.Size, SHA256: file.SHA256})
+}
+
+// WorkerDocument is one piece of a document of a ticket.
+type WorkerDocument struct {
+	Data   []byte `json:"data"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
 func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store RemoteWorkerStore, jobID string) {
 	var req struct {
 		remoteAttemptRequest
@@ -143,6 +208,7 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 		Previous string `json:"previous"`
 		Before   bool   `json:"before"`
 		Cursor   string `json:"cursor,omitempty"`
+		Check    bool   `json:"check"`
 	}
 	if !decodeRemoteWorkerJSON(w, r, &req, maxRemoteWorkerRequestBytes) {
 		return
@@ -150,7 +216,7 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 	ctx := r.Context()
 	reader, supported := store.(readingStore)
 	attempt, ok := remoteAttemptHandle(jobID, req.remoteAttemptRequest)
-	if !ok || req.Before && req.Previous == "" || !req.Working && req.Previous != "" || req.Cursor != "" && !projectsfolder.ValidPagePath(req.Cursor) {
+	if !ok || req.Before && req.Previous == "" || !req.Working && (req.Previous != "" || req.Check) || req.Cursor != "" && !projectsfolder.ValidPagePath(req.Cursor) {
 		denyWorkerNotes(w)
 		return
 	}
@@ -170,7 +236,9 @@ func (h *Handler) remoteNotes(w http.ResponseWriter, r *http.Request, store Remo
 			return
 		}
 		allowed = func() bool { return s.CheckWorkingNotes(ctx, attempt) == nil }
-		if req.Previous != "" {
+		if req.Check {
+			// The answer stays empty. allowed decides below.
+		} else if req.Previous != "" {
 			pages, files, more, err = s.PreviousNotes(ctx, attempt, req.Previous, req.Cursor, "", req.Before)
 			if errors.Is(err, projectsfolder.ErrResultMissing) {
 				batch.Settled = true
@@ -250,6 +318,7 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 		remoteAttemptRequest
 		Notebook string `json:"notebook"`
 		Working  bool   `json:"working"`
+		Document bool   `json:"document"`
 		File     string `json:"file"`
 		Previous string `json:"previous"`
 		Offset   int    `json:"offset"`
@@ -260,8 +329,16 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 	ctx := r.Context()
 	reader, supported := store.(readingStore)
 	attempt, ok := remoteAttemptHandle(jobID, req.remoteAttemptRequest)
-	if !ok || !req.Working && req.Previous != "" || !projectsfolder.ValidPictureName(req.File) || req.Offset < 0 {
+	valid := projectsfolder.ValidPictureName
+	if req.Document {
+		valid = projectsfolder.ValidSourceName
+	}
+	if !ok || !req.Working && req.Previous != "" || req.Document && (!req.Working || req.Notebook != "" || req.Previous != "") || !valid(req.File) || req.Offset < 0 {
 		denyWorkerNotes(w)
+		return
+	}
+	if req.Document {
+		h.sendDocument(w, r, store, attempt, req.File, req.Offset)
 		return
 	}
 	var data []byte

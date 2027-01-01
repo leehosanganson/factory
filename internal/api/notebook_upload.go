@@ -307,7 +307,13 @@ func (h *Handler) addStoredFile(w http.ResponseWriter, r *http.Request, person v
 			name, err = stored, nil
 		}
 	} else if err == nil && in.Done {
-		if name, err = h.storeNoteFile(ctx, person, id, in.File, data); err == nil {
+		publish := func(file restjobs.NoteFile) error {
+			if !person.fresh().CanOpen(id.notebook) {
+				return missingNoteFile
+			}
+			return h.notes.PublishNoteFile(ctx, file.Key)
+		}
+		if name, err = h.storeNoteFile(ctx, publish, id, in.File, data); err == nil {
 			h.noteUploads.keepAnswer(id, in, name)
 		}
 	}
@@ -322,7 +328,8 @@ func (h *Handler) addStoredFile(w http.ResponseWriter, r *http.Request, person v
 	writeJSON(w, http.StatusOK, map[string]any{"file": name, "size": size, "done": in.Done})
 }
 
-func (h *Handler) storeNoteFile(ctx context.Context, person viewer, id noteUploadID, name string, data []byte) (string, error) {
+// storeNoteFile calls publish once the bytes are stored. That can take a while, so publish checks the access again.
+func (h *Handler) storeNoteFile(ctx context.Context, publish func(restjobs.NoteFile) error, id noteUploadID, name string, data []byte) (string, error) {
 	f := restjobs.NoteFile{Notebook: id.notebook, Kind: id.kind, Name: name, MediaType: sourceType(name), Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
 	if id.kind == restjobs.NotePicture {
 		f.MediaType = projectsfolder.PictureContentType(name)
@@ -348,10 +355,7 @@ func (h *Handler) storeNoteFile(ctx context.Context, person viewer, id noteUploa
 			if err = h.config.FileStore.Put(ctx, pending.Key, bytes.NewReader(data), f.Size, f.SHA256); err != nil {
 				return "", fileUnavailable("added")
 			}
-			if !person.fresh().CanOpen(id.notebook) {
-				return "", missingNoteFile
-			}
-			err = h.notes.PublishNoteFile(ctx, pending.Key)
+			err = publish(pending)
 		}
 		if !errors.Is(err, restjobs.ErrNoteFileExists) {
 			return final, err

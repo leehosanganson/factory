@@ -396,12 +396,15 @@ func TestPostgresTheDatabaseOverrulesFolderReports(t *testing.T) {
 	}
 }
 
-func workingClaim(h *Handler, id, worker, boot string) *httptest.ResponseRecorder {
+func workingClaim(h *Handler, id, worker, boot string, able ...string) *httptest.ResponseRecorder {
 	body := fmt.Sprintf(`{"claim_id":%q,"worker_id":%q,"boot_id":%q,"repositories":["widget"],"thread_sessions":true,"execution_ready":true}`, id, worker, boot)
 	req := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 	req.Header.Set("Factory-Working-Notes", "1")
+	for _, header := range able {
+		req.Header.Set(header, "1")
+	}
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	return w
@@ -416,14 +419,8 @@ func TestPostgresWorkingClaims(t *testing.T) {
 	if got := claimFolderJob(s.handler, "old"); got.Code != 204 {
 		t.Fatal(got.Code)
 	}
-	if wait := s.handler.placeWait("", "", "plan"); !strings.Contains(wait, "helper") {
+	if wait := s.handler.placeWait("", "", "plan", nil); !strings.Contains(wait, "helper") {
 		t.Fatal(wait)
-	}
-	for _, extra := range []string{`"sources":["report.pdf"]`, `"web_research":true`} {
-		r := principalRequest(s.handler, "POST", "/v1/threads", `{"repository":"plan","task":"Draft",`+extra+"}", namedPrincipalToken("admin"))
-		if r.Code != 400 || !strings.Contains(r.Body.String(), unsupportedNoteWork) {
-			t.Fatal(r.Code, r.Body)
-		}
 	}
 	claimed := make(chan string, 2)
 	for _, worker := range []string{"east", "west"} {
@@ -494,13 +491,13 @@ func TestPostgresWorkingPinnedAgent(t *testing.T) {
 	if code := claim("one", ""); code != 204 {
 		t.Fatal("old Worker", code)
 	}
-	if wait := h.placeWait("", id, "plan"); !strings.Contains(wait, "Waiting for a helper") {
+	if wait := h.placeWait("", id, "plan", nil); !strings.Contains(wait, "Waiting for a helper") {
 		t.Fatal(wait)
 	}
 	if code := claim("one", "0"); code != 204 {
 		t.Fatal("old image", code)
 	}
-	if wait := h.placeWait("", id, "plan"); !strings.Contains(wait, "sandbox image") {
+	if wait := h.placeWait("", id, "plan", nil); !strings.Contains(wait, "sandbox image") {
 		t.Fatal(wait)
 	}
 	if code := claim("one", "1"); code != 200 {

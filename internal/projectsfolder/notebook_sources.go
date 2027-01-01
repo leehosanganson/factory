@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -27,6 +28,10 @@ const (
 	MaxSourceBytes = 20 << 20
 	// MaxHandOffSources is how many sources one hand-off may name.
 	MaxHandOffSources = 10
+	// MaxWebSources is the most web pages Factory saves for one run.
+	MaxWebSources = 10
+	// SourceReadBytes is the size of a piece in which a Worker fetches a document from the Controller.
+	SourceReadBytes = 2 << 20
 	// MaxListedSources is how many entries of the sources folder a list looks at and returns.
 	MaxListedSources = 200
 	// sourceSniffBytes is how much of a text source is checked for NUL bytes.
@@ -260,6 +265,37 @@ func checkSourceHead(head []byte, file string) error {
 		return ErrSourceUnsupported
 	}
 	return nil
+}
+
+// WebSourceName names a web page that Factory saves for a run. The run's ID keeps the pages of two runs apart.
+func WebSourceName(job string, n int) string {
+	return fmt.Sprintf("web-%s-%d.md", job[:min(len(job), 8)], n)
+}
+
+// SourceCopy returns what the agent reads of a whole source, to be saved as SourceCopyName: the file itself, or the text
+// of a Word file after a line naming it.
+func SourceCopy(file string, data []byte) ([]byte, error) {
+	if !ValidSourceName(file) {
+		return nil, ErrBadSourceName
+	}
+	if len(data) > MaxSourceBytes {
+		return nil, ErrSourceTooLarge
+	}
+	if err := checkSourceHead(data[:min(len(data), sourceSniffBytes)], file); err != nil {
+		return nil, err
+	}
+	if !isWordSource(file) {
+		return data, nil
+	}
+	text, err := wordSourceText(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, err
+	}
+	copied := []byte(wordCopyHeader(file) + text)
+	if len(copied) > MaxSourceBytes {
+		return nil, ErrSourceTooLarge
+	}
+	return copied, nil
 }
 
 // copySource copies one checked source to dest, writing at most MaxSourceBytes. A Word file is written as

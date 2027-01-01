@@ -638,7 +638,7 @@ func (h *Handler) serveNotebook(w http.ResponseWriter, r *http.Request, caller r
 			writePageAnswer(w, nil, err)
 			return
 		} else if len(homes) > 0 && !homes[0].Copying {
-			writeNotebookAnswer(w, data)
+			writeNotebookAnswer(w, withReviewField(data, "web_research", h.webResearchError(r.Context(), route.name) == ""))
 			return
 		}
 		data = withReviewField(data, "web_research", h.webResearchError(r.Context(), route.name) == "")

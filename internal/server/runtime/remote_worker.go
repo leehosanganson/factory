@@ -321,7 +321,7 @@ func newRemoteWorkerClient(config restserver.RemoteWorkerConfig, secret []byte) 
 	}
 	client := &remoteWorkerClient{baseURL: strings.TrimRight(parsed.String(), "/"), workerID: config.WorkerID, formerWorkerIDs: config.FormerWorkerIDs, repositories: repositories, threadSessions: threadSessions, harnessRuns: newHarnessRuns(configuredNativeHarnesses(config)), secret: string(secret), client: &http.Client{Transport: transport, Timeout: remoteWorkerHTTPTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	client.folderProjects = config.ProjectsFolder != ""
-	if client.folderProjects && threadSessions && config.WebResearch.On() {
+	if threadSessions && config.WebResearch.On() {
 		researcher, err := webresearch.New(config.WebResearch, log.Default())
 		if err != nil {
 			return nil, err
@@ -369,6 +369,10 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Database-Notes", "1")
 		if c.offersWorkingNotes() {
 			req.Header.Set("Factory-Working-Notes", "1")
+			req.Header.Set("Factory-Note-Sources", "1")
+			if c.research != nil {
+				req.Header.Set("Factory-Note-Research", "1")
+			}
 		} else if c.threadSessions {
 			req.Header.Set("Factory-Working-Notes", "0")
 		}
@@ -388,8 +392,13 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		c.delivery.Store(res.Header.Get("Factory-Delivery") == "1")
 		c.secretCheck.Store(c.delivery.Load() && res.Header.Get("Factory-Secret-Check") == "1")
 	}
-	data, err := io.ReadAll(io.LimitReader(res.Body, remoteWorkerResponseLimit+1))
-	if err != nil || len(data) > remoteWorkerResponseLimit {
+	limit := remoteWorkerResponseLimit
+	if strings.HasSuffix(path, "/note-file") {
+		// Base64 makes a piece a third longer.
+		limit = max(limit, projectsfolder.SourceReadBytes/3*4+4<<10)
+	}
+	data, err := io.ReadAll(io.LimitReader(res.Body, int64(limit)+1))
+	if err != nil || len(data) > limit {
 		return res.StatusCode, remoteWorkerRetryableError{err: errors.New("remote Worker response transport failed")}
 	}
 	if res.StatusCode >= 500 || res.StatusCode == http.StatusTooManyRequests {

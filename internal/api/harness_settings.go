@@ -243,6 +243,8 @@ type workerIsolation struct {
 	movePR       bool
 	ticketStart  bool
 	workingNotes bool
+	// noteSources and noteResearch say that it can also use documents and web pages for notes in the database.
+	noteSources, noteResearch bool
 	// oldNotesImage says that only the Worker's sandbox image keeps it from working on notes in the database.
 	oldNotesImage bool
 }
@@ -897,22 +899,37 @@ func (h *Handler) folderWorkers() (workers []string) {
 	return workers
 }
 
-// placeWait says why no computer takes a queued run now, although its agent is ready.
-func (h *Handler) placeWait(job, agent, project string) string {
+// placeWait says why no computer takes a queued run now, although its agent is ready. read gives what the run asks for,
+// as far as the person may see it. It is called only for notes in the database, and nil leaves that out.
+func (h *Handler) placeWait(job, agent, project string, read func() (restjobs.Snapshot, error)) string {
 	switch h.refuseInDatabase(context.Background(), project) {
 	case errNotebookMoving:
 		return "These notes are being moved. The ticket will start after the move."
 	case errNotebookNotAvailable:
 		limited, sandbox := h.limitedProject(project), h.sandboxWait(project)
+		var sources, research bool
+		if read != nil {
+			if run, err := read(); err == nil {
+				sources, research = len(run.Request.Sources) > 0, run.Request.WebResearch
+			}
+		}
 		h.harness.mu.Lock()
 		defer h.harness.mu.Unlock()
-		paused, image := false, false
+		paused, image, oldSources, noResearch := false, false, false, false
 		for id, w := range h.harness.isolation {
 			if !h.workerThereLocked(id) || w.offer == nil || limited && !w.sandboxed || len(w.offer.agents) == 0 || agent != "" && !slices.Contains(w.offer.agents, agent) {
 				continue
 			}
 			if !w.workingNotes {
 				image = image || w.oldNotesImage
+				continue
+			}
+			if sources && !w.noteSources {
+				oldSources = true
+				continue
+			}
+			if research && !w.noteResearch {
+				noResearch = true
 				continue
 			}
 			if !h.harness.compute[id].paused {
@@ -923,6 +940,12 @@ func (h *Handler) placeWait(job, agent, project string) string {
 		if paused {
 			return computePausedWait
 		}
+		if oldSources {
+			return "Update Factory's helper to use documents with these notes."
+		}
+		if noResearch {
+			return "Waiting for a helper that can search the web."
+		}
 		if image {
 			return "Update the sandbox image for Factory's helper to work on these notes."
 		}
@@ -931,12 +954,25 @@ func (h *Handler) placeWait(job, agent, project string) string {
 	return cmp.Or(h.filesWait(job, agent, project), h.sandboxWait(project), h.pausedWait(agent, project))
 }
 
+// noteResearchOffered says whether a connected Worker can search the web for a ticket on these database notes.
+func (h *Handler) noteResearchOffered(project string) bool {
+	limited := h.limitedProject(project)
+	h.harness.mu.Lock()
+	defer h.harness.mu.Unlock()
+	for id, w := range h.harness.isolation {
+		if w.noteResearch && (!limited || w.sandboxed) && h.workerThereLocked(id) {
+			return true
+		}
+	}
+	return false
+}
+
 // waitingRun adds placeWait to what waitingFor said about a run.
 func (h *Handler) waitingRun(job restjobs.Snapshot, waiting string) string {
 	if waiting != "" || job.Status != restjobs.StatusQueued || job.CancellationRequested {
 		return waiting
 	}
-	return h.placeWait(job.ID, job.Request.Agent, job.Request.Repository)
+	return h.placeWait(job.ID, job.Request.Agent, job.Request.Repository, func() (restjobs.Snapshot, error) { return job, nil })
 }
 
 // isolationLocked returns where the named agent runs, or "" when no Worker

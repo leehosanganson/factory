@@ -568,12 +568,14 @@ func (s *PostgresStore) PublishNoteFile(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	return s.changeNotebook(ctx, file.Notebook, func(tx *sql.Tx) error {
-		if err := checkNoteFileRoom(ctx, tx, file); err != nil {
-			return err
-		}
-		return makeFileReady(ctx, tx, file, "pending")
-	})
+	return s.changeNotebook(ctx, file.Notebook, func(tx *sql.Tx) error { return publishNoteFile(ctx, tx, file) })
+}
+
+func publishNoteFile(ctx context.Context, tx *sql.Tx, file NoteFile) error {
+	if err := checkNoteFileRoom(ctx, tx, file); err != nil {
+		return err
+	}
+	return makeFileReady(ctx, tx, file, "pending")
 }
 
 func makeFileReady(ctx context.Context, tx *sql.Tx, file NoteFile, from string) error {

@@ -33,12 +33,7 @@ func (c *remoteWorkerClient) prepareWebSources(ctx context.Context, root, alias,
 		if ctx.Err() != nil {
 			break
 		}
-		name := fmt.Sprintf("web-%s-%d.md", jobID[:8], i+1)
-		title := strings.Join(strings.Fields(page.Title), " ")
-		if title == "" {
-			title = "Web page"
-		}
-		data := []byte(fmt.Sprintf("# %s\n\nURL: %s\n\nRetrieved: %s\n\n%s\n", title, page.URL, page.Retrieved.UTC().Format(time.RFC3339), page.Text))
+		name, data := projectsfolder.WebSourceName(jobID, i+1), webPageSource(page)
 		upload, err := newRemoteClaimID(rand.Reader)
 		if err != nil {
 			break
@@ -60,4 +55,12 @@ func (c *remoteWorkerClient) prepareWebSources(ctx context.Context, root, alias,
 		names = append(names, name)
 	}
 	return names, !hasSources
+}
+
+func webPageSource(page webresearch.Page) []byte {
+	title := strings.Join(strings.Fields(page.Title), " ")
+	if title == "" {
+		title = "Web page"
+	}
+	return []byte(fmt.Sprintf("# %s\n\nURL: %s\n\nRetrieved: %s\n\n%s\n", title, page.URL, page.Retrieved.UTC().Format(time.RFC3339), page.Text))
 }

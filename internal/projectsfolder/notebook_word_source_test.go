@@ -232,3 +232,31 @@ func TestAddSourceAcceptsAWordFileAndRefusesOneItCannotRead(t *testing.T) {
 		t.Fatalf("Budget.DOCX refused: %q", SourceNameProblem("Budget.DOCX"))
 	}
 }
+
+func TestSourceCopy(t *testing.T) {
+	word := budgetDocx(t)
+	for _, test := range []struct {
+		name, file string
+		data       []byte
+		err        error
+	}{
+		{"text", "a.txt", []byte("words"), nil},
+		{"empty", "a.txt", nil, nil},
+		{"Word", "Budget.docx", word, nil},
+		{"broken Word", "a.docx", []byte("PK\x03\x04broken"), ErrSourceWordUnreadable},
+		{"not what its name says", "a.pdf", []byte("words"), ErrSourceUnsupported},
+		{"bad name", "../a.txt", []byte("words"), ErrBadSourceName},
+		{"too large", "a.txt", make([]byte, MaxSourceBytes+1), ErrSourceTooLarge},
+	} {
+		got, err := SourceCopy(test.file, test.data)
+		if err != test.err {
+			t.Errorf("%s: %v, want %v", test.name, err, test.err)
+		} else if err == nil && test.file == "Budget.docx" {
+			if !strings.HasPrefix(string(got), wordCopyHeader(test.file)) || bytes.Contains(got, []byte("PK")) {
+				t.Errorf("%s: %.80q", test.name, got)
+			}
+		} else if err == nil && !bytes.Equal(got, test.data) {
+			t.Errorf("%s: %.80q", test.name, got)
+		}
+	}
+}

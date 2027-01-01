@@ -412,6 +412,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		return
 	}
 	workingNotes := request.ThreadSessions && r.Header.Get("Factory-Working-Notes") == "1" && h.notes != nil
+	noteSources := workingNotes && r.Header.Get("Factory-Note-Sources") == "1"
+	noteResearch := workingNotes && r.Header.Get("Factory-Note-Research") == "1"
 	// A Worker that cannot run anything yet is connected too, and limiting a project asks what every one of them says.
 	h.harness.mu.Lock()
 	kept := h.recordSandboxedLocked(request.WorkerID, request.Sandboxed, request.FolderProjects, request.ReadyAgents, request.FormerWorkerIDs...)
@@ -429,7 +431,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.continuePR = canContinue
 			worker.updatePR = canUpdate && request.ThreadSessions
 			worker.movePR = canMoveReview
-			worker.workingNotes = workingNotes
+			worker.workingNotes, worker.noteSources, worker.noteResearch = workingNotes, noteSources, noteResearch
 			worker.oldNotesImage = r.Header.Get("Factory-Working-Notes") == "0"
 			worker.ticketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 			if r.Header.Get("Factory-Steps") == "1" {
@@ -495,7 +497,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			folders.ResearchNotebooks = nil
 		}
 	}
-	folders.WorkingNotes = workingNotes
+	folders.WorkingNotes, folders.NoteSources, folders.NoteResearch = workingNotes, noteSources, noteResearch
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
 	folders.TicketFiles = request.ThreadSessions && r.Header.Get("Factory-Ticket-Files") == "1"
@@ -561,7 +563,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.TicketFiles || folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.WorkingNotes || folders.TicketFiles || folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -655,7 +657,8 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 		return
 	}
-	if (len(claim.Job.Request.Sources) > 0 && !request.NotebookSources) || (claim.Job.Request.WebResearch && (!request.WebResearch || folderProject == nil)) {
+	// The claim itself never gives a Worker a run on database notes with documents or web research that it cannot use.
+	if !claim.WorkingNotes && (len(claim.Job.Request.Sources) > 0 && !request.NotebookSources || claim.Job.Request.WebResearch && (!request.WebResearch || folderProject == nil)) {
 		// An older Worker would run the hand-off without its sources, so the job fails here instead.
 		evidence := restjobs.VerificationEvidence{Failure: restjobs.FailureStart, Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}}
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, evidence); err != nil {

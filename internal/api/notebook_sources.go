@@ -9,14 +9,17 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-const unsupportedNoteWork = "Tickets for these notes cannot use documents or web research yet."
+const webResearchOff = "Web research is not turned on. Ask an admin."
 
 func (h *Handler) webResearchError(ctx context.Context, name string) string {
 	if h.refuseInDatabase(ctx, name) == errNotebookNotAvailable {
-		return unsupportedNoteWork
+		if !h.noteResearchOffered(name) {
+			return webResearchOff
+		}
+		return ""
 	}
 	if !h.folders.offersWebResearch(name) {
-		return "Web research is not turned on. Ask an admin."
+		return webResearchOff
 	}
 	ready, err := h.claimableFolderNames(ctx)
 	if err != nil {
@@ -29,14 +32,17 @@ func (h *Handler) webResearchError(ctx context.Context, name string) string {
 }
 
 // notebookSourcesError checks the sources a new hand-off names, and returns the plain refusal or "".
-// Sources are only for a ready notebook, at most projectsfolder.MaxHandOffSources distinct flat file names.
-// The Worker checks each file again on disk before the agent starts.
+// Sources are only for a ready notebook or for notes in the database, at most projectsfolder.MaxHandOffSources distinct flat file names.
+// The Worker checks each file again before the agent starts.
 func (h *Handler) notebookSourcesError(ctx context.Context, request restjobs.Request) string {
 	if len(request.Sources) == 0 {
 		return ""
 	}
 	if h.refuseInDatabase(ctx, request.Repository) == errNotebookNotAvailable {
-		return unsupportedNoteWork
+		if message := sourceNamesError(request.Sources); message != "" {
+			return message
+		}
+		return h.storedSourcesError(ctx, request)
 	}
 	notebooks := h.readyNotebookNames(ctx)
 	if notebooks == nil {
@@ -48,11 +54,29 @@ func (h *Handler) notebookSourcesError(ctx context.Context, request restjobs.Req
 	if !h.folders.takesSources() {
 		return "Factory's helper for this notebook is too old to give the agent sources. Update it, or hand off without sources."
 	}
-	if len(request.Sources) > projectsfolder.MaxHandOffSources {
+	return sourceNamesError(request.Sources)
+}
+
+// storedSourcesError checks the documents of notes in the database. A ticket waits for a Worker that can use them.
+func (h *Handler) storedSourcesError(ctx context.Context, request restjobs.Request) string {
+	files, err := h.notes.ReadyNoteFiles(ctx, request.Repository)
+	if err != nil || h.config.FileStore == nil {
+		return "The documents cannot be checked right now. Try again in a moment."
+	}
+	for _, source := range request.Sources {
+		if !slices.ContainsFunc(files, func(f restjobs.NoteFile) bool { return f.Kind == restjobs.NoteSource && f.Name == source }) {
+			return "A document is no longer there. Open the ticket form again and choose your documents."
+		}
+	}
+	return ""
+}
+
+func sourceNamesError(sources []string) string {
+	if len(sources) > projectsfolder.MaxHandOffSources {
 		return fmt.Sprintf("Choose at most %d sources.", projectsfolder.MaxHandOffSources)
 	}
 	seen := map[string]bool{}
-	for _, source := range request.Sources {
+	for _, source := range sources {
 		if !projectsfolder.ValidSourceName(source) || seen[source] {
 			return projectsfolder.ErrBadSourceName.Error()
 		}

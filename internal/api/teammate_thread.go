@@ -73,7 +73,7 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 	if holds {
 		row.UpdatedBy = h.changerName(thread.UpdatedBy, callerID)
 	}
-	h.setLatestJob(&row, thread, mine, holds)
+	h.setLatestJob(&row, thread, callerID, mine, holds)
 	return teammateThreadRow{dashboardThreadResponse: row, Mine: holds}
 }
 
@@ -105,7 +105,7 @@ func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, 
 		row.GitHubNumber = row.GitHub.Number
 	}
 	row.Project = restjobs.ThreadRepository(snapshot)
-	h.setLatestJob(&row.dashboardThreadResponse, summary, false, false)
+	h.setLatestJob(&row.dashboardThreadResponse, summary, callerID, false, false)
 	h.setTicketFields(&row.dashboardThreadResponse, "", snapshot.Thread.Agent, false)
 	return teammateThreadDetailResponse{Thread: row, Jobs: jobs, ReadOnly: true}
 }

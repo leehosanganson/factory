@@ -44,6 +44,8 @@ const (
 	FailureWorker             Failure = "worker_lost"
 	FailureSandbox            Failure = "sandbox"
 	FailureAccess             Failure = "access"
+	FailureDocument           Failure = "document"
+	FailureOldCombine         Failure = "old_combine"
 	FailureUnknown            Failure = "unknown"
 )
 
@@ -86,6 +88,8 @@ var failureReasons = map[Failure]string{
 	FailureWorker:             "Factory lost contact with its helper, the program that runs the agents.",
 	FailureSandbox:            "The sandbox or AI service was unavailable.",
 	FailureAccess:             "The person this run was for can no longer open this project.",
+	FailureDocument:           "Factory could not open every document of this ticket, so the agent did not start. Check the documents and make the ticket again.",
+	FailureOldCombine:         "These notes moved before this change could be combined. The notes were not changed. Ask for the change again in a new ticket.",
 	FailureUnknown:            "Factory does not know why this run failed.",
 }
 

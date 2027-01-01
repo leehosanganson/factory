@@ -562,7 +562,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 			if moving || database != claim.WorkingNotes {
 				return AttemptClaim{}, ErrStaleAttempt
 			}
-			if claim.WorkingNotes && !folders.WorkingNotes {
+			if claim.WorkingNotes && (!folders.WorkingNotes || len(snap.Request.Sources) > 0 && !folders.NoteSources || snap.Request.WebResearch && !folders.NoteResearch) {
 				return AttemptClaim{}, ErrRemoteClaimConflict
 			}
 			if threadSessions {
@@ -648,6 +648,9 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 	if _, err = tx.ExecContext(ctx, "LOCK TABLE factory_notebook_homes IN SHARE MODE"); err != nil {
 		return AttemptClaim{}, postgresClaimContextError(ctx, "lock notebook homes")
 	}
+	if err := s.refuseOldCombines(ctx, tx); err != nil {
+		return AttemptClaim{}, err
+	}
 	var missing, workingNotes bool
 	var ticketStart int
 	var review RemotePublicationPolicy
@@ -680,8 +683,8 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
 				AND (j.request_json::jsonb->>'reply' IS NULL OR j.created_at < $10
 					OR NOT (j.request_json::jsonb->>'agent'=ANY($9::text[])))
 				AND COALESCE(home.state,'ready')='ready'
-                AND CASE WHEN home.home='database' THEN $18 AND j.request_json::jsonb->>'web_research' IS DISTINCT FROM 'true'
-                    AND j.request_json::jsonb->>'sources' IS NULL AND j.request_json::jsonb->>'combine' IS NULL
+                AND CASE WHEN home.home='database' THEN $18 AND ($19 OR j.request_json::jsonb->>'sources' IS NULL)
+                    AND ($20 OR j.request_json::jsonb->>'web_research' IS DISTINCT FROM 'true') AND j.request_json::jsonb->>'combine' IS NULL
                     ELSE j.request_json::jsonb->>'repository'=ANY(CASE WHEN j.request_json::jsonb->>'web_research'='true'
                     THEN $4::text[] ELSE $1::text[] END) END
 				AND (COALESCE(j.request_json::jsonb->>'agent','')='' OR j.request_json::jsonb->>'agent'=ANY($3::text[]))
@@ -701,7 +704,7 @@ func (s *PostgresStore) claimNextContext(ctx context.Context, attemptAware bool,
                     AND result.provider_json::jsonb->>'provider'='github')))
                  OR ((($15 AND files.missing) OR j.request_json::jsonb->>'agent'=ANY($13::text[])) AND `+postgresFreeFiles+`))))
 				ORDER BY j.queue_sequence LIMIT 1 FOR UPDATE OF j SKIP LOCKED`, postgresTextArray(repositories), threadSessions, postgresTextArray(agentNames), postgresTextArray(folders.ResearchNotebooks), after, postgresTextArray(folders.Notebooks), postgresTextArray(append([]string{workerID}, folders.FormerWorkerIDs...)), folders.HandIn && threadSessions,
-				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
+				postgresTextArray(folders.SkipReplies), folders.ReplyCutoff, postgresTextArray(destinations), string(policies), postgresTextArray(folders.MovedAgents), len(folders.ReviewDestinations) > 0, folders.TicketStart, folders.TicketSteps && threadSessions, folders.ContinuePR, folders.WorkingNotes && threadSessions, folders.NoteSources, folders.NoteResearch).Scan(&id, &sequence, &requestedAgent, &source, &missing, &project, &ticketStart, &workingNotes)
 		}
 		return id, sequence, err
 	})
@@ -931,7 +934,11 @@ func (s *PostgresStore) ClaimRemoteAttemptWithHarness(ctx context.Context, claim
 
 // FolderEligibility is what the Worker reports now, not its fixed capabilities.
 type FolderEligibility struct {
-	WorkingNotes       bool
+	WorkingNotes bool
+	// NoteSources and NoteResearch say that the Worker can also give the agent the documents and web pages of a ticket
+	// whose notes are in the database.
+	NoteSources        bool
+	NoteResearch       bool
 	TicketSteps        bool
 	TicketFiles        bool
 	TicketStart        bool
@@ -2196,6 +2203,35 @@ func (s *PostgresStore) cancelTx(ctx context.Context, tx *sql.Tx, id string) err
 		}
 	default:
 		return ErrInvalidTransition
+	}
+	return nil
+}
+
+// refuseOldCombines ends the runs that were to combine a result with notes that have since moved to the database. Only
+// the old folder has that result, and the Controller combines changes to database notes itself, so none can ever start.
+func (s *PostgresStore) refuseOldCombines(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `SELECT j.id FROM factory_jobs j JOIN factory_notebook_homes home ON home.notebook=j.request_json::jsonb->>'repository'
+ WHERE j.status='queued' AND home.home='database' AND home.state='ready' AND j.request_json::jsonb->>'combine' IS NOT NULL
+ ORDER BY j.queue_sequence FOR UPDATE OF j SKIP LOCKED`)
+	if err != nil {
+		return postgresClaimContextError(ctx, "read old combines")
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return postgresClaimContextError(ctx, "read old combines")
+		}
+		ids = append(ids, id)
+	}
+	if rows.Err() != nil {
+		return postgresClaimContextError(ctx, "read old combines")
+	}
+	for _, id := range ids {
+		if err := s.refuseQueuedRun(ctx, tx, id, FailureOldCombine); err != nil {
+			return err
+		}
 	}
 	return nil
 }
