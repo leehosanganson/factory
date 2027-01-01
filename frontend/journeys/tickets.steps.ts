@@ -98,7 +98,8 @@ When('I undo the removal', async ({ page }) => {
   await review(page).getByRole('button', { name: 'Undo', exact: true }).click();
 });
 When('I keep the result', async ({ page }) => {
-  await page.getByRole('button', { name: 'Approve these changes', exact: true }).click();
+  // Changes to notes are kept one by one, and then confirmed.
+  await page.getByRole('button', { name: /^(Approve these changes|Confirm)$/ }).click();
 });
 When('I read the changes from the first line', async ({ page }) => {
   await review(page).getByRole('link', { name: 'Review changes', exact: true }).click();

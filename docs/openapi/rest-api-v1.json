@@ -907,6 +907,7 @@
       "post": {
         "operationId": "createANotebook",
         "summary": "Create a notebook",
+        "description": "With PostgreSQL the notebook is made in the database, and no Worker has to be connected. With another store a Worker makes a folder, so the answers 409 worker_outdated, 503 without a Worker and 504 come only there. Each request makes a notebook of its own.",
         "security": [{"dashboardSession": []}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateANotebookInput"}}}},
         "responses": {

@@ -1,4 +1,4 @@
-// Seed an existing database notebook until the import command is available.
+// Seed a database notebook with notes that the browser would take long to write.
 package main
 
 import (

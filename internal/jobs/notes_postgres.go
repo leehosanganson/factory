@@ -10,7 +10,7 @@ import (
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
 
-func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title string) error {
+func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title string, pages ...projectsfolder.NotebookTemplatePage) error {
 	if !projectsfolder.ValidName(notebook) {
 		return projectsfolder.ErrBadName
 	}
@@ -20,14 +20,29 @@ func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title stri
 	if err := s.checkLiveOpen(); err != nil {
 		return err
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES($1,$2,'database','ready',$3) ON CONFLICT DO NOTHING`, notebook, title, time.Now().UnixMicro())
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, `INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES($1,$2,'database','ready',$3) ON CONFLICT DO NOTHING`, notebook, title, time.Now().UnixMicro())
 	if err != nil {
 		return err
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
-		return ErrNotebookExists
+		return errors.Join(ErrNotebookExists, err)
 	}
-	return nil
+	var names []string
+	for _, page := range pages {
+		if err := errors.Join(checkNoteText(page.Content), checkNoteName(page.Path, names)); err != nil {
+			return err
+		}
+		names = append(names, page.Path)
+		if _, err := putNote(ctx, tx, Note{NoteRef: NoteRef{notebook, newNoteID()}}, page.Path, page.Content, "create", 0, NoteChange{Actor: projectsfolder.ActorFactory, Summary: "Notebook created"}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *PostgresStore) NotebookTitle(ctx context.Context, notebook string) (string, bool, error) {

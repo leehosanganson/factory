@@ -101,6 +101,31 @@ Then('{string} is linked from {string}', async ({ page }, title: string, from: s
   await expect(page.getByRole('region', { name: 'Linked from' }).getByRole('link', { name: new RegExp(from) })).toBeVisible();
 });
 
+// A scenario has a Worker only when one of its steps starts it, so this step checks that none of them did.
+Given('no computer is connected', async ({ page, factory }) => {
+  const workers = await page.request.get(factory.url + '/ui/api/v1/harness');
+  expect((await workers.json()).worker_online).toBe(false);
+});
+When('I start the notes {string}', async ({ page }, title: string) => {
+  await page.getByRole('button', { name: 'Add an asset', exact: true }).click();
+  await page.getByRole('button', { name: 'Start notes', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Start notes', exact: true });
+  await form.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
+  await page.keyboard.press('Enter');
+  await expect(pageText(page)).toBeVisible();
+});
+When('I load the page again', async ({ page }) => {
+  await wordsSaved(page);
+  await page.reload();
+  await expect(pageText(page)).toBeVisible();
+});
+Then('{string} is in the list of projects', async ({ page }, name: string) => {
+  const list = page.getByRole('navigation').getByRole('link', { name, exact: true });
+  if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(list.first()).toBeVisible();
+  if (page.viewportSize()!.width < 600) await page.keyboard.press('Escape');
+});
+
 When('I leave the note', ({ page }) => openPage(page, 'Board'));
 When('I change the note {string} to {string}', async ({ page }, title: string, words: string) => {
   await closeTicket(page);

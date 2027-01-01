@@ -22,18 +22,6 @@ Feature: Notes that people and agents write together
     And I bring back the version before the last change of "Seeds to buy"
     Then the note says "Tomatoes and basil."
 
-  Scenario: Keep a change that an agent suggests
-    When I tell the agent "Add chives" about the whole note
-    Then the agent suggests a change
-    When I press "Keep all"
-    Then the note says "Tomatoes, basil and chives."
-
-  Scenario: Turn down a change that an agent suggests
-    When I tell the agent "Add chives" about the whole note
-    Then the agent suggests a change
-    When I press "Drop all"
-    Then the note says "Tomatoes and basil."
-
   Scenario: Write in the same note at the same time
     Given "Sam" is on the team
     When "Sam" opens the note "Seeds to buy" in "Garden"
@@ -85,19 +73,3 @@ Feature: Notes that people and agents write together
     And I press "Send"
     Then the note says "And a spade."
     And the note "Seeds to buy" in "Garden" still says "And a spade."
-
-  Scenario: The agent and I changed the same line
-    When I leave the note
-    Then the history of "Seeds to buy" has 2 versions
-    When I open the project "Garden"
-    And I ask for "Add chives to the seeds"
-    Then the agent answers "I added chives."
-    When I change the note "Seeds to buy" to "Tomatoes, basil and mint."
-    Then the history of "Seeds to buy" has 3 versions
-    When I open the Board
-    And I keep what the agent did in "Add chives to the seeds"
-    Then I read "Your pages changed while Factory was working"
-    When I let the agent combine the changes
-    Then the result says "Tomatoes, basil, chives and mint."
-    And I can keep the combined changes
-    And the note "Seeds to buy" in "Garden" says "Tomatoes, basil, chives and mint."

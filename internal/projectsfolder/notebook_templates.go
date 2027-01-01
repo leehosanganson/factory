@@ -11,8 +11,8 @@ import (
 //go:embed templates
 var notebookTemplateFiles embed.FS
 
-// notebookPageFile is one page a template starts a notebook with.
-type notebookPageFile struct {
+// NotebookTemplatePage is one page a template starts a notebook with.
+type NotebookTemplatePage struct {
 	Path    string
 	Content string
 }
@@ -32,9 +32,9 @@ func NotebookTemplateIDs() []string {
 	return ids
 }
 
-// notebookTemplatePages returns a template's pages. The template ID must be one of the
+// NotebookTemplatePages returns a template's pages. The template ID must be one of the
 // embedded templates, so the ID never names a path outside them.
-func notebookTemplatePages(id string) ([]notebookPageFile, error) {
+func NotebookTemplatePages(id string) ([]NotebookTemplatePage, error) {
 	if !slices.Contains(NotebookTemplateIDs(), id) {
 		return nil, ErrUnknownTemplate
 	}
@@ -43,7 +43,7 @@ func notebookTemplatePages(id string) ([]notebookPageFile, error) {
 	if err != nil {
 		return nil, ErrUnknownTemplate
 	}
-	var pages []notebookPageFile
+	var pages []NotebookTemplatePage
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
 			continue
@@ -52,7 +52,7 @@ func notebookTemplatePages(id string) ([]notebookPageFile, error) {
 		if err != nil {
 			return nil, ErrUnknownTemplate
 		}
-		pages = append(pages, notebookPageFile{Path: notebookPagesDir + "/" + entry.Name(), Content: string(content)})
+		pages = append(pages, NotebookTemplatePage{Path: notebookPagesDir + "/" + entry.Name(), Content: string(content)})
 	}
 	if len(pages) == 0 {
 		return nil, ErrUnknownTemplate

@@ -487,6 +487,11 @@ export class Factory {
   }
 
   // A folder of code that its owner keeps in the projects folder of the computer.
+  // Notes in a folder on that computer, which is where they all were before the database kept them.
+  addNotesFolder(title: string) {
+    execFileSync('go', ['run', './frontend/journeys/testdata/folder.go', this.folder('projects'), title.toLowerCase(), title], { cwd: resolve(import.meta.dirname, '../..') });
+  }
+
   addCodeFolder(name: string) { this.repository(join('projects', name)); }
 
   commitCode(name: string) {

@@ -1,6 +1,6 @@
 # Storage design: nothing important lives only on a Worker
 
-Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, and PostgreSQL note tables/proposals exist; DB notebook creation/migration, cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
+Status: partly built (file store for downloads and work copies, Worker heartbeat grace and finished-ticket cleanup, and PostgreSQL note tables/proposals exist; migration of folder notebooks to the DB, cross-Worker continuation, cross-project note linking, and SQLite DB notes remain). Last checked: 2 January 2027.
 
 Companion to [target architecture](architecture.md). Shipped file-store settings are in [server configuration](../reference/server-storage.md#files).
 
@@ -8,7 +8,7 @@ Companion to [target architecture](architecture.md). Shipped file-store settings
 
 Target: a Worker may vanish at any moment, and only its running attempt is lost. Workers hold local copies only as caches.
 
-**Not true yet.** Until notebooks are in the database (step 2), a trial server must not hold notes that matter, unless its Worker is always on and its notebook folder is copied.
+**Not true yet.** Until older notebooks are in the database (step 2), a trial server must not hold notes that matter, unless its Worker is always on and its notebook folder is copied.
 
 | Home | Holds | Rationale |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Agreed, not built: new code projects need a code host; notes, files and tickets 
 ## Remaining order of work
 
 1. **Restart-resilient runs:** buffered late results and safe auto-close of expired runs without replay.
-2. **DB notebooks:** add create/move route and migration tool (PostgreSQL tables, proposals, pictures, sources, search, and Worker reading copies exist, but no route creates or moves a DB notebook). Agent runs that need a notebook folder do not work with DB notebooks yet.
+2. **DB notebooks:** new notebooks start in the DB with PostgreSQL. Still to do: move folder notebooks one at a time, with a migration tool.
 3. **Cross-project note links:** one shared row, never a copy; UI shows newly exposed users before confirmation; unlinking revokes access immediately.
 4. **Cross-Worker ticket continuation** from saved file-store work copies.
 5. **Retire folder notebooks** once SQLite servers also support DB notebooks.

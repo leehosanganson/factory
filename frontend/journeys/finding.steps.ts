@@ -6,6 +6,17 @@ async function searchFactory(page: Page, word: string) {
   await page.getByRole('combobox', { name: 'Search Factory', exact: true }).fill(word);
 }
 When('I search Factory for {string}', ({ page }, word: string) => searchFactory(page, word));
+// A word just written is found a second after the last key, so this searches until it is.
+When('I find the note {string} by the word {string}', async ({ page }, title: string, word: string) => {
+  const found = page.getByRole('option', { name: new RegExp(`^Note ${title}`) });
+  await page.keyboard.press('Control+k');
+  await expect(async () => {
+    await page.getByRole('combobox', { name: 'Search Factory', exact: true }).fill('');
+    await page.getByRole('combobox', { name: 'Search Factory', exact: true }).fill(word);
+    await expect(found).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 15_000 });
+  await found.click();
+});
 When('I write down the ID of the note', async ({ page, paper }) => {
   paper.id = (await page.getByRole('main').getByRole('button', { name: /^Copy A-\d+$/ }).getAttribute('aria-label'))!.replace('Copy ', '');
 });

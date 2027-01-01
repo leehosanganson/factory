@@ -18,8 +18,13 @@ When('I delete the project {string}', async ({ page }, name: string) => {
   await expect(page.getByText(`Deleted ${name}`)).toBeVisible();
 });
 When('I add the folder {string} to the project', async ({ page }, name: string) => {
-  await page.getByRole('button', { name: 'Add to project', exact: true }).click();
-  await page.getByRole('button', { name: 'Add folders', exact: true }).click();
+  // The computer tells about a new folder after a moment.
+  await expect(async () => {
+    await page.reload();
+    await page.getByRole('button', { name: 'Add to project', exact: true }).click();
+    await page.getByRole('button', { name: 'Add folders', exact: true }).click();
+    await expect(page.getByRole('option', { name })).toBeVisible({ timeout: 1000 });
+  }).toPass();
   await page.getByRole('option', { name }).click();
   await page.getByRole('button', { name: /^Add/ }).last().click();
   await expect(page.getByRole('main').getByRole('button', { name: `Options for ${name}` })).toBeVisible();

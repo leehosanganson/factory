@@ -39,6 +39,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 	evidence := notebookCheckPlan().evidence()
 	var reply harness.Reply
 	var agentErr error
+	var left *restjobs.HandIn
 	readOnly := job.Request.Reply || claim.Review != nil
 
 	limit := min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)
@@ -105,14 +106,28 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		if sandboxed {
 			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx, notebook: report}
 		}
-		prompt := briefPrompt(claim) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
+		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
+		var handIn *handInFolder
+		if claim.Review == nil {
+			handIn = prepareHandIn(claim, state, sandboxed)
+		}
+		if handIn != nil {
+			// A run on notes sends no proof files.
+			handIn.noProof = true
+		}
+		prompt := briefPrompt(claim) + handIn.prompt(!readOnly) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
 		if claim.Review != nil {
 			prompt += checkReportLimit(limit)
 		}
-		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: limit, Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
+		task := harness.Task{WorkDir: dir, StateDir: state, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: prompt, FreshHistory: ticketHistory(prompt, claim.TicketHistory), ReplyLimit: limit, Usage: &harness.UsageLog{}, OnStep: claim.Attempt.steps.record}
 		reply, agentErr = runHarnessTask(ctx, runner, task)
 		evidence.Notes, evidence.NotesLeftOut = restjobs.ListRunNotes(notes)
-		evidence.Run = runSummary(task, sandboxed, func(text string) string { return redactAttemptSecrets(text, client, claim) })
+		evidence.Run = runSummary(task, sandboxed, redact)
+		handIn.uploadFiles(ctx, client, claim)
+		reply.Text = handIn.withUploadWarning(reply.Text)
+		if agentErr == nil {
+			left = handIn.read(redact)
+		}
 		return agentErr
 	})
 	switch {
@@ -147,5 +162,5 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		reply, err = threadReply(reply)
 	}
 	evidence.Reply, evidence.ReplyTruncated = sandbox.ProofText(reply.Text, false), reply.Truncated
-	return finishRemoteExecution(parent, cancel, heartbeat, config, client, claim, evidence, err)
+	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, left)
 }

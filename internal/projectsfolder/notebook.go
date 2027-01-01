@@ -112,7 +112,7 @@ func (f *Folder) NewNotebookNamed(ctx context.Context, name, title, template str
 	if template == "" {
 		template = notebookDefaultTemplate
 	}
-	pages, err := notebookTemplatePages(template)
+	pages, err := NotebookTemplatePages(template)
 	if err != nil {
 		return err
 	}
@@ -128,8 +128,8 @@ func (f *Folder) NewNotebookNamed(ctx context.Context, name, title, template str
 	return f.createNotebookLocked(ctx, name, title, template, pages)
 }
 
-// RandomNotebookName is a folder name for a title that says nothing about the other folders. The numbered name that
-// NewNotebook picks tells that the plain one is taken.
+// RandomNotebookName is a name for a title that says nothing about the other notebooks, and that no folder of a Worker
+// this server cannot ask now is likely to have. The numbered name that NewNotebook picks tells that the plain one is taken.
 func RandomNotebookName(title string) string {
 	return nameWithSuffix(notebookSlug(title), "-"+strings.ToLower(rand.Text()[:6]))
 }
@@ -167,7 +167,7 @@ func truncateASCII(s string, n int) string {
 
 // createNotebookLocked writes the notebook folder. The caller holds the name's lock.
 // A failed step removes the folder, so no half-made notebook is left behind.
-func (f *Folder) createNotebookLocked(ctx context.Context, name, title, template string, pages []notebookPageFile) error {
+func (f *Folder) createNotebookLocked(ctx context.Context, name, title, template string, pages []NotebookTemplatePage) error {
 	dir := filepath.Join(f.root, name)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		return ErrBadInput
@@ -189,7 +189,7 @@ func notebookStepFailed(step string) error {
 	return nil
 }
 
-func (f *Folder) writeNotebookFiles(ctx context.Context, dir, title, template string, pages []notebookPageFile) error {
+func (f *Folder) writeNotebookFiles(ctx context.Context, dir, title, template string, pages []NotebookTemplatePage) error {
 	if err := notebookStepFailed("meta"); err != nil {
 		return ErrUnsupportedLayout
 	}

@@ -707,7 +707,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	}
 	var projectReply *remoteProjectReplyDTO
 	_, handIn := store.(handInStore)
-	handIn = !claim.WorkingNotes && claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
+	handIn = claim.Review == nil && handIn && request.HandIn && inProject && mayHandIn(claim.Job, request.ThreadSessions && claim.ThreadID != "")
 	thread := claim.ThreadID
 	if reply {
 		thread = claim.Job.Request.Reply.ThreadID

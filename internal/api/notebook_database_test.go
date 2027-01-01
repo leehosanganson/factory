@@ -41,13 +41,7 @@ func newNoteServer(t *testing.T) *noteServer {
 	s.check(store.CreateNotebook(t.Context(), "plan", "Plan"))
 	s.report("plan", "garden")
 	s.worker = &leakWorker{pages: map[string]string{"plan": "# Old folder\n", "garden": "# Garden\n"}}
-	t.Cleanup(serveNotebookWorker(s.handler, func(op notebookOpDeliver) (any, bool) {
-		answer, ok := s.worker.answer(op)
-		if op.Kind == "create" {
-			answer = map[string]string{"name": "plan", "title": "Another plan"}
-		}
-		return answer, ok
-	}))
+	t.Cleanup(serveNotebookWorker(s.handler, s.worker.answer))
 	return s
 }
 
@@ -319,7 +313,7 @@ func TestPostgresASaveFollowsARenamedNote(t *testing.T) {
 func TestPostgresDatabaseNotebookRefusesTheRest(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("start", ""))
-	served := []string{"", "working", "{name}/pictures", "{name}/pictures/{file}", "{name}/sources", "{name}/download", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore", "{name}/delegations", "{name}/delegations/{delegation}", "{name}/delegations/{delegation}/cancel"}
+	served := []string{"", "working", "{name}/download/{docx}", "{name}/pictures", "{name}/pictures/{file}", "{name}/sources", "{name}/download", "{name}/pages", "{name}/pages/{file}/links", "{name}/pages/{file}", "{name}/pages/{file}/history", "{name}/pages/{file}/history/{version}", "{name}/pages/{file}/history/{version}/restore", "{name}/delegations", "{name}/delegations/{delegation}", "{name}/delegations/{delegation}/cancel"}
 	fill := strings.NewReplacer("{name}", "plan", "{file}", "a.md", "{docx}", "a.docx", "{version}", noteVersionID(1), "{suggestion}", "s-1", "{decision}", "keep",
 		"{comment}", "pc-1", "{message}", "m-1", "{delegation}", "d-1", "{result}", unknownID, "{action}", "keep")
 	for _, spec := range notebookRoutes {
@@ -726,13 +720,39 @@ func TestPostgresSearchBothHomes(t *testing.T) {
 	}
 }
 
-// A Worker names a new notebook after its title. It does not know the names of the database.
-func TestPostgresANewFolderCannotTakeADatabaseName(t *testing.T) {
+// The whole way of a new notebook with its Worker gone: made, written, found and read again after a restart.
+func TestPostgresANewNotebookWithoutAWorker(t *testing.T) {
 	s := newNoteServer(t)
-	s.want(409, "page_exists", "POST", "/v1/folder/notebooks", `{"title":"Plan"}`)
-	if body := s.want(200, "", "GET", "/v1/folder/notebooks", ""); !strings.Contains(body, `"title":"Plan"`) || strings.Contains(body, "Another plan") {
+	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
+	made := func() string {
+		var notebook notebookSummary
+		s.check(json.Unmarshal([]byte(s.want(201, "", "POST", "/v1/folder/notebooks", `{"title":"Plan"}`)), &notebook))
+		return notebook.Name
+	}
+	names := make(chan string, 2)
+	for range 2 {
+		go func() { names <- made() }()
+	}
+	name, other := <-names, <-names
+	if name == other || name == "plan" || other == "plan" {
+		t.Fatalf("names = %q %q", name, other)
+	}
+	page := "/v1/folder/notebooks/" + name + "/pages/Seeds.md"
+	s.want(200, "", "PUT", page, saveBody("# Seeds\n\nTomatoes and basil.\n", ""))
+	s.want(200, "", "GET", page+"/live", "")
+	if found := s.search("basil"); len(found.Results) != 1 || found.Results[0].Notebook != name || found.Truncated {
+		t.Errorf("found %+v", found)
+	}
+	s.want(200, "", "GET", "/v1/folder/notebooks/"+name+"/download/Seeds.docx", "")
+	s.want(200, "", "GET", "/v1/folder/notebooks/"+name+"/download", "")
+	s.handler = newPostgresRemoteWorkerHandler(t, s.store)
+	if body := s.want(200, "", "GET", page, ""); !strings.Contains(body, "Tomatoes and basil.") {
+		t.Errorf("after a restart: %s", body)
+	}
+	if body := s.want(200, "", "GET", "/v1/folder/notebooks", ""); !strings.Contains(body, name) || !strings.Contains(body, other) {
 		t.Errorf("notebooks = %s", body)
 	}
+	s.noWorker()
 }
 
 func TestPostgresRemindersIncludeDatabaseNotebooks(t *testing.T) {

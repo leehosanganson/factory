@@ -35,7 +35,9 @@ var (
 // answers ErrNotebookNotInDatabase for a notebook whose home is not the database, also while it is copied here.
 type NoteStore interface {
 	WaitingNotes(ctx context.Context, notebook string) ([]string, error)
-	CreateNotebook(ctx context.Context, notebook, title string) error
+	// CreateNotebook makes a notebook with its first pages, or nothing at all. It refuses a name the database has with
+	// ErrNotebookExists; it does not know the folders of a Worker.
+	CreateNotebook(ctx context.Context, notebook, title string, pages ...projectsfolder.NotebookTemplatePage) error
 	// NotebookHomes tells which of the named notebooks, or of all when none is named, are in the database or on their
 	// way there, by name. A notebook it leaves out is a Worker's.
 	NotebookHomes(ctx context.Context, only ...string) ([]NotebookHome, error)

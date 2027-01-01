@@ -73,6 +73,21 @@ func TestPostgresNotes(t *testing.T) {
 		store := open(t)
 		wantError(t, store.CreateNotebook(t.Context(), "plan", "Again"), ErrNotebookExists)
 		wantError(t, store.CreateNotebook(t.Context(), "new", ""), projectsfolder.ErrBadInput)
+		first := projectsfolder.NotebookTemplatePage{Path: "pages/Welcome.md", Content: "# Welcome\n"}
+		wantError(t, store.CreateNotebook(t.Context(), "pages", "Pages", first, projectsfolder.NotebookTemplatePage{Path: "pages/welcome.md", Content: "again"}), projectsfolder.ErrPageExists)
+		if homes, err := store.NotebookHomes(t.Context(), "pages"); err != nil || len(homes) != 0 {
+			t.Errorf("half a notebook is there: %+v, %v", homes, err)
+		}
+		if err := store.CreateNotebook(t.Context(), "pages", "Pages", first); err != nil {
+			t.Fatal(err)
+		}
+		welcome, text, err := store.ReadNote(t.Context(), "pages", first.Path)
+		if err != nil || text != first.Content || welcome.Title != "Welcome" {
+			t.Errorf("first page = %+v %q %v", welcome, text, err)
+		}
+		if versions, _, err := store.NoteHistory(t.Context(), welcome.NoteRef); err != nil || len(versions) != 1 || versions[0].Actor != projectsfolder.ActorFactory || versions[0].Kind != "create" {
+			t.Errorf("history = %+v %v", versions, err)
+		}
 		for _, bad := range []string{"", "New", "a/b", "../new", strings.Repeat("n", 40)} {
 			wantError(t, store.CreateNotebook(t.Context(), bad, "New"), projectsfolder.ErrBadName)
 		}
@@ -85,7 +100,7 @@ func TestPostgresNotes(t *testing.T) {
 		if _, ok, err := store.NotebookTitle(t.Context(), "on-a-worker"); err != nil || ok {
 			t.Fatal(ok, err)
 		}
-		_, err := store.CreateNote(t.Context(), "on-a-worker", "pages/a.md", "a", byYou)
+		_, err = store.CreateNote(t.Context(), "on-a-worker", "pages/a.md", "a", byYou)
 		wantError(t, err, ErrNotebookNotInDatabase)
 	})
 

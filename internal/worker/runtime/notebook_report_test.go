@@ -282,3 +282,72 @@ echo '{"type":"result","subtype":"success","result":"done"}'
 		}
 	}
 }
+
+type handInAgent struct {
+	t     *testing.T
+	wants bool
+}
+
+func (a handInAgent) Run(_ context.Context, task harness.Task) (harness.Reply, error) {
+	if told := strings.Contains(task.Prompt, "/tickets/export.md"); told != a.wants || (task.HandInDir != "") != a.wants {
+		a.t.Errorf("hand-in folder = %q, told = %t, want %t", task.HandInDir, told, a.wants)
+	}
+	if strings.Contains(task.Prompt, "/evidence/") {
+		a.t.Error("the agent was asked for proof that nobody sends")
+	}
+	if !a.wants {
+		return harness.Reply{Text: "Pass."}, nil
+	}
+	for name, text := range map[string]string{"tickets/beds.md": "Dig the beds\n\nTwo beds.", "notes/soil.md": "Soil\n\nClay."} {
+		if err := os.WriteFile(filepath.Join(task.HandInDir, name), []byte(text), 0o600); err != nil {
+			return harness.Reply{}, err
+		}
+	}
+	return harness.Reply{Text: "done"}, nil
+}
+
+// A ticket on notes in the database gives new notes and tickets, as one on a folder does. Planning a goal needs it.
+func TestPostgresWorkingNotesHandIn(t *testing.T) {
+	ctx := t.Context()
+	s := runtimePostgresStore(t)
+	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
+	if err := s.CreateNotebook(ctx, "widget", "Widget"); err != nil {
+		t.Fatal(err)
+	}
+	thread, _, err := s.AdmitSessionThreadAs("first", "admin", restjobs.Request{Repository: "widget", Task: "plan"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := notesClient(t, h)
+	c.harnessRuns = newHarnessRuns(map[string]nativeHarness{"pi": {adapter: "pi"}})
+	claim, err := c.claim(ctx, "run")
+	if err != nil || claim == nil || !claim.HandIn {
+		t.Fatalf("claim = %+v, %v", claim, err)
+	}
+	var config restserver.RemoteWorkerConfig
+	config.Limits.HarnessOutputBytes, config.Limits.JobTimeout = 8192, "30s"
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	hb := make(chan remoteHeartbeatResult, 1)
+	hb <- remoteHeartbeatResult{}
+	if err := runWorkingNotes(ctx, jobCtx, cancel, hb, config, c, *claim, handInAgent{t, true}, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	now, err := s.Get(thread.Jobs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, _ := json.Marshal(now)
+	for _, want := range []string{"[Dig the beds](#asset/", "[Soil](#asset/"} {
+		if !strings.Contains(string(answer), want) {
+			t.Errorf("no %s in %s", want, answer)
+		}
+	}
+	if _, text, err := s.ReadNote(ctx, "widget", "pages/Soil.md"); err != nil || !strings.Contains(text, "Clay.") {
+		t.Errorf("new note = %q, %v", text, err)
+	}
+}

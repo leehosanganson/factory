@@ -435,7 +435,7 @@ func TestNotebookErrorsAndTemplatesUsePlainWords(t *testing.T) {
 		}
 	}
 	for _, id := range NotebookTemplateIDs() {
-		pages, err := notebookTemplatePages(id)
+		pages, err := NotebookTemplatePages(id)
 		if err != nil {
 			t.Fatal(err)
 		}

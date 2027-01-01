@@ -35,10 +35,14 @@ func (v viewer) withOpenNotes(job restjobs.Snapshot) restjobs.Snapshot {
 }
 
 // Notebooks lists the ready notebooks the person may open. It returns nil when readyNotebooks does. It also does when the
-// folder report is stale and they may open none of the database's, so the answer does not tell that there are some.
+// folder report is stale and they may open none of the database's, so the answer does not tell that there are some. A
+// server that never had a Worker misses no folder, so there an empty list is the answer.
 func (v viewer) Notebooks() []FolderProject {
 	open := slices.DeleteFunc(v.h.readyNotebooks(v.notebookContext()), func(notebook FolderProject) bool { return !v.CanOpen(notebook.Name) })
 	if len(open) == 0 && !v.h.folders.fresh() {
+		if ctx := v.notebookContext(); v.h.checkLocations(ctx) == nil && v.h.noWorkerYet(ctx) {
+			return []FolderProject{}
+		}
 		return nil
 	}
 	return open
@@ -147,7 +151,7 @@ func (v viewer) pageSearch(q string) pageSearchArgs {
 	args := pageSearchArgs{Query: q}
 	if v.h.notes != nil {
 		args.ready = v.NotebookNames()
-		args.stale = !v.h.folders.fresh()
+		args.stale = !v.h.folders.fresh() && !v.h.noWorkerYet(v.notebookContext())
 	}
 	if open, err := v.openProjects(); err != nil || !open.All {
 		// Never null, which asks for every notebook. The empty alias stands for work without a project.
