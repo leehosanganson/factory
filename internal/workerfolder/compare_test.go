@@ -3,6 +3,7 @@ package workerfolder
 import (
 	"maps"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -14,14 +15,15 @@ func TestAFalseDescriptionIsNamed(t *testing.T) {
 		change func(*description)
 		want   string
 	}{
-		"agent version": {func(d *description) { d.Agents["Claude Code"] = "1.0.0" }, `the version of Claude Code is "1.0.0" here and "`},
-		"missing agent": {func(d *description) { delete(d.Agents, "Pi") }, `the version of Pi is "" here`},
-		"processor":     {func(d *description) { d.Processors = []string{"amd64"} }, `the list of processors is "amd64" here and "amd64 arm64"`},
-		"base":          {func(d *description) { d.Images[0].Base = "debian:13" }, `the base of factory-sandbox-agent is "debian:13" here`},
-		"user":          {func(d *description) { d.Images[0].User = "0:0" }, `the user of factory-sandbox-agent is "0:0" here`},
+		"agent version": {func(d *description) { d.Agents["Claude Code"] = "1.0.0" }, `the version of Claude Code is "1.0.0" in worker.json and "`},
+		"missing agent": {func(d *description) { delete(d.Agents, "Pi") }, `the version of Pi is "" in worker.json`},
+		"processor":     {func(d *description) { d.Processors = []string{"amd64"} }, `the list of processors is "amd64" in worker.json and "amd64 arm64"`},
+		"base":          {func(d *description) { d.Images[0].Base = "debian:13" }, `the base of factory-sandbox-agent is "debian:13" in worker.json`},
+		"user":          {func(d *description) { d.Images[0].User = "0:0" }, `the user of factory-sandbox-agent is "0:0" in worker.json`},
 		"tool":          {func(d *description) { d.Images[0].Tools["go"] = "1.26" }, `the list of tools of factory-sandbox-agent is "bash fd git go`},
-		"node":          {func(d *description) { d.Images[0].Tools["node"] = "22" }, `the version of node in factory-sandbox-agent is "22" here`},
-		"target":        {func(d *description) { d.Images[0].Target = "agent-worker" }, `images.yml does not publish factory-sandbox-agent from the target agent-worker`},
+		"node":          {func(d *description) { d.Images[0].Tools["node"] = "22" }, `the version of node in factory-sandbox-agent is "22" in worker.json`},
+		"alpine":        {func(d *description) { d.System.Version = "3.24" }, `the version of Alpine Linux is "3.24" in worker.json and "`},
+		"target":        {func(d *description) { d.Images[0].Target = "agent-worker" }, `.github/workflows/images.yml does not publish factory-sandbox-agent from the target agent-worker`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			worker := load(t)[0]
@@ -30,6 +32,15 @@ func TestAFalseDescriptionIsNamed(t *testing.T) {
 				t.Errorf("got %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+// Without the Alpine version in its name, a base image changes when Alpine does, in the middle of other work.
+func TestABaseWithoutAnAlpineVersionIsNamed(t *testing.T) {
+	from := readSources(t)
+	from.dockerfile = regexp.MustCompile(`-alpine[\d.]+ AS agent-tools`).ReplaceAllString(from.dockerfile, "-alpine AS agent-tools")
+	if got := strings.Join(compareFiles(load(t)[0], from), "\n"); !strings.Contains(got, `"node:24-alpine" of factory-worker in Dockerfile does not end with an Alpine version`) {
+		t.Errorf("got %q", got)
 	}
 }
 
@@ -45,12 +56,12 @@ func TestAFalseImageIsNamed(t *testing.T) {
 	bad.versions["git"] = "2.5.2"
 	delete(bad.versions, "rg")
 	want := []string{
-		"the system is Alpine Linux 3.23 here and Debian GNU/Linux 13 in the image",
+		"the system is Alpine Linux 3.23 in worker.json and Debian GNU/Linux 13 in the image",
 		"the image is for arm64, which is not in the list [amd64]",
-		`the user is "65532:65532" here and "0:0" in the image`,
-		"Pi is 1.2.3 here and 1.2.30 in the image",
-		"git is 2.52 here and 2.5.2 in the image",
-		"ripgrep is 15.1 here and missing in the image",
+		`the user is "65532:65532" in worker.json and "0:0" in the image`,
+		"Pi is 1.2.3 in worker.json and 1.2.30 in the image",
+		"git is 2.52 in worker.json and 2.5.2 in the image",
+		"ripgrep is 15.1 in worker.json and missing in the image",
 	}
 	if got := compareImage(worker, described, bad); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)

@@ -25,7 +25,7 @@
     {
       "name": "factory-sandbox-agent",
       "target": "sandbox-agent",
-      "base": "node:24-alpine",
+      "base": "node:24-alpine3.25",
       "user": "65532:65532",
       "runs_agents": true,
       "tools": {
@@ -40,7 +40,7 @@
     {
       "name": "factory-worker",
       "target": "agent-worker",
-      "base": "node:24-alpine",
+      "base": "node:24-alpine3.25",
       "user": "65532:65532",
       "runs_agents": false,
       "tools": {

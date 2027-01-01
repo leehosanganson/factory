@@ -116,7 +116,7 @@ func TestEachWorkerHasADescriptionAndAPage(t *testing.T) {
 	for i, worker := range load(t) {
 		page := read(t, "workers", folders[i], "README.md")
 		for _, problem := range pageProblems(worker, page) {
-			t.Errorf("workers/%s/README.md %s", folders[i], problem)
+			t.Errorf("workers/%[1]s/README.md %[2]s. To fix it, make that page agree with workers/%[1]s/worker.json", folders[i], problem)
 		}
 	}
 }
@@ -125,7 +125,29 @@ func TestDescriptionsMatchTheFilesTheyComeFrom(t *testing.T) {
 	sources := readSources(t)
 	for i, worker := range load(t) {
 		for _, problem := range compareFiles(worker, sources) {
-			t.Errorf("workers/%s/worker.json: %s", folders[i], problem)
+			t.Errorf("workers/%s/worker.json: %s. %s", folders[i], problem, howToFix(folders[i]))
+		}
+	}
+}
+
+// howToFix is for someone who never saw this folder, such as the reader of a failed Dependabot pull request.
+func howToFix(folder string) string {
+	return fmt.Sprintf("To fix it, correct workers/%[1]s/worker.json and workers/%[1]s/README.md, then run: make workers-table", folder)
+}
+
+// A more exact number would become false without a change in this repository.
+func TestVersionsAreNoMoreExactThanTheyStay(t *testing.T) {
+	for i, worker := range load(t) {
+		for _, image := range worker.Images {
+			for name, version := range image.Tools {
+				want := 2
+				if name == "node" || name == "docker-cli" {
+					want = 1
+				}
+				if got := len(strings.Split(version, ".")); got != want {
+					t.Errorf("workers/%s/worker.json, image %s: %s %s has %d numbers, and must have %d. %s", folders[i], image.Name, name, version, got, want, howToFix(folders[i]))
+				}
+			}
 		}
 	}
 }
@@ -210,7 +232,7 @@ func TestImagesMatchTheirDescriptions(t *testing.T) {
 				described = true
 				problems := compareImage(worker, image, real)
 				for _, problem := range problems {
-					t.Errorf("workers/%s/worker.json, image %s: %s", folders[i], name, problem)
+					t.Errorf("workers/%s/worker.json, image %s: %s. %s. If worker.json is right, the image is old: build it again", folders[i], name, problem, howToFix(folders[i]))
 				}
 				if len(problems) == 0 {
 					t.Logf("workers/%s/worker.json is true for %s (%s, %s %s)", folders[i], name, real.processor, real.system, real.systemVersion)
@@ -235,9 +257,9 @@ func readSources(t *testing.T) sources {
 // compareFiles names each difference between a description and the files its images are built from.
 func compareFiles(worker description, from sources) []string {
 	var problems []string
-	differ := func(what, said, real string) {
+	differ := func(what, said, real, file string) {
 		if said != real {
-			problems = append(problems, fmt.Sprintf("%s is %q here and %q in the repository", what, said, real))
+			problems = append(problems, fmt.Sprintf("%s is %q in worker.json and %q in %s", what, said, real, file))
 		}
 	}
 	if len(worker.Images) == 0 {
@@ -250,7 +272,7 @@ func compareFiles(worker description, from sources) []string {
 		return []string{"agent-tools/package.json: " + err.Error()}
 	}
 	for _, name := range slices.Sorted(maps.Keys(agents)) {
-		differ("the version of "+name, worker.Agents[name], manifest.Dependencies[agents[name].npm])
+		differ("the version of "+name, worker.Agents[name], manifest.Dependencies[agents[name].npm], "agent-tools/package.json")
 	}
 	if len(worker.Agents) != len(manifest.Dependencies) || len(agents) != len(manifest.Dependencies) {
 		problems = append(problems, fmt.Sprintf("it lists %d agents, agent-tools/package.json has %d and this test knows %d", len(worker.Agents), len(manifest.Dependencies), len(agents)))
@@ -259,19 +281,24 @@ func compareFiles(worker description, from sources) []string {
 	for _, match := range regexp.MustCompile(`(?m)^ +- arch: (\S+)$`).FindAllStringSubmatch(from.imagesWorkflow, -1) {
 		processors = append(processors, match[1])
 	}
-	differ("the list of processors", strings.Join(worker.Processors, " "), strings.Join(processors, " "))
+	differ("the list of processors", strings.Join(worker.Processors, " "), strings.Join(processors, " "), ".github/workflows/images.yml")
 	for _, image := range worker.Images {
 		if !regexp.MustCompile(`- name: ` + image.Name + `\n +target: ` + image.Target + `\n`).MatchString(from.imagesWorkflow) {
-			problems = append(problems, fmt.Sprintf("images.yml does not publish %s from the target %s", image.Name, image.Target))
+			problems = append(problems, fmt.Sprintf(".github/workflows/images.yml does not publish %s from the target %s", image.Name, image.Target))
 		}
 		base, packages, user := stage(from.dockerfile, image.Target)
-		differ("the base of "+image.Name, image.Base, base)
-		differ("the user of "+image.Name, image.User, user)
+		differ("the base of "+image.Name, image.Base, base, "Dockerfile")
+		differ("the user of "+image.Name, image.User, user, "Dockerfile")
 		said := slices.DeleteFunc(slices.Sorted(maps.Keys(image.Tools)), func(tool string) bool { return tool == "node" })
 		slices.Sort(packages)
-		differ("the list of tools of "+image.Name, strings.Join(said, " "), strings.Join(packages, " "))
+		differ("the list of tools of "+image.Name, strings.Join(said, " "), strings.Join(packages, " "), "Dockerfile")
 		if node := regexp.MustCompile(`^node:(\d+)`).FindStringSubmatch(base); node != nil {
-			differ("the version of node in "+image.Name, image.Tools["node"], node[1])
+			differ("the version of node in "+image.Name, image.Tools["node"], node[1], "Dockerfile")
+		}
+		if alpine := regexp.MustCompile(`-alpine(\d+\.\d+)$`).FindStringSubmatch(base); alpine != nil {
+			differ("the version of "+worker.System.Name, worker.System.Version, alpine[1], "Dockerfile")
+		} else {
+			problems = append(problems, fmt.Sprintf("the base %q of %s in Dockerfile does not end with an Alpine version, such as -alpine3.25, so it would change by itself: add that in Dockerfile first", base, image.Name))
 		}
 	}
 	return problems
@@ -317,20 +344,20 @@ type facts struct {
 func compareImage(worker description, image image, real facts) []string {
 	var problems []string
 	if worker.System.Name != real.system || !sameVersion(worker.System.Version, real.systemVersion) {
-		problems = append(problems, fmt.Sprintf("the system is %s %s here and %s %s in the image", worker.System.Name, worker.System.Version, real.system, real.systemVersion))
+		problems = append(problems, fmt.Sprintf("the system is %s %s in worker.json and %s %s in the image", worker.System.Name, worker.System.Version, real.system, real.systemVersion))
 	}
 	if !slices.Contains(worker.Processors, real.processor) {
 		problems = append(problems, fmt.Sprintf("the image is for %s, which is not in the list %v", real.processor, worker.Processors))
 	}
 	if image.User != real.user {
-		problems = append(problems, fmt.Sprintf("the user is %q here and %q in the image", image.User, real.user))
+		problems = append(problems, fmt.Sprintf("the user is %q in worker.json and %q in the image", image.User, real.user))
 	}
 	version := func(name, command, said string) {
 		if got := real.versions[command]; !sameVersion(said, got) {
 			if got == "" {
 				got = "missing"
 			}
-			problems = append(problems, fmt.Sprintf("%s is %s here and %s in the image", name, said, got))
+			problems = append(problems, fmt.Sprintf("%s is %s in worker.json and %s in the image", name, said, got))
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(worker.Agents)) {

@@ -23,7 +23,7 @@ Without a sandbox for each job, a job can read the files of other projects, and 
 
 ## How these pages stay true
 
-Each folder has one description, `worker.json`. The table above is made from it. GitHub fails a change when a description is not true, and names the difference.
+Each folder has one description, `worker.json`. The table above is made from it. GitHub fails a change when a description is not true, and names the difference, the files to change and the command to run.
 
 | What is compared | With what | When |
 | --- | --- | --- |
@@ -38,6 +38,12 @@ Each folder has one description, `worker.json`. The table above is made from it.
 - **Kubernetes:** the cluster itself. GitHub checks the files and the image, not whether your network plugin enforces the rules in them.
 - **What an agent can reach** on each page. People wrote that from the code. Other tests cover the Docker sandbox and the host sandbox, but none compares these words.
 
-A version can leave out its last numbers. `git 2.56` is true for 2.56.1 and for 2.56.2, because Alpine Linux adds small repairs without notice. Agent versions are always complete.
+**How exact the numbers are:**
+
+- **Agents:** the complete version. It changes only when someone changes it here.
+- **Alpine Linux, bash, fd, git, ripgrep and tini:** the first two numbers. `git 2.56` is true for 2.56.1 and for 2.56.2, because Alpine Linux adds small repairs without notice.
+- **node and docker-cli:** only the first number. They can get new features without notice.
+
+The name of the base image, `node:24-alpine3.25`, holds the Alpine version. A new Alpine release therefore changes nothing here until someone changes that name.
 
 To change a description, edit `worker.json` and the page beside it, then run `make workers-table`. With the images on your computer, `make workers-image-check` compares them too.
