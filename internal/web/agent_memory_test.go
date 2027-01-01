@@ -78,7 +78,9 @@ func testRememberTool(t *testing.T, database sessionDatabase) {
 	if text, failed := useTool(t, c, key, "remember", first); !failed || !strings.Contains(text, "cannot be reached now") {
 		t.Errorf("without a Worker: %s", text)
 	}
-	startPageWorker(t, c, secret)
+	id, leaving := c.connectWith(t, member, "Leaving bot", "memory", project)
+	listing := make(chan func(), 1)
+	startPageWorker(t, c, secret, listing)
 	if w := owner.send(t, c, http.MethodPut, "/ui/api/v1/project-folders/garden-notes", `{"project":"`+project+`","from":null}`); w.Code != http.StatusOK {
 		t.Fatalf("place the notebook: %d %s", w.Code, w.Body)
 	}
@@ -99,6 +101,19 @@ func testRememberTool(t *testing.T, database sessionDatabase) {
 	}
 	if text, failed := useTool(t, c, key, "remember", `{"title":"Paint it red","text":"It is warm.","replaces":"A-999999"}`); !failed || !strings.HasPrefix(text, "Not found.") {
 		t.Errorf("a missing decision: %s", text)
+	}
+
+	// The person disconnects the agent while the Worker still lists the pages.
+	listing <- func() {
+		if w := member.send(t, c, http.MethodPost, agentRemovePath, `{"id":"`+id+`"}`); w.Code >= 300 {
+			t.Errorf("disconnect: %d %s", w.Code, w.Body)
+		}
+	}
+	if text, failed := useTool(t, c, leaving, "remember", `{"title":"Paint it black","text":"It is dark."}`); !failed || text != "Not kept. This agent is not connected any more." {
+		t.Errorf("a disconnected agent: %s", text)
+	}
+	if text, _ := useTool(t, c, key, "project_memory", `{}`); strings.Contains(text, "black") {
+		t.Errorf("a disconnected agent made a page: %s", text)
 	}
 
 	for name, person := range map[string]webSession{"admin": owner, "member": member} {
@@ -123,7 +138,8 @@ func testRememberTool(t *testing.T, database sessionDatabase) {
 }
 
 // startPageWorker has one notebook, garden-notes. It answers the calls about notebooks over the Worker's own routes, and keeps the pages in memory.
-func startPageWorker(t *testing.T, c *controller, secret string) {
+// It runs what is in listing before it answers with a list.
+func startPageWorker(t *testing.T, c *controller, secret string, listing <-chan func()) {
 	send := func(path string, body, answer any) {
 		raw, _ := json.Marshal(body)
 		r := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(raw))
@@ -144,6 +160,11 @@ func startPageWorker(t *testing.T, c *controller, secret string) {
 		case "read_page":
 			return object{"content": pages[args["path"]]}
 		case "list_pages":
+			select {
+			case act := <-listing:
+				act()
+			default:
+			}
 			list := []object{}
 			for path, content := range pages {
 				title, _, _ := strings.Cut(content[strings.Index(content, "# ")+2:], "\n")

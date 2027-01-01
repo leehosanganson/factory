@@ -193,9 +193,10 @@ func (v viewer) replacedIn(ctx context.Context, folders []string) (replaced map[
 	return replacedDecisions(items), unread
 }
 
-// memoryNotes lists the notes, or those with the words of a query. partial says that some are left out, and unread that
-// it is because a notebook gave no list.
-func (v viewer) memoryNotes(ctx context.Context, folders []string, query string) (items []memoryItem, partial, unread bool) {
+// memoryNotes lists the notes, or those with the words of a query. partial says that some are left out. Without a query,
+// gap says why a decision can be missing from the list, or is empty.
+func (v viewer) memoryNotes(ctx context.Context, folders []string, query string) (items []memoryItem, partial bool, gap string) {
+	const unread = "Some notes of this project cannot be read now. Try again later."
 	ready := v.NotebookNames()
 	known, _ := v.h.knownProjects()
 	var names []string
@@ -205,12 +206,12 @@ func (v viewer) memoryNotes(ctx context.Context, folders []string, query string)
 			continue
 		}
 		if !slices.ContainsFunc(known, func(p knownProject) bool { return p.alias == folder && !p.notebook }) {
-			partial, unread = true, true
+			partial, gap = true, unread
 		}
 	}
 	add := func(name, file, title, kind string, date time.Time, match string) {
 		if !projectsfolder.ValidPagePath("pages/" + file) {
-			partial = true
+			partial, gap = true, cmp.Or(gap, unreadPage(file))
 			return
 		}
 		items = append(items, memoryItem{ref: restjobs.AssetRef{Kind: restjobs.AssetPage, Ref: name + "/" + file}, title: cmp.Or(title, file), kind: cmp.Or(kind, "note"), date: date, match: match})
@@ -221,17 +222,33 @@ func (v viewer) memoryNotes(ctx context.Context, folders []string, query string)
 		for _, page := range found.Results {
 			add(page.Notebook, page.File, page.Title, page.Type, page.UpdatedAt, page.Snippet)
 		}
-		return items, partial || found.Truncated, unread
+		return items, partial || found.Truncated, gap
 	}
 	answers := v.h.askPages(ctx, v, names, false, assetResponse{})
 	for _, name := range names {
 		answer, ok := answers[name]
-		partial, unread = partial || !ok || answer.truncated, unread || !ok
+		partial = partial || !ok || answer.truncated
+		switch {
+		case !ok:
+			gap = unread
+		case answer.Truncated:
+			gap = cmp.Or(gap, fmt.Sprintf("A notebook of this project has more than %d pages, and Factory reads no more than that. A person can delete some.", projectsfolder.MaxNotebookPages))
+		}
+		for _, skipped := range answer.Skipped {
+			// Pictures and folders beside the pages are skipped too. No decision can be in them.
+			if strings.HasSuffix(strings.ToLower(skipped.File), ".md") {
+				gap = cmp.Or(gap, unreadPage(skipped.File))
+			}
+		}
 		for _, page := range answer.Pages {
 			add(name, page.File, page.Title, page.Type, page.UpdatedAt, "")
 		}
 	}
-	return items, partial, unread
+	return items, partial, gap
+}
+
+func unreadPage(file string) string {
+	return "Factory cannot read the page `" + shownLine(file, maxHandInTitle) + "` in the notes of this project. A person can repair, rename or remove the file."
 }
 
 func (v viewer) memoryTicket(id string) (string, error) {

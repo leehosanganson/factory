@@ -365,11 +365,16 @@ func (h *Handler) factoryFor(r *http.Request, key restjobs.AgentKey, principal r
 			return h.api.AgentMemory(ctx, principal, actingAgent(key), restapi.MemoryRequest{Repository: repository, Project: project, Query: query, ID: id})
 		},
 		Remember: func(ctx context.Context, repository, project, title, text, replaces string) (string, bool, error) {
-			key, principal, err := h.agentCaller(r)
-			if err != nil {
-				return "", false, err
+			// A Worker can be slow, so the key is looked up again before the page is made.
+			caller := func() (restserver.Principal, restapi.ActingAgent, error) {
+				key, principal, err := h.agentCaller(r)
+				return principal, actingAgent(key), err
 			}
-			return h.api.Remember(ctx, principal, actingAgent(key), restapi.Decision{Repository: repository, Project: project, Title: title, Text: text, Replaces: replaces})
+			answer, kept, err := h.api.Remember(ctx, caller, restapi.Decision{Repository: repository, Project: project, Title: title, Text: text, Replaces: replaces})
+			if errors.Is(err, errNoSession) {
+				return "Not kept. This agent is not connected any more.", false, nil
+			}
+			return answer, kept, err
 		},
 		Folders: func() ([]string, error) {
 			key, principal, err := h.agentCaller(r)

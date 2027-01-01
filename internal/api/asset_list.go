@@ -286,8 +286,10 @@ type notebookFiles struct {
 		File string `json:"file"`
 	} `json:"pictures"`
 	// Truncated and Skipped say that there are files the list does not have.
-	Truncated bool              `json:"truncated"`
-	Skipped   []json.RawMessage `json:"skipped"`
+	Truncated bool `json:"truncated"`
+	Skipped   []struct {
+		File string `json:"file"`
+	} `json:"skipped"`
 
 	truncated bool
 }

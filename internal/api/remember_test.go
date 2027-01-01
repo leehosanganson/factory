@@ -3,11 +3,13 @@ package restapi
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +28,13 @@ type pageWorker struct {
 	late func(op notebookOpDeliver)
 	// lose makes the Worker save a page and then report a failure.
 	lose bool
+	// slow runs while the Worker lists the pages of a notebook.
+	slow func()
+	// The list leaves out the skipped files, and says so.
+	skipped   []string
+	truncated bool
+	unread    string // A page that cannot be read now.
+	lists     int
 }
 
 func (p *pageWorker) answer(op notebookOpDeliver) notebookResultDTO {
@@ -37,6 +46,13 @@ func (p *pageWorker) answer(op notebookOpDeliver) notebookResultDTO {
 	var data any
 	switch op.Kind {
 	case "list_pages", "search_pages":
+		if op.Kind == "list_pages" {
+			p.lists++
+			if p.slow != nil {
+				p.slow()
+				p.slow = nil
+			}
+		}
 		pages := []map[string]string{}
 		for name, content := range p.pages {
 			if notebook, file, _ := strings.Cut(name, "/"); notebook == op.Notebook {
@@ -46,9 +62,16 @@ func (p *pageWorker) answer(op notebookOpDeliver) notebookResultDTO {
 		if op.Kind == "search_pages" {
 			return notebookResultDTO{ID: op.ID, Code: "unsupported", Message: "Old."}
 		}
-		data = map[string]any{"pages": pages}
+		skipped := []projectsfolder.SkippedPage{}
+		for _, file := range p.skipped {
+			skipped = append(skipped, projectsfolder.SkippedPage{File: file, Problem: "No page."})
+		}
+		data = map[string]any{"pages": pages, "skipped": skipped, "truncated": p.truncated}
 	case "read_page":
 		content, found := p.pages[key]
+		if found && key == p.unread {
+			return notebookResultDTO{ID: op.ID, Code: "internal", Message: "Busy."}
+		}
 		if !found {
 			return notebookResultDTO{ID: op.ID, Code: "not_found", Message: "Gone."}
 		}
@@ -58,8 +81,10 @@ func (p *pageWorker) answer(op notebookOpDeliver) notebookResultDTO {
 			p.late(op)
 			p.late = nil
 		}
-		if _, found := p.pages[key]; found {
-			return notebookResultDTO{ID: op.ID, Code: "page_exists", Message: "There is one."}
+		for name := range p.pages {
+			if strings.EqualFold(name, key) {
+				return notebookResultDTO{ID: op.ID, Code: "page_exists", Message: "There is one."}
+			}
 		}
 		p.pages[key] = args.Content
 		p.saves++
@@ -118,9 +143,13 @@ type rememberer struct {
 	agent   ActingAgent
 }
 
+func (r rememberer) caller() (restserver.Principal, ActingAgent, error) {
+	return r.person, r.agent, nil
+}
+
 func (r rememberer) send(d Decision) (string, bool) {
 	r.t.Helper()
-	text, kept, err := r.h.Remember(r.t.Context(), r.person, r.agent, d)
+	text, kept, err := r.h.Remember(r.t.Context(), r.caller, d)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -343,7 +372,7 @@ func testRememberAtOnce(t *testing.T) {
 		var mu sync.Mutex
 		for agent, d := range map[*rememberer]Decision{&bob: a, &alice: b} {
 			wg.Go(func() {
-				text, ok, err := w.handler.Remember(t.Context(), agent.person, agent.agent, d)
+				text, ok, err := w.handler.Remember(t.Context(), agent.caller, d)
 				mu.Lock()
 				defer mu.Unlock()
 				if err != nil {
@@ -380,7 +409,7 @@ func testRememberLostAnswer(t *testing.T) {
 	worker := &pageWorker{pages: map[string]string{}, lose: true}
 	worker.serve(t, w.handler)
 	bob := memoryAgent(t, w.handler, project, "bob")
-	if text, kept, err := w.handler.Remember(t.Context(), bob.person, bob.agent, Decision{Title: "Blue", Text: "Calm."}); err == nil || kept {
+	if text, kept, err := w.handler.Remember(t.Context(), bob.caller, Decision{Title: "Blue", Text: "Calm."}); err == nil || kept {
 		t.Fatalf("%s %v", text, kept)
 	}
 	bob.keep("Blue", "Calm.", "")
@@ -421,5 +450,167 @@ func testRememberWithoutNotebook(t *testing.T) {
 	}
 	if worker.saves > 0 || worker.made > 0 {
 		t.Errorf("%d pages and %d notebooks made", worker.saves, worker.made)
+	}
+}
+
+// decisionTraps have text that would act on a page, and the same text as it is kept.
+var decisionTraps = []struct{ name, text, kept string }{
+	{"a reminder", "Review the contract @2027-04-01 09:00", "Review the contract 2027-04-01 09:00"},
+	{"two marks", "- Review @@2027-04-01", "- Review 2027-04-01"},
+	{"a task", "- [ ] Call Dana\n  1. [x] [ ] Ask\n> * [X]\u00a0Pay", "- Call Dana\n  1. Ask\n> * Pay"},
+	{"a link to an asset", "See [Plan \\[2\\]](#asset/A-7).", "See [A-7](#asset/A-7)."},
+	{"ordinary text", "- Ask dana@example.com\n- [Site](https://example.com) [x] @dana, a[1]", "- Ask dana@example.com\n- [Site](https://example.com) [x] @dana, a[1]"},
+}
+
+func TestDecisionTextDoesNothing(t *testing.T) {
+	for _, trap := range decisionTraps {
+		title, text, err := checkedDecision(t.Context(), Decision{Title: strings.ReplaceAll(trap.text, "\n", " "), Text: trap.text})
+		if err != nil || text != trap.kept {
+			t.Errorf("%s: %q, %v", trap.name, text, err)
+		}
+		list := projectsfolder.PageList{Pages: []projectsfolder.Page{{Path: "pages/a.md"}}}
+		if found := list.PageReminders(map[string]string{"pages/a.md": "# " + title + "\n\n" + text}).Reminders; len(found) > 0 {
+			t.Errorf("%s reminds: %v", trap.name, found)
+		}
+	}
+}
+
+func TestDecisionTitleHidesNoReplacement(t *testing.T) {
+	for _, title := range []string{"New (replaces A-12)", "New (replaces  A-12)", "New (replaces\u00a0A-12)", "New (replaces\u2003\u2028A-12)", "New (REPLACES\u3000a-12)", "New (replace\u017f  A-12)"} {
+		if kept, _, err := checkedDecision(t.Context(), Decision{Title: title, Text: "Why."}); err == nil || !strings.Contains(err.Error(), `in "replaces"`) {
+			t.Errorf("%q is kept as %q: %v", title, kept, err)
+		}
+	}
+	// What looks alike is no mark for the reader of memory either.
+	for _, title := range []string{"New (replaces\tA-12)", "New \uff08replaces A-12\uff09", "New (replaces \uff21-12)", "New (replaces A-\uff11\uff12)", "New (replaces\u200b A-12)", "New (replaces \u2060A-12)", "New (replaces A\u201112)", "New (repl\u0430ces A-12)"} {
+		kept, _, err := checkedDecision(t.Context(), Decision{Title: title, Text: "Why."})
+		if err == nil && len(replacedDecisions([]memoryItem{{id: "A-20", title: kept, kind: "decision"}})) > 0 {
+			t.Errorf("%q replaces a decision", title)
+		}
+	}
+}
+
+func TestSQLiteRememberQuietPage(t *testing.T)   { testRememberQuietPage(t) }
+func TestPostgresRememberQuietPage(t *testing.T) { testRememberQuietPage(t) }
+func testRememberQuietPage(t *testing.T) {
+	w := newLeakWorld(t)
+	worker := &pageWorker{pages: map[string]string{}}
+	worker.serve(t, w.handler)
+	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
+	bob.agent.Name = "Bot @2027-04-01"
+	for _, trap := range decisionTraps {
+		title := trap.name + " @2027-04-01"
+		if first := bob.keep(title, trap.text, ""); bob.keep(title, trap.text, "") != first {
+			t.Errorf("%s: the same call made a second page", trap.name)
+		}
+	}
+	list := projectsfolder.PageList{}
+	for name := range worker.pages {
+		list.Pages = append(list.Pages, projectsfolder.Page{Path: name})
+	}
+	if found := list.PageReminders(worker.pages).Reminders; len(found) > 0 || worker.saves != len(decisionTraps) {
+		t.Errorf("%d pages, reminders %v", worker.saves, found)
+	}
+}
+
+func TestSQLiteRememberAccessGone(t *testing.T)   { testRememberAccessGone(t) }
+func TestPostgresRememberAccessGone(t *testing.T) { testRememberAccessGone(t) }
+func testRememberAccessGone(t *testing.T) {
+	w := newLeakWorld(t)
+	worker := &pageWorker{pages: map[string]string{}}
+	worker.serve(t, w.handler)
+	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
+	decision := Decision{Title: "Blue", Text: "Calm."}
+
+	revoked := errors.New("disconnected")
+	var gone atomic.Bool
+	worker.slow = func() { gone.Store(true) }
+	_, kept, err := w.handler.Remember(t.Context(), func() (restserver.Principal, ActingAgent, error) {
+		if gone.Load() {
+			return restserver.Principal{}, ActingAgent{}, revoked
+		}
+		return bob.caller()
+	}, decision)
+	if kept || !errors.Is(err, revoked) {
+		t.Errorf("a disconnected agent: %v %v", kept, err)
+	}
+
+	worker.slow = func() {
+		w.must(adminHere, "PUT", "/v1/project-folders/"+openNotebook, moveBody("", bob.project))
+	}
+	bob.refused(decision, "Not kept. The project changed")
+
+	hidden := memoryAgent(t, w.handler, w.group(bobHere, "Secret Club", limitedNotebook), "bob")
+	worker.slow = func() { w.limit("alice") }
+	hidden.refused(decision, "Not kept.")
+	if worker.saves > 0 {
+		t.Errorf("%d pages made: %q", worker.saves, worker.pages)
+	}
+}
+
+func TestSQLiteRememberPartialList(t *testing.T)   { testRememberPartialList(t) }
+func TestPostgresRememberPartialList(t *testing.T) { testRememberPartialList(t) }
+func testRememberPartialList(t *testing.T) {
+	w := newLeakWorld(t)
+	worker := &pageWorker{pages: map[string]string{}, skipped: []string{"old", "photo.png", "notes.txt"}}
+	worker.serve(t, w.handler)
+	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
+	bob.keep("Blue", "Calm.", "")
+	worker.skipped = append(worker.skipped, "Long list.MD")
+	bob.refused(Decision{Title: "Green", Text: "Fresh."}, "Not kept.", "`Long list.MD`", "repair, rename or remove")
+	worker.skipped, worker.truncated = nil, true
+	bob.refused(Decision{Title: "Green", Text: "Fresh."}, "Not kept.", "more than 200 pages")
+	if worker.saves != 1 {
+		t.Errorf("%d pages", worker.saves)
+	}
+}
+
+func TestSQLiteRememberUnreadPage(t *testing.T)   { testRememberUnreadPage(t) }
+func TestPostgresRememberUnreadPage(t *testing.T) { testRememberUnreadPage(t) }
+func testRememberUnreadPage(t *testing.T) {
+	w := newLeakWorld(t)
+	worker := &pageWorker{pages: map[string]string{}}
+	worker.serve(t, w.handler)
+	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
+	// An earlier call's page appears between the list and the save, and cannot be read at first.
+	worker.late = func(op notebookOpDeliver) {
+		var args struct{ Path, Content string }
+		_ = json.Unmarshal(op.Args, &args)
+		worker.unread = op.Notebook + "/" + strings.TrimPrefix(args.Path, "pages/")
+		worker.pages[worker.unread] = args.Content
+	}
+	if text, kept, err := w.handler.Remember(t.Context(), bob.caller, Decision{Title: "Blue", Text: "Calm."}); err == nil || kept {
+		t.Errorf("%s %v", text, kept)
+	}
+	worker.unread = ""
+	bob.keep("Blue", "Calm.", "")
+	if worker.saves > 0 || len(worker.pages) != 1 {
+		t.Errorf("%d saves, pages %q", worker.saves, worker.pages)
+	}
+	// A page whose name has other capitals does not stop a decision for ever.
+	worker.pages[openNotebook+"/GREEN.md"] = "# Lawn\n"
+	bob.keep("Green", "Fresh.", "")
+	if worker.saves != 1 {
+		t.Errorf("%d saves, pages %q", worker.saves, worker.pages)
+	}
+}
+
+// A list of the pages is slow on a Worker, so one call asks for at most one, and a page that is no decision for none.
+func TestSQLiteMemoryListsOnce(t *testing.T) {
+	w := newLeakWorld(t)
+	worker := &pageWorker{pages: map[string]string{openNotebook + "/plain.md": "# Shopping\n"}}
+	worker.serve(t, w.handler)
+	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
+	plain := w.assetID(restjobs.AssetPage, openNotebook+"/plain.md")
+	blue := bob.keep("Blue", "Calm.", "")
+	for name, call := range map[string]struct {
+		request MemoryRequest
+		lists   int
+	}{"overview": {MemoryRequest{}, 1}, "decision": {MemoryRequest{ID: blue}, 1}, "note": {MemoryRequest{ID: plain}, 0}} {
+		before := worker.lists
+		bob.memory(call.request)
+		if got := worker.lists - before; got != call.lists {
+			t.Errorf("%s: %d lists", name, got)
+		}
 	}
 }

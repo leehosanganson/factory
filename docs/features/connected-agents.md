@@ -52,7 +52,9 @@ These three tools only read. Agents with **Project memory** or **Read and write*
 - The same call sent twice makes one page. If another agent was first to replace a decision, the answer names the new one, so that the agent can read it and decide again.
 - A decision is too close to an existing one when both have the same title, apart from capitals, punctuation and spaces. The answer names the existing one. Factory does not compare the meaning or the text, so the same decision in other words is kept as a second page. Tell the agent to search first.
 - An ID that is missing, deleted, in another project, not a decision, or not open to the agent's person gives the same answer, `Not found`, and nothing is kept.
-- Nothing is kept while some of the project's notes cannot be read.
+- Nothing is kept while a decision could be missing from the list that Factory compares with: a notebook cannot be reached, holds more than 200 pages, or has a page file that Factory cannot read. The answer says which, and names the file. Pictures and folders beside the pages do not matter.
+- A decision does nothing by itself. Factory takes the @ off a date such as `@2027-04-01`, so it reminds nobody, and takes the box off a task. A link to an asset keeps only the ID as its words. The web app shows the title to those who may open the asset.
+- Factory checks the agent's key, its person and the project again just before it makes the page. If you disconnect the agent before that, nothing is kept.
 
 What belongs in a project's memory:
 
