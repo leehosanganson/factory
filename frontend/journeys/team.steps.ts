@@ -218,14 +218,15 @@ When('I open the ticket {string} from there', ({ page }, title: string) => page.
 // My own agent is a program outside Factory. It writes tickets through the address and the key that the page shows.
 const own = (page: Page) => page.getByRole('main');
 let access = { address: '', key: '' };
-const callTool = (request: APIRequestContext, name: string, input: object) => request.post(access.address, {
+const mcp = (request: APIRequestContext, method: string, params: object) => request.post(access.address, {
   headers: { Authorization: access.key, Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
-  data: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } },
+  data: { jsonrpc: '2.0', id: 1, method, params },
 });
+const callTool = (request: APIRequestContext, name: string, input: object) => mcp(request, 'tools/call', { name, arguments: input });
 const writeTicket = (request: APIRequestContext, folder: string, text: string) => callTool(request, 'create_ticket', { folder, text });
 const askFactory = async (request: APIRequestContext, name: string, input: object): Promise<{ isError?: boolean; content: { text: string }[] }> => (await (await callTool(request, name, input)).json()).result;
 
-async function connectOwn(page: Page, url: string, name: string, choices: [field: string, option: string][]) {
+async function prepareOwn(page: Page, url: string, name: string, choices: [field: string, option: string][]) {
   await page.goto(`${url}/ui#users`);
   await own(page).getByRole('button', { name: 'Add agent' }).click();
   await own(page).getByRole('button', { name: 'I run it' }).click();
@@ -234,6 +235,34 @@ async function connectOwn(page: Page, url: string, name: string, choices: [field
     await own(page).getByRole('button', { name: field, exact: true }).click();
     await page.getByRole('option', { name: option, exact: true }).click();
   }
+}
+
+Given('I set up my own agent {string} for one project', async ({ page, factory }, name: string) => {
+  await prepareOwn(page, factory.url, name, [['Projects', 'One project']]);
+  // Let Factory issue the real key, but never show it in the journey film.
+  await page.route('**/ui/api/v1/account/agents', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const response = await route.fetch();
+    const reply = await response.json();
+    access = { address: `${factory.url}/ui/api/mcp`, key: `Bearer ${reply.key}` };
+    await route.fulfill({ response, json: { ...reply, key: 'EXAMPLE_ONLY' } });
+  });
+});
+When('I choose {string} for my agent', async ({ page }, choice: string) => {
+  await page.getByRole('option', { name: choice, exact: true }).click();
+});
+Then('I copy the project instructions', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('button', { name: 'Copy project instructions' }).click();
+  await expect(page.getByRole('button', { name: 'Copied project instructions' })).toBeVisible();
+});
+Then('my agent has only the three project memory tools', async ({ request }) => {
+  const { result } = await (await mcp(request, 'tools/list', {})).json();
+  expect(result.tools.map(({ name }: { name: string }) => name).sort()).toEqual(['project_memory', 'read_memory', 'search_memory']);
+});
+
+async function connectOwn(page: Page, url: string, name: string, choices: [field: string, option: string][]) {
+  await prepareOwn(page, url, name, choices);
   await own(page).getByRole('button', { name: 'Get command', exact: true }).click();
   const command = await own(page).getByRole('group', { name: 'connect command' }).textContent();
   const [, address, key] = /(http\S+) --header "Authorization: (Bearer \S+)"/.exec(command!)!;
