@@ -3187,7 +3187,7 @@
         "operationId": "listThreadTasks",
         "summary": "List the tasks of a ticket",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "The same people read the tasks as the ticket itself, in order. A connected agent can read them too.",
+        "description": "The same people read the tasks as the ticket itself, in order. The person of a task who may open the project also reads them with their own key, which does not open the ticket. A connected agent can read them where it can read the ticket.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The tasks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
@@ -3263,8 +3263,8 @@
       "post": {
         "operationId": "completeThreadTask",
         "summary": "Finish a task",
-        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Only a ready task can be finished. The body is optional. Not open to agents.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads or own task)" ],
+        "description": "Only a ready task can be finished. The person of the task can finish it too, if they may open the project. The body is optional. Not open to agents.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
         "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompleteThreadTask" } } } },
@@ -3307,14 +3307,15 @@
       "post": {
         "operationId": "reopenThreadTask",
         "summary": "Open a finished task again",
-        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Finished tasks that waited for it, directly or through others, open again too. Results and who finished them stay. Skipped tasks stay skipped. Send no body. Not open to agents.",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads or own task)" ],
+        "description": "The person of a task can open it again if they completed it and may open the project. Finished tasks that waited for it, directly or through others, open again too. Results and who finished them stay. Skipped tasks stay skipped. Send no body. Not open to agents.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
         "responses": {
           "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
           "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "task_forbidden: only someone who may change the ticket can open a task again that another person finished, or that was skipped.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "Missing ticket or task, or no right to change the ticket." },
           "405": { "description": "Method not allowed." },
           "409": { "description": "revision_conflict has the current list in current. Also task_open, idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },

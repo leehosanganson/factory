@@ -110,6 +110,9 @@ func changeTask(actor, hash string, change TaskChange, result *TaskList) func(co
 		if err != nil {
 			return err
 		}
+		if err := change.owned(tasks, actor); err != nil {
+			return err
+		}
 		var storedHash, taskID string
 		switch err := tx.QueryRowContext(ctx, `SELECT request_hash,task_id FROM factory_ticket_task_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, actor, id, change.Key).Scan(&storedHash, &taskID); {
 		case err == nil && storedHash != hash:
@@ -173,14 +176,14 @@ func changeTaskIn(actor string, change TaskChange, run func(actor string, change
 
 func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
 	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
-		_, err := s.changeThreadAs(id, actor, operator, apply)
+		_, err := s.changeThreadAs(id, actor, operator || change.Own, apply)
 		return err
 	})
 }
 
 func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
 	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
-		_, err := s.changeThreadAs(id, actor, operator, false, apply)
+		_, err := s.changeThreadAs(id, actor, operator || change.Own, false, apply)
 		return err
 	})
 }

@@ -270,6 +270,64 @@ func TestTicketTaskRefusals(t *testing.T) {
 	})
 }
 
+// Dana may not change the ticket. She finishes the task that is hers, and takes that back.
+func TestTicketTaskOfThePerson(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Own")
+		b.add("sand", &[]string{})
+		b.add("paint", nil)
+		b.add("tea", &[]string{})
+		dana, nobody, result := "dana", "", "Smooth"
+		for _, text := range []string{"sand", "paint"} {
+			b.do(TaskEdit, text, TaskChange{Person: &dana}, nil)
+		}
+		own := func(do, text string, change TaskChange, want error) TaskList {
+			t.Helper()
+			task := b.task(text)
+			change.Do, change.ID, change.Own = do, task.ID, true
+			if change.Revision == 0 {
+				change.Revision = task.Revision
+			}
+			return b.try("dana", change, want)
+		}
+		text := "no"
+		own(TaskSkip, "sand", TaskChange{}, ErrNotFound)
+		own(TaskRemove, "sand", TaskChange{}, ErrNotFound)
+		own(TaskEdit, "sand", TaskChange{Text: &text}, ErrNotFound)
+		own(TaskComplete, "tea", TaskChange{}, ErrNotFound)
+		own(TaskComplete, "sand", TaskChange{Agent: "connected-1:Claude"}, ErrNotFound)
+		b.try("dana", TaskChange{Do: TaskAdd, Text: &text, Own: true}, ErrNotFound)
+		b.try("dana", TaskChange{Do: TaskComplete, ID: b.task("sand").ID, Revision: 2}, ErrNotFound)
+		own(TaskComplete, "paint", TaskChange{}, ErrTaskWaiting)
+		own(TaskComplete, "sand", TaskChange{Revision: 1}, ErrTaskConflict)
+
+		finish := TaskChange{Revision: 2, Result: &result, Key: "finish"}
+		own(TaskComplete, "sand", finish, nil)
+		if again := own(TaskComplete, "sand", finish, nil); !again.Replayed {
+			t.Fatal("a retry was not seen")
+		}
+		if got := b.task("sand"); got.State != TaskDone || got.Result != result || got.FinishedBy != dana || got.FinishedByKind != ChangerPerson {
+			t.Fatalf("%+v", got)
+		}
+		b.want("sand done", "paint ready", "tea ready")
+		own(TaskReopen, "sand", TaskChange{}, nil)
+		own(TaskReopen, "sand", TaskChange{}, ErrTaskNotFinished)
+		b.want("sand ready", "paint waiting: sand", "tea ready")
+
+		// What somebody else decided about her task stays with those who hold the ticket.
+		for _, do := range []string{TaskComplete, TaskSkip} {
+			b.do(do, "sand", TaskChange{}, nil)
+			own(TaskReopen, "sand", TaskChange{}, ErrTaskNotYours)
+			b.do(TaskReopen, "sand", TaskChange{}, nil)
+		}
+		// Once it is no longer hers, a retry shows her nothing either.
+		b.do(TaskEdit, "sand", TaskChange{Person: &nobody}, nil)
+		if list := own(TaskComplete, "sand", finish, ErrNotFound); len(list.Tasks) != 0 {
+			t.Fatalf("%+v", list)
+		}
+	})
+}
+
 func TestTicketTasksAtOnce(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		b := newTaskBook(t, store, "Race")

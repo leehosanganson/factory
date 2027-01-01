@@ -792,6 +792,25 @@ func (v viewer) ticketTasks(ctx context.Context, thread restjobs.ThreadSnapshot)
 	return store.TicketTasks(ctx, thread.Thread.ID)
 }
 
+// taskList reads a ticket with its tasks. With their own key, a submitter reads only tickets they hold; the person of a
+// task reads its list too while they may open the ticket in the web app, and nothing else of the ticket.
+func (v viewer) taskList(ctx context.Context, id string) (restjobs.ThreadSnapshot, []restjobs.TicketTask, error) {
+	reader := v
+	reader.teammate = v.teammate || v.caller.Role == "submitter" && !v.connectedAgent
+	thread, teammate, err := reader.Thread(id)
+	if err != nil {
+		return restjobs.ThreadSnapshot{}, nil, err
+	}
+	tasks, err := v.ticketTasks(ctx, thread)
+	if err == nil && teammate && !v.teammate && !slices.ContainsFunc(tasks, func(t restjobs.TicketTask) bool { return t.Person == v.caller.ID }) {
+		err = restjobs.ErrNotFound
+	}
+	if err != nil {
+		return restjobs.ThreadSnapshot{}, nil, err
+	}
+	return thread, tasks, nil
+}
+
 func (v viewer) returnedFiles(ctx context.Context, project, thread, name, job string) ([]restjobs.ReturnedFile, error) {
 	store, ok := v.h.manager.(restjobs.ReturnedFileReader)
 	if !ok || !v.CanOpen(project) {

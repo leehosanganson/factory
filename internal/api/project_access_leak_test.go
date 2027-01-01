@@ -477,8 +477,8 @@ func (w *leakWorld) addLimitedWork() {
 	planned := todo.Thread.ID
 	lines, err := w.store.ThreadCriteria(w.t.Context(), planned)
 	w.check(err)
-	text := leakMarker + " task"
-	tasks, err := w.store.ChangeTicketTaskAs(planned, "bob", false, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Key: w.key()})
+	text, doer := leakMarker+" task", "bob"
+	tasks, err := w.store.ChangeTicketTaskAs(planned, "bob", false, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Person: &doer, Key: w.key()})
 	w.check(err)
 	reply, err := w.store.AddComment(context.Background(), restjobs.Comment{
 		ThreadID: planned, Key: w.key(), Author: "bob", Body: "@pi " + leakMarker,

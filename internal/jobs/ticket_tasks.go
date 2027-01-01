@@ -24,6 +24,7 @@ var (
 	ErrTaskWaiting     = errors.New("task still waits for another task")
 	ErrTaskFinished    = errors.New("task is finished")
 	ErrTaskNotFinished = errors.New("task is not finished")
+	ErrTaskNotYours    = errors.New("someone else finished the task")
 	ErrTooManyTasks    = errors.New("ticket holds the most tasks it can")
 	ErrTasksOpen       = errors.New("ticket has open tasks")
 	ErrTasksAndCheck   = errors.New("a ticket cannot have both tasks and a build and check")
@@ -83,6 +84,20 @@ type TaskChange struct {
 	// Agent is the connected agent acting for the authorized person, if any.
 	Agent string
 	Key   string `json:"-"`
+	// Own is for the person of a task who may read its ticket but not change it. They finish the task and take that back.
+	Own bool `json:"-"`
+}
+
+// owned hides every task but the actor's own. It holds for a retry too, as the answer shows the whole list.
+func (c TaskChange) owned(tasks []TicketTask, actor string) error {
+	if !c.Own {
+		return nil
+	}
+	i := taskIndex(tasks, c.ID)
+	if c.Agent != "" || c.Do != TaskComplete && c.Do != TaskReopen || i < 0 || tasks[i].Person != actor {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // TaskList is the answer to a change: the whole list as it is now, and the task that was changed.
@@ -308,6 +323,9 @@ func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, stri
 		if task.State == TaskOpen {
 			return nil, "", ErrTaskNotFinished
 		}
+		if c.Own && (task.State != TaskDone || task.FinishedBy != by.ID || task.FinishedByKind != by.Kind) {
+			return nil, "", ErrTaskNotYours
+		}
 		reopenTask(tasks, i)
 		return tasks, c.ID, nil
 	}
@@ -435,8 +453,11 @@ func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, chang
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	t, err := m.changeThreadLocked(id, actor, operator)
+	t, err := m.changeThreadLocked(id, actor, operator || change.Own)
 	if err != nil {
+		return TaskList{}, err
+	}
+	if err := change.owned(t.tasks, actor); err != nil {
 		return TaskList{}, err
 	}
 	key := taskReplayKey{actor, change.Key}

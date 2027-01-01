@@ -73,13 +73,7 @@ func (h *Handler) ticketTasks(tasks []restjobs.TicketTask) ticketTasks {
 }
 
 func (h *Handler) readTicketTasks(c routeCall) {
-	person := h.viewer(c.r, c.caller)
-	thread, _, err := person.Thread(c.params["id"])
-	if err != nil {
-		h.writeManagerError(c.w, err)
-		return
-	}
-	tasks, err := person.ticketTasks(c.r.Context(), thread)
+	_, tasks, err := h.viewer(c.r, c.caller).taskList(c.r.Context(), c.params["id"])
 	if err != nil {
 		h.writeManagerError(c.w, err)
 		return
@@ -122,7 +116,23 @@ func (h *Handler) changeTicketTask(c routeCall) {
 	if !ok {
 		return
 	}
+	change := restjobs.TaskChange{ID: c.params["task"]}
+	switch {
+	case change.ID == "":
+		change.Do = restjobs.TaskAdd
+	case r.Method == http.MethodPatch:
+		change.Do = restjobs.TaskEdit
+	case r.Method == http.MethodDelete:
+		change.Do = restjobs.TaskRemove
+	default:
+		change.Do = r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	}
 	thread, err := person.OwnThread(id)
+	if errors.Is(err, restjobs.ErrNotFound) && !person.connectedAgent && (change.Do == restjobs.TaskComplete || change.Do == restjobs.TaskReopen) {
+		// The store checks under lock that the task is theirs.
+		change.Own = true
+		thread, _, err = person.taskList(r.Context(), id)
+	}
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -132,28 +142,23 @@ func (h *Handler) changeTicketTask(c routeCall) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "A single Idempotency-Key is required.")
 		return
 	}
-	change := restjobs.TaskChange{ID: c.params["task"], Key: keys[0]}
+	change.Key = keys[0]
 	if agent, ok := actingAgent(r); ok {
 		// Keep the display name even if the connected key goes away.
 		change.Agent = "connected-" + agent.ID + ":" + agent.Name
 	}
 	var fields []string
 	status := http.StatusOK
-	switch {
-	case change.ID == "":
-		change.Do, fields, status = restjobs.TaskAdd, []string{"text", "person", "waits_for", "above", "below"}, http.StatusCreated
+	switch change.Do {
+	case restjobs.TaskAdd:
+		fields, status = []string{"text", "person", "waits_for", "above", "below"}, http.StatusCreated
 		if person.connectedAgent {
 			fields = fields[:3] // An agent's task goes last, never ahead of what a person planned.
 		}
-	case r.Method == http.MethodPatch:
-		change.Do, fields = restjobs.TaskEdit, []string{"text", "person", "waits_for", "above", "below"}
-	case r.Method == http.MethodDelete:
-		change.Do = restjobs.TaskRemove
-	default:
-		change.Do = r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
-		if change.Do == restjobs.TaskComplete {
-			fields = []string{"result"}
-		}
+	case restjobs.TaskEdit:
+		fields = []string{"text", "person", "waits_for", "above", "below"}
+	case restjobs.TaskComplete:
+		fields = []string{"result"}
 	}
 	if change.ID != "" {
 		if change.Revision, ok = scheduleIfMatch(w, r); !ok {

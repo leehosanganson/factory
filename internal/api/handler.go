@@ -1836,6 +1836,8 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "task_finished", "This task is finished. Open it again before you change it.")
 	case errors.Is(err, restjobs.ErrTaskNotFinished):
 		writeError(w, http.StatusConflict, "task_open", "This task is open already.")
+	case errors.Is(err, restjobs.ErrTaskNotYours):
+		writeError(w, http.StatusForbidden, "task_forbidden", "You can only open a task again that you finished yourself.")
 	case errors.Is(err, restjobs.ErrTooManyTasks):
 		writeError(w, http.StatusConflict, "task_limit", fmt.Sprintf("A ticket can hold at most %d tasks.", restjobs.MaxTasks))
 	case errors.Is(err, restjobs.ErrTaskUnknown):

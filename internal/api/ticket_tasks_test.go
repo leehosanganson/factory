@@ -68,9 +68,9 @@ func TestTicketTasksOverHTTP(t *testing.T) {
 	}
 	sandPath, paintPath := base+"/"+first.TaskID, base+"/"+second.TaskID
 
-	// A teammate reads the list, and only who may change the ticket changes it.
+	// A teammate reads the list, and only who may change the ticket changes the list.
 	assertError(t, w.ask(danaHere, "POST", base, `{"text":"No"}`), 404, "not_found")
-	assertError(t, w.ask(danaHere, "POST", sandPath+"/complete", ""), 404, "not_found")
+	assertError(t, w.ask(danaHere, "POST", paintPath+"/complete", ""), 404, "not_found")
 
 	for body, code := range map[string]string{
 		`{}`:                                          "invalid_request",
@@ -188,6 +188,55 @@ func TestTaskForSomeoneWhoCannotReadTheTicket(t *testing.T) {
 	base := "/v1/threads/" + w.todo("bob", "gone", "Plan") + "/tasks"
 	assertError(t, w.ask(bobHere, "POST", base, `{"text":"Paint","person":"dana"}`), 400, "invalid_person")
 	readTasks(t, w.ask(bobHere, "POST", base, `{"text":"Paint","person":"bob"}`), 201)
+}
+
+// The person of a task reads the list, finishes their task and takes that back, in the web app and with their own key.
+func TestTaskOfThePerson(t *testing.T) {
+	w := newLeakWorld(t)
+	w.limit("bob", "dana")
+	ticket := "/v1/threads/" + w.todo("bob", limitedProject, "Plan")
+	base := ticket + "/tasks"
+	danaKey := leakCaller{"dana", false}
+	assertError(t, w.ask(danaKey, "GET", base, ""), 404, "not_found")
+	task := base + "/" + readTasks(t, w.ask(bobHere, "POST", base, `{"text":"Paint","person":"dana"}`), 201).TaskID
+	other := base + "/" + readTasks(t, w.ask(bobHere, "POST", base, `{"text":"Tea","waits_for":[]}`), 201).TaskID
+	revision := 1
+	for _, caller := range []leakCaller{danaHere, danaKey} {
+		readTasks(t, w.ask(caller, "GET", base, ""), 200)
+		for _, call := range [][3]string{
+			{"POST", base, `{"text":"No"}`}, {"PATCH", task, `{"text":"No"}`}, {"PATCH", task, `{"below":"x"}`}, {"DELETE", task, ""}, {"POST", task + "/skip", ""},
+			{"POST", other + "/complete", ""}, {"POST", other + "/reopen", ""}, {"POST", ticket + "/complete", ""},
+		} {
+			if res := w.ask(caller, call[0], call[1], call[2]); res.Code != 404 {
+				t.Fatal(caller, call, res.Code, res.Body)
+			}
+		}
+		done := readTasks(t, w.askWith(caller, "POST", task+"/complete", `{"result":"Blue"}`, w.key(), revision), 200)
+		if line := done.Tasks[0]; line.State != "done" || line.Result != "Blue" || line.FinishedBy.ID != "dana" || line.FinishedBy.Kind != "person" {
+			t.Fatal(line)
+		}
+		readTasks(t, w.askWith(caller, "POST", task+"/reopen", "", w.key(), revision+1), 200)
+		revision += 2
+	}
+	// The key reads the list and not the ticket. Her agent gets nothing new.
+	assertError(t, w.ask(danaKey, "GET", ticket, ""), 404, "not_found")
+	if res := w.asAgent(danaKey, "GET", base, ""); res.Code != 404 {
+		t.Fatal(res.Code, res.Body)
+	}
+	if res := w.asAgentAt(danaHere, "POST", task+"/complete", "", revision); res.Code != 403 && res.Code != 404 {
+		t.Fatal(res.Code, res.Body)
+	}
+	readTasks(t, w.askWith(bobHere, "POST", task+"/complete", "", w.key(), revision), 200)
+	assertError(t, w.askWith(danaHere, "POST", task+"/reopen", "", w.key(), revision+1), 403, "task_forbidden")
+	readTasks(t, w.askWith(bobHere, "POST", task+"/reopen", "", w.key(), revision+1), 200)
+
+	// Without the project, all of it ends at once.
+	w.limit("bob")
+	for _, caller := range []leakCaller{danaHere, danaKey} {
+		assertError(t, w.ask(caller, "GET", base, ""), 404, "not_found")
+		assertError(t, w.askWith(caller, "POST", task+"/complete", "", w.key(), revision+2), 404, "not_found")
+		assertError(t, w.askWith(caller, "POST", task+"/reopen", "", w.key(), revision+2), 404, "not_found")
+	}
 }
 
 func (f *mergeFixture) changeTask(t *testing.T, change restjobs.TaskChange) restjobs.TaskList {
