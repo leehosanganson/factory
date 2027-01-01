@@ -39,6 +39,8 @@ On 2026-12-21 the owner named two groups, **self-hosting hobbyists** who run the
 | Linear | A fast, calm tracker for software teams. It can assign an issue to an outside agent. | Self-hosting; documents edited together; agents that do and check the work inside the product. |
 | Notion AI | Shared pages and databases with an AI writer and agents. | Self-hosting; Markdown files you own; agent edits you approve change by change; checked code changes. |
 | Orca, T3 Code | A cockpit for one developer running coding agents on a laptop. | A shared team space; notes and planning; review for non-developers. |
+| [OpenBot](https://github.com/openbot-hub/openbot) | A desktop app for running a team of AI agents on your computer, through chats and shared channels. | Notes that people write together as the place where the work lives; work that starts from a ticket instead of a chat. |
+| [Leafen](https://github.com/leafen-org/leafen) | A free, self-hosted alternative to Notion: pages, databases, comments on the words, and apps beside them for chat, files and office documents. An outside agent can connect and works with its person's rights. | Agents as teammates with their own name; tickets that start an agent, with checks and a person's approval at the end; code work with pull requests. |
 
 Assigning work to an agent on a board is not special by itself. The combination below is.
 
