@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { foldChoice } from './folding';
-import { IconButton } from './icons';
+import { hideTips, IconButton } from './icons';
 import { seen, slideFrom } from './motion';
 
 const choices = { sidebar: foldChoice('sidebar'), ticket: foldChoice('ticket') };
@@ -71,6 +71,7 @@ export function useFold(part: keyof typeof choices) {
     const rows = Array.from(moving, node => [node, node] as const);
     const before = seen(rows);
     flushSync(() => setFolded(next));
+    hideTips();
     if (place && top !== undefined) {
       (sheet ?? window).scrollBy(0, (topOf(place) ?? top) - top);
       // A vertical transform would undo the scroll correction until the movement finishes.

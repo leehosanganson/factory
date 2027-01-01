@@ -109,6 +109,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => { touching = false; }, true);
 }
 
+// hideTips closes an open tip whose control has just moved.
+export function hideTips() {
+  for (const tip of document.querySelectorAll<HTMLElement>('.icon-hint:popover-open')) tip.hidePopover();
+}
+
 export function Tooltip({ label, detail }: { label: string; detail?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {

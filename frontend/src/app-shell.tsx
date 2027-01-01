@@ -7,7 +7,7 @@ import { useAnnounce } from './announcer';
 import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
 import { pageHref } from './notebook-links';
 import { InstallApp } from './install-app';
-import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
+import { Sheet, layerOpen, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
 import { compactNavigation } from './layout';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
@@ -267,7 +267,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
   const phone = useNarrowScreen(compactNavigation);
   const sidebarFold = useFold('sidebar');
   const folded = !phone && sidebarFold.folded;
-  useShortcut('[', () => { if (!phone) sidebarFold.toggle(); });
+  useShortcut('[', () => { if (!phone && !layerOpen()) sidebarFold.toggle(); });
   const commands: Command[] = pages.map(([, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash; } }));
   commands.push({ name: 'New ticket', run: onNewRequest },
     { name: 'Switch theme', run: onSwitchTheme },
@@ -280,7 +280,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     {panel === 'commands' && <CommandMenu role={role} projects={projects} commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
       <h2 id="shortcut-title">Keyboard shortcuts</h2>
-      {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
+      {Object.keys(shortcuts).filter(action => !phone || action !== 'Fold sidebar').map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Notes</h3>
       {Object.keys(editorShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Project canvas</h3>

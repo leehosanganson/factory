@@ -438,6 +438,8 @@ test.describe('1317', () => {
       await expectSizes(tip, { height: 28, text: 13, padding: [4, 8, 4, 8] });
       expect(await look(tip), name).toEqual([true, true, true, '1px']);
       await expectGap(control, tip, 6);
+      const [icon, words] = [await box(control), await box(tip)];
+      expect(words.y, name + ' stands below').toBeGreaterThanOrEqual(icon.y + icon.height);
     }
     await expect(button(page, 'Fold sidebar').locator('kbd')).toHaveText('[');
     await button(page, 'Fold sidebar').click();
@@ -478,7 +480,7 @@ test.describe('1317', () => {
     await page.keyboard.press('Tab');
     await expect(button(page, 'Search Factory')).toBeFocused();
   });
-  test('one key folds the sidebar, except in a field, in a dialog and on a phone', async ({ page }) => {
+  test('one key folds the sidebar, except in a field, behind a menu or dialog and on a phone', async ({ page }) => {
     await openTicket(page);
     const open = button(page, 'Open sidebar'), fold = button(page, 'Fold sidebar'), search = button(page, 'Search Factory');
     await search.focus();
@@ -504,10 +506,30 @@ test.describe('1317', () => {
     await page.keyboard.press('[');
     await expect(sidebar(page)).not.toHaveAttribute('data-folded');
     await page.keyboard.press('Escape');
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator('.phone-bar')).toBeAttached();
-    await expect(fold).toHaveCount(0);
-    await page.keyboard.press('[');
+    // Small menus leave the page behind them in use, but the key waits for them too.
+    for (const [trigger, menu] of [[button(page, 'Your account'), page.getByRole('dialog', { name: 'Account menu' })], [button(page, 'More actions'), button(page, 'Save for reuse')]]) {
+      await trigger.click();
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('[');
+      await expect(menu).toBeVisible();
+      await expect(sidebar(page)).not.toHaveAttribute('data-folded');
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      for (const then of [open, fold]) {
+        await page.keyboard.press('[');
+        await expect(then).toBeVisible();
+      }
+    }
+    for (const [width, height] of [[820, 1180], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('.phone-bar')).toBeAttached();
+      await expect(fold).toHaveCount(0);
+      await page.keyboard.press('[');
+      await page.keyboard.press('?');
+      await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Command menu');
+      await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).not.toContainText('Fold sidebar');
+      await page.keyboard.press('Escape');
+    }
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox', { name: 'Search Factory' }).fill('sidebar');
     await expect(page.getByRole('option', { name: 'Fold sidebar' })).toHaveCount(0);
@@ -521,6 +543,26 @@ test.describe('1317', () => {
       await page.getByRole('option', { name }).click();
       await expect(then).toBeVisible();
     }
+  });
+  test('an open tip does not stay behind when the key moves its button', async ({ page }) => {
+    await openTicket(page);
+    await page.getByRole('link', { name: 'Factory home' }).focus();
+    for (const [name, moved] of [['Search Factory', 'Search Factory'], ['Fold sidebar', 'Open sidebar'], ['Open sidebar', 'Fold sidebar']]) {
+      await page.keyboard.press('Tab');
+      await button(page, name).focus();
+      await expect(button(page, name).getByRole('tooltip')).toBeVisible();
+      await page.keyboard.press('[');
+      await expect(button(page, moved)).toBeFocused();
+      await expect(page.locator('.icon-hint:popover-open')).toHaveCount(0);
+      // The search is tried from the open bar; the fold icon from both sides.
+      if (name === 'Search Factory') await page.keyboard.press('[');
+    }
+    // Focus that comes back shows the tip at the new place.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    const fold = button(page, 'Fold sidebar'), tip = fold.getByRole('tooltip');
+    await expect(tip).toBeVisible();
+    await expectGap(fold, tip, 6);
   });
   test('the heading stays in sight in a short window and with letters twice as large', async ({ page }) => {
     await page.setViewportSize({ width: 941, height: 300 });
