@@ -9,9 +9,9 @@ import (
 
 func TestToolsOfLimitedAgents(t *testing.T) {
 	// A new tool has to be put in one of these groups, so that someone decides about it.
-	reads := []string{"project_memory", "search_memory", "read_memory", "list_projects", "list_tickets", "get_ticket", "list_people", "list_goals", "get_goal", "list_notebooks", "search_notebooks", "list_pages", "read_page"}
+	reads := []string{"project_memory", "search_memory", "read_memory", "list_projects", "list_tickets", "get_ticket", "list_tasks", "list_people", "list_goals", "get_goal", "list_notebooks", "search_notebooks", "list_pages", "read_page"}
 	readsAll := []string{"weekly_summary", "list_calendar", "list_schedules", "get_schedule"}
-	changes := []string{"remember", "create_ticket", "update_ticket", "comment_on_ticket", "complete_ticket", "add_criterion", "set_criterion_checked", "stop_run", "create_goal", "update_goal", "create_page", "edit_page"}
+	changes := []string{"remember", "create_ticket", "update_ticket", "comment_on_ticket", "complete_ticket", "add_criterion", "set_criterion_checked", "add_task", "stop_run", "create_goal", "update_goal", "create_page", "edit_page"}
 	changesAll := []string{"create_project", "update_project", "move_folder", "create_event", "update_event", "delete_event", "create_schedule", "update_schedule", "run_schedule", "delete_schedule", "create_notebook"}
 	all := slices.Concat(reads, readsAll, changes, changesAll)
 	for _, tool := range toolList {

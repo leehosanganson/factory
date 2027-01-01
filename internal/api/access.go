@@ -783,6 +783,15 @@ func (v viewer) threadCriteria(ctx context.Context, thread restjobs.ThreadSnapsh
 	return store.ThreadCriteria(ctx, thread.Thread.ID)
 }
 
+// ticketTasks reads the tasks of a ticket the person has open.
+func (v viewer) ticketTasks(ctx context.Context, thread restjobs.ThreadSnapshot) ([]restjobs.TicketTask, error) {
+	store, err := v.threads()
+	if err != nil {
+		return nil, err
+	}
+	return store.TicketTasks(ctx, thread.Thread.ID)
+}
+
 func (v viewer) returnedFiles(ctx context.Context, project, thread, name, job string) ([]restjobs.ReturnedFile, error) {
 	store, ok := v.h.manager.(restjobs.ReturnedFileReader)
 	if !ok || !v.CanOpen(project) {
@@ -1056,6 +1065,7 @@ type threadWriter interface {
 	ChangeTicketStep(context.Context, string, string, bool, string, string, string, string, *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
 	StartTicketSteps(id, key, actor string, operator bool, builder, checker, feedback string, shown *restjobs.ShownAssignment) (restjobs.AgentAssignment, error)
 	ChangeCriterionAs(id, actor string, operator bool, change restjobs.CriterionChange) (restjobs.Criterion, error)
+	ChangeTicketTaskAs(id, actor string, operator bool, change restjobs.TaskChange) (restjobs.TaskList, error)
 	AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error)
 	AdmitSessionThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
 	AdmitThreadAs(idempotencyKey, principalID string, request restjobs.Request) (restjobs.ThreadSnapshot, bool, error)
@@ -1212,6 +1222,13 @@ func (t threadChanges) ChangeCriterionAs(id, actor string, operator bool, change
 		return restjobs.Criterion{}, err
 	}
 	return t.store.ChangeCriterionAs(id, actor, operator, change)
+}
+
+func (t threadChanges) ChangeTicketTaskAs(id, actor string, operator bool, change restjobs.TaskChange) (restjobs.TaskList, error) {
+	if err := t.check(id); err != nil {
+		return restjobs.TaskList{}, err
+	}
+	return t.store.ChangeTicketTaskAs(id, actor, operator, change)
 }
 
 func (t threadChanges) AddThreadAssetAs(id, actorID string, operator bool, asset restjobs.ThreadAsset) (restjobs.ThreadAsset, error) {

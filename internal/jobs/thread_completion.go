@@ -90,6 +90,9 @@ func (s *SQLiteStore) completeThread(id, principalID string, operator bool, jobI
 		if err := checkStart(ctx, tx, id); err != nil {
 			return ThreadSnapshot{}, err
 		}
+		if err := checkTasks(ctx, tx, id, merged); err != nil {
+			return ThreadSnapshot{}, err
+		}
 		stamp := time.Now().UTC().Format(time.RFC3339Nano)
 		if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET backlog=false,started_at=NULL,completed_at=?,completed_by=?,kept_job_id=? WHERE id=?`, stamp, principalID, keptID, id); err != nil {
 			return ThreadSnapshot{}, errors.New("persist SQLite Thread completion")
@@ -210,6 +213,9 @@ func (s *PostgresStore) completeThread(id, principalID string, operator bool, jo
 	}
 	if !completedAt.Valid {
 		if err := checkStart(ctx, tx, id); err != nil {
+			return ThreadSnapshot{}, err
+		}
+		if err := checkTasks(ctx, tx, id, merged); err != nil {
 			return ThreadSnapshot{}, err
 		}
 		if !merged {

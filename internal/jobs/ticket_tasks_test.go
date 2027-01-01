@@ -1,0 +1,459 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// taskBook changes the tasks of one ticket in a test, and names them by their text.
+type taskBook struct {
+	t     *testing.T
+	store blockerTestStore
+	id    string
+	keys  int
+}
+
+func newTaskBook(t *testing.T, store blockerTestStore, key string) *taskBook {
+	t.Helper()
+	thread, _, err := store.CreateTicketAs(key, "alice", Ticket{Repository: "widget", Task: key, Owner: "bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &taskBook{t: t, store: store, id: thread.Thread.ID}
+}
+
+func (b *taskBook) list() []TicketTask {
+	b.t.Helper()
+	tasks, err := b.store.TicketTasks(b.t.Context(), b.id)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return tasks
+}
+
+func (b *taskBook) task(text string) TicketTask {
+	b.t.Helper()
+	for _, task := range b.list() {
+		if task.Text == text {
+			return task
+		}
+	}
+	b.t.Fatalf("no task %q", text)
+	return TicketTask{}
+}
+
+func (b *taskBook) ids(texts ...string) *[]string {
+	b.t.Helper()
+	ids := []string{}
+	for _, text := range texts {
+		ids = append(ids, b.task(text).ID)
+	}
+	return &ids
+}
+
+func (b *taskBook) try(actor string, change TaskChange, want error) TaskList {
+	b.t.Helper()
+	if change.Key == "" {
+		b.keys++
+		change.Key = fmt.Sprintf("change-%d", b.keys)
+	}
+	list, err := b.store.ChangeTicketTaskAs(b.id, actor, false, change)
+	if !errors.Is(err, want) {
+		b.t.Fatalf("%s %+v: %v, want %v", actor, change, err, want)
+	}
+	return list
+}
+
+func (b *taskBook) add(text string, waits *[]string) {
+	b.t.Helper()
+	b.try("alice", TaskChange{Do: TaskAdd, Text: &text, WaitsFor: waits}, nil)
+}
+
+// do changes the task as it is now.
+func (b *taskBook) do(do, text string, change TaskChange, want error) {
+	b.t.Helper()
+	task := b.task(text)
+	change.Do, change.ID, change.Revision = do, task.ID, task.Revision
+	b.try("alice", change, want)
+}
+
+// want compares the list with lines such as "paint waiting: sand prime".
+func (b *taskBook) want(lines ...string) {
+	b.t.Helper()
+	tasks := b.list()
+	names := map[string]string{}
+	for _, task := range tasks {
+		names[task.ID] = task.Text
+	}
+	var got []string
+	for i, standing := range TaskStandings(tasks) {
+		line := tasks[i].Text + " " + standing.State
+		for j, id := range standing.OpenWaits {
+			if j == 0 {
+				line += ":"
+			}
+			line += " " + names[id]
+		}
+		got = append(got, line)
+	}
+	if !slices.Equal(got, lines) {
+		b.t.Fatalf("tasks are\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(lines, "\n  "))
+	}
+}
+
+func TestTicketTasks(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Paint the hall")
+		if b.want(); len(b.list()) != 0 {
+			t.Fatal("a new ticket has tasks")
+		}
+		watch := watchChanges(t, store.(ThreadChangeStore))
+		b.add("sand", nil)
+		watch.expect("first task", b.id)
+		b.add("prime", nil)
+		b.add("paint", nil)
+		b.add("buy tea", &[]string{})
+		b.want("sand ready", "prime waiting: sand", "paint waiting: sand prime", "buy tea ready")
+
+		// Who adds, holds and finishes a task is kept.
+		text, person, result := " clean up ", "dana", "  Two coats.\nDry. "
+		list := b.try("bob", TaskChange{Do: TaskAdd, Text: &text, Person: &person, Above: b.task("buy tea").ID, WaitsFor: b.ids("paint", "paint")}, nil)
+		added := b.task("clean up")
+		if list.TaskID != added.ID || len(list.Tasks) != 5 || added.AddedBy != "bob" || added.AddedByKind != ChangerPerson || added.AddedAt.IsZero() || added.Person != "dana" || added.Revision != 1 || len(added.WaitsFor) != 1 {
+			t.Fatalf("added %+v in %+v", added, list)
+		}
+		b.want("sand ready", "prime waiting: sand", "paint waiting: sand prime", "clean up waiting: paint", "buy tea ready")
+		b.do(TaskComplete, "prime", TaskChange{}, ErrTaskWaiting)
+		b.do(TaskComplete, "sand", TaskChange{Result: &result}, nil)
+		done := b.task("sand")
+		if done.State != TaskDone || done.Result != "Two coats.\nDry." || done.FinishedBy != "alice" || done.FinishedByKind != ChangerPerson || done.FinishedAt.IsZero() {
+			t.Fatalf("finished %+v", done)
+		}
+		b.want("sand done", "prime ready", "paint waiting: prime", "clean up waiting: paint", "buy tea ready")
+
+		// A finished task keeps its words until it is opened again; only its place can change.
+		b.do(TaskEdit, "sand", TaskChange{Text: &person}, ErrTaskFinished)
+		b.do(TaskComplete, "sand", TaskChange{}, ErrTaskFinished)
+		b.do(TaskSkip, "sand", TaskChange{}, ErrTaskFinished)
+		b.do(TaskReopen, "prime", TaskChange{}, ErrTaskNotFinished)
+		b.do(TaskEdit, "sand", TaskChange{Below: b.task("prime").ID}, nil)
+		b.want("prime ready", "sand done", "paint waiting: prime", "clean up waiting: paint", "buy tea ready")
+		b.do(TaskEdit, "buy tea", TaskChange{Above: b.task("prime").ID}, nil)
+
+		// One edit can change everything, and one without a difference changes nothing.
+		text, person = "drink tea", "alice"
+		b.do(TaskEdit, "buy tea", TaskChange{Text: &text, Person: &person, WaitsFor: b.ids("paint", "sand")}, nil)
+		b.want("drink tea waiting: paint", "prime ready", "sand done", "paint waiting: prime", "clean up waiting: paint")
+		before := b.task("drink tea")
+		if before.Person != "alice" || before.Revision != 3 {
+			t.Fatalf("edited %+v", before)
+		}
+		b.do(TaskEdit, "drink tea", TaskChange{Text: &text, WaitsFor: b.ids("sand", "paint"), Above: b.task("prime").ID}, nil)
+		nobody := ""
+		if same := b.task("drink tea"); same.Revision != before.Revision {
+			t.Fatalf("an edit without a difference: %+v", same)
+		}
+		b.do(TaskEdit, "drink tea", TaskChange{Person: &nobody}, nil)
+		if b.task("drink tea").Person != "" {
+			t.Fatal("the task still has a person")
+		}
+		thread, err := store.GetThread(b.id)
+		if err != nil || thread.Thread.UpdatedBy != (Changer{ChangerPerson, "alice"}) {
+			t.Fatalf("ticket changed by %+v, %v", thread.Thread.UpdatedBy, err)
+		}
+	})
+}
+
+func TestTicketTaskWaits(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Bake")
+		for _, text := range []string{"mix", "rest", "bake", "cool"} {
+			waits := &[]string{}
+			if tasks := b.list(); len(tasks) > 0 {
+				waits = &[]string{tasks[len(tasks)-1].ID}
+			}
+			b.add(text, waits)
+		}
+		b.want("mix ready", "rest waiting: mix", "bake waiting: rest", "cool waiting: bake")
+
+		// A circle is refused, however long, and so is a task of another ticket.
+		b.do(TaskEdit, "mix", TaskChange{WaitsFor: b.ids("mix")}, ErrTaskCycle)
+		b.do(TaskEdit, "mix", TaskChange{WaitsFor: b.ids("cool")}, ErrTaskCycle)
+		other := newTaskBook(t, store, "Another")
+		other.add("elsewhere", nil)
+		b.do(TaskEdit, "cool", TaskChange{WaitsFor: other.ids("elsewhere")}, ErrTaskUnknown)
+		b.do(TaskEdit, "cool", TaskChange{Above: other.task("elsewhere").ID}, ErrTaskUnknown)
+		elsewhere := other.task("elsewhere")
+		b.try("alice", TaskChange{Do: TaskComplete, ID: elsewhere.ID, Revision: 1}, ErrNotFound)
+		b.want("mix ready", "rest waiting: mix", "bake waiting: rest", "cool waiting: bake")
+
+		// A skipped task passes on what it waited for.
+		b.do(TaskSkip, "rest", TaskChange{}, nil)
+		b.want("mix ready", "rest skipped", "bake waiting: mix", "cool waiting: bake")
+		b.do(TaskComplete, "mix", TaskChange{}, nil)
+		result := "Golden"
+		b.do(TaskComplete, "bake", TaskChange{Result: &result}, nil)
+		b.do(TaskComplete, "cool", TaskChange{}, nil)
+		b.want("mix done", "rest skipped", "bake done", "cool done")
+
+		// Opening one again opens what was built on it, also through the skipped task, and the results stay.
+		baked := b.task("bake")
+		b.do(TaskReopen, "mix", TaskChange{}, nil)
+		b.want("mix ready", "rest skipped", "bake waiting: mix", "cool waiting: bake")
+		if again := b.task("bake"); again.Result != "Golden" || again.FinishedBy != "alice" || again.Revision != baked.Revision+1 {
+			t.Fatalf("opened again %+v", again)
+		}
+
+		// Removing one from the middle gives its waits to those that waited for it.
+		b.do(TaskRemove, "rest", TaskChange{}, nil)
+		b.want("mix ready", "bake waiting: mix", "cool waiting: bake")
+		b.do(TaskRemove, "bake", TaskChange{}, nil)
+		b.want("mix ready", "cool waiting: mix")
+		b.do(TaskComplete, "mix", TaskChange{}, nil)
+		b.want("mix done", "cool ready")
+	})
+}
+
+func TestTicketTaskRefusals(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Limits")
+		text, long := "one", strings.Repeat("花", 500)
+		add := TaskChange{Do: TaskAdd, Text: &text, Key: "first"}
+		b.try("dana", add, ErrNotFound)
+		first := b.try("alice", add, nil)
+		if again := b.try("alice", add, nil); !again.Replayed || again.TaskID != first.TaskID || len(again.Tasks) != 1 {
+			t.Fatalf("a retry made %+v", again)
+		}
+		b.try("bob", add, nil) // A key belongs to one person.
+		b.try("alice", TaskChange{Do: TaskAdd, Text: &long, Key: "first"}, ErrIdempotencyConflict)
+		b.try("dana", add, ErrNotFound)
+
+		stale := TaskChange{Do: TaskEdit, ID: first.TaskID, Revision: 1, Text: &long}
+		b.try("bob", stale, nil)
+		if list := b.try("alice", stale, ErrTaskConflict); len(list.Tasks) != 2 || list.Tasks[0].Text != long || list.Tasks[0].Revision != 2 {
+			t.Fatalf("a conflict answers %+v", list)
+		}
+		for _, do := range []string{TaskRemove, TaskComplete, TaskSkip, TaskReopen} {
+			b.try("alice", TaskChange{Do: do, ID: first.TaskID, Revision: 1}, ErrTaskConflict)
+		}
+
+		for _, bad := range []string{"", "  ", "two\nlines", long + "花", "x\xff"} {
+			b.try("alice", TaskChange{Do: TaskAdd, Text: &bad}, ErrInvalidInput)
+			b.try("alice", TaskChange{Do: TaskEdit, ID: first.TaskID, Revision: 2, Text: &bad}, ErrInvalidInput)
+		}
+		for _, bad := range []string{strings.Repeat("花", 2001), "x\x00", "x\xff"} {
+			b.try("alice", TaskChange{Do: TaskComplete, ID: first.TaskID, Revision: 2, Result: &bad}, ErrInvalidInput)
+		}
+		many := make([]string, MaxTasks+1)
+		for _, bad := range []TaskChange{
+			{Do: TaskAdd}, {Do: "sing", ID: first.TaskID, Revision: 2}, {Do: TaskAdd, Text: &text, ID: first.TaskID}, {Do: TaskAdd, Text: &text, Revision: 1},
+			{Do: TaskAdd, Text: &text, Key: "schedule:x"}, {Do: TaskAdd, Text: &text, Above: "a", Below: "b"}, {Do: TaskAdd, Text: &text, WaitsFor: &many},
+			{Do: TaskEdit, ID: first.TaskID, Revision: 2}, {Do: TaskEdit, ID: first.TaskID, Text: &text}, {Do: TaskSkip, ID: first.TaskID, Revision: 2, Text: &text},
+			{Do: TaskSkip, ID: first.TaskID, Revision: 2, Result: &text}, {Do: TaskEdit, ID: first.TaskID, Revision: 2, Above: first.TaskID},
+		} {
+			b.try("alice", bad, ErrInvalidInput)
+		}
+		for len(b.list()) < MaxTasks {
+			b.add("more", nil)
+		}
+		b.try("alice", TaskChange{Do: TaskAdd, Text: &text}, ErrTooManyTasks)
+		full := strings.Repeat("花", 2000)
+		b.try("alice", TaskChange{Do: TaskComplete, ID: first.TaskID, Revision: 2, Result: &full}, nil)
+		if len(b.list()) != MaxTasks || b.list()[0].Result != full {
+			t.Fatal("the full list changed")
+		}
+	})
+}
+
+func TestTicketTasksAtOnce(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Race")
+		b.add("one", &[]string{})
+		b.add("two", &[]string{})
+		one, two := b.task("one"), b.task("two")
+		run := func(actor, key string, change TaskChange) func() error {
+			change.Key = key
+			return func() error {
+				_, err := store.ChangeTicketTaskAs(b.id, actor, false, change)
+				return err
+			}
+		}
+		oneOf := func(what string, x, y, want error) {
+			t.Helper()
+			if (x == nil) == (y == nil) || !errors.Is(errors.Join(x, y), want) {
+				t.Fatalf("%s: %v and %v, want one %v", what, x, y, want)
+			}
+		}
+		alice, bob := "by alice", "by bob"
+		x, y := raceBlockers(run("alice", "edit", TaskChange{Do: TaskEdit, ID: one.ID, Revision: 1, Text: &alice}), run("bob", "edit", TaskChange{Do: TaskEdit, ID: one.ID, Revision: 1, Text: &bob}))
+		oneOf("edit", x, y, ErrTaskConflict)
+		// Neither knows of the other's wait, so only the list inside the transaction shows the circle.
+		x, y = raceBlockers(run("alice", "wait", TaskChange{Do: TaskEdit, ID: one.ID, Revision: 2, WaitsFor: &[]string{two.ID}}), run("bob", "wait", TaskChange{Do: TaskEdit, ID: two.ID, Revision: 1, WaitsFor: &[]string{one.ID}}))
+		oneOf("circle", x, y, ErrTaskCycle)
+		same := TaskChange{Do: TaskAdd, Text: &alice}
+		if x, y = raceBlockers(run("alice", "add", same), run("alice", "add", same)); x != nil || y != nil || len(b.list()) != 3 {
+			t.Fatalf("the same request twice: %v, %v, %d tasks", x, y, len(b.list()))
+		}
+		// A new task and finishing the ticket: whichever comes second is refused.
+		done := newTaskBook(t, store, "Finish")
+		x, y = raceBlockers(func() error { _, err := store.CompleteThreadAs(done.id, "alice", false); return err },
+			func() error {
+				_, err := store.ChangeTicketTaskAs(done.id, "bob", false, TaskChange{Do: TaskAdd, Text: &bob, Key: "late"})
+				return err
+			})
+		if (x == nil) == (y == nil) || x != nil && !errors.Is(x, ErrTasksOpen) || y != nil && !errors.Is(y, ErrThreadClosed) {
+			t.Fatalf("finish %v, add %v", x, y)
+		}
+	})
+}
+
+func TestOpenTaskKeepsTicketOpen(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "By hand")
+		b.add("sand", nil)
+		b.add("paint", nil)
+		finish := func(actor string, want error) {
+			t.Helper()
+			if _, err := store.CompleteThreadAs(b.id, actor, false); !errors.Is(err, want) {
+				t.Fatalf("finish by %s: %v, want %v", actor, err, want)
+			}
+		}
+		finish("alice", ErrTasksOpen)
+		finish("dana", ErrNotFound)
+		b.do(TaskSkip, "sand", TaskChange{}, nil)
+		finish("alice", ErrTasksOpen)
+		b.do(TaskComplete, "paint", TaskChange{}, nil)
+		if done, err := store.CompleteThreadAs(b.id, "alice", false); err != nil || done.Thread.CompletedAt == nil {
+			t.Fatal(err)
+		}
+		b.do(TaskReopen, "paint", TaskChange{}, ErrThreadClosed)
+		text := "late"
+		b.try("alice", TaskChange{Do: TaskAdd, Text: &text}, ErrThreadClosed)
+		if again, err := store.CompleteThreadAs(b.id, "alice", false); err != nil || again.Thread.CompletedAt == nil {
+			t.Fatalf("finishing twice: %v", err)
+		}
+	})
+}
+
+func TestMergeWaitsForTasks(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
+		store := threads.(requestStatusStore)
+		thread, _, err := store.AdmitThreadAs("merge", "alice", Request{Repository: "widget", Task: "merge"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := &taskBook{t: t, store: threads, id: thread.Thread.ID}
+		b.add("write to the customer", nil)
+		claim, err := store.ClaimNextAttempt()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RecordProviderOutcomeForAttempt(claim.Attempt, testDelivery(claim.Attempt.JobID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FinishAttempt(claim.Attempt, StatusSucceeded); err != nil {
+			t.Fatal(err)
+		}
+		pending := func(want int) {
+			t.Helper()
+			page, err := threads.(ReviewStore).ListPendingReviews(t.Context(), 0, 0)
+			if err != nil || len(page.Threads) != want {
+				t.Fatalf("pending reviews %+v, %v, want %d", page.Threads, err, want)
+			}
+		}
+		run := thread.Jobs[0].ID
+		pending(0)
+		if _, err := store.CompleteMergedThread(b.id, run); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("merge with an open task: %v", err)
+		}
+		if _, err := store.CompleteApprovedThreadAs(b.id, "alice", false, run, ApprovedReview{JobID: run, Number: 21, Record: ReviewRecord{State: "merged", Head: "abc1234", By: "fern"}}); !errors.Is(err, ErrTasksOpen) {
+			t.Fatalf("approval with an open task: %v", err)
+		}
+		if saved, err := threads.(ReviewStore).SavedReview(t.Context(), run, 21); err != nil || saved.State != "" {
+			t.Fatalf("the refused approval saved a review: %+v, %v", saved, err)
+		}
+		if _, err := store.FinishKeptThreadAs(b.id, "alice", false, run, run); !errors.Is(err, ErrTasksOpen) {
+			t.Fatalf("keeping the run with an open task: %v", err)
+		}
+		b.do(TaskComplete, "write to the customer", TaskChange{}, nil)
+		pending(1)
+		if done, err := store.CompleteMergedThread(b.id, run); err != nil || done.Thread.CompletedAt == nil {
+			t.Fatalf("merge after the last task: %v", err)
+		}
+	})
+}
+
+// A build and check keeps its own steps, so neither can begin on a ticket that has the other.
+func TestTasksAndBuildCheckExcludeEachOther(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
+		thread, _, err := threads.AdmitThreadAs("pair", "alice", ticketRequest("widget", "Build", "builder"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var db *sql.DB
+		switch s := threads.(type) {
+		case *LocalManager:
+			s.mu.Lock()
+			s.threads[thread.Thread.ID].paired = true
+			s.mu.Unlock()
+		case *SQLiteStore:
+			db = s.db
+		case *PostgresStore:
+			db = s.db
+			plain := newTaskBook(t, threads, "plain")
+			plain.add("by hand", nil)
+			if _, err := s.StartTicketSteps(plain.id, "pair-key", "alice", false, "builder", "tester"); !errors.Is(err, ErrTasksAndCheck) {
+				t.Fatalf("build and check on a ticket with tasks: %v", err)
+			}
+		}
+		if db != nil {
+			if _, err := db.Exec(`INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round) VALUES($1,'build','builder','tester',1)`, thread.Jobs[0].ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b := &taskBook{t: t, store: threads, id: thread.Thread.ID}
+		text := "by hand"
+		b.try("alice", TaskChange{Do: TaskAdd, Text: &text}, ErrTasksAndCheck)
+		b.want()
+	})
+}
+
+// An existing database gets empty tables, and its tickets stay as they were.
+func TestTicketTasksMigration(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, threads blockerTestStore) {
+		b := newTaskBook(t, threads, "existing")
+		var db *sql.DB
+		var migrate func(context.Context) error
+		ledger := "factory_schema_migrations"
+		switch s := threads.(type) {
+		case *SQLiteStore:
+			db, migrate = s.db, s.migrate
+		case *PostgresStore:
+			db, migrate, ledger = s.db, s.migrate, "factory_rest_schema_migrations"
+		default:
+			t.Skip("memory has no migration")
+		}
+		for _, stmt := range rewindTicketSteps(ledger == "factory_rest_schema_migrations")[:4] {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := migrate(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		b.want()
+		b.add("first", nil)
+		if _, err := db.Exec(`DELETE FROM factory_threads WHERE id=$1`, b.id); err != nil {
+			t.Fatal(err)
+		}
+		var left int
+		if err := db.QueryRow(`SELECT (SELECT count(*) FROM factory_ticket_tasks)+(SELECT count(*) FROM factory_ticket_task_idempotency)`).Scan(&left); err != nil || left != 0 {
+			t.Fatalf("%d rows left of a deleted ticket, %v", left, err)
+		}
+	})
+}

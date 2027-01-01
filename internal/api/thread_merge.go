@@ -194,6 +194,10 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		writeError(w, refusal.status, refusal.code, refusal.message)
 		return
 	}
+	if err := person.openTasks(r.Context(), snapshot); err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
 	job := *decision.Result
 	release, ok := h.beginMerge(threadID)
 	if !ok {
@@ -277,6 +281,9 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 		if fresh.stale {
 			return errStaleCheck
 		}
+		if err := person.openTasks(ctx, current); err != nil {
+			return err
+		}
 		pr := fresh.pr
 		if pr == nil || pr.ID != job.ID || !pr.Provider.Equal(*job.Provider) {
 			return restjobs.ErrNotFound
@@ -301,7 +308,7 @@ func (h *Handler) mergeThread(w http.ResponseWriter, r *http.Request, threadID s
 	if len(snapshot.Steps) > 0 && errors.Is(err, restprovider.ErrMergeHeadChanged) {
 		err = errStaleCheck
 	}
-	if errors.Is(err, restjobs.ErrNotFound) {
+	if errors.Is(err, restjobs.ErrNotFound) || errors.Is(err, restjobs.ErrTasksOpen) {
 		h.writeManagerError(w, err)
 		return
 	}

@@ -246,6 +246,24 @@ func TestGetTicket(t *testing.T) {
 	api.refused("get_ticket", `{"id":"t2"}`, "Not found.")
 }
 
+func TestTicketTasks(t *testing.T) {
+	api := newFakeAPI(t)
+	const sand = `{"id":"k1","text":"Sand","state":"ready","waits_for":[],"open_waits":[]}`
+	const paint = `{"id":"k2","text":"Paint","person":{"id":"alice","name":"Alice"},"state":"waiting","waits_for":["k1"],"open_waits":["k1"]}`
+	api.on("GET /v1/threads/t1/tasks", 200, `{"tasks":[`+sand+`,`+paint+`]}`)
+	api.want("list_tasks", `{"id":"t1"}`, `{"tasks":[`+sand+`,`+paint+`]}`)
+	api.on("POST /v1/threads/t1/tasks", 201, `{"tasks":[`+sand+`,`+paint+`],"task_id":"k2"}`)
+	api.want("add_task", `{"id":"t1","text":"Paint","person":"me"}`, paint)
+	api.called(`POST /v1/threads/t1/tasks {"person":"p1","text":"Paint"}`)
+	api.want("add_task", `{"id":"t1","text":"Paint","waits_for":[],"above":"k1"}`, paint)
+	api.called(`POST /v1/threads/t1/tasks {"above":"k1","text":"Paint","waits_for":[]}`)
+	api.on("POST /v1/threads/t1/tasks", 400, `{"error":{"code":"invalid_person","message":"An agent cannot do a task yet."}}`)
+	api.refused("add_task", `{"id":"t1","text":"Paint"}`, "An agent cannot do a task yet.")
+	api.on("POST /v1/threads/t1/tasks", 400, `{"error":{"code":"invalid_request","message":"Request is invalid."}}`)
+	api.refused("add_task", `{"id":"t1","text":"Paint"}`, "1 to 500 characters")
+	api.refused("list_tasks", `{"id":"../people"}`, "not a ticket id")
+}
+
 func TestTicketCriteria(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("POST /v1/threads", 202, `{"thread":{"id":"t1"}}`)

@@ -183,6 +183,17 @@ var routes = append([]route{
 	{path: "/v1/threads/{id}/criteria", methods: "POST", agents: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
 	{path: "/v1/threads/{id}/criteria/{cid}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
 	{path: "/v1/threads/{id}/criteria/{cid}/position", methods: "PUT", agents: "PUT", callers: signedIn, access: accessTicket, handle: (*Handler).changeCriterion},
+	{path: "/v1/threads/{id}/tasks", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) {
+		if c.r.Method == http.MethodGet {
+			h.readTicketTasks(c)
+			return
+		}
+		h.changeTicketTask(c)
+	}},
+	{path: "/v1/threads/{id}/tasks/{task}", methods: "PATCH, DELETE", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
+	{path: "/v1/threads/{id}/tasks/{task}/complete", methods: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
+	{path: "/v1/threads/{id}/tasks/{task}/skip", methods: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
+	{path: "/v1/threads/{id}/tasks/{task}/reopen", methods: "POST", callers: signedIn, access: accessTicket, handle: (*Handler).changeTicketTask},
 	{path: "/v1/threads/{id}/assets/{asset_id}", methods: "PUT, DELETE", agents: "PUT, DELETE", callers: signedIn, access: accessTicket, handle: func(h *Handler, c routeCall) {
 		if c.r.Method == http.MethodDelete {
 			h.removeThreadAsset(c.w, c.r, c.params["id"], c.params["asset_id"], c.caller)

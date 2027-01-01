@@ -1,0 +1,469 @@
+package restjobs
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+const (
+	MaxTasks      = 30
+	maxTaskResult = 2000
+)
+
+var (
+	ErrTaskConflict    = errors.New("task revision changed")
+	ErrTaskCycle       = errors.New("tasks would wait for each other")
+	ErrTaskUnknown     = errors.New("a named task is not in this ticket")
+	ErrTaskWaiting     = errors.New("task still waits for another task")
+	ErrTaskFinished    = errors.New("task is finished")
+	ErrTaskNotFinished = errors.New("task is not finished")
+	ErrTooManyTasks    = errors.New("ticket holds the most tasks it can")
+	ErrTasksOpen       = errors.New("ticket has open tasks")
+	ErrTasksAndCheck   = errors.New("a ticket cannot have both tasks and a build and check")
+)
+
+// The states of a task. Only the first three are stored: an open task is ready or waiting by what it waits for.
+const (
+	TaskOpen    = "open"
+	TaskDone    = "done"
+	TaskSkipped = "skipped"
+	TaskReady   = "ready"
+	TaskWaiting = "waiting"
+)
+
+// TicketTask is one piece of work of a ticket. Lists of them are in the order the people chose.
+type TicketTask struct {
+	ID, Text, Person string
+	State            string
+	// Result and the finisher stay when a finished task is opened again.
+	Result                     string
+	FinishedBy, FinishedByKind string
+	FinishedAt                 time.Time
+	AddedBy, AddedByKind       string
+	AddedAt                    time.Time
+	// WaitsFor are tasks of the same ticket, in the order of the list. The slice is never changed in place.
+	WaitsFor []string
+	Revision int64
+	position int
+}
+
+// TaskStanding is worked out from the whole list each time, and never stored.
+type TaskStanding struct {
+	State     string
+	OpenWaits []string
+}
+
+const (
+	TaskAdd      = "add"
+	TaskEdit     = "edit"
+	TaskRemove   = "remove"
+	TaskComplete = "complete"
+	TaskSkip     = "skip"
+	TaskReopen   = "reopen"
+)
+
+type TaskChange struct {
+	Do string
+	// ID and Revision name the task as the person saw it. A new task has neither.
+	ID       string
+	Revision int64
+	Text     *string
+	Person   *string
+	// WaitsFor of a new task is everything above it when it is nil.
+	WaitsFor     *[]string
+	Above, Below string
+	Result       *string
+	// Agent is the connected agent acting for the authorized person, if any.
+	Agent string
+	Key   string `json:"-"`
+}
+
+// TaskList is the answer to a change: the whole list as it is now, and the task that was changed.
+type TaskList struct {
+	Tasks    []TicketTask
+	TaskID   string
+	Replayed bool
+}
+
+func (c TaskChange) changer(person string) Changer {
+	return CriterionChange{Agent: c.Agent}.changer(person)
+}
+
+// normalize checks what needs no list, and returns what identifies the request for a retry.
+func (c *TaskChange) normalize() (hash string, err error) {
+	c.Key = strings.TrimSpace(c.Key)
+	if !validText(c.Key, 1, maxKeyBytes, false) || validatePublicAdmissionKey(c.Key) != nil || c.Above != "" && c.Below != "" {
+		return "", ErrInvalidInput
+	}
+	fields := c.Text != nil || c.Person != nil || c.WaitsFor != nil || c.Above != "" || c.Below != ""
+	if (c.Do == TaskAdd) != (c.ID == "") || (c.Do == TaskAdd) != (c.Revision == 0) || c.Revision < 0 || c.Result != nil && c.Do != TaskComplete {
+		return "", ErrInvalidInput
+	}
+	switch c.Do {
+	case TaskAdd:
+		if c.Text == nil {
+			return "", ErrInvalidInput
+		}
+	case TaskEdit:
+		if !fields {
+			return "", ErrInvalidInput
+		}
+	case TaskRemove, TaskComplete, TaskSkip, TaskReopen:
+		if fields {
+			return "", ErrInvalidInput
+		}
+	default:
+		return "", ErrInvalidInput
+	}
+	if c.Text != nil {
+		text, err := criterionText(*c.Text)
+		if err != nil {
+			return "", err
+		}
+		c.Text = &text
+	}
+	if c.Person != nil && *c.Person != "" {
+		person, err := normalizePrincipalID(*c.Person)
+		if err != nil {
+			return "", err
+		}
+		c.Person = &person
+	}
+	if c.Result != nil {
+		result := strings.TrimSpace(*c.Result)
+		if !utf8.ValidString(result) || strings.ContainsRune(result, 0) || utf8.RuneCountInString(result) > maxTaskResult {
+			return "", ErrInvalidInput
+		}
+		c.Result = &result
+	}
+	if c.WaitsFor != nil && len(*c.WaitsFor) > MaxTasks {
+		return "", ErrInvalidInput
+	}
+	encoded, err := json.Marshal(c)
+	if err != nil {
+		return "", ErrInvalidInput
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func taskIndex(tasks []TicketTask, id string) int {
+	return slices.IndexFunc(tasks, func(t TicketTask) bool { return t.ID == id })
+}
+
+// waitsInOrder returns the named tasks once each, in the order of the list.
+func waitsInOrder(tasks []TicketTask, ids []string) []string {
+	var waits []string
+	for _, task := range tasks {
+		if slices.Contains(ids, task.ID) {
+			waits = append(waits, task.ID)
+		}
+	}
+	return waits
+}
+
+func arrangeTasks(tasks []TicketTask) []TicketTask {
+	for i := range tasks {
+		tasks[i].position = i + 1
+		tasks[i].WaitsFor = waitsInOrder(tasks, tasks[i].WaitsFor)
+	}
+	return tasks
+}
+
+// openWaits are the open tasks that hold this one. A skipped task holds nothing itself, but what it waited for still does:
+// skipping a step in the middle must not let the end start before the beginning.
+func openWaits(tasks []TicketTask, task TicketTask) []string {
+	var open []string
+	seen := map[string]bool{}
+	var walk func([]string)
+	walk = func(ids []string) {
+		for _, id := range ids {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			switch before := tasks[taskIndex(tasks, id)]; before.State {
+			case TaskOpen:
+				open = append(open, id)
+			case TaskSkipped:
+				walk(before.WaitsFor)
+			}
+		}
+	}
+	walk(task.WaitsFor)
+	return waitsInOrder(tasks, open)
+}
+
+// TaskStandings says for each task of a list if it is done, ready or waiting.
+func TaskStandings(tasks []TicketTask) []TaskStanding {
+	standings := make([]TaskStanding, len(tasks))
+	for i, task := range tasks {
+		standings[i].State = task.State
+		if task.State != TaskOpen {
+			continue
+		}
+		standings[i].OpenWaits = openWaits(tasks, task)
+		standings[i].State = TaskReady
+		if len(standings[i].OpenWaits) > 0 {
+			standings[i].State = TaskWaiting
+		}
+	}
+	return standings
+}
+
+func HasOpenTask(tasks []TicketTask) bool {
+	return slices.ContainsFunc(tasks, func(t TicketTask) bool { return t.State == TaskOpen })
+}
+
+// setWaits refuses a task of another ticket, and a circle of tasks that wait for each other.
+func setWaits(tasks []TicketTask, task *TicketTask, ids []string) error {
+	for _, id := range ids {
+		if taskIndex(tasks, id) < 0 {
+			return ErrTaskUnknown
+		}
+	}
+	seen := map[string]bool{}
+	var reaches func([]string) bool
+	reaches = func(ids []string) bool {
+		for _, id := range ids {
+			if id == task.ID {
+				return true
+			}
+			if !seen[id] {
+				seen[id] = true
+				if reaches(tasks[taskIndex(tasks, id)].WaitsFor) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	if reaches(ids) {
+		return ErrTaskCycle
+	}
+	task.WaitsFor = waitsInOrder(tasks, ids)
+	return nil
+}
+
+// apply works on a private copy while the store holds the ticket lock, and returns the new list and the changed task.
+func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, string, error) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	by := c.changer(person)
+	if c.Do == TaskAdd {
+		if len(tasks) >= MaxTasks {
+			return nil, "", ErrTooManyTasks
+		}
+		id, err := newJobID()
+		if err != nil {
+			return nil, "", err
+		}
+		task := TicketTask{ID: id, Text: *c.Text, State: TaskOpen, AddedBy: by.ID, AddedByKind: by.Kind, AddedAt: now, Revision: 1}
+		if c.Person != nil {
+			task.Person = *c.Person
+		}
+		at, err := c.place(tasks, len(tasks))
+		if err != nil {
+			return nil, "", err
+		}
+		if c.WaitsFor == nil {
+			for _, above := range tasks[:at] {
+				task.WaitsFor = append(task.WaitsFor, above.ID)
+			}
+		} else if err := setWaits(tasks, &task, *c.WaitsFor); err != nil {
+			return nil, "", err
+		}
+		return arrangeTasks(slices.Insert(tasks, at, task)), id, nil
+	}
+	i := taskIndex(tasks, c.ID)
+	if i < 0 {
+		return nil, "", ErrNotFound
+	}
+	if tasks[i].Revision != c.Revision {
+		return nil, "", ErrTaskConflict
+	}
+	task := tasks[i]
+	finish := func(state string) {
+		task.State, task.FinishedBy, task.FinishedByKind, task.FinishedAt = state, by.ID, by.Kind, now
+	}
+	switch c.Do {
+	case TaskRemove:
+		tasks = slices.Delete(tasks, i, i+1)
+		for j := range tasks {
+			if slices.Contains(tasks[j].WaitsFor, c.ID) {
+				tasks[j].WaitsFor = waitsInOrder(tasks, slices.Concat(tasks[j].WaitsFor, task.WaitsFor))
+				tasks[j].Revision++
+			}
+		}
+		return arrangeTasks(tasks), c.ID, nil
+	case TaskEdit:
+		return c.edit(tasks, i)
+	case TaskReopen:
+		if task.State == TaskOpen {
+			return nil, "", ErrTaskNotFinished
+		}
+		reopenTask(tasks, i)
+		return tasks, c.ID, nil
+	}
+	if task.State != TaskOpen {
+		return nil, "", ErrTaskFinished
+	}
+	if c.Do == TaskSkip {
+		finish(TaskSkipped)
+	} else {
+		if len(openWaits(tasks, task)) > 0 {
+			return nil, "", ErrTaskWaiting
+		}
+		finish(TaskDone)
+		if c.Result != nil {
+			task.Result = *c.Result
+		}
+	}
+	task.Revision++
+	tasks[i] = task
+	return tasks, c.ID, nil
+}
+
+// reopenTask also opens the done tasks that waited for this one. A skipped task stays skipped, but passes it on.
+func reopenTask(tasks []TicketTask, i int) {
+	tasks[i].State = TaskOpen
+	tasks[i].Revision++
+	seen := map[string]bool{}
+	var open func(id string)
+	open = func(id string) {
+		for j := range tasks {
+			if seen[tasks[j].ID] || !slices.Contains(tasks[j].WaitsFor, id) {
+				continue
+			}
+			seen[tasks[j].ID] = true
+			if tasks[j].State == TaskDone {
+				tasks[j].State = TaskOpen
+				tasks[j].Revision++
+			}
+			open(tasks[j].ID)
+		}
+	}
+	open(tasks[i].ID)
+}
+
+func (c TaskChange) edit(tasks []TicketTask, i int) ([]TicketTask, string, error) {
+	task := tasks[i]
+	if task.State != TaskOpen && (c.Text != nil || c.Person != nil || c.WaitsFor != nil) {
+		return nil, "", ErrTaskFinished
+	}
+	if c.Text != nil {
+		task.Text = *c.Text
+	}
+	if c.Person != nil {
+		task.Person = *c.Person
+	}
+	if c.WaitsFor != nil {
+		if err := setWaits(tasks, &task, *c.WaitsFor); err != nil {
+			return nil, "", err
+		}
+	}
+	changed := task.Text != tasks[i].Text || task.Person != tasks[i].Person || !slices.Equal(task.WaitsFor, tasks[i].WaitsFor)
+	at := i
+	if c.Above != "" || c.Below != "" {
+		if c.Above+c.Below == c.ID {
+			return nil, "", ErrInvalidInput
+		}
+		rest := slices.Delete(slices.Clone(tasks), i, i+1)
+		var err error
+		if at, err = c.place(rest, i); err != nil {
+			return nil, "", err
+		}
+		tasks = slices.Insert(rest, at, task)
+	}
+	if changed || at != i {
+		task.Revision++
+	}
+	tasks[at] = task
+	return arrangeTasks(tasks), c.ID, nil
+}
+
+// place is where a task goes in a list that does not hold it.
+func (c TaskChange) place(tasks []TicketTask, usual int) (int, error) {
+	if c.Above == "" && c.Below == "" {
+		return usual, nil
+	}
+	at := taskIndex(tasks, c.Above+c.Below)
+	if at < 0 {
+		return 0, ErrTaskUnknown
+	}
+	if c.Below != "" {
+		at++
+	}
+	return at, nil
+}
+
+// sameTasks relies on every change of a task raising its revision or its place.
+func sameTasks(a, b []TicketTask) bool {
+	return slices.EqualFunc(a, b, func(a, b TicketTask) bool {
+		return a.ID == b.ID && a.Revision == b.Revision && a.position == b.position
+	})
+}
+
+type taskReplayKey struct{ principal, key string }
+
+type taskReplay struct{ hash, taskID string }
+
+func (m *LocalManager) TicketTasks(_ context.Context, id string) ([]TicketTask, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if t := m.threads[id]; t != nil {
+		return slices.Clone(t.tasks), nil
+	}
+	return nil, nil
+}
+
+// ChangeTicketTaskAs answers a stale revision with ErrTaskConflict and the list as it is now.
+func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
+	actor, err := normalizePrincipalID(actor)
+	if err != nil {
+		return TaskList{}, err
+	}
+	hash, err := change.normalize()
+	if err != nil {
+		return TaskList{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, err := m.changeThreadLocked(id, actor, operator)
+	if err != nil {
+		return TaskList{}, err
+	}
+	key := taskReplayKey{actor, change.Key}
+	if earlier, ok := t.taskReplays[key]; ok {
+		if earlier.hash != hash {
+			return TaskList{}, ErrIdempotencyConflict
+		}
+		return TaskList{Tasks: slices.Clone(t.tasks), TaskID: earlier.taskID, Replayed: true}, nil
+	}
+	if t.completedAt != nil {
+		return TaskList{}, ErrThreadClosed
+	}
+	if t.paired && change.Do == TaskAdd {
+		return TaskList{}, ErrTasksAndCheck
+	}
+	next, taskID, err := change.apply(slices.Clone(t.tasks), actor)
+	if err != nil {
+		return TaskList{Tasks: slices.Clone(t.tasks)}, err
+	}
+	if !sameTasks(next, t.tasks) {
+		t.tasks = next
+		t.mark(change.changer(actor))
+		m.touchThreadLocked(id)
+	}
+	if t.taskReplays == nil {
+		t.taskReplays = map[taskReplayKey]taskReplay{}
+	}
+	t.taskReplays[key] = taskReplay{hash, taskID}
+	return TaskList{Tasks: slices.Clone(next), TaskID: taskID}, nil
+}

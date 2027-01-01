@@ -130,6 +130,13 @@ Use `create_ticket` with `backlog: true` to keep an idea for later. The ticket s
 
 Only the submitter, current owner or an operator can change the criteria through their agent. Ticking every line does not complete the ticket.
 
+## Tasks in a ticket
+
+- `list_tasks` takes the ticket's `id` and shows each task, its person, its state and the tasks it still waits for.
+- `add_task` takes the ticket's `id` and the `text`, one line of 1 to 500 characters. It can also take `person`, `waits_for` and `above`. The person is a person, not an agent.
+
+Changing, finishing, skipping and removing tasks is for people, through the API. The web app does not show [tasks](thread-model.md#tasks-in-a-ticket) yet, and a task starts no work. A ticket with an open task cannot be finished.
+
 ## Disconnect it
 
 Open **Users**. Your connections appear in **Agents** with **Only you**. Select the bin beside one and confirm **Disconnect**. Its key stops working at once, and what it wrote stays. The page also says when each agent was last used.

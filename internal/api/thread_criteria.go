@@ -27,15 +27,7 @@ type criteriaFields struct {
 func (h *Handler) criterionLine(c restjobs.Criterion) criterionLine {
 	line := criterionLine{ID: c.ID, Text: c.Text, Checked: c.Checked, Revision: c.Revision}
 	if c.Checked {
-		by := assetAdder{ID: c.CheckedBy, Kind: c.CheckedByKind}
-		if by.Kind == "agent" {
-			by.ID, by.Name, _ = strings.Cut(c.CheckedBy, ":")
-			if by.Name == "" {
-				by.Name = agentLabel(by.ID, h.agentStatuses())
-			}
-		} else {
-			by.Name = h.PersonName(by.ID)
-		}
+		by := h.namedChanger(c.CheckedBy, c.CheckedByKind)
 		line.CheckedBy = &by
 		line.CheckedAt = &c.CheckedAt
 	}

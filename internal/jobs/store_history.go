@@ -218,6 +218,7 @@ func threadListQuery(project projectSQL, filter threadFilter, before, snapshotSe
 	if filter.pendingReview {
 		query += ` AND t.completed_at IS NULL AND t.completed_by IS NULL
 			AND NOT EXISTS (SELECT 1 FROM factory_thread_criteria c WHERE c.thread_id=t.id AND NOT c.checked)
+			AND NOT ` + openTaskSQL + `
 			AND NOT EXISTS (SELECT 1 FROM factory_thread_blockers b JOIN factory_threads blocker ON blocker.id=b.blocker_thread_id WHERE b.thread_id=t.id AND blocker.completed_at IS NULL)
 			AND ` + threadLatestSQL(`latest.status='succeeded' AND EXISTS (SELECT 1 FROM factory_job_provider_outcomes o WHERE o.job_id=latest.id)`)
 	}

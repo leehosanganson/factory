@@ -49,6 +49,9 @@ func (h *Handler) finishKept(ctx context.Context, person viewer, kept restjobs.S
 			return err
 		}
 		_, err := tickets.FinishKeptThreadAs(thread.Thread.ID, person.caller.ID, person.operator(), thread.Jobs[len(thread.Jobs)-1].ID, kept.ID)
+		if errors.Is(err, restjobs.ErrTasksOpen) {
+			return nil // The pages are kept, and the ticket stays open for its tasks.
+		}
 		return err
 	})
 }

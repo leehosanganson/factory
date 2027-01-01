@@ -1,0 +1,205 @@
+package restjobs
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+	"time"
+)
+
+var errTasks = errors.New("ticket tasks unavailable")
+
+// openTaskSQL is true for a ticket, t, with an open task.
+const openTaskSQL = `EXISTS (SELECT 1 FROM factory_ticket_tasks k WHERE k.thread_id=t.id AND k.state='open')`
+
+func (s sqlAssetIDs) TicketTasks(ctx context.Context, id string) ([]TicketTask, error) {
+	return readTasks(ctx, s.db, id)
+}
+
+// readTasks uses one statement, so a list and its waits are always of one moment.
+func readTasks(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, id string) ([]TicketTask, error) {
+	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
+ k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
+ WHERE k.thread_id=$1 ORDER BY k.position,k.id`, id)
+	if err != nil {
+		return nil, errTasks
+	}
+	defer rows.Close()
+	var tasks []TicketTask
+	for rows.Next() {
+		var t TicketTask
+		var finished, added int64
+		var wait string
+		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
+			return nil, errTasks
+		}
+		if n := len(tasks); n == 0 || tasks[n-1].ID != t.ID {
+			if finished != 0 {
+				t.FinishedAt = time.UnixMicro(finished).UTC()
+			}
+			t.AddedAt = time.UnixMicro(added).UTC()
+			tasks = append(tasks, t)
+		}
+		if last := &tasks[len(tasks)-1]; wait != "" {
+			last.WaitsFor = append(last.WaitsFor, wait)
+		}
+	}
+	if rows.Err() != nil {
+		return nil, errTasks
+	}
+	return arrangeTasks(tasks), nil
+}
+
+// writeTasks stores the difference between two lists.
+func writeTasks(ctx context.Context, tx *sql.Tx, id string, old, next []TicketTask) error {
+	for _, t := range old {
+		if taskIndex(next, t.ID) >= 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_ticket_tasks WHERE id=$1`, t.ID); err != nil {
+			return errTasks
+		}
+	}
+	var waits []TicketTask
+	for _, t := range next {
+		i := taskIndex(old, t.ID)
+		if i >= 0 && old[i].Revision == t.Revision {
+			if old[i].position != t.position {
+				if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1 WHERE id=$2`, t.position, t.ID); err != nil {
+					return errTasks
+				}
+			}
+			continue
+		}
+		waits = append(waits, t)
+		var finished any
+		if !t.FinishedAt.IsZero() {
+			finished = t.FinishedAt.UnixMicro()
+		}
+		var err error
+		if i < 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO factory_ticket_tasks(id,thread_id,position,text,person,state,result,revision,added_by,added_by_kind,added_at) VALUES($1,$2,$3,$4,$5,$6,'',$7,$8,$9,$10)`,
+				t.ID, id, t.position, t.Text, t.Person, t.State, t.Revision, t.AddedBy, t.AddedByKind, t.AddedAt.UnixMicro())
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1,text=$2,person=$3,state=$4,result=$5,finished_by=NULLIF($6,''),finished_by_kind=NULLIF($7,''),finished_at=$8,revision=$9 WHERE id=$10`,
+				t.position, t.Text, t.Person, t.State, t.Result, t.FinishedBy, t.FinishedByKind, finished, t.Revision, t.ID)
+		}
+		if err != nil {
+			return errTasks
+		}
+	}
+	for _, t := range waits {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM factory_ticket_task_waits WHERE task_id=$1`, t.ID); err != nil {
+			return errTasks
+		}
+		for _, wait := range t.WaitsFor {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO factory_ticket_task_waits(task_id,waits_for) VALUES($1,$2)`, t.ID, wait); err != nil {
+				return errTasks
+			}
+		}
+	}
+	return nil
+}
+
+func changeTask(actor, hash string, change TaskChange, result *TaskList) func(context.Context, *sql.Tx, string) error {
+	return func(ctx context.Context, tx *sql.Tx, id string) error {
+		tasks, err := readTasks(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		var storedHash, taskID string
+		switch err := tx.QueryRowContext(ctx, `SELECT request_hash,task_id FROM factory_ticket_task_idempotency WHERE principal_id=$1 AND thread_id=$2 AND key=$3`, actor, id, change.Key).Scan(&storedHash, &taskID); {
+		case err == nil && storedHash != hash:
+			return ErrIdempotencyConflict
+		case err == nil:
+			*result = TaskList{Tasks: tasks, TaskID: taskID, Replayed: true}
+			return nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return errTasks
+		}
+		var closed bool
+		if err := tx.QueryRowContext(ctx, `SELECT completed_at IS NOT NULL FROM factory_threads WHERE id=$1`, id).Scan(&closed); err != nil {
+			return errTasks
+		}
+		if closed {
+			return ErrThreadClosed
+		}
+		if change.Do == TaskAdd {
+			var paired bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_ticket_steps s LEFT JOIN factory_thread_jobs m ON m.job_id=s.job_id WHERE m.thread_id=$1 OR s.withdrawn_thread=$1)`, id).Scan(&paired); err != nil {
+				return errTasks
+			}
+			if paired {
+				return ErrTasksAndCheck
+			}
+		}
+		next, taskID, err := change.apply(slices.Clone(tasks), actor)
+		if err != nil {
+			*result = TaskList{Tasks: tasks}
+			return err
+		}
+		if !sameTasks(next, tasks) {
+			if err := writeTasks(ctx, tx, id, tasks, next); err != nil {
+				return err
+			}
+			if err := markThreadChanged(ctx, tx, id, change.changer(actor)); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO factory_ticket_task_idempotency(principal_id,thread_id,key,request_hash,task_id) VALUES($1,$2,$3,$4,$5)`, actor, id, change.Key, hash, taskID); err != nil {
+			return errTasks
+		}
+		*result = TaskList{Tasks: next, TaskID: taskID}
+		return nil
+	}
+}
+
+func changeTaskIn(actor string, change TaskChange, run func(actor string, change func(context.Context, *sql.Tx, string) error) error) (TaskList, error) {
+	actor, err := normalizePrincipalID(actor)
+	if err != nil {
+		return TaskList{}, err
+	}
+	hash, err := change.normalize()
+	if err != nil {
+		return TaskList{}, err
+	}
+	var list TaskList
+	err = run(actor, changeTask(actor, hash, change, &list))
+	return list, err
+}
+
+func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
+	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
+		_, err := s.changeThreadAs(id, actor, operator, apply)
+		return err
+	})
+}
+
+func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
+	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
+		_, err := s.changeThreadAs(id, actor, operator, false, apply)
+		return err
+	})
+}
+
+// checkTasks refuses to finish a ticket with an open task. A merge is only put off: the last task finishes the ticket.
+func checkTasks(ctx context.Context, tx *sql.Tx, id string, merged bool) error {
+	var open bool
+	if err := tx.QueryRowContext(ctx, `SELECT `+openTaskSQL+` FROM factory_threads t WHERE t.id=$1`, id).Scan(&open); err != nil {
+		return errTasks
+	}
+	return tasksOpen(open, merged)
+}
+
+func tasksOpen(open, merged bool) error {
+	switch {
+	case !open:
+		return nil
+	case merged:
+		return ErrNotFound
+	}
+	return ErrTasksOpen
+}

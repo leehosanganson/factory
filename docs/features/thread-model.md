@@ -36,6 +36,18 @@ Approval requires a passing check on the current criteria and, for a published c
 
 An automatic pull request update is not a step. Queuing, retrying or finishing one never changes the turn or a skipped step. Approval and Check use the last successful publication to the open pull request, even after a failed or stopped update. If an update publishes a new commit, choose **Check again** before approval unless you skipped Check or removed all criteria.
 
+## Tasks in a ticket
+
+**This is only in the API and the agent tools for now. The web app does not show tasks yet, and nothing starts work on them.**
+
+A ticket can hold up to 30 tasks, each one line of up to 500 characters for one person or for nobody yet. `GET /v1/threads/{id}/tasks` lists them in order, and `POST` adds one. `PATCH` on `/v1/threads/{id}/tasks/{task}` changes the text, the person, the place or what it waits for, and `DELETE` removes it. `POST` on `/complete`, `/skip` or `/reopen` below a task finishes it, with an optional `result`, skips it or opens it again. Everyone who can open the ticket reads the tasks. Who may change the ticket may change them. The person for a task must be an active person who may open the ticket: an agent cannot do a task yet.
+
+Each task has a `state` that is worked out on every read: `done`, `skipped`, `ready` or `waiting`. `open_waits` names the tasks that hold a waiting one. A new task waits for all tasks above it, unless it says what it waits for. It can wait only for tasks of the same ticket, and a circle gets 409 `task_cycle`. Removing a task, or skipping it, does not free the tasks after it from what it waited for. Opening a task again also opens the done tasks that waited for it. Their results stay.
+
+Every change needs an `Idempotency-Key`. A repeat with the same key changes nothing more and returns the list as it is now with `replayed: true`. Every change to an existing task also needs its `revision` in `If-Match`. If somebody changed the task first, the answer is 409 `revision_conflict` with the current list.
+
+A ticket with an open task cannot be finished: completing or approving it gets 409 `tasks_open`, and nothing is merged. If its pull request is merged elsewhere, the ticket is finished after its last task. Keeping the pages of a run saves them, and the ticket stays open. A ticket with a build and check cannot get tasks yet, and a ticket with tasks cannot get a build and check: both get 409 `build_and_check`.
+
 ## Waiting for other tickets
 
 Use `PUT /v1/threads/{id}/blockers/{blocker_id}` to make an unstarted ticket wait for another unfinished ticket in the same project. You must be able to edit the first ticket and open the second. Tickets cannot wait for themselves or form a cycle. One ticket can wait for at most 20 unfinished tickets; one more gets 409 `blocker_limit`. Use `DELETE` on the same path to remove the link. Both changes are safe to repeat. The ticket history records additions, removals and when the last blocker clears, as `status` entries.
