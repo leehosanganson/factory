@@ -544,7 +544,7 @@ func (h *Handler) livePageKey(ctx context.Context, notebook, path string) (strin
 	return liveNotePrefix + id, nil
 }
 
-// A delayed save must never cross homes. The router checks the location again for each operation.
+// A delayed save must never cross homes; carryLivePage takes what a folder's session kept to its note. The router checks the location again for each operation.
 func (h *Handler) livePagesFor(ctx context.Context, notebook, page string) (notebookPages, error) {
 	if strings.HasPrefix(page, liveNotePrefix) {
 		homes, err := notebookHomes(ctx, h.notes, notebook)
@@ -557,6 +557,59 @@ func (h *Handler) livePagesFor(ctx context.Context, notebook, page string) (note
 		return h.pages, nil
 	}
 	return h.workerOnly(ctx, notebook)
+}
+
+// carryLivePage ends the session that a page had while its notebook was in a folder, and gives the note what it kept:
+// steps not saved yet, suggestions and comments. Once the journal is carried the old session accepts nothing more.
+func (h *Handler) carryLivePage(ctx context.Context, notebook, page, key string) (bool, error) {
+	old := h.live.lookup(notebook, page)
+	if old != nil {
+		old.saveMu.Lock()
+		defer old.saveMu.Unlock()
+	}
+	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+	defer cancel()
+	carried, err := h.notes.CarryLivePage(limited, page, restjobs.NoteRef{Notebook: notebook, ID: strings.TrimPrefix(key, liveNotePrefix)})
+	if err != nil {
+		return false, noteFailure(ctx, err)
+	}
+	if old != nil {
+		h.live.forget(old)
+	}
+	return carried, nil
+}
+
+// endMovedPage reports whether the page's address no longer leads to this session. One of a folder whose notebook is now in
+// the database ends: its note goes on with what it kept, and saves it also when nobody opens the note again. A location
+// that cannot be read now changes nothing.
+func (h *Handler) endMovedPage(live *liveSession, page string) bool {
+	if h.notes == nil {
+		return false
+	}
+	ctx := context.Background()
+	key, err := h.livePageKey(ctx, live.notebook, page)
+	gone := refusedAs(err, "not_found")
+	if err != nil && !gone || key == live.page {
+		return false
+	}
+	if strings.HasPrefix(live.page, liveNotePrefix) {
+		return true
+	}
+	if gone {
+		h.live.forget(live) // The store still has its words.
+		return true
+	}
+	carried, err := h.carryLivePage(ctx, live.notebook, live.page, key)
+	if err != nil {
+		return false
+	}
+	if carried {
+		if next, err := h.live.ensure(ctx, h.pages, live.notebook, key); err == nil {
+			_, _ = h.checkpointLive(ctx, next, false)
+			h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(next) })
+		}
+	}
+	return true
 }
 
 func (h *Handler) workerOnly(ctx context.Context, notebook string) (notebookPages, error) {

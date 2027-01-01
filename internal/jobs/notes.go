@@ -49,6 +49,9 @@ type NoteStore interface {
 	// ScanNotes returns current pages in notebook and path order. Text is nil from the first page beyond maxBytes.
 	ScanNotes(ctx context.Context, notebooks []string, maxBytes int64) ([]ScannedNote, bool, error)
 	NoteID(ctx context.Context, notebook, path string) (string, error)
+	// CarryLivePage gives the note what live editing kept of its page while the notebook was in a folder: unsaved steps,
+	// suggestions and comments. It returns false when there is nothing, or when the note has live state of its own.
+	CarryLivePage(ctx context.Context, page string, ref NoteRef) (bool, error)
 	ReadNoteByID(ctx context.Context, ref NoteRef) (Note, string, error)
 	ReadNote(ctx context.Context, notebook, path string) (Note, string, error)
 	// CreateNote refuses a name that some computers treat as the same file as another note's.

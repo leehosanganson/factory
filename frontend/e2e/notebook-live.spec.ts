@@ -1578,3 +1578,285 @@ test('a pointer press whose end the page never hears does not stop a keyboard se
   await selectPageText(editor, 'hall');
   await expect(field(page)).toBeVisible();
 });
+
+// A note that is renamed or removed while it is open (#981). The mock keeps the note's text and epoch under its new
+// name, as the server does.
+const gone = (page: Page) => page.getByRole('region', { name: 'Note not here any more' });
+const goneWords = 'This note was renamed or removed. Copy your text to keep it.';
+
+async function openMoving(page: Page, mock: LiveMock, assetID: string | undefined = 'A-7') {
+  mock.assetID = assetID;
+  await routeNotebook(page, mock);
+  const editor = await openNotebookPage(page);
+  await placePageCursor(editor);
+  return editor;
+}
+
+// liveCalls counts the calls to the note's live routes from now on.
+function liveCalls(page: Page) {
+  const calls: string[] = [];
+  page.on('request', (request) => { if (new URL(request.url()).pathname.includes('/live')) calls.push(`${request.method()} ${request.url()}`); });
+  return calls;
+}
+
+test('a removed note says so, keeps the text not sent, and stops asking the server', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  await page.keyboard.type(' and');
+  await expect.poll(() => mock.text).toBe(pageText + ' and');
+  mock.hold('client-1');
+  await page.keyboard.type(' grout');
+  mock.remove();
+  mock.release('client-1');
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(editor, body + ' and grout');
+  await expect(status(page)).toHaveText('Not sent');
+  await expect(page.getByRole('alert')).toContainText(goneWords);
+  const calls = liveCalls(page);
+  // Typing more is not possible, so no more text can be lost.
+  await editor.press('End');
+  await page.keyboard.type('!');
+  await expectPageValue(editor, body + ' and grout');
+  await expect(gone(page).getByRole('button')).toHaveText(['Copy']);
+  await gone(page).getByRole('button', { name: 'Copy', exact: true }).click();
+  await expect(gone(page)).toContainText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(pageText + ' and grout');
+  await page.waitForTimeout(3_000);
+  expect(calls).toEqual([]);
+  // Leaving still warns, because these words are only in this tab.
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  const leave = page.getByRole('dialog', { name: 'Leave this page?', exact: true });
+  await leave.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expectPageValue(editor, body + ' and grout');
+  expect(calls).toEqual([]);
+});
+
+test('a note removed while nobody types says so, and can be left at once', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  await expect(status(page)).toHaveText('Saved');
+  mock.remove();
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(editor, body);
+  await expect(status(page)).toHaveCount(0);
+  await page.getByRole('link', { name: 'Back to pages' }).click();
+  await expect(editor).toHaveCount(0);
+});
+
+test('a note removed while this tab was offline keeps the waiting text', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  await typeOffline(page, mock, ' and grout');
+  mock.remove();
+  mock.offline = false;
+  await expect(gone(page)).toContainText(goneWords);
+  await expect(gate(page)).toHaveCount(0);
+  await expectPageValue(editor, body + ' and grout');
+  await expect(page.locator('.live-waiting-text')).toHaveText(' and grout');
+});
+
+test('a comment half written when the note is removed can still be copied', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  await selectPageText(editor, 'tiles');
+  await page.getByRole('group', { name: 'Formatting' }).getByRole('button', { name: 'Comment', exact: true }).click();
+  const field = page.getByRole('group', { name: 'New comment', exact: true }).getByRole('textbox', { name: 'Comment', exact: true });
+  await field.fill('Which colour?');
+  mock.remove();
+  await expect(gone(page)).toContainText(goneWords);
+  await expect(field).toHaveValue('Which colour?');
+  await expect(page.getByText('You can no longer comment here.', { exact: true })).toBeVisible();
+});
+
+test('a note without an asset ID that is not at its name any more says so', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock, '');
+  await page.keyboard.type(' and');
+  await expect.poll(() => mock.text).toBe(pageText + ' and');
+  mock.rename('kitchen.md');
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(editor, body + ' and');
+});
+
+test('a renamed note goes on under its new name, with the text typed meanwhile', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  await page.keyboard.type(' and');
+  await expect.poll(() => mock.text).toBe(pageText + ' and');
+  mock.hold('client-1');
+  await page.keyboard.type(' grout');
+  mock.rename('kitchen plan.md');
+  // The step sent to the old name is refused there, so it goes to the new one without a question.
+  mock.release('client-1');
+  await expect.poll(() => new URL(page.url()).hash).toBe('#notebook/house-plan/kitchen%20plan.md');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  await expect(status(page)).toHaveText('Saved');
+  // The editor is the same one: focus, caret and undo go on.
+  await editor.focus();
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout!');
+  await expect(gone(page)).toHaveCount(0);
+  await expect(gate(page)).toHaveCount(0);
+  // The address is the new one, so a reload opens the same note.
+  await page.reload();
+  await expectPageValue(page.getByLabel('Page text'), body + ' and grout!');
+});
+
+test('typing in a note renamed before the change was sent needs no Send', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  mock.file = 'kitchen.md';
+  await page.keyboard.type(' and grout');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  await expect(status(page)).toHaveText('Saved');
+  await expect(gate(page)).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => mock.text).toBe(pageText);
+});
+
+test('text that waited while offline still waits for Send after a rename', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  await typeOffline(page, mock, ' and grout');
+  mock.rename('kitchen.md');
+  mock.offline = false;
+  await expect(gate(page)).toBeVisible();
+  expect(mock.text).toBe(pageText);
+  await gate(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  await expect(status(page)).toHaveText('Saved');
+});
+
+test('another note that took the old name never gets this text', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  const other = new LiveMock('# Another note\n\nIts own words');
+  other.assetID = 'A-8';
+  other.epoch = 'epoch-9';
+  mock.file = 'kitchen.md';
+  await other.attach(page, 'house-plan', 'plan.md');
+  mock.rename('kitchen.md');
+  await page.keyboard.type(' and grout');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  await expectPageValue(editor, body + ' and grout');
+  // The first note is removed too. This tab then stops, and does not go on in the other note.
+  mock.hold('client-2');
+  await page.keyboard.type('!');
+  mock.remove();
+  mock.release('client-2');
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(editor, body + ' and grout!');
+  expect(other.text).toBe('# Another note\n\nIts own words');
+  // A change sent before this tab knew of the rename is refused there, because that note does not know this tab.
+  expect(other.rev).toBe(0);
+});
+
+test('a note whose old name another note took while it was removed stays out of that note', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  const other = new LiveMock('# Another note\n\nIts own words');
+  other.assetID = 'A-8';
+  other.epoch = 'epoch-9';
+  await typeOffline(page, mock, ' and grout');
+  await other.attach(page, 'house-plan', 'plan.md');
+  mock.remove();
+  mock.offline = false;
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(editor, body + ' and grout');
+  expect(other.posts).toEqual([]);
+});
+
+test('a change that may have landed before a rename waits for Send', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  mock.hold('client-1');
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.posts.length).toBe(1);
+  mock.rename('kitchen.md');
+  await expect(gate(page)).toBeVisible();
+  expect(mock.text).toBe(pageText);
+  await gate(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => mock.text).toBe(pageText + '!');
+  mock.release('client-1');
+  await expect(status(page)).toHaveText('Saved');
+  expect(mock.text).toBe(pageText + '!');
+});
+
+// A server with memory storage gives its asset IDs anew after a restart, so this note's old ID can be another note's.
+test('after a restart that gives other asset IDs, the note goes on and no other note gets its text', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  const other = new LiveMock('# Another note\n\nIts own words');
+  other.assetID = 'A-7';
+  other.epoch = 'epoch-9';
+  await other.attach(page, 'house-plan', 'other.md');
+  mock.assetID = 'A-3';
+  mock.restart();
+  await expect.poll(() => mock.openCount).toBe(2);
+  await expect(status(page)).toHaveText('Saved');
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.text).toBe(pageText + '!');
+  // Now it restarts and the note is not there any more, while its ID of before is the other note's.
+  mock.assetID = 'A-4';
+  other.assetID = 'A-3';
+  mock.remove();
+  await expect(gone(page)).toContainText(goneWords);
+  await expectPageValue(editor, body + '!');
+  expect(new URL(page.url()).hash).toBe('#notebook/house-plan/plan.md');
+  expect(other.posts).toEqual([]);
+});
+
+for (const [answer, busyAs, busy] of [['503', 503, 3], ['one 404', 404, 1]] as const) {
+  test(`a server that answers ${answer} for a moment is asked again, and the note goes on`, async ({ page }) => {
+    const mock = new LiveMock(pageText);
+    await openMoving(page, mock);
+    mock.busyAs = busyAs;
+    mock.busy = busy;
+    mock.drop();
+    await expect.poll(() => mock.openCount, { timeout: 15_000 }).toBe(2);
+    await expect(status(page)).toHaveText('Saved');
+    await expect(gone(page)).toHaveCount(0);
+    await page.keyboard.type('!');
+    await expect.poll(() => mock.text).toBe(pageText + '!');
+  });
+}
+
+test('two people in a renamed note both go on and see each other\'s words', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const first = await openMoving(page, mock);
+  const other = await page.context().newPage();
+  await routeNotebook(other, mock);
+  const second = await openNotebookPage(other, false);
+  mock.rename('kitchen.md');
+  await expect.poll(() => mock.openCount).toBe(4);
+  await expect(status(page)).toHaveText('Saved');
+  await expect(status(other)).toHaveText('Saved');
+  await page.keyboard.type(' and grout');
+  await expectPageValue(second, body + ' and grout');
+  await placePageCursor(second, 0);
+  await other.keyboard.type('Grey ');
+  await expectPageValue(first, 'Grey ' + body + ' and grout');
+  await other.close();
+});
+
+for (const [screen, width, height] of [['phone', 390, 844], ['iPad', 820, 1180]] as const) {
+  test(`a removed note passes axe and fits a ${screen}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const mock = new LiveMock(pageText);
+    await openMoving(page, mock);
+    await typeOffline(page, mock, ' and grout');
+    mock.remove();
+    mock.offline = false;
+    await expect(gone(page)).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+      expect(results.violations.map((violation) => violation.id)).toEqual([]);
+    }
+    await page.keyboard.press('Tab');
+    await gone(page).getByRole('button', { name: 'Copy', exact: true }).focus();
+    await expect(gone(page).getByRole('button', { name: 'Copy', exact: true })).toBeFocused();
+  });
+}

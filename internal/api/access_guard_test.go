@@ -65,7 +65,7 @@ var rawReadsAllowed = map[string]string{
 	"notebook_sources.go":                "sources of a notebook, and the check of a hand-off's sources",
 	"notebook_files.go withPictures":     "pictures in the page list, after the check in serveNotebook",
 	"notebook_files.go listSources":      "list of the sources, after the check in serveNotebook",
-	"notebook_files.go readNoteFile":     "a stored file for pictureData and serveSource, which ask again after the read",
+	"notebook_files.go noteFileFrom":     "readNoteFile, and remoteNoteFile of worker_notes.go, which asks before and after",
 	"notebook_files.go pictureData":      "a picture, after the check in serveNotebook; asks again after the read",
 	"notebook_files.go serveSource":      "a source, after the check in serveNotebook; asks again after the read",
 	"notebook_upload.go addNotebookFile": "an upload, after the check in serveNotebook",

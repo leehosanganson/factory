@@ -64,6 +64,15 @@ func sourceType(file string) string {
 }
 
 func (h *Handler) readNoteFile(ctx context.Context, notebook, kind, name string) ([]byte, error) {
+	return h.noteFileFrom(ctx, notebook, kind, name, h.readStored)
+}
+
+func (h *Handler) readStored(ctx context.Context, file restjobs.NoteFile) ([]byte, error) {
+	return readStoredFile(ctx, h.config.FileStore, file.Key, file.Size, file.SHA256)
+}
+
+// noteFileFrom looks the name up in the notebook as it is now, and then reads the file's bytes with read.
+func (h *Handler) noteFileFrom(ctx context.Context, notebook, kind, name string, read func(context.Context, restjobs.NoteFile) ([]byte, error)) ([]byte, error) {
 	request := ctx
 	ctx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 	defer cancel()
@@ -82,7 +91,7 @@ func (h *Handler) readNoteFile(ctx context.Context, notebook, kind, name string)
 		if h.config.FileStore == nil || file.Size < 0 || file.Size > limit {
 			return nil, fileUnavailable("loaded")
 		}
-		data, err := readStoredFile(ctx, h.config.FileStore, file.Key, file.Size, file.SHA256)
+		data, err := read(ctx, file)
 		if err != nil || kind == restjobs.NotePicture && !projectsfolder.PictureMatchesName(data, name) {
 			return nil, fileUnavailable("loaded")
 		}

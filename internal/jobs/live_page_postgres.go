@@ -61,6 +61,40 @@ func (s *PostgresStore) LoadLivePage(notebook, page string) (LivePage, bool, err
 	return out, true, nil
 }
 
+func (s *PostgresStore) CarryLivePage(ctx context.Context, page string, ref NoteRef) (bool, error) {
+	if err := s.checkLiveOpen(); err != nil {
+		return false, err
+	}
+	// Nearly every note that is opened has nothing to carry, so the notebook is locked only for one that has.
+	var kept bool
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM factory_live_pages WHERE notebook=$1 AND page=$2) OR EXISTS (SELECT 1 FROM factory_live_page_comments WHERE notebook=$1 AND page=$2)`, ref.Notebook, page).Scan(&kept); err != nil || !kept {
+		return false, err
+	}
+	carried := false
+	err := s.changeNotebook(ctx, ref.Notebook, func(tx *sql.Tx) error {
+		to := "notes/" + ref.ID
+		// The lock keeps back a step that is still being accepted for the old page. Afterwards its page is gone and it is refused.
+		if _, err := tx.ExecContext(ctx, `SELECT 1 FROM factory_live_pages WHERE notebook=$1 AND page=$2 FOR UPDATE`, ref.Notebook, page); err != nil {
+			return err
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT 1 FROM factory_live_pages WHERE notebook=$1 AND page=$2)`, ref.Notebook, to).Scan(&carried); err != nil || !carried {
+			return err
+		}
+		for _, statement := range []string{
+			`INSERT INTO factory_live_pages(notebook,page,rev,state) SELECT notebook,$3,rev,state FROM factory_live_pages WHERE notebook=$1 AND page=$2`,
+			`INSERT INTO factory_live_page_steps(notebook,page,rev,step) SELECT notebook,$3,rev,step FROM factory_live_page_steps WHERE notebook=$1 AND page=$2`,
+			`UPDATE factory_live_page_comments SET page=$3 WHERE notebook=$1 AND page=$2`,
+		} {
+			if _, err := tx.ExecContext(ctx, statement, ref.Notebook, page, to); err != nil {
+				return err
+			}
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM factory_live_pages WHERE notebook=$1 AND page=$2`, ref.Notebook, page)
+		return err
+	})
+	return carried && err == nil, err
+}
+
 func (s *PostgresStore) SaveLivePageState(notebook, page string, rev int, state json.RawMessage) error {
 	if !validLivePageKey(notebook, page) || rev < 0 || !json.Valid(state) {
 		return ErrInvalidInput

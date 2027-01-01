@@ -72,6 +72,8 @@ Every durable event carries an SSE `id` of `{epoch}:{seq}`. Presence, participan
 
 If the `epoch` does not match, or the events after `seq` have left the capped log, the server sends one `resync` event and closes the stream. The client then opens the page again (`GET P`) and reconnects from the new snapshot, keeping any unsent local changes as queued (see the write pipeline).
 
+A page kept in PostgreSQL can get another name, be removed, or come from a folder while it is open. The server then sends `resync` with the reason `moved` at the next `ping` and closes the stream. `GET P` answers `not_found` at the old name. The client asks `GET /v1/assets/{asset_id}` for the page's name now and opens it there. When another page took the old name, its `asset_id` and `epoch` are different, and the client must not send its text there. When a notebook moves from a folder to PostgreSQL, the page keeps its name, `epoch`, revisions, suggestions and comments, and the client opens it again at the same address.
+
 Each stream lives at most 10 minutes; the server then closes it and the browser reconnects with `Last-Event-ID`, which costs nothing when the log still covers it. A `ping` event is sent every 15 seconds; a client that hears nothing for 45 seconds treats the stream as lost. Live streams have their own concurrency cap, separate from the 16-slot job event pool. A stream the server cannot write to within 2 seconds is closed as too slow and the client resumes. The server asks before each event and at each `ping` whether the browser session behind the stream is still valid. At the first check after it has ended, such as after signing out, the stream closes and the client leaves the page.
 
 ### Steps
@@ -150,7 +152,7 @@ Each event is one SSE frame, `event: {type}`, an optional `id: {epoch}:{seq}`, a
 | `saved` | yes | `{seq, rev, hash, committed, commit?, at}` |
 | `delegation.status` | yes | `{seq, delegation}` |
 | `delegation.done` | yes | `{seq, delegation}` |
-| `resync` | no | `{reason, epoch}`; `reason` is `epoch_changed`, `log_trimmed` or `too_slow`; the server then closes |
+| `resync` | no | `{reason, epoch}`; `reason` is `epoch_changed`, `log_trimmed`, `too_slow` or `moved`; the server then closes |
 | `error` | no | `{code, message}`; the server then closes |
 | `ping` | no | `{at}` |
 

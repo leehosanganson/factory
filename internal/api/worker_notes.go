@@ -344,6 +344,9 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 	var data []byte
 	var err error
 	allowed := func() bool { return supported && h.mayReadNotes(ctx, reader, attempt, req.Notebook) }
+	copied := func(ctx context.Context, file restjobs.NoteFile) ([]byte, error) {
+		return h.pictureCopies.read(ctx, file, h.readStored)
+	}
 	if req.Working {
 		s, ok := workingStoreFor(w, store)
 		if !ok {
@@ -367,7 +370,7 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 		}
 		readCtx, cancel := context.WithTimeout(ctx, pictureReadTimeout)
 		defer cancel()
-		data, err = readStoredFile(readCtx, h.config.FileStore, file.Key, file.Size, file.SHA256)
+		data, err = copied(readCtx, file)
 		if err == nil && !projectsfolder.PictureMatchesName(data, req.File) {
 			denyWorkerNotes(w)
 			return
@@ -377,7 +380,7 @@ func (h *Handler) remoteNoteFile(w http.ResponseWriter, r *http.Request, store R
 			denyWorkerNotes(w)
 			return
 		}
-		data, err = h.readNoteFile(ctx, req.Notebook, restjobs.NotePicture, req.File)
+		data, err = h.noteFileFrom(ctx, req.Notebook, restjobs.NotePicture, req.File, copied)
 	}
 	if err != nil || req.Offset >= len(data) || !allowed() {
 		denyWorkerNotes(w)

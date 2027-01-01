@@ -138,6 +138,8 @@ type Handler struct {
 	digestCalls *digestCalls
 	// pictures reads the pictures of notebooks and keeps the last ones.
 	pictures *pictureReader
+	// pictureCopies holds a stored picture while a Worker fetches its pieces.
+	pictureCopies pictureCopies
 	// backend keeps the notebooks: the Worker does, through notebooks, or routedPages picks the database.
 	backend notebookBackend
 	// notes keeps the notebooks of the database. It is nil on a server without PostgreSQL.

@@ -309,7 +309,7 @@ export interface DelegationEvent {
 }
 
 export interface ResyncEvent {
-  reason: 'epoch_changed' | 'log_trimmed' | 'too_slow';
+  reason: 'epoch_changed' | 'log_trimmed' | 'too_slow' | 'moved';
   epoch: string;
 }
 

@@ -6,7 +6,7 @@ import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@code
 import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, CommentMessage, CommentRequest, Cursor, Delegation, DelegationRequest, LiveEvent, PageComment, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
-import { cancelDelegation, delegationsPath, deleteCommentMessage, getDelegation, LiveError, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSave, postSteps, retryDelay, type LiveStream } from './transport';
+import { cancelDelegation, delegationsPath, deleteCommentMessage, fileOf, getDelegation, LiveError, livePath, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSave, postSteps, retryDelay, type LiveStream } from './transport';
 import { readsWaitFor } from './leaving';
 import { headingAbove, headings, sectionAt, sectionStart, type Heading } from './sections';
 import { pageMarks, type PageMarks } from '../editor/marks';
@@ -85,6 +85,10 @@ export type LiveStatus = {
   slow: boolean;
   failure: string;
   canEdit: boolean;
+  // file is the page's file name, which changes when the page is renamed while it is open.
+  file: string;
+  // gone is true once the page is not there any more. Nothing is sent after that; the text stays here to be copied.
+  gone: boolean;
 };
 
 // WaitingChange is one held change: the text it removes and the text it adds, with a few words of the page on each
@@ -256,8 +260,13 @@ export function newStepID(): string {
 }
 
 export class LiveSession {
-  private readonly path: string;
+  private readonly notebook: string;
+  private file: string;
+  private path: string;
   private readonly delegationsPath: string;
+  // assetID names the page whatever its file is called. It is '' on a server that gives its pages none.
+  private assetID: string;
+  private gone = false;
   // csrf reads the dashboard's current CSRF token for each POST.
   private readonly csrf: () => string;
   private epoch: string;
@@ -346,9 +355,12 @@ export class LiveSession {
   private placeWatchers = 0;
   private people: LivePeople;
 
-  constructor(path: string, csrf: () => string, snapshot: Snapshot) {
-    this.path = path;
-    this.delegationsPath = delegationsPath(path);
+  constructor(notebook: string, file: string, csrf: () => string, snapshot: Snapshot) {
+    this.notebook = notebook;
+    this.file = file;
+    this.path = livePath(notebook, file);
+    this.delegationsPath = delegationsPath(this.path);
+    this.assetID = snapshot.asset_id ?? '';
     this.csrf = csrf;
     this.epoch = snapshot.epoch;
     this.clientID = snapshot.you.client_id;
@@ -412,7 +424,7 @@ export class LiveSession {
   // close stops the stream and every timer. A step already sent still completes on the server. The server saves a page a
   // moment after everyone left it; what this tab wrote is saved now, so the next screen reads it.
   close() {
-    if (!this.closed && !this.resyncing && this.wroteRev > this.savedRev) readsWaitFor(postSave(this.path, this.csrf(), this.epoch, newStepID()));
+    if (!this.closed && !this.gone && !this.resyncing && this.wroteRev > this.savedRev) readsWaitFor(postSave(this.path, this.csrf(), this.epoch, newStepID()));
     window.removeEventListener('pagehide', this.leaving);
     this.hideCursor(false);
     this.closed = true;
@@ -1322,7 +1334,8 @@ export class LiveSession {
     }
     // not_found means the server no longer knows this client, as after a restart or a dropped page: it is opened again.
     if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') {
-      void this.resync();
+      // A change refused the first time it was sent is surely not in the page. One sent before may have landed.
+      void this.resync(this.retryAttempt === 0);
       return;
     }
     if (refusedForGood.has(error.code) || refusedWithoutCode(error)) {
@@ -1564,6 +1577,12 @@ export class LiveSession {
         this.notify();
         return;
       case 'resync':
+        // The answer to a change on its way tells whether it landed, so it is heard first when the page only moved.
+        if (event.data.reason === 'moved' && this.inFlight) {
+          this.lost();
+          this.resyncLater();
+          return;
+        }
         void this.resync();
         return;
       case 'error':
@@ -1619,10 +1638,14 @@ export class LiveSession {
   }
 
   // resync opens the page again after the server could not continue the old step log. Unsent changes are kept and held
-  // for the person to send, review or discard; they are never sent by themselves.
-  private async resync() {
-    if (this.resyncing || this.closed) return;
+  // for the person to send, review or discard; they are never sent by themselves. The one exception is a page that was
+  // only renamed, when nothing else changed in it and every unsent change surely did not land: typing then just goes on.
+  // notLanded says that of the change in flight.
+  private async resync(notLanded = false) {
+    if (this.resyncing || this.closed || this.gone) return;
     this.resyncing = true;
+    const wasCalled = this.file;
+    const sure = !this.queued && (!this.inFlight || notLanded);
     window.clearTimeout(this.reconnectTimer);
     window.clearTimeout(this.silentTimer);
     this.stream?.close();
@@ -1631,17 +1654,9 @@ export class LiveSession {
     this.shownOnline = false;
     this.cancelInFlight();
     this.notify();
-    let snapshot: Snapshot | null = null;
-    for (let attempt = 0; !this.closed; attempt++) {
-      try {
-        snapshot = await openLive(this.path);
-      } catch {
-        snapshot = null;
-      }
-      if (snapshot) break;
-      await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
-    }
+    const snapshot = await this.openAgain();
     if (!snapshot || this.closed) return;
+    const goesOn = sure && this.file !== wasCalled && snapshot.epoch === this.epoch && snapshot.rev === getSyncedVersion(this.state);
     const local = this.composedLocal();
     const current = this.state.doc.toString();
     const next = textOf(snapshot.text);
@@ -1652,7 +1667,7 @@ export class LiveSession {
       const kept = local.map(remote);
       toEditor = remote.map(local, true);
       this.state = headless(next, snapshot.rev, snapshot.you.client_id).update({ changes: kept }).state;
-      this.queued = !kept.empty;
+      this.queued = !kept.empty && !goesOn;
     } else {
       toEditor = diff(current, snapshot.text);
       this.state = headless(next, snapshot.rev, snapshot.you.client_id);
@@ -1662,6 +1677,7 @@ export class LiveSession {
     for (const draft of this.drafts()) [draft.from, draft.to] = mapRange(reopened, draft.from, draft.to);
     this.base = next;
     this.epoch = snapshot.epoch;
+    this.assetID = snapshot.asset_id ?? '';
     this.clientID = snapshot.you.client_id;
     this.seq = snapshot.seq;
     this.savedRev = snapshot.saved_rev;
@@ -1676,6 +1692,68 @@ export class LiveSession {
     this.notify();
     this.notifyPeople();
     this.connect();
+  }
+
+  // openAgain opens the page until the server answers, and follows it to its new name when it was renamed. It answers
+  // null when the tab closed meanwhile, or when the page is gone.
+  private async openAgain(): Promise<Snapshot | null> {
+    let missing = 0;
+    for (let attempt = 0; !this.closed; attempt++) {
+      try {
+        const snapshot = await this.openSame(this.file);
+        if (snapshot) return snapshot;
+        const file = this.assetID ? await fileOf(this.assetID, this.notebook) : '';
+        const moved = file && file !== this.file ? await this.openSame(file) : null;
+        if (moved) {
+          this.file = file;
+          this.path = livePath(this.notebook, file);
+          return moved;
+        }
+        // A server that restarts may not know its pages for a moment, so it is asked once more before this is final.
+        if (++missing > 1) {
+          this.end();
+          return null;
+        }
+      } catch {
+        // No answer, or one that says nothing about the page: it is asked again.
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
+    }
+    return null;
+  }
+
+  // openSame opens the page with this file name. It answers null when there is none, or when it is another page, which
+  // must never get this tab's text: one that took the old name, or one that a server without lasting storage gave this
+  // page's asset ID after a restart. The same page has the same epoch, or the text this tab knows, or its asset ID at
+  // the name it had.
+  private async openSame(file: string): Promise<Snapshot | null> {
+    let snapshot: Snapshot | null;
+    try {
+      snapshot = await openLive(livePath(this.notebook, file));
+    } catch (error) {
+      if (error instanceof LiveError && error.code === 'not_found') return null;
+      throw error;
+    }
+    if (!snapshot) throw new LiveError(0, '', "Factory couldn't finish this. Try again.");
+    const same = !this.assetID || snapshot.epoch === this.epoch || snapshot.text === this.base.toString()
+      || (file === this.file && snapshot.asset_id === this.assetID);
+    return same ? snapshot : null;
+  }
+
+  // end stops a session whose page is gone. The text stays on the screen, with the changes that were not sent marked.
+  private end() {
+    if (this.closed) return;
+    this.gone = true;
+    this.canEdit = false;
+    this.queued = false;
+    this.resyncing = false;
+    this.cursor = null;
+    this.sentCursor = 'null';
+    this.participants.clear();
+    this.active = null;
+    this.notify();
+    this.notifyPeople();
+    this.refreshMarks();
   }
 
   private moveCursor(view: EditorView, offset: number) {
@@ -1729,7 +1807,7 @@ export class LiveSession {
     // Changes that cancel out still wait to be sent, and count as one.
     if (!waiting && sendableUpdates(this.state).length) waiting = 1;
     let write: WriteState = 'confirmed';
-    if (this.failure) write = 'failed';
+    if (this.failure || (this.gone && waiting)) write = 'failed';
     else if (this.queued) write = 'queued';
     else if (this.inFlight) write = 'sent';
     else if (waiting) write = 'pending';
@@ -1741,6 +1819,8 @@ export class LiveSession {
       slow: this.slow,
       failure: this.failure,
       canEdit: this.canEdit,
+      file: this.file,
+      gone: this.gone,
     };
   }
 

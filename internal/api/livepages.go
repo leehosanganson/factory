@@ -142,6 +142,15 @@ func (l *livePages) lookup(notebook, pagePath string) *liveSession {
 	return l.sessions[liveKey(notebook, pagePath)]
 }
 
+// forget ends a session without touching what the store keeps of it.
+func (l *livePages) forget(live *liveSession) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if key := liveKey(live.notebook, live.page); l.sessions[key] == live {
+		delete(l.sessions, key)
+	}
+}
+
 // open registers a client for user on the page, creating the session from the page on disk when there
 // is none. A session stays for a while after everyone left; the page can have changed on disk since, so
 // it is read again. While someone is on the page, a kept or restored result reaches it by refreshNotebook.
@@ -428,17 +437,24 @@ func (live *liveSession) remember(key string, answer liveAnswer, now time.Time) 
 // serveLive answers the live routes of one page.
 func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string, person viewer) {
 	principal := person.caller.ID
-	pagePath, err := h.livePageKey(r.Context(), route.name, pagePath)
+	address := pagePath
+	pagePath, err := h.livePageKey(r.Context(), route.name, address)
 	if err != nil {
 		writeLiveError(w, err)
 		return
 	}
 	switch route.live {
 	case "open":
+		if pagePath != address {
+			if _, err := h.carryLivePage(r.Context(), route.name, address, pagePath); err != nil {
+				writeLiveError(w, err)
+				return
+			}
+		}
 		h.openLivePage(w, r, route.name, pagePath, route.file, principal)
 		return
 	case "events":
-		h.streamLivePage(w, r, route.name, pagePath, person)
+		h.streamLivePage(w, r, route.name, pagePath, address, person)
 		return
 	}
 	live := h.live.lookup(route.name, pagePath)
@@ -867,8 +883,9 @@ func (live *liveSession) importSaved(text string) {
 // point, a participant.join per participant, then live events, with a ping every 15 seconds, for at
 // most the stream lifetime. Before each event and at each ping it asks whether the person is still signed in and
 // may still open the notebook; when not, the stream ends and the person leaves the page at once. While the project
-// access cannot be read, the page stays open and only pings are sent.
-func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath string, person viewer) {
+// access cannot be read, the page stays open and only pings are sent. At each ping it also asks whether the address still
+// leads to this session; when not, it sends a resync and ends, because a tab that only reads would never hear of it.
+func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath, address string, person viewer) {
 	principal := person.caller.ID
 	query := r.URL.Query()
 	clientID, epoch := query.Get("client_id"), query.Get("epoch")
@@ -979,6 +996,11 @@ func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, noteboo
 			h.leaveLivePage(live, clientID)
 			return
 		}
+		if pinged && unread == nil && h.endMovedPage(live, address) {
+			h.leaveLivePage(live, clientID)
+			_ = writeLiveEvent(w, controller, streamDeadline, livepage.Event{Type: livepage.EventResync, Data: livepage.ResyncEvent{Reason: livepage.ResyncMoved, Epoch: epoch}})
+			return
+		}
 		if pinged {
 			// Someone who changed their name keeps the page open; the others see the new one from here.
 			live.session.Rename(clientID, h.PersonName(principal))
@@ -1084,13 +1106,17 @@ func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	}
 	h.live.mu.Unlock()
 	_, err := h.checkpointLive(context.Background(), live, false)
-	if strings.HasPrefix(live.page, liveNotePrefix) && refusedAs(err, "not_found") {
-		// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
-		h.live.mu.Lock()
-		if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
-			delete(h.live.sessions, key)
+	if strings.HasPrefix(live.page, liveNotePrefix) {
+		if refusedAs(err, "not_found") {
+			// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
+			h.live.mu.Lock()
+			if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
+				delete(h.live.sessions, key)
+			}
+			h.live.mu.Unlock()
+			return
 		}
-		h.live.mu.Unlock()
+	} else if h.endMovedPage(live, live.page) {
 		return
 	}
 	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })

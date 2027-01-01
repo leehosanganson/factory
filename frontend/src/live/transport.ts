@@ -61,14 +61,24 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-// openLive opens the page live. It answers null when the server has no live editing for it (404, or an answer that is
-// not a snapshot), and throws a LiveError for any other refusal.
+// openLive opens the page live. It answers null when the answer is not a live snapshot, as from a server without live
+// editing, and throws a LiveError for every refusal.
 export async function openLive(path: string): Promise<Snapshot | null> {
   const response = await send(path, { method: 'GET' });
-  if (response.status === 404) return null;
   if (!response.ok) throw await failure(response);
   const value: unknown = await response.json().catch(() => null);
   return isSnapshot(value) ? value : null;
+}
+
+// fileOf is the file name a note has now, by its asset ID, which stays when the note is renamed. It answers '' when the
+// note is not in this notebook any more or the person may not see it, and throws a LiveError when that is not known.
+export async function fileOf(assetID: string, notebook: string): Promise<string> {
+  const response = await send(`/ui/api/v1/assets/${encodeURIComponent(assetID)}`, { method: 'GET' });
+  if (response.status === 404) return '';
+  if (!response.ok) throw await failure(response);
+  const value: unknown = await response.json().catch(() => null);
+  if (!isRecord(value)) throw new LiveError(response.status, '', "Factory couldn't finish this. Try again.");
+  return value.kind === 'page' && value.project === notebook && typeof value.file === 'string' ? value.file : '';
 }
 
 function post(path: string, csrf: string, body: unknown, key?: string, keepalive = false): Promise<Response> {

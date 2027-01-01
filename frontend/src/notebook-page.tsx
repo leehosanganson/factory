@@ -204,7 +204,7 @@ function repeatedHeading(text: string, title: string): string {
 }
 
 // NotebookPage shows one page rendered from Markdown, and edits it in a Markdown editor.
-export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
+export function NotebookPage({ csrf, name, file: opened, setup }: { csrf: string; name: string; file: string; setup: HandSetup }) {
   const { project, folder } = useContext(FolderNames)(name);
   const projectName = project?.name || folder;
   const phone = useNarrowScreen(smallScreen);
@@ -246,6 +246,8 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   // editorGeneration makes the live editor again when a remote change edits the hidden title.
   const [editorGeneration, setEditorGeneration] = useState(0);
   const liveStatus = useLiveStatus(liveSession);
+  // A note renamed while it is open goes on here under its new name.
+  const file = liveStatus?.file ?? opened;
   const livePeople = useLivePeople(liveSession);
   const reviewOne = useRef<HTMLButtonElement>(null);
   const editorBox = useRef<HTMLDivElement>(null);
@@ -365,17 +367,16 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
   useEffect(() => {
     let active = true;
     let session: LiveSession | null = null;
-    const path = livePath(name, file);
-    openLive(path).catch(() => null).then((snapshot) => {
+    openLive(livePath(name, opened)).catch(() => null).then((snapshot) => {
       if (!active) return;
       if (!snapshot) {
         setMode('plain');
         return;
       }
-      session = new LiveSession(path, () => csrfRef.current, snapshot);
+      session = new LiveSession(name, opened, () => csrfRef.current, snapshot);
       session.start();
       setLiveSession(session);
-      setLoaded({ page: { file, asset_id: snapshot.asset_id, title: pageTitle(file, snapshot.text), hash: snapshot.hash, size: new TextEncoder().encode(snapshot.text).length, updated_at: '' }, content: snapshot.text });
+      setLoaded({ page: { file: opened, asset_id: snapshot.asset_id, title: pageTitle(opened, snapshot.text), hash: snapshot.hash, size: new TextEncoder().encode(snapshot.text).length, updated_at: '' }, content: snapshot.text });
       setDraft(snapshot.text);
       setBaseHash(snapshot.hash);
       setMode('live');
@@ -384,7 +385,14 @@ export function NotebookPage({ csrf, name, file, setup }: { csrf: string; name: 
       active = false;
       session?.close();
     };
-  }, [name, file]);
+  }, [name, opened]);
+
+  // The address follows the new name without opening the page again, so the text, the caret and undo stay.
+  useEffect(() => {
+    if (file === opened) return;
+    window.history.replaceState(window.history.state, '', pageHref(name, file));
+    setLoaded((current) => current && { ...current, page: { ...current.page, file, title: pageTitle(file, current.content) } });
+  }, [name, opened, file]);
 
   useEffect(() => {
     if (mode !== 'plain') return;
