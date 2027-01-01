@@ -9,7 +9,8 @@ Use a connected agent to [look up project decisions](#use-factory-as-the-project
 1. In Factory, open **Your account**, then **Users**.
 2. Select the plus beside **Agents**. If you have a choice, select **I run it**. Enter a name such as **Release bot**, choose its **Access** and **Projects**, and select **Get command**. See [Limit what it can do](#limit-what-it-can-do).
 3. Copy the command and run it in a terminal on the computer where Claude Code runs. Add `--scope user` after `mcp add` to use it in all your folders.
-4. Ask Claude Code something, such as "What is waiting for me in Factory?". The page then says that it is connected.
+4. To use project memory, copy the instructions under **AGENTS.md or CLAUDE.md** into the matching file in your project. This section opens for **Project memory**. For the other choices, expand it first. Do not put the command or key in the file.
+5. Ask Claude Code something, such as "What decisions did we make in this project?". The page then says that it is connected.
 
 The key is shown only once. If you lose it, disconnect the agent and connect it again.
 
@@ -19,9 +20,9 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 
 ## Use Factory as the project's memory
 
-For an agent that helps you with code, use **Project memory** with one project. This access is available through the server now, not yet in the **Users** menu. If you connect through the menu, **Read only** also gives you the memory tools, but lets the agent read other information too. Choose **Read and write** only if you also want it to manage work. You can connect the same program twice with different limits.
+For an agent that helps you with code, use **Project memory** with one project. **Read only** also gives you the memory tools, but lets the agent read other information too. Choose **Read and write** only if you also want it to manage work. You can connect the same program twice with different limits.
 
-Put these lines in the project's `AGENTS.md` or, for Claude Code, `CLAUDE.md`:
+Put these lines in the project's `AGENTS.md` or, for Claude Code, `CLAUDE.md`. They say more than the short version that **Get command** lets you copy. Use one of the two:
 
 ~~~text
 This project's memory is in Factory. Call project_memory before you plan, and search_memory before you ask or guess.
@@ -45,7 +46,7 @@ You choose two things when you connect an agent. A new agent starts with the fir
 
 | Choice | Options |
 | --- | --- |
-| **Access** | **Read only**: it changes nothing. **Read and write**: it can do everything in the table below |
+| **Access** | **Read only** to check tickets, notes and project memory without changing anything. **Project memory** to give a coding agent only the three tools to look up and read project context. **Read and write** to manage work, including creating tickets and starting runs. |
 | **Projects** | **All I can open**, or **One project** |
 
 Factory keeps to the limits itself: the agent only sees the tools it may use, and every other call is refused, also when you are the admin. **Agents** on the **Users** page shows the limits of each agent. To change them, disconnect the agent and connect it again. Agents that you connected before these choices existed keep **Read and write** for all projects.
