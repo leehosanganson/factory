@@ -545,6 +545,16 @@ STATICCHECK_VERSION ?= v0.8.2
 lint:
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
+# A map of which code uses which, made on this computer only: no AI service, no log of questions. flake.lock pins graphify.
+CODE_MAP := GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 GRAPHIFY_OUT=bin/code-map nix --extra-experimental-features 'nix-command flakes' run --inputs-from . nixpkgs\#graphify --
+.PHONY: code-map code-users
+code-map:
+	$(CODE_MAP) update .
+code-users:
+	@test -n "$${NAME}" || { echo 'Give a name: make code-users NAME=followupStep' >&2; exit 2; }
+	@test -f bin/code-map/graph.json || { echo 'No map yet: run make code-map' >&2; exit 2; }
+	@$(CODE_MAP) affected "$${NAME}" --depth 1 --graph bin/code-map/graph.json
+
 # govulncheck is the Go team's scanner (BSD-3); it reports only vulnerabilities the code can reach.
 GOVULNCHECK_VERSION ?= v1.11.0
 vulncheck:
@@ -612,6 +622,8 @@ help:
 		desktop-check 'Check desktop formatting, lint and tests' \
 		desktop-build 'Bundle Factory Desktop with the Tauri CLI' \
 		check 'Run the quick checks before a pull request: formatting, borders, vet, lint and the dashboard' \
+		code-map 'Make a map of which code uses which, in bin/code-map (needs Nix)' \
+		code-users 'List what uses a function, from that map: NAME=followupStep' \
 		frontend-check 'Type-check dashboard e2e tests and live contract fixtures, check that the build gives the expected files and that Git keeps none of them' \
 		test-dashboard-e2e 'Run the authenticated operator dashboard browser test' \
 		e2e-spec 'Run dashboard browser specs in the Playwright Docker image: SPEC=e2e/theme.spec.ts GREP=title PLAYWRIGHT_ARGS=--repeat-each=20' \
