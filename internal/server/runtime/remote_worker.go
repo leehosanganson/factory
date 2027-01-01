@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -276,18 +277,29 @@ func (remoteWorkerCancellationNotRequestedError) Error() string {
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var remoteWorkerJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// remoteWorkerTransport shows the operator's certificate to a Controller entrance that asks for one.
-// Without a certificate it is nil, Go's shared default.
+// remoteWorkerTransport shows the operator's certificate to a Controller entrance that asks for one, and trusts only the
+// Controller's own certificate when the config names it. With neither it is nil, Go's shared default.
 func remoteWorkerTransport(config restserver.RemoteWorkerConfig) (http.RoundTripper, error) {
-	if config.ClientCertFile == "" {
+	if config.ClientCertFile == "" && config.ServerCertificateFile == "" {
 		return nil, nil
 	}
-	certificate, err := restserver.LoadWorkerClientCertificate(config.ClientCertFile, config.ClientKeyFile)
-	if err != nil {
-		return nil, errors.New("client_cert_file and client_key_file must be a matching pair, and the key a private file of this account")
-	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{certificate}}
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	if config.ClientCertFile != "" {
+		certificate, err := restserver.LoadWorkerClientCertificate(config.ClientCertFile, config.ClientKeyFile)
+		if err != nil {
+			return nil, errors.New("client_cert_file and client_key_file must be a matching pair, and the key a private file of this account")
+		}
+		transport.TLSClientConfig.Certificates = []tls.Certificate{certificate}
+	}
+	if config.ServerCertificateFile != "" {
+		certificate, err := restserver.LoadCertificate(config.ServerCertificateFile)
+		if err != nil {
+			return nil, fmt.Errorf("server_certificate_file: %w", err)
+		}
+		transport.TLSClientConfig.RootCAs = x509.NewCertPool()
+		transport.TLSClientConfig.RootCAs.AddCert(certificate)
+	}
 	return transport, nil
 }
 

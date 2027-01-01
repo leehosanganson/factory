@@ -243,6 +243,10 @@ var routes = append([]route{
 	{path: "/v1/harness", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.serveHarnessSettings(c.w, c.r) }},
 	{path: "/v1/compute", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.listCompute(c.w, c.r) }},
 	{path: "/v1/compute/{id}", methods: "PATCH, DELETE", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: func(h *Handler, c routeCall) { h.serveCompute(c.w, c.r, c.params["id"]) }},
+	{path: "/v1/worker-codes", methods: "POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: createWorkerCode},
+	{path: "/v1/worker-codes/{id}", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: getWorkerCode},
+	{path: "/v1/joined-computers", methods: "GET", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: listJoinedComputers},
+	{path: "/v1/joined-computers/{id}", methods: "DELETE", callers: dashboardAdmin | operatorToken, access: accessAdmin, handle: removeJoinedComputer},
 	{path: "/v1/phone-alerts", methods: "GET, POST", callers: dashboardAdmin | operatorToken, access: accessAdmin, checksMethod: true, handle: func(h *Handler, c routeCall) { h.servePhoneAlerts(c.w, c.r, c.caller.ID) }},
 	{path: "/v1/projects/{alias}/github-issues", methods: "GET, POST", callers: dashboard, access: accessProject, handle: (*Handler).githubIssues},
 	{path: "/v1/projects/access", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: adminRoute((*Handler).listProjectPeople)},
@@ -262,8 +266,10 @@ var routes = append([]route{
 	{path: "/v1/folder/projects/{action...}", methods: "POST", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 	{path: "/v1/folder/actions/{id...}", methods: "GET", callers: dashboardAdmin, access: accessAdmin, handle: folderRoute},
 
+	// A code from an admin is its credential.
+	{path: workerJoinPath, methods: "POST", callers: anyone, access: accessPublic, apiOnly: true, handle: joinWorker},
 	{path: "/v1/worker/probe", methods: "POST", callers: workerToken, access: accessWorker, handle: func(_ *Handler, c routeCall) { c.w.WriteHeader(http.StatusNoContent) }},
-	{path: "/v1/worker/cleanup", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteCleanup},
+	{path: workerCleanupPath, methods: "POST", callers: workerToken, access: accessWorker, handle: remoteCleanup},
 	{path: "/v1/worker/delivery", methods: "POST", callers: workerToken, access: accessWorker, handle: remoteDelivery},
 	{path: "/v1/worker/claims", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteClaim(c.w, c.r, h.config.RemoteWorkerAPI.Store) }},
 	{path: "/v1/worker/harness", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.harnessControl(c.w, c.r) }},

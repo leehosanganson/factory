@@ -42,7 +42,10 @@ type RemoteWorkerConfig struct {
 	// a Controller entrance that asks for one. They come together or not at all.
 	ClientCertFile string `json:"client_cert_file,omitempty"`
 	ClientKeyFile  string `json:"client_key_file,omitempty"`
-	WorkerID       string `json:"worker_id"`
+	// ServerCertificateFile is the only certificate this Worker trusts for the Controller. Empty means those that the
+	// computer trusts.
+	ServerCertificateFile string `json:"server_certificate_file,omitempty"`
+	WorkerID              string `json:"worker_id"`
 	// WorkspaceRetention is how long the files of a finished ticket stay, as a Go duration. Empty is 24 hours.
 	WorkspaceRetention string                         `json:"workspace_retention,omitempty"`
 	MaxConcurrentJobs  int                            `json:"max_concurrent_jobs,omitempty"`
@@ -298,6 +301,14 @@ func (c RemoteWorkerConfig) Validate() error {
 			if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
 				return errors.New("client_cert_file and client_key_file must both be absolute paths")
 			}
+		}
+	}
+	if file := c.ServerCertificateFile; file != "" {
+		if parsed.Scheme != "https" {
+			return errors.New("server_certificate_file needs an HTTPS controller_base_url")
+		}
+		if !filepath.IsAbs(file) || strings.ContainsRune(file, 0) {
+			return errors.New("server_certificate_file must be an absolute path")
 		}
 	}
 	if !postgresWorkerIDPattern.MatchString(c.WorkerID) {

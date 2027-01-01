@@ -2857,6 +2857,74 @@
         }
       }
     },
+    "/v1/worker-codes": {
+      "post": {
+        "operationId": "createWorkerCode",
+        "summary": "Make a code with which one computer can join",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "The code works once, for 15 minutes, and is only in this answer. Run the command on the other computer. Ask for the code's status with its id. A submitter gets 404.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "201": { "description": "The code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerCode" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only POST is supported on this path." },
+          "409": { "description": "This server takes no other computers (workers_off), or 20 codes already wait for one (too_many).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "The code could not be saved, or the certificate file could not be read (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/worker-codes/{id}": {
+      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The id of the code, not the code itself.", "schema": { "type": "string" } } ],
+      "get": {
+        "operationId": "getWorkerCode",
+        "summary": "Read whether a computer used a code",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "The code itself is not in the answer. A code is forgotten a day after it ended. A submitter gets 404.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The status of the code.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerCodeStatus" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." },
+          "503": { "description": "The computers could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/joined-computers": {
+      "get": {
+        "operationId": "listJoinedComputers",
+        "summary": "List the computers that joined with a code",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "Ordered by ID. Each has a key of its own, which is in no answer. Computers with the shared secret are only in /v1/compute, where the agents of every computer are. A submitter gets 404.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The computers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/JoinedComputerList" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only GET is supported on this path." },
+          "503": { "description": "The computers could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
+    "/v1/joined-computers/{id}": {
+      "parameters": [ { "name": "id", "in": "path", "required": true, "description": "The ID of a computer of the list.", "schema": { "type": "string" } } ],
+      "delete": {
+        "operationId": "removeJoinedComputer",
+        "summary": "Remove a computer that joined with a code",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator" ],
+        "description": "Its key stops at the next request, also for a run it has now. That run ends as the run of a computer that went away. The computer can join again with a new code, under a new name. A submitter gets 404.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "204": { "description": "The key of the computer works no more." },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "405": { "description": "Only DELETE is supported on this path." },
+          "503": { "description": "The computers could not be read or saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/projects/access": {
       "get": {
         "operationId": "listProjectAccess",
@@ -4131,6 +4199,26 @@
         }
       }
     },
+    "/v1/worker/join": {
+      "post": {
+        "operationId": "joinWorker",
+        "summary": "Trade a code for a key of this computer",
+        "description": "factory worker join calls this. The computer makes its own key and sends it once; the server keeps only its hash. The same code with the same key gives the same answer again, until the code ends. A wrong, a used and an old code get the same answer. Wrong codes are limited for each address and over all.",
+        "security": [],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerJoin" } } } },
+        "responses": {
+          "200": { "description": "The computer joined.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerJoined" } } } },
+          "400": { "$ref": "#/components/responses/InvalidRequest" },
+          "403": { "description": "The code is wrong, was already used, or is older than 15 minutes (code_refused).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "description": "This server takes no other computers." },
+          "405": { "description": "Only POST is supported on this path." },
+          "413": { "description": "The body is larger than 2 KiB.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "$ref": "#/components/responses/UnsupportedMediaType" },
+          "429": { "description": "Too many wrong codes, or too many computers at this moment (too_many_tries).", "headers": { "Retry-After": { "schema": { "type": "integer" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "503": { "description": "The computer could not be saved now (service_unavailable).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
+        }
+      }
+    },
     "/v1/worker/probe": {
       "post": {
         "operationId": "probeWorker",
@@ -5272,8 +5360,8 @@
       "remoteWorkerBearer": {
         "type": "http",
         "scheme": "bearer",
-        "bearerFormat": "Worker shared secret",
-        "description": "Separate operator-provisioned shared secret for the optional PostgreSQL-backed remote Worker API. It is not an operator, submitter, or worker-session credential. Use only over HTTPS except for loopback or a private network explicitly opted into by the standalone Worker configuration; the API server does not terminate TLS."
+        "bearerFormat": "Worker shared secret, or the key of one computer",
+        "description": "Separate operator-provisioned shared secret for the optional PostgreSQL-backed remote Worker API, or the key that one computer got with a code through /v1/worker/join. A request with such a key must name that computer as worker_id, and one with the shared secret must not name a computer that joined: otherwise it gets 403 (wrong_computer). It is not an operator, submitter, or worker-session credential. Use only over HTTPS except for loopback or a private network explicitly opted into by the standalone Worker configuration; the API server does not terminate TLS."
       }
     },
     "parameters": {
@@ -5585,6 +5673,56 @@
           "name": { "type": "string" },
           "role": { "type": "string", "maxLength": 80 },
           "instructions": { "type": "string", "maxLength": 4000 }
+        }
+      },
+      "WorkerCodeStatus": {
+        "type": "object", "required": ["id", "status", "expires_at"],
+        "properties": {
+          "id": { "type": "string", "description": "Names the code without being it." },
+          "status": { "type": "string", "enum": ["waiting", "used", "expired"] },
+          "expires_at": { "type": "string", "format": "date-time", "description": "When the code ends." },
+          "worker_id": { "type": "string", "description": "The computer that used the code." }
+        }
+      },
+      "WorkerCode": {
+        "type": "object", "required": ["id", "status", "expires_at", "code", "address", "command"],
+        "properties": {
+          "id": { "type": "string", "description": "Names the code without being it." },
+          "status": { "type": "string", "enum": ["waiting"] },
+          "expires_at": { "type": "string", "format": "date-time", "description": "When the code ends." },
+          "code": { "type": "string", "description": "Such as K7QM-2XPD-9HTV. It is not kept and not shown again." },
+          "address": { "type": "string", "description": "Where this request reached the server." },
+          "certificate": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The fingerprint of the certificate of remote_worker_api.certificate_file. Left out without that setting, or when the address is not https." },
+          "command": { "type": "string", "description": "The line to run on the other computer." }
+        }
+      },
+      "JoinedComputerList": {
+        "type": "object", "required": ["computers"],
+        "properties": { "computers": { "type": "array", "items": { "$ref": "#/components/schemas/JoinedComputer" } } }
+      },
+      "JoinedComputer": {
+        "type": "object", "required": ["id", "name", "joined_at", "online"],
+        "properties": {
+          "id": { "type": "string", "description": "Also its worker_id and its ID in /v1/compute." },
+          "name": { "type": "string", "description": "The name an admin gave it, or the ID." },
+          "joined_at": { "type": "string", "format": "date-time" },
+          "online": { "type": "boolean", "description": "Whether it asked this server for work lately." },
+          "last_seen_at": { "type": "string", "format": "date-time", "description": "Left out when this server did not hear of it since it started." }
+        }
+      },
+      "WorkerJoin": {
+        "type": "object", "required": ["code", "key"], "additionalProperties": false,
+        "properties": {
+          "code": { "type": "string" },
+          "key": { "type": "string", "pattern": "^fwk_[0-9a-f]{64}$", "description": "Made by the computer from 32 random bytes." },
+          "name": { "type": "string", "description": "The name the computer would like. A name that is in use gets a number." }
+        }
+      },
+      "WorkerJoined": {
+        "type": "object", "required": ["worker_id", "repositories"],
+        "properties": {
+          "worker_id": { "type": "string", "description": "The name that every request with the key must give." },
+          "repositories": { "type": "array", "items": { "type": "string" }, "description": "What the Worker offers to claim." }
         }
       },
       "ComputeList": {

@@ -51,7 +51,9 @@ func rewindTicketSteps(postgres bool) []string {
 		`DROP TABLE factory_ticket_steps`,
 	}
 	if postgres {
-		stmts = append(stmts, `DROP TABLE factory_note_proposal_pictures, factory_removed_note_copies, factory_note_proposals, factory_note_snapshot_pages, factory_note_snapshot_pictures, factory_note_snapshots`,
+		stmts = append(stmts, `DROP TABLE factory_worker_codes, factory_worker_keys, factory_worker_join_tries`,
+			`DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%worker_keys.sql'`,
+			`DROP TABLE factory_note_proposal_pictures, factory_removed_note_copies, factory_note_proposals, factory_note_snapshot_pages, factory_note_snapshot_pictures, factory_note_snapshots`,
 			`DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%note_proposals.sql' OR name LIKE '%note_proposal_pictures.sql' OR name LIKE '%note_decision.sql' OR name LIKE '%note_replies.sql'`,
 			`DROP TABLE factory_project_check_problems`, `DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%project_check_problems.sql'`,
 			`ALTER TABLE factory_threads DROP COLUMN personal_step`,

@@ -66,7 +66,13 @@ func remoteCleanup(h *Handler, c routeCall) {
 			sent = append(sent, job.Provider.Commit)
 		}
 	}
-	if !finished {
+	// A computer with its own key hears only of a ticket that it worked on.
+	ran, err := ranByCaller(c.r, ids)
+	if err != nil {
+		unavailable()
+		return
+	}
+	if !finished || len(ran) == 0 {
 		c.w.WriteHeader(http.StatusNoContent)
 		return
 	}

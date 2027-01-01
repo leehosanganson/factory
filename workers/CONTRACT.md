@@ -7,7 +7,7 @@ This page describes `factory worker remote`, which all Workers in this folder ru
 ## Before they can talk
 
 - The server uses PostgreSQL and has `remote_worker_api` turned on.
-- Both have the same secret of 32 to 4,096 bytes. The Worker sends it with each request. It is one secret for all Workers, and whoever has it can take any work and the keys that go with it.
+- Both have the same secret of 32 to 4,096 bytes. The Worker sends it with each request. It is one secret for all Workers that do not have a key of their own, and whoever has it can take any work and the keys that go with it. A Worker that [joined with a code](../docs/features/rest-worker.md#a-key-for-each-computer) sends its own key instead. That key works for one `worker_id`, and an admin can end it.
 - The Worker reaches the server over HTTPS. Plain HTTP works only on the same computer, unless the Worker's settings allow it with `allow_insecure_http`. A Worker does not follow a redirect.
 - Each Worker has its own `worker_id` and keeps it together with its state folder. A ticket's next run waits for the Worker that has its files. It can move to another Worker when its agent moved there and the ticket's last result is on GitHub, when a person confirms **Start afresh**, or when the files are gone and no unpublished work is lost with them. The [Worker reference](../docs/features/rest-worker.md) has the exact rules.
 

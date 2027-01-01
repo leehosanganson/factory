@@ -129,7 +129,8 @@ func (w workerService) uninstall(hasUnit bool) error {
 			return fmt.Errorf("cannot stop and disable %s", workerUnit)
 		}
 	}
-	for _, p := range []string{w.unit, w.config, w.secret} {
+	_, _, joined, _ := w.joined()
+	for _, p := range []string{w.unit, w.config, w.secret, w.certificate()} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
@@ -139,6 +140,10 @@ func (w workerService) uninstall(hasUnit bool) error {
 	}
 	for _, p := range []string{w.config, w.secret} {
 		_ = os.Remove(filepath.Dir(p))
+	}
+	if joined {
+		fmt.Fprintln(w.out, "Removed this computer's Worker and its key. Ask an admin to remove the computer from Factory too.")
+		return nil
 	}
 	fmt.Fprintln(w.out, "Removed the host Worker. Lingering is unchanged because other services may need it.\nTo start the container Worker, remove COMPOSE_FILE from .env and run docker compose up -d.")
 	return nil

@@ -640,8 +640,9 @@ var leakExamples = map[string][]leakCall{
 	"POST /v1/projects/{alias}/github-issues": {{path: "/v1/projects/{project}/github-issues", body: `{"repository":"octo/gadgets","id":101,"number":1}`}},
 
 	// Anyone.
-	"GET /healthz": {{}},
-	"GET /readyz":  {{}},
+	"GET /healthz":           {{}},
+	"GET /readyz":            {{}},
+	"POST " + workerJoinPath: {{body: `{"code":"{project}","key":"{project}","name":"{project}"}`}},
 	// Only that an unsigned delivery is refused. background_access_test.go reads the signed ones.
 	"POST " + githubIssueWebhookPath: {
 		{body: `{"action":"labeled","label":{"name":"ready"},"issue":{"number":4,"title":"Paint","state":"open","labels":[{"name":"ready"}]},"repository":{"full_name":"example/{project}"}}`},
@@ -660,6 +661,10 @@ var leakExamples = map[string][]leakCall{
 	"GET /v1/harness":                       {{}},
 	"POST /v1/harness":                      {{body: `{"agent":"codex","enabled":true}`}},
 	"GET /v1/compute":                       {{}},
+	"POST /v1/worker-codes":                 {{}},
+	"GET /v1/worker-codes/{id}":             {{path: "/v1/worker-codes/{project}"}},
+	"GET /v1/joined-computers":              {{}},
+	"DELETE /v1/joined-computers/{id}":      {{path: "/v1/joined-computers/{project}"}},
 	"PATCH /v1/compute/{id}":                {{path: "/v1/compute/{project}", body: `{"paused":true}`}},
 	"DELETE /v1/compute/{id}":               {{path: "/v1/compute/{project}"}},
 	"GET /v1/phone-alerts":                  {{}},
@@ -1165,6 +1170,8 @@ func (c leakCaller) kinds() routeCallers {
 // the Worker's secret.
 func leakRefusal(route route, caller leakCaller) string {
 	switch {
+	case route.path == workerJoinPath: // It has no sign-in, and this server takes no computers.
+		return "404 "
 	case caller == signedOut || route.access == accessWorker && !caller.dashboard:
 		return "401 "
 	case route.access == accessWorker || route.access == accessAdmin:

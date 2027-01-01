@@ -103,6 +103,9 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 			if len(args) > 1 && (args[1] == "install" || args[1] == "status" || args[1] == "uninstall") {
 				return runWorkerService(args[1:], out)
 			}
+			if len(args) > 1 && args[1] == "join" {
+				return runWorkerJoin(args[2:], out)
+			}
 			if len(args) > 1 && args[1] == "remote" {
 				check := len(args) == 5 && args[4] == "--check"
 				if check {
@@ -492,7 +495,8 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "worker":
 		title = "REST job worker"
 		commands = []helpCommand{
-			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service for Compose. Build with make build. Only --no-sandbox gives agents full account access."},
+			{"factory worker join <address> <code> [--certificate <fingerprint>] [--no-sandbox]", "Let this computer work for a Factory server, with the line that an admin of it made."},
+			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service, for Compose or after factory worker join. Build with make build. Only --no-sandbox gives agents full account access."},
 			{"factory worker status [--json]", "Check the host Worker. Success means connected."},
 			{"factory worker uninstall", "Remove the user service, not your projects or logins."},
 			{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
