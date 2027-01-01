@@ -386,7 +386,7 @@ func (h *Handler) validGoalFields(w http.ResponseWriter, name, description strin
 		return false
 	}
 	if utf8.RuneCountInString(description) > restjobs.MaxGoalDescriptionRunes {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Use at most 1,000 characters for the goal description.")
 		return false
 	}
 	return true

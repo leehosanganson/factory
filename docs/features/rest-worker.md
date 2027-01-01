@@ -1,6 +1,6 @@
 # REST worker processes
 
-This page is the reference: every setting of a Worker and what it does. To set one up, follow [Add a computer](add-a-computer.md).
+This page is the reference: every setting of a Worker and what it does. To set one up, follow [Add a computer](add-a-computer.md). To compare the Workers that Factory offers, with their system, sandbox, agents and tools, open [Workers](../../workers/README.md).
 
 | To find | Read |
 | --- | --- |
@@ -61,18 +61,24 @@ Add this strict block to the Controller server JSON:
 
 `remote_worker_api` is strict: it accepts only `enabled` and `secret_file`. When enabled it requires the absolute `secret_file` path; when disabled, omit `secret_file`. It requires `persistence.backend: "postgres"`. The secret file must be an effective-user-owned, non-symlink regular file, owner-readable with no group/other access, or a read-only root-owned file such as a mounted Kubernetes Secret, and contain 32–4096 bytes. This shared secret authenticates only the Worker API; it is separate from `api_key_file`, named submitter/operator credentials, and worker-session credentials. Keep it out of job data, URLs, logs, and source control. The Controller's API listener does not terminate TLS. Put TLS on a trusted HTTPS reverse proxy or another TLS-terminating boundary. The standalone Worker accepts HTTPS URLs and permits plain HTTP only for loopback origins by default. The strict Worker config has an optional boolean `allow_insecure_http`, which defaults to `false`; set it to `true` only when the operator explicitly trusts the network carrying the shared secret. The local Compose-generated config sets it to `true` for `http://api:8080` on its private Compose network. Do not use that opt-in for public or untrusted networks. Redirects are not followed, so Worker credentials are not sent to redirect targets.
 
-The Worker API exposes only these operations:
+What a Worker and the Controller promise each other is in the [Worker contract](../../workers/CONTRACT.md). The Worker API has these operations:
 
 | Method and route | Purpose | Successful response |
 | --- | --- | --- |
 | `POST /v1/worker/claims` | Claim one queued job, or retry a prior claim request | `200` with the assigned job and fenced attempt, or `204` when no job/capacity is available |
 | `POST /v1/worker/cleanup` | Ask whether the ticket of a working copy is finished | `200` with the time and the sent commits, or `204` to keep the copy |
 | `POST /v1/worker/probe` | Check that the Controller is ready and accepts the secret, without claiming a job | `204` |
+| `POST /v1/worker/harness` | Report the agents and their checks, and receive their settings | `200` with the settings, which can hold keys |
+| `POST /v1/worker/folder/sync`, `POST /v1/worker/notebook/sync` | Report projects and the results of actions and notebook calls, and collect new ones | `200` |
+| `POST /v1/worker/delivery` | Take one saved change to send or check again, or report how that went | `200`, or `204` when there is nothing |
+| `POST /v1/worker/attempts/{id}/notes`, `note-file`, `note-result` | Read the project's notes and their files, and save changes to notes | `200` |
+| `POST /v1/worker/attempts/{id}/live-notes/take`, `ack`, `close` | Collect what people write during a run, say that the agent got it, and stop collecting | `200` for `take`, else `204` |
+| `POST /v1/worker/attempts/{id}/file`, `download`, `proof` | Save files from the agent, the zip of the changes, and the pictures and clips with a result | `204` for `file`, else `200` |
 | `POST /v1/worker/attempts/{id}/heartbeat` | Renew the active attempt and check cancellation | `200` with `cancellation_requested` |
 | `POST /v1/worker/attempts/{id}/provider-intent` | Persist a commit identity against the Controller-saved publication policy before a possible provider write | `200` with `{"status":"recorded"}` |
 | `POST /v1/worker/attempts/{id}/finish` | Record the terminal result and bounded evidence | `200` with `{"status":"finished"}` |
 
-All Worker routes require exactly one `Authorization: Bearer <shared-secret>` header. This auth scheme is not the ordinary API bearer credential. Trust every Worker with the shared credential: each can claim any job and obtain its project credential. Requests must use `application/json`, contain one JSON value, have no duplicate or unknown fields, and be no larger than 512 KiB (or the lower configured API request limit). The server authenticates before route and body validation. The route details, wire schemas, and worker-only auth scheme are in the [OpenAPI specification](../openapi/rest-api-v1.json).
+All Worker routes require exactly one `Authorization: Bearer <shared-secret>` header. This auth scheme is not the ordinary API bearer credential. Trust every Worker with the shared credential: each can claim any job and obtain its project credential. Requests must use `application/json`, contain one JSON value, have no duplicate or unknown fields, and be no larger than 512 KiB (or the lower configured API request limit). Calls that carry files, notes or results have larger limits. The server authenticates before route and body validation. The route details, wire schemas, and worker-only auth scheme are in the [OpenAPI specification](../openapi/rest-api-v1.json).
 
 A server may be newer than its Workers. `TestPostgresServerWorksWithAnOlderWorker` starts today’s server with the Worker of an older, pinned version and lets it finish a ticket. A Worker refuses a reply with a field it does not know, so send a new field only to a Worker that has said it can read it.
 

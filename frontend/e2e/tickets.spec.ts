@@ -409,7 +409,10 @@ test.describe('a todo request on other screens', () => {
 
     await visitPage(page, 'Goals');
     await page.getByRole('link', { name: 'Badges', exact: true }).click();
-    await expect(page.locator('.goal-requests li')).toHaveText([/^Order the new badges, \S.*, Todo$/]);
+    const goalTickets = page.getByRole('region', { name: 'Todo', exact: true }).getByRole('listitem');
+    await expect(goalTickets).toHaveCount(1);
+    await expect(goalTickets).toContainText('Order the new badges');
+    await expect(goalTickets.getByRole('img', { name: 'Todo', exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   });
 });

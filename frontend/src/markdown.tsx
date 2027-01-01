@@ -127,6 +127,11 @@ export function safeHref(url: string): boolean {
   }
 }
 
+// A link to another place in Factory opens in place, like every other link between its pages.
+function inThisApp(address: string): boolean {
+  return typeof location !== 'undefined' && address.startsWith(location.origin + location.pathname + '#');
+}
+
 export function renderInline(text: string, keyPrefix: string, links = true): ReactNode[] {
   const words = (value: string, key: string) => links && /pages\/|https?:\/\/|A-|#|@/i.test(value) ? <ReplyText key={key} text={value} prose/> : value;
   const nodes: ReactNode[] = [];
@@ -145,7 +150,7 @@ export function renderInline(text: string, keyPrefix: string, links = true): Rea
       const id = assetAddress.exec(address)?.[1];
       if (id) nodes.push(<AssetPicture key={key} id={id} label={assetWords(match[2])} fallback={<AssetAnchor id={id} label={match[2]}/>}/>);
       else if (match[0].startsWith('!')) nodes.push(<Picture key={key} address={address} alt={match[2]} />);
-      else if (safeHref(address)) nodes.push(<a key={key} href={address} target="_blank" rel="noopener noreferrer">{match[2] ? label : address}</a>);
+      else if (safeHref(address)) nodes.push(<a key={key} href={address} {...(!inThisApp(address) && { target: '_blank', rel: 'noopener noreferrer' })}>{match[2] ? label : address}</a>);
       else if (page) nodes.push(<PageAnchor key={key} file={page} address={address}>{match[2] ? label : null}</PageAnchor>);
       else {
         const fallback = match[2] ? <>{label} ({address})</> : address;

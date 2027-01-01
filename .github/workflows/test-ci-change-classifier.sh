@@ -76,6 +76,8 @@ assert_path() {
 
 assert_path docs-only docs/guide/topic.md "$none"
 assert_path readme-only README.md 'build=true server=false web=false'
+assert_path worker-page workers/standard/README.md 'build=true server=false web=false'
+assert_path worker-description workers/standard/worker.json "$server"
 assert_path dockerfile-only Dockerfile "$all"
 assert_path compose-production docker-compose.yaml "$all"
 assert_path compose-development docker-compose.dev.yaml "$all"

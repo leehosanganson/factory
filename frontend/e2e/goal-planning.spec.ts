@@ -137,13 +137,16 @@ test('an agent is picked as planner with the assignee picker, and the plan shows
   await start(page, [item], goal.name);
   await expect(planning(page)).toHaveCount(0);
   await expect(page.getByText('No tickets yet.')).toBeVisible();
-  const picker = page.getByRole('button', { name: 'Planner: No one' });
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'New ticket for this goal' })).toBeVisible();
+  const picker = page.getByRole('button', { name: 'Planner: Planner' });
   await picker.click();
   await expect(page.getByRole('menuitemradio', { name: 'Any agent' })).toHaveCount(0);
   await expect(page.getByRole('menuitemradio', { name: 'Editor agent (not ready)' })).toBeDisabled();
   await page.getByRole('menuitemradio', { name: 'Research agent' }).click();
   await expect(page.locator('[data-toast="error"]')).toContainText('Factory could not save this change.');
   await expect(picker).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
   await picker.click();
   await page.getByRole('menuitemradio', { name: 'Research agent' }).click();
   await expect(planning(page).getByRole('link', { name: 'Planner: Research agent' })).toHaveAttribute('href', '#request/plan-1');
@@ -160,7 +163,7 @@ test('an agent is picked as planner with the assignee picker, and the plan shows
 test('without agents that can plan, only people can be picked', async ({ page }) => {
   const item = new Goal({ can_plan_with_agents: false });
   await start(page, [item], goal.name);
-  await page.getByRole('button', { name: 'Planner: No one' }).click();
+  await page.getByRole('button', { name: 'Planner: Planner' }).click();
   await expect(page.getByRole('group', { name: 'Agents' })).toHaveCount(0);
   await page.getByRole('menuitemradio', { name: 'Sam Patel' }).click();
   await expect(planning(page).getByRole('link', { name: 'Planner: Sam Patel' })).toBeVisible();
@@ -172,7 +175,7 @@ test('a plan someone else just started is shown instead of a second one', async 
   const item = new Goal();
   item.answers.plan = (route) => { item.plan = { ...plan, state: 'working' }; return refuse(409, 'plan_running')(route); };
   await start(page, [item], goal.name);
-  await page.getByRole('button', { name: 'Planner: No one' }).click();
+  await page.getByRole('button', { name: 'Planner: Planner' }).click();
   await page.getByRole('menuitemradio', { name: 'Sam Patel' }).click();
   await expect(page.locator('[data-toast="error"]')).toContainText('This goal already has a plan.');
   await expect(planning(page).getByRole('link', { name: 'Planner: Research agent' })).toBeVisible();
@@ -204,9 +207,10 @@ test('proposals start unticked, open in place, and become tickets when they are 
   await expect(said(page)).toHaveText('Added 2 tickets.');
   await expect(boxes).toHaveCount(1);
   await expect(page.getByRole('heading', { name: 'Proposed tickets' })).toBeFocused();
-  const rows = page.locator('.goal-requests li');
+  await page.getByRole('button', { name: 'Done 1' }).click();
+  const rows = page.locator('.goal-ticket');
   await expect(rows).toHaveCount(3);
-  await expect(rows.filter({ hasText: 'Write the opening paragraph' }).locator('.status')).toHaveText('Todo');
+  await expect(rows.filter({ hasText: 'Write the opening paragraph' }).locator('.ticket-state')).toHaveText('Todo');
   await expect(page.getByText('1 of 3 done')).toBeVisible();
   expect(item.calls).toHaveLength(1);
   expect(item.calls[0].body).toEqual({ ids: ['p1', 'p2'] });
@@ -334,12 +338,12 @@ test('live goals catch the first attachment and last removal without a Board cha
   item.requests = [row];
   item.progress = { ...none, total: 1, todo: 1 };
   await page.clock.fastForward(16000);
-  await expect(page.getByText('1 ticket late')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Late 1' })).toBeVisible();
   item.requests = [];
   item.progress = none;
   await page.clock.fastForward(16000);
   await expect(empty).toBeVisible();
-  await expect(page.getByText('1 ticket late')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Late 1' })).toHaveCount(0);
 });
 
 test('live goals refresh when the last Board ticket disappears', async ({ page }) => {
@@ -348,7 +352,7 @@ test('live goals refresh when the last Board ticket disappears', async ({ page }
   const item = new Goal({ requests: [row], progress: { ...none, total: 1, todo: 1 } });
   await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: item.requests } }));
   await start(page, [item], goal.name);
-  await expect(page.locator('.goal-requests')).toContainText(row.title);
+  await expect(page.locator('.goal-ticket')).toContainText(row.title);
   item.requests = [];
   item.progress = none;
   await events.send([row.id]);
@@ -364,7 +368,7 @@ for (const view of ['list', 'goal', 'planner']) {
     const item = new Goal(planner ? { plan: { ...plan, state: 'working' } } : { requests: [rows[0]], progress: { ...none, total: 1, in_progress: 1 } });
     await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: rows } }));
     await start(page, [item], view === 'list' ? undefined : goal.name);
-    const status = page.locator(view === 'list' ? '.goal-next' : planner ? '.goal-plan .status' : '.goal-requests .status');
+    const status = page.locator(view === 'list' ? '.goal-next' : planner ? '.goal-plan .status' : '.goal-ticket .ticket-state');
     const before = view === 'list' ? '1 in progress' : 'Working';
     await expect(status).toHaveText(before);
     let reads = 0;
@@ -394,15 +398,20 @@ test('a live ticket date and completion update the open goal', async ({ page }) 
   item.requests = [row];
   await page.route('**/ui/api/v1/threads?*', route => route.fulfill({ json: { has_more: false, threads: [row] } }));
   await start(page, [item], goal.name);
-  await expect(page.locator('.goal-requests .status')).toHaveText('Todo');
+  await expect(page.locator('.goal-ticket .ticket-state')).toHaveText('Todo');
+  const link = page.getByRole('link', { name: row.title });
+  await link.focus();
   row.due_date = '2020-01-01';
   await events.send([row.id]);
-  await expect(page.getByText('1 ticket late')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Late 1' })).toBeVisible();
+  await expect(link).toBeFocused();
   row.state = 'done';
   item.progress = { ...none, total: 1, done: 1 };
   await events.send([row.id]);
-  await expect(page.locator('.goal-requests .status')).toHaveText('Done');
-  await expect(page.getByText('1 ticket late')).toHaveCount(0);
+  await expect(page.locator('.goal-ticket .ticket-state')).toHaveText('Done');
+  await expect(link).toBeFocused();
+  await expect(page.getByText('1 of 1 done')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Late 1' })).toHaveCount(0);
 });
 
 test('a live list keeps its last read then catches a failed planner outside the Board', async ({ page }) => {
@@ -458,14 +467,15 @@ test('a delayed goal read cannot undo a saved date change', async ({ page }) => 
   await page.route(path, hold, { times: 1 });
   await page.clock.fastForward(16000);
   const read = await delayed;
-  const date = page.getByLabel('Due date', { exact: true });
+  const date = page.getByRole('button', { name: /(set|change) due date$/i });
+  await date.click();
   await page.getByRole('button', { name: 'Clear due date' }).click();
-  await expect(date).toHaveValue('');
+  await expect(date).toContainText('Set due date');
   const finished = page.waitForEvent('requestfinished', request => request === read.request());
   await read.fulfill({ json: item.detail() });
   await finished;
   await page.clock.runFor(100);
-  await expect(date).toHaveValue('');
+  await expect(date).toContainText('Set due date');
 });
 
 for (const view of ['list', 'detail']) {
@@ -501,16 +511,17 @@ test('a slow due date change keeps proposals that just arrived', async ({ page }
     await route.fulfill({ json: { goal: { ...goal, due_date: null } } });
   };
   await start(page, [item], goal.name);
+  await page.getByRole('button', { name: /(set|change) due date$/i }).click();
   const clear = page.getByRole('button', { name: 'Clear due date' });
   await clear.click();
-  await expect(clear).toBeDisabled();
+  await expect(page.getByRole('button', { name: /(set|change) due date$/i })).toBeDisabled();
   item.plan = plan;
   item.proposals = structuredClone(three);
   threads.push({ ...ticket('plan-1', 'Plan: Send the May issue', 'review'), status: 'done' });
   await events.send(['plan-1']);
   await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
   answer();
-  await expect(clear).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /(set|change) due date$/i })).toContainText('Set due date');
   await expect(planning(page).getByRole('checkbox')).toHaveCount(3);
   await expect(planning(page).getByRole('button', { name: 'Send back' })).toBeVisible();
 });
@@ -657,7 +668,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['ipad-sideways', 1
         await fits();
         await shot(page, `list-${name}-${colorScheme}`);
         await page.getByRole('link', { name: 'Restore a lost photo' }).click();
-        await expect(page.getByRole('button', { name: 'Planner: No one' })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Planner: Planner' })).toBeVisible();
         await fits();
         await shot(page, `unplanned-${name}-${colorScheme}`);
         await page.getByRole('link', { name: 'All goals' }).click();

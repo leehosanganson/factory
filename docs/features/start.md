@@ -8,7 +8,7 @@ Factory runs on your own server. Pick one way to run it, follow its steps, then 
 | A Kubernetes cluster | [Kubernetes](#kubernetes) |
 | A NixOS machine, without Docker | [NixOS](#nixos) |
 
-There is no numbered release yet. These steps run the newest build. Agents change files and run programs, so let in only people you trust. The guide of each setup says what agents can reach there.
+There is no numbered release yet. These steps run the newest build. Agents change files and run programs, so let in only people you trust. [Workers](../../workers/README.md) shows for each setup where agents run, what they can reach there, and which versions they have.
 
 ## Docker
 

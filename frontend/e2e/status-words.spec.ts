@@ -109,21 +109,21 @@ test('every request state is said once on the board, with the same word on the r
 
   await visitPage(page, 'Goals');
   await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
-  const progress = page.locator('.goal-progress');
-  await expect(progress).toContainText('3 of 13 done');
-  const rows = page.locator('.goal-requests li');
-  await expect(rows).toHaveCount(states.length);
-  // What needs the reader comes first and finished work last; the order within each is the server's.
-  const goalOrder = [['needs_you', 'failed'], ['review'], ['working', 'queued'], ['todo'], ['stopped'], ['done']];
-  for (const [index, state] of goalOrder.flatMap((keys) => states.filter((row) => keys.includes(row.key))).entries()) {
-    await expect(rows.nth(index)).toContainText(state.title);
-    const chip = rows.nth(index).locator('.status-chip');
-    await expect(chip).toHaveText(state.word);
-    await expect(chip).toHaveAttribute('data-status', state.key);
+  await expect(page.locator('.goal-progress')).toContainText('3 of 13 done');
+  // What needs the reader comes first and finished work last; the order within each group is the server's. Each state is a mark with its word.
+  const goalGroups: [string, string[]][] = [['Needs you', ['needs_you', 'failed']], ['Late', []], ['In progress', ['working', 'queued']], ['Ready to review', ['review']], ['Todo', ['todo']], ['Stopped', ['stopped']], ['Done', ['done']]];
+  const late = states.filter((state) => 'due_date' in state.thread);
+  const shown = goalGroups.map(([name, keys]) => [name, name === 'Late' ? late : states.filter((state) => keys.includes(state.key) && !late.includes(state))] as const);
+  await expect(page.locator('.goal-bucket h2')).toHaveText(shown.map(([name, rows]) => `${name} ${rows.length}`));
+  await page.getByRole('button', { name: /^Done/ }).click();
+  for (const [name, rows] of shown) {
+    const tickets = page.getByRole('region', { name, exact: true }).getByRole('listitem');
+    await expect(tickets).toHaveCount(rows.length);
+    for (const [index, state] of rows.entries()) {
+      await expect(tickets.nth(index)).toContainText(state.title);
+      await expect(tickets.nth(index).getByRole('img', { name: state.word, exact: true })).toHaveCount(1);
+    }
   }
-  await expect(page.locator('.status-chip svg')).toHaveCount(0);
-  await expect(progress.getByRole('img', { name: '2 ready to review' })).toBeVisible();
-  await expect(progress.getByRole('img', { name: '2 stopped' })).toBeVisible();
   await visitPage(page, 'This week');
   await expect(page.locator('.digest-group h2')).toHaveText(['Needs attention 3', 'Ready to review 2', 'In progress 1', 'Waiting to start 1', 'Stopped 2', 'Finished 3']);
   // Under a heading that already says the state, a row adds a word only when it says more.
@@ -169,7 +169,7 @@ test('lane titles use the status words', async ({ page }) => {
 
 for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['desktop', { width: 1440, height: 900 }]] as const) {
   for (const scheme of ['light', 'dark'] as const) {
-    test(`board, review and goal screens render the status chips on ${name} in ${scheme}`, async ({ page }) => {
+    test(`board, review and goal screens render the status on ${name} in ${scheme}`, async ({ page }) => {
       await page.setViewportSize(viewport);
       await page.emulateMedia({ colorScheme: scheme });
       await mockStates(page);
@@ -183,7 +183,8 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
       await page.getByRole('button', { name: 'Close', exact: true }).click();
       await visitPage(page, 'Goals');
       await page.getByRole('link', { name: 'Spring menu', exact: true }).click();
-      await expect(page.locator('.goal-requests .status-chip')).toHaveCount(states.length);
+      await page.getByRole('button', { name: /^Done/ }).click();
+      await expect(page.locator('.goal-ticket').getByRole('img')).toHaveCount(states.length);
       await page.screenshot({ path: test.info().outputPath(`goal-${name}-${scheme}.png`), fullPage: true });
     });
   }
