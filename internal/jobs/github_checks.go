@@ -105,7 +105,7 @@ func (s ThreadSnapshot) githubChecks() *GitHubChecks {
 		return nil
 	}
 	step := s.Steps[len(s.Steps)-1]
-	if step.JobID != s.Jobs[len(s.Jobs)-1].ID {
+	if !s.NewestInLine(step.JobID) {
 		return nil
 	}
 	return step.GitHub
@@ -169,7 +169,7 @@ func (s *PostgresStore) FinishGitHubWait(ctx context.Context, w GitHubWait, g *G
 		return err
 	}
 	var current bool
-	err = tx.QueryRowContext(ctx, `DELETE FROM factory_github_check_waits WHERE job_id=$1 AND due=$2 RETURNING job_id=(SELECT job_id FROM factory_thread_jobs WHERE thread_id=$3 ORDER BY position DESC LIMIT 1)`, w.Job, w.lease, w.Thread).Scan(&current)
+	err = tx.QueryRowContext(ctx, `DELETE FROM factory_github_check_waits WHERE job_id=$1 AND due=$2 RETURNING job_id=(SELECT job_id FROM factory_thread_jobs WHERE thread_id=$3 AND line=(SELECT line FROM factory_thread_jobs WHERE job_id=$1) ORDER BY position DESC LIMIT 1)`, w.Job, w.lease, w.Thread).Scan(&current)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -217,12 +217,17 @@ func (s *PostgresStore) FinishGitHubWait(ctx context.Context, w GitHubWait, g *G
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET github_checks=$2,report=CASE WHEN $3 THEN jsonb_set(report::jsonb,'{stale}','true')::text ELSE report END WHERE job_id=$1`, w.Job, data, stale); err != nil {
 		return err
 	}
-	status, err := postgresThreadStatus(ctx, tx, w.Thread)
+	var line string
+	if err = tx.QueryRowContext(ctx, `SELECT line FROM factory_thread_jobs WHERE job_id=$1`, w.Job).Scan(&line); err != nil {
+		return err
+	}
+	after, err := postgresLineMoment(ctx, tx, w.Thread, line)
 	if err != nil {
 		return err
 	}
-	if threadNotifies(status) {
-		if err = s.insertThreadNotification(ctx, tx, w.Thread, status); err != nil {
+	// Passed checks are news only when nothing else of the ticket is open.
+	if after.work == ThreadStatusNeedsAnswer || after.work == ThreadStatusDone && after.ticket == ThreadStatusDone {
+		if err = s.insertThreadNotification(ctx, tx, w.Thread, after.work); err != nil {
 			return err
 		}
 	}

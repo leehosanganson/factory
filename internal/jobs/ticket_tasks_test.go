@@ -615,7 +615,7 @@ func TestTicketTasksMigration(t *testing.T) {
 		default:
 			t.Skip("memory has no migration")
 		}
-		for _, stmt := range rewindTicketSteps(ledger == "factory_rest_schema_migrations")[:4] {
+		for _, stmt := range rewindTicketSteps(ledger == "factory_rest_schema_migrations")[:6] {
 			if _, err := db.Exec(stmt); err != nil {
 				t.Fatal(err)
 			}

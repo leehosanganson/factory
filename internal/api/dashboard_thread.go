@@ -470,7 +470,7 @@ func (h *Handler) projectDashboardThread(snapshot restjobs.ThreadSnapshot, calle
 	row := dashboardThreadResponse{
 		BlockerFields: snapshot.Thread.BlockerFields,
 		AssetID:       h.ticketAssetID(thread.ID), ID: thread.ID, Via: thread.Via, ViaFor: h.filedFor(thread), Status: thread.Status, CreatedAt: thread.CreatedAt, UpdatedAt: thread.UpdatedAt,
-		StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Jobs, thread.Status),
+		StartedAt: thread.StartedAt, Completed: thread.CompletedAt, Title: restjobs.SnapshotTitle(snapshot), threadCheckFields: threadCheck(snapshot.Current().Jobs, thread.Status),
 		threadOwnerFields:   h.threadOwner(thread.Owner, callerID),
 		threadDueDateFields: threadDueDateFields{DueDate: thread.DueDate, StartDate: thread.StartDate},
 		threadBoardFields:   boardFields(thread),
@@ -558,15 +558,17 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	pr := decision.pr
 	// An earlier GitLab result can still show its head, but is never a merge target.
 	var gitLabID string
-	if pr == nil && len(snapshot.Steps) == 0 {
+	shown := snapshot.Current()
+	if pr == nil && len(shown.Steps) == 0 {
 		if result := decision.published; result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
 			gitLabID = result.ID
 		}
 	}
-	delivered := snapshot.DeliveredResult()
+	delivered := shown.DeliveredResult()
 	fresh := h.freshChoice(ctx, snapshot, caller.ID, nil)
 	for index, job := range snapshot.Jobs {
-		latest := index == len(snapshot.Jobs)-1
+		latest := snapshot.NewestInLine(job.ID)
+		line := snapshot.LineOf(job.ID)
 		selected := decision.merge && job.ID == pr.ID
 		if selected {
 			job = *pr
@@ -578,7 +580,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			folder = folderResult
 		}
 		var delivery *deliveryView
-		if latest && holds && !snapshot.PersonalWork() && snapshot.StepTurn() != restjobs.NobodyTurn && job.Status == restjobs.StatusFailed {
+		if latest && holds && !line.PersonalWork() && line.StepTurn() != restjobs.NobodyTurn && job.Status == restjobs.StatusFailed {
 			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
 			if delivery != nil && snapshot.Thread.CompletedAt != nil {
 				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
@@ -655,7 +657,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			*pullRequest = requests[0]
 			pullRequest.additional = requests[1:]
 			if current {
-				step := snapshot.Steps[len(snapshot.Steps)-1]
+				step := shown.Steps[len(shown.Steps)-1]
 				if step.Report != nil && !step.Report.Stale {
 					h.markCheckedHead(ctx, step, pullRequest.Head)
 				}
@@ -667,7 +669,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			}
 			h.nameMerge(ctx, snapshot.Thread.ID, pullRequest)
 			pullRequest.Update = selected && h.offerUpdate(snapshot, caller, job, pullRequest.Review)
-			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest) && (len(snapshot.Steps) == 0 || pullRequest.Head != "")
+			pullRequest.CanMerge = selected && h.canMerge(job, pullRequest) && (len(shown.Steps) == 0 || pullRequest.Head != "")
 		}
 		jobs = append(jobs, projected)
 	}

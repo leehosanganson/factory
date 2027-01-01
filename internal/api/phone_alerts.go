@@ -497,19 +497,24 @@ func (h *Handler) alertForThread(owner, threadID, link string, needsAnswer, name
 	}); ok {
 		if snapshot, err := store.GetThreadForPrincipal(threadID, owner); err == nil {
 			ctx := h.notebookOperation(context.Background())
+			current := snapshot.Current()
 			if label := restjobs.ThreadTitle(snapshot.Jobs); label != "" && named {
-				title = alertSubject(label, h.notebookHandOffTitle(ctx, owner, snapshot.Jobs))
+				title = alertSubject(label, h.notebookHandOffTitle(ctx, owner, current.Jobs))
 			}
-			if n := len(snapshot.Jobs); n > 0 {
-				switch snapshot.Jobs[n-1].Status {
+			if n := len(current.Jobs); n > 0 {
+				switch current.Jobs[n-1].Status {
 				case restjobs.StatusFailed:
 					outcome = "failed"
 				case restjobs.StatusCanceled:
 					outcome = "canceled"
 				}
 			}
+			// While one line of work asks, the others only tell that they failed.
+			if n := len(current.Jobs); n < len(snapshot.Jobs) && snapshot.Thread.Status == restjobs.ThreadStatusNeedsAnswer {
+				outcome = "failed"
+			}
 			if !needsAnswer && named {
-				review = h.notebookReviewLink(ctx, owner, link, snapshot.Jobs)
+				review = h.notebookReviewLink(ctx, owner, link, current.Jobs)
 			}
 		}
 	}

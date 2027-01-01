@@ -56,7 +56,7 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 	rows, err := s.db.QueryContext(ctx, `SELECT a.number,a.kind,a.ref,COALESCE(t.id,''),COALESCE(t.submitter,''),COALESCE(t.owner,''),
  COALESCE(t.task,''),COALESCE(t.repository,''),COALESCE(j.id,''),COALESCE(j.status,''),
  COALESCE(`+request+`->>'repository',''),COALESCE(`+request+`->>'task',''),(`+evidence+`->>'awaiting_answer') IS NOT NULL,
- COALESCE(s.id,''),COALESCE(s.owner,''),COALESCE(s.repository,''),COALESCE(s.task,''),COALESCE(`+personalStepSQL(s.postgres)+`,false)
+ COALESCE(s.id,''),COALESCE(s.owner,''),COALESCE(s.repository,''),COALESCE(s.task,''),COALESCE(`+personalStepSQL(s.postgres)+`,false),COALESCE(m.line,'')
  FROM factory_asset_ids a
  LEFT JOIN factory_threads t ON a.kind='ticket' AND t.id=a.ref
  LEFT JOIN factory_thread_jobs m ON m.thread_id=t.id
@@ -75,7 +75,7 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 		var j Snapshot
 		var schedule Schedule
 		var awaiting, personal bool
-		if err := rows.Scan(&number, &ref.Kind, &ref.Ref, &t.ID, &t.Submitter, &t.Owner, &t.Task, &t.Repository, &j.ID, &j.Status, &j.Request.Repository, &j.Request.Task, &awaiting, &schedule.ID, &schedule.Owner, &schedule.Repository, &schedule.Task, &personal); err != nil {
+		if err := rows.Scan(&number, &ref.Kind, &ref.Ref, &t.ID, &t.Submitter, &t.Owner, &t.Task, &t.Repository, &j.ID, &j.Status, &j.Request.Repository, &j.Request.Task, &awaiting, &schedule.ID, &schedule.Owner, &schedule.Repository, &schedule.Task, &personal, &j.Line); err != nil {
 			return err
 		}
 		item := found[number]
@@ -99,7 +99,7 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
 	}
 	for _, number := range numbers {
 		if ticket := found[number].Ticket; ticket != nil && ticket.Thread.Status == "" {
-			ticket.Thread.Status = DeriveThreadStatus(ticket.Jobs, nil)
+			ticket.settle(nil)
 		}
 	}
 	return rows.Err()
