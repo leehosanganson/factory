@@ -3201,7 +3201,7 @@
         "operationId": "addThreadTask",
         "summary": "Add a task",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "The submitter, current owner or operator can add up to 30 tasks. Without a neighbor the task goes last. Without waits_for it waits for every task above it; an empty list means none. A connected agent can add tasks.",
+        "description": "The submitter, current owner or operator can add up to 30 tasks. Without a neighbor the task goes last. Without waits_for it waits for every task above it; an empty list means none. A connected agent can add tasks, always last: it cannot send above or below.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadTask" } } } },

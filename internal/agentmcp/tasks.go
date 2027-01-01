@@ -41,7 +41,6 @@ type addTask struct {
 	Text     string    `json:"text" desc:"One line of 1 to 500 characters."`
 	Person   string    `json:"person,omitempty" desc:"Who does it: an id or a name from list_people, or me. Omit for nobody yet."`
 	WaitsFor *[]string `json:"waits_for,omitempty" desc:"Ids of tasks to finish first. Omit for all tasks above it, [] for none."`
-	Above    string    `json:"above,omitempty" desc:"Id of the task to put it above. Omit for the end."`
 }
 
 func runAddTask(ctx context.Context, factory Factory, arguments addTask) (any, error) {
@@ -57,9 +56,6 @@ func runAddTask(ctx context.Context, factory Factory, arguments addTask) (any, e
 	}
 	if arguments.WaitsFor != nil {
 		body["waits_for"] = *arguments.WaitsFor
-	}
-	if arguments.Above != "" {
-		body["above"] = arguments.Above
 	}
 	var added struct {
 		taskList

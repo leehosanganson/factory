@@ -158,6 +158,7 @@ func TestConnectedAgentAddsTasks(t *testing.T) {
 		t.Fatal(by)
 	}
 	readTasks(t, w.asAgent(bobHere, "GET", base, ""), 200)
+	assertError(t, w.asAgent(bobHere, "POST", base, `{"text":"First","above":"`+added.TaskID+`"}`), 400, "unknown_field")
 	task := base + "/" + added.TaskID
 	for _, call := range [][3]string{{"PATCH", task, `{"text":"Scrape"}`}, {"DELETE", task, ""}, {"POST", task + "/complete", ""}, {"POST", task + "/skip", ""}, {"POST", task + "/reopen", ""}} {
 		if res := w.asAgent(bobHere, call[0], call[1], call[2]); res.Code != 403 && res.Code != 404 {

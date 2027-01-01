@@ -142,6 +142,9 @@ func (h *Handler) changeTicketTask(c routeCall) {
 	switch {
 	case change.ID == "":
 		change.Do, fields, status = restjobs.TaskAdd, []string{"text", "person", "waits_for", "above", "below"}, http.StatusCreated
+		if person.connectedAgent {
+			fields = fields[:3] // An agent's task goes last, never ahead of what a person planned.
+		}
 	case r.Method == http.MethodPatch:
 		change.Do, fields = restjobs.TaskEdit, []string{"text", "person", "waits_for", "above", "below"}
 	case r.Method == http.MethodDelete:
