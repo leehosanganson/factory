@@ -182,7 +182,7 @@ jobs:
           - name: Dashboard browser E2E (1 of 6)
             script: test:e2e:main
             args: --shard=1/6
-            weights: &dashboard-weights '18:19:18:17:14:14'
+            weights: &dashboard-weights '509:647:722:610:735:533'
             report: dashboard-1
           - name: Dashboard browser E2E (2 of 6)
             script: test:e2e:main
@@ -227,7 +227,6 @@ jobs:
 
       - name: Run ${{ matrix.name }}
         env:
-          PLAYWRIGHT_INSTALL_FLAGS: --with-deps
           DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
           PLAYWRIGHT_ARGS: ${{ matrix.args }}
           PWTEST_SHARD_WEIGHTS: ${{ matrix.weights }}
@@ -259,7 +258,7 @@ jobs:
           - name: User journeys (1 of 4)
             script: test:journeys
             args: --shard=1/4
-            weights: &journey-weights '30:27:22:21'
+            weights: &journey-weights '68:51:42:66'
             report: journeys-1
           - name: User journeys (2 of 4)
             script: test:journeys
@@ -315,7 +314,6 @@ jobs:
 
       - name: Run them
         env:
-          PLAYWRIGHT_INSTALL_FLAGS: --with-deps
           DASHBOARD_E2E_SCRIPT: test:e2e:main
           PLAYWRIGHT_ARGS: ${{ steps.real.outputs.tests }}
         run: make test-dashboard-e2e
@@ -366,7 +364,6 @@ jobs:
       - name: Run each changed test five times
         if: steps.changed.outputs.tests != ''
         env:
-          PLAYWRIGHT_INSTALL_FLAGS: --with-deps
           DASHBOARD_E2E_SCRIPT: test:e2e:main
           FACTORY_E2E_SLOWDOWN: '4'
           PLAYWRIGHT_ARGS: --repeat-each=5 --retries=0 --max-failures=10 ${{ steps.changed.outputs.tests }}
@@ -494,7 +491,8 @@ jobs:
       - name: Run PostgreSQL integration tests
         env:
           TMPDIR: /dev/shm
-        run: make test-postgres-run POSTGRES_TEST_PART=${{ matrix.part }}/2
+          FACTORY_TEST_PART: ${{ matrix.part }}/2
+        run: make test-postgres-run
 
   sandbox-docker:
     name: Docker sandbox integration
