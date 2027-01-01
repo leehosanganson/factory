@@ -26,6 +26,10 @@ type fakeGitHub struct {
 	branch     string
 	onRead     func()
 	checks     string
+	required   string // one more required check
+	runs       string // the whole list of check runs; SHA stands for the head
+	log        string // the log of every GitHub Actions job, where JOB stands for its number; empty refuses the permission
+	onLog      func()
 	checkReads int
 	head       string
 	base       string
@@ -50,7 +54,12 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	switch {
 	case r.URL.Path == "/repos/example/widget/branches/main":
-		fmt.Fprint(w, `{"protected":true,"protection":{"required_status_checks":{"contexts":["tests"]}}}`)
+		contexts := []string{"tests"}
+		if f.required != "" {
+			contexts = append(contexts, f.required)
+		}
+		list, _ := json.Marshal(contexts)
+		fmt.Fprintf(w, `{"protected":true,"protection":{"required_status_checks":{"contexts":%s}}}`, list)
 	case r.URL.Path == "/repos/example/widget/rules/branches/main":
 		fmt.Fprint(w, "[]")
 	case r.URL.Path == "/repos/example/widget/commits/"+f.head+"/status":
@@ -70,7 +79,27 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"check_runs":[]}`)
 			return
 		}
+		if f.checks == "runs" {
+			fmt.Fprintf(w, `{"check_runs":[%s]}`, strings.ReplaceAll(f.runs, "SHA", f.head))
+			return
+		}
 		fmt.Fprintf(w, `{"check_runs":[{"name":"tests","head_sha":%q,"status":"completed","conclusion":%q}]}`, f.head, f.checks)
+	case strings.HasPrefix(r.URL.Path, "/repos/example/widget/actions/jobs/"):
+		if f.log == "" {
+			w.WriteHeader(403)
+			fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`)
+			return
+		}
+		http.Redirect(w, r, "http://"+r.Host+"/signed-log?job="+strings.Split(r.URL.Path, "/")[6], http.StatusFound)
+	case r.URL.Path == "/signed-log":
+		if r.Header.Get("Authorization") != "" {
+			w.WriteHeader(400) // The file store must not see the token.
+			return
+		}
+		if f.onLog != nil {
+			f.onLog()
+		}
+		fmt.Fprint(w, strings.ReplaceAll(f.log, "JOB", r.URL.Query().Get("job")))
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21":
 		if f.onRead != nil {
 			f.onRead()

@@ -334,9 +334,15 @@ var errGitHubThrottle = errors.New("GitHub rate limit")
 // callJSON is doJSON that also reports the HTTP status (0 when no response
 // arrived) and, for a non-2xx response, GitHub's short "message" field.
 func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string, body []byte, target any) (int, string, error) {
+	status, message, _, err := g.call(ctx, method, endpoint, body, target)
+	return status, message, err
+}
+
+// call also returns where GitHub points to. It never goes there, so the token stays with GitHub.
+func (g *GitHubPublisher) call(ctx context.Context, method, endpoint string, body []byte, target any) (int, string, string, error) {
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return 0, "", errors.New("build GitHub request")
+		return 0, "", "", errors.New("build GitHub request")
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Authorization", "Bearer "+g.token)
@@ -346,7 +352,7 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return 0, "", errors.New("GitHub request transport failed")
+		return 0, "", "", errors.New("GitHub request transport failed")
 	}
 	defer resp.Body.Close()
 	observeReviewLimit(ctx, resp)
@@ -357,25 +363,25 @@ func (g *GitHubPublisher) callJSON(ctx context.Context, method, endpoint string,
 		}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&failure)
 		if status == http.StatusTooManyRequests || status == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "" || strings.Contains(strings.ToLower(failure.Message), "rate limit")) {
-			return status, failure.Message, errGitHubThrottle
+			return status, failure.Message, resp.Header.Get("Location"), errGitHubThrottle
 		}
-		return status, failure.Message, fmt.Errorf("GitHub API returned HTTP %d", status)
+		return status, failure.Message, resp.Header.Get("Location"), fmt.Errorf("GitHub API returned HTTP %d", status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
 	if len(data) > 1<<20 {
-		return status, "", errors.New("GitHub API response too large")
+		return status, "", "", errors.New("GitHub API response too large")
 	}
 	if err != nil || len(bytes.TrimSpace(data)) == 0 || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
-		return status, "", errors.New("GitHub API response was malformed")
+		return status, "", "", errors.New("GitHub API response was malformed")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if err := decoder.Decode(target); err != nil {
-		return status, "", errors.New("GitHub API response was malformed")
+		return status, "", "", errors.New("GitHub API response was malformed")
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return status, "", errors.New("GitHub API response was malformed")
+		return status, "", "", errors.New("GitHub API response was malformed")
 	}
-	return status, "", nil
+	return status, "", "", nil
 }
 
 var _ Publisher = (*GitHubPublisher)(nil)

@@ -22,6 +22,9 @@ type dashboardThreadResponse struct {
 	ActiveStep       string                 `json:"active_step,omitempty"`
 	OwnerRevision    int64                  `json:"owner_revision,omitempty"`
 	GitHubCheckState string                 `json:"github_check_state,omitempty"`
+	GitHubReason     string                 `json:"github_check_reason,omitempty"`
+	GitHubFailed     []string               `json:"github_failed,omitempty"`
+	Correction       int                    `json:"correction,omitempty"`
 	TicketTurn       string                 `json:"ticket_turn,omitempty"`
 	Steps            []restjobs.TicketStep  `json:"steps,omitempty"`
 	restjobs.BlockerFields
@@ -350,7 +353,8 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Agent = thread.LatestAgent
 	}
 	if holds {
-		row.GitHubCheckState = thread.GitHubCheckState
+		row.GitHubCheckState, row.GitHubReason = thread.GitHubCheckState, thread.GitHubReason
+		row.GitHubFailed, row.Correction = thread.GitHubFailed, thread.Correction
 		row.StepTurn, row.TicketTurn = thread.StepTurn, thread.TicketTurn
 		row.ActiveStep, row.OwnerRevision = thread.ActiveStep, thread.OwnerRevision
 		row.Stopping, row.Queued = thread.Stopping, thread.Queued

@@ -126,6 +126,7 @@ type Handler struct {
 	startLog      startFailures
 	startWake     chan struct{}
 	checkWarnings sync.Map
+	checkTimes    checkTimes
 	reviewWake    chan string
 
 	harness  harnessState
@@ -224,7 +225,7 @@ func New(manager restjobs.Manager, key restserver.APIKey, config Config) (*Handl
 		aliases[alias] = struct{}{}
 	}
 	config.RepositoryAliases = aliases
-	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1)}
+	h := &Handler{manager: manager, key: key, config: config, eventStreams: make(chan struct{}, eventStreamConcurrency), cursors: make(map[string]submitterCursor), cursorKeys: make(map[submitterCursorKey]string), now: time.Now, folders: newFolderRegistry(time.Now), notebooks: newNotebookRegistry(time.Now), digestCalls: newDigestCalls(), startWake: make(chan struct{}, 1), checkTimes: defaultCheckTimes}
 	h.reviewWake = make(chan string, 32)
 	h.folders.settling = h.now().Add(folderSettle)
 	if directory, ok := manager.(interface {

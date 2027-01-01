@@ -71,7 +71,7 @@ export function checkTime(ms: number) {
 }
 
 // CheckOutput is what a check printed, as plain text. It starts at the end, where the reason for a failure is.
-function CheckOutput({ id, label, check }: { id: string; label: string; check: CheckEvidence }) {
+export function CheckOutput({ id, label, check }: { id?: string; label: string; check: Pick<CheckEvidence, 'output' | 'output_truncated'> }) {
   const box = useRef<HTMLPreElement>(null);
   useLayoutEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight; }, []);
   return (

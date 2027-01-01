@@ -22,7 +22,7 @@ const module = "github.com/leehosanganson/factory/"
 //   - server/runtime holds the separate Worker's client beside the server's start-up code.
 var allowed = map[string][]string{
 	"agentmcp":         {"projectsfolder"},
-	"api":              {"filestore", "harness", "issue/poller", "jobs", "livepage", "projectsfolder", "provider", "secretscan", "server", "webpush"},
+	"api":              {"checkoutput", "filestore", "harness", "issue/poller", "jobs", "livepage", "projectsfolder", "provider", "secretscan", "server", "webpush"},
 	"checkoutput":      {"jobs", "workflow"},
 	"client":           {"jobs"},
 	"coveragegate":     {},

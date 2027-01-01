@@ -127,7 +127,12 @@ type ThreadSummary struct {
 	ActiveStep       string   `json:"-"`
 	OwnerRevision    int64    `json:"-"`
 	GitHubCheckState string   `json:"-"`
-	TicketTurn       string   `json:"-"`
+	// GitHubReason is "closed" when a closed pull request holds up the ticket.
+	GitHubReason string `json:"-"`
+	// GitHubFailed names the checks that hold up the ticket or that Correction repairs.
+	GitHubFailed []string `json:"-"`
+	Correction   int      `json:"-"`
+	TicketTurn   string   `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
@@ -596,7 +601,12 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		CriteriaSummary: SummarizeCriteria(snapshot.Thread.GitHub.Criteria()), GitHub: snapshot.Thread.GitHub, Task: snapshot.Thread.Task, Agent: snapshot.Thread.Agent, Repository: ThreadRepository(snapshot),
 	}
 	if g := snapshot.githubChecks(); g != nil {
-		summary.GitHubCheckState = g.State
+		summary.GitHubCheckState, summary.GitHubReason = g.State, g.Reason
+		if g.State == "failed" {
+			summary.GitHubFailed = g.names()
+		}
+	} else if g := snapshot.correcting(); g != nil && snapshot.Thread.CompletedAt == nil {
+		summary.GitHubFailed, summary.Correction = g.names(), g.Correction
 	}
 	if !snapshot.PersonalWork() && len(history) > 0 {
 		latest := history[len(history)-1]
