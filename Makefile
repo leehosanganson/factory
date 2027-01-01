@@ -519,7 +519,8 @@ workers-image-check:
 	FACTORY_TEST_WORKER_IMAGES='$(WORKER_IMAGES)' go test -count=1 -run '^TestImagesMatchTheirDescriptions$$' -v ./internal/workerfolder
 
 test-coverage: $(DASHBOARD)
-	$(IN_MEMORY) go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
+	@# The slowest packages come first, so that none of them runs alone at the end.
+	$(IN_MEMORY) go test $(GO_DASHBOARD) ./internal/server/runtime ./internal/jobs ./internal/api ./internal/web ./cmd/factory ./... -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
 
 fmt:
@@ -584,9 +585,11 @@ POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runti
 # because the lock of the issue poller and some others count for a whole database. A missing database is a failure, never a skip.
 POSTGRES_TEST_RUN ?= Postgres
 POSTGRES_TEST_PROCESSES ?= 4
+# 2/3 runs the second of three shares, for a check that divides the tests over several computers.
+POSTGRES_TEST_PART ?= 1/1
 
 test-postgres-run:
-	@go run ./cmd/factory-postgres-tests -run '$(POSTGRES_TEST_RUN)' -processes $(POSTGRES_TEST_PROCESSES) $(POSTGRES_TEST_PACKAGES)
+	@go run ./cmd/factory-postgres-tests -run '$(POSTGRES_TEST_RUN)' -processes $(POSTGRES_TEST_PROCESSES) -part $(POSTGRES_TEST_PART) $(POSTGRES_TEST_PACKAGES)
 
 test-postgres-down:
 	@set -eu; \

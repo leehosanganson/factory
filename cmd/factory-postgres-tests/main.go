@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,15 +36,16 @@ type group struct {
 func main() {
 	run := flag.String("run", "Postgres", "run the tests whose name matches this")
 	processes := flag.Int("processes", runtime.GOMAXPROCS(0), "how many processes run at the same time")
-	size := flag.Int("group", 4, "how many tests one process takes at a time")
+	size := flag.Int("group", 2, "how many tests one process takes at a time")
+	part := flag.String("part", "1/1", "run only this share of the tests, such as 2/3 for the second of three computers")
 	flag.Parse()
-	if err := runAll(*run, *processes, *size, flag.Args()); err != nil {
+	if err := runAll(*run, *part, *processes, *size, flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func runAll(run string, processes, size int, packages []string) error {
+func runAll(run, part string, processes, size int, packages []string) error {
 	dsn := os.Getenv(variable)
 	if dsn == "" {
 		return errors.New(variable + " is required")
@@ -51,12 +53,16 @@ func runAll(run string, processes, size int, packages []string) error {
 	if len(packages) == 0 || processes < 1 || size < 1 {
 		return errors.New("name at least one package, and use at least one process and one test")
 	}
+	var number, parts int
+	if _, err := fmt.Sscanf(part, "%d/%d", &number, &parts); err != nil || number < 1 || number > parts {
+		return fmt.Errorf("-part %s is not a share such as 2/3", part)
+	}
 	work, err := os.MkdirTemp("", "factory-postgres-tests-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(work)
-	groups, err := findTests(work, run, size, packages)
+	groups, err := findTests(work, run, number, parts, size, packages)
 	if err != nil {
 		return err
 	}
@@ -100,7 +106,7 @@ func runAll(run string, processes, size int, packages []string) error {
 }
 
 // findTests builds each package once and divides its tests into groups.
-func findTests(work, run string, size int, packages []string) ([]group, error) {
+func findTests(work, run string, number, parts, size int, packages []string) ([]group, error) {
 	var groups []group
 	for i, pkg := range packages {
 		binary := filepath.Join(work, fmt.Sprintf("%d.test", i))
@@ -122,13 +128,22 @@ func findTests(work, run string, size int, packages []string) ([]group, error) {
 		if len(tests) == 0 {
 			return nil, fmt.Errorf("%s has no test that matches %q", pkg, run)
 		}
-		for len(tests) > 0 {
-			n := min(size, len(tests))
-			groups = append(groups, group{binary, folder, tests[:n]})
-			tests = tests[n:]
+		for tests := range slices.Chunk(share(tests, number, parts), size) {
+			groups = append(groups, group{binary, folder, tests})
 		}
 	}
 	return groups, nil
+}
+
+// share gives one of several computers its tests: every test belongs to exactly one of them.
+func share(tests []string, number, parts int) []string {
+	var mine []string
+	for i, name := range tests {
+		if i%parts == number-1 {
+			mine = append(mine, name)
+		}
+	}
+	return mine
 }
 
 func runGroup(g group, dsn string) ([]byte, error) {

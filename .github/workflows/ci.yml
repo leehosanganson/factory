@@ -178,27 +178,37 @@ jobs:
       matrix:
         include:
           # Playwright divides the tests by file name, and the slowest files come first. These weights give each part
-          # about the same work, measured on 2026-12-29. All four parts need the same weights, or tests get lost.
-          - name: Dashboard browser E2E (1 of 4)
+          # about the same work, measured on 2027-01-01. All six parts need the same weights, or tests get lost.
+          - name: Dashboard browser E2E (1 of 6)
             script: test:e2e:main
-            args: --shard=1/4
-            weights: &dashboard-weights '16:27:28:29'
+            args: --shard=1/6
+            weights: &dashboard-weights '18:19:18:17:14:14'
             report: dashboard-1
-          - name: Dashboard browser E2E (2 of 4)
+          - name: Dashboard browser E2E (2 of 6)
             script: test:e2e:main
-            args: --shard=2/4
+            args: --shard=2/6
             weights: *dashboard-weights
             report: dashboard-2
-          - name: Dashboard browser E2E (3 of 4)
+          - name: Dashboard browser E2E (3 of 6)
             script: test:e2e:main
-            args: --shard=3/4
+            args: --shard=3/6
             weights: *dashboard-weights
             report: dashboard-3
-          - name: Dashboard browser E2E (4 of 4)
+          - name: Dashboard browser E2E (4 of 6)
             script: test:e2e:main
-            args: --shard=4/4
+            args: --shard=4/6
             weights: *dashboard-weights
             report: dashboard-4
+          - name: Dashboard browser E2E (5 of 6)
+            script: test:e2e:main
+            args: --shard=5/6
+            weights: *dashboard-weights
+            report: dashboard-5
+          - name: Dashboard browser E2E (6 of 6)
+            script: test:e2e:main
+            args: --shard=6/6
+            weights: *dashboard-weights
+            report: dashboard-6
     steps: &browser-steps
       - name: Check out repository
         uses: actions/checkout@v7
@@ -246,14 +256,26 @@ jobs:
             script: test:e2e:accounts
             weights: ''
             report: dashboard-accounts
-          - name: User journeys (1 of 2)
+          - name: User journeys (1 of 4)
             script: test:journeys
-            args: --shard=1/2
+            args: --shard=1/4
+            weights: &journey-weights '30:27:22:21'
             report: journeys-1
-          - name: User journeys (2 of 2)
+          - name: User journeys (2 of 4)
             script: test:journeys
-            args: --shard=2/2
+            args: --shard=2/4
+            weights: *journey-weights
             report: journeys-2
+          - name: User journeys (3 of 4)
+            script: test:journeys
+            args: --shard=3/4
+            weights: *journey-weights
+            report: journeys-3
+          - name: User journeys (4 of 4)
+            script: test:journeys
+            args: --shard=4/4
+            weights: *journey-weights
+            report: journeys-4
     steps: *browser-steps
 
   # Most browser tests answer the web app themselves. When only the server changed, the ones that use its real answers
@@ -425,7 +447,11 @@ jobs:
     steps: *e2e-steps
 
   postgres-store-integration:
-    name: PostgreSQL 18 Store and separate worker integration
+    name: PostgreSQL 18 Store and separate worker integration (${{ matrix.part }} of 2)
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     runs-on: ubuntu-latest
     needs: [classify]
     if: "!cancelled() && needs.classify.outputs.server != 'false'"
@@ -468,7 +494,7 @@ jobs:
       - name: Run PostgreSQL integration tests
         env:
           TMPDIR: /dev/shm
-        run: make test-postgres-run
+        run: make test-postgres-run POSTGRES_TEST_PART=${{ matrix.part }}/2
 
   sandbox-docker:
     name: Docker sandbox integration
