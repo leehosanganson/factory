@@ -41,6 +41,7 @@ type workerService struct {
 	sandbox                              func(context.Context, restserver.RemoteWorkerConfig) error
 	rename                               func(string, string) error
 	pause                                func(time.Duration)
+	in                                   io.Reader
 }
 
 func workerCommand(name string, args ...string) (string, error) {
@@ -142,15 +143,15 @@ func (w workerService) run(args []string) error {
 		return w.uninstall(true)
 	}
 	// A computer that joined with a code already has its setup. Only the service is missing.
+	if w.unfinished(w.pendingJoin()) {
+		return errors.New("factory worker join was stopped before it was done. Run its line again, or remove what it wrote with factory worker uninstall")
+	}
 	cfg, secret, joined, err := w.joined()
 	if err != nil {
 		return err
 	}
 	if joined && (dir != "." || noSandbox) {
 		return fmt.Errorf("this computer has joined %s; run factory worker install without options", cfg.ControllerBaseURL)
-	}
-	if !joined && w.pendingJoin().Writing {
-		return errors.New("factory worker join was stopped before it was done. Run its line again, or remove what it wrote with factory worker uninstall")
 	}
 	if !joined {
 		if noSandbox {

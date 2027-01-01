@@ -83,7 +83,7 @@ func TestPostgresOnlyAnAdminMakesAWorkerCode(t *testing.T) {
 
 	made := makeWorkerCode(t, h)
 	if len(made.Code) != 14 || readWorkerCode(made.Code) == "" || made.Status != "waiting" || made.Address != "http://example.com" || made.Certificate != "" ||
-		made.Command != "factory worker join http://example.com "+made.Code || time.Until(made.ExpiresAt) > restjobs.WorkerCodeLifetime+time.Minute || time.Until(made.ExpiresAt) < restjobs.WorkerCodeLifetime-time.Minute {
+		made.Command != "factory worker join http://example.com" || time.Until(made.ExpiresAt) > restjobs.WorkerCodeLifetime+time.Minute || time.Until(made.ExpiresAt) < restjobs.WorkerCodeLifetime-time.Minute {
 		t.Fatalf("made %+v", made)
 	}
 	if other := makeWorkerCode(t, h); other.Code == made.Code || other.ID == made.ID {
@@ -112,12 +112,12 @@ func TestPostgresAWorkerCodeSaysHowToReachAndTrustTheServer(t *testing.T) {
 		"the browser says": func(r *http.Request) { r.Header.Set("Origin", "https://factory.example:8443") },
 	} {
 		code, made := ask(change)
-		if code != http.StatusCreated || made.Address != "https://factory.example:8443" || made.Certificate != fingerprint || made.Command != "factory worker join https://factory.example:8443 "+made.Code+" --certificate "+fingerprint {
+		if code != http.StatusCreated || made.Address != "https://factory.example:8443" || made.Certificate != fingerprint || made.Command != "factory worker join https://factory.example:8443 --certificate "+fingerprint {
 			t.Errorf("%s: %d %+v", name, code, made)
 		}
 	}
 	// zsh takes [::1] for a pattern of files.
-	if _, made := ask(func(r *http.Request) { r.Host, r.TLS = "[::1]:8443", &tls.ConnectionState{} }); !strings.HasPrefix(made.Command, "factory worker join 'https://[::1]:8443' "+made.Code+" ") || made.Address != "https://[::1]:8443" {
+	if _, made := ask(func(r *http.Request) { r.Host, r.TLS = "[::1]:8443", &tls.ConnectionState{} }); !strings.HasPrefix(made.Command, "factory worker join 'https://[::1]:8443' --certificate ") || strings.Contains(made.Command, made.Code) || made.Address != "https://[::1]:8443" {
 		t.Errorf("an IPv6 address: %+v", made)
 	}
 	// Plain HTTP shows no certificate, and another site's Origin says nothing about this one.

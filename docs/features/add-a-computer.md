@@ -32,11 +32,13 @@ go build -o bin/factory ./cmd/factory
 curl --fail-with-body --request POST --header @/path/to/private/curl-headers https://factory.home.arpa/v1/worker-codes
 ```
 
-The answer has a `command`. Run that line on the new computer within 15 minutes, with the program you built. It works once:
+The answer has a `command` and a `code`, such as `K7QM-2XPD-9HTV`. Run the command on the new computer, with the program you built, and type or paste the code when it asks. It does not show. The code works once, within 15 minutes:
 
 ```sh
-./bin/factory worker join https://factory.home.arpa K7QM-2XPD-9HTV
+./bin/factory worker join https://factory.home.arpa
 ```
+
+A script can send the code as one line of standard input. [A code in the command itself](rest-worker.md#a-key-for-each-computer) works too, but other accounts of that computer can read it.
 
 The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json`, on a Mac `~/Library/Application Support/factory/host-worker/worker.json`, and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. A Mac always needs `--no-sandbox`.
 
@@ -46,7 +48,7 @@ Then start the Worker. On Linux, `./bin/factory worker install` also starts it a
 | --- | --- |
 | The address does not answer | Check the address in the line, and that this computer can reach the server |
 | The certificate was refused | Do step 2, or let the [server name its certificate](rest-worker.md#a-key-for-each-computer) |
-| The server may have added this computer already | The server took too long or was away, also after some more tries. Run the same line again while the code works. After that, make a new one, and remove the computer that was never used from the list |
+| The server may have added this computer already | The server took too long or was away, also after some more tries. Run the same line again with the same code while that works. After that, make a new one, and remove the computer that was never used from the list |
 | The code is wrong, was already used, or is older than 15 minutes | Make a new one |
 | There were too many wrong codes | Wait 15 minutes, then make a new one |
 | Another `factory worker join` is running | Wait until it is done |

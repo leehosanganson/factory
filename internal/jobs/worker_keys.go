@@ -251,7 +251,9 @@ func countWrongCode(ctx context.Context, tx *sql.Tx, address, codeID string) err
 		return err
 	}
 	if full && codeID == "" {
-		return ErrWorkerCodeLimited // Without a new row, so that many senders cannot fill the table.
+		// Without a new row, so that many senders cannot fill the table. So from here on an address can send more than
+		// maxWrongPerAddress wrong codes, and each gets this same answer.
+		return ErrWorkerCodeLimited
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_worker_join_tries(scope,started_at,wrong) VALUES($1,clock_timestamp(),1),($2,clock_timestamp(),1)
  ON CONFLICT(scope) DO UPDATE SET wrong=factory_worker_join_tries.wrong+1`, "address "+address, allAddresses); err != nil {

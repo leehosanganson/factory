@@ -155,7 +155,7 @@ func TestPostgresAComputerJoinsARealServerWithItsOwnCertificate(t *testing.T) {
 
 	line := append(strings.Fields(made.Command)[1:], "--no-sandbox")
 	var said strings.Builder
-	if err := run(line, strings.NewReader(""), &said, &said); err != nil {
+	if err := run(line, strings.NewReader(made.Code+"\n"), &said, &said); err != nil {
 		t.Fatalf("%v: %v\n%s", line[:2], err, said.String())
 	}
 	if !strings.Contains(said.String(), "Joined "+address) || !strings.Contains(said.String(), "Pi: needs a login") {

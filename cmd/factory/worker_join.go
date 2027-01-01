@@ -34,7 +34,7 @@ import (
 const (
 	workerKeyPrefix   = "fwk_"
 	workerJoinTimeout = 20 * time.Second
-	joinUsage         = "usage: factory worker join <address> <code> [--certificate <fingerprint>] [--no-sandbox]"
+	joinUsage         = "usage: factory worker join <address> [<code>] [--certificate <fingerprint>] [--no-sandbox]"
 )
 
 var (
@@ -42,12 +42,13 @@ var (
 	agentPrograms      = map[string]string{"claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "pi": "Pi"}
 )
 
+// joinRequest is what the person gave. Without a code, join asks for it.
 type joinRequest struct {
 	address, code, certificate string
 	noSandbox                  bool
 }
 
-func runWorkerJoin(args []string, out io.Writer) error {
+func runWorkerJoin(args []string, in io.Reader, out io.Writer) error {
 	join, err := parseWorkerJoin(args)
 	if err != nil {
 		return err
@@ -59,6 +60,7 @@ func runWorkerJoin(args []string, out io.Writer) error {
 	if w.uid == 0 {
 		return errors.New("run factory worker as your ordinary user, not root")
 	}
+	w.in = in
 	return w.join(join)
 }
 
@@ -82,10 +84,13 @@ func parseWorkerJoin(args []string) (joinRequest, error) {
 			plain = append(plain, args[i])
 		}
 	}
-	if len(plain) != 2 {
+	switch len(plain) {
+	case 1:
+	case 2:
+		join.code = plain[1]
+	default:
 		return join, errors.New(joinUsage)
 	}
-	join.code = plain[1]
 	address, err := url.Parse(strings.TrimRight(plain[0], "/"))
 	if err != nil || address.Host == "" || address.User != nil || address.Path != "" || address.RawQuery != "" || address.Fragment != "" || address.Scheme != "https" && address.Scheme != "http" {
 		return join, fmt.Errorf("%s is not the address of a Factory server; it looks like https://factory.example.com", plain[0])
@@ -126,6 +131,20 @@ func (w workerService) pendingJoin() (pending joining) {
 		return joining{}
 	}
 	return pending
+}
+
+// unfinished reports whether a join was stopped while it wrote the setup. The key is written last, so until it is there, the
+// certificate and the config can be new ones beside the key of before.
+func (w workerService) unfinished(pending joining) bool {
+	secret, err := restserver.LoadWebhookSecret(w.secret)
+	return pending.Writing && (err != nil || string(secret.Value()) != pending.Key)
+}
+
+// lineOf names an address and a code without keeping the code. The server takes it with and without dashes too.
+func lineOf(join joinRequest) string {
+	code := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(join.code))
+	sum := sha256.Sum256([]byte(join.address + "\n" + code))
+	return hex.EncodeToString(sum[:])
 }
 
 func (w workerService) keepPending(pending joining) error {
@@ -181,10 +200,16 @@ func (w workerService) join(join joinRequest) error {
 		return err
 	}
 	defer unlock()
-	pending := w.pendingJoin()
-	old, key, joined, err := w.joined()
-	if err != nil {
-		return err
+	// First of all, because the setup of a join that was stopped halfway can look like a complete one.
+	before := w.pendingJoin()
+	before.Writing = w.unfinished(before)
+	var old restserver.RemoteWorkerConfig
+	var key []byte
+	var joined bool
+	if !before.Writing {
+		if old, key, joined, err = w.joined(); err != nil {
+			return err
+		}
 	}
 	if joined {
 		ctx, cancel := context.WithTimeout(context.Background(), workerJoinTimeout)
@@ -202,7 +227,7 @@ func (w workerService) join(join joinRequest) error {
 			return fmt.Errorf("this computer already joined %s as %q, which answers with HTTP %d now; %s", old.ControllerBaseURL, old.WorkerID, status, wayOut)
 		}
 		fmt.Fprintf(w.out, "The key of this computer for %s does not work any more. It gets a new one, and its Worker files are replaced.\n", old.ControllerBaseURL)
-	} else if !pending.Writing {
+	} else if !before.Writing {
 		for _, path := range []string{w.config, w.secret, w.certificate()} {
 			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("this computer already has another Worker setup in %s; nothing was changed. Remove it with factory worker uninstall, or move the file away, and try again", path)
@@ -230,10 +255,18 @@ func (w workerService) join(join joinRequest) error {
 	if err := makeCheckout(checkout); err != nil {
 		return err
 	}
-	line := sha256.Sum256([]byte(join.address + "\n" + join.code))
-	again := pending.Line == hex.EncodeToString(line[:]) && isJoinedKey([]byte(pending.Key))
+	if join.code == "" {
+		if join.code, err = readHiddenLine(w.in, w.out, "Code from Factory (it does not show while you type): "); err != nil {
+			return err
+		}
+		if join.code == "" {
+			return errors.New("there was no code. Type it when this command asks, or send it as one line of standard input")
+		}
+	}
+	pending := before
+	again := before.Line == lineOf(join) && isJoinedKey([]byte(before.Key))
 	if !again {
-		pending.Line, pending.Key = hex.EncodeToString(line[:]), string(newWorkerKey())
+		pending.Line, pending.Key = lineOf(join), string(newWorkerKey())
 	}
 	key = []byte(pending.Key)
 	if err := w.saveJoined(cfg, key, nil, true); err != nil {
@@ -249,10 +282,15 @@ func (w workerService) join(join joinRequest) error {
 	}
 	var lost bool
 	if cfg.WorkerID, lost, err = w.sendJoin(client, join, key); err != nil {
-		if lost && !errors.Is(err, errCodeRefused) && !errors.Is(err, errTooManyTries) {
-			return fmt.Errorf("%w. The server may have added this computer already, so run the same line again while the code works", err)
+		// The server may have this key from a try without an answer, so only a clear refusal ends it.
+		if (again || lost) && !errors.Is(err, errCodeRefused) {
+			return fmt.Errorf("%w. The server may have added this computer already, so run the same line again with the same code while that works", err)
 		}
-		if !pending.Writing {
+		switch {
+		case !again && before.Key != "":
+			// A mistyped code does not cost the key of the code before it.
+			_ = w.keepPending(before)
+		case !before.Writing:
 			_ = os.Remove(w.pending())
 		}
 		if again || lost {
@@ -265,7 +303,7 @@ func (w workerService) join(join joinRequest) error {
 		return w.notWritten(cfg, err)
 	}
 	if err := w.saveJoined(cfg, key, certificate, false); err != nil {
-		pending.Writing = false // All is as it was before.
+		pending.Writing = before.Writing // All is as it was before.
 		return w.notWritten(cfg, errors.Join(err, w.keepPending(pending)))
 	}
 	_ = os.Remove(w.pending())
@@ -283,7 +321,7 @@ func (w workerService) join(join joinRequest) error {
 }
 
 func (w workerService) notWritten(cfg restserver.RemoteWorkerConfig, err error) error {
-	return fmt.Errorf("Factory knows this computer as %q now, but its files could not be written: %w. Correct that, and run the same line again while the code works", cfg.WorkerID, err)
+	return fmt.Errorf("Factory knows this computer as %q now, but its files could not be written: %w. Correct that, and run the same line again with the same code while that works", cfg.WorkerID, err)
 }
 
 // serviceRuns reports whether systemd runs the Worker, or starts it again and again because its old key was refused.

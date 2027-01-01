@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/server"
+	serverruntime "github.com/leehosanganson/factory/internal/server/runtime"
 )
 
 const testJoinCode = "K7QM-2XPD-9HTV"
@@ -77,6 +78,8 @@ type joinFixture struct {
 	// lose is how often the server takes the code and its answer gets lost, and during runs in the middle of a join.
 	lose   int
 	during func()
+	// code is the one that works.
+	code   string
 	pauses []time.Duration
 }
 
@@ -86,7 +89,7 @@ func newJoinFixture(t *testing.T) *joinFixture {
 	if err != nil {
 		t.Skip("needs git")
 	}
-	f := &joinFixture{workerFixture: newWorkerFixture(t)}
+	f := &joinFixture{workerFixture: newWorkerFixture(t), code: testJoinCode}
 	f.pause = func(wait time.Duration) { f.pauses = append(f.pauses, wait) }
 	if err := os.Symlink(git, filepath.Join(f.bin, "git")); err != nil {
 		t.Fatal(err)
@@ -111,7 +114,7 @@ func (f *joinFixture) serve(w http.ResponseWriter, r *http.Request) {
 	if f.during != nil {
 		f.during()
 	}
-	if f.status == 0 && json.Unmarshal(body, &asked) == nil && asked.Code == testJoinCode {
+	if f.status == 0 && json.Unmarshal(body, &asked) == nil && asked.Code == f.code {
 		if f.key != "" && f.key != asked.Key {
 			w.WriteHeader(http.StatusForbidden)
 			fmt.Fprint(w, `{"error":{"code":"code_refused","message":"no"}}`)
@@ -160,11 +163,15 @@ func TestJoinReadsTheLineFromFactory(t *testing.T) {
 			t.Errorf("%v: %+v, %v", line, got, err)
 		}
 	}
+	if got, err := parseWorkerJoin([]string{"https://factory.example"}); err != nil || got != (joinRequest{address: "https://factory.example"}) {
+		t.Errorf("without the code: %+v, %v", got, err)
+	}
 	if got, err := parseWorkerJoin([]string{"http://127.0.0.1:8080", testJoinCode}); err != nil || got.address != "http://127.0.0.1:8080" {
 		t.Errorf("this computer without encryption: %+v, %v", got, err)
 	}
 	for want, line := range map[string][]string{
-		"usage":                     {"https://factory.example"},
+		"usage":                     {"--no-sandbox"},
+		"usage: ":                   {"https://factory.example", testJoinCode, "more"},
 		"usage: factory":            {"https://factory.example", testJoinCode, "--insecure"},
 		"usage: factory worker":     {"https://factory.example", testJoinCode, "--certificate"},
 		"is not the address":        {"factory.example", testJoinCode},
@@ -421,6 +428,118 @@ func TestJoinSurvivesALostAnswer(t *testing.T) {
 	}
 	if _, err := os.Lstat(f.pending()); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the kept key is still there: %v", err)
+	}
+}
+
+// The server took the key and its answers got lost. Nothing that happens then but a clear answer may cost that key.
+func TestJoinKeepsTheKeyUntilTheServerAnswers(t *testing.T) {
+	for name, next := range map[string]func(f *joinFixture, away func()){
+		"the server cannot be reached": func(f *joinFixture, away func()) { away() },
+		"something else answers":       func(f *joinFixture, _ func()) { f.status = 404 },
+		"too many wrong codes":         func(f *joinFixture, _ func()) { f.status, f.answer = 429, "too_many_tries" },
+		"a mistyped code": func(f *joinFixture, _ func()) {
+			f.join.code, f.status, f.answer = "2222-2222-2222", 403, "code_refused"
+		},
+		"a mistyped code, and no server": func(f *joinFixture, away func()) { f.join.code = "2222-2222-2222"; away() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newJoinFixture(t)
+			// Without a fingerprint the first connection is the one with the code.
+			server := httptest.NewServer(http.HandlerFunc(f.serve))
+			t.Cleanup(func() { server.Close() })
+			f.join.address, f.join.certificate = server.URL, ""
+			right := f.join
+			f.lose = joinTries
+			if f.workerService.join(f.join) == nil {
+				t.Fatal("no answer, and it joined")
+			}
+			key, gone := f.key, false
+			next(f, func() { server.Close(); gone = true })
+			if err := f.workerService.join(f.join); err == nil {
+				t.Fatal("it joined")
+			}
+			if gone {
+				listener, err := net.Listen("tcp", strings.TrimPrefix(right.address, "http://"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				server = httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
+				_ = server.Listener.Close()
+				server.Listener = listener
+				server.Start()
+			}
+			f.join, f.status, f.answer = right, 0, ""
+			f.join.code = strings.ToLower(strings.ReplaceAll(right.code, "-", "")) // Typed in another way.
+			f.code = f.join.code
+			if err := f.workerService.join(f.join); err != nil || workerFixtureRead(t, f.secret) != key {
+				t.Errorf("the right code again: %v", err)
+			}
+		})
+	}
+}
+
+// A computer joined, an admin removed it, and its next join was killed while the files were replaced. The old key is still
+// there, so the setup looks complete although it is made of two.
+func TestASecondJoinThatWasKilledTrapsNobody(t *testing.T) {
+	for _, before := range []int{3, 4, 5} { // The certificate, the config and the key.
+		for _, next := range []string{"the same line", "a new code", "uninstall"} {
+			t.Run(fmt.Sprintf("%s, killed before file %d", next, before), func(t *testing.T) {
+				f := newJoinFixture(t)
+				if err := f.workerService.join(f.join); err != nil {
+					t.Fatal(err)
+				}
+				f.key = ""
+				f.join.address, _, f.join.certificate = serveOwnCertificate(t, http.HandlerFunc(f.serve))
+				f.killedJoin(t, before)
+				half := f.files(t)
+				if err := f.run([]string{"install"}); err == nil || !strings.Contains(err.Error(), "factory worker uninstall") || f.files(t) != half || f.running {
+					t.Errorf("install: %v", err)
+				}
+				switch next {
+				case "a new code":
+					f.code, f.join.code, f.key = "3333-3333-3333", "3333-3333-3333", ""
+				case "uninstall":
+					if err := f.run([]string{"uninstall"}); err != nil || f.files(t) != "" {
+						t.Fatalf("uninstall: %v, left %s", err, f.files(t))
+					}
+					f.key = ""
+				}
+				if err := f.workerService.join(f.join); err != nil {
+					t.Fatal(err)
+				}
+				cfg, key, joined, err := f.joined()
+				if err != nil || !joined || string(key) != f.key || cfg.ControllerBaseURL != f.join.address {
+					t.Errorf("afterwards: %+v %v %v", cfg, joined, err)
+				}
+				if status, err := serverruntime.ProbeWorker(t.Context(), cfg, key); err != nil || status != http.StatusNoContent {
+					t.Errorf("the Worker: %d %v", status, err)
+				}
+			})
+		}
+	}
+}
+
+func TestJoinAsksForTheCode(t *testing.T) {
+	f := newJoinFixture(t)
+	f.join.code = ""
+	input := strings.NewReader("  " + testJoinCode + "\r\nthe rest")
+	f.in = input
+	if err := f.workerService.join(f.join); err != nil {
+		t.Fatal(err)
+	}
+	if rest, _ := io.ReadAll(input); string(rest) != "the rest" || strings.Contains(f.output.String(), "Code from Factory") || strings.Contains(f.output.String(), testJoinCode) {
+		t.Errorf("left %q, said %s", rest, f.output.String())
+	}
+	// A computer that already joined needs no code.
+	f.in = strings.NewReader("")
+	if err := f.workerService.join(f.join); err != nil || !strings.Contains(f.output.String(), "Nothing was changed.") {
+		t.Errorf("again: %v", err)
+	}
+
+	f = newJoinFixture(t)
+	f.join.code, f.in = "", strings.NewReader("\n")
+	if err := f.workerService.join(f.join); err == nil || !strings.Contains(err.Error(), "there was no code") || len(f.requests) != 0 || f.files(t) != "" {
+		t.Errorf("no code: %v", err)
 	}
 }
 

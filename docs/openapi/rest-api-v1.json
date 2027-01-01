@@ -5693,7 +5693,7 @@
           "code": { "type": "string", "description": "Such as K7QM-2XPD-9HTV. It is not kept and not shown again." },
           "address": { "type": "string", "description": "Where this request reached the server." },
           "certificate": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$", "description": "The fingerprint of the certificate of remote_worker_api.certificate_file. Left out without that setting, or when the address is not https." },
-          "command": { "type": "string", "description": "The line to run on the other computer." }
+          "command": { "type": "string", "description": "The line to run on the other computer. It does not hold the code, because other accounts there could read it: the command asks for it." }
         }
       },
       "JoinedComputerList": {

@@ -160,7 +160,8 @@ func createWorkerCode(h *Handler, c routeCall) {
 		return
 	}
 	shown := showWorkerCode(code)
-	command := "factory worker join " + restserver.ShellWord(address) + " " + shown
+	// Without the code, which everybody on that computer could read in the command while it runs. The command asks for it.
+	command := "factory worker join " + restserver.ShellWord(address)
 	if certificate != "" {
 		command += " --certificate " + certificate
 	}

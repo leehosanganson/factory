@@ -104,7 +104,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) error {
 				return runWorkerService(args[1:], out)
 			}
 			if len(args) > 1 && args[1] == "join" {
-				return runWorkerJoin(args[2:], out)
+				return runWorkerJoin(args[2:], in, out)
 			}
 			if len(args) > 1 && args[1] == "remote" {
 				check := len(args) == 5 && args[4] == "--check"
@@ -495,7 +495,7 @@ func printCommandHelp(out io.Writer, args []string) {
 	case "worker":
 		title = "REST job worker"
 		commands = []helpCommand{
-			{"factory worker join <address> <code> [--certificate <fingerprint>] [--no-sandbox]", "Let this computer work for a Factory server, with the line that an admin of it made."},
+			{"factory worker join <address> [<code>] [--certificate <fingerprint>] [--no-sandbox]", "Let this computer work for a Factory server, with the line and the code that an admin of it made. Without the code it asks for it, or reads one line of standard input."},
 			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service, for Compose or after factory worker join. Build with make build. Only --no-sandbox gives agents full account access."},
 			{"factory worker status [--json]", "Check the host Worker. Success means connected."},
 			{"factory worker uninstall", "Remove the user service, or what factory worker join wrote, not your projects or logins."},
