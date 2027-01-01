@@ -80,6 +80,8 @@ export function useFold(part: keyof typeof choices) {
       if (from) from.y = block.getBoundingClientRect().top;
     }
     if (!sidebar) keepFocus(focused, true);
+    // Folding takes the link home away.
+    else if (!focused?.isConnected) toggle.current?.focus({ preventScroll: true });
     slideFrom(before, rows);
   }, [sidebar]);
 
@@ -116,10 +118,11 @@ export function useFold(part: keyof typeof choices) {
     };
   }, []);
 
-  const button = <IconButton ref={toggle} className={`fold-button ${sidebar ? 'fold-sidebar' : 'fold-ticket'}`} icon={sidebar ? 'panelLeft' : 'panelRight'}
-    label={`${folded ? 'Open' : 'Fold'} ${name}`} aria-expanded={!folded} onMouseDown={event => event.preventDefault()} onClick={event => {
+  const label = `${folded ? 'Open' : 'Fold'} ${name}`;
+  const button = <IconButton key="fold" ref={toggle} className={`fold-button ${sidebar ? 'fold-sidebar' : 'fold-ticket'}`} icon={sidebar ? 'panelLeft' : 'panelRight'}
+    label={label} aria-keyshortcuts={sidebar ? '[' : undefined} aria-expanded={!folded} onMouseDown={event => event.preventDefault()} onClick={event => {
       if (document.activeElement === document.body) event.currentTarget.focus({ preventScroll: true });
       choose(!folded);
     }}/>;
-  return { folded, button, open };
+  return { folded, label, button, open, toggle: () => choose(!folded) };
 }

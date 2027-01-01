@@ -166,6 +166,68 @@ Then('I can see the sidebar names and {string}', async ({ page }, line: string) 
   await expect(page.getByRole('link', { name: 'Board', exact: true })).toHaveText('Board');
   await expect(page.getByRole('checkbox', { name: line })).toBeVisible();
 });
+
+const foldIcon = (page: Page) => page.getByRole('button', { name: /^(Fold|Open) sidebar$/ });
+const middle = async (part: Locator) => { const box = (await part.boundingBox())!; return box.y + box.height / 2; };
+const logo = (page: Page) => page.getByRole('link', { name: 'Factory home' });
+When('I open its full page', async ({ page }) => {
+  await page.getByRole('link', { name: 'Open full page' }).click();
+  await expect(page.locator('.request-top')).toBeVisible();
+});
+When('I point at the icon beside the search', ({ page }) => foldIcon(page).hover());
+Then('its tip says {string} and stands on one line with the logo', async ({ page }, words: string) => {
+  await expect(foldIcon(page).getByRole('tooltip')).toBeVisible();
+  await expect(foldIcon(page).getByRole('tooltip')).toContainText(words);
+  expect(Math.abs(await middle(foldIcon(page)) - await middle(logo(page)))).toBeLessThanOrEqual(.5);
+});
+When('I press that icon', ({ page }) => foldIcon(page).click());
+Then('the same icon leads the strip, at the same height', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Open sidebar' })).toBeVisible();
+  const [fold, search] = [await foldIcon(page).boundingBox(), await page.getByRole('button', { name: 'Search Factory' }).boundingBox()];
+  expect(fold!.y).toBe(15);
+  expect(fold!.y + fold!.height).toBeLessThanOrEqual(search!.y);
+  await expect(logo(page)).toBeHidden();
+});
+When('I point at the icon that leads the strip', ({ page }) => foldIcon(page).hover());
+Then('its tip says {string} and covers no other icon', async ({ page }, words: string) => {
+  const tip = foldIcon(page).getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText(words);
+  const strip = (await page.getByRole('complementary', { name: 'Workspace navigation' }).boundingBox())!;
+  expect((await tip.boundingBox())!.x).toBeGreaterThanOrEqual(strip.x + strip.width);
+});
+When('I press that icon again', ({ page }) => foldIcon(page).click());
+Then('the names in the left bar are back', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Fold sidebar' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Board', exact: true })).toContainText('Board');
+  await expect(page.getByRole('link', { name: 'Board', exact: true }).getByRole('tooltip', { includeHidden: true })).toHaveCount(0);
+});
+When('I press the key {string}', ({ page }, key: string) => page.keyboard.press(key));
+Then('only the icons of the left bar are left', async ({ page }) => {
+  await expect(page.getByRole('button', { name: 'Open sidebar' })).toBeVisible();
+  await expect(page.getByRole('complementary', { name: 'Workspace navigation' })).toHaveCSS('width', '52px');
+});
+When('I write {string} in the comment field', async ({ page }, words: string) => {
+  const field = page.locator('#thread-comment');
+  await field.click();
+  await page.keyboard.type(words);
+  await expect(field).toHaveValue(words);
+});
+When('I leave the comment field and press {string}', async ({ page }, key: string) => {
+  await page.locator('#thread-comment').blur();
+  await page.keyboard.press(key);
+});
+Then('the keyboard shortcuts name {string} for {string}', async ({ page }, key: string, action: string) => {
+  await page.keyboard.press('?');
+  const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(list.locator('p', { hasText: action }).locator('kbd')).toHaveText(key);
+  await list.getByRole('button', { name: 'Close' }).click();
+});
+When('I choose {string} in the command menu', async ({ page }, name: string) => {
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', { name: 'Search Factory' }).fill(name);
+  await page.getByRole('option', { name }).click();
+});
 Then('{string} is checked off', ({ page }, name: string) => expect(review(page).getByRole('checkbox', { name })).toBeChecked());
 When('I read a long discussion to its end', async ({ page }) => {
   await page.setViewportSize({ width: 1180, height: 660 });

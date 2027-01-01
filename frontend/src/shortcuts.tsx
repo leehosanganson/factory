@@ -7,6 +7,7 @@ export const shortcuts = {
   'Edit labels': 'L',
   'Undo last action': 'Z',
   'Command menu': 'Ctrl / ⌘ K',
+  'Fold sidebar': '[',
   'Keyboard shortcuts': '?',
   'Close a panel': 'Esc',
 };
@@ -28,7 +29,7 @@ export const canvasShortcuts = {
   'Show everything': '0',
 };
 
-const keysByAction = new Map(Object.entries({ ...shortcuts, ...editorShortcuts, ...canvasShortcuts }));
+const keysByAction = new Map(Object.entries({ ...shortcuts, 'Open sidebar': shortcuts['Fold sidebar'], ...editorShortcuts, ...canvasShortcuts }));
 
 export function Kbd({ action }: { action: string }) {
   const keys = keysByAction.get(action);
