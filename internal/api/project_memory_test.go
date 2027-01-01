@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -86,6 +87,85 @@ func testProjectMemoryAccess(t *testing.T) {
 	w.handler.folders.sync(folderSyncRequest{WorkerID: "worker-one", BootID: "boot-one"})
 	if text := read("bob", req); !strings.Contains(text, memoryWarning) || !strings.Contains(text, "Buy paint") {
 		t.Error(text)
+	}
+}
+
+func TestSQLiteProjectMemoryStandalone(t *testing.T)   { testProjectMemoryStandalone(t) }
+func TestPostgresProjectMemoryStandalone(t *testing.T) { testProjectMemoryStandalone(t) }
+
+// A folder in no project that the person sees is a project of its own, as in the web app's list.
+func testProjectMemoryStandalone(t *testing.T) {
+	w := newLeakWorld(t)
+	w.handler.config.RepositoryAliases["local"] = struct{}{}
+	w.handler.config.RepositoryAliases["tools"] = struct{}{}
+	garden := w.group(bobHere, "Garden")
+	secret := w.group(aliceHere, leakMarker, limitedProject)
+	w.must(aliceHere, "PUT", "/v1/project-folders/tools", moveBody(secret, ""))
+	w.handler.config.RemoteWorkerAPI.PublicationPolicies = map[string]restjobs.RemotePublicationPolicy{
+		"widget": {Repository: "team/widget"}, limitedProject: {Repository: "team/private"}, "tools": {Repository: "team/tools"}, "local": {Repository: "team/local"},
+	}
+	done, _ := w.run("bob", "widget", "Buy paint")
+	w.finish(restjobs.StatusSucceeded, "open")
+	w.must(bobHere, "POST", "/v1/threads/"+done+"/complete", "")
+	worker := &pageWorker{pages: map[string]string{openNotebook + "/a.md": projectsfolder.PageHead("decision") + "# Paint it blue\n\nCalm.\n"}}
+	worker.serve(t, w.handler)
+	w.limit("alice")
+	bob, limited := memoryAgent(t, w.handler, "", "bob"), memoryAgent(t, w.handler, garden, "bob")
+	address := func(name string) string { return "git@github.com:team/" + name + ".git" }
+
+	for _, request := range []MemoryRequest{{Repository: address("widget")}, {Project: "folder:widget"}, {Project: "folder:widget", Query: "paint"}} {
+		if text := bob.memory(request); !strings.Contains(text, "Buy paint") || strings.Contains(text, "blue") {
+			t.Errorf("%+v: %s", request, text)
+		}
+	}
+	if text := bob.memory(MemoryRequest{ID: w.assetID(restjobs.AssetTicket, done)}); !strings.Contains(text, "Buy paint") {
+		t.Errorf("the ticket: %s", text)
+	}
+	bob.refused(Decision{Project: "folder:widget", Title: "Red", Text: "Warm."}, "Not kept. This project has no notebook to keep it in.")
+
+	notebook := "folder:" + openNotebook
+	if text := bob.memory(MemoryRequest{Project: notebook}); !strings.Contains(text, "Paint it blue") || strings.Contains(text, "Buy paint") {
+		t.Errorf("a notebook: %s", text)
+	}
+	if text, kept := bob.send(Decision{Project: notebook, Title: "Red", Text: "Warm."}); !kept {
+		t.Error(text)
+	}
+
+	missing := bob.memory(MemoryRequest{Repository: address("missing")})
+	for _, want := range []string{"No project with this address.", garden + "  Garden", "folder:widget  widget", notebook + "  ", "folder:tools  tools"} {
+		if !strings.Contains(missing, want) {
+			t.Errorf("the choice lacks %q: %s", want, missing)
+		}
+	}
+	if strings.Contains(missing, limitedProject) || strings.Contains(missing, secret) || strings.Contains(missing, leakMarker) || strings.Contains(missing, "folder:local") {
+		t.Errorf("the choice says too much: %s", missing)
+	}
+	for _, request := range []MemoryRequest{{Repository: address("private")}, {Project: "folder:" + limitedProject}, {Project: "folder:none"}, {Project: secret}, {Repository: address("local")}} {
+		if text := bob.memory(request); text != missing {
+			t.Errorf("%+v: %s", request, text)
+		}
+	}
+	// Its project is hidden from bob, and nothing says so.
+	if text := bob.memory(MemoryRequest{Repository: address("tools")}); !strings.HasPrefix(text, "tools. ") || strings.Contains(text, leakMarker) {
+		t.Errorf("code in a hidden project: %s", text)
+	}
+
+	want := "No project with this address. Choose one with project_id.\n" + garden + "  Garden"
+	for _, request := range []MemoryRequest{{Repository: address("widget")}, {Repository: address("missing")}, {Project: "folder:widget"}} {
+		if text := limited.memory(request); text != want {
+			t.Errorf("a limited key, %+v: %s", request, text)
+		}
+		if text := limited.refused(Decision{Repository: request.Repository, Project: request.Project, Title: "Red", Text: "Warm."}); text != "Not kept. "+want {
+			t.Errorf("a limited key keeps, %+v: %s", request, text)
+		}
+	}
+	if text := limited.memory(MemoryRequest{ID: w.assetID(restjobs.AssetTicket, done)}); text != memoryMissing {
+		t.Errorf("a limited key reads: %s", text)
+	}
+
+	w.handler.config.RemoteWorkerAPI.PublicationPolicies["tools"] = restjobs.RemotePublicationPolicy{Repository: "team/widget"}
+	if text := bob.memory(MemoryRequest{Repository: address("widget")}); text != "Choose one with project_id.\nfolder:tools  tools\nfolder:widget  widget" {
+		t.Errorf("two folders with one address: %s", text)
 	}
 }
 

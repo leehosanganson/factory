@@ -18,7 +18,7 @@ import (
 )
 
 // agentController runs accounts, tickets and agent keys on one durable store.
-func agentController(t *testing.T, database sessionDatabase) *controller {
+func agentController(t *testing.T, database sessionDatabase, configure ...func(*restapi.Config)) *controller {
 	t.Helper()
 	dir := t.TempDir()
 	if err := createSetupAccount(dir, "admin", "owner", teammateOperatorPassword); err != nil {
@@ -34,6 +34,9 @@ func agentController(t *testing.T, database sessionDatabase) *controller {
 					people = append(people, restapi.Person{ID: teammate.PrincipalID, Name: teammate.Name, Role: "submitter", Enabled: teammate.Enabled})
 				}
 				return people
+			}
+			for _, change := range configure {
+				change(config)
 			}
 		}).(*Handler)
 		h.accounts = accounts

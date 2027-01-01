@@ -256,9 +256,9 @@ Then('I copy the project instructions', async ({ page }) => {
   await page.getByRole('button', { name: 'Copy project instructions' }).click();
   await expect(page.getByRole('button', { name: 'Copied project instructions' })).toBeVisible();
 });
-Then('my agent has only the three project memory tools', async ({ request }) => {
+Then('my agent has only the project memory tools', async ({ request }) => {
   const { result } = await (await mcp(request, 'tools/list', {})).json();
-  expect(result.tools.map(({ name }: { name: string }) => name).sort()).toEqual(['project_memory', 'read_memory', 'search_memory']);
+  expect(result.tools.map(({ name }: { name: string }) => name).sort()).toEqual(['project_memory', 'read_memory', 'remember', 'search_memory']);
 });
 
 async function connectOwn(page: Page, url: string, name: string, choices: [field: string, option: string][]) {
@@ -279,7 +279,7 @@ Then('my agent sees only the project {string}', async ({ request }, project: str
 Then('my agent cannot write a ticket in {string}', async ({ request }, project: string) => {
   const answer = await askFactory(request, 'create_ticket', { folder: project.toLowerCase(), text: 'Not allowed' });
   expect(answer.isError).toBe(true);
-  expect(answer.content[0].text).toContain('may only read');
+  expect(answer.content[0].text).toMatch(/may only (read|use project memory)/);
 });
 Then('my agent cannot clear the step on {string}', async ({ page, request }, title: string) => {
   const card = page.getByRole('article').filter({ hasText: title });

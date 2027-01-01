@@ -120,7 +120,9 @@ type Handler struct {
 	// happen together. One Controller admits all combine jobs, so one lock is enough.
 	combineMu sync.Mutex
 	// settling holds the results being kept or restored now; see lockResult.
-	settling      sync.Map
+	settling sync.Map
+	// remembering has a lock for each project in which an agent keeps a decision; see lockDecisions.
+	remembering   sync.Map
 	startLog      startFailures
 	startWake     chan struct{}
 	checkWarnings sync.Map

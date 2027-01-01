@@ -24,7 +24,7 @@ type ActingAgent struct {
 	Name string
 	// ReadOnly allows it no change.
 	ReadOnly bool
-	// MemoryOnly closes all REST routes. Memory reads use AgentMemory directly.
+	// MemoryOnly closes all REST routes. The memory tools use AgentMemory and Remember directly.
 	MemoryOnly bool
 	// Project is the ID of the only project it works in, or empty for all that its person may open.
 	Project string
@@ -133,7 +133,7 @@ func listsMethod(methods, method string) bool {
 func (agent ActingAgent) refusal(path, method string, caller restserver.Principal) string {
 	switch {
 	case agent.MemoryOnly:
-		return "This agent may only read project memory."
+		return "This agent may only use project memory."
 	case agent.ReadOnly && !listsMethod(agentReadRoutes[path], method):
 		return "This agent may only read."
 	case agent.Project != "" && (caller.Role != "submitter" || !listsMethod(agentProjectRoutes[path], method)):

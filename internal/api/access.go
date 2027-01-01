@@ -212,7 +212,35 @@ func (h *Handler) memoryViewer(ctx context.Context, principal restserver.Princip
 	if err != nil {
 		return viewer{}, nil, err
 	}
-	return v.at(access, stored), v.projectGroups(access, stored), nil
+	groups := v.projectGroups(access, stored)
+	v = v.at(access, stored)
+	if v.scope != nil {
+		return v, groups, nil
+	}
+	alone, err := v.standaloneProjects(groups)
+	return v, append(groups, alone...), err
+}
+
+// standaloneProjects are the folders that the web app lists as projects of their own: those in none of the groups the
+// person sees. The colon keeps their IDs apart from those of groups.
+func (v viewer) standaloneProjects(groups []projectGroupView) ([]projectGroupView, error) {
+	names, _, _, err := v.h.ProjectNames(v.caller)
+	if err != nil {
+		return nil, err
+	}
+	known, _ := v.h.knownProjects()
+	var alone []projectGroupView
+	for _, name := range slices.Compact(v.openNames(names)) {
+		if name == "local" || projectGroupOf(groups, name) != nil { // The practice project is not listed either.
+			continue
+		}
+		project := projectGroupView{ID: "folder:" + name, Name: name, Folders: []string{name}}
+		if at := slices.IndexFunc(known, func(folder knownProject) bool { return folder.alias == name && folder.notebook }); at >= 0 {
+			project.Name = cmp.Or(known[at].title, name)
+		}
+		alone = append(alone, project)
+	}
+	return alone, nil
 }
 
 // AgentFolders lists the folders that a person's connected agent can be offered.
@@ -1973,11 +2001,16 @@ func (v viewer) AskNotebook(ctx context.Context, kind, name string) (json.RawMes
 }
 
 func (v viewer) askNotebook(ctx context.Context, kind, name string, args map[string]string) (json.RawMessage, bool) {
-	if !v.CanOpen(name) {
-		return nil, false
-	}
-	data, err := v.h.backend.callNotebook(ctx, kind, name, args)
+	data, err := v.openNotebook(ctx, kind, name, args)
 	return data, err == nil
+}
+
+// openNotebook is askNotebook for a caller that needs the reason of a failure.
+func (v viewer) openNotebook(ctx context.Context, kind, name string, args map[string]string) (json.RawMessage, error) {
+	if !v.CanOpen(name) {
+		return nil, errProjectsUnavailable
+	}
+	return v.h.backend.callNotebook(ctx, kind, name, args)
 }
 
 // noteNotebook is the notebook a new note of the project that holds the folder goes in, as noteNotebook in the web app
