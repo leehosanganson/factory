@@ -339,7 +339,9 @@ export function MarkdownEditor({ value, onChange, readOnly = false, label, id, d
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  // Apply readOnly and attributes before paint and the next keystroke, so finishing a save unlocks
+  // editing and Undo as soon as the Save button clears.
+  useLayoutEffect(() => {
     view.current?.dispatch({ effects: settings.current.reconfigure(attributes(readOnly)) });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readOnly, label, id, describedBy]);
