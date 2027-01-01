@@ -319,6 +319,10 @@ The files do not go to the code repository. GitHub and GitLab descriptions keep 
 
 #### Pull request text
 
+When a claim includes ticket success criteria, Factory lists them under **Requirements checked**. If the agent supplied **Requirements checked** or **End-to-end test evidence**, Factory keeps the agent’s text and adds missing requirements there. A requirement the agent copied with its own bold, code marks or number counts as present. Long lists keep one row per criterion even when the words must be shortened. Factory quotes table punctuation and omits links. Only put words suitable for the repository’s readers in the criteria.
+
+A tick, the agent’s “done” and project checks are not observations for a particular requirement. A matching picture or video that the Worker read is noted without its private details. Upload happens later, so that alone does not prove success. Factory marks unverified rows **Not checked**. The agent can provide its own table with the method, observation, result and lasting test. Look on the ticket for the independent check: it runs after publication and does not rewrite the description.
+
 When a run publishes a GitHub pull request or GitLab merge request, the agent can follow the project's rules in CONTRIBUTING and its pull request template. It writes one file, `hand-in/pull-request.md`. The first non-empty line is the title, with an optional `# ` at the start. The rest is the description. The agent should only report tests it ran.
 
 When a correction changes project files but brings no usable `pull-request.md`, the Worker keeps the GitHub pull request's title and the agent's earlier description, including pictures and edits people made. It updates the checks and job above the description. If Factory wrote the original summary itself, it writes a fresh one instead. A usable hand-in replaces the earlier text. The Worker leaves a person's title and notes outside Factory's section alone. If someone removed Factory's section markers, it makes no edit to the pull request text.

@@ -4,7 +4,7 @@
 
 ## GitHub Issue
 
-<!-- "Closes #123" when every requirement is met, or "Part of #123" and what is left. -->
+<!-- "Closes #123" when every requirement is met, or "Part of #123" and what is left. Without an issue, say why and list the promises under What changed. -->
 
 ## How to verify
 
@@ -17,10 +17,11 @@ One row for each requirement of the issue, or of the plan of a small change, in 
 - Something visible: a screenshot. Phone and desktop when they differ. With a mock-up: mock-up left, app right, same data, size and theme, and the differences that stay.
 - Something with steps or motion: a short video, about 5 to 20 seconds, that ends with the result.
 - Nothing to see: the command and its output. If the whole table has nothing to see, add the line "No picture: <reason>" below the table, not inside it.
+Result: Done, Not done, Not checked or Not in this pull request. Only close an issue when every row is Done. Put screenshots or video in What was seen.
 The last column names the journey or browser test that checks the requirement from now on, or says why no test can.
 Use test data only. This repository is public.
 -->
 
-| Requirement | How it was tried | Result, with its screenshot or video | Test that keeps it true |
-| --- | --- | --- | --- |
-| | | | |
+| Requirement | How it was tried | What was seen | Result | Test that keeps it true |
+| --- | --- | --- | --- | --- |
+| | | | | |

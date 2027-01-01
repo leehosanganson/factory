@@ -734,6 +734,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			change.ReviewBase = reviewBase
 		}
 		change.SetPullRequest(pullRequest)
+		change.SetRequirements(restjobs.PublicationCriteria(claim.AgentPrompt), proof)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && claim.Publication.Provider == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}
