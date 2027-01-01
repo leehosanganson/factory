@@ -1387,6 +1387,7 @@ func TestMembersAndAdminOpenLimitedProjects(t *testing.T) {
 		"/v1/jobs/" + created.job + "/history", "/v1/jobs/" + created.job + "/download",
 	}
 	// The people who cannot open the project leave the choices for a mention. Nothing else changes for a member.
+	w.handler.recordSandboxedLocked("worker", true, false, nil) // Without the sandbox, a queued run says that it waits for it.
 	const dana = `,{"kind":"person","id":"dana","name":"Dana"}`
 	read := func(caller leakCaller, path string) string {
 		response := w.ask(caller, "GET", path, "")
