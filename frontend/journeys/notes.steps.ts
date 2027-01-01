@@ -294,6 +294,6 @@ Then('the tab with {string} goes on as {string}', async ({ page }, before: strin
 });
 Then('the tab with {string} says that the note is gone and keeps its text', async ({ page }, title: string) => {
   const tab = tabWith(page, title);
-  await expect(tab.getByText('This note was renamed or removed. Copy your text to keep it.')).toBeVisible({ timeout: 25_000 });
+  await expect(tab.getByRole('region', { name: 'Note not here any more' }).getByText('This note was renamed or removed. Copy your text to keep it.')).toBeVisible({ timeout: 25_000 });
   await noteSays(tab, 'Last bus at 6 pm.');
 });

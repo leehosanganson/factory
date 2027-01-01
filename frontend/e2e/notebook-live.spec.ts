@@ -1705,6 +1705,22 @@ test('a renamed note goes on under its new name, with the text typed meanwhile',
   await expectPageValue(page.getByLabel('Page text'), body + ' and grout!');
 });
 
+test('a renamed note waits for a slow answer to the change on its way', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  mock.hold('client-1');
+  await page.keyboard.type(' and grout');
+  await expect(status(page)).toHaveText('Sending…');
+  mock.rename('kitchen.md');
+  // Longer than the first pauses before the note is opened again.
+  await page.waitForTimeout(1_500);
+  expect(mock.openCount).toBe(1);
+  mock.release('client-1');
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+  await expect(status(page)).toHaveText('Saved');
+  await expect(gate(page)).toHaveCount(0);
+});
+
 test('typing in a note renamed before the change was sent needs no Send', async ({ page }) => {
   const mock = new LiveMock(pageText);
   await openMoving(page, mock);

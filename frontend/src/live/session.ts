@@ -1527,11 +1527,16 @@ export class LiveSession {
   }
 
   // resyncLater opens the page again after a back-off, so a server that keeps refusing the stream is not asked in a loop.
+  // While a change is on its way it waits for the answer, which tells whether the change landed: without it the person
+  // would be asked to send the change themselves. Going offline ends that wait.
   private resyncLater() {
     this.stream?.close();
     this.stream = null;
     window.clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = window.setTimeout(() => void this.resync(), retryDelay(this.reconnectAttempt++));
+    this.reconnectTimer = window.setTimeout(() => {
+      if (this.inFlight && !this.inFlight.answered && !this.offline) this.resyncLater();
+      else void this.resync();
+    }, retryDelay(this.reconnectAttempt++));
   }
 
   private lost() {
