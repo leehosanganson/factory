@@ -6,6 +6,19 @@ Feature: Plan the work ahead
     And I am signed in
     And the project "Garden"
 
+  @phone @issue-1309
+  Scenario: See where a goal stands
+    Given a garden goal with twelve tickets
+    When I open the seed library goal from Goals
+    Then I see six of twelve tickets done
+    When I open the finished tickets
+    And I read the whole goal description
+    And I edit the seed library deadline
+    And I change the seed library deadline
+    And I open the goal actions
+    And I close the seed library goal
+    Then I can reopen the seed library goal
+
   Scenario: Put an event and a deadline on the calendar
     Given the ticket "Buy paint" is due today
     When I open the Calendar
