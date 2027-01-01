@@ -546,14 +546,14 @@ lint:
 	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
 
 # A map of which code uses which, made on this computer only: no AI service, no log of questions. flake.lock pins graphify.
-CODE_MAP := GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 GRAPHIFY_OUT=bin/code-map nix run --inputs-from . nixpkgs\#graphify --
+CODE_MAP := GRAPHIFY_BACKEND=none GRAPHIFY_QUERY_LOG_DISABLE=1 GRAPHIFY_OUT=bin/code-map nix --extra-experimental-features 'nix-command flakes' run --inputs-from . nixpkgs\#graphify --
 .PHONY: code-map code-users
 code-map:
 	$(CODE_MAP) update .
 code-users:
-	@test -n '$(NAME)' || { echo 'Give a name: make code-users NAME=followupStep' >&2; exit 2; }
+	@test -n "$${NAME}" || { echo 'Give a name: make code-users NAME=followupStep' >&2; exit 2; }
 	@test -f bin/code-map/graph.json || { echo 'No map yet: run make code-map' >&2; exit 2; }
-	@$(CODE_MAP) affected '$(NAME)' --depth 1 --graph bin/code-map/graph.json
+	@$(CODE_MAP) affected "$${NAME}" --depth 1 --graph bin/code-map/graph.json
 
 # govulncheck is the Go team's scanner (BSD-3); it reports only vulnerabilities the code can reach.
 GOVULNCHECK_VERSION ?= v1.11.0
