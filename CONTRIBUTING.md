@@ -43,12 +43,12 @@ You need Playwright's Chromium (after `npm ci --prefix frontend`, run `npm exec 
 
 - **User stories** say who wants what and why, with checks that a person can see to be true. They describe the outcome, not the code.
 - **How it feels to use** follows one person from the start to the result: where they begin, each step, what they see right after a press, how they get back when something fails, and how they know it is done. Count the steps and remove those that are not needed. Think of a phone, a keyboard and a slow connection too.
-- **The mock-up is a draft of the app itself.** Make it in the app, not in a drawing tool: on a branch that is never merged, change the screens roughly (this draft is the one exception to design before code), with the parts, colours and sizes the app has and with sample data in the [style of Factory](docs/ux/taste.md). Then [write its journey down](#write-a-journey-down) with one command. The draft may skip the server and tidy code, but it must settle where things are and what happens when someone uses them.
+- **Design, then try it.** For a new or substantially changed screen, copy [Factory UI](#factory-ui-as-a-design-file) in OpenPencil. Link the agreed editable `.fig` by revision. Then try the interaction in the app: on a branch that is never merged, change the screens roughly (this draft is the one exception to design before code), with the parts, colours and sizes the app has and with sample data in the [style of Factory](docs/ux/taste.md). Then [write its journey down](#write-a-journey-down) with one command. The draft may skip the server and tidy code, but it must settle where things are and what happens when someone uses them.
 - **What goes into the issue:** always the rendered screens, and the film when something moves, opens or changes after a press. They stand in the text of the issue itself, not behind a link, so that a person understands the change by looking. Below them, under **What changes from today**, stand the text differences that the command prints, with each part that is new to the app marked **New**. Agents read those, because they are short and exact. The text never replaces the pictures.
-- **A new kind of screen** that the app has no parts for may start as a sketch in any tool. [Factory UI](#factory-ui-as-a-design-file) has the parts as a design file. Once the form is picked, make the draft in the app.
+- **If the draft differs from the design**, explain the difference, settle it before production work and update the agreed files together. A picture alone does not prove an interaction.
 - **Without a screen:** a code block with the command and its output, or the request and its answer, is the whole mock-up. It needs no draft or film.
 - **A small change** inside an existing screen, such as a label or a gap, needs one picture of the new look and one check that a person can see to be true. A plan in the ticket or in the pull request is enough; it needs no separate issue, draft or film. The rules below that name the issue then mean this plan.
-- **Where the files go:** put the folder that the command wrote on the `mock-ups` branch, in a folder named after the issue number, and link its files by their commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<size>/journey.png`), so that nothing in the issue changes by itself. That branch is never merged.
+- **Where the files go:** with publication permission, put the editable design and the folder that the command wrote on the `mock-ups` branch, in a folder named after the issue number, and link its files by their commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<size>/journey.png`), so that nothing in the issue changes by itself. That branch is never merged.
 
 A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes what people see or do, design before code applies too, mostly as a small change.
 
@@ -93,10 +93,15 @@ Run from a clean checkout of the main commit you want to draw. The command build
 
 ## Making a feature
 
-1. **Show the value.** Say who needs what outcome and why. Show alternative mock-ups, agree on one, and put it in the [issue](#issues) with the user stories and how it feels to use, before building it.
-2. **Build the screens and write the journeys.** Turn each user story of the issue into steps and a visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
-3. **Build the server.** Implement that contract, including permissions and failure cases. Update the [API description](docs/openapi/rest-api-v1.json) and connect the screens.
-4. **Prove it with the journeys.** Run `make build` at the root, then `npm run test:journeys` in `frontend/`. Check that each scenario reaches the promised outcome against the real app.
+Keep one row per requirement in the issue or local plan, then carry it into the [pull request](#pull-requests): `ID and outcome | journey or example | agreed design | owner | test and result | proof and revision`. Mark missing proof as unverified. On handoff, read the actual artifacts and resume at the first missing or stale step. Do not repeat a side effect to find out if it happened.
+
+1. **Show the value.** Read permitted project decisions and cite the ones that affect this ticket. Say who needs what outcome and why. Show alternative mock-ups, agree on one, and put it in the [issue](#issues) with the user stories and how it feels to use, before building it.
+2. **Design the screens and write the journeys.** Turn each user story of the issue into steps and a visible outcome in [executable scenarios](frontend/journeys). Use sample data to try the screens and list what each needs from the server.
+3. **Plan the change.** Trace the current path. Agree on example requests, responses, permissions, failure states, storage and any migration or rollback. Map each requirement to a test and an ordered slice of work. Name dependencies and file owners before delegating.
+4. **Build and integrate.** Start with a failing test for new behaviour where feasible. Give independent contributors the agreed examples, boundaries and checks in separate worktrees. Keep coupled work together. The lead integrates, updates the [API description](docs/openapi/rest-api-v1.json) when needed and replaces sample answers with the real server.
+5. **Test locally.** Run `make test-changed` for relevant unit tests and `make build`, then run the [issue's tagged journeys](#every-requirement-keeps-a-test) and affected browser specs (for example, `make e2e-spec SPEC=e2e/theme.spec.ts` for theme work). Exercise success and failure against the real app. Capture the final comparison and actual output. A skipped test is not a pass.
+6. **Deliver only when authorised.** Keep commits atomic: one coherent change with its tests and documentation. Push to the same pull request. Check that [GitHub](#pull-requests) actually ran the applicable full suites, including end-to-end and behaviour-driven journeys, for the current head. Investigate unexpected skips. A draft for CI is not review-ready.
+7. **Review and follow through.** Give an independent reviewer the complete diff, criteria, actual test logs and safe contents of any relevant files they cannot read. Check the PR for conflicts, comments and blocking threads. Correct, retest and re-review the new head. Stop on cancellation, missing authority or a bounded wait, and report what remains. Review-ready is not permission to merge. After an authorised merge, verify the result and propose any reusable decision with its source and scope; never save secrets or a raw transcript.
 
 ### Every requirement keeps a test
 
@@ -147,7 +152,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 
 | Changed files | Checks |
 | --- | --- |
-| Documents only | None of the tests. A few documents are read by tests, such as the OpenAPI file; those run the tests that read them. |
+| Documents only | Ordinary `.md` files anywhere skip the build and test suites. PR format and CI result checks still run. Documents read by tests or embedded in the app (such as workflow prompts and notebook templates) still trigger the relevant checks. |
 | Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL and sandbox tests, user journeys, the end-to-end suite, and the browser tests that read answers of the real server. |
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, user journeys and the end-to-end suite. |
 | Both, or anything else | Everything. |
@@ -170,7 +175,7 @@ To work on one rule at a time:
 - **A rule of the server:** `go test ./internal/<package> -run <test>`. On Linux, `make test-changed` uses memory for temporary databases when space allows.
 - **What only a browser can show**, such as layout, focus, touch, and one path through the screen: a test in `frontend/e2e/`. Run the files of the screen you changed. A part that many screens share, such as a ticket's discussion, needs every file that opens it.
 
-Then open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. Mark the pull request ready when the checks pass.
+When authorised, open the pull request as a draft: CI checks drafts too, and keeps the report of a failed browser test on the run's page. For features, finish [review and follow-through](#making-a-feature) before marking it ready.
 
 `make lint` runs [staticcheck](https://staticcheck.dev/) at the version pinned by `STATICCHECK_VERSION` in the Makefile, with no module dependency. [`staticcheck.conf`](staticcheck.conf) lists the checks turned off for this repository and why; turn a check off there with a one-line reason rather than scattering `//lint:ignore` comments, and keep `//lint:ignore <check> <reason>` for a single deliberate exception, such as a test that passes a nil context on purpose. CI runs the same target in **Linux build, lint, and vet**, which **CI result** requires.
 

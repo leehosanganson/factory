@@ -70,6 +70,10 @@ elif asked 'Show the Factory icon on a phone'; then
   echo '<svg/>' > "$folder/evidence/empty.png"
   write icons 'Use the Factory icon.'
   printf '%s' 'I checked the icon.\\n\\n| Screen | Picture | Film |\\n| --- | --- | --- |\\n| Phone | ![Factory icon](evidence/icon.png) | [Clip](evidence/empty.png) |'
+elif asked 'Return the sign design'; then
+  folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
+  cp "$(dirname "$0")/Sign.fig" "$folder/files/Sign.fig"
+  echo 'Here is the sign.'
 elif asked 'Write the decision down'; then
   folder=$(printf '%s' "$prompt" | grep -o '/[^ ]*/hand-in' | head -n 1)
   printf '%s\\n' '---' 'type: decision' '---' '# Start with one stall' '' 'One stall on Saturdays.' > "$folder/notes/decision.md"
@@ -485,6 +489,8 @@ export class Factory {
 
   // A Worker's login is the one its owner set up on that computer. Factory never sees it.
   startWorker(login?: string, secondSetup = false) {
+    const design = process.env.FACTORY_JOURNEYS_FIG;
+    writeFileSync(join(this.root, 'Sign.fig'), design ? readFileSync(design) : 'fig-kiwi mock sign');
     const config = this.file('worker.json', JSON.stringify({
       controller_base_url: this.controller, shared_secret_file: join(this.root, 'worker-secret'), worker_id: 'computer',
       ...(this.provider && { provider: this.provider, commit_name: 'Journeys', commit_email: 'journeys@example.invalid' }),

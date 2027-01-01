@@ -203,6 +203,7 @@ type remoteWorkerClaim struct {
 	PastTickets []remoteWorkerPastTicket `json:"past_tickets,omitempty"`
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteWorkerProjectReply `json:"project_reply,omitempty"`
+	ReturnFiles  bool                      `json:"return_files,omitempty"`
 	// HandIn says that the agent may leave new notes and new tickets, which the finish carries.
 	HandIn  bool                `json:"hand_in,omitempty"`
 	Job     remoteWorkerJob     `json:"job"`
@@ -352,6 +353,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 	}
 	if path == "/v1/worker/claims" {
 		req.Header.Set("Factory-Agent-Prompt", "1")
+		req.Header.Set("Factory-Return-Files", "1")
 		req.Header.Set("Factory-Criteria", "2")
 		if c.sandbox == nil {
 			req.Header.Set("Factory-Ticket-Steps", "1")

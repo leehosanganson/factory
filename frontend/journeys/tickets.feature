@@ -132,6 +132,15 @@ Feature: Tickets from the first idea to done
     Then the ticket is done
     And the note "Calendar" in "Garden" says "Week 1: sow a row of beans."
 
+  @issue-1053 @phone
+  Scenario: Download a design from an agent's comment
+    Given the ticket "Plan the sign"
+    When I name the agent "Product"
+    And I open the ticket "Plan the sign"
+    And I comment "@Product Return the sign design"
+    Then the agent answers "Here is the sign."
+    And I can download "Sign.fig" from the reply and see it under Changed
+
   Scenario: Put the work where the team can find it
     Given the ticket "Write the planting guide"
     When I open the project "Garden"

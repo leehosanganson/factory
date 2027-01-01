@@ -569,6 +569,9 @@ func removeProjectAccessTx(ctx context.Context, tx *sql.Tx, alias, actor string)
 	if err := leaveProjectGroupTx(ctx, tx, access, alias); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, "UPDATE factory_returned_files SET deleted=1 WHERE project=$1", alias); err != nil {
+		return errProjectAccessUnavailable
+	}
 	if err := clearCanvasTx(ctx, tx, FolderCanvas(alias)); err != nil {
 		return err
 	}

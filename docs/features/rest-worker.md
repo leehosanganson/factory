@@ -333,6 +333,18 @@ Factory lists the source issue when known, the check results and a note naming t
 
 Use `{number}` for the request's own number, for example `fix(worker): report the result #{number}`. The commit and opening title omit the number. Once GitHub or GitLab confirms the request, the Worker tries once to fill in the number in the title and description. If a retry finds the open request, the Worker tries once to update its text, even without `{number}`. With no usable file it updates only the title. If the service refuses the edit, the ticket says the commit arrived but the description was not updated and gives the reason. Factory treats a 4xx reply to the edit as a refusal and does not queue automatic checks. The exceptions are timeout (408) and rate limits (429, or GitHub 403 with `Retry-After` or `X-RateLimit-Remaining: 0`), which leave the result uncertain. A lost reply, server error or stale review leaves the result uncertain. Edit the text on GitHub or GitLab if needed.
 
+#### Files from an agent
+
+A Worker that sends `Factory-Return-Files: 1` when claiming a ticket or a project reply gets `return_files: true` if the Controller accepts files. Older Workers and Controllers keep the text hand-in. The Controller needs the PostgreSQL remote Worker service and a file store. A code project needs no notebook.
+
+Put original PNG, JPG, WebP, GIF, AVIF, MP4, WebM, FIG, PDF or ZIP files under `hand-in/files/`. Use relative paths up to 512 bytes, not links. A run can return 40 files of up to 50 MiB each and 200 MiB together. The Docker helper has a smaller limit: 16 MiB per file and 64 MiB for the entire result including code and state. The Worker reports refused names and reasons on the ticket. Use a different subfolder for a different file of the same name. The same path on another run updates the same asset.
+
+For ZIP and ZIP-based FIG files, the Worker checks both the original and each unpacked entry for credentials it knows. Archives may contain up to 1,000 entries and 200 MiB unpacked in total. Factory refuses nested archives, links, encrypted entries and archives it cannot read. The Docker helper collects the hand-in before saving optional conversation state.
+
+Before finish the Worker sends one MiB at a time to `POST /v1/worker/attempts/{id}/file`. It retries a lost answer. The Worker has two minutes to upload and separate time to report failed uploads. A refusal does not count as a returned file. Only a complete file with the matching checksum becomes visible. Files already handed in stay on failed and stopped runs. If the Worker stops before handing them in, Factory cannot recover them from the workspace.
+
+The Controller stores the original bytes in its file store (the files folder under the dashboard setup directory by default, or configured S3) and only metadata in the database. Stop writes and back up the whole file store with the database. Restore them together, not the database alone. Removing the project folder retires its files for the daily cleanup. Do not delete older objects when updating a file: comments can still refer to them.
+
 #### New notes and tickets
 
 An agent can leave [new notes and new tickets](ticket-comments.md#new-notes-and-tickets-from-an-agent) for the project. It gets no key for this and no new way out of its sandbox, only a folder.

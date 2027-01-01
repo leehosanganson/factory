@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { announce, useAnnounce } from './announcer';
 import { api, type ApiError } from './api';
 import { useAssetLinks } from './use-asset-links';
@@ -49,6 +49,15 @@ function AssetSearch({ project, excluded, pick, close }: {
   </div>;
 }
 
+export const FileContributors = createContext<ReadonlyMap<string, string>>(new Map());
+
+function Contributor({ row }: { row: TicketAsset }) {
+  const contributors = useContext(FileContributors);
+  if (row.by) return <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>;
+  const name = row.kind === 'file' && row.job_id && contributors.get(row.job_id);
+  return name ? <Face name={name} agent/> : null;
+}
+
 type ReviewProgress = { url: string; text: string };
 
 function AssetSection({ heading, progress, id, open, expanded, result: { lines, more, total }, toggle, show, triggerButton, remove, busy }: {
@@ -63,11 +72,11 @@ function AssetSection({ heading, progress, id, open, expanded, result: { lines, 
     </h3>{triggerButton}</div>
     <div id={id} hidden={!open}>
       <ul>{lines.map(({ key, title, asset, href, icon, row, host, state }) => <li key={key} className={progress && progress.url === href ? 'updating-pull' : undefined}>
-        <a href={asset ? assetHref(asset) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={icon === 'download' || undefined}
+        <a href={asset ? assetHref(asset, row.job_id) : href} title={asset ? title + ' · ' + asset.asset_id : title} download={asset?.kind === 'file' || icon === 'download' || undefined}
           target={icon === 'pullRequest' ? '_blank' : undefined} rel={icon === 'pullRequest' ? 'noopener noreferrer' : undefined}>
           {asset ? <AssetTitle asset={asset}/> : <span className="asset-title"><span role="img" aria-label={host ?? 'ZIP'}><Icon name={icon}/></span><span>{title}</span></span>}
           <small>{asset ? <span className="ticket-id">{asset.asset_id}</span> : state && state[0].toUpperCase() + state.slice(1)}</small>
-          <span>{row.by && <Face name={row.by.name || row.by.id} agent={row.by.kind === 'agent'}/>}</span>
+          <span><Contributor row={row}/></span>
         </a>
         {progress && progress.url === href && <span className="muted">{progress.text}</span>}
         {remove && asset && row.removable && <IconButton icon="close" label={`Remove ${title} from ticket`} disabled={busy} onClick={() => remove(row)}/>}

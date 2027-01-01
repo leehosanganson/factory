@@ -45,6 +45,20 @@ type pullRequestLine struct {
 	Removable bool      `json:"removable"`
 }
 
+type returnedLine struct {
+	Group     string    `json:"group"`
+	Kind      string    `json:"kind"`
+	Title     string    `json:"title"`
+	Project   string    `json:"project"`
+	AssetID   string    `json:"asset_id,omitempty"`
+	At        time.Time `json:"at"`
+	JobID     string    `json:"job_id"`
+	Media     string    `json:"media,omitempty"`
+	Size      int       `json:"size"`
+	Refusal   string    `json:"refusal,omitempty"`
+	Removable bool      `json:"removable"`
+}
+
 type downloadLine struct {
 	Group     string    `json:"group"`
 	Kind      string    `json:"kind"`
@@ -62,7 +76,7 @@ func anySlice[T any](items []T) []any {
 	return all
 }
 
-// maxThreadAssets bounds the lines of one ticket.
+// maxThreadAssets bounds related assets, not the files attached to each comment.
 const maxThreadAssets = 100
 
 // threadAssets are the lines of a ticket the person has open, newest first. jobs are its runs as this answer shows them.
@@ -81,6 +95,30 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 
 	var lines []any
 	var times []time.Time
+	var downloads []returnedLine
+	project := restjobs.ThreadRepository(snapshot)
+	returned, err := person.returnedFiles(ctx, project, snapshot.Thread.ID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if len(returned) > 0 {
+		var refs []restjobs.AssetRef
+		for _, file := range returned {
+			if file.Media != "" {
+				refs = append(refs, file.Ref())
+			}
+		}
+		ids := h.assetIDs(refs...)
+		for _, file := range returned {
+			line := returnedLine{Group: "changed", Kind: "file", Title: file.Name, Project: project, At: file.Changed, JobID: file.Job, Media: file.Media, Size: file.Size, Refusal: file.Refusal}
+			if file.Media != "" {
+				line.AssetID = ids[file.Ref()]
+			} else {
+				line.Kind = "refusal"
+			}
+			downloads = append(downloads, line)
+		}
+	}
 	// The limit counts only what the person may open, so that it says nothing about the others.
 	for batch := range slices.Chunk(stored, maxThreadAssets) {
 		found, err := h.threadAssetLines(ctx, person, batch)
@@ -106,8 +144,27 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 			place = len(times)
 		}
 		lines = slices.Insert(lines, place, result...)
+		for range result {
+			times = slices.Insert(times, place, at)
+		}
 	}
-	return lines[:min(len(lines), maxThreadAssets)], nil
+	lines = lines[:min(len(lines), maxThreadAssets)]
+	if len(downloads) == 0 {
+		return lines, nil
+	}
+	// Both lists are newest first. Keep every comment's files outside the related-asset cap.
+	merged := make([]any, 0, len(lines)+len(downloads))
+	for i, line := range lines {
+		for len(downloads) > 0 && (i >= len(times) || downloads[0].At.After(times[i])) {
+			merged = append(merged, downloads[0])
+			downloads = downloads[1:]
+		}
+		merged = append(merged, line)
+	}
+	for _, file := range downloads {
+		merged = append(merged, file)
+	}
+	return merged, nil
 }
 
 func assetGroup(origin string) string {

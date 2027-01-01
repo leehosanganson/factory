@@ -197,6 +197,10 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	} else {
 		reply, err = runner.Run(ctx, task)
 	}
+	if claim.Review == nil {
+		handIn.uploadFiles(ctx, client, claim)
+		reply.Text = handIn.withUploadWarning(reply.Text)
+	}
 	if err != nil {
 		return harness.Reply{}, nil, err
 	}

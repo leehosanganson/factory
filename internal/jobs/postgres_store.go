@@ -1875,7 +1875,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	// A ticket can receive a question, a hand-in or a text answer instead of a published change.
 	unpublished := threadID != "" && evidence.AwaitingAnswer != nil
 	if threadID != "" && !unpublished {
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1)`, a.JobID).Scan(&unpublished); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_hand_ins WHERE job_id=$1) OR EXISTS(SELECT 1 FROM factory_returned_files WHERE job_id=$1 AND media<>'' AND deleted=0)`, a.JobID).Scan(&unpublished); err != nil {
 			return errors.New("read PostgreSQL hand-in")
 		}
 	}
