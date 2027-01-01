@@ -378,4 +378,14 @@ func TestPagesWithLinksOfALargeNotebook(t *testing.T) {
 	if _, contents, err := f.scanPages(t.Context(), name, maxSearchBytes); err != nil || len(contents) != maxSearchBytes/MaxPageBytes {
 		t.Fatalf("kept %d pages, %v", len(contents), err)
 	}
+
+	// A page that is not read still keeps its own name from a title that is the same.
+	writeSearchPage(t, dir, "a-title.md", "# Z-last\n", 1)
+	writeSearchPage(t, dir, "a-link.md", "[[Z-last]]\n", 1)
+	for target, want := range map[string]int{"a-title.md": 0, "z-last.md": 1} {
+		links, err := f.PageLinks(t.Context(), name, "pages/"+target)
+		if err != nil || len(links) != want {
+			t.Errorf("%s: %+v %v", target, links, err)
+		}
+	}
 }

@@ -305,6 +305,8 @@ type PageList struct {
 	Pictures  []Picture
 	Skipped   []SkippedPage
 	Truncated bool
+	// unread holds the files of the pages a limited scan did not read, so that a link by name can still find them.
+	unread []string
 }
 
 const (
@@ -438,10 +440,16 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep int64, r
 			return PageList{}, nil, err
 		}
 		picture := pictureEnding.MatchString(entry.Name())
-		if isSaveTemp(entry.Name()) || list.Truncated && !picture || remaining != nil && picture {
+		if isSaveTemp(entry.Name()) || remaining != nil && picture {
 			continue
 		}
 		rel := notebookPagesDir + "/" + entry.Name()
+		if list.Truncated && !picture {
+			if remaining != nil && entry.Type().IsRegular() && ValidPagePath(rel) {
+				list.unread = append(list.unread, entry.Name())
+			}
+			continue
+		}
 		switch {
 		case entry.Type()&fs.ModeSymlink != 0:
 			list.Skipped = append(list.Skipped, SkippedPage{File: entry.Name(), Problem: problemLink})
@@ -472,7 +480,8 @@ func (f *Folder) scanPagesWithin(ctx context.Context, name string, keep int64, r
 			if info.Size() > *remaining {
 				*remaining = 0
 				list.Truncated = true
-				break
+				list.unread = append(list.unread, entry.Name())
+				continue
 			}
 			*remaining -= info.Size()
 		}

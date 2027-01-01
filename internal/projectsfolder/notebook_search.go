@@ -462,8 +462,10 @@ func (list PageList) linkNames(file, title string) pageNames {
 		file := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
 		names[pageKey(strings.TrimSuffix(file, pageExtension))] = file
 	}
-	if name, ok := strings.CutSuffix(file, pageExtension); ok {
-		names[pageKey(name)] = file
+	for _, file := range append(list.unread, file) {
+		if name, ok := strings.CutSuffix(file, pageExtension); ok {
+			names[pageKey(name)] = file
+		}
 	}
 	for _, page := range list.Pages {
 		if key := pageKey(strings.TrimSpace(page.Title)); names[key] == "" {
