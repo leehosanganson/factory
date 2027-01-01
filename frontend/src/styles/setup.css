@@ -53,10 +53,6 @@
 .setting-state[data-tone=todo], .model-state[data-state=Blocked] { color: var(--warn); }
 .model-state[data-state=Failed] { color: var(--bad); }
 .team-avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; font-size: var(--face-text); font-weight: 500; background: var(--hover); color: var(--ink-soft); }
-.goal-requests .status { display: inline-flex; align-items: center; gap: var(--space-1); margin: 0; }
-.goal-requests { grid-template-columns: minmax(0, 1fr) auto; }
-.goal-requests li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; overflow-wrap: anywhere; }
-.goal-requests .status { justify-self: end; }
 /* The week in one line: a part for each state, as wide as its share. */
 .workbench .digest-counts { margin: 0; display: flex; gap: var(--space-1); padding-top: var(--space-8); }
 .digest-counts .digest-key { position: absolute; bottom: calc(100% + 6px); display: flex; align-items: center; gap: var(--space-1); font-size: .875rem; font-variant-numeric: tabular-nums; font-weight: 600; }

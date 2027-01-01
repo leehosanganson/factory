@@ -83,7 +83,7 @@ a.goal-planner:hover { color: var(--accent); }
 .goal-page .goal-subject { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .goal-meter { font-size: var(--text); font-variant-numeric: tabular-nums; }
 .goal-refs { flex-wrap: wrap; }
-@media (max-width: 640px) {
+@media (--phone) {
   .goal-page a.goal-subject, .goal-refs a { display: flex; align-items: center; min-height: 44px; }
   .goal-page .goal-subject { white-space: normal; }
 }
@@ -105,7 +105,7 @@ a.goal-planner:hover { color: var(--accent); }
 .goal-refs a { color: var(--accent); text-decoration: none; }
 .goal-day, .goal-face { display: flex; justify-content: end; color: var(--muted); font-size: var(--text); }
 @media (any-pointer: coarse) { .goal-ticket { min-height: 44px; } }
-@media (max-width: 640px) {
+@media (--phone) {
   .goal-ticket { grid-template-columns: 16px minmax(0, 1fr) auto 24px; padding-bottom: var(--space-2); }
   .goal-subject { grid-column: 2 / 4; }
   .goal-refs { grid-area: 2 / 3; }

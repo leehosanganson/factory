@@ -271,8 +271,8 @@ test('a goal counts its todo tickets apart from the work in progress, and leaves
   await signIn(page, 'submitter');
   await openGoals(page);
   for (const [name, words] of Object.entries({
-    'Plan the offsite': ['In progress1', 'Todo2', 'Done1'], 'Launch the spring menu': ['In progress2', 'Ready to review1'],
-    'Fix the till': ['Needs you1', 'In progress1', 'Todo2', 'Done1'], 'Paint the wall': ['Needs you2', 'In progress1', 'Todo2', 'Done1'],
+    'Plan the offsite': ['In progress 1', 'Todo 2', 'Done 1'], 'Launch the spring menu': ['In progress 2', 'Ready to review 1'],
+    'Fix the till': ['Needs you 1', 'In progress 1', 'Todo 2', 'Done 1'], 'Paint the wall': ['Needs you 2', 'In progress 1', 'Todo 2', 'Done 1'],
   })) {
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page.locator('.goal-bucket h2')).toHaveText(words);
@@ -412,7 +412,7 @@ test('goal page: an overdue question appears once and only readable tickets have
   await expect(story.getByRole('link', { name: 'A-12' })).toHaveAttribute('href', '#asset/A-12');
   await expect(story.getByRole('link', { name: 'the guide' })).toHaveAttribute('href', 'https://example.org/guide');
   const groups = page.locator('.goal-bucket');
-  await expect(groups.locator('h2')).toHaveText(['Needs you1', 'In progress1', 'Backlog1']);
+  await expect(groups.locator('h2')).toHaveText(['Needs you 1', 'In progress 1', 'Backlog 1']);
   await expect(groups.first()).toContainText('Overdue');
   await expect(page.locator('.goal-refs a')).toHaveText(['#7', '#8']);
   await expect(page.locator('.goal-refs a').last()).toHaveAttribute('href', /pull\/8$/);

@@ -491,7 +491,7 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
             const open = !folded.includes(group);
             return <section key={group} className="goal-bucket" aria-label={group}>
               <h2><button className="rows-toggle" aria-expanded={open} onClick={() => setFolded(open ? [...folded, group] : folded.filter(g => g !== group))}>
-                {group}<small>{rows.length}</small><Icon name="next"/>
+                {group} <small>{rows.length}</small><Icon name="next"/>
               </button></h2>
               {open && <ul>{rows.map(({request, status}) => {
                 const readable = request.can_open ?? request.mine;
