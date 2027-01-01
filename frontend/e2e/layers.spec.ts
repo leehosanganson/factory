@@ -26,6 +26,7 @@ async function mockRequests(page: Page, completed: string[] = []) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const detail = /^\/ui\/api\/v1\/threads\/([^/]+)$/.exec(path);
+    const entries = /^\/ui\/api\/v1\/threads\/([^/]+)\/entries$/.exec(path);
     const complete = /^\/ui\/api\/v1\/threads\/([^/]+)\/complete$/.exec(path);
     if (request.method() === 'GET' && path === '/ui/api/v1/threads') return route.fulfill({ json: { threads: rows, has_more: false } });
     if (request.method() === 'GET' && detail) {
@@ -33,6 +34,9 @@ async function mockRequests(page: Page, completed: string[] = []) {
       if (!row) return route.fallback();
       const job = { id: `${row.id}-job`, status: row.status === 'in_progress' ? 'running' : 'succeeded', created_at: created, updated_at: created, specification: { repository: 'fixture', task: row.title }, ...(row.status === 'needs_answer' ? { awaiting_answer: { question } } : {}) };
       return route.fulfill({ json: { thread: row, jobs: [job], read_only: false } });
+    }
+    if (request.method() === 'GET' && entries && rows.some((item) => item.id === entries[1])) {
+      return route.fulfill({ json: { entries: [], has_more: false } });
     }
     if (complete) {
       completed.push(complete[1]);
@@ -183,9 +187,12 @@ test.describe('review sheet on a phone', () => {
     await signIn(page);
     const card = cardButton(page, 'done-thread');
     await card.click();
-    await expect(review(page)).toHaveAttribute('aria-modal', 'true');
-    await page.mouse.click(40, 400);
-    await expect(review(page)).toHaveCount(0);
+    const sheet = review(page);
+    await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
+    await expect(sheet).toHaveAttribute('aria-modal', 'true');
+    const box = (await sheet.boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height + 20);
+    await expect(sheet).toHaveCount(0);
     await expect(card).toBeFocused();
   });
 });

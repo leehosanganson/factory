@@ -504,6 +504,7 @@ func followupStep(ctx context.Context, tx *sql.Tx, thread string, request *Reque
 		return nil, nil
 	}
 	snapshot, err := threadMembers(ctx, tx, thread, "", true)
+	snapshot = snapshot.inLine(request.line)
 	if err != nil || len(snapshot.Steps) == 0 || len(snapshot.Jobs) == 0 {
 		return nil, err
 	}

@@ -154,9 +154,10 @@ func (m *LocalManager) appendNotificationLocked(owner string, notice ThreadNotif
 func (m *LocalManager) finishThreadTransitionLocked(entry *job, status Status, now time.Time) {
 	m.settleSendingLocked(entry.snapshot.ID)
 	thread := m.threads[entry.threadID]
-	var prior ThreadStatus
+	line := entry.snapshot.Line
+	var prior lineMoment
 	if thread != nil {
-		prior = m.threadSnapshotLocked(thread).Thread.Status
+		prior = m.threadSnapshotLocked(thread).moment(line)
 	}
 	entry.snapshot.Status = status
 	entry.snapshot.CancellationRequested = false
@@ -171,7 +172,7 @@ func (m *LocalManager) finishThreadTransitionLocked(entry *job, status Status, n
 	if thread.completedAt != nil {
 		return
 	}
-	if after := m.threadSnapshotLocked(thread).Thread.Status; after != prior && threadNotifies(after) {
-		m.addThreadNotificationLocked(thread, after, now)
+	if status := prior.notice(m.threadSnapshotLocked(thread).moment(line)); status != "" {
+		m.addThreadNotificationLocked(thread, status, now)
 	}
 }
