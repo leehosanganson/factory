@@ -1566,8 +1566,16 @@ func runRemoteWorkerAttempt(parent context.Context, config restserver.RemoteWork
 		}
 		defer os.RemoveAll(dir)
 		root = filepath.Join(dir, "project")
-		if client.cloneForReading(jobCtx, claim, root) != nil {
-			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, restjobs.FailureWorkspace)
+		timeout, _ := time.ParseDuration(config.Limits.JobTimeout)
+		checkout, stop := context.WithTimeout(jobCtx, timeout)
+		err = client.cloneForReading(checkout, claim, root)
+		stop()
+		if err != nil {
+			failure := restjobs.FailureWorkspace
+			if errors.Is(err, context.DeadlineExceeded) {
+				failure = restjobs.FailureCheckoutTimeout
+			}
+			return finishRemoteWorkerFailure(parent, cancel, heartbeatDone, config, client, claim, failure)
 		}
 	} else if !claim.WorkingNotes && (claim.Publication == nil || claim.Publication.PullNumber == 0 || !isNativeAdapter(profile.Adapter)) {
 		if root, err = prepareClaimedProject(jobCtx, config, claim); err != nil {

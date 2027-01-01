@@ -47,6 +47,16 @@ func TestTicketStepLocalAdmission(t *testing.T) {
 			if _, _, _, err := store.AdmitThreadJobAs(id, "second", "alice", req); !errors.Is(err, ErrStepActive) {
 				t.Fatalf("second admission: %v", err)
 			}
+			if _, err := store.Cancel(snap.Jobs[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.AssignTicketAs(id, "assign", "alice", false, "tester", true, AssignmentChange{NoPublish: true}); !errors.Is(err, ErrInvalidTransition) {
+				t.Errorf("no_publish assignment after a step: %v", err)
+			}
+			req.NoPublish = true
+			if _, _, _, err := store.AdmitThreadJobAs(id, "new", "alice", req); !errors.Is(err, ErrInvalidTransition) {
+				t.Errorf("no_publish follow-up after a step: %v", err)
+			}
 		})
 	}
 }

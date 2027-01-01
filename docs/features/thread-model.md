@@ -20,7 +20,7 @@ A Thread's `agent` is a configured agent name, `automatic`, or empty when no age
 
 For a design or investigation, send `"no_publish": true` when starting one agent with `POST /v1/threads`, `PUT /v1/threads/{id}/agent` or `POST /v1/threads/{id}/jobs`. For a ticket saved with `start: false`, set the option at the later start, not when saving. Use it only for an immediate run on a code project, not for notes, a paired build and check or a pull request update.
 
-The agent can read the project, ask questions, return files and write on the ticket. The ticket reports how many project files changed. Do not rely on those edits being kept. Ask the agent to return the files you need. Approval accepts the answer, even if an earlier run has an open pull request. A correction by comment, answer or retry keeps the choice. A separate new run uses normal publication unless you ask again. This does not change schedules or replies to mentions.
+The agent can read the project, ask questions, return files and write on the ticket. The ticket reports how many project files changed. Do not rely on those edits being kept. Ask the agent to return the files you need. An earlier pull request stays under Changed with its current state. Approval accepts only the answer. A correction by comment, answer or retry keeps the choice. If the agent assigns another run through a hand-in, that run also skips publication, on this ticket or another code ticket. Work in a notebook starts as usual. A separate new run uses normal publication unless you ask again. This does not change schedules or replies to mentions.
 
 ## Build and check on one ticket
 

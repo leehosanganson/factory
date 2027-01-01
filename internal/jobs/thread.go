@@ -667,7 +667,7 @@ func (s ThreadSnapshot) shownResult() *Snapshot {
 		return s.DeliveredResult()
 	}
 	for _, job := range slices.Backward(s.Jobs) {
-		if job.Status == StatusSucceeded && (job.Provider != nil && job.Provider.URL != "" || job.Verification != nil && len(job.Verification.Changes) > 0) {
+		if job.Status == StatusSucceeded && (job.Provider != nil && job.Provider.URL != "" || !job.Request.NoPublish && job.Verification != nil && len(job.Verification.Changes) > 0) {
 			return &job
 		}
 	}

@@ -204,7 +204,7 @@ func prepareIssueStart(ctx context.Context, tx *sql.Tx, id string, issue *GitHub
 
 // admitMemberTx admits a Thread Job with the capacity, position and history steps of AdmitThreadAs.
 func (s *SQLiteStore) admitMemberTx(ctx context.Context, tx *sql.Tx, threadID, submitter, starter string, request Request, position int) (string, error) {
-	if err := checkMemberStart(ctx, tx, threadID); err != nil {
+	if err := checkMemberStart(ctx, tx, threadID, request.NoPublish); err != nil {
 		return "", err
 	}
 	jobID, err := s.enqueueTicketJobTx(ctx, tx, threadID, submitter, request)
@@ -610,7 +610,7 @@ func (s *PostgresStore) admitStepMemberTx(ctx context.Context, tx *sql.Tx, threa
 			return "", err
 		}
 	}
-	if err := checkMemberStart(ctx, tx, threadID); err != nil {
+	if err := checkMemberStart(ctx, tx, threadID, request.NoPublish); err != nil {
 		return "", err
 	}
 	jobID, err := s.enqueueTicketJobTx(ctx, tx, threadID, submitter, request)

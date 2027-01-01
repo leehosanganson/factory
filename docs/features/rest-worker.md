@@ -453,7 +453,7 @@ The secrets the Worker knows are the ones its own process holds: a Worker's Cont
 
 ### Runs without publication
 
-`Factory-No-Publish: 1` on a claim offers to run a ticket with `job.request.no_publish: true`. Older Workers skip it. The Controller binds no publication policy, refuses publication results and gives the Worker no connected GitHub token for this attempt. The usual checkout and agent can still change files locally. This does not revoke credentials a computer already has outside the attempt.
+`Factory-No-Publish: 1` on a claim offers to run a ticket with `job.request.no_publish: true`. Older Workers skip it. The Controller binds no publication policy, refuses publication results and gives the Worker no connected GitHub token for this attempt. The usual checkout and agent can still change files locally. The checkout can take up to `limits.job_timeout`. This does not revoke credentials a computer already has outside the attempt, including keys for independently connected agents.
 
 For a connected project the Worker calls `POST /v1/worker/attempts/{id}/checkout` with Worker authentication, `Factory-Attempt` (the heartbeat identity as JSON), `Factory-Repository` (owner/name) and `Factory-Git-Read: refs` or `pack`. The Controller checks live ownership and cancellation and calls only GitHub’s `git-upload-pack` for that project. The Worker closes its temporary Git endpoint before starting the agent. A failed read stops the job.
 

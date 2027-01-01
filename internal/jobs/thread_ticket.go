@@ -458,7 +458,7 @@ func (m *LocalManager) AssignTicketAs(id, idempotencyKey, actorID string, operat
 }
 
 func (m *LocalManager) admitMemberLocked(thread *threadRecord, submitter string, request Request, key ...string) (Snapshot, error) {
-	if err := m.checkMemberStartLocked(thread); err != nil {
+	if err := m.checkMemberStartLocked(thread, request.NoPublish); err != nil {
 		return Snapshot{}, err
 	}
 	jobID, err := newJobID()

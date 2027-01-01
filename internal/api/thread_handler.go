@@ -410,14 +410,14 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
-	if string(fields["no_publish"]) == "null" || request.NoPublish && (request.UpdateOf != "" || h.noPublishUnavailable(r, request.Repository)) {
-		writeError(w, 400, "invalid_request", "Use no_publish only for a new run on a code project.")
-		return
-	}
 	principalID := caller.ID
 	current, err := person.OwnThread(threadID)
 	if err != nil {
 		h.writeManagerError(w, err)
+		return
+	}
+	if string(fields["no_publish"]) == "null" || request.NoPublish && (request.UpdateOf != "" || h.noPublishUnavailable(r, request.Repository)) {
+		writeError(w, 400, "invalid_request", "Use no_publish only for a new run on a code project.")
 		return
 	}
 	if _, update := fields["update_of"]; update {
@@ -451,8 +451,8 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		}
 	}
 	if request.UpdateOf == "" {
-		if len(current.Jobs) > 0 {
-			last := current.Jobs[len(current.Jobs)-1]
+		if jobs := current.Current().Jobs; len(jobs) > 0 {
+			last := jobs[len(jobs)-1]
 			if last.Request.NoPublish && (last.AwaitingAnswer() || (last.Status == restjobs.StatusFailed || last.Status == restjobs.StatusCanceled) && last.Request.Task == strings.TrimSpace(request.Task)) {
 				request.NoPublish = true
 			}

@@ -561,12 +561,12 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	decision := h.ticketReview(snapshot, caller)
 	folderJob, folderResult := h.threadFolderResult(decision)
 	pr := decision.pr
-	// An earlier GitLab result can still show its head, but is never a merge target.
-	var gitLabID string
+	// A linked review may need fresh state without being an approval target.
+	var linkedID string
 	shown := snapshot.Current()
 	if pr == nil && len(shown.Steps) == 0 {
-		if result := decision.published; result != nil && result.Provider.Provider == restjobs.ProviderGitLab {
-			gitLabID = result.ID
+		if result := decision.published; result != nil && (result.Provider.Provider == restjobs.ProviderGitLab || decision.Result.Request.NoPublish) {
+			linkedID = result.ID
 		}
 	}
 	delivered := shown.DeliveredResult()
@@ -659,7 +659,7 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			pullRequest.Commit = job.Provider.Commit
 		}
 		current := delivered != nil && delivered.ID == job.ID
-		if pullRequest != nil && (latest || selected || gitLabID == job.ID || current) {
+		if pullRequest != nil && (latest || selected || linkedID == job.ID || current) {
 			requests := h.resultReviews(ctx, job)
 			*pullRequest = requests[0]
 			pullRequest.additional = requests[1:]

@@ -2,12 +2,13 @@ package restapi
 
 import (
 	"encoding/json"
-	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
 
 func TestNoPublishTicket(t *testing.T) {
@@ -66,6 +67,17 @@ func noPublishClaim(h http.Handler, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRecorder()
 	h.ServeHTTP(r, req)
 	return r
+}
+
+func TestNoPublishAccessBeforeValidation(t *testing.T) {
+	h, _ := ticketHandler(t)
+	ticket := createTicket(t, h, "private", `{"repository":"widget","task":"Plan","start":false}`)
+	for _, body := range []string{`{"repository":"widget","task":"Plan","no_publish":null}`, `{"repository":"widget","task":"Plan","no_publish":true,"update_of":"first"}`} {
+		r := keyedRequest(h, "POST", "/v1/threads/"+ticket.Thread.ID+"/jobs", body, namedPrincipalToken("bob"), "test")
+		if r.Code != 404 {
+			t.Errorf("expected hidden ticket, got %d: %s", r.Code, r.Body)
+		}
+	}
 }
 
 func TestNoPublishDraftAndNotebook(t *testing.T) {
@@ -146,8 +158,105 @@ func TestNoPublishApprovalLeavesOpenPR(t *testing.T) {
 	if !strings.Contains(res.Body.String(), "Changes to 1 project file were not published.") || !strings.Contains(res.Body.String(), `"can_accept":true`) || strings.Contains(res.Body.String(), `"can_merge":true`) {
 		t.Fatal("wrong result or approval option", res.Code)
 	}
+	lines := threadLines(t, res.Body.Bytes())
+	if len(lines) != 1 || lines[0].Group != "changed" || lines[0].Kind != "pull_request" || lines[0].Number != 21 || lines[0].State != "open" {
+		t.Errorf("lost earlier pull request: %+v", lines)
+	}
+	if !strings.Contains(res.Body.String(), `"review":{"state":"waiting"`) {
+		t.Error("missing live review on the earlier card")
+	}
 	if r := f.merge(t, alice, true); r.Code != 200 || f.github.puts.Load() != 0 {
 		t.Fatal("approval must accept only", r.Code)
+	}
+}
+
+func (test *handInTest) noPublishRun() (postgresHTTPWorkerClaim, string) {
+	test.Helper()
+	source, _, err := test.store.AdmitSessionThreadAs("origin", "alice", restjobs.Request{Repository: "widget", Task: "Plan", Agent: "pi", NoPublish: true})
+	if err != nil {
+		test.Fatal(err)
+	}
+	body := `{"claim_id":"design","worker_id":"http-worker","boot_id":"http-boot","repositories":["widget"],"ready_agents":["pi"],"thread_sessions":true,"hand_in":true}`
+	r := noPublishClaim(test.h, body)
+	var claim postgresHTTPWorkerClaim
+	if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &claim) != nil {
+		test.Fatal("claim", r.Code)
+	}
+
+	return claim, source.Thread.ID
+}
+
+func TestPostgresNoPublishHandIn(t *testing.T) {
+	test := newHandInTest(t)
+	claim, id := test.noPublishRun()
+	target, _, err := test.store.CreateTicketAs("existing", "alice", restjobs.Ticket{Repository: "widget", Task: "Existing", Sessions: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := []restjobs.HandInFile{give(test.h.ticketAssetID(id), "Product", "Continue @Product"), give(test.h.ticketAssetID(target.Thread.ID), "Product", "Continue"), give("", "Product", "New")}
+	answer := test.finished(claim, files...)
+	test.restart()
+	test.finished(claim, files...)
+	all := test.tickets("")
+	if len(all) != 3 {
+		t.Fatal(answer)
+	}
+	for _, s := range all {
+		want := 1
+		if s.Thread.ID == id {
+			want = 2
+		}
+		if len(s.Jobs) != want || !s.Jobs[want-1].Request.NoPublish {
+			t.Errorf("%s: expected %d runs with no publication, got %d; %s", s.Thread.Task, want, len(s.Jobs), answer)
+		}
+		if replies, err := test.store.ThreadReplies(t.Context(), s.Thread.ID); err != nil || len(replies) != 0 {
+			t.Errorf("hand-in comment started a mention reply: %v", err)
+		}
+	}
+}
+
+func TestPostgresNoPublishHandInCannotStartCorrection(t *testing.T) {
+	test := newHandInTest(t)
+	claim, _ := test.noPublishRun()
+	target, _, err := test.store.CreateTicketAs("pair", "alice", restjobs.Ticket{Task: "Build", Repository: "widget", Sessions: true, Criteria: []string{"Works"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := target.Thread.ID
+	pair, err := test.store.StartTicketSteps(id, "start", "alice", false, "builder", "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := test.store.Cancel(pair.Job.ID); err != nil {
+		t.Fatal(err)
+	}
+	answer := test.finished(claim, give(test.h.ticketAssetID(id), "Product", "Try again"))
+	after, err := test.store.GetThread(id)
+	if err != nil || len(after.Jobs) != 1 || !strings.Contains(answer, "only a person") {
+		t.Fatalf("hand-in changed a stopped pair: %s (%v)", answer, err)
+	}
+}
+
+func TestPostgresNoPublishNotebookHandIn(t *testing.T) {
+	for _, home := range []string{"folder", "database"} {
+		t.Run(home, func(t *testing.T) {
+			test := newHandInTest(t)
+			claim, id := test.noPublishRun()
+			// A hand-in is confined to the source alias. Change its kind before finish.
+			if home == "folder" {
+				test.h.folders.sync(folderSyncRequest{WorkerID: "http-worker", BootID: "http-boot", Projects: []FolderProject{{Name: "widget", Title: "Widget", State: "ready", Kind: "notebook", Versioned: true}}})
+			} else {
+				if err := test.store.CreateNotebook(t.Context(), "widget", "Widget"); err != nil {
+					t.Fatal(err)
+				}
+				test.h.keepNotebooksIn(test.store)
+			}
+			answer := test.finished(claim, give("", "Product", "Take notes"))
+			made := test.tickets(id)
+			if len(made) != 1 || len(made[0].Jobs) != 1 || made[0].Jobs[0].Request.NoPublish {
+				t.Errorf("notebook must run normally: %s", answer)
+			}
+		})
 	}
 }
 

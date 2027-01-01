@@ -1981,7 +1981,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	// Keep the original Worker evidence for retry comparison. Only the answer people read includes the list.
 	if plan != nil {
-		if err := s.assignHandInTx(ctx, tx, a.JobID, plan); err != nil {
+		if err := s.assignHandInTx(ctx, tx, a.JobID, noPublish, plan); err != nil {
 			return err
 		}
 		plan.AddList(&evidence, plan.Results)

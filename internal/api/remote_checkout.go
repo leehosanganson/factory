@@ -1,7 +1,6 @@
 package restapi
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -42,8 +41,9 @@ func (h *Handler) remoteCheckout(w http.ResponseWriter, r *http.Request, store R
 		writeNotFound(w)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
+	// The Worker bounds the clone by its job timeout. The HTTP server's short
+	// write deadline would otherwise cut off large pack files.
+	ctx := r.Context()
 	origin := "https://github.com/" + p.Repository + ".git"
 	var req *http.Request
 	switch r.Header.Get("Factory-Git-Read") {
@@ -59,6 +59,7 @@ func (h *Handler) remoteCheckout(w http.ResponseWriter, r *http.Request, store R
 		writeNotFound(w)
 		return
 	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	req.SetBasicAuth("x-access-token", token)
 	req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
 	client := http.Client{Transport: h.github.client.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

@@ -16,7 +16,7 @@ import (
 // Let Git speak smart HTTP without putting Worker credentials in the Git
 // process or checkout. Close the private endpoint before starting the agent.
 func (c *remoteWorkerClient) cloneForReading(ctx context.Context, claim remoteWorkerClaim, path string) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -64,6 +64,9 @@ func (c *remoteWorkerClient) cloneForReading(ctx context.Context, claim remoteWo
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
 	if err := restprovider.CloneForReading(ctx, "http://"+listener.Addr().String()+prefix, project.BaseBranch, path); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errors.New("cannot read project")
 	}
 	return nil
