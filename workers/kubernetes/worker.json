@@ -1,0 +1,39 @@
+{
+  "name": "Kubernetes",
+  "for": "People who already have a cluster",
+  "system": {
+    "name": "Alpine Linux",
+    "version": "3.25",
+    "where": "in one Pod"
+  },
+  "processors": [
+    "amd64",
+    "arm64"
+  ],
+  "sandbox": {
+    "each_job": "no",
+    "words": "All jobs share the Worker's Pod, so an agent can read every project in it"
+  },
+  "agents": {
+    "Claude Code": "2.1.358",
+    "Codex": "0.180.0",
+    "Gemini CLI": "0.74.1",
+    "OpenCode": "1.19.6",
+    "Pi": "1.12.0"
+  },
+  "images": [
+    {
+      "name": "factory-worker",
+      "target": "agent-worker",
+      "base": "node:24-alpine3.25",
+      "user": "65532:65532",
+      "runs_agents": true,
+      "tools": {
+        "bash": "5.3",
+        "docker-cli": "29",
+        "git": "2.56",
+        "node": "24"
+      }
+    }
+  ]
+}

@@ -20,6 +20,7 @@ Read only what your task needs.
 | How to manage tickets, projects and goals for someone | [Connect an agent](docs/features/connected-agents.md) |
 | How to start with Factory: install a server, then add computers | [Start with Factory](docs/features/start.md), then [Add a computer](docs/features/add-a-computer.md) |
 | How to change or update a server | [Docker Compose](docs/features/docker-compose.md), [Kubernetes](docs/features/kubernetes.md), [NixOS](docs/features/nixos-server.md) |
+| Which Workers there are, and what is in each | [Workers](workers/README.md), then the [contract](workers/CONTRACT.md) between a Worker and the server |
 | The settings of a Worker and its agents | [Worker reference](docs/features/rest-worker.md), [Workers with Nix](docs/features/nix-worker.md) |
 | How to change the code and open a pull request | [Contributing](CONTRIBUTING.md), then the rules below |
 
@@ -79,6 +80,7 @@ Actionable code-review findings belong in `docs/to-fix.md` only when a code revi
 - `desktop/` — the desktop client.
 - `deploy/`, `nix/`, `packaging/` — Compose, Kubernetes and Nix setup, and packages.
 - `e2e/` — tests of the whole system in Docker.
+- `workers/` — descriptions of the Workers that Factory offers, which `internal/workerfolder` compares with the files and images.
 - `.agents/skills/` — agent procedures and workflow guidance.
 - `docs/features/` — descriptions of what works today.
 - `docs/ux/` — the style direction.

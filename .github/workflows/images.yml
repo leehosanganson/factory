@@ -117,10 +117,12 @@ jobs:
             target: controller
           - name: factory-worker
             target: agent-worker
+            worker: true
           - name: factory-ui
             target: web
           - name: factory-sandbox-agent
             target: sandbox-agent
+            worker: true
         platform:
           - arch: amd64
             runner: ubuntu-latest
@@ -183,6 +185,23 @@ jobs:
           DIGEST: ${{ steps.build.outcome == 'success' && steps.build.outputs.digest || steps.retry.outputs.digest }}
           ARCH: ${{ matrix.platform.arch }}
         run: echo "${DIGEST:?the build gave no digest}" > "$RUNNER_TEMP/$ARCH"
+
+      # The pushed image has no tag yet, so a false description stops it before anyone can get it.
+      - name: Set up Go for the check of the Worker images
+        if: needs.prepare.outputs.push == 'true' && matrix.image.worker
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Compare the image with its description in workers/
+        if: needs.prepare.outputs.push == 'true' && matrix.image.worker
+        env:
+          NAME: ${{ matrix.image.name }}
+          ARCH: ${{ matrix.platform.arch }}
+        run: |
+          image="$REGISTRY/$NAME@$(cat "$RUNNER_TEMP/$ARCH")"
+          docker pull --quiet "$image"
+          make workers-image-check WORKER_IMAGES="$NAME=$image"
 
       - name: Upload digest
         if: needs.prepare.outputs.push == 'true'

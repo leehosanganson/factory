@@ -27,6 +27,9 @@ let
     };
   };
 
+  # The checks below show what the modules do. This is what the descriptions say about it.
+  eachJob = folder: (lib.importJSON (../../workers + "/${folder}/worker.json")).sandbox.each_job;
+
   storeSecret = toString (pkgs.writeText "not-a-secret" "placeholder");
 
   darwinWith = secretFile: darwinWithSettings (settings secretFile);
@@ -295,6 +298,8 @@ let
     "the host sandbox evaluates on ARM Linux" = evaluates (
       serverOn "aarch64-linux" "factory.home.arpa" hostSandbox
     );
+    "workers/linux/worker.json says that the sandbox is optional" = eachJob "linux" == "optional";
+    "workers/mac/worker.json says that there is no sandbox" = eachJob "mac" == "no";
     "darwin refuses the host sandbox" =
       lib.length (
         failedAssertions
