@@ -425,3 +425,60 @@ func TestCheckWithoutAModelUsesCodexsOwn(t *testing.T) {
 		t.Fatal("a model without a provider passed")
 	}
 }
+
+func TestQuotaExhaustedClassification(t *testing.T) {
+	cases := []struct {
+		name   string
+		script string
+		want   string
+	}{
+		{"usage limit curly apostrophe", `echo 'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:45 PM.' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"quota exceeded", `echo 'Quota exceeded. Check your plan and billing details.' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"insufficient_quota JSON", `echo 'unexpected status 429 Too Many Requests: {"error":{"code":"insufficient_quota","message":"You exceeded your current quota"}}' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"usage_limit_reached with epoch", `echo '{"error":{"code":"usage_limit_reached","resets_at":1776000000}}' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"api key spend limit", `echo 'Your API key has reached its spend limit.' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"workspace out of credits", `echo 'Your workspace is out of credits. Add credits to continue.' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"workspace spend cap", `echo 'You hit your spend cap set in your workspace. Increase your spend cap to continue.' >&2; exit 1`, harness.ReasonQuotaExhausted},
+		{"usage not included", `echo 'To use Codex with your ChatGPT plan, upgrade to Plus: https://chatgpt.com/explore/plus.' >&2; exit 1`, harness.ReasonUnknown},
+		{"usage_not_included code", `echo '429 usage_not_included' >&2; exit 1`, harness.ReasonUnknown},
+		{"per-minute quota", `echo '429 Quota exceeded for requests per minute. Retry in 15s' >&2; exit 1`, harness.ReasonUnknown},
+		{"model outside the plan", `echo '429 Quota exceeded for metric: generate_content_free_tier_requests, limit: 0' >&2; exit 1`, harness.ReasonUnknown},
+		{"short 429 rate limit", `echo 'unexpected status 429 Too Many Requests: Rate limit reached. Please try again in 20s.' >&2; exit 1`, harness.ReasonUnknown},
+		{"server overloaded", `echo 'Selected model is at capacity. Please try a different model.' >&2; exit 1`, harness.ReasonUnknown},
+		{"high demand", `echo 'We’re currently experiencing high demand, which may cause temporary errors.' >&2; exit 1`, harness.ReasonUnknown},
+		{"answer mentions quota", replyWith("The repository docs mention Quota exceeded and insufficient_quota.") + `echo 'The repository docs mention Quota exceeded and insufficient_quota.'; exit 1`, harness.ReasonUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeCodex(t, tc.script+"\n")
+			t.Setenv("CODEX_API_KEY", "k")
+			err := Runner{Executable: exe, Model: "gpt-6.2-sol"}.Validate(context.Background(), Provider)
+			var failure harness.ValidationError
+			if !errors.As(err, &failure) || failure.Reason != tc.want {
+				t.Fatalf("Validate = %v, want reason %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunReportsOnlyAUsedUpPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		want         error
+	}{
+		{"failed turn", startedThread + `echo '{"type":"turn.failed","error":{"message":"You’ve hit your usage limit. Try again later."}}'; exit 1`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"error event", startedThread + `echo '{"type":"error","message":"Quota exceeded. Check your plan and billing details."}'; exit 1`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"rejected sign-in", startedThread + `echo '{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized"}}'; exit 1`, errors.New("Codex did not complete successfully")},
+		{"answer", startedThread + `echo '{"type":"item.completed","item":{"type":"agent_message","text":"Quota exceeded"}}'; exit 1`, errors.New("Codex did not complete successfully")},
+		{"tool output", startedThread + `echo '{"type":"item.completed","item":{"type":"command_execution","aggregated_output":"Quota exceeded"}}'; exit 1`, errors.New("Codex did not complete successfully")},
+		{"stderr", startedThread + `echo 'Quota exceeded' >&2; exit 1`, errors.New("Codex did not complete successfully")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeCodex(t, tc.script+"\n")
+			_, err := Runner{Executable: exe}.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false))
+			if err == nil || err.Error() != tc.want.Error() {
+				t.Fatalf("Run = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}

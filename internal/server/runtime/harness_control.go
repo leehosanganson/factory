@@ -131,7 +131,13 @@ func (c *remoteWorkerClient) sendAgentReport(ctx context.Context, report harness
 		report = report.withoutCapabilities()
 	}
 	hasCapabilities := slices.ContainsFunc(report.Agents, func(agent harnessAgentReport) bool { return len(agent.Capabilities) > 0 })
+	hasQuotaReason := slices.ContainsFunc(report.Agents, func(agent harnessAgentReport) bool { return agent.Reason == harness.ReasonQuotaExhausted })
 	status, err := c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	if hasQuotaReason && err != nil && status == http.StatusBadRequest {
+		report = report.withoutQuotaReason()
+		*reply = restapi.WorkerHarnessReply{}
+		status, err = c.do(ctx, http.MethodPost, "/v1/worker/harness", report, reply)
+	}
 	rejectedCapabilities := hasCapabilities && err != nil && status == http.StatusBadRequest
 	if rejectedCapabilities {
 		report = report.withoutCapabilities()
@@ -220,6 +226,16 @@ func (r harnessAgentsReport) withoutIsolation() harnessAgentsReport {
 	r.Agents = slices.Clone(r.Agents)
 	for i := range r.Agents {
 		r.Agents[i].Isolation = ""
+	}
+	return r
+}
+
+func (r harnessAgentsReport) withoutQuotaReason() harnessAgentsReport {
+	r.Agents = slices.Clone(r.Agents)
+	for i := range r.Agents {
+		if r.Agents[i].Reason == harness.ReasonQuotaExhausted {
+			r.Agents[i].Reason = harness.ReasonUnknown
+		}
 	}
 	return r
 }

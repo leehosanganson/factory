@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leehosanganson/factory/internal/harness"
 	"github.com/leehosanganson/factory/internal/harness/gemini"
 	"github.com/leehosanganson/factory/internal/sandbox"
 )
@@ -577,6 +578,21 @@ func TestAgentModeResumesFromReturnedState(t *testing.T) {
 	returned := filepath.Join(second.bundle.Dir, "state", "claude-config", "projects", "session.jsonl")
 	if readText(t, returned) != "turn\nturn\n" {
 		t.Fatal("the resumed run did not continue the returned state")
+	}
+}
+
+func TestAgentFailureReasonNamesOnlyAUsedUpPlan(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want sandbox.Reason
+	}{
+		{harness.ValidationError{Reason: harness.ReasonQuotaExhausted}, harness.ReasonQuotaExhausted},
+		{harness.ValidationError{Reason: harness.ReasonAuthenticationRejected}, sandbox.ReasonAgentFailed},
+		{errors.New("agent failed"), sandbox.ReasonAgentFailed},
+	} {
+		if got := agentFailureReason(tc.err); got != tc.want {
+			t.Errorf("agentFailureReason(%v) = %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }
 

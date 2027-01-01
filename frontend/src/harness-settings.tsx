@@ -33,6 +33,7 @@ const failureMessages: Record<string, (service: string, model: string, keyBox: b
   authentication_rejected: (service) => `${service} rejected the login or key. Replace the key or sign in again.`,
   model_unavailable: (service, model, _keyBox, editingKey) => `${service} does not offer ${model}.` + (editingKey ? '' : ' Pick another model.'),
   provider_unreachable: () => 'Check the network connection and service address.',
+  quota_exhausted: () => "The AI service's limit is reached. Try again later or choose another agent.",
   timeout: () => 'The test timed out. Try again.',
   unknown_provider: () => 'Unknown AI service. Choose another or check the name.',
 };

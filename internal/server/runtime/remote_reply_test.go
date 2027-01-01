@@ -23,6 +23,7 @@ import (
 type replyRunner struct {
 	t         *testing.T
 	text, dir string
+	err       error
 }
 
 func (r *replyRunner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
@@ -31,15 +32,22 @@ func (r *replyRunner) Run(ctx context.Context, task harness.Task) (harness.Reply
 	if _, ok := ctx.Deadline(); !ok || err != nil || len(entries) != 0 || !task.TextOnly || task.Resume || task.StateDir != "" || task.Prompt != "thread only" || task.ReplyLimit != 1024 {
 		r.t.Fatalf("unexpected task %+v: %v %v", task, entries, err)
 	}
-	return harness.Reply{Text: r.text}, os.WriteFile(filepath.Join(r.dir, "unexpected"), []byte("not a result"), 0600)
+	return harness.Reply{Text: r.text}, errors.Join(r.err, os.WriteFile(filepath.Join(r.dir, "unexpected"), []byte("not a result"), 0600))
 }
 
 func TestRemoteReplyAttemptFinishesOnlyText(t *testing.T) {
 	for _, tc := range []struct {
-		text   string
-		status restjobs.Status
-	}{{"hello", restjobs.StatusSucceeded}, {"  \n", restjobs.StatusFailed}} {
-		t.Run(string(tc.status), func(t *testing.T) {
+		name, text string
+		err        error
+		status     restjobs.Status
+		failure    restjobs.Failure
+	}{
+		{"answer", "hello", nil, restjobs.StatusSucceeded, ""},
+		{"empty", "  \n", nil, restjobs.StatusFailed, ""},
+		{"used-up plan", "", harness.ValidationError{Reason: harness.ReasonQuotaExhausted}, restjobs.StatusFailed, restjobs.FailureQuota},
+		{"other failure", "", errors.New("agent failed"), restjobs.StatusFailed, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			base, err := serverResultsBase()
 			if err != nil {
@@ -63,13 +71,13 @@ func TestRemoteReplyAttemptFinishesOnlyText(t *testing.T) {
 			claim.Job.Request.Reply = true
 			claim.Job.Request.Task = "thread only"
 			config := restserver.RemoteWorkerConfig{VerificationChecks: [][]string{{"touch", marker}}, ProjectsFolder: t.TempDir(), Limits: restserver.RemoteWorkerLimits{JobTimeout: "10s", HarnessOutputBytes: 1024}}
-			runner := &replyRunner{t: t, text: tc.text}
+			runner := &replyRunner{t: t, text: tc.text, err: tc.err}
 			heartbeat := make(chan remoteHeartbeatResult, 1)
 			heartbeat <- remoteHeartbeatResult{}
 			if err := answerRemoteReply(context.Background(), context.Background(), func() {}, heartbeat, config, client, claim, runner); err != nil {
 				t.Fatal(err)
 			}
-			if finished.Status != tc.status || finished.Evidence.Reply != strings.TrimSpace(tc.text) || len(finished.Evidence.Checks) != 0 || len(finished.Evidence.Changes) != 0 || finished.Evidence.AwaitingAnswer != nil || finished.Publication != nil || publisher.calls != 0 || len(client.folderPublished) != 0 {
+			if finished.Status != tc.status || finished.Evidence.Failure != tc.failure || finished.Evidence.Reply != strings.TrimSpace(tc.text) || len(finished.Evidence.Checks) != 0 || len(finished.Evidence.Changes) != 0 || finished.Evidence.AwaitingAnswer != nil || finished.Publication != nil || publisher.calls != 0 || len(client.folderPublished) != 0 {
 				t.Fatalf("unexpected result %+v", finished)
 			}
 			if filepath.Dir(runner.dir) != base {
@@ -304,8 +312,11 @@ say "$answer"
 	if finished.Status != restjobs.StatusSucceeded || finished.Evidence.Reply != "current first" {
 		t.Fatalf("finish %+v", finished)
 	}
-	if finished := p.reply("exit 1\n", ""); finished.Status != restjobs.StatusFailed || finished.Evidence.Reply != "" {
+	if finished := p.reply("exit 1\n", ""); finished.Status != restjobs.StatusFailed || finished.Evidence.Reply != "" || finished.Evidence.Failure != "" {
 		t.Fatalf("a failed agent: %+v", finished)
+	}
+	if finished := p.reply(`echo '{"type":"turn.failed","error":{"message":"Quota exceeded. Check your plan and billing details."}}'; exit 1`+"\n", ""); finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != restjobs.FailureQuota {
+		t.Fatalf("a used-up plan: %+v", finished)
 	}
 }
 

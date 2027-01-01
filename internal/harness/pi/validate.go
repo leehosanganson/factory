@@ -37,7 +37,7 @@ func (r Runner) Validate(ctx context.Context) error {
 		return errors.New("a provider and model belong together")
 	}
 	output := &harness.BoundedCapture{Max: maxDiagnosticBytes}
-	err := runPi(ctx, r.Sandbox, r.Executable, r.ExtraEnv, output, append(args, "Reply only OK.")...)
+	err := runPi(ctx, r.Sandbox, r.Executable, r.ExtraEnv, io.Discard, output, append(args, "Reply only OK.")...)
 	if err == nil {
 		return nil
 	}
@@ -52,7 +52,7 @@ func ListModels(ctx context.Context, sb *hostsandbox.Sandbox, executable string)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	output := &harness.BoundedCapture{Max: maxModelListBytes}
-	if err := runPi(ctx, sb, executable, nil, output, "--list-models"); err != nil {
+	if err := runPi(ctx, sb, executable, nil, output, output, "--list-models"); err != nil {
 		return "", errors.New("model list unavailable")
 	}
 	return output.String(), nil
@@ -65,7 +65,7 @@ func environment(extra []string) []string {
 }
 
 // runPi executes Pi from an empty scratch directory with a minimal environment.
-func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extraEnv []string, output io.Writer, args ...string) error {
+func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extraEnv []string, stdout, stderr io.Writer, args ...string) error {
 	dir, err := os.MkdirTemp("", "factory-model-check-")
 	if err != nil {
 		return errors.New("validation unavailable")
@@ -74,8 +74,8 @@ func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extr
 	cmd := sb.Command(ctx, hostsandbox.Job{WorkDir: dir, StateDir: dir, ReadOnly: loginPaths(), Executable: executable}, executable, args...)
 	cmd.Dir = dir
 	cmd.Env = environment(extraEnv)
-	cmd.Stdout = output
-	cmd.Stderr = output
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		if errors.Is(err, syscall.ESRCH) {
@@ -90,6 +90,8 @@ func runPi(ctx context.Context, sb *hostsandbox.Sandbox, executable string, extr
 var (
 	authRejectedStatus = regexp.MustCompile(`\b40[13]\b`)
 	modelMissingStatus = regexp.MustCompile(`\b404\b`)
+	allowanceReached   = regexp.MustCompile(`reached (?:your monthly|today's) [^\n]*?(?:allowance|limit)`)
+	quotaExceeded      = regexp.MustCompile(`(?:^|[^a-z0-9_])quota exceeded\b`)
 )
 
 // classifyFailure maps Pi diagnostics to a fixed reason. Order favors the most specific cause.
@@ -98,6 +100,8 @@ func classifyFailure(output string, timedOut bool) string {
 	switch {
 	case timedOut || strings.Contains(text, "context deadline"):
 		return harness.ReasonTimeout
+	case isQuotaExhausted(output):
+		return harness.ReasonQuotaExhausted
 	case strings.Contains(text, "failed to resolve api key"):
 		return harness.ReasonCredentialsUnavailable
 	case strings.Contains(text, "unknown provider"):
@@ -110,6 +114,27 @@ func classifyFailure(output string, timedOut bool) string {
 		return harness.ReasonProviderUnreachable
 	}
 	return harness.ReasonUnknown
+}
+
+func isQuotaExhausted(text string) bool {
+	text = strings.ToLower(text)
+	if containsAny(text,
+		"you have hit your chatgpt usage limit",
+		"usage_limit_reached",
+		"insufficient_quota",
+		"out of budget",
+		"gousagelimiterror",
+		"freeusagelimiterror",
+		"monthly usage limit reached",
+		"subscription_sharing_usage_limit_exceeded",
+		"subscription_sharing_workplace_individual_usage_limit_exceeded",
+		"monthly google ai ultra allowance reached",
+		"credit balance is too low",
+		"credit balance too low",
+	) {
+		return true
+	}
+	return allowanceReached.MatchString(text) || quotaExceeded.MatchString(text) && !strings.Contains(text, "token_quota_exceeded") && !harness.ShortLimit(text) && !harness.ZeroLimit(text)
 }
 
 func containsAny(text string, needles ...string) bool {

@@ -98,3 +98,12 @@ func TestPublicJobKeepsEmptyCheckList(t *testing.T) {
 		t.Fatalf("public job = %s, %v", data, err)
 	}
 }
+
+func TestQuotaAndServiceFailureMessages(t *testing.T) {
+	if got, want := FailureQuota.Reason(), "The AI service's limit is reached. Try again later or choose another agent."; got != want {
+		t.Fatalf("FailureQuota.Reason() = %q, want %q", got, want)
+	}
+	if got, want := FailureService.Reason(), "The AI service refused the request."; got != want {
+		t.Fatalf("FailureService.Reason() = %q, want %q", got, want)
+	}
+}

@@ -532,6 +532,7 @@ func TestSandboxValidateSendsOnlyTheJobAndMapsTheReason(t *testing.T) {
 	}{
 		{succeeded(""), nil},
 		{sandboxResult{status: sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: harness.ReasonAuthenticationRejected}}, harness.ValidationError{Reason: harness.ReasonAuthenticationRejected}},
+		{sandboxResult{status: sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: harness.ReasonQuotaExhausted}}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
 		{sandboxResult{status: sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}}, harness.ValidationError{Reason: harness.ReasonUnknown}},
 	} {
 		var sent []string

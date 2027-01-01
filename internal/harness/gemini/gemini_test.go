@@ -593,3 +593,60 @@ func chmod(t *testing.T, path string, mode os.FileMode) {
 		t.Fatal(err)
 	}
 }
+
+func TestQuotaExhaustedClassification(t *testing.T) {
+	cases := []struct {
+		name   string
+		script string
+		want   string
+	}{
+		{"daily quota exhausted", `echo '{"error":{"type":"TerminalQuotaError","message":"You have exhausted your daily quota on this model."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"exhausted capacity", `echo '{"error":{"message":"You have exhausted your capacity on this model."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"monthly spending cap", `echo '{"error":{"message":"Your project has exceeded its monthly spending cap. Please go to AI Studio at https://ai.studio/spend to manage your project spend cap."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"model outside the plan", `echo '{"error":{"message":"429 RESOURCE_EXHAUSTED: Quota exceeded for metric: generate_content_free_tier_requests, limit: 0"}}'; exit 1`, harness.ReasonUnknown},
+		{"terminal error with a zero limit", `echo '{"error":{"type":"TerminalQuotaError","message":"Quota exceeded, limit: 0"}}'; exit 1`, harness.ReasonUnknown},
+		{"per-minute quota", `echo '{"error":{"message":"429 Quota exceeded for requests per minute. Retry in 15s"}}'; exit 1`, harness.ReasonUnknown},
+		{"per-minute capacity", `echo '{"error":{"type":"TerminalQuotaError","message":"You have exhausted your capacity on this model. Retry in 15s"}}'; exit 1`, harness.ReasonUnknown},
+		{"cloudcode QUOTA_EXHAUSTED", `echo '{"error":{"message":"QUOTA_EXHAUSTED on cloudcode-pa.googleapis.com"}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"insufficient credits", `echo '{"error":{"message":"INSUFFICIENT_G1_CREDITS_BALANCE"}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"short 429 retryable", `echo '{"error":{"type":"RetryableQuotaError","message":"429 RESOURCE_EXHAUSTED: Please retry in 15s."}}'; exit 1`, harness.ReasonUnknown},
+		{"overloaded 503", `echo '{"error":{"message":"503 UNAVAILABLE: The model is overloaded. Please try again later."}}'; exit 1`, harness.ReasonUnknown},
+		{"server capacity exhausted not user quota", `echo '{"error":{"type":"TerminalQuotaError","message":"MODEL_CAPACITY_EXHAUSTED: no capacity available"}}'; exit 1`, harness.ReasonUnknown},
+		{"limit decimal not zero", `echo '{"error":{"message":"rate limit: 0.5 requests per second"}}'; exit 1`, harness.ReasonUnknown},
+		{"response text mentioning quota is ignored", replyJSON("Repository docs say: You have exhausted your daily quota on this model.") + `exit 1`, harness.ReasonUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeGemini(t, tc.script+"\n")
+			err := runner(exe).Validate(context.Background(), Provider)
+			var failure harness.ValidationError
+			if !errors.As(err, &failure) || failure.Reason != tc.want {
+				t.Fatalf("Validate = %v, want reason %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunReportsOnlyAUsedUpPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		want         error
+	}{
+		{"error on stdout", sessionFromArgs + `printf '{\n  "session_id": "%s",\n  "error": {"type": "TerminalQuotaError", "message": "You have exhausted your daily quota on this model."}\n}\n' "$sid"; exit 0`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"error on stderr", sessionFromArgs + `head -c 20000 /dev/zero | tr '\0' x >&2; printf '[ERROR] {\n  "session_id": "%s",\n  "error": {"type": "TerminalQuotaError", "message": "You have exhausted your daily quota on this model."}\n}\n' "$sid" >&2; exit 1`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"rejected key", sessionFromArgs + `printf '[ERROR] {\n  "session_id": "%s",\n  "error": {"type": "Error", "message": "401 API key not valid"}\n}\n' "$sid" >&2; exit 1`, errors.New("Gemini did not complete successfully")},
+		{"answer", replyJSON("You have exhausted your daily quota on this model.") + "exit 1", errors.New("Gemini did not complete successfully")},
+		{"tool output", sessionFromArgs + `echo 'Error executing tool run_shell_command: You have exhausted your daily quota on this model.' >&2; exit 1`, errors.New("Gemini did not complete successfully")},
+		{"tool output before another error", sessionFromArgs + `echo 'Error executing tool run_shell_command: You have exhausted your daily quota on this model.' >&2; printf '[ERROR] {\n  "session_id": "%s",\n  "error": {"type": "Error", "message": "503 UNAVAILABLE"}\n}\n' "$sid" >&2; exit 1`, errors.New("Gemini did not complete successfully")},
+		{"fatal tool error", sessionFromArgs + `printf '[ERROR] {\n  "session_id": "%s",\n  "error": {"type": "FatalToolExecutionError", "message": "Error executing tool write_file: You have exhausted your daily quota on this model."}\n}\n' "$sid" >&2; exit 1`, errors.New("Gemini did not complete successfully")},
+		{"error of another session", sessionFromArgs + `printf '[ERROR] {\n  "session_id": "%s",\n  "error": {"type": "TerminalQuotaError", "message": "You have exhausted your daily quota on this model."}\n}\n' "other" >&2; exit 1`, errors.New("Gemini did not complete successfully")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeGemini(t, tc.script+"\n")
+			_, err := runner(exe).Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false))
+			if err == nil || err.Error() != tc.want.Error() {
+				t.Fatalf("Run = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}

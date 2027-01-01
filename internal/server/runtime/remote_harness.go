@@ -109,6 +109,8 @@ func harnessFailure(err error) restjobs.Failure {
 		switch service.Reason {
 		case harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable:
 			return restjobs.FailureService
+		case harness.ReasonQuotaExhausted:
+			return restjobs.FailureQuota
 		case harness.ReasonTimeout:
 			return restjobs.FailureTimeout
 		}

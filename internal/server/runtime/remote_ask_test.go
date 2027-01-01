@@ -182,6 +182,7 @@ func TestFailedThreadReasons(t *testing.T) {
 	}{
 		{context.DeadlineExceeded, restjobs.FailureTimeout},
 		{harness.ValidationError{Reason: harness.ReasonAuthenticationRejected}, restjobs.FailureService},
+		{harness.ValidationError{Reason: harness.ReasonQuotaExhausted}, restjobs.FailureQuota},
 	} {
 		finished := newAskThread(t).run(remoteErrorRunner{err: tc.err})
 		if finished.Status != restjobs.StatusFailed || finished.Evidence.Failure != tc.want || finished.Evidence.Reply != "" {

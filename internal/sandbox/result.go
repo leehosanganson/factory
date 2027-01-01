@@ -68,7 +68,7 @@ const (
 var failureReasons = map[Reason]bool{
 	ReasonAgentFailed: true, ReasonResultTooLarge: true, ReasonTokenInChanges: true, ReasonStopped: true,
 	harness.ReasonUnknownProvider: true, harness.ReasonCredentialsUnavailable: true, harness.ReasonAuthenticationRejected: true,
-	harness.ReasonModelUnavailable: true, harness.ReasonProviderUnreachable: true, harness.ReasonTimeout: true, harness.ReasonUnknown: true,
+	harness.ReasonModelUnavailable: true, harness.ReasonProviderUnreachable: true, harness.ReasonQuotaExhausted: true, harness.ReasonTimeout: true, harness.ReasonUnknown: true,
 }
 
 // ValidationReason maps a harness validation failure to a Reason.

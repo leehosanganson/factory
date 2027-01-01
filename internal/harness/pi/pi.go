@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,16 +144,31 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 		cmd.Stdout = &stream
 	}
 	cmd.Stderr = task.Log
-	if err := harness.RunStarted(cmd, task.Started); err != nil {
+	stderr := &harness.BoundedCapture{Max: maxDiagnosticBytes}
+	if task.TextOnly {
+		// Without events, Pi prints an error here and only the answer on stdout.
+		cmd.Stderr = stderr
+		if task.Log != nil {
+			cmd.Stderr = io.MultiWriter(task.Log, stderr)
+		}
+	}
+	runErr := harness.RunStarted(cmd, task.Started)
+	stream.Flush()
+	if runErr != nil {
 		if ctx.Err() != nil {
 			return harness.Reply{}, ctx.Err()
 		}
+		if isQuotaExhausted(failure + stderr.String()) {
+			return harness.Reply{}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}
+		}
 		return harness.Reply{}, errors.New("Pi did not complete successfully")
 	}
-	stream.Flush()
 	if failure != "" {
 		if task.Log != nil {
 			_, _ = fmt.Fprintln(task.Log, failure)
+		}
+		if isQuotaExhausted(failure) {
+			return harness.Reply{}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}
 		}
 		return harness.Reply{}, errors.New("Pi did not complete successfully")
 	}
