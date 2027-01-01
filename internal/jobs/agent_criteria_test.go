@@ -24,6 +24,29 @@ import (
 	"unicode/utf8"
 )
 
+func TestPublicationCriteria(t *testing.T) {
+	for _, checked := range []bool{true, false} {
+		lines, err := initialCriteria([]string{`Show "3" | limits`, "Restart"}, "alice", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines[0].Checked, lines[1].Checked = true, checked
+		a := AttemptHandle{criteria: newCriteriaRun("t", lines, "pi")}
+		lines[0].Text = "new edit"
+		p := "private hint\nopen other \"not a criterion\"" + a.CriteriaPrompt()
+		got := PublicationCriteria(p)
+		if len(got) != 2 || got[0] != `Show "3" | limits` || got[1] != "Restart" {
+			t.Fatal(got)
+		}
+		if len(PublicationCriteria(p+"private hint")) != 0 {
+			t.Fatal("malformed suffix")
+		}
+	}
+	if len(PublicationCriteria("open other \"not a criterion\"")) != 0 || len(PublicationCriteria("")) != 0 {
+		t.Fatal("invented a criterion")
+	}
+}
+
 func TestAgentCriteriaPrompt(t *testing.T) {
 	if (AttemptHandle{}).CriteriaPrompt() != "" {
 		t.Fatal("changed empty prompt")

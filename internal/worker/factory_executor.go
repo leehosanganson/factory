@@ -390,7 +390,8 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	completedChecks := 0
 	checkRunner := &recordingCheckRunner{}
 	agent := e.agent(workflowConfig, append([]string(nil), e.env...), capture)
-	criteria, format := restjobs.CriteriaInstructions(attempt.CriteriaPrompt() + job.AgentPrompt)
+	claimPrompt := attempt.CriteriaPrompt() + job.AgentPrompt
+	criteria, format := restjobs.CriteriaInstructions(claimPrompt)
 	var report restjobs.CriteriaReport
 	if runner, ok := agent.(workflow.Runner); ok && format.Prompt != "" {
 		final := workflow.NewBoundedOutputWriter(jobCtx, nil, e.server.Limits.HarnessOutput)
@@ -509,6 +510,7 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	if e.provider != nil {
 		failure = restjobs.FailurePublish
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, NoChecksReason: noChecksReason}
+		change.SetRequirements(restjobs.PublicationCriteria(claimPrompt), nil)
 		if source := job.Request.IssueProvenance; source != nil && source.Tracker == "github" && e.providerName() == restjobs.ProviderGitHub {
 			change.SourceRepository, change.IssueNumber = source.SourceRepository, source.IssueNumber
 		}

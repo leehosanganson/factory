@@ -288,7 +288,7 @@ func (f *handInFolder) prompt(notebook bool) string {
 	}
 	text := ""
 	if f.publish {
-		text = "If this project has pull request rules (check CONTRIBUTING and the pull request template), write the title on the first line and the description below it in " + f.seen + "/" + sandbox.PullRequestFile + ". Use {number} for the request's own number. Do not claim tests you did not run.\n\n"
+		text = "If this project has pull request rules (check CONTRIBUTING and the pull request template), write the title on the first line and the description below it in " + f.seen + "/" + sandbox.PullRequestFile + ". Use {number} for the request's own number. Follow CONTRIBUTING's evidence table: one row per requirement, how tried, what was seen, result and lasting test or why none. Name gaps. Do not claim tests you did not run.\n\n"
 	}
 	if !f.comment {
 		text += "For proof, put sample-data images or clips in " + f.seen + "/evidence/. In report table rows use ![caption](evidence/name.png) or [Video: caption](evidence/name.webm).\n\n"

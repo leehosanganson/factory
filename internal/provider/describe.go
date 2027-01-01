@@ -48,6 +48,7 @@ type Change struct {
 	SourceRepository      string
 	IssueNumber           int
 	AgentTitle, AgentBody string
+	Requirements          []Requirement `json:"requirements,omitempty"`
 }
 
 // issueReference is the issue as GitHub links it across repositories, such as acme/widget#12, or an empty
@@ -149,7 +150,7 @@ func (c Change) CommitMessage() string {
 func (c Change) Summary() string {
 	if c.AgentTitle != "" {
 		text := strings.ReplaceAll(c.AgentBody, "<!-- factory-job:", "&lt;!-- factory-job:")
-		return clip(strings.TrimSpace(c.agentHeader()+"\n\n"+text), maxSummaryBytes)
+		return c.withRequirements(strings.TrimSpace(c.agentHeader() + "\n\n" + text))
 	}
 	var body strings.Builder
 	if reply := strings.TrimSpace(c.Reply); reply != "" {
@@ -165,7 +166,7 @@ func (c Change) Summary() string {
 	if len(c.Files) > 0 {
 		body.WriteString("\n## What changed\n\n" + changedSentence(c.Files, c.FilesTruncated) + "\n")
 	}
-	return clip(body.String()+c.checks()+"\n---\n\n"+c.notice(), maxSummaryBytes)
+	return c.withRequirements(body.String() + c.checks() + "\n---\n\n" + c.notice())
 }
 
 func (c Change) agentHeader() string {

@@ -134,7 +134,17 @@ Describe the pull request with these sections:
 - **How to verify** — list the commands or steps a reviewer can use to verify the change, with results where available.
 - **End-to-end test evidence** — record relevant end-to-end tests performed and their results. If none apply or could be run, say so and explain briefly; do not claim tests that were not run.
 
-Prove every requirement of the issue in **End-to-end test evidence**. Use one row for each user story check and each line of "Done when": the requirement, how you tried it in the running app, what you saw, and the test that [keeps it true](#every-requirement-keeps-a-test). A line about documentation or tests needs only a link, no picture and no test of its own. Copy the requirement word for word, so that a reviewer can compare it with the issue.
+Prove every requirement of the issue in **End-to-end test evidence**. Use one row for each user story check and each line of "Done when": the requirement, how you tried it in the running app, what you saw, and the test that [keeps it true](#every-requirement-keeps-a-test). Copy the requirement word for word, so that a reviewer can compare it with the issue. If the issue has no written requirements, say so and check the promises in **What changed** instead. Without an issue, explain why under **GitHub Issue** and list the promises under **What changed**; the table is then optional.
+
+Use the [template](.github/PULL_REQUEST_TEMPLATE.md). For **Done**, fill every cell. Give a real observation, not “works” or “tests pass”. For documentation or tests, link the change and explain why it needs no test of its own. Otherwise use **Not done**, **Not checked** or **Not in this pull request** and name the gap. Do not use `Closes #123` until every row is Done. For example, with `Part of #123`:
+
+| Requirement | How it was tried | What was seen | Result | Test that keeps it true |
+| --- | --- | --- | --- | --- |
+| The Worker’s page names its limit | Opened at 390 and 1440 pixels | [Screenshots](https://example.org/limit.png): “Up to 3 at once” | Done | limit.spec.ts |
+| The limit survives a restart | Restarted the test server | `limit: 3` after restart | Done | TestRestart |
+| Reasons why nothing starts | – | Part 3 | Not in this pull request | – |
+
+Escape a pipe with `\|` and use `<br>` for a line break. The check reads the current description, not comments, ignores issue numbers and closing words inside code, and checks the format, not the truth of the observation. Update older open descriptions too.
 
 - Something you can see: add a screenshot of the finished result. Show phone and desktop when the layout differs.
 - Something that happens in steps or moves: add a short video of the whole step, about 5 to 20 seconds, that ends with the result.

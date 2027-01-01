@@ -37,4 +37,47 @@ for proof in 'All tests pass.' '[Test run](https://example.org/run/1)' $'\n## De
 done
 fails 'fix(ui): proof in another section #42' "${body/No picture: only a server rule./}"$'\n<!--\nNo picture: hidden\n-->\n'
 fails 'fix(ui): template left empty #42' "$(cat "$(git rev-parse --show-toplevel)/.github/PULL_REQUEST_TEMPLATE.md")"
+title='feat(worker): show the limit #42'
+linked=${body/None./Part of #1139}
+header=$'| Requirement | How it was tried | What was seen | Result | Test that keeps it true |\n| --- | --- | --- | --- | --- |\n'
+first='| The Worker page names its limit | Opened at 390 and 1440 | ![Up to 3](https://example.org/a) | Done | limit.spec.ts |'
+second='| The limit survives a restart | Restarted | `limit: 3`<br>before \| after | DONE | TestRestart |'
+example="$linked$header$first"$'\n'"$second"$'\n'
+closed=${example/Part of/cLoSeS}
+fails "$title" "$linked"
+fails "$title" "$linked$header"
+fails "$title" "${body/None./}"
+fails "$title" "${body/A./}"
+passes "$title" "${closed//$'\n'/$'\r\n'}"
+passes "$title" "${closed/No picture: only a server rule./}"
+passes "$title" "${example/Part of/No written requirements. Part of}"
+fails "$title" "$linked<!--$header$first-->"
+fails "$title" "$linked"$'```\n'"$header$first"$'\n```'
+fails "$title" "${linked/Part of #1139/https:\/\/github.com\/org\/repo\/issues\/1}"
+for result in 'Not done' 'Not checked' 'Not in this pull request'; do
+  gap="| Reasons why nothing starts | – | Part 3 | $result | – |"
+  passes "$title" "$example$gap"
+  fails "$title" "$closed$gap"
+  fails "$title" "$example$gap"$'\n\nFixes org/repo#2'
+done
+for result in '**Done**' 'Done.' '✅ Done' '<br>Done'; do
+  passes "$title" "${closed/| Done |/| $result |}"
+done
+gap='| Later part | – | – | **Not  done** | – |'
+passes "$title" "$example$gap"
+fails "$title" "$closed$gap"
+passes "$title" "$example$gap"$'\n\nDo not write `Closes #123` yet.\n\n```text\nFixes #7\n```'
+fails "$title" "$example$gap"$'\n\nCloses GH-7'
+passes "$title" "$body"$'\n\nThe colour is #333.\n\n```text\n43e3575 feat (#1306)\n```'
+passes "$title" "${closed/A./A sign such as \`<!--\` stays text.}"
+passes "$title" "${closed/A./\`\`\`x\`\`\` is code.}"
+for cell in '' '<!-- hidden -->' '<br>' 'works' 'Tests pass.' '–'; do
+  fails "$title" "$linked$header| X | Tried | $cell | Done | TestX |"
+  fails "$title" "$linked$header| X | Tried | output: 3 | Done | $cell |"
+done
+fails "$title" "$linked$header| X | | Output | Done | Test |"
+fails "$title" "$linked$header| X | Tried | Output | Maybe | Test |"
+if message=$(PR_TITLE=$title PR_BODY="${closed/TestRestart/}" PR_NUMBER=42 "$check" 2>&1) || ! grep -iq 'row 2' <<<"$message"; then
+  echo 'FAIL: expected the missing test to name row 2' >&2; exit 1
+fi
 echo 'All pull request format tests passed.'

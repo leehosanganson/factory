@@ -20,22 +20,99 @@ else
   if ! [[ $PR_TITLE =~ ^($types)\([a-z0-9][a-z0-9._/-]*\)!?:\ [^[:space:]].*\ \#$PR_NUMBER$ ]]; then
     problems+=("The title must be 'type(slice): description #$PR_NUMBER', with type one of ${types//|/, } (not test), a lower-case slice, and this pull request's number at the end.")
   fi
-  for section in 'What changed' 'Why' 'GitHub Issue' 'How to verify' 'End-to-end test evidence'; do
-    if ! grep -Eiq "^#{1,6}[[:space:]]+$section[[:space:]]*$" <<<"$PR_BODY"; then
-      problems+=("The description needs a '## $section' section.")
-    fi
-  done
-  # Comments come from the template and prove nothing.
-  evidence=$(perl -0pe 's/<!--.*?-->//gs' <<<"${PR_BODY//$'\r'/}" | awk '
-    /^[ \t]*(```|~~~)/ {fenced = !fenced}
-    !fenced && /^#+[ \t]/ {
-      match($0, /^#+/)
-      if (tolower($0) ~ /^#+[ \t]+end-to-end test evidence[ \t]*$/) {level = RLENGTH; next}
-      if (RLENGTH <= level) level = 0
-    }
-    level')
-  if ! grep -Eiq '!\[[^]]*\]\([^)]+\)|<(img|video)[[:space:]]|https://github\.com/user-attachments/assets/|https://[^[:space:]]+\.(png|jpe?g|gif|webp|mp4|webm|mov)|\[[^]]*(video|recording|film|clip|demo|walkthrough|screencast|screenshot|picture)[^]]*\]\(https://[^)]+\)|^([-*][[:space:]]+)?No picture:[[:space:]]*[^[:space:]<]' <<<"$evidence"; then
-    problems+=("'End-to-end test evidence' needs a screenshot or a short video of each finished requirement. If there is nothing to see, add the line 'No picture: <reason>'.")
+  # Read untrusted Markdown as data, including on edits and forks.
+  if ! errors=$(python3 - <<'PY'
+import os
+import re
+
+code = r'^[ \t]*(`{3,}|~{3,})[^\n`]*\n.*?^[ \t]*\2[`~]*[ \t]*$|(?<!`)(`+)(?!`)[^\n]+?(?<!`)\3(?!`)'
+# A comment sign inside code is text.
+body = re.sub('(' + code + r')|<!--.*?(?:-->|\Z)', lambda m: m[1] or '', os.environ['PR_BODY'].replace('\r', ''), flags=re.S | re.M)
+# GitHub reads no issue numbers or closing words in code.
+prose = re.sub('(' + code + ')', ' ', body, flags=re.S | re.M)
+sections = {}
+active = {}
+fence = ''
+for line in body.splitlines():
+    if fence:
+        if re.fullmatch(r'\s*' + fence + fence[0] + r'*\s*', line):
+            fence = ''
+        continue
+    block = re.match(r'\s*(`{3,}|~{3,})[^`]*$', line)
+    if block:
+        fence = block[1]
+        continue
+    heading = re.fullmatch(r'(#{1,6})\s+(.+?)\s*', line)
+    if heading:
+        level = len(heading[1])
+        active = {k: v for k, v in active.items() if k < level}
+        active[level] = sections.setdefault(heading[2].lower(), [])
+        line = ''
+    for lines in active.values():
+        lines.append(line.strip())
+
+errors = []
+for name in ['What changed', 'Why', 'GitHub Issue', 'How to verify', 'End-to-end test evidence']:
+    if name.lower() not in sections:
+        errors.append(f"The description needs a '## {name}' section.")
+
+proof = sections.get('end-to-end test evidence', [])
+media = r'!\[[^]]*\]\([^)]+\)|<(img|video)\s|https://github\.com/user-attachments/assets/|https://\S+\.(png|jpe?g|gif|webp|mp4|webm|mov)|\[[^]]*(video|recording|film|clip|demo|walkthrough|screencast|screenshot|picture)[^]]*\]\(https://[^)]+\)'
+if not re.search(media + r'|^([-*]\s+)?No picture:\s*[^\s<]', '\n'.join(proof), re.I | re.M):
+    errors.append("'End-to-end test evidence' needs a screenshot, short video or 'No picture: <reason>'.")
+
+def cells(line):
+    return [c.strip().lower() for c in re.split(r'(?<!\\)\|', line.removeprefix('|').removesuffix('|'))]
+
+def empty(value):
+    if re.search(media, value, re.I):
+        return False
+    value = re.sub(r'<[^>]*>|&nbsp;', '', value).strip(' \t.*_~-–—`')
+    return value in ('', 'works', 'tests pass', 'all tests passed', 'n/a', 'tbd')
+
+issue = r'(?:(?<!&)#\d+\b|\bGH-\d+\b|https?://github\.com/[^/\s]+/[^/\s]+/issues/\d+\b)'
+closing = re.search(r'\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?\s+(?:[\w.-]+/[\w.-]+)?' + issue, prose, re.I)
+named = '\n'.join(sections.get('github issue', []))
+if not any(not empty(line) for line in sections.get('github issue', [])):
+    errors.append('Name the GitHub issue or explain why there is none.')
+if not any(not empty(line) for line in sections.get('what changed', [])):
+    errors.append('List the promises under What changed.')
+if closing or re.search(issue, named, re.I):
+    columns = ['requirement', 'how it was tried', 'what was seen', 'result', 'test that keeps it true']
+    table = False
+    row = 0
+    for i, line in enumerate(proof):
+        if cells(line) == columns and i+1 < len(proof):
+            rule = cells(proof[i+1])
+            table = len(rule) == len(columns) and all(re.fullmatch(':?-+:?', c) for c in rule)
+            continue
+        if not table or not line or '|' not in line:
+            table = False
+            continue
+        if i and cells(proof[i-1]) == columns:
+            continue
+        row += 1
+        values = cells(line)
+        if len(values) != len(columns):
+            errors.append(f'Row {row} needs five cells. Escape pipes with \\|.')
+            continue
+        result = re.sub(r'[^a-z]+', ' ', re.sub(r'<[^>]*>|&nbsp;', ' ', values[3])).strip()
+        if result not in ('done', 'not done', 'not checked', 'not in this pull request'):
+            errors.append(f'Row {row} needs Done, Not done, Not checked or Not in this pull request as its Result.')
+        if closing and result != 'done':
+            errors.append(f'Cannot close the issue. Row {row} is {result or "missing a result"}.')
+        for j in ([0, 1, 2, 4] if result == 'done' else [0]):
+            if empty(values[j]):
+                errors.append(f'Row {row} needs {columns[j].capitalize()}.')
+    if not row:
+        errors.append('End-to-end test evidence needs the requirement table from the template and at least one row.')
+for error in errors:
+    print(error)
+PY
+  ); then
+    problems+=("Could not check the description.")
+  elif [[ -n $errors ]]; then
+    problems+=("$errors")
   fi
 fi
 
