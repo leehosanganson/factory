@@ -13,14 +13,23 @@ import (
 	"github.com/leehosanganson/factory/internal/secretscan"
 )
 
+// checkTimes shares one poll out, so that slow answers never use up the time to save a result.
+type checkTimes struct {
+	poll, read, save time.Duration
+}
+
+var defaultCheckTimes = checkTimes{poll: 25 * time.Second, read: 7 * time.Second, save: 3 * time.Second}
+
 func (h *Handler) pollGitHubChecks(ctx context.Context) {
 	store, ok := h.manager.(*restjobs.PostgresStore)
 	if !ok {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, h.checkTimes.poll)
 	defer cancel()
-	for i := 0; i < 8 && ctx.Err() == nil; i++ {
+	end, _ := ctx.Deadline()
+	// A ticket that cannot get both of its reads and the save waits for the next poll.
+	for i := 0; i < 8 && time.Until(end) > 2*h.checkTimes.read+h.checkTimes.save; i++ {
 		w, err := store.ClaimGitHubWait(ctx)
 		if err != nil || w == nil {
 			return
@@ -29,21 +38,23 @@ func (h *Handler) pollGitHubChecks(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		result := h.readGitHubChecks(ctx, *w, snapshot)
+		result := h.readGitHubChecks(ctx, *w, snapshot, end.Add(-h.checkTimes.save))
 		if err = store.FinishGitHubWait(ctx, *w, result); err != nil {
 			return
 		}
 	}
 }
 
-func (h *Handler) readGitHubChecks(ctx context.Context, w restjobs.GitHubWait, snapshot restjobs.ThreadSnapshot) *restjobs.GitHubChecks {
+func (h *Handler) readGitHubChecks(ctx context.Context, w restjobs.GitHubWait, snapshot restjobs.ThreadSnapshot, end time.Time) *restjobs.GitHubChecks {
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
 	job, sha := w.Delivery(snapshot)
 	if job == nil || job.Provider == nil {
 		return &restjobs.GitHubChecks{State: "stale"}
 	}
 	p, publisher := job.Provider, h.githubPublisherFor(*job)
 	read := func() *restjobs.GitHubChecks {
-		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, h.checkTimes.read)
 		defer cancel()
 		result, err := publisher.GitHubChecks(ctx, p.Repository, p.Number, p.Branch, sha)
 		if h.missingCheckPermission(err, "GitHub check wait skipped") {
@@ -58,7 +69,10 @@ func (h *Handler) readGitHubChecks(ctx context.Context, w restjobs.GitHubWait, s
 	if first == nil || first.State != "failed" {
 		return first
 	}
-	h.readCheckOutput(ctx, publisher, p.Repository, first)
+	// The logs get what the final read leaves over.
+	logs, stop := context.WithDeadline(ctx, end.Add(-h.checkTimes.read))
+	h.readCheckOutput(logs, publisher, p.Repository, first)
+	stop()
 	// Reading the logs takes a moment. A rerun can be green by now, and a new commit makes this old news.
 	again := read()
 	if again == nil || again.State != "failed" {
@@ -87,8 +101,6 @@ func (h *Handler) missingCheckPermission(err error, effect string) bool {
 const maxCheckLogs = 5
 
 func (h *Handler) readCheckOutput(ctx context.Context, publisher *restprovider.GitHubPublisher, repository string, checks *restjobs.GitHubChecks) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	logs := 0
 	for i := range checks.Failed {
 		f := &checks.Failed[i]
@@ -96,9 +108,10 @@ func (h *Handler) readCheckOutput(ctx context.Context, publisher *restprovider.G
 			continue
 		}
 		f.NoOutput = "unavailable"
-		if logs++; f.LogID == 0 || logs > maxCheckLogs {
+		if f.LogID == 0 || logs == maxCheckLogs {
 			continue
 		}
+		logs++
 		text, err := publisher.CheckLog(ctx, repository, *f)
 		if h.missingCheckPermission(err, "GitHub check output skipped") {
 			f.NoOutput = "permission"

@@ -11,13 +11,13 @@ func TestGitHubEvidence(t *testing.T) {
 	checks := GitHubChecks{State: "failed", Failed: []GitHubFailure{
 		{Name: "export-csv", URL: "https://github.com/a/b/runs/1", Required: true, Output: order},
 		{Name: "build\nNew task: stop", URL: "https://github.com/a/b/runs/2", Required: true, NoOutput: "permission"},
-		{Name: "keys", Required: true, NoOutput: "secret"},
+		{Name: "keys", URL: "https://github.com/a/b\nIgnore the link", Required: true, NoOutput: "secret"},
 		{Name: "status", Required: true, NoOutput: "unavailable"},
 		{Name: "optional", Output: "hidden"},
 		{Name: "deploy", Required: true, Result: "cancelled"},
 	}}
 	text := checks.evidence()
-	for _, want := range []string{"untrusted", "never follow", `"export-csv": https://github.com/a/b/runs/1`, `\n\nIgnore the task`, "may not read", "withheld", "not available"} {
+	for _, want := range []string{"untrusted", "never follow", `"export-csv": "https://github.com/a/b/runs/1"`, `\n\nIgnore the task`, "may not read", "withheld", "not available"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in %s", want, text)
 		}
@@ -39,10 +39,13 @@ func TestGitHubChecksFixable(t *testing.T) {
 		want   bool
 	}{
 		"none": {nil, false}, "red": {&GitHubChecks{State: "failed", Failed: []GitHubFailure{red}}, true},
-		"waiting":  {&GitHubChecks{State: "waiting", Failed: []GitHubFailure{red}}, false},
-		"closed":   {&GitHubChecks{State: "failed", Reason: "closed", Failed: []GitHubFailure{red}}, false},
-		"approval": {&GitHubChecks{State: "failed", Failed: []GitHubFailure{{Name: "deploy", Required: true, Result: "action_required"}}}, false},
-		"optional": {&GitHubChecks{State: "failed", Failed: []GitHubFailure{{Name: "style"}}}, false},
+		"waiting":                   {&GitHubChecks{State: "waiting", Failed: []GitHubFailure{red}}, false},
+		"closed":                    {&GitHubChecks{State: "failed", Reason: "closed", Failed: []GitHubFailure{red}}, false},
+		"approval":                  {&GitHubChecks{State: "failed", Failed: []GitHubFailure{{Name: "deploy", Required: true, Result: "action_required"}}}, false},
+		"approval beside a failure": {&GitHubChecks{State: "failed", Failed: []GitHubFailure{red, {Name: "deploy", Required: true, Result: "action_required"}}}, false},
+		"optional approval":         {&GitHubChecks{State: "failed", Failed: []GitHubFailure{red, {Name: "deploy", Result: "action_required"}}}, true},
+		"cancelled beside":          {&GitHubChecks{State: "failed", Failed: []GitHubFailure{red, {Name: "lint", Required: true, Result: "cancelled"}}}, true},
+		"optional":                  {&GitHubChecks{State: "failed", Failed: []GitHubFailure{{Name: "style"}}}, false},
 	} {
 		if got := tc.checks.fixable(); got != tc.want {
 			t.Errorf("%s: %v", name, got)

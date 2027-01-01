@@ -55,7 +55,8 @@ export function cardReason(thread: Thread) {
     switch (thread.github_check_state) {
       case 'waiting': return 'Waiting for GitHub';
       case 'offline': return 'GitHub does not answer';
-      case 'failed': return thread.github_failed?.length ? `${failedChecks(thread.github_failed)} failed` : 'GitHub check failed';
+      // Without a failed check it is the closed pull request that holds the ticket up.
+      case 'failed': return thread.github_failed?.length ? `${failedChecks(thread.github_failed)} failed` : 'Pull request closed';
       case 'stale': return 'Check out of date';
     }
   }

@@ -28,7 +28,7 @@ type fakeGitHub struct {
 	checks     string
 	required   string // one more required check
 	runs       string // the whole list of check runs; SHA stands for the head
-	log        string // the log of every GitHub Actions job; empty refuses the permission
+	log        string // the log of every GitHub Actions job, where JOB stands for its number; empty refuses the permission
 	onLog      func()
 	checkReads int
 	head       string
@@ -90,7 +90,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`)
 			return
 		}
-		http.Redirect(w, r, "http://"+r.Host+"/signed-log", http.StatusFound)
+		http.Redirect(w, r, "http://"+r.Host+"/signed-log?job="+strings.Split(r.URL.Path, "/")[6], http.StatusFound)
 	case r.URL.Path == "/signed-log":
 		if r.Header.Get("Authorization") != "" {
 			w.WriteHeader(400) // The file store must not see the token.
@@ -99,7 +99,7 @@ func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.onLog != nil {
 			f.onLog()
 		}
-		fmt.Fprint(w, f.log)
+		fmt.Fprint(w, strings.ReplaceAll(f.log, "JOB", r.URL.Query().Get("job")))
 	case r.Method == http.MethodGet && r.URL.Path == "/repos/example/widget/pulls/21":
 		if f.onRead != nil {
 			f.onRead()

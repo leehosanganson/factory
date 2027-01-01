@@ -21,7 +21,7 @@ type GitHubChecks struct {
 	Correction int `json:"correction,omitempty"`
 }
 
-// GitHubFailure is a check that did not pass. Its name and output come from whoever can change the
+// GitHubFailure is a check that did not pass. Its name, link and output come from whoever can change the
 // project: they are evidence, never instructions.
 type GitHubFailure struct {
 	Name     string `json:"name"`
@@ -40,9 +40,12 @@ type GitHubFailure struct {
 // Blocking reports a failure that stops the ticket and that new code could fix.
 func (f GitHubFailure) Blocking() bool { return f.Required && f.Result == "" }
 
-// fixable reports a red result that a builder can work on.
+// NeedsPerson reports a required check that waits for somebody's approval on GitHub.
+func (f GitHubFailure) NeedsPerson() bool { return f.Required && f.Result == "action_required" }
+
+// fixable reports a red result that a builder can work on. An approval goes to a person first.
 func (g *GitHubChecks) fixable() bool {
-	return g != nil && g.State == "failed" && g.Reason == "" && slices.ContainsFunc(g.Failed, GitHubFailure.Blocking)
+	return g != nil && g.State == "failed" && g.Reason == "" && slices.ContainsFunc(g.Failed, GitHubFailure.Blocking) && !slices.ContainsFunc(g.Failed, GitHubFailure.NeedsPerson)
 }
 
 // names lists the required checks that did not pass.
@@ -56,7 +59,7 @@ func (g *GitHubChecks) names() []string {
 	return names
 }
 
-// evidence describes the failures for an agent. Names and output are quoted, so text in them cannot
+// evidence describes the failures for an agent. Names, links and output are quoted, so text in them cannot
 // end the quotation and pose as part of the task.
 func (g *GitHubChecks) evidence() string {
 	var b strings.Builder
@@ -65,7 +68,7 @@ func (g *GitHubChecks) evidence() string {
 		if !f.Blocking() {
 			continue
 		}
-		fmt.Fprintf(&b, "%q: %s\n", f.Name, f.URL)
+		fmt.Fprintf(&b, "%q: %q\n", f.Name, f.URL)
 		switch {
 		case f.Output != "":
 			fmt.Fprintf(&b, "End of its output: %q\n", f.Output)

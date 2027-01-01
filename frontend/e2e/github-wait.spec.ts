@@ -180,6 +180,22 @@ test('a closed pull request and a cancelled check are not repairs', async ({ pag
   await expect(line).toContainText('Waiting for GitHub');
 });
 
+test('an approval on GitHub shows beside a failed check', async ({ page }) => {
+  const data = ticket('failed');
+  data.thread.steps[1] = { ...data.thread.steps[1], github_checks: { state: 'failed', failed: [{ name: 'deploy', url: run, required: true, result: 'action_required' }, tests] } } as never;
+  await openReview(page, data);
+  await expect(review(page).locator('.failed-check')).toHaveText(['deploy needs approval on GitHub', /^export-csv failed/]);
+});
+
+test('a pull request closed during the wait says so on the ticket and its card', async ({ page }) => {
+  const data = ticket('failed');
+  data.thread.steps[1] = { ...data.thread.steps[1], github_checks: { state: 'failed', reason: 'closed' } } as never;
+  await openReview(page, data);
+  await expect(review(page).locator('.ticket-steps')).toContainText('Pull request closed');
+  await page.evaluate(() => { location.hash = '#workbench'; });
+  await expect(page.getByRole('article').filter({ hasText: 'Export orders as CSV' }).locator('.ticket-reason')).toHaveText('Pull request closed');
+});
+
 test('Board cards name the repair and the failed check without a button', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const mock = await openReview(page, repair());

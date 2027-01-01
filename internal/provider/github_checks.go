@@ -129,9 +129,31 @@ func (r *checkResults) record(name string, app int64, state, link string, log in
 	}
 }
 
-// Keep the list short enough for a ticket. Required checks go first, and the state never depends on the list.
+// checkLink accepts a plain address on GitHub. A commit status can carry any text as its address.
+func checkLink(link string) bool {
+	if len(link) > 2048 || strings.ContainsFunc(link, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return false
+	}
+	to, err := url.Parse(link)
+	return err == nil && to.Scheme == "https" && to.Host == "github.com" && to.User == nil
+}
+
+// rank puts first what decides about a correction: a person's approval forbids it, a failure needs it.
+func rank(f restjobs.GitHubFailure) int {
+	switch {
+	case f.NeedsPerson():
+		return 0
+	case f.Blocking():
+		return 1
+	case f.Required:
+		return 2
+	}
+	return 3
+}
+
+// Keep the list short enough for a ticket. What is cut off ranks last, so it never changes the decision.
 func (r *checkResults) list(name, link string, failure restjobs.GitHubFailure) {
-	if !strings.HasPrefix(link, "https://github.com/") {
+	if !checkLink(link) {
 		link = r.link
 	}
 	if runes := []rune(name); len(runes) > 200 {
@@ -139,12 +161,9 @@ func (r *checkResults) list(name, link string, failure restjobs.GitHubFailure) {
 	}
 	failure.Name, failure.URL = name, link
 	failed := r.result.Failed
-	at := len(failed)
-	if failure.Required {
-		at = 0
-		for at < len(failed) && failed[at].Required {
-			at++
-		}
+	at := 0
+	for at < len(failed) && rank(failed[at]) <= rank(failure) {
+		at++
 	}
 	failed = slices.Insert(failed, at, failure)
 	r.result.Failed = failed[:min(len(failed), 20)]
@@ -257,9 +276,10 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 	if len(r.seen) < len(required) && r.result.State != "failed" {
 		r.result.State = "waiting"
 	}
+	// A wait looks again in a minute, so the first answer is fresh enough for it.
+	latest := pr
 	if r.result.State != "waiting" {
-		latest, err := readHead()
-		if err != nil {
+		if latest, err = readHead(); err != nil {
 			return nil, err
 		}
 		if latest.Head.SHA != sha {
@@ -268,10 +288,11 @@ func (g *GitHubPublisher) GitHubChecks(ctx context.Context, repo string, number 
 		if latest.Base.Ref != pr.Base.Ref {
 			return nil, errCheckResponse
 		}
-		// Deleting the branch also closes the pull request.
-		if r.result.State == "failed" && latest.State == "closed" {
-			r.result.Reason = "closed"
-		}
+	}
+	// Checks can stay unfinished for ever on a closed pull request, so a person decides, whatever they say.
+	// Deleting the branch closes it too. A green one that was merged goes on to its review, which completes it.
+	if latest.State == "closed" && !(latest.Merged && r.result.State == "passed") {
+		r.result.State, r.result.Reason = "failed", "closed"
 	}
 	return &r.result, nil
 }
