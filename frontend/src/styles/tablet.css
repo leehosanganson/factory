@@ -22,9 +22,10 @@
 }
 
 @media screen and (width >= 941px) and (any-pointer: coarse) {
-  .workbench { --shell-gap: calc(max(var(--space-2), env(safe-area-inset-top)) + max(var(--space-2), env(safe-area-inset-bottom))); --sidebar-width: calc(clamp(168px, 15vw, 208px) + env(safe-area-inset-left)); margin-right: max(var(--space-2), env(safe-area-inset-right)); margin-block: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-bottom)); }
+  .workbench { --shell-gap: calc(max(var(--space-2), env(safe-area-inset-top)) + max(var(--space-2), env(safe-area-inset-bottom))); --sidebar-width: calc(clamp(200px, 15vw, 208px) + env(safe-area-inset-left)); margin-right: max(var(--space-2), env(safe-area-inset-right)); margin-block: max(var(--space-2), env(safe-area-inset-top)) max(var(--space-2), env(safe-area-inset-bottom)); }
   .sidebar { padding: max(6px, env(safe-area-inset-top)) var(--space-2) max(6px, env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left)); gap: 2px; }
-  .sidebar .project-nav { margin-top: var(--space-1); }
+  /* Room for one whole project between the faded edges of the list, also in a short window. */
+  .sidebar .project-nav { margin-top: var(--space-1); min-height: 160px; }
   .sidebar .project-nav-list { gap: 0; }
   .workbench main:has(> .calendar-page) { margin-bottom: 0; }
   .workbench .calendar-month, .workbench .calendar-week { height: calc(100dvh - var(--page-head-height, 61px) - var(--shell-gap) - var(--space-3)); }

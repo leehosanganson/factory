@@ -7,7 +7,7 @@ import { useAnnounce } from './announcer';
 import { findPages, NotebookError, type PageResult, type PageSearch } from './notebook-api';
 import { pageHref } from './notebook-links';
 import { InstallApp } from './install-app';
-import { Sheet, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
+import { Sheet, layerOpen, modalOpen, useLayer, useOutsidePointer, useShortcut } from './layer';
 import { compactNavigation } from './layout';
 import { useNarrowScreen } from './phone-fold';
 import { Icon, IconButton, Tooltip, type IconName } from './icons';
@@ -72,7 +72,7 @@ function ProjectLinks({ projects, active, shown, onOpen, folded }: { folded: boo
   </div>;
 }
 
-function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer, folded, fold }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void; folded: boolean; fold: ReactNode }) {
+function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOut, showHelp, closeDrawer, folded }: Omit<Props, 'role' | 'projects' | 'activeProject' | 'unread' | 'onNewRequest' | 'onNewProject' | 'onSwitchTheme'> & { showHelp: () => void; closeDrawer: () => void; folded: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const wrapper = useRef<HTMLDivElement>(null);
@@ -85,7 +85,6 @@ function AccountMenu({ pages, current, theme, passwordLogin, signInOff, onSignOu
     {pages.filter(([, , , place]) => place === 'foot').map(([key, label, hash]) => <a key={key} aria-label={label} href={`#${hash}`} aria-current={current === key || (key === 'harness' && (current === 'users' || current === 'agents')) ? 'page' : undefined} onClick={closeDrawer}>
       <span className="nav-icon"><Icon name={pageIcons[key]} /></span>{folded ? <Tooltip label={label}/> : label}
     </a>)}
-    {fold}
     <button aria-label="Your account" className="quiet account-trigger" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
       <span className="nav-icon"><Icon name="person" /></span>{folded ? <Tooltip label="Your account"/> : <>Your account<Icon name="chevronDown" /></>}
     </button>
@@ -265,10 +264,15 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
       document.removeEventListener('keydown', command);
     };
   }, []);
+  const phone = useNarrowScreen(compactNavigation);
+  const sidebarFold = useFold('sidebar');
+  const folded = !phone && sidebarFold.folded;
+  useShortcut('[', () => { if (!phone && !layerOpen()) sidebarFold.toggle(); });
   const commands: Command[] = pages.map(([, name, hash]) => ({ navigation: true, name, run: () => { location.hash = hash; } }));
   commands.push({ name: 'New ticket', run: onNewRequest },
     { name: 'Switch theme', run: onSwitchTheme },
     { name: 'Keyboard shortcuts', run: showHelp });
+  if (!phone) commands.push({ name: sidebarFold.label, run: sidebarFold.toggle });
   if (onNewProject) commands.push({ name: 'New project', run: onNewProject });
   if (!signInOff) commands.push({ name: 'Sign out', run: onSignOut });
   for (const { href, name, mark } of projects) commands.push({ href, name, mark, run: () => { location.hash = href; } });
@@ -276,7 +280,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     {panel === 'commands' && <CommandMenu role={role} projects={projects} commands={commands} close={dismiss} />}
     {panel === 'help' && <Sheet open className="confirm-layer shortcuts" labelledBy="shortcut-title" onClose={dismiss}>
       <h2 id="shortcut-title">Keyboard shortcuts</h2>
-      {Object.keys(shortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
+      {Object.keys(shortcuts).filter(action => !phone || action !== 'Fold sidebar').map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Notes</h3>
       {Object.keys(editorShortcuts).map(action => <p key={action}>{action} <Kbd action={action} /></p>)}
       <h3>Project canvas</h3>
@@ -285,9 +289,6 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     </Sheet>}
   </>;
   useProjectPalette(projects.map(({ mark }) => mark.id));
-  const phone = useNarrowScreen(compactNavigation);
-  const sidebarFold = useFold('sidebar');
-  const folded = !phone && sidebarFold.folded;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!phone) setOpen(false);
@@ -297,13 +298,13 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
     const count = key === 'inbox' ? unread : 0;
     return count > 0 && <span className="count-badge" aria-hidden="true" data-count={count} />;
   }
+  // The keys keep these controls, and so the focus, when folding changes their order.
+  const home = <a key="home" className="brand" href="/ui" aria-label="Factory home">Factory</a>;
+  const search = <IconButton key="search" icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>;
   const sidebar = (
     <aside className="sidebar" data-folded={folded || undefined} aria-label="Workspace navigation">
+      <div className="sidebar-heading">{phone ? [home, <IconButton key="close" icon="close" label="Close menu" onClick={close} />] : folded ? [sidebarFold.button, search] : [home, search, sidebarFold.button]}</div>
       <div className="sidebar-scroll">
-        <div className="sidebar-heading">
-          <a className="brand" href="/ui" aria-label="Factory home">{folded ? <Tooltip label="Factory home"/> : 'Factory'}</a>
-          {phone ? <IconButton icon="close" label="Close menu" onClick={close} /> : <IconButton icon="search" label="Search Factory" onClick={() => setPanel('commands')}/>}
-        </div>
         {!phone && <button id="new-request" aria-label="New ticket" className="new-request page-create" aria-haspopup="dialog" onClick={onNewRequest}><span className="nav-icon"><Icon name="plus" /></span>{folded ? <Tooltip label="New ticket"/> : 'New ticket'}</button>}
         <nav aria-label="Pages">
           {pages.filter(([, , , place]) => !place).map(([key, label, hash]) => (
@@ -319,7 +320,7 @@ export function AppShell({ role, pages, projects, activeProject, unread, current
           <ProjectLinks folded={folded} projects={projects} active={activeProject} shown={!phone || open} onOpen={close} />
         </nav>}
       </div>
-      <AccountMenu folded={folded} fold={!phone && sidebarFold.button} {...{ pages, current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
+      <AccountMenu folded={folded} {...{ pages, current, theme, passwordLogin, signInOff, onSignOut }} showHelp={showHelp} closeDrawer={close} />
     </aside>
   );
   // The empty place keeps the panels third in both layouts, so words typed in the menu survive turning a phone or tablet.

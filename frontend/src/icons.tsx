@@ -109,6 +109,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => { touching = false; }, true);
 }
 
+// hideTips closes an open tip whose control has just moved.
+export function hideTips() {
+  for (const tip of document.querySelectorAll<HTMLElement>('.icon-hint:popover-open')) tip.hidePopover();
+}
+
 export function Tooltip({ label, detail }: { label: string; detail?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -130,9 +135,13 @@ export function Tooltip({ label, detail }: { label: string; detail?: string }) {
       if (touching || !tip.isConnected || control.matches('[aria-expanded="true"]:not(.fold-button)')) return;
       tip.showPopover();
       const box = control.getBoundingClientRect();
-      const center = box.left + (box.width - tip.offsetWidth) / 2;
-      tip.style.left = Math.max(6, Math.min(center, document.documentElement.clientWidth - tip.offsetWidth - 6)) + 'px';
-      tip.style.top = (box.bottom + tip.offsetHeight + 8 > innerHeight ? box.top - tip.offsetHeight - 6 : box.bottom + 6) + 'px';
+      // Beside the strip of a folded sidebar, because above or below it would cover the next icon.
+      const beside = control.closest('.sidebar[data-folded]') && !control.closest('.account-panel');
+      const left = beside ? box.right + 8 : box.left + (box.width - tip.offsetWidth) / 2;
+      const top = beside ? box.top + (box.height - tip.offsetHeight) / 2
+        : box.bottom + tip.offsetHeight + 8 > innerHeight ? box.top - tip.offsetHeight - 6 : box.bottom + 6;
+      tip.style.left = Math.max(6, Math.min(left, document.documentElement.clientWidth - tip.offsetWidth - 6)) + 'px';
+      tip.style.top = Math.max(6, Math.min(top, innerHeight - tip.offsetHeight - 6)) + 'px';
       window.addEventListener('keydown', dismiss, true);
       window.addEventListener('scroll', hide, true);
       window.addEventListener('resize', hide);

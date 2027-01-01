@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { foldChoice } from './folding';
-import { IconButton } from './icons';
+import { hideTips, IconButton } from './icons';
 import { seen, slideFrom } from './motion';
 
 const choices = { sidebar: foldChoice('sidebar'), ticket: foldChoice('ticket') };
@@ -71,6 +71,7 @@ export function useFold(part: keyof typeof choices) {
     const rows = Array.from(moving, node => [node, node] as const);
     const before = seen(rows);
     flushSync(() => setFolded(next));
+    hideTips();
     if (place && top !== undefined) {
       (sheet ?? window).scrollBy(0, (topOf(place) ?? top) - top);
       // A vertical transform would undo the scroll correction until the movement finishes.
@@ -80,6 +81,8 @@ export function useFold(part: keyof typeof choices) {
       if (from) from.y = block.getBoundingClientRect().top;
     }
     if (!sidebar) keepFocus(focused, true);
+    // Folding takes the link home away.
+    else if (!focused?.isConnected) toggle.current?.focus({ preventScroll: true });
     slideFrom(before, rows);
   }, [sidebar]);
 
@@ -116,10 +119,11 @@ export function useFold(part: keyof typeof choices) {
     };
   }, []);
 
-  const button = <IconButton ref={toggle} className={`fold-button ${sidebar ? 'fold-sidebar' : 'fold-ticket'}`} icon={sidebar ? 'panelLeft' : 'panelRight'}
-    label={`${folded ? 'Open' : 'Fold'} ${name}`} aria-expanded={!folded} onMouseDown={event => event.preventDefault()} onClick={event => {
+  const label = `${folded ? 'Open' : 'Fold'} ${name}`;
+  const button = <IconButton key="fold" ref={toggle} className={`fold-button ${sidebar ? 'fold-sidebar' : 'fold-ticket'}`} icon={sidebar ? 'panelLeft' : 'panelRight'}
+    label={label} aria-keyshortcuts={sidebar ? '[' : undefined} aria-expanded={!folded} onMouseDown={event => event.preventDefault()} onClick={event => {
       if (document.activeElement === document.body) event.currentTarget.focus({ preventScroll: true });
       choose(!folded);
     }}/>;
-  return { folded, button, open };
+  return { folded, label, button, open, toggle: () => choose(!folded) };
 }

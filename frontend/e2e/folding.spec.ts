@@ -1,7 +1,8 @@
-import { expect, test, type Page } from './fixture.js';
+import { expect, test, type Locator, type Page } from './fixture.js';
 import { awkwardReview, expectNothingBroken, longTitle } from './awkward-samples.js';
 import { openReview, requestID } from './review-mock.js';
 import { project } from './projects-mock.js';
+import { expectGap, expectSizes } from './sizes.js';
 
 // Case                                     | Check
 // Phone, upright, sideways, desktop, turn   | crowded ticket, both themes
@@ -13,6 +14,10 @@ import { project } from './projects-mock.js';
 // Empty, older response, no edit permission | reader
 // Reduced motion, focused comment, reload   | crowded ticket
 // Failed storage, restart, two browsers     | blocked storage and unit/folding.test.ts
+// The icon at the top (#1317): places, sizes | the fold icon is level with the logo
+// Its tip: both themes, focus, hover, edges  | one look for every tip, a tip by keyboard focus
+// Key [ in a field, a dialog, on a phone     | one key folds the sidebar
+// Short window, letters twice as large       | the heading stays in sight
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 async function fullPage(page: Page) {
   await page.evaluate(hash => { location.hash = hash; }, `#request/${requestID}/page`);
@@ -63,7 +68,7 @@ for (const [width, height] of [[1440, 900], [1180, 820], [820, 1180], [390, 844]
     await press(left);
     const openLeft = button(page, 'Open sidebar');
     await expect(openLeft).toBeVisible();
-    expect(await openLeft.boundingBox()).toEqual(start);
+    expect((await openLeft.boundingBox())!.y).toBe(start!.y);
     await expect(page.locator('.sidebar')).toHaveCSS('width', '52px');
     await pictures('strip');
     const inbox = page.getByRole('link', { name: 'Inbox', exact: true });
@@ -195,10 +200,11 @@ test.describe('wide', () => {
         const toggle = button(page, name);
         await page.keyboard.press('Tab');
         await toggle.focus();
-        await expect(toggle.getByRole('tooltip')).toHaveText(name);
+        await expect(toggle.getByRole('tooltip')).toHaveText(part === 'sidebar' ? name + '[' : name);
         await expect(toggle).toHaveAttribute('aria-expanded', String(action === 'Fold'));
         await expect(toggle.getByRole('tooltip')).toBeVisible();
         await toggle.press('Enter');
+        await expect(button(page, (action === 'Fold' ? 'Open ' : 'Fold ') + part)).toBeFocused();
       }
     }
   });
@@ -363,5 +369,215 @@ test.describe('wide', () => {
     await page.reload();
     await expect(button(page, 'Fold sidebar')).toBeVisible();
     await expect(button(page, 'Fold ticket column')).toBeVisible();
+  });
+});
+
+// 1317: the icon at the top of the sidebar.
+const sidebar = (page: Page) => page.locator('.sidebar');
+const box = async (part: Locator) => (await part.boundingBox())!;
+const middle = async (part: Locator) => { const { y, height } = await box(part); return y + height / 2; };
+const longName = 'A project with a name that goes on and on because nobody stopped the person who wrote it';
+async function openTicket(page: Page) {
+  await page.route('**/ui/api/v1/project-groups', route => route.fulfill({ json: { projects: [project('p1', 'Garden'), project('p2', longName)], editable: true } }));
+  await openReview(page, awkwardReview());
+  await fullPage(page);
+}
+
+for (const [width, height, size] of [[1440, 900, 30], [941, 700, 30], [1180, 820, 44], [1024, 768, 44]]) test.describe(`fold icon at ${width}`, () => {
+  test.use({ viewport: { width, height }, hasTouch: size === 44 });
+  test('the fold icon is level with the logo and keeps its height', async ({ page }) => {
+    await openTicket(page);
+    const fold = button(page, 'Fold sidebar'), search = button(page, 'Search Factory'), home = page.getByRole('link', { name: 'Factory home' });
+    await expectSizes(fold, { width: size, height: size });
+    await expectGap(search, fold, 0);
+    // The logo is drawn before the word, in the middle of the link.
+    const logo = await home.evaluate(link => {
+      const style = getComputedStyle(link, '::before'), word = document.createRange();
+      word.selectNodeContents(link);
+      const box = word.getBoundingClientRect();
+      return { logo: link.getBoundingClientRect().y + parseFloat(style.marginTop) + parseFloat(style.height) / 2, word: box.y + box.height / 2, end: box.right };
+    });
+    const line = await middle(fold.locator('svg'));
+    for (const [what, at] of Object.entries({ logo: logo.logo, word: logo.word, search: await middle(search.locator('svg')) })) expect(Math.abs(at - line), what).toBeLessThanOrEqual(.5);
+    const [iconPlace, bar] = [await box(fold), await box(sidebar(page))];
+    expect(logo.end).toBeLessThanOrEqual((await box(search)).x);
+    expect(iconPlace.x + iconPlace.width).toBeLessThanOrEqual(bar.x + bar.width - 8);
+    const title = page.locator('h2[data-current-thread]');
+    const top = (await box(title)).y;
+    await (size === 44 ? fold.tap() : fold.click());
+    const open = button(page, 'Open sidebar');
+    await expectSizes(open, { width: 44, height: size });
+    expect(await middle(open.locator('svg'))).toBe(line);
+    expect((await box(title)).y).toBe(top);
+    await expect(home).toHaveCount(0);
+    await expectGap(open, search, 0);
+    // One column: the same field and the same middle for every icon.
+    for (const part of [search, button(page, 'New ticket'), page.getByRole('link', { name: 'Inbox', exact: true }), button(page, 'Your account')]) {
+      await expectSizes(part, { width: 44, height: size });
+      expect((await box(part)).x).toBe((await box(open)).x);
+    }
+    await expect(page.locator('.icon-hint:popover-open')).toHaveCount(0);
+  });
+});
+
+test.describe('1317', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  for (const colorScheme of ['light', 'dark'] as const) test('one look for every tip, beside the strip: ' + colorScheme, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await openTicket(page);
+    const look = (tip: Locator) => tip.evaluate(node => {
+      const probe = document.body.appendChild(document.createElement('i'));
+      const token = (name: string) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
+      const style = getComputedStyle(node), named = { ink: token('--ink'), panel: token('--panel'), line: token('--line-strong') };
+      probe.remove();
+      return [style.color === named.ink, style.backgroundColor === named.panel, style.borderTopColor === named.line, style.borderTopWidth];
+    });
+    for (const name of ['Fold sidebar', 'Search Factory', 'Fold ticket column']) {
+      const control = button(page, name), tip = control.getByRole('tooltip');
+      await control.hover();
+      await expectSizes(tip, { height: 28, text: 13, padding: [4, 8, 4, 8] });
+      expect(await look(tip), name).toEqual([true, true, true, '1px']);
+      await expectGap(control, tip, 6);
+      const [icon, words] = [await box(control), await box(tip)];
+      expect(words.y, name + ' stands below').toBeGreaterThanOrEqual(icon.y + icon.height);
+    }
+    await expect(button(page, 'Fold sidebar').locator('kbd')).toHaveText('[');
+    await button(page, 'Fold sidebar').click();
+    const controls = [button(page, 'Open sidebar'), button(page, 'Search Factory'), page.getByRole('link', { name: 'Inbox', exact: true }), page.getByRole('link', { name: longName }), button(page, 'Your account')];
+    for (const control of controls) {
+      const tip = control.getByRole('tooltip');
+      await control.hover();
+      await expect(tip).toBeInViewport({ ratio: 1 });
+      await expectGap(control, tip, 8);
+      expect(Math.abs(await middle(tip) - await middle(control))).toBeLessThanOrEqual(1);
+      expect(await look(tip)).toEqual([true, true, true, '1px']);
+    }
+    await expect(controls[3].getByRole('tooltip', { includeHidden: true })).toHaveText(longName);
+    // The pressed icon goes to the other side; pointing at it there shows its tip again.
+    await controls[0].hover();
+    await controls[0].click();
+    await button(page, 'Fold sidebar').hover();
+    await expect(button(page, 'Fold sidebar').getByRole('tooltip')).toBeVisible();
+  });
+  test('a tip by keyboard focus closes with Escape and keeps its line in high contrast', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await openTicket(page);
+    await page.getByRole('link', { name: 'Factory home' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(button(page, 'Search Factory')).toBeFocused();
+    await page.keyboard.press('Tab');
+    const fold = button(page, 'Fold sidebar'), tip = fold.getByRole('tooltip');
+    await expect(fold).toBeFocused();
+    await expect(fold).toHaveAttribute('aria-keyshortcuts', '[');
+    await expect(tip).toBeVisible();
+    const [line, ground] = await tip.evaluate(node => [getComputedStyle(node).borderTopColor, getComputedStyle(node).backgroundColor]);
+    expect(line).not.toBe(ground);
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(fold).toBeFocused();
+    await fold.press('Enter');
+    // Folded, the icon comes first for the keyboard too.
+    await page.keyboard.press('Tab');
+    await expect(button(page, 'Search Factory')).toBeFocused();
+  });
+  test('one key folds the sidebar, except in a field, behind a menu or dialog and on a phone', async ({ page }) => {
+    await openTicket(page);
+    const open = button(page, 'Open sidebar'), fold = button(page, 'Fold sidebar'), search = button(page, 'Search Factory');
+    await search.focus();
+    await page.keyboard.press('[');
+    await expect(open).toBeVisible();
+    await expect(search).toBeFocused();
+    await page.keyboard.press('[');
+    await expect(fold).toBeVisible();
+    await expect(search).toBeFocused();
+    await page.getByRole('link', { name: 'Factory home' }).focus();
+    await page.keyboard.press('[');
+    await expect(open).toBeFocused();
+    await page.keyboard.press('[');
+    await expect(fold).toBeFocused();
+    const comment = page.locator('#thread-comment');
+    await comment.focus();
+    await page.keyboard.type('[1]');
+    await expect(comment).toHaveValue('[1]');
+    await expect(fold).toBeVisible();
+    await comment.blur();
+    await page.keyboard.press('?');
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Fold sidebar [');
+    await page.keyboard.press('[');
+    await expect(sidebar(page)).not.toHaveAttribute('data-folded');
+    await page.keyboard.press('Escape');
+    // Small menus leave the page behind them in use, but the key waits for them too.
+    for (const [trigger, menu] of [[button(page, 'Your account'), page.getByRole('dialog', { name: 'Account menu' })], [button(page, 'More actions'), button(page, 'Save for reuse')]]) {
+      await trigger.click();
+      await expect(menu).toBeVisible();
+      await page.keyboard.press('[');
+      await expect(menu).toBeVisible();
+      await expect(sidebar(page)).not.toHaveAttribute('data-folded');
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      for (const then of [open, fold]) {
+        await page.keyboard.press('[');
+        await expect(then).toBeVisible();
+      }
+    }
+    for (const [width, height] of [[820, 1180], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('.phone-bar')).toBeAttached();
+      await expect(fold).toHaveCount(0);
+      await page.keyboard.press('[');
+      await page.keyboard.press('?');
+      await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toContainText('Command menu');
+      await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).not.toContainText('Fold sidebar');
+      await page.keyboard.press('Escape');
+    }
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox', { name: 'Search Factory' }).fill('sidebar');
+    await expect(page.getByRole('option', { name: 'Fold sidebar' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(fold).toBeVisible();
+    for (const [name, then] of [['Fold sidebar', open], ['Open sidebar', fold]] as const) {
+      await page.keyboard.press('Control+k');
+      await page.getByRole('combobox', { name: 'Search Factory' }).fill('sidebar');
+      await expect(page.getByRole('option', { name })).toContainText('[');
+      await page.getByRole('option', { name }).click();
+      await expect(then).toBeVisible();
+    }
+  });
+  test('an open tip does not stay behind when the key moves its button', async ({ page }) => {
+    await openTicket(page);
+    await page.getByRole('link', { name: 'Factory home' }).focus();
+    for (const [name, moved] of [['Search Factory', 'Search Factory'], ['Fold sidebar', 'Open sidebar'], ['Open sidebar', 'Fold sidebar']]) {
+      await page.keyboard.press('Tab');
+      await button(page, name).focus();
+      await expect(button(page, name).getByRole('tooltip')).toBeVisible();
+      await page.keyboard.press('[');
+      await expect(button(page, moved)).toBeFocused();
+      await expect(page.locator('.icon-hint:popover-open')).toHaveCount(0);
+      // The search is tried from the open bar; the fold icon from both sides.
+      if (name === 'Search Factory') await page.keyboard.press('[');
+    }
+    // Focus that comes back shows the tip at the new place.
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    const fold = button(page, 'Fold sidebar'), tip = fold.getByRole('tooltip');
+    await expect(tip).toBeVisible();
+    await expectGap(fold, tip, 6);
+  });
+  test('the heading stays in sight in a short window and with letters twice as large', async ({ page }) => {
+    await page.setViewportSize({ width: 941, height: 300 });
+    await openTicket(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    for (const name of ['Fold sidebar', 'Open sidebar']) {
+      const scroll = page.locator('.sidebar-scroll');
+      await scroll.evaluate(node => { node.scrollTop = node.scrollHeight; });
+      expect(await scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+      for (const part of [button(page, name), button(page, 'Search Factory')]) {
+        await expect(part).toBeInViewport({ ratio: 1 });
+        const [place, bar] = [await box(part), await box(sidebar(page))];
+        expect(place.x + place.width).toBeLessThanOrEqual(bar.x + bar.width);
+      }
+      await button(page, name).click();
+    }
   });
 });
