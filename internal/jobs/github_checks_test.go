@@ -51,8 +51,8 @@ func TestGitHubChecksFixable(t *testing.T) {
 			t.Errorf("%s: %v", name, got)
 		}
 	}
-	if !(TicketStep{Round: 1}).correctionLeft() || (TicketStep{Round: 2}).correctionLeft() {
-		t.Error("one correction starts by itself")
+	if !(TicketStep{Round: 1}).correctionLeft() || (TicketStep{Round: 6}).correctionLeft() {
+		t.Error("the original build is not one of the five corrections")
 	}
 }
 

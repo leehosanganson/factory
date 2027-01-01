@@ -59,17 +59,19 @@ Feature: Build and check on one ticket
     Then I see "Add rye to the recipe." in the discussion
     And the proof for the recipe says "Rye bread in recipe.md"
 
-  @issue-1214 @phone
-  Scenario: Two failed checks leave the next move to me
+  @issue-1226 @issue-1214 @phone
+  Scenario: A new plan that does not help leaves the next move to me
     When I give "Write the recipe without bread" to Claude Code and Tester
-    Then the proof for the recipe says "Round 2"
+    Then I see the recipe builder try correction 2
+    And the proof for the recipe says "Round 3"
+    And the ticket explains why the new plan stopped
     And I can send the recipe back or take over
     When I send the recipe back for one more check
     Then the decision comes back to me after three checks
 
   Scenario: Answer Tester after deleting the last criterion
     When I give "Write the recipe without bread" to Claude Code and Tester
-    Then the proof for the recipe says "Round 2"
+    Then the proof for the recipe says "Round 3"
     When I remove the recipe criterion
     And I pause the compute
     And I open the ticket "Write the recipe without bread"

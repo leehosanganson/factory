@@ -557,10 +557,6 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 				return AgentAssignment{}, ErrInvalidInput
 			}
 			step := TicketStep{Kind: "build", Builder: agent, Checker: checker, Round: 1}
-			// Round two is the exhausted automatic allowance, even on a manual retry.
-			if n := len(current.Steps); n > 0 {
-				step.Round = current.Steps[n-1].Round
-			}
 			if err := step.save(ctx, tx, jobID); err != nil {
 				return AgentAssignment{}, err
 			}

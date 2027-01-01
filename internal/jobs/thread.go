@@ -614,7 +614,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 		if n := len(snapshot.Steps); summary.StepTurn == AgentTurn {
 			step := snapshot.Steps[n-1]
 			summary.TicketTurn = step.Kind
-			if step.Round == 2 {
+			if step.Round > 1 {
 				if step.Kind == "build" {
 					summary.TicketTurn = "fix"
 				} else {

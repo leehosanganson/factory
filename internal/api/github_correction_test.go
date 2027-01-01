@@ -239,19 +239,32 @@ func TestPostgresGitHubCorrection(t *testing.T) {
 					t.Fatal("still says that it repairs")
 				}
 				poll()
-				_, row = want(4, restjobs.ThreadStateNeedsYou, "failed")
+				want(5, restjobs.ThreadStateQueued, "")
+				trial := claim("builder")
+				if !strings.Contains(trial.StepPrompt, "new plan") {
+					t.Fatal("missing new plan")
+				}
+				finish(trial.Attempt, "c")
+				check("good")
+				poll()
+				snapshot, row = want(6, restjobs.ThreadStateNeedsYou, "failed")
+				for _, part := range []string{"new plan", "Built", "tests", "try next"} {
+					if !strings.Contains(snapshot.Steps[5].GitHub.Stuck, part) {
+						t.Errorf("missing %q in explanation", part)
+					}
+				}
 				if !slices.Equal(row.GitHubFailed, []string{"tests"}) {
 					t.Fatal(row.GitHubFailed)
 				}
 				poll()
-				want(4, restjobs.ThreadStateNeedsYou, "failed")
+				want(6, restjobs.ThreadStateNeedsYou, "failed")
 				notices(1)
 				if other := h.projectDashboardThread(mustThread(t, s, id), "mallory"); other.GitHubFailed != nil || other.Correction != 0 {
 					t.Fatal("named a check to somebody who may not see it")
 				}
 			case "used by the checker":
-				once(true)
-				want(4, restjobs.ThreadStateNeedsYou, "failed")
+				poll()
+				want(5, restjobs.ThreadStateQueued, "")
 			case "several":
 				github.required = "build"
 				github.log = "reason of job JOB\n"

@@ -615,7 +615,14 @@ func TestPostgresTicketSteps(t *testing.T) {
 				}
 				return snap
 			}
-			for i, agent := range []string{"builder", "tester", "builder", "tester"} {
+			agents := []string{"builder", "tester", "builder", "tester", "builder", "tester"}
+			if scenario == "unclear" {
+				agents[2] = "tester"
+			}
+			if scenario == "no change" {
+				agents[3] = "builder"
+			}
+			for i, agent := range agents {
 				if _, err := claim(i, agent, false); !errors.Is(err, ErrNoQueuedJobs) {
 					t.Fatalf("old Worker: %v", err)
 				}
@@ -696,7 +703,10 @@ func TestPostgresTicketSteps(t *testing.T) {
 						status = StatusFailed
 						e.Reply = ""
 					}
-				} else if i == 2 {
+				} else if i >= 2 {
+					if i > 2 && (!strings.Contains(c.StepPrompt, "new plan") || !strings.Contains(c.StepPrompt, "Made the note")) {
+						t.Fatal("missing new plan or history")
+					}
 					if !strings.Contains(c.StepPrompt, "needs_changes") {
 						t.Fatal("missing findings")
 					}
@@ -717,7 +727,7 @@ func TestPostgresTicketSteps(t *testing.T) {
 					must(t, <-done)
 				}
 				for attempt := range 2 {
-					if scenario == "good" && i == 0 && attempt == 1 {
+					if (scenario == "good" && i == 0 || scenario == "dispute" && i == 3) && attempt == 1 {
 						// Recreate the Controller over the same durable database between finish and retry.
 						s, err = NewPostgresStore(s.db, s.config)
 						if err != nil {
@@ -751,12 +761,12 @@ func TestPostgresTicketSteps(t *testing.T) {
 				if len(snap.Jobs) == i+1 {
 					break
 				}
-				if len(snap.Jobs) != i+2 || snap.Thread.Agent == agent {
+				if len(snap.Jobs) != i+2 || snap.Thread.Agent != agents[i+1] {
 					t.Fatal("bad handover")
 				}
 			}
 			snap := get()
-			want := map[string]int{"good": 2, "unclear": 2, "failed": 2, "dispute": 4, "no change": 3, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 1, "removed during check": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
+			want := map[string]int{"good": 2, "unclear": 3, "failed": 2, "dispute": 6, "no change": 4, "question": 1, "stop": 1, "reassigned": 2, "closed": 1, "criteria": 2, "closed goal": 1, "removed": 1, "removed during check": 2, "answer": 1, "comment": 1, "concurrent": 2}[scenario]
 			if len(snap.Steps) != want {
 				t.Fatalf("steps: %+v", snap.Steps)
 			}
@@ -777,19 +787,17 @@ func TestPostgresTicketSteps(t *testing.T) {
 			}
 			if scenario == "dispute" {
 				a, err := s.StartTicketSteps(id, "human-retry", "alice", false, "builder", "tester")
-				if err != nil || a.Job == nil || a.Thread.Steps[4].Round != 2 {
+				if err != nil || a.Job == nil || a.Thread.Steps[6].Round != 1 {
 					t.Fatal("human restart", err)
 				}
-				b, err := claim(4, "builder", true)
+				b, err := claim(6, "builder", true)
 				must(t, err)
 				must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Fixed", Changes: []ChangedFile{{Path: "note.md", Added: 1}}}))
-				c, err := claim(5, "tester", true)
+				c, err := claim(7, "tester", true)
 				must(t, err)
 				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: rejection(lines[0].ID)}))
-				if after := get(); len(after.Jobs) != 6 || !after.Jobs[5].AwaitingAnswer() {
-					t.Fatal("extra build started")
-				} else if q := after.Jobs[5].Verification.AwaitingAnswer.Question; q != "Three checks asked for changes. What should we do next?" {
-					t.Fatalf("third question: %s", q)
+				if after := get(); len(after.Jobs) != 9 || after.Steps[8].Round != 2 {
+					t.Fatal("send back did not reset the allowance")
 				}
 			}
 			if scenario == "answer" || scenario == "comment" {

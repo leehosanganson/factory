@@ -96,14 +96,14 @@ test('hand-off entries omit the repeated title but keep text, files and pictures
 });
 
 test('sending a pass back leaves the criteria open and the previous proof in the discussion', async ({ page }) => {
-  await open(page, [build, { ...check, report: report(true) }, { ...fix, state: 'running' }]);
+  await open(page, [build, { ...check, report: report(true) }, { ...build, job_id: 'sent-back', state: 'running' }]);
   for (const row of criteria) await expect(review(page).getByRole('checkbox', { name: row.text })).not.toBeChecked();
   await expect(review(page).locator('.success-criteria')).not.toContainText('Passed');
   await expect(review(page).locator('.thread-block').getByText(/Empty after sending/)).toBeVisible();
 });
 
 for (const [i, steps, phase] of [
-  [2, [build], 'Building'], [3, [build, check], 'Checking'], [4, [build, rejected, fix], 'Sent back to Builder'], [5, [build, rejected, fix, recheck], 'Checking again'],
+  [2, [build], 'Building'], [3, [build, check], 'Checking'], [4, [build, rejected, fix], '1 of 2 met · Correction 1'], [5, [build, rejected, fix, recheck], 'Checking again'],
 ] as const) test(`current turn: ${phase}`, async ({ page }) => {
   const active = steps.map((item, n) => n === steps.length - 1 ? { ...item, state: 'running' } : item);
   await open(page, active);
@@ -116,6 +116,14 @@ for (const [i, steps, phase] of [
   }
   await expect(review(page).locator('.thread-block[data-status=running]')).toHaveCount(0);
   await picture(page, `0${i}-turn`);
+});
+
+test('a new plan keeps the last count and shows the correction number', async ({ page }) => {
+  await open(page, [build, rejected, fix, { ...recheck, report: report(false) }, { ...fix, job_id: 'five', state: 'running', round: 3 }]);
+  await expect(review(page).locator('.ticket-steps')).toContainText('1 of 2 met · Correction 2');
+  await expect(review(page).getByRole('checkbox', { name: criteria[0].text })).toBeChecked();
+  await expect(review(page).getByRole('checkbox', { name: criteria[1].text })).not.toBeChecked();
+  await expect(choice(page)).toHaveCount(0);
 });
 
 test('phone keeps the turn under the status and tools', async ({ page }) => {
