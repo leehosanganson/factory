@@ -3,10 +3,12 @@ package runtime
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -26,6 +28,9 @@ func (claim remoteWorkerClaim) workingSources(ctx context.Context, dir string) (
 	}
 	for _, name := range claim.Job.Request.Sources {
 		data, err := claim.document(ctx, name)
+		if errors.Is(err, errWorkingStart) {
+			return nil, err
+		}
 		if err == nil {
 			data, err = projectsfolder.SourceCopy(name, data)
 		}
@@ -69,11 +74,22 @@ func (claim remoteWorkerClaim) checkNotes(ctx context.Context) error {
 	}
 	// A person's stop is refused too. The regular heartbeat then ends ctx, and only after that can the run end as stopped.
 	attempt.steps = nil
-	if stopped, err := claim.noteClient.heartbeat(ctx, attempt); err == nil && stopped {
-		<-ctx.Done()
-		return ctx.Err()
+	for {
+		stopped, err := claim.noteClient.heartbeat(ctx, attempt)
+		if err == nil && !stopped {
+			return errWorkingAccess
+		}
+		if err == nil {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		// Without an answer the reason is not known, and a wrong one would leave a stopped ticket unfinished.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
 	}
-	return errWorkingAccess
 }
 
 func (claim remoteWorkerClaim) document(ctx context.Context, name string) ([]byte, error) {
@@ -88,8 +104,11 @@ func (claim remoteWorkerClaim) document(ctx context.Context, name string) ([]byt
 	for {
 		var piece restapi.WorkerDocument
 		request.Offset = len(data)
-		if _, err := claim.noteClient.do(ctx, http.MethodPost, remoteAttemptPath(claim.Attempt.JobID, "note-file"), request, &piece); err != nil {
-			return nil, err
+		if status, err := claim.noteClient.do(ctx, http.MethodPost, remoteAttemptPath(claim.Attempt.JobID, "note-file"), request, &piece); err != nil {
+			if status != http.StatusNotFound {
+				return nil, errWorkingStart
+			}
+			return nil, errWorkingDocument
 		}
 		left := piece.Size - int64(len(data))
 		if piece.Size > projectsfolder.MaxSourceBytes || left < 0 || int64(len(piece.Data)) != min(projectsfolder.SourceReadBytes, left) {

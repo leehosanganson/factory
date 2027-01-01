@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestPostgresWorkingSources(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		sources  []string
-		research string // "", "pages", "refused", "none" or "failed"; or "access" or "stop", which happen during the search
+		research string // "", "pages", "refused", "none" or "failed"; or "access", "stop" or "stop-fault", which happen during the search
 		script   string
 		failure  restjobs.Failure
 	}{
@@ -65,6 +66,8 @@ test ! -e .factory-sources
 		{"broken Word file", []string{"broken.docx"}, "", "", restjobs.FailureDocument},
 		{"access lost during the search", []string{"Site plan.txt"}, "access", "", restjobs.FailureAccess},
 		{"stopped during the search", []string{"Site plan.txt"}, "stop", "", ""},
+		{"stopped while the Controller is away for a moment", []string{"Site plan.txt"}, "stop-fault", "", ""},
+		{"no answer for a document", []string{"Site plan.txt"}, "document-fault", "", restjobs.FailureStart},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			ctx := t.Context()
@@ -96,7 +99,19 @@ test ! -e .factory-sources
 			}
 			_, _, err = s.AdmitSessionThreadAs("first", "alice", restjobs.Request{Repository: "journal", Task: "write it up", Sources: test.sources, WebResearch: test.research != ""})
 			check(err)
-			c := notesClient(t, h)
+			var fault atomic.Value
+			fault.Store("none")
+			if test.research == "document-fault" {
+				fault.Store("/note-file")
+			}
+			c := notesClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if fail := fault.Load().(string); strings.HasSuffix(r.URL.Path, fail) && fault.CompareAndSwap(fail, "none") {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				h.ServeHTTP(w, r)
+			}))
+			stopped := strings.HasPrefix(test.research, "stop")
 			claimed := ""
 			c.research = func(_ context.Context, query string) ([]webresearch.Page, error) {
 				if query != "write it up" {
@@ -110,9 +125,12 @@ test ! -e .factory-sources
 					}
 					_, err := s.SetProjectAccess(ctx, restjobs.ProjectAccessChange{Alias: "journal", Limited: true, Members: []string{"bob"}, KnownAliases: []string{"journal"}, ChangedBy: "admin"})
 					check(err)
-				case "stop":
+				case "stop", "stop-fault":
 					_, err := s.Cancel(claimed)
 					check(err)
+					if test.research == "stop-fault" {
+						fault.Store("/heartbeat")
+					}
 				case "failed":
 					return nil, errors.New("search failed")
 				case "none":
@@ -160,12 +178,12 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 			if entries, err := os.ReadDir(filepath.Join(parent, workingNotesRoot)); err != nil || len(entries) != 0 {
 				t.Error("copies left on the Worker", err)
 			}
-			if test.failure != "" || test.research == "stop" {
+			if test.failure != "" || stopped {
 				want := restjobs.StatusFailed
-				if test.research == "stop" {
+				if stopped {
 					want = restjobs.StatusCanceled
 				}
-				if job.Status != want || job.Failure() != test.failure || !os.IsNotExist(missing) || kept != 0 {
+				if job.Status != want || job.Failure() != test.failure || !os.IsNotExist(missing) || kept != 0 || test.research == "stop-fault" && fault.Load() != "none" {
 					t.Fatalf("outcome %v %q, agent ran %v, %d pages kept", job.Status, job.Failure(), missing == nil, kept)
 				}
 				return
