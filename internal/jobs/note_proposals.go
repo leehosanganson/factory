@@ -87,12 +87,27 @@ func (s *PostgresStore) DropNotes(ctx context.Context, job, notebook string) err
 // DropEndedNotes removes the copies without a ticket that nobody can use any more: the run failed, was stopped or lost its
 // Worker, or the changes are suggestions already or unwanted. It can run at any time, and again.
 func (s *PostgresStore) DropEndedNotes(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_note_snapshots s USING factory_jobs j
- WHERE j.id=s.job_id AND s.thread_id IS NULL AND (j.status IN ('failed','canceled')
- OR j.status='running' AND NOT EXISTS(SELECT FROM factory_rest_worker_ownership o
- WHERE (o.job_id,o.generation)=(s.job_id,s.generation) AND o.lease_until>clock_timestamp())
- OR EXISTS(SELECT FROM factory_live_delegations d WHERE d.job_id=s.job_id AND d.status IN ('done','failed','cancelled')))`)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	const ended = `s.thread_id IS NULL AND (j.status IN ('failed','canceled')
+ OR j.status='running' AND NOT (o.generation=s.generation AND o.lease_until>clock_timestamp())
+ OR EXISTS(SELECT FROM factory_live_delegations d WHERE d.job_id=s.job_id AND d.status IN ('done','failed','cancelled')))`
+	// A Worker can hand in its work while this runs. The locks are taken in the order that a finish takes them, and work
+	// that is locked waits for the next time. The second statement decides on what the finish left behind.
+	var jobs string
+	if err := tx.QueryRowContext(ctx, `WITH locked AS MATERIALIZED (SELECT s.job_id FROM factory_note_snapshots s JOIN factory_jobs j ON j.id=s.job_id
+ JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE `+ended+` FOR UPDATE OF j,o,s SKIP LOCKED)
+ SELECT COALESCE(array_agg(job_id),'{}')::text FROM locked`).Scan(&jobs); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_note_snapshots s USING factory_jobs j,factory_rest_worker_ownership o
+ WHERE j.id=s.job_id AND o.job_id=j.id AND s.job_id=ANY($1::text[]) AND `+ended, jobs); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *PostgresStore) CheckWorkingNotes(ctx context.Context, a AttemptHandle) error {

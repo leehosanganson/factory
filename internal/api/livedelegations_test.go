@@ -3,7 +3,6 @@ package restapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -519,9 +518,9 @@ func TestDelegationFailures(t *testing.T) {
 		t.Fatalf("over the limit %+v", full)
 	}
 
-	// A result the Worker cannot read fails honestly.
+	// A result that is gone fails honestly.
 	x.results.mu.Lock()
-	x.results.err = errors.New("no result")
+	x.results.err = projectsfolder.ErrResultMissing
 	x.results.mu.Unlock()
 	created = x.delegate("d3", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Tuesday please."))
 	x.finish(x.claim(), restjobs.StatusSucceeded)

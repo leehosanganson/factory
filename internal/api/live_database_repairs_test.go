@@ -233,3 +233,72 @@ func TestNameNote(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// The Worker started to hand in just before its time was up, and the clean-up runs before that is saved.
+func TestPostgresCleanUpWaitsForAFinish(t *testing.T) {
+	for name, test := range map[string]struct {
+		lock, change string
+		left         int
+	}{
+		"it finishes":      {`SELECT FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id FOR UPDATE OF j,o`, `UPDATE factory_jobs SET status='succeeded'`, 1},
+		"it goes on":       {`SELECT FROM factory_rest_worker_ownership FOR UPDATE`, `UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()+interval '1 minute'`, 1},
+		"it never ends":    {`SELECT FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id FOR UPDATE OF j,o`, `SELECT`, 0},
+		"another clean-up": {`SELECT FROM factory_note_snapshots FOR UPDATE`, `DELETE FROM factory_note_snapshots`, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n := newNoteWork(t, syncPage)
+			n.x.handler.live.delegationPoll = time.Hour
+			n.x.open("admin")
+			n.ask("admin", "d1")
+			n.w.claim("d1")
+			n.w.call("notes", 200, nil)
+			_, err := n.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=clock_timestamp()-interval '1 second'`)
+			n.check(err)
+			tx, err := n.db.Begin()
+			n.check(err)
+			defer tx.Rollback()
+			_, err = tx.Exec(test.lock)
+			n.check(err)
+			_, err = tx.Exec(test.change)
+			n.check(err)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			if err := n.store.DropEndedNotes(ctx); err != nil {
+				t.Fatalf("the clean-up waited: %v", err)
+			}
+			if n.copies() != 1 {
+				t.Fatal("the copy went away while the work was handed in")
+			}
+			n.check(tx.Commit())
+			n.check(n.store.DropEndedNotes(ctx))
+			if left := n.copies(); left != test.left {
+				t.Fatalf("%d copies left, want %d", left, test.left)
+			}
+		})
+	}
+}
+
+// Nobody may read the last words of work without a ticket, so the database has only what tells the same result from
+// another one.
+func TestPostgresClosingWordsAreNotKept(t *testing.T) {
+	n := newNoteWork(t, syncPage)
+	n.x.open("admin")
+	n.ask("admin", "d1")
+	n.w.claim("d1")
+	n.w.call("notes", 200, nil)
+	n.hand(n.tuesday())
+	evidence := restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: "I moved the secret meeting."}
+	for range 2 {
+		n.check(n.store.FinishRemoteAttempt(n.w.a, restjobs.StatusSucceeded, evidence))
+	}
+	var found int
+	n.check(n.db.QueryRow(`SELECT (SELECT count(*) FROM factory_rest_remote_results r WHERE r::text LIKE '%secret meeting%')
+ +(SELECT count(*) FROM factory_job_verification_evidence e WHERE e::text LIKE '%secret meeting%')`).Scan(&found))
+	if found != 0 {
+		t.Fatalf("%d rows keep the words", found)
+	}
+	evidence.Reply = "Something else."
+	if err := n.store.FinishRemoteAttempt(n.w.a, restjobs.StatusSucceeded, evidence); !errors.Is(err, restjobs.ErrInvalidTransition) {
+		t.Fatalf("another result gave %v", err)
+	}
+}
