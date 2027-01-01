@@ -188,7 +188,9 @@ for (const scope of ['Mine', 'Everyone']) {
     await send('threads');
     await expect(toggle(page)).toHaveAccessibleName('Backlog 1');
     await expect(focused).toBeFocused();
-    // Another refresh may repeat the pages in any order, but never reads more of them.
+    // A refresh that was running during the move may look one page further. The next one must not.
+    reads.length = 0;
+    await send('threads');
     await expect.poll(() => [...new Set(reads)].sort((a, b) => a - b)).toEqual([0, 50]);
   });
 
