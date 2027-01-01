@@ -54,7 +54,10 @@ const instructions = `Factory is where a team keeps its projects, tickets, goals
 
 // instructionsFor adds the limits of this agent.
 func instructionsFor(factory Factory) string {
-	text := instructions
+	if factory.MemoryOnly {
+		return memoryInstructions + " You may only read project memory."
+	}
+	text := instructions + "\n- " + memoryInstructions
 	if factory.ReadOnly {
 		text += "\n- You may only read. You cannot change anything or start work."
 	}

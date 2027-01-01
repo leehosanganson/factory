@@ -497,7 +497,7 @@ func (h *Handler) linkKept(ctx context.Context, result restjobs.Snapshot, data j
 // about it. link puts an asset on the ticket.
 func (h *Handler) AgentTicket(ctx context.Context, principal restserver.Principal, agent ActingAgent, id string) (link func(ctx context.Context, assetID string) error, err error) {
 	number, ok := assetNumber(id)
-	if !ok || agent.ReadOnly {
+	if !ok || agent.ReadOnly || agent.MemoryOnly {
 		return nil, restjobs.ErrNotFound
 	}
 	person := h.agentViewer(principal, agent)

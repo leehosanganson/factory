@@ -475,6 +475,7 @@ func run(ctx context.Context, config restserver.Config, options runtimeOptions) 
 		RepositoryAliases:   repositoryAliases(config.Repositories),
 		DashboardOperatorID: dashboardOperatorID,
 		ProviderBackend:     config.Provider.Backend,
+		ProviderRepository:  config.Provider.RemotePublicationPolicy,
 		GitHubReviewer:      githubReviewer,
 		GitLabReviewer:      gitlabReviewer,
 		LivePeople: func() []restapi.Person {

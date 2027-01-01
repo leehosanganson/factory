@@ -26,8 +26,10 @@ type Factory struct {
 	// Agents lists the agents that can be given a ticket.
 	Agents []Agent
 	// Person is the person's id, and Admin says that they are an admin.
-	Person string
-	Admin  bool
+	Person     string
+	Admin      bool
+	Memory     func(ctx context.Context, repository, project, query, id string) (string, error)
+	MemoryOnly bool
 	// ReadOnly and OneProject are the limits the person gave the agent. The API keeps to them by itself.
 	ReadOnly   bool
 	OneProject bool
@@ -65,18 +67,19 @@ func hasCode(err error, code string) bool {
 	return errors.As(err, &refusal) && refusal.code == code
 }
 
+// MCP defaults to a destructive write. The write hints do not apply to reads.
 type annotations struct {
-	ReadOnly    bool `json:"readOnlyHint"`
-	Destructive bool `json:"destructiveHint"`
-	Idempotent  bool `json:"idempotentHint"`
-	OpenWorld   bool `json:"openWorldHint"`
+	ReadOnly    bool  `json:"readOnlyHint,omitempty"`
+	Destructive *bool `json:"destructiveHint,omitempty"`
+	Idempotent  bool  `json:"idempotentHint,omitempty"`
+	OpenWorld   bool  `json:"openWorldHint"`
 }
 
 var (
-	reads   = annotations{ReadOnly: true, Idempotent: true}
-	adds    = annotations{}
-	changes = annotations{Destructive: true, Idempotent: true}
-	ends    = annotations{Destructive: true}
+	reads   = annotations{ReadOnly: true}
+	adds    = annotations{Destructive: new(false)}
+	changes = annotations{Idempotent: true}
+	ends    = annotations{}
 )
 
 type tool struct {
@@ -166,6 +169,9 @@ func (t tool) call(ctx context.Context, factory Factory, arguments json.RawMessa
 	answer, err := t.run(ctx, factory, arguments)
 	if err != nil {
 		return err.Error(), true
+	}
+	if text, ok := answer.(memoryText); ok {
+		return string(text), false
 	}
 	return string(encode(answer)), false
 }

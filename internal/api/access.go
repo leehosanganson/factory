@@ -199,8 +199,27 @@ func (h *Handler) agentViewer(person restserver.Principal, agent ActingAgent) vi
 	return v
 }
 
+// memoryViewer fixes project membership and folder permissions at the same read.
+func (h *Handler) memoryViewer(ctx context.Context, principal restserver.Principal, agent ActingAgent) (viewer, []projectGroupView, error) {
+	v := h.agentViewer(principal, agent)
+	v.teammate = !v.operator()
+	v.locations = ctx
+	store, err := v.projectGroupStore()
+	if err != nil {
+		return viewer{}, nil, err
+	}
+	access, stored, err := store.StoredProjectGroups(ctx)
+	if err != nil {
+		return viewer{}, nil, err
+	}
+	return v.at(access, stored), v.projectGroups(access, stored), nil
+}
+
 // AgentFolders lists the folders that a person's connected agent can be offered.
 func (h *Handler) AgentFolders(person restserver.Principal, agent ActingAgent) ([]string, error) {
+	if agent.MemoryOnly {
+		return nil, restjobs.ErrNotFound
+	}
 	names, _, _, err := h.ProjectNames(person)
 	if err != nil {
 		return nil, err
@@ -2019,6 +2038,22 @@ func (v viewer) AskNotebookForDigest(ctx context.Context, kind, name string) (js
 		data, err := v.h.backend.callNotebook(ctx, kind, name, map[string]string{})
 		return data, err == nil
 	})
+}
+
+// searchMemory restricts both storage homes before ranking. Old Workers may ignore the list.
+func (v viewer) searchMemory(ctx context.Context, names []string, query string) projectsfolder.PageSearch {
+	names = v.openNames(slices.Clone(names))
+	if len(names) == 0 {
+		return projectsfolder.PageSearch{}
+	}
+	data, err := v.h.backend.callNotebook(ctx, "search_pages", "", pageSearchArgs{Query: query, Notebooks: &names, ready: names})
+	var found projectsfolder.PageSearch
+	if err != nil || json.Unmarshal(data, &found) != nil {
+		return projectsfolder.PageSearch{Truncated: true}
+	}
+	found.Results = slices.DeleteFunc(found.Results, func(page projectsfolder.SearchResult) bool { return !slices.Contains(names, page.Notebook) })
+	found.Truncated = found.Truncated || !found.Limited
+	return found
 }
 
 // pageSearch is what the Worker is asked to search. For a person who may not open everything it names the notebooks they

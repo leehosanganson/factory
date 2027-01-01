@@ -81,6 +81,7 @@ type Config struct {
 	CancelJob              func(context.Context, string) (restjobs.Snapshot, error)
 	DashboardOperatorID    string
 	ProviderBackend        string
+	ProviderRepository     func(alias string) restjobs.RemotePublicationPolicy
 	GitHubReviewer         *restprovider.GitHubPublisher
 	GitLabReviewer         *restprovider.GitLabPublisher
 	GitHubWebhook          GitHubWebhookConfig

@@ -32,6 +32,7 @@ const (
 	// limitedKeyPrefix starts the key of an agent with a limit. A Factory from before the limits does not know them and
 	// would let the agent do everything; it refuses this key because of its length.
 	limitedKeyPrefix = "factory_limited_"
+	memoryKeyPrefix  = "factory_memory_" // Distinct length: older servers refuse this key before lookup.
 	agentSecretSize  = 43
 	// maxAgentCalls is how many requests a connected agent may send in a minute.
 	maxAgentCalls = 120
@@ -60,7 +61,7 @@ type agentView struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
-	// Access is read or write.
+	// Access is memory, read or write.
 	Access string `json:"access"`
 	// Project is the only project the agent works in. It is left out for an agent of all projects, and when the person
 	// cannot see that project now, which ProjectUnavailable says.
@@ -169,8 +170,8 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 		return
 	}
 	access := cmp.Or(input.Access, restjobs.AgentKeyRead)
-	if access != restjobs.AgentKeyRead && access != restjobs.AgentKeyWrite {
-		writeAccountError(w, http.StatusBadRequest, "invalid_access", "Choose read or write.")
+	if access != restjobs.AgentKeyMemory && access != restjobs.AgentKeyRead && access != restjobs.AgentKeyWrite {
+		writeAccountError(w, http.StatusBadRequest, "invalid_access", "Choose memory, read or write.")
 		return
 	}
 	var projects map[string]string
@@ -192,7 +193,9 @@ func (h *Handler) connectAgent(w http.ResponseWriter, r *http.Request, current s
 		return
 	}
 	text := agentKeyPrefix + secret
-	if access != restjobs.AgentKeyWrite || input.ProjectID != "" {
+	if access == restjobs.AgentKeyMemory {
+		text = memoryKeyPrefix + secret
+	} else if access != restjobs.AgentKeyWrite || input.ProjectID != "" {
 		text = limitedKeyPrefix + secret
 	}
 	key := restjobs.AgentKey{
@@ -290,8 +293,19 @@ func (h *Handler) agentCaller(r *http.Request) (restjobs.AgentKey, restserver.Pr
 		return none, nobody, errSessionsUnavailable
 	}
 	// A key whose stored limits are unknown, or do not fit its form, allows nothing.
-	limited := key.Access != restjobs.AgentKeyWrite || key.Project != ""
-	if key.Access != restjobs.AgentKeyRead && key.Access != restjobs.AgentKeyWrite || limited != (len(text) == len(limitedKeyPrefix)+agentSecretSize) {
+	prefix := limitedKeyPrefix
+	switch key.Access {
+	case restjobs.AgentKeyMemory:
+		prefix = memoryKeyPrefix
+	case restjobs.AgentKeyWrite:
+		if key.Project == "" {
+			prefix = agentKeyPrefix
+		}
+	case restjobs.AgentKeyRead:
+	default:
+		return none, nobody, errNoSession
+	}
+	if len(text) != len(prefix)+agentSecretSize || !strings.HasPrefix(text, prefix) {
 		return none, nobody, errNoSession
 	}
 	principal, found := nobody, false
@@ -314,9 +328,10 @@ func (h *Handler) agentCaller(r *http.Request) (restjobs.AgentKey, restserver.Pr
 	return key, principal, nil
 }
 
-// agentKeyShape reports whether the text can be a key. The length tells the two forms apart.
+// agentKeyShape reports whether the text can be a key. The length tells the forms apart.
 func agentKeyShape(text string) bool {
-	return len(text) == len(agentKeyPrefix)+agentSecretSize && strings.HasPrefix(text, agentKeyPrefix) ||
+	return len(text) == len(memoryKeyPrefix)+agentSecretSize && strings.HasPrefix(text, memoryKeyPrefix) ||
+		len(text) == len(agentKeyPrefix)+agentSecretSize && strings.HasPrefix(text, agentKeyPrefix) ||
 		len(text) == len(limitedKeyPrefix)+agentSecretSize && strings.HasPrefix(text, limitedKeyPrefix)
 }
 
@@ -332,7 +347,7 @@ func (h *Handler) countAgentCall(id string) bool {
 }
 
 func actingAgent(key restjobs.AgentKey) restapi.ActingAgent {
-	return restapi.ActingAgent{ID: key.ID, Name: key.Name, ReadOnly: key.Access != restjobs.AgentKeyWrite, Project: key.Project}
+	return restapi.ActingAgent{ID: key.ID, Name: key.Name, MemoryOnly: key.Access == restjobs.AgentKeyMemory, ReadOnly: key.Access != restjobs.AgentKeyWrite, Project: key.Project}
 }
 
 // factoryFor is what the tools use for one request r. One tool can call the API many times, and each time the key is
@@ -341,7 +356,14 @@ func (h *Handler) factoryFor(r *http.Request, key restjobs.AgentKey, principal r
 	factory := agentmcp.Factory{
 		// An agent of one project reads as a member, also for an admin.
 		Person: principal.ID, Admin: principal.Role == "operator" && key.Project == "", Address: "https://" + r.Host + "/ui",
-		ReadOnly: key.Access != restjobs.AgentKeyWrite, OneProject: key.Project != "",
+		ReadOnly: key.Access != restjobs.AgentKeyWrite, OneProject: key.Project != "", MemoryOnly: key.Access == restjobs.AgentKeyMemory,
+		Memory: func(ctx context.Context, repository, project, query, id string) (string, error) {
+			key, principal, err := h.agentCaller(r)
+			if err != nil {
+				return "", err
+			}
+			return h.api.AgentMemory(ctx, principal, actingAgent(key), restapi.MemoryRequest{Repository: repository, Project: project, Query: query, ID: id})
+		},
 		Folders: func() ([]string, error) {
 			key, principal, err := h.agentCaller(r)
 			if err != nil {
