@@ -164,6 +164,8 @@ jobs:
         env:
           HOSTSANDBOX_REQUIRE: '1'
           FACTORY_REQUIRE_CADDY: '1'
+          # Hundreds of tests each make a database file. In memory they need not wait for the disk.
+          TMPDIR: /dev/shm
         run: make test-coverage
 
   dashboard-browser-e2e:
@@ -219,6 +221,7 @@ jobs:
           DASHBOARD_E2E_SCRIPT: ${{ matrix.script }}
           PLAYWRIGHT_ARGS: ${{ matrix.args }}
           PWTEST_SHARD_WEIGHTS: ${{ matrix.weights }}
+          TMPDIR: /dev/shm
         run: make test-dashboard-e2e
 
       # A flaky test fails the run too, and its first try is kept here.
@@ -452,7 +455,19 @@ jobs:
         with:
           go-version: '1.26.12'
 
+      # The data of a test is thrown away, so PostgreSQL need not wait until it is safe on the disk.
+      - name: Let PostgreSQL skip its waits for the disk
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+        run: |
+          for setting in fsync synchronous_commit full_page_writes; do
+            docker exec "$POSTGRES" psql -q -U factory -d factory_test -c "ALTER SYSTEM SET $setting = off"
+          done
+          docker exec "$POSTGRES" psql -q -U factory -d factory_test -c 'SELECT pg_reload_conf()'
+
       - name: Run PostgreSQL integration tests
+        env:
+          TMPDIR: /dev/shm
         run: make test-postgres-run
 
   sandbox-docker:

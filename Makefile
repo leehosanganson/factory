@@ -562,7 +562,8 @@ test-postgres-up:
 	    --env POSTGRES_USER=factory --env POSTGRES_PASSWORD=factory --env POSTGRES_DB=factory_test \
 	    --publish 127.0.0.1::5432 --tmpfs /var/lib/postgresql \
 	    --health-cmd 'pg_isready -U factory -d factory_test' \
-	    --health-interval 2s --health-timeout 5s --health-retries 15 postgres:18 >/dev/null; \
+	    --health-interval 2s --health-timeout 5s --health-retries 15 \
+	    postgres:18 -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null; \
 	  trap 'docker rm -f "$(POSTGRES_TEST_CONTAINER)" >/dev/null 2>&1 || true' EXIT HUP INT TERM; \
 	  attempts=0; \
 	  until [ "$$(docker inspect --format '{{.State.Health.Status}}' "$(POSTGRES_TEST_CONTAINER)")" = healthy ]; do \
@@ -579,15 +580,13 @@ test-postgres: test-postgres-up
 	  FACTORY_TEST_POSTGRES_URL="postgres://factory:factory@127.0.0.1:$$port/factory_test?sslmode=disable" $(MAKE) --no-print-directory test-postgres-run
 
 POSTGRES_TEST_PACKAGES ?= ./internal/api ./internal/jobs ./internal/server/runtime ./internal/issue/poller ./internal/web
-# Every test with Postgres in its name; FACTORY_REQUIRE_POSTGRES_TEST makes
-# them fail rather than skip when the database is missing.
-# -p 1 runs the packages one at a time: they share one database, and the
-# issue-poller advisory lock is database-wide, not per test schema.
+# Every test with Postgres in its name, a few at a time in each of several processes. Each process has a database of its own,
+# because the lock of the issue poller and some others count for a whole database. A missing database is a failure, never a skip.
 POSTGRES_TEST_RUN ?= Postgres
+POSTGRES_TEST_PROCESSES ?= 4
 
 test-postgres-run:
-	@set -eu; test -n "$${FACTORY_TEST_POSTGRES_URL:-}" || { echo 'FACTORY_TEST_POSTGRES_URL is required' >&2; exit 1; }; \
-	  FACTORY_REQUIRE_POSTGRES_TEST=1 go test -p 1 $(POSTGRES_TEST_PACKAGES) -run '$(POSTGRES_TEST_RUN)' -count=1 -v
+	@go run ./cmd/factory-postgres-tests -run '$(POSTGRES_TEST_RUN)' -processes $(POSTGRES_TEST_PROCESSES) $(POSTGRES_TEST_PACKAGES)
 
 test-postgres-down:
 	@set -eu; \
