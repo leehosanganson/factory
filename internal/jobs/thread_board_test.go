@@ -29,6 +29,10 @@ func rewindTicketSteps(postgres bool) []string {
 		ledger = "factory_rest_schema_migrations"
 	}
 	stmts := []string{
+		`DROP TABLE factory_ticket_task_idempotency`,
+		`DROP TABLE factory_ticket_task_waits`,
+		`DROP TABLE factory_ticket_tasks`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_tasks.sql'`,
 		`DROP TABLE factory_returned_files`,
 		`DROP TABLE factory_retired_parts`,
 		`DELETE FROM ` + ledger + ` WHERE name LIKE '%returned_files.sql'`,
@@ -102,7 +106,7 @@ func rewindBoardMigration(t *testing.T, db *sql.DB, postgres bool) {
 		ledger, version = "factory_rest_schema_migrations", 42 // PostgreSQL versions count the files
 		collect(`SELECT p.proname,'' FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname=current_schema() AND p.proname LIKE 'factory_board_%'`, `DROP FUNCTION %s%s CASCADE`)
 	} else {
-		collect(`SELECT name,'' FROM sqlite_master WHERE type='trigger' AND name LIKE 'factory_board_%'`, `DROP TRIGGER %s%s`)
+		collect(`SELECT name,'' FROM sqlite_master WHERE type='trigger' AND name LIKE 'factory_board_%'`, `DROP TRIGGER IF EXISTS %s%s`)
 		statements = append(statements, `DROP TABLE factory_thread_changes`)
 	}
 	ownership := "factory_worker_ownership"

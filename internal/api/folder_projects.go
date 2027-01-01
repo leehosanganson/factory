@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"net/http"
 	"net/url"
@@ -477,6 +478,9 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 						if err != nil {
 							action.Status = "failed"
 							action.Message = "The change was applied, but the request could not close. Ask an admin to check the latest run."
+							if errors.Is(err, restjobs.ErrTasksOpen) {
+								action.Message = "The change was applied, but a task was still open. Finish, skip or remove it, then complete the ticket."
+							}
 						}
 					} else if m := result.Mismatch; req.BranchChecks && m != nil && m.Open != "" {
 						action.Mismatch = m
@@ -506,13 +510,16 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			if a := action.approval; a != nil {
 				action.Status = "checking"
 				f.mu.Unlock()
-				current := a.current()
+				refusal := a.refusal()
 				f.mu.Lock()
-				if !current || !slices.ContainsFunc(req.Projects, func(p FolderProject) bool {
+				if refusal == "" && !slices.ContainsFunc(req.Projects, func(p FolderProject) bool {
 					return p.Name == action.Alias && p.State == string(projectsfolder.StateReady) && p.Kind != projectsfolder.NotebookKind
 				}) {
+					refusal = "The request or project changed. Check the latest work before approving."
+				}
+				if refusal != "" {
 					action.Status = "failed"
-					action.Message = "The request or project changed. Check the latest work before approving."
+					action.Message = refusal
 					continue
 				}
 			}

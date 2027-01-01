@@ -18,6 +18,8 @@ var toolList = []tool{
 	define("create_ticket", "Create a ticket", "Only start_agent starts work.", adds, runCreateTicket),
 	define("add_criterion", "Add a success criterion", "Adds one line at the end of a ticket's success criteria.", adds, runAddCriterion),
 	define("set_criterion_checked", "Tick or untick a success criterion", "Changes one line only if its revision still matches. This does not complete the ticket.", changes, runSetCriterionChecked),
+	define("list_tasks", "List a ticket's tasks", "The tasks for people in a ticket, each done, skipped, ready or waiting.", reads, runListTasks),
+	define("add_task", "Add a task to a ticket", "Adds a task for a person, or for nobody yet. It starts no work.", adds, runAddTask),
 	define("update_ticket", "Change a ticket", "Change only given fields.", changes, runUpdateTicket),
 	define("comment_on_ticket", "Comment on a ticket", "Adds a comment. It starts an agent only when start_work is true.", adds, runCommentOnTicket),
 	define("complete_ticket", "Complete a ticket", "Marks a ticket as done. A ticket with a result is completed by a person.", ends, runCompleteTicket),
@@ -65,7 +67,7 @@ var memoryTools = []string{"project_memory", "search_memory", "read_memory"}
 
 // readTools are the tools of an agent that may only read. A new tool stays closed to it until it is listed here.
 var readTools = []string{
-	"list_projects", "list_tickets", "get_ticket", "list_people", "weekly_summary", "list_goals", "get_goal", "list_calendar",
+	"list_projects", "list_tickets", "get_ticket", "list_tasks", "list_people", "weekly_summary", "list_goals", "get_goal", "list_calendar",
 	"list_schedules", "get_schedule", "list_notebooks", "search_notebooks", "list_pages", "read_page",
 }
 
@@ -73,7 +75,7 @@ var readTools = []string{
 // at once, make or move a project or a notebook, or start work again and again. A new tool stays closed here too.
 var projectTools = []string{
 	"list_projects", "list_tickets", "get_ticket", "create_ticket", "update_ticket", "comment_on_ticket", "complete_ticket",
-	"add_criterion", "set_criterion_checked", "stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
+	"add_criterion", "set_criterion_checked", "list_tasks", "add_task", "stop_run", "list_people", "list_goals", "get_goal", "create_goal", "update_goal", "list_notebooks", "search_notebooks",
 	"list_pages", "read_page", "create_page", "edit_page",
 }
 

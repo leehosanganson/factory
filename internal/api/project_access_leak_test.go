@@ -166,7 +166,7 @@ type leakWorld struct {
 // The second line is of a notebook: work on a passage, and a page open for live editing.
 type leakTarget struct {
 	proof                                                  string
-	criterion, neighbor, removable                         string
+	criterion, neighbor, removable, task                   string
 	name, thread, job, goal, template, schedule, group     string
 	event                                                  string
 	asset, codeAsset, pageAsset                            string
@@ -174,7 +174,7 @@ type leakTarget struct {
 }
 
 func (target leakTarget) filled() leakTarget {
-	for _, id := range []*string{&target.criterion, &target.neighbor, &target.removable, &target.thread, &target.job, &target.goal, &target.template, &target.schedule, &target.group, &target.event} {
+	for _, id := range []*string{&target.criterion, &target.neighbor, &target.removable, &target.task, &target.thread, &target.job, &target.goal, &target.template, &target.schedule, &target.group, &target.event} {
 		*id = cmp.Or(*id, unknownID)
 	}
 	for id, unknown := range map[*string]string{
@@ -477,13 +477,16 @@ func (w *leakWorld) addLimitedWork() {
 	planned := todo.Thread.ID
 	lines, err := w.store.ThreadCriteria(w.t.Context(), planned)
 	w.check(err)
+	text, doer := leakMarker+" task", "bob"
+	tasks, err := w.store.ChangeTicketTaskAs(planned, "bob", false, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Person: &doer, Key: w.key()})
+	w.check(err)
 	reply, err := w.store.AddComment(context.Background(), restjobs.Comment{
 		ThreadID: planned, Key: w.key(), Author: "bob", Body: "@pi " + leakMarker,
 		Directory: restjobs.MentionDirectory{{Mention: restjobs.Mention{Kind: "agent", ID: "pi", Name: "pi"}}},
 		Reply:     &restjobs.ReplyPolicy{Repository: limitedProject, ReadyAgents: []string{"pi"}},
 	})
 	w.check(err)
-	w.targets = append(w.targets, leakTarget{name: "a planned ticket with an agent's reply to bob", criterion: lines[0].ID, neighbor: lines[1].ID, removable: lines[2].ID, thread: planned, job: w.replyJob(planned, reply.ID)})
+	w.targets = append(w.targets, leakTarget{name: "a planned ticket with an agent's reply to bob", criterion: lines[0].ID, neighbor: lines[1].ID, removable: lines[2].ID, task: tasks.TaskID, thread: planned, job: w.replyJob(planned, reply.ID)})
 
 	single, _, err := w.store.AdmitAs(w.key(), "bob", restjobs.Request{Repository: limitedProject, Task: leakMarker, IssueProvenance: &restjobs.IssueProvenance{
 		Tracker: "github", SourceRepository: "example/" + leakMarker, IssueNumber: 4, Version: strings.Repeat("a", 64),
@@ -917,6 +920,13 @@ var leakExamples = map[string][]leakCall{
 	"PUT /v1/threads/{id}/criteria/{cid}":          {{"/v1/threads/{thread}/criteria/{criterion}", `{"checked":true}`}},
 	"DELETE /v1/threads/{id}/criteria/{cid}":       {{"/v1/threads/{thread}/criteria/{removable}", ``}},
 	"PUT /v1/threads/{id}/criteria/{cid}/position": {{"/v1/threads/{thread}/criteria/{criterion}/position", `{"below":"{neighbor}"}`}},
+	"GET /v1/threads/{id}/tasks":                   {{path: "/v1/threads/{thread}/tasks"}},
+	"POST /v1/threads/{id}/tasks":                  {{"/v1/threads/{thread}/tasks", `{"text":"Paint"}`}, {"/v1/threads/{thread}/tasks", `{"text":"Paint","person":"dana"}`}},
+	"PATCH /v1/threads/{id}/tasks/{task}":          {{"/v1/threads/{thread}/tasks/{task}", `{"text":"Paint"}`}},
+	"DELETE /v1/threads/{id}/tasks/{task}":         {{path: "/v1/threads/{thread}/tasks/{task}"}},
+	"POST /v1/threads/{id}/tasks/{task}/complete":  {{"/v1/threads/{thread}/tasks/{task}/complete", `{"result":"Dry"}`}},
+	"POST /v1/threads/{id}/tasks/{task}/skip":      {{path: "/v1/threads/{thread}/tasks/{task}/skip"}},
+	"POST /v1/threads/{id}/tasks/{task}/reopen":    {{path: "/v1/threads/{thread}/tasks/{task}/reopen"}},
 	"PUT /v1/threads/{id}/assets/{asset_id}":       {{path: "/v1/threads/{thread}/assets/{asset}"}, {path: "/v1/threads/{open}/assets/{asset}"}},
 	"DELETE /v1/threads/{id}/assets/{asset_id}":    {{path: "/v1/threads/{thread}/assets/{asset}"}, {path: "/v1/threads/{open}/assets/{asset}"}},
 
@@ -1241,7 +1251,7 @@ func (w *leakWorld) answer(caller leakCaller, method, path, body string, target 
 	w.t.Helper()
 	open, key := w.open[caller.id], w.key()
 	fill := strings.NewReplacer("{key}", key,
-		"{proof}", target.proof, "{criterion}", target.criterion, "{neighbor}", target.neighbor, "{removable}", target.removable, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
+		"{proof}", target.proof, "{criterion}", target.criterion, "{neighbor}", target.neighbor, "{removable}", target.removable, "{task}", target.task, "{work}", target.work, "{client}", target.client, "{epoch}", target.epoch,
 		"{suggestion}", target.suggestion, "{comment}", target.comment, "{reply}", target.commentReply, "{thread}", target.thread, "{job}", target.job, "{goal}", target.goal, "{template}", target.template, "{schedule}", target.schedule, "{group}", target.group, "{openGroup}", open.group,
 		"{event}", target.event, "{asset}", target.asset, "{codeAsset}", target.codeAsset, "{pageAsset}", target.pageAsset, "{openEvent}", open.event,
 		"{project}", project, "{notebook}", notebook, "{open}", open.thread, "{openTemplate}", open.template, "{openSchedule}", open.schedule)

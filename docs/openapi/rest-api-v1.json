@@ -3181,6 +3181,149 @@
         }
       }
     },
+    "/v1/threads/{id}/tasks": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" } ],
+      "get": {
+        "operationId": "listThreadTasks",
+        "summary": "List the tasks of a ticket",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
+        "description": "The same people read the tasks as the ticket itself, in order. The person of a task who may open the project also reads them with their own key, which does not open the ticket. A connected agent can read them where it can read the ticket.",
+        "security": [{ "bearerAuth": [] }],
+        "responses": {
+          "200": { "description": "The tasks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket." },
+          "405": { "description": "Method not allowed." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "post": {
+        "operationId": "addThreadTask",
+        "summary": "Add a task",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "The submitter, current owner or operator can add up to 30 tasks. Without a neighbor the task goes last. Without waits_for it waits for every task above it; an empty list means none. A connected agent can add tasks, always last: it cannot send above or below.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AddThreadTask" } } } },
+        "responses": {
+          "201": { "description": "The whole list with the new task, named by task_id.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "invalid_request, unknown_task for a task that is not in this ticket, or invalid_person for an agent or someone who may not open the ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "idempotency_conflict, task_limit, build_and_check for a ticket with a build and check, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "415": { "description": "Use application/json." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/{task}": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } } ],
+      "patch": {
+        "operationId": "updateThreadTask",
+        "summary": "Change, move or reorder a task",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Send only what changes. An empty person means nobody yet. The text, person and waits of a finished task cannot change until it is opened again, but it can move. A move does not change the revision: when two people move tasks at once, the last move wins. Not open to agents.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateThreadTask" } } } },
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "invalid_request, unknown_task for a task that is not in this ticket, or invalid_person for an agent or someone who may not open the ticket.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "revision_conflict has the current list in current. Also task_cycle, task_finished, idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "415": { "description": "Use application/json." },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteThreadTask",
+        "summary": "Remove a task",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "Tasks that waited for it wait for what it waited for. Send no body. Not open to agents.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "revision_conflict has the current list in current. Also idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/{task}/complete": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } } ],
+      "post": {
+        "operationId": "completeThreadTask",
+        "summary": "Finish a task",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads or own task)" ],
+        "description": "Only a ready task can be finished. The person of the task can finish it too, if they may open the project. The body is optional. Not open to agents.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "requestBody": { "required": false, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompleteThreadTask" } } } },
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "revision_conflict has the current list in current. Also task_waiting, task_finished, idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "415": { "description": "Use application/json." },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/{task}/skip": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } } ],
+      "post": {
+        "operationId": "skipThreadTask",
+        "summary": "Skip a task",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
+        "description": "A waiting task can be skipped too. Tasks after it still wait for what it waited for. Send no body. Not open to agents.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "revision_conflict has the current list in current. Also task_finished, idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
+    "/v1/threads/{id}/tasks/{task}/reopen": {
+      "parameters": [ { "$ref": "#/components/parameters/ThreadId" }, { "name": "task", "in": "path", "required": true, "schema": { "type": "string" } } ],
+      "post": {
+        "operationId": "reopenThreadTask",
+        "summary": "Open a finished task again",
+        "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads or own task)" ],
+        "description": "The person of a task can open it again if they completed it and may open the project. Finished tasks that waited for it, directly or through others, open again too. Results and who finished them stay. Skipped tasks stay skipped. Send no body. Not open to agents.",
+        "security": [{ "bearerAuth": [] }],
+        "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
+        "responses": {
+          "200": { "description": "The whole list after the change.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
+          "400": { "description": "Invalid request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "401": { "$ref": "#/components/responses/Unauthenticated" },
+          "403": { "description": "task_forbidden: only someone who may change the ticket can open a task again that another person finished, or that was skipped.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "404": { "description": "Missing ticket or task, or no right to change the ticket." },
+          "405": { "description": "Method not allowed." },
+          "409": { "description": "revision_conflict has the current list in current. Also task_open, idempotency_conflict, or thread_closed when the ticket is completed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTaskConflict" } } } },
+          "428": { "description": "If-Match is required." },
+          "500": { "$ref": "#/components/responses/InternalError" }
+        }
+      }
+    },
     "/v1/threads/{id}/assets/{asset_id}": {
       "parameters": [
         { "$ref": "#/components/parameters/ThreadId" },
@@ -4627,7 +4770,7 @@
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The Thread does not exist or this principal may not approve it (not_found).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, base_changed, pr_closed, changes_requested or merge_in_progress. Approval: stale_check, newer_run, run_in_progress, thread_closed, issue_changed or issue_unavailable. merged_not_done means the pull request was merged but Factory could not finish the Thread because it changed or the save failed. Refresh to check the result. Folder approval: folder_state, already_applied or folder_busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, base_changed, pr_closed, changes_requested or merge_in_progress. Approval: stale_check, newer_run, run_in_progress, thread_closed, issue_changed or issue_unavailable. merged_not_done means the pull request was merged but Factory could not finish the Thread because it changed, a task was added meanwhile or the save failed. Refresh to check the result. Folder approval: folder_state, already_applied or folder_busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "422": { "description": "There is no finished result to approve, or Approve is not available for this project (not_available), or Factory's GitHub access may not merge it (not_permitted).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "GitHub is not responding (provider_unavailable), the projects folder is unavailable (folder_unavailable), or Thread operations are unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -7476,6 +7619,62 @@
           "checked_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
           "checked_at": { "type": "string", "format": "date-time" },
           "revision": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      },
+      "AddThreadTask": {
+        "type": "object", "required": [ "text" ], "additionalProperties": false,
+        "properties": {
+          "text": { "$ref": "#/components/schemas/CriterionText" },
+          "person": { "type": "string", "description": "The ID of an active person who may open the ticket. Empty means nobody yet." },
+          "waits_for": { "type": "array", "maxItems": 30, "description": "Tasks of the same ticket.", "items": { "type": "string" } },
+          "above": { "type": "string", "description": "Put it above this task. Use above or below, not both." },
+          "below": { "type": "string" }
+        }
+      },
+      "UpdateThreadTask": {
+        "type": "object", "additionalProperties": false, "minProperties": 1,
+        "properties": {
+          "text": { "$ref": "#/components/schemas/CriterionText" },
+          "person": { "type": "string", "description": "The ID of an active person who may open the ticket. Empty means nobody yet." },
+          "waits_for": { "type": "array", "maxItems": 30, "description": "Tasks of the same ticket.", "items": { "type": "string" } },
+          "above": { "type": "string", "description": "Put it above this task. Use above or below, not both." },
+          "below": { "type": "string" }
+        }
+      },
+      "CompleteThreadTask": {
+        "type": "object", "additionalProperties": false,
+        "properties": { "result": { "type": "string", "maxLength": 2000 } }
+      },
+      "ThreadTask": {
+        "type": "object", "required": [ "id", "text", "state", "waits_for", "open_waits", "added_by", "added_at", "revision" ],
+        "properties": {
+          "id": { "type": "string" },
+          "text": { "$ref": "#/components/schemas/CriterionText" },
+          "person": { "type": "object", "description": "Who does it. Left out for nobody yet.", "required": [ "id", "name" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" } } },
+          "state": { "type": "string", "enum": [ "ready", "waiting", "done", "skipped" ], "description": "Worked out from the whole list on each read." },
+          "waits_for": { "type": "array", "maxItems": 30, "description": "The tasks it was set to wait for.", "items": { "type": "string" } },
+          "open_waits": { "type": "array", "maxItems": 30, "description": "The open tasks that hold it now, also through a skipped one.", "items": { "type": "string" } },
+          "result": { "type": "string", "description": "What the person of finished_by wrote. It stays when the task is opened again, until the task is completed or skipped anew." },
+          "finished_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
+          "finished_at": { "type": "string", "format": "date-time", "description": "With finished_by, the last time the task was finished or skipped. Both stay when it is opened again." },
+          "added_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
+          "added_at": { "type": "string", "format": "date-time" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      },
+      "ThreadTasks": {
+        "type": "object", "required": [ "tasks" ],
+        "properties": {
+          "tasks": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/ThreadTask" } },
+          "task_id": { "type": "string", "description": "The task that was added or changed." },
+          "replayed": { "type": "boolean" }
+        }
+      },
+      "ThreadTaskConflict": {
+        "type": "object", "required": [ "error" ],
+        "properties": {
+          "error": { "type": "object", "required": [ "code", "message" ], "properties": { "code": { "type": "string" }, "message": { "type": "string" } } },
+          "current": { "$ref": "#/components/schemas/ThreadTasks" }
         }
       },
       "ThreadAsset": {

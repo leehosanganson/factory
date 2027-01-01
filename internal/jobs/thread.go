@@ -345,6 +345,8 @@ type ThreadStore interface {
 	MoveThreadAs(id, actorID string, operator bool, above, below string, backlog *bool) (ThreadSnapshot, error)
 	ThreadCriteria(ctx context.Context, id string) ([]Criterion, error)
 	ChangeCriterionAs(id, actor string, operator bool, change CriterionChange) (Criterion, error)
+	TicketTasks(ctx context.Context, id string) ([]TicketTask, error)
+	ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error)
 	// ThreadAssets are the assets on a Thread, the last added first, without those taken off.
 	ThreadAssets(ctx context.Context, id string) ([]ThreadAsset, error)
 	ThreadLinks(context.Context, ThreadLinkQuery) ([]ThreadLinkSource, bool, error)
@@ -437,6 +439,8 @@ type threadRecord struct {
 	assets          map[int64]threadAssetRecord
 	criteria        []Criterion
 	initialCriteria []string
+	tasks           []TicketTask
+	taskReplays     map[taskReplayKey]taskReplay
 	doneCycle       int64
 	// task, repository and agent are the ticket fields; see Thread.
 	task       string
@@ -505,7 +509,7 @@ func (m *LocalManager) listThreads(ctx context.Context, filter threadFilter, bef
 	entries := make([]*threadRecord, 0, limit+1)
 	for _, thread := range m.threads {
 		if filter.pendingReview {
-			if thread.completedAt != nil || thread.reopened || len(thread.jobIDs) == 0 || m.blocked(thread) {
+			if thread.completedAt != nil || thread.reopened || len(thread.jobIDs) == 0 || m.blocked(thread) || HasOpenTask(thread.tasks) {
 				continue
 			}
 			if criteria := SummarizeCriteria(thread.criteria); criteria != nil && criteria.Open > 0 {
@@ -739,6 +743,11 @@ func (m *LocalManager) completeThread(id, principalID string, operator bool, job
 	}
 	if m.blocked(thread) {
 		return ThreadSnapshot{}, ErrThreadBlocked
+	}
+	if thread.completedAt == nil {
+		if err := tasksOpen(HasOpenTask(thread.tasks), merged); err != nil {
+			return ThreadSnapshot{}, err
+		}
 	}
 	var previous *GitHubIssue
 	if thread.ticket != nil {

@@ -1,0 +1,215 @@
+package restapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	restjobs "github.com/leehosanganson/factory/internal/jobs"
+)
+
+type ticketTask struct {
+	ID     string       `json:"id"`
+	Text   string       `json:"text"`
+	Person *namedPerson `json:"person,omitempty"`
+	State  string       `json:"state"`
+	// WaitsFor is what somebody chose, and OpenWaits what still holds the task now.
+	WaitsFor   []string    `json:"waits_for"`
+	OpenWaits  []string    `json:"open_waits"`
+	Result     string      `json:"result,omitempty"`
+	FinishedBy *assetAdder `json:"finished_by,omitempty"`
+	FinishedAt *time.Time  `json:"finished_at,omitempty"`
+	AddedBy    assetAdder  `json:"added_by"`
+	AddedAt    time.Time   `json:"added_at"`
+	Revision   int64       `json:"revision"`
+}
+
+type namedPerson struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type ticketTasks struct {
+	Tasks []ticketTask `json:"tasks"`
+	// TaskID is the task that a change added or changed.
+	TaskID   string `json:"task_id,omitempty"`
+	Replayed bool   `json:"replayed,omitempty"`
+}
+
+// namedChanger names the person or agent the store keeps by an ID.
+func (h *Handler) namedChanger(id, kind string) assetAdder {
+	by := assetAdder{ID: id, Kind: kind}
+	if kind != restjobs.ChangerAgent {
+		by.Name = h.PersonName(id)
+		return by
+	}
+	by.ID, by.Name, _ = strings.Cut(id, ":")
+	if by.Name == "" {
+		by.Name = agentLabel(by.ID, h.agentStatuses())
+	}
+	return by
+}
+
+func (h *Handler) ticketTasks(tasks []restjobs.TicketTask) ticketTasks {
+	standings := restjobs.TaskStandings(tasks)
+	answer := ticketTasks{Tasks: []ticketTask{}}
+	for i, task := range tasks {
+		line := ticketTask{ID: task.ID, Text: task.Text, State: standings[i].State, WaitsFor: append([]string{}, task.WaitsFor...), OpenWaits: append([]string{}, standings[i].OpenWaits...),
+			Result: task.Result, AddedBy: h.namedChanger(task.AddedBy, task.AddedByKind), AddedAt: task.AddedAt, Revision: task.Revision}
+		if task.Person != "" {
+			line.Person = &namedPerson{task.Person, h.PersonName(task.Person)}
+		}
+		if task.FinishedBy != "" {
+			by := h.namedChanger(task.FinishedBy, task.FinishedByKind)
+			line.FinishedBy, line.FinishedAt = &by, &task.FinishedAt
+		}
+		answer.Tasks = append(answer.Tasks, line)
+	}
+	return answer
+}
+
+func (h *Handler) readTicketTasks(c routeCall) {
+	_, tasks, err := h.viewer(c.r, c.caller).taskList(c.r.Context(), c.params["id"])
+	if err != nil {
+		h.writeManagerError(c.w, err)
+		return
+	}
+	writeJSON(c.w, http.StatusOK, h.ticketTasks(tasks))
+}
+
+// openTasks refuses what would finish a ticket before anything that cannot be undone. The store checks again under lock.
+func (v viewer) openTasks(ctx context.Context, thread restjobs.ThreadSnapshot) error {
+	if thread.Thread.CompletedAt != nil {
+		return nil
+	}
+	tasks, err := v.ticketTasks(ctx, thread)
+	if err == nil && restjobs.HasOpenTask(tasks) {
+		err = restjobs.ErrTasksOpen
+	}
+	return err
+}
+
+// taskDoer refuses anyone who is not a person that may open the ticket, in words that say what to do instead.
+func (h *Handler) taskDoer(r *http.Request, thread restjobs.ThreadSnapshot, id string) string {
+	if person, ok := h.enabledPerson(id); ok {
+		doer := h.viewer(r, person)
+		doer.teammate = person.Role == "submitter" // They read it in the web app, however this request came in.
+		if doer.readsTicket(thread) {
+			return ""
+		}
+	}
+	if _, agent := h.agentStatuses()[id]; agent || id == restjobs.AgentAutomatic {
+		return "An agent cannot do a task yet. Choose a person, or leave it empty."
+	}
+	return "Choose an active person who may open this ticket, or leave it empty."
+}
+
+// changeTicketTask serves every change. The last part of the path says which one, except for adding, editing and removing.
+func (h *Handler) changeTicketTask(c routeCall) {
+	w, r, id := c.w, c.r, c.params["id"]
+	person := h.viewer(r, c.caller)
+	store, ok := h.threadWriter(w, person)
+	if !ok {
+		return
+	}
+	change := restjobs.TaskChange{ID: c.params["task"]}
+	switch {
+	case change.ID == "":
+		change.Do = restjobs.TaskAdd
+	case r.Method == http.MethodPatch:
+		change.Do = restjobs.TaskEdit
+	case r.Method == http.MethodDelete:
+		change.Do = restjobs.TaskRemove
+	default:
+		change.Do = r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+	}
+	thread, err := person.OwnThread(id)
+	if errors.Is(err, restjobs.ErrNotFound) && !person.connectedAgent && (change.Do == restjobs.TaskComplete || change.Do == restjobs.TaskReopen) {
+		// The store checks under lock that the task is theirs.
+		change.Own = true
+		thread, _, err = person.taskList(r.Context(), id)
+	}
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	keys := r.Header.Values("Idempotency-Key")
+	if len(keys) != 1 || r.URL.RawQuery != "" {
+		writeError(w, http.StatusBadRequest, "invalid_request", "A single Idempotency-Key is required.")
+		return
+	}
+	change.Key = keys[0]
+	if agent, ok := actingAgent(r); ok {
+		// Keep the display name even if the connected key goes away.
+		change.Agent = "connected-" + agent.ID + ":" + agent.Name
+	}
+	var fields []string
+	status := http.StatusOK
+	switch change.Do {
+	case restjobs.TaskAdd:
+		fields, status = []string{"text", "person", "waits_for", "above", "below"}, http.StatusCreated
+		if person.connectedAgent {
+			fields = fields[:3] // An agent's task goes last, never ahead of what a person planned.
+		}
+	case restjobs.TaskEdit:
+		fields = []string{"text", "person", "waits_for", "above", "below"}
+	case restjobs.TaskComplete:
+		fields = []string{"result"}
+	}
+	if change.ID != "" {
+		if change.Revision, ok = scheduleIfMatch(w, r); !ok {
+			return
+		}
+	}
+	if fields == nil || change.Do == restjobs.TaskComplete && bodyless(r) {
+		if !bodyless(r) {
+			h.writeManagerError(w, restjobs.ErrInvalidInput)
+			return
+		}
+	} else {
+		var raw map[string]json.RawMessage
+		if !decodeStrictJSON(w, r, h.config.MaxRequestBodyBytes, fields, &raw) {
+			return
+		}
+		targets := map[string]any{"text": &change.Text, "person": &change.Person, "waits_for": &change.WaitsFor, "above": &change.Above, "below": &change.Below, "result": &change.Result}
+		for name, value := range raw {
+			if !slices.Contains(fields, name) || string(value) == "null" || json.Unmarshal(value, targets[name]) != nil || (name == "above" || name == "below") && string(value) == `""` {
+				h.writeManagerError(w, restjobs.ErrInvalidInput)
+				return
+			}
+		}
+	}
+	var refusal string
+	if change.Person != nil && *change.Person != "" {
+		refusal = h.taskDoer(r, thread, *change.Person)
+		change.BadPerson = refusal != ""
+	}
+	list, err := store.ChangeTicketTaskAs(id, c.caller.ID, c.caller.Role == "operator", change)
+	if errors.Is(err, restjobs.ErrTaskPerson) {
+		writeError(w, http.StatusBadRequest, "invalid_person", refusal)
+		return
+	}
+	if errors.Is(err, restjobs.ErrTaskConflict) {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": errorDTO{Code: "revision_conflict", Message: "This task changed. Read the list again."}, "current": h.ticketTasks(list.Tasks)})
+		return
+	}
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
+	switch change.Do {
+	case restjobs.TaskRemove, restjobs.TaskComplete, restjobs.TaskSkip:
+		// The last open task may have held a ticket whose change is merged already.
+		select {
+		case h.reviewWake <- id:
+		default:
+		}
+	}
+	answer := h.ticketTasks(list.Tasks)
+	answer.TaskID, answer.Replayed = list.TaskID, list.Replayed
+	writeJSON(w, status, answer)
+}

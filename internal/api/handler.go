@@ -1826,6 +1826,24 @@ func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 		writeError(w, 409, "blocker_limit", "A ticket can wait for at most 20 tickets.")
 	case errors.Is(err, restjobs.ErrBlockerState):
 		writeError(w, 409, "blocker_state", "Only an unstarted ticket can wait for an unfinished ticket in the same project.")
+	case errors.Is(err, restjobs.ErrTasksOpen):
+		writeError(w, http.StatusConflict, "tasks_open", "This ticket has open tasks. Finish, skip or remove them first.")
+	case errors.Is(err, restjobs.ErrTasksAndCheck):
+		writeError(w, http.StatusConflict, "build_and_check", "A ticket cannot have both tasks and a build and check yet.")
+	case errors.Is(err, restjobs.ErrTaskCycle):
+		writeError(w, http.StatusConflict, "task_cycle", "These tasks would wait for each other.")
+	case errors.Is(err, restjobs.ErrTaskWaiting):
+		writeError(w, http.StatusConflict, "task_waiting", "This task still waits for another one. Finish that first, or change what it waits for.")
+	case errors.Is(err, restjobs.ErrTaskFinished):
+		writeError(w, http.StatusConflict, "task_finished", "This task is finished. Open it again before you change it.")
+	case errors.Is(err, restjobs.ErrTaskNotFinished):
+		writeError(w, http.StatusConflict, "task_open", "This task is open already.")
+	case errors.Is(err, restjobs.ErrTaskNotYours):
+		writeError(w, http.StatusForbidden, "task_forbidden", "You can only open a task again that you finished yourself.")
+	case errors.Is(err, restjobs.ErrTooManyTasks):
+		writeError(w, http.StatusConflict, "task_limit", fmt.Sprintf("A ticket can hold at most %d tasks.", restjobs.MaxTasks))
+	case errors.Is(err, restjobs.ErrTaskUnknown):
+		writeError(w, http.StatusBadRequest, "unknown_task", "A task can only name other tasks of the same ticket.")
 	case errors.Is(err, restjobs.ErrThreadClosed):
 		writeError(w, http.StatusConflict, "thread_closed", "Thread is already completed.")
 	case errors.Is(err, restjobs.ErrNotFound):

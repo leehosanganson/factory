@@ -468,6 +468,13 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 	if completedAt.Valid {
 		return AgentAssignment{}, ErrThreadClosed
 	}
+	if checker != "" {
+		if tasks, err := readTasks(ctx, tx, id); err != nil {
+			return AgentAssignment{}, err
+		} else if len(tasks) > 0 {
+			return AgentAssignment{}, ErrTasksAndCheck
+		}
+	}
 	current, err := s.threadMembersTx(ctx, tx, id, "")
 	if err != nil {
 		return AgentAssignment{}, err

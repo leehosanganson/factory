@@ -1,6 +1,8 @@
 package restapi
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -29,13 +31,25 @@ func (f *folderRegistry) approving(threadID string) bool {
 	return false
 }
 
-func (a *folderApproval) current() bool {
-	s, err := a.approver.fresh().OwnThread(a.threadID)
+// refusal says why the Worker may not apply the change any more. The ticket can change while the approval waits.
+func (a *folderApproval) refusal() string {
+	const changed = "The request or project changed. Check the latest work before approving."
+	person := a.approver.fresh()
+	s, err := person.OwnThread(a.threadID)
 	if err != nil {
-		return false
+		return changed
 	}
 	d := a.h.ticketReview(s, a.approver.caller)
-	return d.apply && d.LatestID == a.latestID && d.Result.ID == a.jobID
+	if !d.apply || d.LatestID != a.latestID || d.Result.ID != a.jobID {
+		return changed
+	}
+	switch err := person.openTasks(context.Background(), s); {
+	case errors.Is(err, restjobs.ErrTasksOpen):
+		return "Nothing was applied, because this ticket has open tasks. Finish, skip or remove them, then approve again."
+	case err != nil:
+		return "Nothing was applied, because Factory could not read the tasks of this ticket. Approve again."
+	}
+	return ""
 }
 
 func folderChange(job restjobs.Snapshot) bool {
