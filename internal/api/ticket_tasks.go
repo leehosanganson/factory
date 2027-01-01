@@ -101,8 +101,12 @@ func (v viewer) openTasks(ctx context.Context, thread restjobs.ThreadSnapshot) e
 
 // taskDoer refuses anyone who is not a person that may open the ticket, in words that say what to do instead.
 func (h *Handler) taskDoer(r *http.Request, thread restjobs.ThreadSnapshot, id string) string {
-	if person, ok := h.enabledPerson(id); ok && h.viewer(r, person).opensThread(thread) {
-		return ""
+	if person, ok := h.enabledPerson(id); ok {
+		doer := h.viewer(r, person)
+		doer.teammate = person.Role == "submitter" // They read it in the web app, however this request came in.
+		if doer.readsTicket(thread) {
+			return ""
+		}
 	}
 	if _, agent := h.agentStatuses()[id]; agent || id == restjobs.AgentAutomatic {
 		return "An agent cannot do a task yet. Choose a person, or leave it empty."

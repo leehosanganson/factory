@@ -181,6 +181,14 @@ func TestTasksOfALimitedProject(t *testing.T) {
 	assertError(t, w.asAgent(bobHere, "GET", base, ""), 404, "not_found")
 }
 
+// Only the people of a ticket can open it once its project is gone, so nobody else can get a task in it.
+func TestTaskForSomeoneWhoCannotReadTheTicket(t *testing.T) {
+	w := newLeakWorld(t)
+	base := "/v1/threads/" + w.todo("bob", "gone", "Plan") + "/tasks"
+	assertError(t, w.ask(bobHere, "POST", base, `{"text":"Paint","person":"dana"}`), 400, "invalid_person")
+	readTasks(t, w.ask(bobHere, "POST", base, `{"text":"Paint","person":"bob"}`), 201)
+}
+
 func (f *mergeFixture) changeTask(t *testing.T, change restjobs.TaskChange) restjobs.TaskList {
 	t.Helper()
 	list, err := f.manager.ChangeTicketTaskAs(f.threadID, "alice", false, change)

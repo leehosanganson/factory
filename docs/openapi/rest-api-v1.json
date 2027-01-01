@@ -3187,7 +3187,7 @@
         "operationId": "listThreadTasks",
         "summary": "List the tasks of a ticket",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter" ],
-        "description": "Everyone who can open the ticket can read its tasks, in order. A connected agent can read them too.",
+        "description": "The same people read the tasks as the ticket itself, in order. A connected agent can read them too.",
         "security": [{ "bearerAuth": [] }],
         "responses": {
           "200": { "description": "The tasks.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ThreadTasks" } } } },
