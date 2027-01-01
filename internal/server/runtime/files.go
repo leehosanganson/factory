@@ -37,6 +37,29 @@ func cleanFiles(ctx context.Context, done chan<- struct{}, files restjobs.FileRe
 	}
 }
 
+type endedNotes interface{ DropEndedNotes(context.Context) error }
+
+// dropEndedNotes runs at the start and then every so often: a server that stopped cannot remove what its agents left.
+func dropEndedNotes(ctx context.Context, done chan<- struct{}, store restjobs.Store, logger *log.Logger, every time.Duration) {
+	defer close(done)
+	notes, ok := store.(endedNotes)
+	if !ok {
+		return
+	}
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		if err := notes.DropEndedNotes(ctx); err != nil && ctx.Err() == nil {
+			logger.Print("warning: cleanup of agents' note copies failed; will retry")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
 func removeExpiredFiles(ctx context.Context, files restjobs.FileRegistry, objects filestore.Store, now time.Time) error {
 	keys, err := files.ExpiredFiles(ctx, now.Add(-7*24*time.Hour))
 	if err == nil {

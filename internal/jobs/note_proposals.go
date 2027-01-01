@@ -66,20 +66,32 @@ func (s *PostgresStore) lockWorkingNotes(ctx context.Context, a AttemptHandle, h
 }
 
 // workReader returns who may see the notes that a run changes. Without a ticket that is only the person who started it,
-// while they may still open the notebook.
+// while they have an account and may still open the notebook.
 func (s *PostgresStore) workReader(ctx context.Context, tx *sql.Tx, thread sql.NullString, submitter, notebook string) (projectRule, func(string) bool, error) {
 	if thread.Valid {
 		return s.threadReader(ctx, tx, thread.String, true)
 	}
 	rule, err := s.readProjectRule(ctx, tx)
 	return rule, func(person string) bool {
-		return err == nil && person != "" && person == submitter && rule.mayOpen(person, notebook)
+		return err == nil && person != "" && person == submitter && rule.mayOpen(person, notebook) &&
+			(rule.people == nil || rule.people.IsAdmin(person) || rule.people.IsEnabled(person))
 	}, err
 }
 
 // DropNotes removes what a run without a ticket proposed, once its changes are suggestions or unwanted.
 func (s *PostgresStore) DropNotes(ctx context.Context, job, notebook string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_note_snapshots WHERE job_id=$1 AND notebook=$2 AND thread_id IS NULL`, job, notebook)
+	return err
+}
+
+// DropEndedNotes removes the copies without a ticket that nobody can use any more: the run failed, was stopped or lost its
+// Worker, or the changes are suggestions already or unwanted. It can run at any time, and again.
+func (s *PostgresStore) DropEndedNotes(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_note_snapshots s USING factory_jobs j
+ WHERE j.id=s.job_id AND s.thread_id IS NULL AND (j.status IN ('failed','canceled')
+ OR j.status='running' AND NOT EXISTS(SELECT FROM factory_rest_worker_ownership o
+ WHERE (o.job_id,o.generation)=(s.job_id,s.generation) AND o.lease_until>clock_timestamp())
+ OR EXISTS(SELECT FROM factory_live_delegations d WHERE d.job_id=s.job_id AND d.status IN ('done','failed','cancelled')))`)
 	return err
 }
 
@@ -222,6 +234,21 @@ func (s *PostgresStore) WorkingCopy(ctx context.Context, a AttemptHandle, after 
 		}
 		return rows.Err()
 	})
+	return
+}
+
+// WorkingNote is the path that a note has in the copy of this attempt. It makes the copy when there is none, so that a
+// later rename does not count. ErrResultMissing says that the note is not in it.
+func (s *PostgresStore) WorkingNote(ctx context.Context, a AttemptHandle, id string) (path string, err error) {
+	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+		if err := pinNotes(ctx, tx, a, notebook); err != nil {
+			return err
+		}
+		return tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT path FROM factory_note_snapshot_pages WHERE job_id=$1 AND generation=$2 AND note_id=$3),'')`, a.JobID, a.Generation, id).Scan(&path)
+	})
+	if err == nil && path == "" {
+		err = projectsfolder.ErrResultMissing
+	}
 	return
 }
 
@@ -541,6 +568,7 @@ func (s *PostgresStore) ReviewPicture(ctx context.Context, job, notebook, person
 	return
 }
 
+// NoteProposal asks nobody who reads, so it leaves out work without a ticket, which is one person's alone.
 func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, []NoteFile, error) {
 	notes, files, _, err := s.noteProposal(ctx, job, generation, "", "")
 	return notes, files, err
@@ -559,7 +587,7 @@ func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation
 		}
 		err = tx.QueryRowContext(ctx, `SELECT s.generation,s.decision`+reviewSnapshot, job, notebook).Scan(&generation, &saved)
 	} else {
-		err = tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook)
+		err = tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete AND thread_id IS NOT NULL`, job, generation).Scan(&notebook)
 	}
 	if err != nil {
 		return nil, nil, nil, err

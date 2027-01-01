@@ -313,6 +313,26 @@ func TestDelegationCreateWorkDoneOverTheStream(t *testing.T) {
 	}
 }
 
+func TestFolderDelegationIsAppliedOnce(t *testing.T) {
+	x := newDelegationHarness(t, syncPage)
+	x.open("admin")
+	created := x.delegate("d1", selectionBody(8, 33, 0, "Weekly sync is on Monday.", "Change to Tuesday."))
+	claim := x.claim()
+	x.results.set(syncPage, "# Plan\n\nWeekly sync is on Tuesday.\n")
+	x.finish(claim, restjobs.StatusSucceeded)
+	first := x.await(created.ID, livepage.DelegationDone)
+	// A restart finds the work as it was before the suggestions were saved.
+	delegations := x.handler.live.delegations
+	delegations.mu.Lock()
+	delegations.byID[created.ID].delegation.Status, delegations.byID[created.ID].delegation.Outcome = livepage.DelegationWorking, nil
+	delegations.mu.Unlock()
+	go x.handler.watchDelegation(created.ID)
+	again := x.await(created.ID, livepage.DelegationDone)
+	if got := x.open("admin").Suggestions; len(got) != 1 || again.Outcome == nil || !slices.Equal(again.Outcome.SuggestionIDs, first.Outcome.SuggestionIDs) {
+		t.Fatalf("suggestions %+v, outcome %+v", got, again.Outcome)
+	}
+}
+
 func TestDelegationSelectionIsMappedOrRefused(t *testing.T) {
 	x := newDelegationHarness(t, syncPage)
 	admin := x.open("admin")

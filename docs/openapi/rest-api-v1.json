@@ -2011,7 +2011,7 @@
           },
           "504": {"$ref": "#/components/responses/NotebookTimeout"}
         },
-        "description": "Send a page file name for selection or section. Omit agent for automatic selection. For a PostgreSQL notebook any updated Worker can do the work. Card targets (without page) and pr results are recognized but not implemented (501)."
+        "description": "Send a page file name for selection or section. Omit agent for automatic selection. For a PostgreSQL notebook, an updated Worker that can run the agent does the work without the notebook's folder; in a limited project it also needs a sandbox. Card targets (without page) and pr results are recognized but not implemented (501)."
       }
     },
     "/v1/folder/notebooks/{name}/delegations/{delegation}": {
@@ -9024,6 +9024,7 @@
           "task": { "type": "string" },
           "issue": { "type": "integer", "format": "int64", "minimum": 1 },
           "issue_provenance": { "$ref": "#/components/schemas/IssueProvenance" },
+          "note": { "type": "string", "description": "ID of the PostgreSQL note whose selected text the job changes. Only the Controller sets it. Public job admission refuses this field." },
           "combine": {
             "type": "object",
             "description": "Set only on a notebook combine job that the Controller admits for a clashing result. Public job admission refuses this field.",

@@ -259,7 +259,11 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 	if agentName == automaticAgentID {
 		agentName = ""
 	}
-	job, _, err := h.manager.AdmitAs(id, principal, restjobs.Request{Repository: notebook, Task: task, Agent: agentName})
+	note, _ := strings.CutPrefix(pageKey, liveNotePrefix)
+	if note == pageKey {
+		note = ""
+	}
+	job, _, err := h.manager.AdmitAs(id, principal, restjobs.Request{Repository: notebook, Task: task, Agent: agentName, Note: note})
 	if err != nil {
 		h.writeManagerError(w, err)
 		return
@@ -559,7 +563,7 @@ func delegationTask(checked delegationRequest, parent string) string {
 		lines = append(lines, quote(parent)...)
 		lines = append(lines, "")
 	}
-	lines = append(lines, "Page: "+checked.Page, "Path: "+checked.pagePath, "")
+	lines = append(lines, pageLines(checked.pagePath), "")
 	switch checked.Target.Kind {
 	case livepage.TargetSection:
 		section, cut := checked.quoted, false
@@ -579,6 +583,21 @@ func delegationTask(checked delegationRequest, parent string) string {
 	}
 	lines = append(lines, "Change only this page: your changes come back to the people editing it as suggestions, and changes to other pages are left out.")
 	return strings.Join(lines, "\n")
+}
+
+// nameNote gives the task of delegationTask the path that the note has in the agent's copy.
+func nameNote(task, path string) string {
+	// The person's words come first and can look the same. The quoted text after it cannot: each line starts with ">".
+	at := strings.LastIndex(task, "\n\nPage: ")
+	if at < 0 {
+		return task
+	}
+	rest := task[at+2:]
+	return task[:at+2] + pageLines(path) + rest[max(strings.Index(rest, "\n\n"), 0):]
+}
+
+func pageLines(path string) string {
+	return "Page: " + strings.TrimPrefix(path, "pages/") + "\nPath: " + path
 }
 
 // emitDelegationLocked sends the delegation's state to everyone on its page, when the page has a
@@ -821,15 +840,32 @@ func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, j
 		delegations.mu.Unlock()
 		return true
 	}
-	page, err := h.delegationResults(entry).ResultPage(ctx, notebook, job.ID, pagePath)
-	if err != nil {
-		return fail(err, activityUnread)
+	done := func(added []livepage.Suggestion, otherPages bool) {
+		outcome := &livepage.Outcome{Message: delegationMessage(len(added), otherPages)}
+		for _, suggestion := range added {
+			outcome.SuggestionIDs = append(outcome.SuggestionIDs, suggestion.ID)
+		}
+		h.finishDelegationLocked(entry, livepage.DelegationDone, "", outcome)
+	}
+	page, resultErr := h.delegationResults(entry).ResultPage(ctx, notebook, job.ID, pagePath)
+	if errors.Is(resultErr, errLocationUnknown) {
+		return false
 	}
 	live, err := h.live.ensure(ctx, h.pages, notebook, pagePath)
 	if err != nil {
 		return fail(err, activityUnread)
 	}
 	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })
+	// The server can have stopped after it saved the suggestions and before it saved that the work is done.
+	if added := live.session.SuggestionsOf(id); len(added) > 0 {
+		delegations.mu.Lock()
+		done(added, page.OtherPages)
+		delegations.mu.Unlock()
+		return true
+	}
+	if resultErr != nil {
+		return fail(resultErr, activityUnread)
+	}
 	if _, err := h.checkpointLive(ctx, live, false); err != nil {
 		return fail(err, activityUnsaved)
 	}
@@ -855,11 +891,7 @@ func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, j
 		h.finishDelegationLocked(entry, livepage.DelegationFailed, activityRefused, nil)
 		return true
 	}
-	outcome := &livepage.Outcome{Message: delegationMessage(len(added), page.OtherPages)}
-	for _, suggestion := range added {
-		outcome.SuggestionIDs = append(outcome.SuggestionIDs, suggestion.ID)
-	}
-	h.finishDelegationLocked(entry, livepage.DelegationDone, "", outcome)
+	done(added, page.OtherPages)
 	return true
 }
 

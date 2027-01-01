@@ -20,7 +20,7 @@ var rawReads = []string{
 	"manager", "pages", "backend", "notes", "workerOnly",
 	"notebookCall", "awaitNotebookCall", "answerNotebookCall", "callNotebook", "enqueue",
 	"readyNotebooks", "readyNotebookNames", "databaseNotebooks", "claimableFolderNames", "readyNames", "reportedNames", "folderAliases",
-	"ProjectNames", "WorkingCopy", "WorkingPicture", "SubmitNotes", "ReviewProposal", "ReviewPicture", "DecideProposal",
+	"ProjectNames", "WorkingCopy", "WorkingNote", "WorkingPicture", "SubmitNotes", "ReviewProposal", "ReviewPicture", "DecideProposal",
 	"StoredProjectGroups", "StoredCanvas", "ChangeProjectGroups",
 }
 

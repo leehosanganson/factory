@@ -70,6 +70,7 @@ func denyWorkerNotes(w http.ResponseWriter) {
 type workingStore interface {
 	PreviousNotes(context.Context, restjobs.AttemptHandle, string, string, string, bool) ([]restjobs.ScannedNote, []restjobs.NoteFile, bool, error)
 	WorkingCopy(context.Context, restjobs.AttemptHandle, string) ([]restjobs.ScannedNote, []restjobs.NoteFile, bool, error)
+	WorkingNote(context.Context, restjobs.AttemptHandle, string) (string, error)
 	WorkingPicture(context.Context, restjobs.AttemptHandle, string) (restjobs.NoteFile, error)
 	WorkingSource(context.Context, restjobs.AttemptHandle, string) (restjobs.NoteFile, error)
 	WorkingResearch(context.Context, restjobs.AttemptHandle) (string, error)

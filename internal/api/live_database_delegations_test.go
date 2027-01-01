@@ -217,6 +217,9 @@ func TestPostgresTicketlessNotesAreTheStartersAlone(t *testing.T) {
 	}
 	notes, _, _, err := n.store.ReviewProposal(ctx, job.ID, "plan", "alice")
 	n.check(err)
+	if _, _, err := n.store.NoteProposal(ctx, job.ID, n.w.a.Generation); err == nil {
+		t.Error("the copy is read without a person")
+	}
 	picks := []restjobs.NoteDecision{{ID: notes[0].DecisionID(), Seen: notes[0].Seen(), Pick: "keep"}}
 	refused := func(name, user, notebook string) {
 		t.Helper()
