@@ -48,6 +48,7 @@ Then('I see six of twelve tickets done', async ({ page }) => {
   await expect(page.locator('.goal-story li')).toHaveCount(3);
   await expect(page.getByText('On swap day')).not.toBeInViewport();
   await expect(page.getByRole('link', { name: 'seed list', exact: true })).toHaveAttribute('href', /#request\//);
+  await expect(page.getByRole('link', { name: 'seed list', exact: true })).not.toHaveAttribute('target');
 });
 When('I open the finished tickets', async ({ page }) => {
   await page.getByRole('button', { name: 'Done 6' }).click();
@@ -61,12 +62,12 @@ When('I read the whole goal description', async ({ page }) => {
 });
 When('I edit the seed library deadline', async ({ page }) => {
   await page.getByRole('button', { name: 'Show less', exact: true }).click();
-  await page.getByLabel('Change due date').click();
+  await page.getByRole('button', { name: /(set|change) due date$/i }).click();
 });
 When('I change the seed library deadline', async ({ page }) => {
   await page.getByLabel('Due date', { exact: true }).fill('2027-03-21');
   await page.getByRole('button', { name: 'Save due date' }).click();
-  await expect(page.getByLabel('Change due date')).toContainText('21');
+  await expect(page.getByRole('button', { name: /(set|change) due date$/i })).toContainText('21');
 });
 async function goalActions(page: Page) {
   await page.getByRole('button', { name: 'More goal actions' }).click();
@@ -113,16 +114,16 @@ When('I set the goal {string} for {string}', async ({ page }, goal: string, proj
   await expect(page.getByRole('heading', { level: 1, name: goal, exact: true })).toBeVisible();
 });
 When('I enter the goal due date {string} without saving', async ({ page }, date: string) => {
-  await page.getByLabel('Change due date').click();
+  await page.getByRole('button', { name: /(set|change) due date$/i }).click();
   await page.getByLabel('Due date', { exact: true }).fill(date);
 });
 When('I save {string} for the same goal in another tab', async ({ page }, date: string) => {
   const tab = await page.context().newPage();
   await tab.goto(page.url());
-  await tab.getByLabel('Change due date').click();
+  await tab.getByRole('button', { name: /(set|change) due date$/i }).click();
   await tab.getByLabel('Due date', { exact: true }).fill(date);
   await tab.getByRole('button', { name: 'Save due date' }).click();
-  await expect(tab.getByLabel('Change due date')).toContainText('May');
+  await expect(tab.getByRole('button', { name: /(set|change) due date$/i })).toContainText('May');
   await tab.close();
 });
 Then('the goal due date still reads {string}', async ({ page }, date: string) => {

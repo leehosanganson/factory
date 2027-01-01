@@ -306,8 +306,8 @@ function GoalAssignment({ goal, people, pending, update, children }: {
       const choice = parseAssignee(next);
       update({owner: choice.kind === 'person' ? choice.id : ''});
     }}/>
-    {day === undefined ? <button ref={trigger} className="quiet" disabled={pending} aria-label="Change due date" onClick={() => setDay(goal.due_date ?? '')}>
-      {goal.due_date ? <DueLine due={goal.due_date} done={goal.closed}/> : 'Set due date'}<Icon name="chevronDown"/>
+    {day === undefined ? <button ref={trigger} className="quiet" disabled={pending} onClick={() => setDay(goal.due_date ?? '')}>
+      {goal.due_date ? <><DueLine due={goal.due_date} done={goal.closed}/><span className="sr-only">, change due date</span></> : 'Set due date'}<Icon name="chevronDown"/>
     </button> : <span className="goal-date-edit">
       <DueDateInput id="goal-date" typed={{ autoFocus: true, 'aria-label': 'Due date', onKeyDown: event => { if (event.key === 'Escape') close(); } }} value={day} changed={setDay}/>
       <IconButton icon={clear ? "trash" : "save"} label={clear ? "Clear due date" : "Save due date"} disabled={pending} onClick={() => { update({ due_date: clear ? null : day || null }); close(); }}/>
@@ -493,21 +493,21 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
               <h2><button className="rows-toggle" aria-expanded={open} onClick={() => setFolded(open ? [...folded, group] : folded.filter(g => g !== group))}>
                 {group}<small>{rows.length}</small><Icon name="next"/>
               </button></h2>
-              {open && rows.map(({request, status}) => {
+              {open && <ul>{rows.map(({request, status}) => {
                 const readable = request.can_open ?? request.mine;
                 const thread = readable && threads.find(t => t.id === request.id);
                 const agent = thread && agentOf(request.id);
                 const owner = request.owner_name || (thread && thread.owner_name);
                 const title = request.title || (readable ? 'Untitled ticket' : "Someone else's ticket");
-                return <div className="goal-ticket" data-ticket={request.id} key={request.id}>
+                return <li className="goal-ticket" data-ticket={request.id} key={request.id}>
                   <span className="ticket-state" aria-label={status.word} role="img" title={status.word}><StateMark state={status.key}/><span className="sr-only">{status.word}</span></span>
                   {readable ? <a id={'goal-ticket-' + request.id} title={title} className="goal-subject" href={'#request/' + encodeURIComponent(request.id)}>{title}</a> : <span className="goal-subject">{title}</span>}
                   <span className="goal-refs">{readable && detail.pull_requests?.filter(p => p.thread_id === request.id).map(p =>
                     <a id={'goal-pr-' + request.id + '-' + p.number} key={p.url} href={p.url} target="_blank" rel="noreferrer" title={cr.label(p.number)}>{cr.prefix}{p.number}</a>)}</span>
                   <span className="goal-day">{request.due_date ? <DueLine due={request.due_date} done={status.key === 'done'}/> : <Updated time={request.updated_at}/>}</span>
                   <span className="goal-face">{agent ? <Face name={agent} agent/> : owner && <Face name={owner}/>}</span>
-                </div>;
-              })}
+                </li>;
+              })}</ul>}
             </section>;
           })}
         </>

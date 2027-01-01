@@ -118,7 +118,7 @@ for (const width of [390, 1280]) {
     await expect(page.getByRole('button', { name: 'Delete goal' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.goal-state')).toHaveCount(0);
-    const change = page.getByLabel('Change due date');
+    const change = page.getByRole('button', { name: /(set|change) due date$/i });
     await expect(change).toContainText('Set due date');
     await change.click();
     await page.getByLabel('Due date', { exact: true }).fill('2030-01-01');
@@ -329,7 +329,7 @@ test('goal page: a failed date save shows the previous date and retries the chos
   await signIn(page, 'submitter');
   await openGoals(page);
   await page.getByRole('link', { name: launch.goal.name }).click();
-  const date = page.getByLabel('Change due date');
+  const date = page.getByRole('button', { name: /(set|change) due date$/i });
   await date.click();
   await page.getByLabel('Due date', { exact: true }).fill('2031-03-21');
   await page.route('**/ui/api/v1/goals/goal_launch', route => route.fulfill({ status: 409, json: { error: { message: 'Date unavailable.' } } }), { times: 1 });
@@ -338,6 +338,23 @@ test('goal page: a failed date save shows the previous date and retries the chos
   await expect(date).toContainText('Set due date');
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(date).toContainText('21');
+  await expect(date).toHaveAccessibleName(/^Due .*21.*, change due date$/);
+});
+
+test('goal page: a failed owner save shows the previous owner and retries the chosen one', async ({ page }) => {
+  await mockGoals(page, [{ ...launch, goal: { ...launch.goal, owner: 'former', owner_name: 'Lee' } }]);
+  await signIn(page, 'submitter');
+  await openGoals(page);
+  await page.getByRole('link', { name: launch.goal.name }).click();
+  const owner = page.getByRole('button', { name: 'Owner: Lee' });
+  await expect(owner).toBeVisible();
+  await page.route('**/ui/api/v1/goals/goal_launch', route => route.fulfill({ status: 409, json: { error: { message: 'Owner unavailable.' } } }), { times: 1 });
+  await owner.click();
+  await page.getByRole('menuitemradio', { name: 'No one' }).click();
+  await expect(page.getByText(/Owner unavailable/).first()).toBeVisible();
+  await expect(owner).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Owner: No one' })).toBeVisible();
 });
 
 test('goal page: 200 finished tickets stay folded until opened, then stay open during refresh', async ({ page }) => {
@@ -419,9 +436,24 @@ test('a long goal fits a phone and a failed detail load can be retried', async (
   const link = page.getByRole('link', { name, exact: true });
   await expect(link).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const barHeight = async () => (await page.locator('.page-head').boundingBox())!.height;
+  const height = await barHeight();
   await link.press('Enter');
   await page.getByRole('button', { name: 'Try again' }).press('Enter');
   await expect(page.locator('h1 [title]')).toHaveAttribute('title', name);
+  // The bar is as high as on every other page, and a fact that wraps starts on the page's left edge.
+  expect(await barHeight()).toBe(height);
+  const fact = await page.locator('.goal-strip').evaluate((strip: HTMLElement) => {
+    strip.style.width = '90px';
+    const name = strip.querySelector('.assignee-name')!;
+    const words = document.createRange();
+    words.selectNodeContents(name.firstChild!);
+    const at = { left: words.getBoundingClientRect().left - strip.getBoundingClientRect().left, cut: name.scrollWidth > name.clientWidth };
+    strip.style.width = '';
+    return at;
+  });
+  expect(fact.left).toBeCloseTo(0, 0);
+  expect(fact.cut).toBe(false);
   await page.getByRole('button', { name: 'Edit goal' }).click();
   await expect(page.getByLabel('Goal name', { exact: true })).toHaveValue(name);
   await expect(page.getByRole('link', { name: 'Update the menu page', exact: true })).toHaveAttribute('href', '#request/req-menu');

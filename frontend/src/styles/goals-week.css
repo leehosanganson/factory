@@ -65,6 +65,8 @@ a.goal-planner:hover { color: var(--accent); }
 
 .goal-strip, .goal-date-edit, .goal-meter, .goal-empty, .goal-refs { display: flex; align-items: center; gap: var(--space-2); }
 .goal-strip { flex-wrap: wrap; color: var(--muted); font-size: var(--text); }
+/* The words of a button start where plain facts do, so a fact that wraps keeps the page's left edge. */
+.goal-strip > :is(.assignee-picker, button.quiet) { margin-left: calc(-1 * var(--space-1)); }
 .workbench .goal-strip :is(.assignee-trigger, button.quiet) { padding-inline: var(--space-1); color: var(--muted); font: inherit; background: transparent; gap: var(--space-1); }
 .workbench .goal-strip :is(.assignee-trigger, button.quiet):hover { background: var(--hover); }
 .goal-strip button.quiet { display: inline-flex; align-items: center; }
@@ -77,6 +79,7 @@ a.goal-planner:hover { color: var(--accent); }
 .goal-strip > *, .goal-story, .goal-story .markdown > *, .goal-ticket > * { min-width: 0; overflow-wrap: anywhere; }
 .goal-strip .assignee-trigger { max-width: min(14rem, 100%); }
 .goal-strip .assignee-picker { max-width: 100%; }
+.workbench .goal-strip .assignee-trigger > .assignee-name:first-child { padding-left: 0; }
 .goal-page .goal-subject { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .goal-meter { font-size: var(--text); font-variant-numeric: tabular-nums; }
 .goal-refs { flex-wrap: wrap; }
@@ -88,7 +91,8 @@ a.goal-planner:hover { color: var(--accent); }
 .goal-story .markdown > :first-child { margin-top: 0; }
 .goal-story .markdown > :last-child { margin-bottom: 0; }
 .workbench .goal-story button.quiet { color: var(--accent); padding-inline: 0; margin-top: var(--space-1); }
-.goal-page .goal-bucket h2 { margin: 0; }
+.goal-page .goal-bucket :is(h2, ul) { margin: 0; }
+.goal-bucket > ul { padding: 0; list-style: none; }
 .workbench .goal-bucket .rows-toggle { padding-inline: 0; min-height: var(--button-height); height: auto; font-weight: 600; }
 .goal-bucket .rows-toggle :is(small, svg) { color: var(--muted); font-weight: 400; }
 .workbench .goal-bucket[aria-label="Needs you"] .rows-toggle { color: var(--warn); }

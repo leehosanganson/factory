@@ -1,6 +1,6 @@
 # Goals
 
-A goal is a named group of related requests in one project. It shows how many of its requests are to do, done, in progress, awaiting review, stopped, or in need of attention, and lists the pull requests those requests produced. Goals are part of the REST service and the browser dashboard. The REST contract is in the [API specification](../openapi/rest-api-v1.json).
+A goal is a named group of related requests in one project. It shows how many of its requests are to do, done, in progress, awaiting review, stopped, or in need of attention, and puts the pull requests of each request on its row. Goals are part of the REST service and the browser dashboard. The REST contract is in the [API specification](../openapi/rest-api-v1.json).
 
 ## Who can do what
 
@@ -29,7 +29,7 @@ An agent mentioned in a comment on a planning ticket can only reply. It cannot h
 
 People can plan on every store. Agent planning needs PostgreSQL and a connected Worker that can hand in tickets. The goal detail reports this as `can_plan_with_agents`. It also shows the open `plan` or null and visible pending `proposals`. The list shows `plan_state` (the visible planning ticket’s state, or `review` for remaining proposals without an open plan, otherwise `none`) and the number of visible proposals. Only the submitter and owner see the difference between queued and working. Other readers see `assigned` for both in `plan_state` and `plan.state`.
 
-## Progress and pull requests
+## Progress
 
 The server counts each ticket you can open once using its [ticket state](rest-server-operations.md#ticket-state). Only explicit completion or approval counts as `done`. Work ready for review and stopped work have their own counts (`review` and `stopped`). The `needs_attention` count includes failed runs and requests that need attention. Working and queued requests count as `in_progress`. A private question counts as needing attention for the submitter and assigned person. To other readers it counts as work in progress, as on the Board. An open ticket with no run uses the ticket text for its title. It counts as `todo` until its owner starts work, then as `in_progress`.
 
