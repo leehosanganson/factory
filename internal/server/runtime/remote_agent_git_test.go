@@ -2419,7 +2419,7 @@ func proofAttempt(t *testing.T, c *agentGitController) string {
 	agent := runnerFunc(func(task harness.Task) error {
 		mustWrite(t, filepath.Join(task.WorkDir, "result"), "changed", 0600)
 		mustWrite(t, filepath.Join(task.HandInDir, "evidence/phone.gif"), "GIF89a", 0600)
-		return os.WriteFile(filepath.Join(task.HandInDir, sandbox.PullRequestFile), []byte("fix(ticket): proof #{number}\n## What changed\n## Why\n## GitHub Issue\nPart of #1216\n## How to verify\n## End-to-end test evidence\n| Phone | ![Open](evidence/phone.gif) |\n| Both | ![Open](evidence/phone.gif) ![Web](https://example.org/web.png) |"), 0600)
+		return os.WriteFile(filepath.Join(task.HandInDir, sandbox.PullRequestFile), []byte("fix(ticket): proof #{number}\n## What changed\nPictures\n## Why\n## GitHub Issue\nPart of #1216\n## How to verify\n## End-to-end test evidence\n| Requirement | How it was tried | What was seen | Result | Test that keeps it true |\n| --- | --- | --- | --- | --- |\n| Phone | Opened it | ![Open](evidence/phone.gif) | Done | `TestPhone` |\n| Both | Opened both | ![Open](evidence/phone.gif) ![Web](https://example.org/web.png) | Done | `TestBoth` |"), 0600)
 	})
 	p := &remotePublisherFake{}
 	runScriptAttempt(t, c, 0, agent, []string{"true"}, root, resolvedTempDir(t), p)
