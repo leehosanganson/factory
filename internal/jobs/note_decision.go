@@ -78,11 +78,12 @@ func (s *PostgresStore) DecideProposal(ctx context.Context, notebook, person str
 		}
 		var gen int64
 		var saved *string
-		var thread string
-		if err := tx.QueryRowContext(ctx, `SELECT s.generation,s.decision,(SELECT thread_id FROM factory_thread_jobs WHERE job_id=s.job_id)`+reviewSnapshot+` FOR UPDATE OF s`, job, notebook).Scan(&gen, &saved, &thread); err != nil {
+		var thread sql.NullString
+		var submitter string
+		if err := tx.QueryRowContext(ctx, `SELECT s.generation,s.decision,s.thread_id,j.submitter`+reviewSnapshot+` FOR UPDATE OF s`, job, notebook).Scan(&gen, &saved, &thread, &submitter); err != nil {
 			return err
 		}
-		_, read, err := s.threadReader(ctx, tx, thread, true)
+		_, read, err := s.workReader(ctx, tx, thread, submitter, notebook)
 		if err != nil || !read(person) {
 			return sql.ErrNoRows
 		}
@@ -101,8 +102,10 @@ func (s *PostgresStore) DecideProposal(ctx context.Context, notebook, person str
 			return nil
 		}
 		var ticket string
-		if err := tx.QueryRowContext(ctx, decisionTicket, thread).Scan(&ticket); err != nil {
-			return err
+		if thread.Valid {
+			if err := tx.QueryRowContext(ctx, decisionTicket, thread.String).Scan(&ticket); err != nil {
+				return err
+			}
 		}
 		notes, files, err := loadProposal(ctx, tx, job, gen, notebook)
 		if err != nil {
