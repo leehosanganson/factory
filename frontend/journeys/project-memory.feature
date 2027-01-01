@@ -10,5 +10,5 @@ Feature: Project memory for an agent I run
     And I choose "Project memory" for my agent
     And I press "Get command"
     Then I copy the project instructions
-    And my agent has only the three project memory tools
+    And my agent has only the project memory tools
     And my agent cannot write a ticket in "Garden club"

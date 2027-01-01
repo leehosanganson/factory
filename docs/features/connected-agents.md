@@ -74,7 +74,7 @@ You choose two things when you connect an agent. A new agent starts with the fir
 
 | Choice | Options |
 | --- | --- |
-| **Access** | **Read only** to check tickets, notes and project memory without changing anything. **Project memory** to give a coding agent only the three tools to look up and read project context. **Read and write** to manage work, including creating tickets and starting runs. |
+| **Access** | **Read only** to check tickets, notes and project memory without changing anything. **Project memory** to give a coding agent only the tools to look up project context and keep decisions. **Read and write** to manage work, including creating tickets and starting runs. |
 | **Projects** | **All I can open**, or **One project** |
 
 Factory keeps to the limits itself: the agent only sees the tools it may use, and every other call is refused, also when you are the admin. **Agents** on the **Users** page shows the limits of each agent. To change them, disconnect the agent and connect it again. Agents that you connected before these choices existed keep **Read and write** for all projects.
