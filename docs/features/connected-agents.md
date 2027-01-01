@@ -22,7 +22,7 @@ If your server uses its own certificate, as the local Docker Compose setup does,
 
 For an agent that helps you with code, use **Project memory** with one project. **Read only** also gives you the memory tools, but lets the agent read other information too. Choose **Read and write** only if you also want it to manage work. You can connect the same program twice with different limits.
 
-Put these lines in the project's `AGENTS.md` or, for Claude Code, `CLAUDE.md`:
+Put these lines in the project's `AGENTS.md` or, for Claude Code, `CLAUDE.md`. They say more than the short version that **Get command** lets you copy. Use one of the two:
 
 ~~~text
 This project's memory is in Factory. Call project_memory before you plan, and search_memory before you ask or guess.
