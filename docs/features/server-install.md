@@ -1,11 +1,8 @@
 # Install a Factory server
 
-You already run containers? Use one of these. Each is a few steps and has its own guide for updates and backups:
+New to Factory? [Start here](start.md): it has the few steps for Docker, Kubernetes and NixOS.
 
-- **Docker Compose:** put two files in a folder, set your host name, run `docker compose up -d`. See [Run Factory with Docker Compose](docker-compose.md).
-- **Kubernetes:** copy one folder, fill in a few values, run `kubectl apply -k .`. See [Run Factory on Kubernetes](kubernetes.md).
-
-The rest of this page is for `factory install`, which manages a Docker server for you, with commands to share, upgrade, roll back, back up and restore. Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only repositories and people you trust. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
+This page is for `factory install`, which manages a Docker server for you, with commands to share, upgrade, roll back, back up and restore. Use a dedicated Linux server or virtual machine with Docker Engine, the Compose plugin and a user who can run Docker. Use only repositories and people you trust. Each job's agent runs in its own container by default, but the Worker has the Docker socket. Anyone who controls the Worker can control the host.
 
 ## Install with the factory binary
 

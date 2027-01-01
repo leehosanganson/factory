@@ -59,7 +59,7 @@ services.factory-server = {
 
 This opens `/v1/worker/` on the same HTTPS address, for private networks only. To change who may connect, set `remoteWorkers.allowedAddresses`, for example `[ "192.168.1.20" ]`. Caddy goes by the address of the connection, not by headers, so a proxy or router that replaces that address defeats the list. The Worker secret is always required. Anyone who has it can take jobs and receives the keys that go with them.
 
-On the other machine:
+On the other machine, follow these steps if its Worker comes from the Nix module, on NixOS or a Mac. On any other Linux computer or Mac, do only steps 1 and 2, then go on with step 3 of [Another computer](add-a-computer.md#another-computer). A Worker that you start by hand keeps its secret in another place, and has no `factory-worker` user.
 
 1. Make sure `factory.home.arpa` leads to the server.
 2. With `internalTLS`, trust the server's `root.crt` (see [Install](#install)). There is no Worker setting for it: the Worker uses the system's list. On NixOS, set `security.pki.certificateFiles = [ ./root.crt ];`. On a Mac, run `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain root.crt`. The nix-darwin option of the same name does not reach the Worker.

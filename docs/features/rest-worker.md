@@ -1,11 +1,23 @@
 # REST worker processes
 
-Factory now supports two separate worker modes. Do not mix their configuration or claim paths:
+This page is the reference: every setting of a Worker and what it does. To set one up, follow [Add a computer](add-a-computer.md).
+
+| To find | Read |
+| --- | --- |
+| The settings in the Worker's file | [Standalone Worker configuration](#standalone-worker-configuration) |
+| The Controller's side of the connection | [Controller configuration and transport](#controller-configuration-and-transport) |
+| What the host sandbox shows and hides | [Host sandbox](#host-sandbox) |
+| Your own skills, tools and instructions for agents | [Use your own agent setup](#use-your-own-agent-setup) |
+| Names, pausing and removing computers | [Manage the computers](#manage-the-computers) |
+| Folders, GitHub and Git links | [Projects folder](#projects-folder), [GitHub projects](#github-projects), [Git link projects](#git-link-projects) |
+| Checks of a project | [What a check printed](#what-a-check-printed) |
+
+Factory supports two separate worker modes. Do not mix their configuration or claim paths:
 
 - [`factory worker remote --config <absolute-path>`](#standalone-http-worker) runs a standalone Worker that uses the Controller's HTTP Worker API. The Worker needs no database connection.
 - [`factory worker --config <absolute-path>`](#legacy-direct-postgresql-worker) is the legacy direct-PostgreSQL Worker. It connects to the shared job Store and claims through PostgreSQL.
 
-The all-in-one `factory server` still runs workers by default. Either separate worker mode is optional; Factory does not provide a fleet coordinator. Neither mode is a security sandbox. The local Compose `worker` profile remains the legacy direct-PostgreSQL mode.
+The all-in-one `factory server` still runs workers by default. Either separate worker mode is optional; Factory does not provide a fleet coordinator. Neither mode is a security sandbox. The local Compose `worker` service runs the standalone HTTP Worker.
 
 ## Standalone HTTP Worker
 
@@ -389,7 +401,7 @@ An older Controller refuses `hand_in` in a claim, so the Worker leaves it out an
 
 ### Manage the computers
 
-Open **Settings → Compute** or follow the compute name from an agent. The plus opens the [setup guide](#standalone-http-worker). Select a machine to rename it, pause new work, resume or forget it.
+Open **Settings → Compute** or follow the compute name from an agent. The plus opens the [setup guide](add-a-computer.md). Select a machine to rename it, pause new work, resume or forget it.
 
 An admin sees each computer that runs agents at `GET /v1/compute`: whether it is online and when it was last seen, whether its agents run in the sandbox, its harnesses with the reason why one is not ready, its agents, and how many runs go on there. The [OpenAPI file](../openapi/rest-api-v1.json) has every field.
 
@@ -473,21 +485,6 @@ A queued folder action that the Worker has not claimed within two minutes expire
 
 The agent runs inside the Worker, which has the whole projects folder mounted. Without a sandbox (the Docker `sandbox` or the [host sandbox](#host-sandbox)), a job can read or edit other projects, including ignored files such as `.env`. Factory's secret rule only means Factory never commits or publishes secret-looking files; it is not an isolation boundary between projects or from the agent. A project is limited to 200 MB and 5000 files. A project whose HEAD tracks secret-looking files is reported as "Secrets to remove" and is not offered for requests until those files are removed. The Controller rebuilds the result line from the stored job, so it survives a Controller restart. Whether the last action was applied or undone is not stored: after a restart the change is offered for Apply again, which succeeds without a new commit when the change is already there, and the Worker refuses an Undo that does not apply.
 
-### Linux user service
-
-For a [Compose server on this machine](docker-compose.md#run-agents-on-this-linux-computer), run `factory worker install [--compose-dir <folder>]`. Build the program with `make build` for now. It checks which agents are on PATH, not whether you are signed in. It runs Claude Code, Codex, OpenCode and Pi in the host sandbox by default. Gemini CLI is skipped there. Only `--no-sandbox` includes Gemini and lets agents read and change everything your account can. The installer never copies an agent login.
-
-Run install again after moving Factory, adding agents, changing the Worker secret or moving the program folders on your PATH, because the service keeps the PATH you installed with. That restarts the Worker, so wait until no job is running. It keeps the Compose Worker ID, asks Docker Compose for the port and folders, and saves its config in `~/.config/factory/host-worker/worker.json` and its secret in `~/.local/state/factory/host-worker`, or in your XDG folders. You can edit the config, for example to add `read_only` folders or a longer `job_timeout`, and then run install again. Install keeps your changes, except the server address, the folders of the Compose server and the path of each agent. It adds every supported agent it finds on PATH, also one you took out. `--no-sandbox` also drops `host_sandbox`. `factory worker status [--json]` succeeds only when the service is active, the Controller recently accepted its agent report and still accepts its secret. Read the log with `journalctl --user -u factory-host-worker.service`. `factory worker uninstall` leaves projects, logins and lingering alone.
-
-#### Keys for the service
-
-The service does not see keys from your shell. For an original agent with **Model** under **Users → Agents**, you can save a key there. When its check fails because there is no login that works, **Use an API key** opens the same form. To use a token from this computer, such as the one `claude setup-token` makes, put it in a file that only you can read, for example `~/.config/factory/agent.env` with the line `CLAUDE_CODE_OAUTH_TOKEN=...` or `CODEX_API_KEY=...`. Then run `systemctl --user edit factory-host-worker.service`, add these lines, and restart the service. Installing again keeps them.
-
-```ini
-[Service]
-EnvironmentFile=%h/.config/factory/agent.env
-```
-
 ### Host sandbox
 
 Use this when agents run directly on your own Linux machine, without a container. Each agent, and each project check, is then confined to its own job by [bubblewrap](https://github.com/containers/bubblewrap): it can change its own worktree and its own Thread's state, and it cannot see your other projects, your logins or the Worker's files. It is off by default. It works for Pi, Claude Code, Codex and OpenCode.
@@ -502,25 +499,7 @@ Use this when agents run directly on your own Linux machine, without a container
 - **Facts about the machine.** An agent can read its name, its user names, its kernel, its CPU and memory use, and the list of its network connections.
 - **All the CPU, memory and disk space** that the Worker's user may use. There are no limits.
 
-**Turn it on.**
-
-1. Install bubblewrap, so `bwrap` is on the Worker's `PATH`: `sudo apt install bubblewrap`, or your system's package of the same name.
-2. Run the Worker as an ordinary user. It refuses to start as root, because the sandbox would keep root's rights.
-3. Add this to the Worker config, and restart the Worker:
-
-```json
-"host_sandbox": {"enabled": true}
-```
-
-If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it. On Ubuntu 24.04 and later, AppArmor stops `bwrap` until you allow it. Allow `bwrap` alone rather than turning the protection off for every program: save this as `/etc/apparmor.d/bwrap`, and run `sudo apparmor_parser -r /etc/apparmor.d/bwrap`.
-
-```text
-abi <abi/4.0>,
-include <tunables/global>
-profile bwrap /usr/bin/bwrap flags=(unconfined) {
-  userns,
-}
-```
+To turn it on, follow [Turn on the host sandbox](add-a-computer.md#turn-on-the-host-sandbox). If the sandbox cannot start, the Worker stops with `host sandbox is not ready:` and the reason. It never runs an agent without it.
 
 Some work folders have no visible Git metadata. Every program in the sandbox, agent or check, gets `-buildvcs=false` added to `GOFLAGS` (other flags in `GOFLAGS` stay), and `go build` works.
 

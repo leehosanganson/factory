@@ -224,6 +224,8 @@ kubectl delete namespace factory
 
 Agents then run there and not in the cluster. They can reach whatever that machine can reach, also on your home network. On Linux, confine them with the [host sandbox](rest-worker.md#host-sandbox).
 
+**If a Worker already runs in the cluster**, let its work finish and [back up](#back-up) before you change anything. Projects and conversations do not move to the other machine by themselves. Flux and Argo CD can delete the old Worker and its `worker-data` volume as soon as they apply the change.
+
 In your overlay:
 
 1. In `kustomization.yaml`, uncomment `../../components/outside-worker` under `components`. From your own repository, add its address instead: `https://github.com/leehosanganson/factory//deploy/kubernetes/components/outside-worker?ref=COMMIT`.
@@ -235,7 +237,7 @@ This opens `/v1/worker/` at the same `https://` address, for those addresses onl
 
 The list goes by the address that the Ingress controller sees. If it sees the address of a node or a load balancer instead of the Worker's, do not put that one in the list, or everyone is let in. Fix it first, as under [If something is wrong](#if-something-is-wrong), or use [a certificate](#a-certificate-for-the-worker). A Pod in `FACTORY_INGRESS_ADDRESSES` can claim any address, so for other Pods in the cluster only the secret counts.
 
-On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any other standalone Worker](rest-worker.md#standalone-http-worker):
+On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any other computer](add-a-computer.md#another-computer):
 
 - `controller_base_url` is `https://` and your host name. The machine must trust the certificate.
 - `shared_secret_file` holds the same value as `remote-worker-secret`. Copy the file over a safe connection, such as `scp`. Only the Worker's account may read it.
@@ -243,7 +245,7 @@ On the other machine, set up a [NixOS or Mac Worker](nix-worker.md), or [any oth
 
 `remote-worker.json` in your overlay is then unused: the coding agents and their logins are the ones on the other machine. While no Worker is connected, queued jobs wait and, after about 15 seconds, new ones are refused.
 
-On an installation that already has a Worker, let its work finish and [back up](#back-up) first. Flux and Argo CD can then delete the old Worker and its `worker-data` volume. `kubectl apply` leaves them, and both Workers take jobs. Delete the old one yourself: `kubectl -n factory delete deploy/worker networkpolicy/worker pvc/worker-data`. Projects and conversations are not copied to the other machine.
+`kubectl apply` leaves an old Worker and its volume in the cluster, and then both Workers take jobs. Once you have a backup of its files, delete it yourself: `kubectl -n factory delete deploy/worker networkpolicy/worker pvc/worker-data`.
 
 In every other command on this page, leave out the Worker: `deploy/worker`, `pod/backup-worker`, the `worker` part and `worker.tar.gz`. Also remove `backup-worker` from your copy of `backup-pods.yaml`. Back up the other machine's Worker folder there.
 

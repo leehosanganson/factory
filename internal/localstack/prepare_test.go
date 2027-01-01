@@ -2,8 +2,11 @@ package localstack
 
 import (
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -309,6 +312,80 @@ func TestPrepareGuideShowsThePasswordLikeTheLog(t *testing.T) {
 	}
 	if !strings.Contains(string(guide), showPassword) {
 		t.Errorf("the guide does not have: %s", showPassword)
+	}
+}
+
+func TestStartGuideMatchesTheComposeFile(t *testing.T) {
+	block := regexp.MustCompile("(?ms)^```sh\nmkdir factory.*?^```$")
+	var steps []string
+	for _, path := range []string{"../../docs/features/start.md", "../../README.md"} {
+		page, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		steps = append(steps, block.FindString(string(page)))
+	}
+	if steps[0] == "" || steps[0] != steps[1] {
+		t.Fatalf("the start page and the README do not have the same commands:\n%s\n%s", steps[0], steps[1])
+	}
+	_, file, _ := strings.Cut(steps[0], "leehosanganson/factory/main/")
+	file, _, _ = strings.Cut(file, "\n")
+	data, err := os.ReadFile(filepath.Join("../..", file))
+	if err != nil {
+		t.Fatalf("the commands download a file that is not there: %v", err)
+	}
+	compose := string(data)
+	if !strings.Contains(steps[0], showPassword) {
+		t.Errorf("the commands do not have: %s", showPassword)
+	}
+	set := map[string]bool{}
+	for _, match := range regexp.MustCompile(`(FACTORY_[A-Z_]+)=`).FindAllStringSubmatch(steps[0], -1) {
+		set[match[1]] = true
+		if !strings.Contains(compose, "${"+match[1]) {
+			t.Errorf("the Compose file does not read %s", match[1])
+		}
+	}
+	for _, match := range regexp.MustCompile(`\$\{(FACTORY_[A-Z_]+):\?`).FindAllStringSubmatch(compose, -1) {
+		if !set[match[1]] {
+			t.Errorf("the commands do not set %s, which the Compose file requires", match[1])
+		}
+	}
+
+	// Run them with stand-ins for curl and docker, as a person pastes them.
+	commands := strings.TrimSuffix(strings.TrimPrefix(steps[0], "```sh\n"), "```")
+	bin := t.TempDir()
+	for name, script := range map[string]string{"curl": "echo new > compose.yaml", "docker": "echo \"$*\" >> started"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(dir string) error {
+		cmd := exec.Command("sh", "-c", commands)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+		return cmd.Run()
+	}
+	empty := t.TempDir()
+	if err := run(empty); err != nil {
+		t.Fatal(err)
+	}
+	env, err := os.ReadFile(filepath.Join(empty, "factory", ".env"))
+	if want := fmt.Sprintf("\nFACTORY_UID=%d\nFACTORY_GID=%d\n", os.Getuid(), os.Getgid()); err != nil || !strings.Contains(string(env), want) {
+		t.Errorf(".env does not name the person who installs: %q, %v", env, err)
+	}
+	used := t.TempDir()
+	mine := filepath.Join(used, "factory", "compose.yaml")
+	if err := errors.Join(os.Mkdir(filepath.Dir(mine), 0o755), os.WriteFile(mine, []byte("mine"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if run(used) == nil {
+		t.Error("the commands go on when the folder exists already")
+	}
+	kept, _ := os.ReadFile(mine)
+	around, _ := os.ReadDir(used)
+	inside, _ := os.ReadDir(filepath.Dir(mine))
+	if string(kept) != "mine" || len(around) != 1 || len(inside) != 1 {
+		t.Errorf("the commands changed a folder that existed already: %q, %v, %v", kept, around, inside)
 	}
 }
 

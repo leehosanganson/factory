@@ -13,6 +13,8 @@ Factory is a self-hosted web app for projects. People and agents share notes, ti
 
 ## Install and run Factory
 
+- [Start with Factory](start.md) - pick Docker, Kubernetes or NixOS and follow at most five steps.
+- [Add a computer](add-a-computer.md) - let agents work on another computer, or directly on your Linux server.
 - [REST job server](rest-server.md)
 - [Run Factory with Docker Compose](docker-compose.md) - install from two files, behind your own reverse proxy or without one, update and back up.
 - [Install a Factory server](server-install.md) - `factory install`: install, share, upgrade, roll back, back up and restore a separate Docker server.
@@ -39,7 +41,7 @@ Factory is a self-hosted web app for projects. People and agents share notes, ti
 - [REST server operations](rest-server-operations.md)
 - [PostgreSQL store](postgres-store.md)
 - [Experimental Worker-local A2A Pi adapter](a2a-pi.md) - opt-in A2A 1.0 protocol bridge with native Pi supervision.
-- [REST worker processes](rest-worker.md) — standalone HTTP Worker API, its projects folder, and legacy direct-PostgreSQL Worker modes.
+- [REST worker processes](rest-worker.md) — reference of all Worker settings: standalone HTTP Worker API, its projects folder, and legacy direct-PostgreSQL Worker modes.
 - [Standalone Workers with Nix](nix-worker.md) — flake package, NixOS and nix-darwin service modules for bare-metal Workers.
 - [Docker sandbox and model gateway](docker-sandbox-execution.md) - how a configured Worker isolates an agent run.
 - [REST job client](rest-client.md)
