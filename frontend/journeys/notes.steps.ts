@@ -253,3 +253,47 @@ Then('I can keep the combined changes', async ({ page }) => {
   await page.getByRole('button', { name: 'Keep these changes', exact: true }).click();
   await expect(page.getByRole('main').getByText('Kept. These changes are now in your notes.')).toBeVisible();
 });
+
+Given('the trip notes are in the database', ({ factory }) => { factory.tripNotes(); });
+// openTripNote opens a trip note from the notebook's list. The trip's project also has code, so its page shows no notes.
+async function openTripNote(page: Page, title: string) {
+  await page.evaluate(() => { location.hash = '#notebook/trails'; });
+  await page.getByRole('main').getByRole('link', { name: title, exact: true }).first().click();
+  await expect(pageText(page)).toBeVisible();
+}
+When('I open the trip note {string}', ({ page }, title: string) => openTripNote(page, title));
+When('I reload the page', async ({ page }) => {
+  await wordsSaved(page);
+  await page.reload();
+  await expect(pageText(page)).toBeVisible();
+});
+
+// tabWith is the tab that was opened on a note, by the name the note had then.
+const openTabs = new WeakMap<Page, Map<string, Page>>();
+const tabWith = (page: Page, title: string) => openTabs.get(page)!.get(title)!;
+Given('the trip notes {string} and {string} are open in two more tabs', async ({ page, factory }, first: string, second: string) => {
+  const tabs = new Map<string, Page>();
+  for (const title of [first, second]) {
+    const tab = await page.context().newPage();
+    await tab.goto(factory.url + '/ui');
+    await expect(tab.getByRole('heading', { name: 'Board', exact: true })).toBeVisible();
+    await openTripNote(tab, title);
+    tabs.set(title, tab);
+  }
+  openTabs.set(page, tabs);
+  await page.bringToFront();
+});
+// The server tells an open tab within fifteen seconds that its note has moved.
+Then('the tab with {string} goes on as {string}', async ({ page }, before: string, after: string) => {
+  const tab = tabWith(page, before);
+  await expect.poll(() => decodeURIComponent(new URL(tab.url()).hash), { timeout: 25_000 }).toContain(`/${after}.md`);
+  await addLine(tab, 'Bring pegs.');
+  await wordsSaved(tab);
+  await tab.reload();
+  await noteSays(tab, 'Bring pegs.');
+});
+Then('the tab with {string} says that the note is gone and keeps its text', async ({ page }, title: string) => {
+  const tab = tabWith(page, title);
+  await expect(tab.getByRole('region', { name: 'Note not here any more' }).getByText('This note was renamed or removed. Copy your text to keep it.')).toBeVisible({ timeout: 25_000 });
+  await noteSays(tab, 'Last bus at 6 pm.');
+});

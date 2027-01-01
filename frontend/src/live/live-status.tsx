@@ -19,6 +19,7 @@ const changes = (count: number) => `${count} ${count === 1 ? 'change' : 'changes
 // statusWord is the quiet status next to the page title: an icon, a tone and a few words, or nothing. short is the
 // form a phone shows, so the title keeps its room.
 function statusWord(status: LiveStatus): { icon: IconName; tone: string; text: string; short: string } | null {
+  if (status.gone && status.write !== 'failed') return null;
   if (status.write === 'failed') return { icon: 'failed', tone: 'error', text: 'Not sent', short: 'Not sent' };
   if (status.write === 'queued') {
     const text = status.online ? changes(status.waiting) : `Offline · ${changes(status.waiting)}`;
@@ -32,7 +33,8 @@ function statusWord(status: LiveStatus): { icon: IconName; tone: string; text: s
 
 export function LiveStatusWord({ status }: { status: LiveStatus }) {
   const word = statusWord(status);
-  useAnnounce(word && word.tone !== 'ok' && word.tone !== 'quiet' ? word.text : '', word?.tone === 'error' ? 'assertive' : 'polite');
+  // A page that is gone is announced by the gate, with what to do.
+  useAnnounce(word && !status.gone && word.tone !== 'ok' && word.tone !== 'quiet' ? word.text : '', word?.tone === 'error' ? 'assertive' : 'polite');
   if (!word) return null;
   return (
     <p className="live-status" data-tone={word.tone}>
@@ -41,13 +43,17 @@ export function LiveStatusWord({ status }: { status: LiveStatus }) {
   );
 }
 
+const goneWords = 'This note was renamed or removed. Copy your text to keep it.';
+
 // LiveGate offers Send, Review and Discard for changes held while offline, and Copy and Discard for a refused change.
-// Nothing is sent until the person chooses.
+// Nothing is sent until the person chooses. For a page that is gone it offers Copy for the whole text, which may be
+// nowhere else any more.
 export function LiveGate({ session, status }: { session: LiveSession; status: LiveStatus }) {
   const [reviewing, setReviewing] = useState(false);
   const [copied, setCopied] = useState('');
   const failed = status.write === 'failed';
-  if (!failed && !(status.write === 'queued' && status.online)) return null;
+  useAnnounce(status.gone && goneWords, 'assertive');
+  if (!status.gone && !failed && !(status.write === 'queued' && status.online)) return null;
 
   async function discard() {
     if (!(await confirmLayer({ title: 'Discard your changes?', body: 'The changes that were not sent are removed from the page.', action: 'Discard', danger: true }))) return;
@@ -56,7 +62,7 @@ export function LiveGate({ session, status }: { session: LiveSession; status: Li
   }
 
   async function copy() {
-    const text = session.waitingChanges().map((change) => change.inserted).filter(Boolean).join('\n\n');
+    const text = status.gone ? session.text() : session.waitingChanges().map((change) => change.inserted).filter(Boolean).join('\n\n');
     try {
       await navigator.clipboard.writeText(text);
       setCopied('Copied');
@@ -65,20 +71,30 @@ export function LiveGate({ session, status }: { session: LiveSession; status: Li
     }
   }
 
+  const copyButton = <button type="button" onClick={() => void copy()}>Copy</button>;
+  const copyNote = copied && <p data-message="note" className="notebook-status">{copied}</p>;
+  if (status.gone) return (
+    <section className="draft-offer live-gate" aria-label="Note not here any more">
+      <p>{goneWords}</p>
+      <div className="actions">{copyButton}</div>
+      {copyNote}
+    </section>
+  );
+
   const waiting = reviewing ? session.waitingChanges() : [];
   return (
     <section className="draft-offer live-gate" aria-label={failed ? 'Change not sent' : 'Changes waiting'}>
       <p>{failed ? `Not sent. ${status.failure}` : `${changes(status.waiting)}. ${status.waiting === 1 ? 'Send it now, review it first, or discard it.' : 'Send them now, review them first, or discard them.'}`}</p>
       <div className="actions">
         {failed
-          ? <button type="button" onClick={() => void copy()}>Copy</button>
+          ? copyButton
           : <>
             <button type="button" onClick={() => session.sendWaiting()}>Send</button>
             <button type="button" className="secondary" aria-expanded={reviewing} onClick={() => setReviewing(!reviewing)}>Review</button>
           </>}
         <button type="button" className="secondary live-discard" onClick={() => void discard()}>Discard</button>
       </div>
-      {copied && <p data-message="note" className="notebook-status">{copied}</p>}
+      {copyNote}
       {reviewing && (
         <div className="live-waiting-review">
           <p id="live-waiting-label" className="live-waiting-label">Not sent yet</p>

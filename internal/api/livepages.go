@@ -66,6 +66,8 @@ func (systemLiveClock) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, 
 // each page's session; several API replicas behind one page is a documented limit.
 type livePages struct {
 	clock livepage.Clock
+	// process is a random value of this process.
+	process string
 	// store keeps each page's state and the delegations, so an API restart resumes them. It is the
 	// server's job store; nil keeps nothing.
 	store restjobs.LivePageStore
@@ -92,6 +94,7 @@ type livePages struct {
 func newLivePages(clock livepage.Clock) *livePages {
 	return &livePages{
 		clock:          clock,
+		process:        newLiveEpoch(),
 		canEdit:        func(string) bool { return true },
 		slots:          newStreamSlots(),
 		access:         recentAccess{reuse: liveAccessReuse},
@@ -140,6 +143,15 @@ func (l *livePages) lookup(notebook, pagePath string) *liveSession {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.sessions[liveKey(notebook, pagePath)]
+}
+
+// forget ends a session without touching what the store keeps of it.
+func (l *livePages) forget(live *liveSession) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if key := liveKey(live.notebook, live.page); l.sessions[key] == live {
+		delete(l.sessions, key)
+	}
 }
 
 // open registers a client for user on the page, creating the session from the page on disk when there
@@ -428,17 +440,24 @@ func (live *liveSession) remember(key string, answer liveAnswer, now time.Time) 
 // serveLive answers the live routes of one page.
 func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebookRoute, pagePath string, person viewer) {
 	principal := person.caller.ID
-	pagePath, err := h.livePageKey(r.Context(), route.name, pagePath)
+	address := pagePath
+	pagePath, err := h.livePageKey(r.Context(), route.name, address)
 	if err != nil {
 		writeLiveError(w, err)
 		return
 	}
 	switch route.live {
 	case "open":
+		if pagePath != address {
+			if _, err := h.carryLivePage(r.Context(), route.name, pagePath); err != nil {
+				writeLiveError(w, err)
+				return
+			}
+		}
 		h.openLivePage(w, r, route.name, pagePath, route.file, principal)
 		return
 	case "events":
-		h.streamLivePage(w, r, route.name, pagePath, person)
+		h.streamLivePage(w, r, route.name, pagePath, address, person)
 		return
 	}
 	live := h.live.lookup(route.name, pagePath)
@@ -468,7 +487,26 @@ func (h *Handler) openLivePage(w http.ResponseWriter, r *http.Request, notebook,
 	h.live.clock.AfterFunc(livepage.StreamOpenTimeout+liveDropAfter, func() { h.dropLiveIfIdle(live) })
 	h.resumeSave(live)
 	snapshot.AssetID = h.pageAssetID(notebook, file)
+	if snapshot.Identity = h.pageIdentity(snapshot.AssetID); snapshot.Identity == "" {
+		// A tab that opens the page again later could not tell whether it is still the same one.
+		live.session.Leave(snapshot.You.ClientID)
+		writeLiveError(w, liveError(livepage.CodeNotebookUnavailable, "The page cannot be opened right now. Try again."))
+		return
+	}
 	writeJSON(w, http.StatusOK, snapshot)
+}
+
+// pageIdentity says which page has this asset ID, in a form that no other page ever has. Numbers that do not last are
+// given again after a restart, so this process is then a part of it. It is empty while that is not known.
+func (h *Handler) pageIdentity(assetID string) string {
+	store, ok := h.manager.(restjobs.AssetIDStore)
+	if !ok || assetID == "" {
+		return ""
+	}
+	if store.AssetNumbersLast() {
+		return assetID
+	}
+	return h.live.process + "-" + assetID
 }
 
 func (h *Handler) postLiveStep(w http.ResponseWriter, r *http.Request, live *liveSession, principal string) {
@@ -513,6 +551,11 @@ func (h *Handler) postLivePresence(w http.ResponseWriter, r *http.Request, live 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// liveRequest is what one write asks for. The page's address is left out, so that a retry after a rename is the same one.
+func liveRequest(route notebookRoute, body []byte) []byte {
+	return append([]byte(strings.Join([]string{route.live, route.suggestion, route.comment}, "\n")+"\n"), body...)
+}
+
 // postLiveDecision answers save and the four suggestion decisions. A retry with the same
 // Idempotency-Key and body gets the first answer.
 func (h *Handler) postLiveDecision(w http.ResponseWriter, r *http.Request, live *liveSession, route notebookRoute, principal string) {
@@ -536,7 +579,7 @@ func (h *Handler) postLiveDecision(w http.ResponseWriter, r *http.Request, live 
 	}
 	now := h.live.clock.Now()
 	answerKey := principal + "\x00" + key
-	request := sha256.Sum256(append([]byte(r.URL.Path+"\n"), body...))
+	request := sha256.Sum256(liveRequest(route, body))
 	if answer, ok := live.answer(answerKey, now); ok {
 		if answer.request != request {
 			writeLiveError(w, liveError(livepage.CodeIdempotencyConflict, "This key was used for a different request."))
@@ -592,7 +635,7 @@ func (h *Handler) postLiveComment(w http.ResponseWriter, r *http.Request, live *
 		writeLiveError(w, err)
 		return
 	}
-	write := livepage.CommentWrite{Key: textHash(principal + "\x00" + key), Request: textHash(r.URL.Path + "\n" + string(body))}
+	write := livepage.CommentWrite{Key: textHash(principal + "\x00" + key), Request: textHash(string(liveRequest(route, body)))}
 	var comment livepage.PageComment
 	switch route.live {
 	case "comment":
@@ -867,8 +910,9 @@ func (live *liveSession) importSaved(text string) {
 // point, a participant.join per participant, then live events, with a ping every 15 seconds, for at
 // most the stream lifetime. Before each event and at each ping it asks whether the person is still signed in and
 // may still open the notebook; when not, the stream ends and the person leaves the page at once. While the project
-// access cannot be read, the page stays open and only pings are sent.
-func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath string, person viewer) {
+// access cannot be read, the page stays open and only pings are sent. At each ping it also asks whether the address still
+// leads to this session; when not, it sends a resync and ends, because a tab that only reads would never hear of it.
+func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, notebook, pagePath, address string, person viewer) {
 	principal := person.caller.ID
 	query := r.URL.Query()
 	clientID, epoch := query.Get("client_id"), query.Get("epoch")
@@ -979,6 +1023,11 @@ func (h *Handler) streamLivePage(w http.ResponseWriter, r *http.Request, noteboo
 			h.leaveLivePage(live, clientID)
 			return
 		}
+		if pinged && unread == nil && h.endMovedPage(live, address) {
+			h.leaveLivePage(live, clientID)
+			_ = writeLiveEvent(w, controller, streamDeadline, livepage.Event{Type: livepage.EventResync, Data: livepage.ResyncEvent{Reason: livepage.ResyncMoved, Epoch: epoch}})
+			return
+		}
 		if pinged {
 			// Someone who changed their name keeps the page open; the others see the new one from here.
 			live.session.Rename(clientID, h.PersonName(principal))
@@ -1084,13 +1133,17 @@ func (h *Handler) dropLiveIfIdle(live *liveSession) {
 	}
 	h.live.mu.Unlock()
 	_, err := h.checkpointLive(context.Background(), live, false)
-	if strings.HasPrefix(live.page, liveNotePrefix) && refusedAs(err, "not_found") {
-		// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
-		h.live.mu.Lock()
-		if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
-			delete(h.live.sessions, key)
+	if strings.HasPrefix(live.page, liveNotePrefix) {
+		if refusedAs(err, "not_found") {
+			// A removed ID cannot come back. Leave the accepted steps in the journal, not a retry loop.
+			h.live.mu.Lock()
+			if h.live.sessions[key] == live && len(live.session.Participants()) == 0 {
+				delete(h.live.sessions, key)
+			}
+			h.live.mu.Unlock()
+			return
 		}
-		h.live.mu.Unlock()
+	} else if h.endMovedPage(live, live.page) {
 		return
 	}
 	h.live.clock.AfterFunc(liveDropAfter, func() { h.dropLiveIfIdle(live) })

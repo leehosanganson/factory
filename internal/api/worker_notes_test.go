@@ -5,15 +5,33 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/leehosanganson/factory/internal/filestore"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
 )
+
+// countingFiles is a file store that counts the files read from it, and fails them while fail is set.
+type countingFiles struct {
+	filestore.Store
+	reads atomic.Int32
+	fail  atomic.Bool
+}
+
+func (f *countingFiles) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	f.reads.Add(1)
+	if f.fail.Load() {
+		return nil, errors.New("offline")
+	}
+	return f.Store.Get(ctx, key)
+}
 
 func TestPostgresWorkerNotes(t *testing.T) {
 	ctx := t.Context()
@@ -125,7 +143,12 @@ func TestPostgresWorkerNotes(t *testing.T) {
 	if len(second.Pages) != 2 || second.Pages[0].Path != "pages/3.md" || string(second.Pages[0].Text) != "new" || second.Next != "" {
 		t.Fatal("cursor skipped or repeated a page")
 	}
+	stored := &countingFiles{Store: h.config.FileStore}
+	h.config.FileStore = stored
 	file := map[string]any{"file": "one.png", "offset": 0}
+	stored.fail.Store(true)
+	call("note-file", 404, file)
+	stored.fail.Store(false)
 	for _, offset := range []int{0, 512 << 10} {
 		file["offset"] = offset
 		var piece struct{ Data []byte }
@@ -133,6 +156,10 @@ func TestPostgresWorkerNotes(t *testing.T) {
 		if !bytes.Equal(piece.Data, picture[offset:min(offset+512<<10, len(picture))]) {
 			t.Fatal("wrong picture piece")
 		}
+	}
+	// One failed read, then one for all the pieces.
+	if reads := stored.reads.Load(); reads != 2 {
+		t.Errorf("the picture was read %d times", reads)
 	}
 	limit("plan")
 	for action, p := range map[string]map[string]any{"notes": nil, "note-file": file} {

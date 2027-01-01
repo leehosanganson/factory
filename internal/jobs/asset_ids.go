@@ -34,10 +34,17 @@ type AssetIDStore interface {
 	// MoveAssets keeps the number with an asset whose ref changed. A number that an earlier asset left at the new ref
 	// takes the old one, so the same moves the other way put everything back. All of them move, or none.
 	MoveAssets(context.Context, []AssetMove) error
+	// AssetNumbersLast reports whether the numbers stay after a restart. Without that, the next process gives the same
+	// numbers to other assets.
+	AssetNumbersLast() bool
 }
 
 // AssetMove is one asset that got another ref.
 type AssetMove struct{ From, To AssetRef }
+
+// hiddenPage is a page that is not in its notebook any more. Its number is kept under a ref that no page can have, and
+// opens nothing.
+func hiddenPage(ref AssetRef) bool { return ref.Kind == AssetPage && strings.HasPrefix(ref.Ref, "/") }
 
 var errAssetNumbers = errors.New("the asset IDs are unavailable")
 
@@ -64,8 +71,15 @@ func (m *LocalManager) AssetByNumber(_ context.Context, number int64) (AssetRef,
 	if number < 1 || number > int64(len(m.assetRefs)) {
 		return AssetRef{}, ErrNotFound
 	}
+	if hiddenPage(m.assetRefs[number-1]) {
+		return AssetRef{}, ErrNotFound
+	}
 	return m.assetRefs[number-1], nil
 }
+
+func (m *LocalManager) AssetNumbersLast() bool { return false }
+
+func (s sqlAssetIDs) AssetNumbersLast() bool { return true }
 
 func (m *LocalManager) MoveAssets(_ context.Context, moves []AssetMove) error {
 	m.mu.Lock()

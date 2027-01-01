@@ -6003,6 +6003,7 @@
         "required": ["epoch", "rev", "seq", "text", "hash", "saved_rev", "participants", "suggestions", "delegations", "comments", "you", "limits"],
         "properties": {
           "asset_id": {"type": "string"},
+          "identity": {"type": "string", "description": "Says which page this is. The same page has the same one under every name, and no other page ever has it."},
           "epoch": {"type": "string"},
           "rev": {"type": "integer"},
           "seq": {"type": "integer"},
@@ -6090,6 +6091,8 @@
           "decisions": {"type": "array", "items": {"$ref": "#/components/schemas/NoteDecision"}},
           "renamed": {"type": "array", "items": {"$ref": "#/components/schemas/Rename"}},
           "changed": {"type": "array", "items": {"type": "string"}},
+          "added": {"type": "array", "items": {"type": "string"}, "description": "Folder notebooks: the pages that are new, or back."},
+          "removed": {"type": "array", "items": {"type": "string"}, "description": "Folder notebooks: the pages that are gone."},
           "ticket_reopened": {"type": "boolean"},
           "message": {"type": "string"}
         }

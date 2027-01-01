@@ -180,7 +180,7 @@ async function run(LiveSession, seed) {
     }, server.delay());
   });
   const editors = authors.map((_, index) => {
-    const session = new LiveSession('/v1/folder/notebooks/n/pages/p.md/live', () => 'csrf', server.snapshot(`c-${index}`));
+    const session = new LiveSession('n', 'p.md', () => 'csrf', server.snapshot(`c-${index}`));
     session.start();
     const editor = new Editor(session, () => assert.fail('the title did not change'));
     editor.dispatch({ selection: { anchor: carets[index] } });
@@ -212,7 +212,7 @@ async function remade(LiveSession) {
   globalThis.window = { setTimeout: clock.set, clearTimeout: clock.clear, addEventListener() {}, removeEventListener() {} };
   globalThis.EventSource = Stream;
   globalThis.fetch = () => new Promise(() => {});
-  const session = new LiveSession('/v1/folder/notebooks/n/pages/p.md/live', () => 'csrf', server.snapshot('c-0'));
+  const session = new LiveSession('n', 'p.md', () => 'csrf', server.snapshot('c-0'));
   session.start();
   let editor;
   const open = () => { editor = new Editor(session, open); };

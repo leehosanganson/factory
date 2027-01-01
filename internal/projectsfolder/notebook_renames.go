@@ -11,58 +11,73 @@ type Rename struct {
 	To   string `json:"to"`
 }
 
-// KeptFiles returns the files that got another name when a result was kept, and the pages it changed, by their names after
-// pages/. Git tells a renamed file by its text, so a file that also changed for the most part counts as a new one. A
-// result that is not kept is ErrResultNotKept.
-func (f *Folder) KeptFiles(ctx context.Context, name, shortID string) (renames []Rename, changed []string, err error) {
+// KeptFiles is what a kept result did to the files of a notebook, by their names after pages/. Renamed has pages and
+// pictures, and the others only pages. Changed has every page with new words, also the added and renamed ones.
+type KeptFiles struct {
+	Renamed                 []Rename
+	Changed, Added, Removed []string
+}
+
+// KeptFiles returns what a kept result did. Git tells a renamed file by its text, so a file that also changed for the
+// most part counts as one removed and one added. A result that is not kept is ErrResultNotKept.
+func (f *Folder) KeptFiles(ctx context.Context, name, shortID string) (KeptFiles, error) {
+	var kept KeptFiles
 	unlock := f.lockProject(name)
 	defer unlock()
 	dir, _, err := f.openNotebookLocked(ctx, name)
 	if err != nil {
-		return nil, nil, err
+		return KeptFiles{}, err
 	}
 	if !validShortID(shortID) {
-		return nil, nil, ErrBadInput
+		return KeptFiles{}, ErrBadInput
 	}
 	tip, err := revParse(ctx, dir, branchRef(shortID))
 	if err != nil {
-		return nil, nil, ErrUnsupportedLayout
+		return KeptFiles{}, ErrUnsupportedLayout
 	}
 	if tip == "" {
-		return nil, nil, ErrResultMissing
+		return KeptFiles{}, ErrResultMissing
 	}
 	keep, err := keptMergeOf(ctx, dir, tip)
 	if err != nil {
-		return nil, nil, err
+		return KeptFiles{}, err
 	}
 	before, err := commitParentOf(ctx, dir, keep)
 	if err != nil {
-		return nil, nil, err
+		return KeptFiles{}, err
 	}
-	out, err := gitRaw(ctx, dir, "diff", "--name-status", "-z", "--find-renames", "--diff-filter=AMR", "--no-textconv", "--no-ext-diff", before, keep, "--")
+	out, err := gitRaw(ctx, dir, "diff", "--name-status", "-z", "--find-renames", "--diff-filter=AMDR", "--no-textconv", "--no-ext-diff", before, keep, "--")
 	if err != nil {
-		return nil, nil, historyFailure(err)
+		return KeptFiles{}, historyFailure(err)
 	}
 	fields := nulSplit(out)
 	for len(fields) > 0 {
-		if (fields[0] == "A" || fields[0] == "M") && len(fields) >= 2 {
-			if ValidPagePath(fields[1]) {
-				changed = append(changed, strings.TrimPrefix(fields[1], "pages/"))
+		if (fields[0] == "A" || fields[0] == "M" || fields[0] == "D") && len(fields) >= 2 {
+			if file := strings.TrimPrefix(fields[1], "pages/"); ValidPagePath(fields[1]) {
+				switch fields[0] {
+				case "D":
+					kept.Removed = append(kept.Removed, file)
+				case "A":
+					kept.Added = append(kept.Added, file)
+					fallthrough
+				default:
+					kept.Changed = append(kept.Changed, file)
+				}
 			}
 			fields = fields[2:]
 			continue
 		}
 		if !strings.HasPrefix(fields[0], "R") || len(fields) < 3 {
-			return nil, nil, ErrUnsupportedLayout
+			return KeptFiles{}, ErrUnsupportedLayout
 		}
 		from, to := fields[1], fields[2]
 		fields = fields[3:]
 		if ValidPagePath(to) {
-			changed = append(changed, strings.TrimPrefix(to, "pages/"))
+			kept.Changed = append(kept.Changed, strings.TrimPrefix(to, "pages/"))
 		}
 		if ValidPagePath(from) && ValidPagePath(to) || ValidPicturePath(from) && ValidPicturePath(to) {
-			renames = append(renames, Rename{From: strings.TrimPrefix(from, "pages/"), To: strings.TrimPrefix(to, "pages/")})
+			kept.Renamed = append(kept.Renamed, Rename{From: strings.TrimPrefix(from, "pages/"), To: strings.TrimPrefix(to, "pages/")})
 		}
 	}
-	return renames, changed, nil
+	return kept, nil
 }

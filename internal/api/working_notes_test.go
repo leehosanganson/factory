@@ -275,7 +275,7 @@ func TestPostgresWorkingPicture(t *testing.T) {
 	f := workingFixture(t)
 	ctx := t.Context()
 	f.h.config.FileStore = filestore.NewFolder(t.TempDir())
-	pic := testPicture(512, 'a')
+	pic := testPicture(512<<10+1, 'a')
 	key := filestore.NewKey()
 	hash := fmt.Sprintf("%x", sha256.Sum256(pic))
 	size := int64(len(pic))
@@ -294,10 +294,17 @@ func TestPostgresWorkingPicture(t *testing.T) {
 	if len(keys) != 0 {
 		t.Fatal("lost pinned picture")
 	}
-	var piece struct{ Data []byte }
-	f.check(json.Unmarshal(f.call("note-file", 200, file), &piece))
-	if !bytes.Equal(piece.Data, pic) {
-		t.Fatal("picture changed")
+	stored := &countingFiles{Store: f.h.config.FileStore}
+	f.h.config.FileStore = stored
+	var got []byte
+	for _, offset := range []int{0, 512 << 10} {
+		file["offset"] = offset
+		var piece struct{ Data []byte }
+		f.check(json.Unmarshal(f.call("note-file", 200, file), &piece))
+		got = append(got, piece.Data...)
+	}
+	if reads := stored.reads.Load(); reads != 1 || !bytes.Equal(got, pic) {
+		t.Fatalf("picture changed, or was read %d times", reads)
 	}
 }
 

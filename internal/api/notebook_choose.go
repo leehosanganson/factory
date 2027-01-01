@@ -87,7 +87,7 @@ func (h *Handler) chooseOnce(w http.ResponseWriter, r *http.Request, identity co
 	if !ok {
 		return chooseReplay{}, false
 	}
-	h.moveAssetIDs(name, data)
+	h.moveAssetIDs(name, wanted.result, data)
 	wanted.data, wanted.owed = data, wanted.choice != projectsfolder.ChooseMine
 	h.notebooks.rememberChoose(identity, wanted)
 	return wanted, true

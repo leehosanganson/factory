@@ -60,6 +60,9 @@ const (
 	ResyncEpochChanged = "epoch_changed"
 	ResyncLogTrimmed   = "log_trimmed"
 	ResyncTooSlow      = "too_slow"
+	// ResyncMoved means that the page's address no longer leads to this session: the note was renamed or removed, or
+	// its notebook moved into the database.
+	ResyncMoved = "moved"
 )
 
 // DiskUser authors steps imported from a change on disk.

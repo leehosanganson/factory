@@ -8,10 +8,11 @@ import (
 	"testing"
 )
 
+// A page that came or went is named apart, because its number comes or goes too.
 // The refusal names them again, because the first answer may be lost.
 func TestKeptResultsNameTheChangedPages(t *testing.T) {
 	ctx := context.Background()
-	const changed = `"changed":["Trip.md","welcome.md"]`
+	const changed = `"changed":["Trip.md","welcome.md"],"added":["Trip.md"]`
 	for kind, choice := range map[string]string{"keep": "", "keep_supported": "", "choose": "both"} {
 		root := t.TempDir()
 		name, dir := createRuntimeNotebook(t, root)
@@ -36,7 +37,7 @@ func TestKeptResultsNameTheChangedPages(t *testing.T) {
 		if got := deliverNow(ctx, root, notebookCallFor(t, "k2", "keep", name, args)); got.OK || got.Code != "result_kept" || !strings.Contains(string(got.Data), `"Trip.md"`) {
 			t.Errorf("keep after %s = %+v %s", kind, got, got.Data)
 		}
-		if got := deliverNow(ctx, root, notebookCallFor(t, "b1", "restore_before", name, args)); !got.OK || string(got.Data) != `{"done":true}` {
+		if got := deliverNow(ctx, root, notebookCallFor(t, "b1", "restore_before", name, args)); !got.OK || string(got.Data) != `{"done":true,"removed":["Trip.md"]}` {
 			t.Errorf("restore_before after %s = %+v %s", kind, got, got.Data)
 		}
 	}

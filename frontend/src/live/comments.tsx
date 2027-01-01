@@ -234,7 +234,7 @@ function CommentCard({ session, people, container, id, text, onText, onSent }: {
       </ul>}
       {thread?.resolved && <p className="live-comment-resolved"><Icon name="checkCircle"/>{thread.resolvedBy ? `Resolved by ${thread.resolvedBy}` : 'Resolved'}</p>}
       {error && <p data-message="error" className="notebook-error">{error}</p>}
-      {people.canEdit && (!thread?.resolved || typed || writes) && <CommentField label={writing ? 'Comment' : 'Reply'} text={text} onText={onText} send={send} stopped={gone ? 'This comment was deleted.' : ''}/>}
+      {(people.canEdit ? !thread?.resolved || typed || writes : typed) && <CommentField label={writing ? 'Comment' : 'Reply'} text={text} onText={onText} send={send} stopped={gone ? 'This comment was deleted.' : people.canEdit ? '' : 'You can no longer comment here.'}/>}
     </div>
   );
 }

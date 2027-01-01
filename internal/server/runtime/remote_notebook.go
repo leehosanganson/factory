@@ -603,6 +603,7 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 		}
 		if call.Kind == "restore_before" { // The files have their earlier names again, and the added pages are gone.
 			answer.Changed = nil
+			answer.Added, answer.Removed = answer.Removed, answer.Added
 			for i, file := range answer.Renamed {
 				answer.Renamed[i] = projectsfolder.Rename{From: file.To, To: file.From}
 			}
@@ -612,24 +613,26 @@ func runNotebookCall(ctx context.Context, root string, call notebookCall) (json.
 	return nil, errNotebookKindUnknown
 }
 
-// settledAnswer answers a call that settled a result. The API moves the asset IDs of the renamed files, and puts the
-// changed pages on the ticket of the run.
+// settledAnswer answers a call that settled a result. The API moves the asset IDs of the renamed files, takes those of
+// the removed pages from their names, and puts the changed pages on the ticket of the run.
 type settledAnswer struct {
 	Done    bool                    `json:"done"`
 	Renamed []projectsfolder.Rename `json:"renamed,omitempty"`
 	Changed []string                `json:"changed,omitzero"`
+	Added   []string                `json:"added,omitempty"`
+	Removed []string                `json:"removed,omitempty"`
 }
 
 // keptAnswer is best effort: the pages are settled already, so a failure must not refuse the call.
 func keptAnswer(ctx context.Context, folder *projectsfolder.Folder, notebook, shortID string) settledAnswer {
-	renamed, changed, err := folder.KeptFiles(ctx, notebook, shortID)
+	kept, err := folder.KeptFiles(ctx, notebook, shortID)
 	if err != nil {
-		log.Printf("notebook: the renamed and changed files of a kept result are not known: %v", err)
+		log.Printf("notebook: the files of a kept result are not known: %v", err)
 	}
-	if err == nil && changed == nil {
-		changed = []string{}
+	if err == nil && kept.Changed == nil {
+		kept.Changed = []string{}
 	}
-	return settledAnswer{Done: true, Renamed: renamed, Changed: changed}
+	return settledAnswer{Done: true, Renamed: kept.Renamed, Changed: kept.Changed, Added: kept.Added, Removed: kept.Removed}
 }
 
 // keptBeforeError refuses to keep a result again and names the pages it changed, because the first answer may be lost.

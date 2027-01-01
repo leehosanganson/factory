@@ -6,7 +6,8 @@ import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from '@code
 import { Annotation, ChangeSet, EditorState, StateEffect, StateField, Text, Transaction, type ChangeSpec, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import type { ChangeSetJSON, CommentMessage, CommentRequest, Cursor, Delegation, DelegationRequest, LiveEvent, PageComment, Participant, Snapshot, Step, Suggestion, SuggestionDecisionResponse, Target, User, WriteState } from './contract';
-import { cancelDelegation, delegationsPath, deleteCommentMessage, getDelegation, LiveError, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSave, postSteps, retryDelay, type LiveStream } from './transport';
+import { sameNote } from './identity';
+import { cancelDelegation, delegationsPath, deleteCommentMessage, fileOf, getDelegation, LiveError, livePath, openLive, openStream, postComment, postCommentAction, postDecision, postDelegation, postPresence, postSave, postSteps, retryDelay, type LiveStream } from './transport';
 import { readsWaitFor } from './leaving';
 import { headingAbove, headings, sectionAt, sectionStart, type Heading } from './sections';
 import { pageMarks, type PageMarks } from '../editor/marks';
@@ -85,6 +86,10 @@ export type LiveStatus = {
   slow: boolean;
   failure: string;
   canEdit: boolean;
+  // file is the page's file name, which changes when the page is renamed while it is open.
+  file: string;
+  // gone is true once the page is not there any more. Nothing is sent after that; the text stays here to be copied.
+  gone: boolean;
 };
 
 // WaitingChange is one held change: the text it removes and the text it adds, with a few words of the page on each
@@ -256,8 +261,14 @@ export function newStepID(): string {
 }
 
 export class LiveSession {
-  private readonly path: string;
+  private readonly notebook: string;
+  private file: string;
+  private path: string;
   private readonly delegationsPath: string;
+  // assetID finds the page under its name now, and identity tells whether what is there is this same page.
+  private assetID: string;
+  readonly identity: string;
+  private gone = false;
   // csrf reads the dashboard's current CSRF token for each POST.
   private readonly csrf: () => string;
   private epoch: string;
@@ -288,9 +299,13 @@ export class LiveSession {
   // shownOnline follows online, but a drop is shown only after a second, so a stream the browser reopens at once does not flicker.
   private shownOnline = true;
   private shownTimer: number | undefined;
+  // lostAt is when the live connection ended, and 0 while there is one.
+  private lostAt = 0;
   private offlineTimer: number | undefined;
   private silentTimer: number | undefined;
   private reconnectTimer: number | undefined;
+  // awaitsAnswer is true while opening the page again waits for the answer to the change on its way.
+  private awaitsAnswer = false;
   private reconnectAttempt = 0;
   private resyncing = false;
   private followed = new Set<{ from: number; to: number }>();
@@ -346,9 +361,13 @@ export class LiveSession {
   private placeWatchers = 0;
   private people: LivePeople;
 
-  constructor(path: string, csrf: () => string, snapshot: Snapshot) {
-    this.path = path;
-    this.delegationsPath = delegationsPath(path);
+  constructor(notebook: string, file: string, csrf: () => string, snapshot: Snapshot) {
+    this.notebook = notebook;
+    this.file = file;
+    this.path = livePath(notebook, file);
+    this.delegationsPath = delegationsPath(this.path);
+    this.assetID = snapshot.asset_id ?? '';
+    this.identity = snapshot.identity ?? '';
     this.csrf = csrf;
     this.epoch = snapshot.epoch;
     this.clientID = snapshot.you.client_id;
@@ -406,13 +425,14 @@ export class LiveSession {
   // start connects the event stream.
   start() {
     window.addEventListener('pagehide', this.leaving);
+    this.disconnected();
     this.connect();
   }
 
   // close stops the stream and every timer. A step already sent still completes on the server. The server saves a page a
   // moment after everyone left it; what this tab wrote is saved now, so the next screen reads it.
   close() {
-    if (!this.closed && !this.resyncing && this.wroteRev > this.savedRev) readsWaitFor(postSave(this.path, this.csrf(), this.epoch, newStepID()));
+    if (!this.closed && !this.gone && !this.resyncing && this.wroteRev > this.savedRev) readsWaitFor(postSave(this.path, this.csrf(), this.epoch, newStepID()));
     window.removeEventListener('pagehide', this.leaving);
     this.hideCursor(false);
     this.closed = true;
@@ -820,7 +840,7 @@ export class LiveSession {
           continue;
         }
         // An unknown comment or client, or a new epoch, means this tab's view of the page is out of date.
-        if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') void this.resync();
+        if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') this.outOfDate(error.code);
         return commentMessage(error);
       }
     }
@@ -914,7 +934,7 @@ export class LiveSession {
           continue;
         }
         // An unknown suggestion or client, or a new epoch, means this tab's view of the page is out of date.
-        if (error.code === 'epoch_changed' || error.code === 'not_found') void this.resync();
+        if (error.code === 'epoch_changed' || error.code === 'not_found') this.outOfDate(error.code);
         this.decisionError = decisionMessage(error);
         return null;
       }
@@ -1254,6 +1274,7 @@ export class LiveSession {
 
   // trySend sends the unsent changes as one step when nothing is in flight and the person has not been asked to decide.
   private trySend() {
+    this.checkOffline();
     if (this.closed || this.inFlight || this.queued || this.failure || !this.canEdit || this.resyncing) return;
     const updates = sendableUpdates(this.state);
     if (!updates.length) return;
@@ -1322,7 +1343,8 @@ export class LiveSession {
     }
     // not_found means the server no longer knows this client, as after a restart or a dropped page: it is opened again.
     if (error.code === 'epoch_changed' || error.code === 'resync_required' || error.code === 'not_found') {
-      void this.resync();
+      // A change refused the first time it was sent is surely not in the page. One sent before may have landed.
+      void this.resync(this.retryAttempt === 0);
       return;
     }
     if (refusedForGood.has(error.code) || refusedWithoutCode(error)) {
@@ -1462,8 +1484,10 @@ export class LiveSession {
     this.stream = openStream(this.path, { client_id: this.clientID, epoch: this.epoch, from_seq: this.seq }, {
       onOpen: () => {
         opened = true;
+        this.checkOffline();
         this.online = true;
         this.offline = false;
+        this.lostAt = 0;
         this.shownOnline = true;
         window.clearTimeout(this.shownTimer);
         this.shownTimer = undefined;
@@ -1505,16 +1529,32 @@ export class LiveSession {
   }
 
   // resyncLater opens the page again after a back-off, so a server that keeps refusing the stream is not asked in a loop.
+  // While a change is on its way it waits for the answer, which tells whether the change landed: without it the person
+  // would be asked to send the change themselves. Going offline ends that wait.
   private resyncLater() {
     this.stream?.close();
     this.stream = null;
     window.clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = window.setTimeout(() => void this.resync(), retryDelay(this.reconnectAttempt++));
+    this.awaitsAnswer = Boolean(this.inFlight && !this.inFlight.answered && !this.offline);
+    this.reconnectTimer = window.setTimeout(() => {
+      if (this.inFlight && !this.inFlight.answered && !this.offline) this.resyncLater();
+      else void this.resync();
+    }, retryDelay(this.reconnectAttempt++));
+  }
+
+  // outOfDate opens the page again after the server refused something other than a change of the text. A page that only
+  // moved refuses a cursor or a comment too, and that can arrive before the answer to the change on its way.
+  private outOfDate(code: string) {
+    if (this.closed || this.gone) return;
+    if (code === 'not_found' && this.inFlight && !this.offline) {
+      this.lost();
+      this.resyncLater();
+    } else void this.resync();
   }
 
   private lost() {
     window.clearTimeout(this.silentTimer);
-    this.online = false;
+    this.disconnected();
     // A step already failing on the network while the stream drops is held for the person, as the contract asks.
     if (this.networkRetry) {
       this.cancelInFlight();
@@ -1528,16 +1568,32 @@ export class LiveSession {
         this.notify();
       }, 1_000);
     }
-    if (this.offlineTimer === undefined) {
-      this.offlineTimer = window.setTimeout(() => {
-        this.offline = true;
-        if (sendableUpdates(this.state).length) {
-          this.cancelInFlight();
-          this.queued = true;
-        }
-        this.notify();
-      }, offlineAfterMs);
+  }
+
+  // disconnected starts the offline limit at the moment the live connection ended, whatever the reason. Only a stream
+  // that opens again stops it.
+  private disconnected() {
+    this.online = false;
+    if (this.lostAt) return;
+    this.lostAt = Date.now();
+    this.offlineTimer = window.setTimeout(() => this.goOffline(), offlineAfterMs);
+  }
+
+  // checkOffline applies the limit also when its timer is late, as on a computer that slept.
+  private checkOffline() {
+    if (this.lostAt && !this.offline && !this.gone && Date.now() - this.lostAt >= offlineAfterMs) this.goOffline();
+  }
+
+  // goOffline holds every change not sent yet for the person. What they type from here on waits too.
+  private goOffline() {
+    this.offline = true;
+    if (sendableUpdates(this.state).length) {
+      this.cancelInFlight();
+      this.queued = true;
     }
+    this.notify();
+    // The wait for the answer is over, so the person is asked now and not after the rest of a long back-off.
+    if (this.awaitsAnswer) void this.resync();
   }
 
   // heard restarts the silence watchdog: a stream that hears nothing, not even a ping, is treated as lost.
@@ -1564,6 +1620,12 @@ export class LiveSession {
         this.notify();
         return;
       case 'resync':
+        // The answer to a change on its way tells whether it landed, so it is heard first when the page only moved.
+        if (event.data.reason === 'moved' && this.inFlight) {
+          this.lost();
+          this.resyncLater();
+          return;
+        }
         void this.resync();
         return;
       case 'error':
@@ -1619,29 +1681,28 @@ export class LiveSession {
   }
 
   // resync opens the page again after the server could not continue the old step log. Unsent changes are kept and held
-  // for the person to send, review or discard; they are never sent by themselves.
-  private async resync() {
-    if (this.resyncing || this.closed) return;
+  // for the person to send, review or discard; they are never sent by themselves. The one exception is a page that was
+  // only renamed, when nothing else changed in it and every unsent change surely did not land: typing then just goes on.
+  // notLanded says that of the change in flight.
+  // What was typed while the page could not be opened waits like all that was typed offline.
+  private async resync(notLanded = false) {
+    if (this.resyncing || this.closed || this.gone) return;
     this.resyncing = true;
+    this.awaitsAnswer = false;
+    const wasCalled = this.file;
+    const sure = !this.queued && (!this.inFlight || notLanded);
     window.clearTimeout(this.reconnectTimer);
     window.clearTimeout(this.silentTimer);
     this.stream?.close();
     this.stream = null;
-    this.online = false;
+    this.disconnected();
     this.shownOnline = false;
     this.cancelInFlight();
     this.notify();
-    let snapshot: Snapshot | null = null;
-    for (let attempt = 0; !this.closed; attempt++) {
-      try {
-        snapshot = await openLive(this.path);
-      } catch {
-        snapshot = null;
-      }
-      if (snapshot) break;
-      await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
-    }
+    const snapshot = await this.openAgain();
     if (!snapshot || this.closed) return;
+    this.checkOffline();
+    const goesOn = sure && !this.queued && this.file !== wasCalled && snapshot.epoch === this.epoch && snapshot.rev === getSyncedVersion(this.state);
     const local = this.composedLocal();
     const current = this.state.doc.toString();
     const next = textOf(snapshot.text);
@@ -1652,7 +1713,7 @@ export class LiveSession {
       const kept = local.map(remote);
       toEditor = remote.map(local, true);
       this.state = headless(next, snapshot.rev, snapshot.you.client_id).update({ changes: kept }).state;
-      this.queued = !kept.empty;
+      this.queued = !kept.empty && !goesOn;
     } else {
       toEditor = diff(current, snapshot.text);
       this.state = headless(next, snapshot.rev, snapshot.you.client_id);
@@ -1662,6 +1723,7 @@ export class LiveSession {
     for (const draft of this.drafts()) [draft.from, draft.to] = mapRange(reopened, draft.from, draft.to);
     this.base = next;
     this.epoch = snapshot.epoch;
+    this.assetID = snapshot.asset_id || this.assetID;
     this.clientID = snapshot.you.client_id;
     this.seq = snapshot.seq;
     this.savedRev = snapshot.saved_rev;
@@ -1676,6 +1738,68 @@ export class LiveSession {
     this.notify();
     this.notifyPeople();
     this.connect();
+  }
+
+  // openAgain opens the page until the server answers, and follows it to its new name when it was renamed. It answers
+  // null when the tab closed meanwhile, or when the page is gone.
+  private async openAgain(): Promise<Snapshot | null> {
+    let missing = 0;
+    for (let attempt = 0; !this.closed; attempt++) {
+      try {
+        const snapshot = await this.openSame(this.file);
+        if (snapshot) return snapshot;
+        const file = this.assetID ? await fileOf(this.assetID, this.notebook) : '';
+        const moved = file && file !== this.file ? await this.openSame(file) : null;
+        if (moved) {
+          this.file = file;
+          this.path = livePath(this.notebook, file);
+          return moved;
+        }
+        // A server that restarts may not know its pages for a moment, so it is asked once more before this is final.
+        if (++missing > 1) {
+          this.end();
+          return null;
+        }
+      } catch {
+        // No answer, or one that says nothing about the page: it is asked again, and the tab is offline until then.
+        if (!this.offline) this.goOffline();
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
+    }
+    return null;
+  }
+
+  // openSame opens the page with this file name. It answers null when there is none, or when it is another page, which
+  // must never get this tab's text. An answer that does not say which page it is counts as no answer.
+  private async openSame(file: string): Promise<Snapshot | null> {
+    let snapshot: Snapshot | null;
+    try {
+      snapshot = await openLive(livePath(this.notebook, file));
+    } catch (error) {
+      if (error instanceof LiveError && error.code === 'not_found') return null;
+      throw error;
+    }
+    if (!snapshot) throw new LiveError(0, '', "Factory couldn't finish this. Try again.");
+    const which = sameNote(this, snapshot);
+    if (which === 'unknown') throw new LiveError(0, '', "Factory couldn't finish this. Try again.");
+    return which === 'same' ? snapshot : null;
+  }
+
+  // end stops a session whose page is gone. The text stays on the screen, with the changes that were not sent marked.
+  private end() {
+    if (this.closed) return;
+    window.clearTimeout(this.offlineTimer);
+    this.gone = true;
+    this.canEdit = false;
+    this.queued = false;
+    this.resyncing = false;
+    this.cursor = null;
+    this.sentCursor = 'null';
+    this.participants.clear();
+    this.active = null;
+    this.notify();
+    this.notifyPeople();
+    this.refreshMarks();
   }
 
   private moveCursor(view: EditorView, offset: number) {
@@ -1718,7 +1842,7 @@ export class LiveSession {
     this.sentCursor = cursor;
     this.lastPresence = Date.now();
     postPresence(this.path, this.csrf(), { epoch: this.epoch, client_id: this.clientID, cursor: this.cursor }).catch((caught) => {
-      if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) void this.resync();
+      if (caught instanceof LiveError && (caught.code === 'epoch_changed' || caught.code === 'not_found')) this.outOfDate(caught.code);
     });
   }
 
@@ -1729,7 +1853,7 @@ export class LiveSession {
     // Changes that cancel out still wait to be sent, and count as one.
     if (!waiting && sendableUpdates(this.state).length) waiting = 1;
     let write: WriteState = 'confirmed';
-    if (this.failure) write = 'failed';
+    if (this.failure || (this.gone && waiting)) write = 'failed';
     else if (this.queued) write = 'queued';
     else if (this.inFlight) write = 'sent';
     else if (waiting) write = 'pending';
@@ -1741,6 +1865,8 @@ export class LiveSession {
       slow: this.slow,
       failure: this.failure,
       canEdit: this.canEdit,
+      file: this.file,
+      gone: this.gone,
     };
   }
 

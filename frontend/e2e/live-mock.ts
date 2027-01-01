@@ -30,6 +30,8 @@ export const agentUser: User = { id: 'agent-research', name: 'Research agent', k
 // The server's participant palette (internal/livepage), in order of joining.
 const palette = ['#5e6ad2', '#d9730d', '#0f7b6c', '#e03e3e', '#9065b0', '#2f80ed', '#c4554d', '#448361'];
 
+let notes = 0;
+
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 export class LiveMock {
@@ -38,6 +40,15 @@ export class LiveMock {
   seq = 0;
   epoch = 'epoch-1';
   assetID?: string;
+  // identity says which note this is, whatever its name, text or epoch. Each mock is another note.
+  identity = `note-${++notes}`;
+  // file is the page's file name once rename gave it another one, or null after remove. Until then attach's name holds.
+  file?: string | null;
+  // busy is how many of the next opens are refused, with busyAs: a server that restarts or cannot reach the note now.
+  busy = 0;
+  busyAs: 404 | 503 = 503;
+  // opening holds the answers of the next opens until it is resolved.
+  opening: Promise<void> = Promise.resolve();
   // posts records every steps POST as it arrived, accepted or not.
   readonly posts: Posted[] = [];
   // decisions records every keep and drop POST as it arrived.
@@ -71,6 +82,8 @@ export class LiveMock {
   // failDelegations makes the next N delegation POSTs fail as a lost network would, after they are recorded.
   failDelegations = 0;
   presence = 0;
+  // placing holds the answers to cursors until it is resolved.
+  placing: Promise<void> = Promise.resolve();
   // presenceFrom lists the client of each presence POST the mock accepted, in order.
   readonly presenceFrom: string[] = [];
   // cursorSent is the cursor in the last accepted presence POST, null when it took the cursor off the page.
@@ -115,17 +128,27 @@ export class LiveMock {
 
   // attach serves the live routes of notebook/file to one page. Each open is a new client, named client-1, client-2...
   async attach(page: Page, notebook: string, file: string, user: User = { id: 'u-ana', name: 'Ana', kind: 'person' }) {
-    const path = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/pages/${encodeURIComponent(file)}/live`;
-    const at = (suffix: string) => (url: URL) => url.pathname === path + suffix;
+    const pathOf = (name: string) => `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/pages/${encodeURIComponent(name)}/live`;
+    const path = pathOf(file);
+    const now = () => (this.file === null ? '' : pathOf(this.file ?? file));
+    // A renamed or removed page is not at its old address any more, so the notebook's own route answers there.
+    const at = (suffix: string) => (url: URL) => url.pathname === now() + suffix;
+    await page.route((url) => !!this.assetID && url.pathname === `/ui/api/v1/assets/${this.assetID}`, (route) => {
+      if (this.offline) return route.abort('internetdisconnected');
+      if (this.file === null) return this.error(route, 404, 'not_found');
+      return route.fulfill({ json: { asset_id: this.assetID, kind: 'page', title: 'Renovation plan', project: notebook, file: this.file ?? file } });
+    });
     await page.route(at(''), (route) => this.open(route, user, page));
-    await page.route(at('/events'), (route) => this.events(route));
-    await page.route(at('/steps'), (route) => this.steps(route, user));
+    await page.route(at('/events'), (route) => this.events(route, now));
+    await page.route(at('/steps'), (route) => this.steps(route, user, now));
     await page.route((url) => url.pathname.startsWith(path + '/suggestions/'), (route) => this.decide(route, page, path, user));
     await page.route((url) => url.pathname.startsWith(path + '/comments'), (route) => this.comment(route, path, user));
     const delegations = `/ui/api/v1/folder/notebooks/${encodeURIComponent(notebook)}/delegations`;
     await page.route((url) => url.pathname === delegations || url.pathname.startsWith(delegations + '/'), (route) => this.delegation(route, delegations, notebook, user));
     await page.route(at('/save'), (route) => this.save(route));
-    await page.route(at('/presence'), (route) => {
+    await page.route(at('/presence'), async (route) => {
+      await this.placing;
+      if (!at('/presence')(new URL(route.request().url()))) return this.error(route, 404, 'not_found');
       if (this.offline) return route.abort('internetdisconnected');
       const { client_id: client, cursor } = route.request().postDataJSON() as { client_id: string; cursor: unknown };
       if (!this.known.has(client)) return this.error(route, 404, 'not_found');
@@ -181,6 +204,18 @@ export class LiveMock {
     this.notify();
   }
 
+  // rename gives the page another file name, and remove takes it away. Open streams are told it moved and end; the old
+  // address then answers not_found. The page's text, log and epoch are kept, as the server keeps a renamed note's.
+  rename(file: string) {
+    this.file = file;
+    this.notify();
+  }
+
+  remove() {
+    this.file = null;
+    this.notify();
+  }
+
   // remote applies a change from another person, as if their tab sent it.
   remote(changes: ChangeSetJSON) {
     this.apply({ epoch: this.epoch, base_rev: this.rev, client_id: 'c-ben-1', step_id: `remote-${this.rev}`, changes }, { id: 'u-ben', name: 'Ben', kind: 'person' });
@@ -198,6 +233,7 @@ export class LiveMock {
     return {
       ...template,
       asset_id: this.assetID,
+      identity: this.identity,
       epoch: this.epoch,
       rev: this.rev,
       seq: this.seq,
@@ -212,8 +248,13 @@ export class LiveMock {
     };
   }
 
-  private open(route: Route, user: User, page: Page) {
+  private async open(route: Route, user: User, page: Page) {
+    await this.opening;
     if (this.offline) return route.abort('internetdisconnected');
+    if (this.busy > 0) {
+      this.busy--;
+      return this.error(route, this.busyAs, this.busyAs === 404 ? 'not_found' : 'notebook_unavailable');
+    }
     const snapshot = this.snapshot(user);
     this.lastClient.set(page, snapshot.you.client_id);
     return route.fulfill({ json: snapshot });
@@ -542,7 +583,7 @@ export class LiveMock {
     this.notify();
   }
 
-  private async events(route: Route) {
+  private async events(route: Route, now: () => string) {
     if (this.offline) return route.abort('internetdisconnected');
     const url = new URL(route.request().url());
     let epoch = url.searchParams.get('epoch') ?? '';
@@ -572,7 +613,9 @@ export class LiveMock {
     if (!this.known.has(client)) return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: 'retry: 20\n\n' }).catch(() => {});
     let body = 'retry: 20\n\n';
     let sent = '';
-    if (epoch !== this.epoch) {
+    if (url.pathname !== `${now()}/events`) {
+      body += `event: resync\ndata: ${JSON.stringify({ reason: 'moved', epoch: this.epoch })}\n\n`;
+    } else if (epoch !== this.epoch) {
       const resync = fixture<{ data: object }>('event-resync.json');
       body += `event: resync\ndata: ${JSON.stringify({ ...resync.data, reason: 'epoch_changed', epoch: this.epoch })}\n\n`;
     } else {
@@ -595,7 +638,7 @@ export class LiveMock {
     return route.fulfill({ status, json: { error: { code, message: `Mock refused: ${code}` }, ...extra } });
   }
 
-  private async steps(route: Route, user: User) {
+  private async steps(route: Route, user: User, now: () => string) {
     const request = route.request();
     const body = request.postDataJSON() as StepsRequest;
     const headers = request.headers();
@@ -603,6 +646,7 @@ export class LiveMock {
     if (this.holding.has(body.client_id)) await new Promise<void>((release) => this.held.push({ client: body.client_id, release }));
     if (this.offline) return route.abort('internetdisconnected');
     if (!headers['x-csrf-token'] || this.forbidden) return route.fulfill({ status: 403, body: 'Forbidden' });
+    if (new URL(request.url()).pathname !== `${now()}/steps`) return this.error(route, 404, 'not_found');
     if (headers['idempotency-key'] !== body.step_id) return this.error(route, 400, 'invalid_request');
     if (!this.known.has(body.client_id)) return this.error(route, 404, 'not_found');
     const earlier = this.answers.get(body.step_id);
