@@ -75,7 +75,7 @@ assert_path() {
 }
 
 assert_path docs-only docs/guide/topic.md "$none"
-assert_path readme-only README.md "$none"
+assert_path readme-only README.md 'build=true server=false web=false'
 assert_path dockerfile-only Dockerfile "$all"
 assert_path compose-production docker-compose.yaml "$all"
 assert_path compose-development docker-compose.dev.yaml "$all"
@@ -96,7 +96,7 @@ assert_path shipped-file frontend/public/sw.js "$all"
 assert_path root-end-to-end e2e/01-first-run.spec.ts "$all"
 assert_path api-description docs/openapi/rest-api-v1.json "$all"
 assert_path cluster-guide docs/features/kubernetes.md "$server"
-assert_path start-guide docs/features/start.md "$server"
+assert_path start-guide docs/features/start.md 'build=true server=false web=false'
 assert_path style-direction docs/ux/taste.md 'build=true server=false web=false'
 assert_path agent-guide AGENTS.md "$none"
 assert_path agent-skill .agents/skills/ui-design/SKILL.md "$none"
@@ -338,6 +338,7 @@ for required in \
   '      - name: Test coverage gate' \
   '        run: make test-coverage' \
   '        run: make lint' \
+  "run: go test ./internal/localstack -run '^TestStartGuideMatchesTheComposeFile\$'" \
   '  dashboard-browser-e2e:' \
   'run: make test-dashboard-e2e' \
   '  changed-browser-tests:' \

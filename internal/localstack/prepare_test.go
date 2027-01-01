@@ -328,8 +328,16 @@ func TestStartGuideMatchesTheComposeFile(t *testing.T) {
 	if steps[0] == "" || steps[0] != steps[1] {
 		t.Fatalf("the start page and the README do not have the same commands:\n%s\n%s", steps[0], steps[1])
 	}
-	_, file, _ := strings.Cut(steps[0], "leehosanganson/factory/main/")
-	file, _, _ = strings.Cut(file, "\n")
+	// Each command runs only if the one before it worked.
+	commands := strings.TrimSuffix(strings.TrimPrefix(steps[0], "```sh\n"), "\n```")
+	lines := strings.Split(commands, "\n")
+	for i, line := range lines {
+		if strings.HasSuffix(line, " &&") != (i < len(lines)-1) {
+			t.Errorf("the commands do not stop at the first failure, see: %s", line)
+		}
+	}
+	_, file, _ := strings.Cut(commands, "leehosanganson/factory/main/")
+	file, _, _ = strings.Cut(file, " ")
 	data, err := os.ReadFile(filepath.Join("../..", file))
 	if err != nil {
 		t.Fatalf("the commands download a file that is not there: %v", err)
@@ -352,7 +360,6 @@ func TestStartGuideMatchesTheComposeFile(t *testing.T) {
 	}
 
 	// Run them with stand-ins for curl and docker, as a person pastes them.
-	commands := strings.TrimSuffix(strings.TrimPrefix(steps[0], "```sh\n"), "```")
 	bin := t.TempDir()
 	for name, script := range map[string]string{"curl": "echo new > compose.yaml", "docker": "echo \"$*\" >> started"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {

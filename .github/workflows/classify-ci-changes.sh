@@ -11,8 +11,10 @@ classify_path() {
     docs/roadmap/live-editing-fixtures/*)
       build=true server=true web=true
       consumers='internal/livepage/contract_test.go internal/api/livepages_test.go internal/api/livedelegations_test.go' ;;
-    README.md | docs/features/start.md | docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true consumers=internal/localstack/prepare_test.go ;;
+    docs/features/kubernetes.md | docs/features/docker-compose.md) build=true server=true consumers=internal/localstack/prepare_test.go ;;
     docs/ux/taste.md) build=true ;;
+    # Their commands have one quick test, which runs with the build.
+    README.md | docs/features/start.md) build=true consumers=internal/localstack/prepare_test.go ;;
 
     # These Markdown files are embedded in the binaries, not just documentation.
     internal/workflow/prompts/*.md | internal/projectsfolder/templates/*.md) build=true server=true ;;
