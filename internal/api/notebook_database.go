@@ -645,5 +645,5 @@ func (h *Handler) refuseInDatabase(ctx context.Context, notebook string) error {
 
 // inDatabase reports whether the route's own calls enforce the notebook's location.
 func (route notebookRoute) inDatabase() bool {
-	return (route.resultAction == "" || route.resultAction == "decide") && !route.delegations && !route.docx
+	return (route.resultAction == "" || route.resultAction == "decide") && !route.docx
 }

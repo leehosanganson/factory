@@ -90,11 +90,11 @@ func TestPostgresWorkingRoundTrip(t *testing.T) {
 		if len(files) != 2 {
 			t.Fatalf("wrong changed files: %v", files)
 		}
-		if _, _, _, e := s.ReviewProposal(ctx, a.JobID, "widget"); e == nil {
+		if _, _, _, e := s.ReviewProposal(ctx, a.JobID, "widget", "admin"); e == nil {
 			t.Fatal("review before finish")
 		}
 		check(c.finish(ctx, a, &remoteWorkerFinish{remoteWorkerAttemptRequest: liveAttemptRequest(a), Status: restjobs.StatusSucceeded, Evidence: remoteWorkerEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{restjobs.LimitationNotebookChecksSkipped}, Changes: files}}))
-		notes, pics, _, err := s.ReviewProposal(ctx, a.JobID, "widget")
+		notes, pics, _, err := s.ReviewProposal(ctx, a.JobID, "widget", "admin")
 		check(err)
 		if len(notes) != 1 || len(pics) != 1-i {
 			t.Fatal("wrong proposal")
@@ -187,7 +187,7 @@ func TestPostgresWorkingChanges(t *testing.T) {
 	if text != "first" {
 		t.Fatal("applied automatically")
 	}
-	_, _, receipt, err := s.ReviewProposal(ctx, a.JobID, "widget")
+	_, _, receipt, err := s.ReviewProposal(ctx, a.JobID, "widget", "admin")
 	check(err)
 	if receipt != nil {
 		t.Fatal("earlier proposal decided")
@@ -387,7 +387,7 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 		if len(lines) != 1 || !lines[0].Checked || strings.Contains(job.Verification.Reply, "FACTORY-CRITERIA-") {
 			t.Fatal("missing criteria or leaked report", job.Verification.Reply)
 		}
-		changes, _, _, err := s.ReviewProposal(ctx, prior, "journal")
+		changes, _, _, err := s.ReviewProposal(ctx, prior, "journal", "admin")
 		check(err)
 		if len(changes) != 1 || changes[0].ID != note.ID {
 			t.Fatal("wrong proposal")
@@ -408,6 +408,55 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 		t.Fatal("lost result")
 	}
 
+}
+
+// Work on selected text has no ticket. A Worker does it in its own copy like any other work on these notes.
+func TestPostgresWorkingRunWithoutTicket(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	s := runtimePostgresStore(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := restapi.New(s, restserver.APIKey{}, restapi.Config{MaxRequestBodyBytes: 4096, MaxTaskBytes: 2048, RepositoryAliases: map[string]struct{}{"widget": {}}, Ready: func() bool { return true }, ReadyError: func(context.Context) error { return nil }, RemoteWorkerAPI: &restapi.RemoteWorkerAPIConfig{Secret: []byte(folderTestSecret), Store: s}, FileStore: filestore.NewFolder(t.TempDir())})
+	check(err)
+	s.SetProjectPeople(restjobs.ProjectPeople{IsAdmin: func(id string) bool { return id == "admin" }, IsEnabled: func(string) bool { return true }})
+	check(s.CreateNotebook(ctx, "journal", "Journal"))
+	note, err := s.CreateNote(ctx, "journal", "pages/start.md", "first", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+	check(err)
+	job, _, err := s.AdmitAs("selected", "admin", restjobs.Request{Repository: "journal", Task: "edit"})
+	check(err)
+	c := notesClient(t, h)
+	claim, err := c.claim(ctx, "selected")
+	check(err)
+	if claim == nil || !claim.WorkingNotes || claim.Job.ID != job.ID {
+		t.Fatalf("wrong claim %+v", claim)
+	}
+	program := filepath.Join(t.TempDir(), "agent")
+	check(os.WriteFile(program, []byte(`#!/bin/sh
+set -eu
+cat > /dev/null
+echo revised > pages/start.md
+echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'
+`), 0700))
+	config := restserver.RemoteWorkerConfig{HarnessProfiles: map[string]restserver.RemoteHarnessConfig{"pi": {Adapter: "pi", Executable: program}}, Limits: restserver.RemoteWorkerLimits{JobTimeout: "30s", HarnessOutputBytes: 8192}}
+	check(runRemoteWorkerAttempt(ctx, config, c, *claim))
+	job, err = s.Get(job.ID)
+	check(err)
+	if job.Status != restjobs.StatusSucceeded {
+		t.Fatalf("status %s %+v", job.Status, job.Verification)
+	}
+	if job.Verification == nil || job.Verification.Reply != "" {
+		t.Fatalf("words that no ticket shows were kept: %+v", job.Verification)
+	}
+	changes, _, _, err := s.ReviewProposal(ctx, job.ID, "journal", "admin")
+	check(err)
+	if len(changes) != 1 || changes[0].ID != note.ID || changes[0].Proposed == nil || *changes[0].Proposed != "revised\n" {
+		t.Fatalf("wrong changes %+v", changes)
+	}
 }
 
 // A second agent checks the proposal, not today's notes, and never without it.

@@ -1907,6 +1907,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			}
 		}
 	}
+	noTicket := settings.WorkingNotes && threadID == "" && !replyJob
+	if noTicket {
+		// Workers send the agent's last words with all work on these notes. Without a ticket nobody would read them.
+		evidence.Reply, evidence.ReplyTruncated = "", false
+	}
 	if evidence.Reply != "" && (threadID == "" && !replyJob || status == StatusCanceled) {
 		return ErrInvalidInput
 	}
@@ -1940,7 +1945,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
-	if settings.Criteria != nil || proposal {
+	if settings.Criteria != nil || proposal || noTicket {
 		encoded, err = json.Marshal(evidence)
 		if err != nil {
 			return ErrInvalidInput

@@ -18,7 +18,7 @@ const wordsSaved = (page: Page) => expect.poll(() => page.evaluate(() => window.
 
 async function writeNote(page: Page, title: string) {
   await page.getByRole('button', { name: 'Add to project', exact: true }).click();
-  await page.getByRole('button', { name: 'New note', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'New note', exact: true }).click();
   await page.getByLabel('Page title', { exact: true }).fill(title);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: title }).first()).toBeVisible();
@@ -55,6 +55,7 @@ When('I create the note {string} in another tab', async ({ page, factory }, titl
   await writeNote(tab, title);
   await tab.close();
 });
+Given('the notes {string} in the database', ({ factory }, title: string) => factory.addDatabaseNotes(title));
 When('I write the note {string}', ({ page }, title: string) => writeNote(page, title));
 Given('the note {string} that says {string}', async ({ page }, title: string, words: string) => {
   await writeNote(page, title);

@@ -32,7 +32,7 @@ Where you pick a folder, one in a project reads **Project / Folder**, and typing
 
 ## Where notebooks live
 
-For notes already kept in PostgreSQL, users can write together, save, see who changed the note and restore a version even when every Worker is off. A connected agent or a finished run can add a new note. Assigning selected text on a live page still needs a Worker folder. Reading saved notes from another ticket does not give the Worker permission to run a ticket in those notes. There is no command to move notes yet.
+For notes already kept in PostgreSQL, users can write together, save, see who changed the note and restore a version even when every Worker is off. A connected agent or a finished run can add a new note. People can also [tell an agent what to change](#dashboard-screen) in selected text. Any updated Worker can do that work, and the changes come back as suggestions, also when the note got another name meanwhile. Until then only the person who asked can read the agent's copy. Factory drops that copy after the work, and adds no suggestions when that person may no longer open or edit the notebook. Reading saved notes from another ticket does not give the Worker permission to run a ticket in those notes. There is no command to move notes yet.
 
 The Controller keeps pictures and uploaded documents for these notes in its [file store](rest-server-config.md#job-downloads). You can add and view pictures, restore a note with its pictures, and use **Download all** without a Worker. The ZIP contains Markdown pages and pictures, not source documents. If the store cannot answer, text still opens and saves. Adding or reading a file returns 503 `file_unavailable`. Try again when the store is back.
 

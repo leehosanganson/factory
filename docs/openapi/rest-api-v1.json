@@ -2011,7 +2011,7 @@
           },
           "504": {"$ref": "#/components/responses/NotebookTimeout"}
         },
-        "description": "Send a page file name for selection or section. Omit agent for automatic selection. Card targets (without page) and pr results are recognized but not implemented (501)."
+        "description": "Send a page file name for selection or section. Omit agent for automatic selection. For a PostgreSQL notebook any updated Worker can do the work. Card targets (without page) and pr results are recognized but not implemented (501)."
       }
     },
     "/v1/folder/notebooks/{name}/delegations/{delegation}": {
@@ -2068,7 +2068,7 @@
       "get": {
         "operationId": "reviewNoteResult",
         "summary": "Review note result",
-        "description": "For a PostgreSQL notebook the response includes pictures and full note versions instead of regions. Only a complete proposal for the successful attempt is visible to an authorized sender or operator. Use the page id and seen fields for decide. After confirmation, result contains the receipt and both lists are empty.",
+        "description": "For a PostgreSQL notebook the response includes pictures and full note versions instead of regions. Only a complete proposal for the successful attempt is visible to an authorized sender or operator. Work without a ticket is visible only to the person who started it. Use the page id and seen fields for decide. After confirmation, result contains the receipt and both lists are empty.",
         "security": [{"dashboardSession": []}],
         "parameters": [
           {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}},

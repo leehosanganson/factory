@@ -33,7 +33,8 @@ func (s *PostgresStore) lockWorkingNotes(ctx context.Context, a AttemptHandle, h
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended('factory_project_access',0))`); err != nil {
 		return err
 	}
-	var notebook, submitter, thread string
+	var notebook, submitter string
+	var thread sql.NullString
 	err = tx.QueryRowContext(ctx, `SELECT h.notebook,j.submitter,COALESCE(t.thread_id,r.thread_id) FROM factory_jobs j
  LEFT JOIN factory_thread_jobs t ON t.job_id=j.id LEFT JOIN factory_agent_replies r ON r.job_id=j.id
  JOIN factory_rest_remote_claims c ON c.job_id=j.id
@@ -45,7 +46,7 @@ func (s *PostgresStore) lockWorkingNotes(ctx context.Context, a AttemptHandle, h
 	if err != nil {
 		return err
 	}
-	rule, canRead, err := s.threadReader(ctx, tx, thread, true)
+	rule, canRead, err := s.workReader(ctx, tx, thread, submitter, notebook)
 	if err != nil || !canRead(submitter) || rule.people != nil && !rule.people.IsAdmin(submitter) && !rule.people.IsEnabled(submitter) {
 		return ErrStaleAttempt
 	}
@@ -62,6 +63,24 @@ func (s *PostgresStore) lockWorkingNotes(ctx context.Context, a AttemptHandle, h
 		return ErrStaleAttempt
 	}
 	return tx.Commit()
+}
+
+// workReader returns who may see the notes that a run changes. Without a ticket that is only the person who started it,
+// while they may still open the notebook.
+func (s *PostgresStore) workReader(ctx context.Context, tx *sql.Tx, thread sql.NullString, submitter, notebook string) (projectRule, func(string) bool, error) {
+	if thread.Valid {
+		return s.threadReader(ctx, tx, thread.String, true)
+	}
+	rule, err := s.readProjectRule(ctx, tx)
+	return rule, func(person string) bool {
+		return err == nil && person != "" && person == submitter && rule.mayOpen(person, notebook)
+	}, err
+}
+
+// DropNotes removes what a run without a ticket proposed, once its changes are suggestions or unwanted.
+func (s *PostgresStore) DropNotes(ctx context.Context, job, notebook string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM factory_note_snapshots WHERE job_id=$1 AND notebook=$2 AND thread_id IS NULL`, job, notebook)
+	return err
 }
 
 func (s *PostgresStore) CheckWorkingNotes(ctx context.Context, a AttemptHandle) error {
@@ -483,13 +502,38 @@ const reviewSnapshot = ` FROM factory_note_snapshots s
  JOIN factory_thread_jobs later ON earlier.thread_id=later.thread_id AND earlier.position<later.position
  JOIN (` + latestChangedNotes + `) latest ON latest.job_id=later.job_id WHERE earlier.job_id=s.job_id))`
 
-func (s *PostgresStore) ReviewProposal(ctx context.Context, job, notebook string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
-	return s.noteProposal(ctx, job, 0, notebook)
+func (s *PostgresStore) ReviewProposal(ctx context.Context, job, notebook, person string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
+	return s.noteProposal(ctx, job, 0, notebook, person)
 }
 
-func (s *PostgresStore) ReviewPicture(ctx context.Context, job, notebook, name string, before bool) (file NoteFile, err error) {
+// checkTicketless refuses work without a ticket to everyone but the person who started it. The caller checks who may
+// open a ticket.
+func (s *PostgresStore) checkTicketless(ctx context.Context, tx *sql.Tx, job, notebook, person string) error {
+	var thread sql.NullString
+	var submitter string
+	err := tx.QueryRowContext(ctx, `SELECT s.thread_id,j.submitter`+reviewSnapshot, job, notebook).Scan(&thread, &submitter)
+	if err != nil || thread.Valid {
+		return err
+	}
+	if _, read, err := s.workReader(ctx, tx, thread, submitter, notebook); err != nil {
+		return err
+	} else if !read(person) {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
+func (s *PostgresStore) ReviewPicture(ctx context.Context, job, notebook, person, name string, before bool) (file NoteFile, err error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return file, err
+	}
+	defer tx.Rollback()
+	if err := s.checkTicketless(ctx, tx, job, notebook, person); err != nil {
+		return file, err
+	}
 	// A new picture cannot replace one in the snapshot.
-	err = s.db.QueryRowContext(ctx, `WITH review AS (SELECT s.job_id,s.generation`+reviewSnapshot+`)
+	err = tx.QueryRowContext(ctx, `WITH review AS (SELECT s.job_id,s.generation`+reviewSnapshot+`)
  SELECT object_key,name,size_bytes,sha256 FROM review JOIN factory_note_proposal_pictures USING(job_id,generation)
  WHERE name=$3 AND stored AND NOT $4
  UNION ALL SELECT object_key,name,size_bytes,sha256 FROM review JOIN factory_note_snapshot_pictures USING(job_id,generation)
@@ -498,11 +542,11 @@ func (s *PostgresStore) ReviewPicture(ctx context.Context, job, notebook, name s
 }
 
 func (s *PostgresStore) NoteProposal(ctx context.Context, job string, generation int64) ([]ReviewNote, []NoteFile, error) {
-	notes, files, _, err := s.noteProposal(ctx, job, generation, "")
+	notes, files, _, err := s.noteProposal(ctx, job, generation, "", "")
 	return notes, files, err
 }
 
-func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation int64, notebook string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
+func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation int64, notebook, person string) ([]ReviewNote, []NoteFile, *NoteReceipt, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
 		return nil, nil, nil, err
@@ -510,6 +554,9 @@ func (s *PostgresStore) noteProposal(ctx context.Context, job string, generation
 	defer tx.Rollback()
 	var saved *string
 	if notebook != "" {
+		if err := s.checkTicketless(ctx, tx, job, notebook, person); err != nil {
+			return nil, nil, nil, err
+		}
 		err = tx.QueryRowContext(ctx, `SELECT s.generation,s.decision`+reviewSnapshot, job, notebook).Scan(&generation, &saved)
 	} else {
 		err = tx.QueryRowContext(ctx, `SELECT notebook FROM factory_note_snapshots WHERE job_id=$1 AND generation=$2 AND complete`, job, generation).Scan(&notebook)

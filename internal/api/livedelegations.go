@@ -55,7 +55,7 @@ var stageActivity = map[string]string{
 }
 
 // delegationResults reads and discards an agent's result in a notebook. It runs through the
-// Worker unless a test replaces it.
+// Worker, or the database for notes kept there, unless a test replaces it.
 type delegationResults interface {
 	ResultPage(ctx context.Context, notebook, jobID, pagePath string) (projectsfolder.ResultPageText, error)
 	Discard(ctx context.Context, notebook, jobID string) error
@@ -80,9 +80,12 @@ func (r workerResults) Discard(ctx context.Context, notebook, jobID string) erro
 	return err
 }
 
-func (h *Handler) delegationResults() delegationResults {
+func (h *Handler) delegationResults(entry *delegationEntry) delegationResults {
 	if h.results != nil {
 		return h.results
+	}
+	if strings.HasPrefix(entry.pagePath, liveNotePrefix) {
+		return databaseResults{h: h, person: entry.delegation.RequestedBy.ID}
 	}
 	return workerResults{h: h}
 }
@@ -102,8 +105,9 @@ type liveDelegations struct {
 
 type delegationEntry struct {
 	delegation livepage.Delegation
-	pagePath   string
-	job        string
+	// pagePath is the key of the live page: the page's path, or livePageKey for a note in the database.
+	pagePath string
+	job      string
 }
 
 func newLiveDelegations() *liveDelegations {
@@ -224,7 +228,12 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 		writeLiveError(w, liveError(livepage.CodeNotFound, "No such notebook."))
 		return
 	}
-	live, err := h.live.ensure(r.Context(), h.pages, notebook, checked.pagePath)
+	pageKey, err := h.livePageKey(r.Context(), notebook, checked.pagePath)
+	if err != nil {
+		writeLiveError(w, err)
+		return
+	}
+	live, err := h.live.ensure(r.Context(), h.pages, notebook, pageKey)
 	if err != nil {
 		writeLiveError(w, err)
 		return
@@ -257,7 +266,7 @@ func (h *Handler) createDelegation(w http.ResponseWriter, r *http.Request, noteb
 	}
 	stamp := now.UTC().Format(time.RFC3339)
 	entry := &delegationEntry{
-		pagePath: checked.pagePath,
+		pagePath: pageKey,
 		job:      job.ID,
 		delegation: livepage.Delegation{
 			ID:          id,
@@ -741,7 +750,7 @@ func (h *Handler) watchDelegation(id string) {
 			}
 		case restjobs.StatusSucceeded:
 			if finished {
-				h.discardResult(context.Background(), notebook, jobID)
+				h.discardResult(context.Background(), entry)
 				return
 			}
 			ctx := h.notebookOperation(context.Background())
@@ -751,17 +760,19 @@ func (h *Handler) watchDelegation(id string) {
 			if !h.applyDelegation(ctx, entry, job) {
 				continue
 			}
-			h.discardResult(ctx, notebook, job.ID)
+			h.discardResult(ctx, entry)
 			return
 		case restjobs.StatusCanceled:
 			delegations.mu.Lock()
 			h.finishDelegationLocked(entry, livepage.DelegationCancelled, "", nil)
 			delegations.mu.Unlock()
+			h.dropUnfinishedNotes(entry)
 			return
 		default:
 			delegations.mu.Lock()
 			h.finishDelegationLocked(entry, livepage.DelegationFailed, activityFailed, nil)
 			delegations.mu.Unlock()
+			h.dropUnfinishedNotes(entry)
 			return
 		}
 	}
@@ -810,7 +821,7 @@ func (h *Handler) applyDelegation(ctx context.Context, entry *delegationEntry, j
 		delegations.mu.Unlock()
 		return true
 	}
-	page, err := h.delegationResults().ResultPage(ctx, notebook, job.ID, pagePath)
+	page, err := h.delegationResults(entry).ResultPage(ctx, notebook, job.ID, pagePath)
 	if err != nil {
 		return fail(err, activityUnread)
 	}
@@ -870,10 +881,17 @@ func delegationMessage(changes int, otherPages bool) string {
 
 // discardResult drops the agent's saved result once its changes are suggestions or unwanted, so it
 // does not wait for a review nobody will make. It is best effort.
-func (h *Handler) discardResult(ctx context.Context, notebook, jobID string) {
+func (h *Handler) discardResult(ctx context.Context, entry *delegationEntry) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), notebookWaitTimeout)
 	defer cancel()
-	_ = h.delegationResults().Discard(ctx, notebook, jobID)
+	_ = h.delegationResults(entry).Discard(ctx, entry.delegation.Notebook, entry.job)
+}
+
+// dropUnfinishedNotes removes the copy of notes in the database that a stopped agent worked on. Nobody can review it.
+func (h *Handler) dropUnfinishedNotes(entry *delegationEntry) {
+	if strings.HasPrefix(entry.pagePath, liveNotePrefix) {
+		h.discardResult(context.Background(), entry)
+	}
 }
 
 // seedDelegations gives a new page session the page's active delegations.
