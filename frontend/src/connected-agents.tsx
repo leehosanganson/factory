@@ -13,14 +13,14 @@ import { Select } from './select';
 import { updatedAgo } from './dates';
 import './connected-agents.css';
 
-type Access = 'read' | 'write';
+type Access = 'read' | 'write' | 'memory';
 type Agent = { id: string; name: string; created_at: string; last_used_at?: string; access?: Access; project?: { id: string; name: string }; project_unavailable?: boolean };
 
 const base = '/ui/api/v1/account/agents';
 const projectsFailure = 'Factory could not load your projects. Check your connection.';
 const failure = 'Factory could not load your connected agents. Check your connection.';
 
-const accessNames: Record<Access, string> = { read: 'Read only', write: 'Read and write' };
+const accessNames: Record<Access, string> = { read: 'Read only', write: 'Read and write', memory: 'Project memory' };
 // A server from before the limits sends none, and there every agent has all of them.
 const limitsOf = (agent: Agent) => `${accessNames[agent.access ?? 'write']} · ${agent.project_unavailable ? 'Project unavailable' : agent.project?.name ?? 'All projects'}`;
 const nothingChosen: { name: string; access: Access; one: boolean; project: string } = { name: '', access: 'read', one: false, project: '' };

@@ -25,8 +25,9 @@ const (
 
 // What a connected agent may do.
 const (
-	AgentKeyRead  = "read"
-	AgentKeyWrite = "write"
+	AgentKeyMemory = "memory"
+	AgentKeyRead   = "read"
+	AgentKeyWrite  = "write"
 )
 
 // AgentKey lets a person's own agent act for them. KeyHash is the SHA-256 of the key, so a copy of
@@ -42,7 +43,7 @@ type AgentKey struct {
 	Username    string
 	// Credential is the password of an account in a password file as it was then, as a fingerprint. Empty otherwise.
 	Credential string
-	// Access is AgentKeyRead or AgentKeyWrite. A stored key can have another value, which allows nothing.
+	// Access is AgentKeyMemory, AgentKeyRead or AgentKeyWrite. A stored key can have another value, which allows nothing.
 	Access string
 	// Project is the ID of the one project the agent works in. Empty means all that the person may open.
 	Project   string
@@ -89,7 +90,7 @@ func showsNothing(r rune) bool {
 
 func (k AgentKey) valid() bool {
 	return k.ID != "" && k.KeyHash != "" && k.Kind != "" && k.PrincipalID != "" && ValidAgentKeyName(k.Name) &&
-		(k.Access == AgentKeyRead || k.Access == AgentKeyWrite) && !k.CreatedAt.IsZero()
+		(k.Access == AgentKeyMemory || k.Access == AgentKeyRead || k.Access == AgentKeyWrite) && !k.CreatedAt.IsZero()
 }
 
 const agentKeyColumns = `id,name,key_hash,kind,principal_id,username,credential,access_mode,project_id,created_at_ms,last_used_at_ms`

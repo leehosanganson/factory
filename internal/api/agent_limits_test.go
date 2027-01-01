@@ -43,6 +43,9 @@ func TestLimitedAgentsHaveADecisionForEveryRoute(t *testing.T) {
 		for _, method := range strings.Split(route.agents, ", ") {
 			name := method + " " + route.path
 			open[name] = true
+			if (ActingAgent{MemoryOnly: true}).refusal(route.path, method, restserver.Principal{ID: "admin", Role: "operator"}) == "" {
+				t.Errorf("an admin memory key can use %s", name)
+			}
 			if reads := (ActingAgent{ReadOnly: true}).refusal(route.path, method, member) == ""; reads != (method == http.MethodGet) {
 				t.Errorf("an agent that may only read can use %s: %v", name, reads)
 			}

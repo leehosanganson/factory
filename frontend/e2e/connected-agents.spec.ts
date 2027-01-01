@@ -198,11 +198,11 @@ test('each agent shows its limits, without the name of a project that went away'
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.unrouteAll({ behavior: 'ignoreErrors' });
-    await mockAgents(page, [{ id: 'a', name: 'Desk', created_at: at }, { id: 'b', name: 'Reader', created_at: at, access: 'read', project: { id: 'spring', name: long } }, { id: 'c', name: 'Lost', created_at: at, access: 'write', project_unavailable: true }]);
+    await mockAgents(page, [{ id: 'a', name: 'Desk', created_at: at }, { id: 'b', name: 'Reader', created_at: at, access: 'read', project: { id: 'spring', name: long } }, { id: 'c', name: 'Lost', created_at: at, access: 'write', project_unavailable: true }, { id: 'd', name: 'Memory', created_at: at, access: 'memory' }]);
     await mockTickets(page, []);
     if (width === 390) await signIn(page, test.info()); else await page.reload();
     await openAgents(page);
-    await expect(mine(page)).toHaveText([/Desk.*Read and write · All projects/, new RegExp('Read only · ' + long), /Lost.*Read and write · Project unavailable/]);
+    await expect(mine(page)).toHaveText([/Desk.*Read and write · All projects/, new RegExp('Read only · ' + long), /Lost.*Read and write · Project unavailable/, /Memory.*Project memory · All projects/]);
     await expect(section(page).getByRole('button', { name: 'Disconnect Lost', exact: true })).toBeVisible();
     await noProblems(page);
   }
