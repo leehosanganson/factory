@@ -507,6 +507,17 @@ test-sandbox-docker: sandbox-helper-image sandbox-agent-image
 	  agent="$$(docker image inspect --format '{{.Id}}' '$(SANDBOX_AGENT_IMAGE)')"; \
 	  FACTORY_TEST_SANDBOX_IMAGE="$$helper" FACTORY_TEST_SANDBOX_AGENT_IMAGE="$$agent" go test ./internal/sandbox -run DockerIntegration -count=1 -v
 
+# The table in workers/README.md comes from the worker.json files beside it.
+.PHONY: workers-table workers-image-check
+workers-table:
+	FACTORY_WRITE_WORKERS_TABLE=1 go test -count=1 -run '^TestTableMatchesDescriptions$$' ./internal/workerfolder
+	go test -count=1 ./internal/workerfolder
+
+# Compares images that are already on this computer with their descriptions in workers/. It builds nothing.
+WORKER_IMAGES ?= factory-sandbox-agent=$(SANDBOX_AGENT_IMAGE)
+workers-image-check:
+	FACTORY_TEST_WORKER_IMAGES='$(WORKER_IMAGES)' go test -count=1 -run '^TestImagesMatchTheirDescriptions$$' -v ./internal/workerfolder
+
 test-coverage: $(DASHBOARD)
 	$(IN_MEMORY) go test $(GO_DASHBOARD) ./... -coverprofile=coverage.out -count=1
 	go run ./cmd/factory-coverage-gate -root . -profile coverage.out
@@ -617,6 +628,8 @@ help:
 		sandbox-helper-image 'Build the per-job sandbox helper image' \
 		sandbox-agent-image 'Build the per-job agent sandbox image' \
 		test-sandbox-docker 'Run the Docker sandbox integration tests against the sandbox images' \
+		workers-table 'Make the table in workers/README.md from the descriptions' \
+		workers-image-check 'Compare Worker images on this computer with their descriptions' \
 		fmt 'Format Go source files' \
 		vet 'Run go vet' \
 		lint 'Run staticcheck at a pinned version' \

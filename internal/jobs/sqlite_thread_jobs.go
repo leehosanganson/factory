@@ -101,7 +101,7 @@ func (s *SQLiteStore) AdmitThreadJobAs(threadID, key, principalID string, reques
 func (s *SQLiteStore) threadSnapshotTx(ctx context.Context, tx *sql.Tx, id, principalID string) (ThreadSnapshot, error) {
 	snapshot, err := s.threadMembersTx(ctx, tx, id, principalID)
 	if err == nil {
-		snapshot.Thread.Status = DeriveThreadStatus(snapshot.Jobs, s.RecoveryNeeded)
+		snapshot.settle(s.RecoveryNeeded)
 	}
 	return snapshot, err
 }

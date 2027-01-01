@@ -169,8 +169,9 @@ func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Prin
 		return goalPullRequest{}, false
 	}
 	var found *ownerPullRequest
-	for index, job := range snapshot.Jobs {
-		if projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1); projected.PullRequest != nil {
+	newest := snapshot.NewestInLines()
+	for _, job := range snapshot.Jobs {
+		if projected := projectTeammateThreadJob(job, newest[job.ID]); projected.PullRequest != nil {
 			found = projected.PullRequest
 		}
 	}
@@ -386,7 +387,7 @@ func (h *Handler) validGoalFields(w http.ResponseWriter, name, description strin
 		return false
 	}
 	if utf8.RuneCountInString(description) > restjobs.MaxGoalDescriptionRunes {
-		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		writeError(w, http.StatusBadRequest, "invalid_request", "Use at most 1,000 characters for the goal description.")
 		return false
 	}
 	return true

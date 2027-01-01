@@ -29,10 +29,13 @@ func rewindTicketSteps(postgres bool) []string {
 		ledger = "factory_rest_schema_migrations"
 	}
 	stmts := []string{
+		`ALTER TABLE factory_thread_jobs DROP COLUMN line`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%run_lines.sql'`,
 		`DROP TABLE factory_ticket_task_idempotency`,
 		`DROP TABLE factory_ticket_task_waits`,
 		`DROP TABLE factory_ticket_tasks`,
-		`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_tasks.sql'`,
+		// The migration after it goes too: the ledger has no gaps.
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_tasks.sql' OR name LIKE '%note_work_without_ticket.sql'`,
 		`DROP TABLE factory_returned_files`,
 		`DROP TABLE factory_retired_parts`,
 		`DELETE FROM ` + ledger + ` WHERE name LIKE '%returned_files.sql'`,
@@ -47,10 +50,14 @@ func rewindTicketSteps(postgres bool) []string {
 		`ALTER TABLE factory_threads DROP COLUMN github_checked`,
 		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_issues.sql'`,
 		`DROP TABLE IF EXISTS factory_github_check_waits`,
-		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_checks.sql' OR name LIKE '%ticket_corrections.sql'`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%github_checks.sql'`,
 		`DROP TABLE factory_ticket_steps`,
 	}
 	if postgres {
+		stmts = append([]string{
+			`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck`,
+			`DELETE FROM ` + ledger + ` WHERE name LIKE '%ticket_corrections.sql'`,
+		}, stmts...)
 		stmts = append(stmts, `DROP TABLE factory_note_proposal_pictures, factory_removed_note_copies, factory_note_proposals, factory_note_snapshot_pages, factory_note_snapshot_pictures, factory_note_snapshots`,
 			`DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%note_proposals.sql' OR name LIKE '%note_proposal_pictures.sql' OR name LIKE '%note_decision.sql' OR name LIKE '%note_replies.sql'`,
 			`DROP TABLE factory_project_check_problems`, `DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%project_check_problems.sql'`,

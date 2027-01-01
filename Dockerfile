@@ -45,7 +45,9 @@ ENTRYPOINT ["/factory", "worker", "--config", "/etc/factory/worker.json"]
 # by the agent-worker and sandbox-agent images so the two cannot drift apart.
 # Install scripts stay enabled because @anthropic-ai/claude-code and opencode-ai
 # link their musl native binary over bin/*.exe in postinstall.
-FROM node:24-alpine AS agent-tools
+# The Alpine version is in the name, so a new Alpine release changes nothing here by itself. Dependabot does not
+# move that part: change it by hand, together with the worker.json files in workers/ (CI names each difference).
+FROM node:24-alpine3.25 AS agent-tools
 COPY agent-tools/package.json agent-tools/package-lock.json /opt/factory/agent-tools/
 RUN npm ci --prefix /opt/factory/agent-tools --omit=dev \
     && npm cache clean --force \

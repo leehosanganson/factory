@@ -75,8 +75,13 @@ func (s ThreadSnapshot) ReviewDecision() TicketReview {
 	if len(s.Jobs) == 0 {
 		return d
 	}
+	// Any newer run makes an approval out of date, also one in another line of work.
+	d.LatestID = s.Jobs[len(s.Jobs)-1].ID
+	s = s.Current()
+	if len(s.Jobs) == 0 {
+		return d
+	}
 	latest := &s.Jobs[len(s.Jobs)-1]
-	d.LatestID = latest.ID
 	if len(s.Steps) == 0 {
 		d.Result = latest
 		return d

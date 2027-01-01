@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -131,20 +132,20 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 	if len(ids) == 0 {
 		return nil, false, nil
 	}
-	query = `SELECT m.thread_id,w.worker_id,w.boot_id,p.stage,p.state,` + strings.TrimPrefix(sqliteSnapshotQuery, "SELECT ") + `LEFT JOIN factory_worker_ownership w ON w.job_id=j.id LEFT JOIN factory_job_progress p ON p.job_id=j.id `
+	query = `SELECT m.thread_id,m.line,w.worker_id,w.boot_id,p.stage,p.state,` + strings.TrimPrefix(sqliteSnapshotQuery, "SELECT ") + `LEFT JOIN factory_worker_ownership w ON w.job_id=j.id LEFT JOIN factory_job_progress p ON p.job_id=j.id `
 	filter := " IN (" + strings.Join(slots, ",") + ")"
 	members := "factory_thread_jobs"
 	if postgres {
 		// Keep the current choices even when taking or skipping a queued step
 		// removed the job from membership. Its canceled state is not a result.
-		members = `(SELECT thread_id,job_id,position FROM factory_thread_jobs WHERE thread_id` + filter + `
-			UNION ALL SELECT withdrawn_thread,job_id,NULL FROM factory_ticket_steps WHERE withdrawn_thread` + filter + `)`
+		members = `(SELECT thread_id,job_id,position,line FROM factory_thread_jobs WHERE thread_id` + filter + `
+			UNION ALL SELECT withdrawn_thread,job_id,NULL,'' FROM factory_ticket_steps WHERE withdrawn_thread` + filter + `)`
 		report := "s.report"
 		if pg != nil {
 			// An owner's turn depends on the check result even on the Board.
 			report = "CASE WHEN s.builder='@owner' THEN s.report ELSE '' END"
 		}
-		query = `SELECT m.thread_id,m.position IS NULL,COALESCE(s.kind,''),COALESCE(s.round,0),COALESCE(s.new_plan,false),COALESCE(s.stuck,false),COALESCE(s.builder,''),COALESCE(s.checker,''),COALESCE(s.finished,false),COALESCE(s.github_checks::text,''),COALESCE(` + report + `,''),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
+		query = `SELECT m.thread_id,m.line,m.position IS NULL,COALESCE(s.kind,''),COALESCE(s.round,0),COALESCE(s.new_plan,false),COALESCE(s.stuck,false),COALESCE(s.builder,''),COALESCE(s.checker,''),COALESCE(s.finished,false),COALESCE(s.github_checks::text,''),COALESCE(` + report + `,''),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
 	}
 	rows, err = tx.QueryContext(ctx, query+`JOIN `+members+` m ON m.job_id=j.id WHERE m.thread_id`+filter+` ORDER BY m.thread_id,m.position`, ids...)
 	if err != nil {
@@ -152,20 +153,21 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var id string
+		var id, line string
 		var job Snapshot
 		if postgres {
 			var expired, withdrawn bool
 			var step TicketStep
 			var report, github string
-			job, err = scanPostgresSnapshot(memberRow{rows, []any{&id, &withdrawn, &step.Kind, &step.Round, &step.NewPlan, &step.stuck, &step.Builder, &step.Checker, &step.finished, &github, &report, &expired}})
+			job, err = scanPostgresSnapshot(memberRow{rows, []any{&id, &line, &withdrawn, &step.Kind, &step.Round, &step.NewPlan, &step.stuck, &step.Builder, &step.Checker, &step.finished, &github, &report, &expired}})
 			if err != nil {
 				return nil, false, errors.New("decode Thread member")
 			}
 			item := &tickets[index[id]]
 			if step.Kind == "" {
 				if job.Request.UpdateOf == "" {
-					item.Steps = nil
+					// Ordinary work ends the steps of its own line only.
+					item.Steps = slices.DeleteFunc(item.Steps, func(step TicketStep) bool { return item.lineOf(step.JobID) == line })
 				}
 			} else {
 				step.JobID, step.State = job.ID, job.Status
@@ -205,7 +207,7 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 			}
 		} else {
 			var worker, boot, stage, state sql.NullString
-			job, err = scanSnapshot(memberRow{rows, []any{&id, &worker, &boot, &stage, &state}})
+			job, err = scanSnapshot(memberRow{rows, []any{&id, &line, &worker, &boot, &stage, &state}})
 			if worker.Valid && boot.Valid {
 				job.Worker = &WorkerSummary{WorkerID: worker.String, BootID: boot.String}
 			}
@@ -216,6 +218,7 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 		if err != nil {
 			return nil, false, errors.New("decode Thread member")
 		}
+		job.Line = line
 		item := &tickets[index[id]]
 		item.Jobs = append(item.Jobs, job)
 		// Invalidate only proof from before this publication. A later Check
@@ -275,7 +278,7 @@ func readThreadPage(ctx context.Context, tx *sql.Tx, query string, args []any, s
 	}
 	page := ThreadPage{Threads: make([]ThreadSummary, 0, len(items)), SnapshotSequence: sequence, HasMore: more}
 	for _, item := range items {
-		item.Thread.Status = item.threadStatus(recovery)
+		item.settle(recovery)
 		page.Threads = append(page.Threads, threadSummary(item.ThreadSnapshot))
 	}
 	if more {

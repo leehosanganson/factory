@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -88,49 +89,48 @@ func (s *SQLiteStore) insertThreadNotification(ctx context.Context, tx *sql.Tx, 
 	return nil
 }
 
-// sqliteThreadStatusSQL derives a Thread status with the precedence of
-// DeriveThreadStatus. ?1 is the Thread ID and ?2 the JSON array of Job IDs the
-// store found running when it opened; such a Job still running is interrupted.
-// An interrupted latest Job needs attention, and an interrupted earlier Job is
-// ignored, so the status follows the attempt the owner started after it.
-const sqliteThreadStatusSQL = `SELECT CASE
-		WHEN NOT EXISTS(SELECT 1 FROM factory_thread_jobs WHERE thread_id=?1) THEN 'todo'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=?1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=?1) AND j.status='running' AND j.id IN (SELECT value FROM json_each(?2))) THEN 'need_attention'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=?1 AND j.status IN ('queued','running') AND NOT (j.status='running' AND j.id IN (SELECT value FROM json_each(?2)))) THEN 'in_progress'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id WHERE m.thread_id=?1 AND j.status NOT IN ('queued','running','succeeded','failed','canceled')) THEN 'need_attention'
-		WHEN EXISTS(SELECT 1 FROM factory_thread_jobs m JOIN factory_jobs j ON j.id=m.job_id JOIN factory_job_verification_evidence e ON e.job_id=j.id WHERE m.thread_id=?1 AND m.position=(SELECT MAX(position) FROM factory_thread_jobs WHERE thread_id=?1) AND j.status='succeeded' AND json_extract(e.evidence_json,'$.awaiting_answer.question') IS NOT NULL) THEN 'needs_answer'
-		ELSE 'done' END FROM factory_threads WHERE id=?1`
-
-func (s *SQLiteStore) sqliteThreadStatus(ctx context.Context, tx *sql.Tx, threadID string) (ThreadStatus, error) {
-	var status string
-	if err := tx.QueryRowContext(ctx, sqliteThreadStatusSQL, threadID, s.interruptedAtOpen).Scan(&status); err != nil {
-		return "", err
+// SQLite knows an interrupted run by the JSON array of Job IDs the store found running when it opened, ?2; such a Job
+// still running is interrupted. An interrupted latest Job of a line of work needs attention, and an interrupted earlier
+// Job is ignored, so the status follows the attempt the owner started after it. Build and check steps are PostgreSQL only.
+var (
+	sqliteLineStatusSQL = lineStatusSQL{
+		interrupted: `j.id IN (SELECT value FROM json_each(?2))`,
+		asked:       `json_extract(e.evidence_json,'$.awaiting_answer.question')`,
+		gate:        `NULL`,
+		personal:    `false`,
 	}
-	return ThreadStatus(status), nil
+	sqliteThreadStatusSQL = strings.ReplaceAll(sqliteLineStatusSQL.threadStatusSQL(), "$1", "?1")
+	sqliteMomentSQL       = strings.ReplaceAll(sqliteLineStatusSQL.momentSQL("?3"), "$1", "?1")
+)
+
+// sqliteLineMoment is the ticket as it is in this transaction, for one of its lines of work.
+func (s *SQLiteStore) sqliteLineMoment(ctx context.Context, tx *sql.Tx, threadID, line string) (lineMoment, error) {
+	moment := lineMoment{line: line}
+	return moment, moment.scan(tx.QueryRowContext(ctx, sqliteMomentSQL, threadID, s.interruptedAtOpen, line))
 }
 
 // sqliteThreadDoneTransition returns the Thread of jobID and its status before
 // the caller changes the Job. An empty thread ID means the Job is not in a Thread.
-func (s *SQLiteStore) sqliteThreadDoneTransition(ctx context.Context, tx *sql.Tx, jobID string) (string, ThreadStatus, error) {
-	var threadID string
-	err := tx.QueryRowContext(ctx, `SELECT thread_id FROM factory_thread_jobs WHERE job_id=?`, jobID).Scan(&threadID)
+func (s *SQLiteStore) sqliteThreadDoneTransition(ctx context.Context, tx *sql.Tx, jobID string) (string, lineMoment, error) {
+	var threadID, line string
+	err := tx.QueryRowContext(ctx, `SELECT thread_id,line FROM factory_thread_jobs WHERE job_id=?`, jobID).Scan(&threadID, &line)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", nil
+		return "", lineMoment{}, nil
 	}
 	if err != nil {
-		return "", "", errors.New("read SQLite Thread membership for completion")
+		return "", lineMoment{}, errors.New("read SQLite Thread membership for completion")
 	}
-	before, err := s.sqliteThreadStatus(ctx, tx, threadID)
+	before, err := s.sqliteLineMoment(ctx, tx, threadID, line)
 	if err != nil {
-		return "", "", errors.New("read prior SQLite Thread status")
+		return "", lineMoment{}, errors.New("read prior SQLite Thread status")
 	}
 	return threadID, before, nil
 }
 
-// recordSQLiteDoneTransition notifies the owner when the Thread enters a
-// notifiable status it did not have before the Job changed. A finished agent
+// recordSQLiteDoneTransition notifies the owner when the change of the
+// Job is one to tell; see lineMoment.notice. A finished agent
 // reply, which is not a Thread member, notifies its asker instead.
-func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx, jobID, threadID string, before ThreadStatus, now time.Time) error {
+func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx, jobID, threadID string, before lineMoment, now time.Time) error {
 	if threadID == "" {
 		if err := s.notifyReplyTx(ctx, tx, jobID, false); err != nil {
 			return errors.New("persist SQLite agent reply notification")
@@ -140,12 +140,13 @@ func (s *SQLiteStore) recordSQLiteDoneTransition(ctx context.Context, tx *sql.Tx
 	if err := startStoppedTx(ctx, tx, s, s.config, threadID, jobID); err != nil {
 		return err
 	}
-	after, err := s.sqliteThreadStatus(ctx, tx, threadID)
+	after, err := s.sqliteLineMoment(ctx, tx, threadID, before.line)
 	if err != nil {
 		return errors.New("read updated SQLite Thread status")
 	}
-	if after == before || !threadNotifies(after) {
+	status := before.notice(after)
+	if status == "" {
 		return nil
 	}
-	return s.insertThreadNotification(ctx, tx, threadID, after, now)
+	return s.insertThreadNotification(ctx, tx, threadID, status, now)
 }

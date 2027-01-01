@@ -129,6 +129,7 @@ func (c Comment) ReachesAgent(s ThreadSnapshot) bool {
 // commentStaysWithPeople says that a plain comment starts no work, because a
 // person has the turn or nobody does. A comment that sends a result back does.
 func (s ThreadSnapshot) commentStaysWithPeople() bool {
+	s = s.Current()
 	turn := s.turn()
 	return !s.ReviewDecision().CommentBack &&
 		(turn.who == NobodyTurn || turn.who == PersonTurn || turn.personal && s.Thread.Agent == "")
@@ -199,6 +200,13 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 	if c.RecordOnly || !HoldsThread(c.Author, s.Thread.Submitter, s.Thread.Owner) || s.Thread.CompletedAt != nil {
 		return nil, "none", nil
 	}
+	project := ThreadRepository(s)
+	// An answer goes to the line of work that asked, and an instruction to the one of the run it stopped.
+	if c.SteerJobID != "" {
+		s = s.LineOf(c.SteerJobID)
+	} else {
+		s = s.Current()
+	}
 	turn := s.turn()
 	back := s.ReviewDecision().CommentBack
 	if s.commentStaysWithPeople() {
@@ -229,7 +237,10 @@ func (c Comment) followupRequest(s ThreadSnapshot, maxBytes int) (*Request, stri
 			c.Agent = step.Checker
 		}
 	}
-	_, req, err := normalizeAdmission(c.Key, Request{Repository: ThreadRepository(s), Task: c.Body, Agent: c.Agent}, maxBytes)
+	_, req, err := normalizeAdmission(c.Key, Request{Repository: project, Task: c.Body, Agent: c.Agent}, maxBytes)
+	if len(s.Jobs) > 0 {
+		req.line = s.Jobs[len(s.Jobs)-1].Line
+	}
 	return &req, "none", err
 }
 
@@ -401,6 +412,7 @@ type commentStore interface {
 	checkAccepting() error
 	notifyCommentTx(context.Context, *sql.Tx, Thread, ThreadEntry, bool) error
 	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
+	threadSnapshotTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
 	admitMemberTx(context.Context, *sql.Tx, string, string, string, Request, int) (string, error)
 }
 
@@ -440,7 +452,8 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, c.ThreadID); err != nil {
 		return ThreadEntry{}, err
 	}
-	snapshot, err := store.threadMembersTx(ctx, tx, c.ThreadID, "")
+	// The comment goes to the line of work the Board shows, so read interrupted runs too.
+	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
 	if err != nil {
 		return ThreadEntry{}, err
 	}

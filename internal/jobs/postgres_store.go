@@ -1751,8 +1751,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	defer tx.Rollback()
 	// Match beginAttempt's job-then-ownership lock order, but do not require a
 	// live lease yet: an exact retry arrives after the first result releases it.
-	var replyJob bool
-	err = tx.QueryRowContext(ctx, `SELECT j.request_json::jsonb->>'reply' IS NOT NULL FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, pgIdentityOrDefault(a.WorkerID, "worker-local"), pgIdentityOrDefault(a.BootID, "boot-local")).Scan(&replyJob)
+	var replyJob, ticket bool
+	err = tx.QueryRowContext(ctx, `SELECT j.request_json::jsonb->>'reply' IS NOT NULL,EXISTS(SELECT FROM factory_thread_jobs t WHERE t.job_id=j.id) FROM factory_jobs j JOIN factory_rest_worker_ownership o ON o.job_id=j.id WHERE j.id=$1 AND o.generation=$2 AND o.owner_token=$3 AND o.worker_id=$4 AND o.boot_id=$5 FOR UPDATE OF j,o`, a.JobID, a.Generation, a.OwnerToken, pgIdentityOrDefault(a.WorkerID, "worker-local"), pgIdentityOrDefault(a.BootID, "boot-local")).Scan(&replyJob, &ticket)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrStaleAttempt
 	}
@@ -1803,7 +1803,13 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	if r := settings.Criteria; r != nil && settings.Review == nil {
 		r.done = r.report(&evidence, splitCriteria(evidence.Reply, r.format(), evidence.ReplyTruncated))
-		retry.Reply = fmt.Sprintf("%x", sha256.Sum256([]byte(retry.Reply)))
+		retry.Reply = hashedReply(retry.Reply)
+	}
+	noTicket := settings.WorkingNotes && !ticket && !replyJob
+	if noTicket {
+		// Workers send the agent's last words with all work on these notes. Without a ticket nobody would read them.
+		retry.Reply = hashedReply(retry.Reply)
+		evidence.Reply, evidence.ReplyTruncated = "", false
 	}
 	encoded, err := json.Marshal(retry)
 	if err != nil {
@@ -1940,7 +1946,7 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return err
 		}
 	}
-	if settings.Criteria != nil || proposal {
+	if settings.Criteria != nil || proposal || noTicket {
 		encoded, err = json.Marshal(evidence)
 		if err != nil {
 			return ErrInvalidInput
@@ -1992,6 +1998,9 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	}
 	return tx.Commit()
 }
+
+// hashedReply lets a Worker send the same result again without keeping the words that nobody may read.
+func hashedReply(reply string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(reply))) }
 
 func (s *PostgresStore) checkRemoteResultTx(ctx context.Context, tx *sql.Tx, a AttemptHandle, status Status, evidenceJSON string, publication *RemotePublicationResult) error {
 	var workerID, bootID, ownerToken, storedStatus, storedEvidence string

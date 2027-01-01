@@ -103,6 +103,9 @@ jobs:
       - name: Test the commands of the start guide
         run: go test ./internal/localstack -run '^TestStartGuideMatchesTheComposeFile$'
 
+      - name: Compare the descriptions in workers/ with the files they come from
+        run: go test ./internal/workerfolder
+
       - name: Check Kubernetes manifests
         run: make kubernetes-check
 
@@ -384,6 +387,14 @@ jobs:
       - name: Run the suite
         run: make e2e SANDBOX=${{ matrix.sandbox }}
 
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.12'
+
+      - name: Compare the Worker image with its description in workers/
+        run: make workers-image-check WORKER_IMAGES=factory-worker=factory-agent-worker:local
+
       - name: Collect end-to-end service logs
         if: failure()
         run: mkdir -p e2e/report && make --no-print-directory e2e-logs > e2e/report/services.log 2>&1 || true
@@ -469,6 +480,9 @@ jobs:
 
       - name: Run Docker sandbox integration tests
         run: make test-sandbox-docker
+
+      - name: Compare the sandbox image with its description in workers/
+        run: make workers-image-check
 
   ci-result:
     name: CI result

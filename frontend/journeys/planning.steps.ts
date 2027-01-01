@@ -1,5 +1,87 @@
 import { expect, type Page } from '@playwright/test';
-import { addTicket, awayFromMidnight, choose, openPage, openProject, sheet, Then, When } from './shared.js';
+import { addTicket, awayFromMidnight, choose, openPage, openProject, sheet, Given, Then, When } from './shared.js';
+
+const seedGoal = 'Open the seed library';
+Given('a garden goal with twelve tickets', async ({ page }) => {
+  const description = `Open the **seed library** in time for the spring swap. Neighbours should be able to find a variety, reserve a packet and collect it at the garden gate without signing up for an account.
+
+- Match the [seed list](#request/seed-7) to the labelled drawers.
+- Check that [reservations](#request/seed-1) work when two people ask for the last packet.
+- Put the pickup hours and a map on every confirmation.
+
+**On swap day**
+
+Keep a printed list at the gate for anyone who arrives without a phone. Each packet needs a variety name, the year it was saved and a short note about where it grows best.
+
+After the last pickup, count the packets left in each drawer. Compare those counts with the seed list before the next weekend. Check any difference against the paper list.
+
+We are ready when a new volunteer can run a practice pickup from start to finish.`;
+  const titles = ['Fix duplicate reservations', 'Choose a pickup window', 'Print the packet labels', 'Map the garden entrance', 'Invite the gate team', 'Run a practice pickup', 'Publish the seed list', 'Add a variety filter', 'Show the pickup hours', 'Sort the seed drawers', 'Count last year’s packets', 'Collect growing tips'];
+  const origin = new URL(page.url()).origin;
+  const { csrf, principal_id: owner } = await (await page.request.get(origin + '/ui/session')).json();
+  const base = origin + '/ui/api/v1/';
+  const { projects } = await (await page.request.get(base + 'project-groups')).json();
+  const project = projects.find((item: { name: string }) => item.name === 'Garden').folders[0];
+  async function save(method: string, path: string, data?: object) {
+    return page.request.fetch(base + path, { method, data, failOnStatusCode: true,
+      headers: { Origin: origin, 'X-CSRF-Token': csrf, 'Idempotency-Key': crypto.randomUUID() } });
+  }
+  const { goal } = await (await save('POST', 'goals', { project, name: seedGoal, owner, due_date: '2027-03-14' })).json();
+  const ids: string[] = [];
+  for (const [index, task] of titles.entries()) {
+    const { thread } = await (await save('POST', 'threads', { repository: project, task, start: false })).json();
+    ids.push(thread.id);
+    const path = 'threads/' + thread.id;
+    await save('PUT', path + '/goal', { goal_id: goal.id });
+    if (index === 3) await save('PUT', path + '/working', { working: true, shown: { owner: '', agent: '', step: '', revision: thread.owner_revision ?? 0 } });
+    if (index >= 6) await save('POST', path + '/complete');
+    else await save('PUT', path + '/due-date', { due_date: ['2027-01-07', '2027-01-05', '2020-12-30', '2027-01-09', '2027-02-10', '2027-03-10'][index] });
+  }
+  await save('PUT', 'goals/' + goal.id, { description: description.replace('seed-7', ids[6]).replace('seed-1', ids[0]) });
+});
+When('I open the seed library goal from Goals', ({ page }) => openGoal(page, seedGoal));
+Then('I see six of twelve tickets done', async ({ page }) => {
+  await expect(page.getByText('6 of 12 done', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Done 6' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('Fix duplicate reservations')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'In progress' })).toContainText('Map the garden entrance');
+  await expect(page.locator('.goal-story li')).toHaveCount(3);
+  await expect(page.getByText('On swap day')).not.toBeInViewport();
+  await expect(page.getByRole('link', { name: 'seed list', exact: true })).toHaveAttribute('href', /#request\//);
+  await expect(page.getByRole('link', { name: 'seed list', exact: true })).not.toHaveAttribute('target');
+});
+When('I open the finished tickets', async ({ page }) => {
+  await page.getByRole('button', { name: 'Done 6' }).click();
+  await page.getByText('Collect growing tips').scrollIntoViewIfNeeded();
+  await expect(page.getByText('Publish the seed list')).toBeVisible();
+});
+When('I read the whole goal description', async ({ page }) => {
+  await page.getByRole('button', { name: 'Show more', exact: true }).click();
+  await page.locator('.goal-story').evaluate(node => node.scrollIntoView({ block: 'start' }));
+  await expect(page.getByText('On swap day')).toBeInViewport();
+});
+When('I edit the seed library deadline', async ({ page }) => {
+  await page.getByRole('button', { name: 'Show less', exact: true }).click();
+  await page.getByRole('button', { name: /(set|change) due date$/i }).click();
+});
+When('I change the seed library deadline', async ({ page }) => {
+  await page.getByLabel('Due date', { exact: true }).fill('2027-03-21');
+  await page.getByRole('button', { name: 'Save due date' }).click();
+  await expect(page.getByRole('button', { name: /(set|change) due date$/i })).toContainText('21');
+});
+async function goalActions(page: Page) {
+  await page.getByRole('button', { name: 'More goal actions' }).click();
+}
+When('I open the goal actions', ({ page }) => goalActions(page));
+When('I close the seed library goal', async ({ page }) => {
+  await page.getByText('Close goal', { exact: true }).click();
+  await expect(page.locator('.goal-state')).toHaveText('Closed');
+});
+Then('I can reopen the seed library goal', async ({ page }) => {
+  await goalActions(page);
+  await page.getByText('Reopen goal', { exact: true }).click();
+  await expect(page.getByText('Closed', { exact: true })).toHaveCount(0);
+});
 
 When('I open the Calendar', ({ page }) => openPage(page, 'Calendar'));
 When('I add the event {string} for today', async ({ page }, title: string) => {
@@ -32,14 +114,16 @@ When('I set the goal {string} for {string}', async ({ page }, goal: string, proj
   await expect(page.getByRole('heading', { level: 1, name: goal, exact: true })).toBeVisible();
 });
 When('I enter the goal due date {string} without saving', async ({ page }, date: string) => {
+  await page.getByRole('button', { name: /(set|change) due date$/i }).click();
   await page.getByLabel('Due date', { exact: true }).fill(date);
 });
 When('I save {string} for the same goal in another tab', async ({ page }, date: string) => {
   const tab = await page.context().newPage();
   await tab.goto(page.url());
+  await tab.getByRole('button', { name: /(set|change) due date$/i }).click();
   await tab.getByLabel('Due date', { exact: true }).fill(date);
   await tab.getByRole('button', { name: 'Save due date' }).click();
-  await expect(tab.getByRole('button', { name: 'Clear due date' })).toBeVisible();
+  await expect(tab.getByRole('button', { name: /(set|change) due date$/i })).toContainText('May');
   await tab.close();
 });
 Then('the goal due date still reads {string}', async ({ page }, date: string) => {
@@ -82,8 +166,8 @@ Then('the goal {string} has one late ticket {string}', async ({ page }, goal: st
   await openPage(page, 'Goals');
   await expect(page.getByRole('listitem').filter({ hasText: goal })).toContainText('1 ticket late');
   await page.getByRole('link', { name: goal, exact: true }).click();
-  await expect(page.getByText('1 ticket late')).toBeVisible();
-  await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('Overdue');
+  await expect(page.getByRole('button', { name: 'Late 1' })).toBeVisible();
+  await expect(page.locator('.goal-ticket').filter({ hasText: title })).toContainText('Overdue');
 });
 Then('no tickets are late in this goal', async ({ page }) => {
   await expect(page.getByRole('main')).not.toContainText(/ticket late|Overdue/);
@@ -92,7 +176,7 @@ Then('no tickets are late in this goal', async ({ page }) => {
 const plan = (page: Page) => page.getByRole('region', { name: 'Proposed tickets', exact: true });
 When('I make {string} the planner of the goal {string}', async ({ page }, planner: string, goal: string) => {
   await openGoal(page, goal);
-  await page.getByRole('button', { name: 'Planner: No one', exact: true }).click();
+  await page.getByRole('button', { name: 'Planner: Planner', exact: true }).click();
   await page.getByRole('menuitemradio', { name: planner, exact: true }).click();
 });
 Then('the goal {string} waits with {int} proposals', async ({ page }, goal: string, count: number) => {
@@ -106,7 +190,7 @@ When('I add the proposals {string} and {string} to the goal {string}', async ({ 
 });
 Then('the goal {string} has the tickets {string} and {string}', async ({ page }, goal: string, first: string, second: string) => {
   await openGoal(page, goal);
-  for (const title of [first, second]) await expect(page.getByRole('region', { name: 'Tickets', exact: true }).getByRole('link', { name: title, exact: true })).toBeVisible();
+  for (const title of [first, second]) await expect(page.getByRole('region', { name: 'Todo', exact: true }).getByRole('link', { name: title, exact: true })).toBeVisible();
 });
 
 When('I schedule {string} in {string} for {string} every weekday at 9:00', async ({ page }, title: string, project: string, assignee: string) => {

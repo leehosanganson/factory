@@ -1,0 +1,22 @@
+{
+  "name": "Linux",
+  "for": "People who want agents to use the programs on their own Linux computer",
+  "system": {
+    "name": "Linux",
+    "where": "directly on the computer: NixOS, or another Linux"
+  },
+  "processors": [
+    "amd64",
+    "arm64"
+  ],
+  "sandbox": {
+    "each_job": "optional",
+    "words": "bubblewrap then keeps each job apart. `factory worker install` turns it on for you. Without it, an agent can read everything that the Worker's user can"
+  },
+  "packages": "own",
+  "tools": [
+    "bash",
+    "git"
+  ],
+  "user": "factory-worker"
+}

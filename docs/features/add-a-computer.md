@@ -8,7 +8,7 @@ A computer that runs agents for your server is a **Worker**. Agents use the file
 | [Kubernetes](start.md#kubernetes) | [Another computer](#another-computer), instead of the Worker in the cluster |
 | [NixOS](start.md#nixos) | [Another computer](#another-computer), instead of the Worker on the server or beside it |
 
-Every setting is in the [Worker reference](rest-worker.md).
+[Workers](../../workers/README.md) compares them: the system, the sandbox, the agents and the tools of each, and what an agent can reach there. Every setting is in the [Worker reference](rest-worker.md).
 
 ## Another computer
 

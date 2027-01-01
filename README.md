@@ -98,7 +98,7 @@ docker compose run --rm --no-deps --entrypoint cat prepare /data/setup/admin-pas
 
 To stop Factory, run `docker compose down` in the same folder. Your projects stay for the next start.
 
-**Ready to keep it?** [Start with Factory](docs/features/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. Each setup also has its own full guide:
+**Ready to keep it?** [Start with Factory](docs/features/start.md) has the few steps for Docker, Kubernetes and NixOS, and for each computer you add. [Workers](workers/README.md) compares where your agents can run: the system, sandbox, agents and tools of each. Each setup also has its own full guide:
 
 | Where | Guide |
 | --- | --- |

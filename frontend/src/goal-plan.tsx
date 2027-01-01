@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { runAction } from './actions';
+import { notify, runAction } from './actions';
 import type { AgentChoice } from './agent-field';
 import { api, idempotency, type ApiError } from './api';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
@@ -88,17 +88,19 @@ export function PlannerField({ goal, people, agents, withAgents, csrf, changed }
     const body = { assignee_kind: choice.kind, assignee: choice.kind === 'person' ? choice.id : choice.name };
     setPending(true);
     const result = await runAction({
+      inlineFailure: true,
       label: `Assigned to ${options.find((option) => option.value === value)?.name}.`,
       run: () => write(goal.id, 'plan', csrf, body, retry.keyFor(value)),
     });
     if (result.ok) retry.answered();
+    else notify(result.error instanceof Error ? result.error.message : 'Factory could not save this change.', 'error', undefined, {
+      text: 'Try again', run: () => void pick(value),
+    });
     // Someone else may have been quicker, so a refusal reads the goal again too.
     await changed();
     setPending(false);
   }
-  return <div><label htmlFor="goal-planner">Planner</label>
-    <AssigneePicker id="goal-planner" label="Planner" value="" options={options} busy={pending} onPick={(value) => void pick(value)}/>
-  </div>;
+  return <AssigneePicker quiet id="goal-planner" label="Planner" value="" placeholder="Planner" options={options.filter(o => o.value)} busy={pending} onPick={(value) => void pick(value)}/>;
 }
 
 // GoalPlan shows who plans the goal, how that goes, and the tickets they propose. Only someone who may edit an open goal

@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"strings"
 	"testing"
 	"time"
@@ -140,4 +142,32 @@ func TestFileCleanupRetriesWithoutRemovingReadyObjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Close()
+}
+
+// endedCopies counts the cleanups, which all fail.
+type endedCopies struct {
+	restjobs.Store
+	runs chan struct{}
+}
+
+func (s endedCopies) DropEndedNotes(context.Context) error {
+	s.runs <- struct{}{}
+	return errors.New("no database")
+}
+
+func TestEndedNotesAreDroppedAtTheStartAndAgain(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	store, done := endedCopies{runs: make(chan struct{})}, make(chan struct{})
+	go dropEndedNotes(ctx, done, store, log.New(io.Discard, "", 0), time.Millisecond)
+	for range 3 {
+		<-store.runs
+	}
+	stop()
+	for {
+		select {
+		case <-store.runs:
+		case <-done:
+			return
+		}
+	}
 }

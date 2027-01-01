@@ -1006,6 +1006,19 @@ func (sub *Subscription) Close() {
 	sub.finish(nil)
 }
 
+// SuggestionsOf returns what one delegation added to the page already, also what people decided about since.
+func (s *Session) SuggestionsOf(delegationID string) []Suggestion {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found []Suggestion
+	for _, suggestion := range s.suggestions {
+		if suggestion.DelegationID == delegationID {
+			found = append(found, *suggestion)
+		}
+	}
+	return found
+}
+
 // AddSuggestions adds an agent's result as suggestions. Positions are at rev and are mapped to the
 // current revision; one whose range was edited since is added as outdated. A result that would
 // pass MaxOpenSuggestions is refused with ErrTooManySuggestions and nothing is added.

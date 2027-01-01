@@ -227,6 +227,12 @@ func TestAgentOfOneProjectWorksInIt(t *testing.T) {
 	w.limitedTo(ActingAgent{Project: plan}, func() {
 		for _, caller := range []leakCaller{bobHere, adminHere} {
 			goal := w.created(caller, "/v1/goals", `{"project":"widget","name":"Ship"}`)
+			tooLong := strings.Repeat("x", 1001)
+			refused := w.ask(caller, "PUT", "/v1/goals/"+goal, `{"description":"`+tooLong+`"}`)
+			assertError(t, refused, http.StatusBadRequest, "invalid_request")
+			if !strings.Contains(refused.Body.String(), "1,000 characters") || strings.Contains(w.must(caller, "GET", "/v1/goals/"+goal, "").Body.String(), "xxx") {
+				t.Fatal("a connected agent must see the limit without saving shortened text")
+			}
 			ticket := w.created(caller, "/v1/threads", `{"repository":"widget","task":"Paint","start":false}`)
 			path := "/v1/threads/" + ticket
 			w.must(caller, "PUT", path+"/goal", `{"goal_id":"`+goal+`"}`)

@@ -152,6 +152,8 @@ type Request struct {
 	IssueVersion string `json:"-"`
 	// UpdateOf pins an explicit pull request update to the reviewed job.
 	UpdateOf string `json:"update_of,omitempty"`
+	// line is the line of work the run joins; see Snapshot.Line.
+	line string
 	// Agent names the Worker agent that must run the Job. Empty means the
 	// Controller picks the first ready agent in its default order.
 	Agent string `json:"agent,omitempty"`
@@ -165,6 +167,9 @@ type Request struct {
 	// each file again before the agent starts.
 	Sources     []string `json:"sources,omitempty"`
 	WebResearch bool     `json:"web_research,omitempty"`
+	// Note is the ID of the note in the database that the task names, for when it gets another name before the work
+	// starts. Only the Controller sets it; public admission refuses the field.
+	Note string `json:"note,omitempty"`
 }
 
 // Combine describes a combine job. Result is the job whose changes the job combines,
@@ -736,7 +741,9 @@ type Snapshot struct {
 	Verification          *VerificationEvidence `json:"verification,omitempty"`
 	Worker                *WorkerSummary        `json:"worker,omitempty"`
 	Steps                 []Step                `json:"-"`
-	Progress              *ProgressSummary      `json:"progress,omitempty"`
+	// Line is the line of work in its ticket, empty for the runs of the ticket itself; see ThreadSnapshot.decide.
+	Line     string           `json:"-"`
+	Progress *ProgressSummary `json:"progress,omitempty"`
 	// ClaimedAgent is the agent the latest claim ran the Job on. It is set only
 	// from remote claim records and is never part of the public JSON form.
 	ClaimedAgent string `json:"-"`
@@ -2401,6 +2408,9 @@ func normalizeAdmission(key string, request Request, maxTaskBytes int) (string, 
 		}
 		request.Combine = &combine
 	}
+	if len(request.Note) > 128 {
+		return "", Request{}, ErrInvalidInput
+	}
 	if request.Sources != nil {
 		sources, ok := normalizeSources(request.Sources)
 		if !ok {
@@ -2474,7 +2484,7 @@ func normalizeSources(sources []string) ([]string, bool) {
 }
 
 func sameRequest(a, b Request) bool {
-	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || !slices.Equal(a.Sources, b.Sources) {
+	if a.UpdateOf != b.UpdateOf || a.Repository != b.Repository || a.Task != b.Task || a.Agent != b.Agent || !sameIssueProvenance(a.IssueProvenance, b.IssueProvenance) || !sameCombine(a.Combine, b.Combine) || !sameReply(a.Reply, b.Reply) || a.WebResearch != b.WebResearch || a.Note != b.Note || !slices.Equal(a.Sources, b.Sources) {
 		return false
 	}
 	if a.Issue == nil || b.Issue == nil {
