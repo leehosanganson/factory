@@ -3,7 +3,7 @@
 FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 COPY main.go ./
-RUN CGO_ENABLED=0 go build -trimpath -o /out/fake-github main.go
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -o /out/fake-github main.go
 
 FROM alpine:3.25
 # git http-backend serves the seeded repository; Alpine ships it in the git-daemon package.

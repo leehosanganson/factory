@@ -459,7 +459,7 @@ endif
 e2e-up:
 	@$(SANDBOX_CHECK)
 	$(if $(filter-out $(E2E_SANDBOX),$(E2E_RECORDED_SANDBOX))$(filter-out $(E2E_RECORDED_SANDBOX),$(E2E_SANDBOX)),$(MAKE) --no-print-directory e2e-down)
-	docker build --quiet --target agent-worker --tag factory-agent-worker:local . >/dev/null
+	docker build $(if $(CI),--progress=plain,--quiet) --target agent-worker --tag factory-agent-worker:local . >/dev/null
 	$(if $(filter 1,$(E2E_SANDBOX)),$(MAKE) --no-print-directory sandbox-agent-image SANDBOX_AGENT_IMAGE=$(E2E_SANDBOX_IMAGE))
 	$(if $(filter 1,$(E2E_SANDBOX)),set -e; $(call sandbox_init_args,$(E2E_SANDBOX_IMAGE), --gateway-upstream http://model:8080);) docker run --rm --user "$$(id -u):$$(id -g)" --env FACTORY_IMAGE_ROLE= --env HOME=/tmp \
 		--volume "$(CURDIR):$(CURDIR)" --workdir "$(CURDIR)" --entrypoint /factory factory-agent-worker:local \

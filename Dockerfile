@@ -20,8 +20,9 @@ COPY compose.go docker-compose.yaml docker-compose.sandbox.yaml docker-compose.p
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=frontend-build /out/ ./internal/web/assets/
-# The dashboard tag stops the build when the dashboard is missing.
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -tags "dashboard,${GO_TAGS}" -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory
+# The dashboard tag stops the build when the dashboard is missing. The caches keep compiled packages between builds.
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -tags "dashboard,${GO_TAGS}" -ldflags="-s -w -X main.version=${VERSION}" -o /out/factory ./cmd/factory
 
 FROM gcr.io/distroless/static-debian13:nonroot AS controller
 COPY --from=build /out/factory /factory
@@ -78,7 +79,8 @@ WORKDIR /src
 COPY go.mod go.sum ./
 COPY cmd/factory-sandbox-helper ./cmd/factory-sandbox-helper
 COPY internal ./internal
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/factory-sandbox-helper ./cmd/factory-sandbox-helper
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -trimpath -ldflags="-s -w" -o /out/factory-sandbox-helper ./cmd/factory-sandbox-helper
 
 # The helper alone, in probe mode: it calls no model. The Docker backend's
 # lockdown tests use it.
