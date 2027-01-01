@@ -80,8 +80,9 @@ func (h *Handler) projectTeammateThreadRow(thread restjobs.ThreadSummary, caller
 func (h *Handler) projectTeammateThreadDetail(snapshot restjobs.ThreadSnapshot, callerID string) teammateThreadDetailResponse {
 	jobs := make([]teammateThreadJobResponse, 0, len(snapshot.Jobs))
 	folderJob, folder := h.threadFolderResult(h.ticketReview(snapshot, restserver.Principal{ID: callerID}))
+	newest := snapshot.NewestInLines()
 	for _, job := range snapshot.Jobs {
-		projected := projectTeammateThreadJob(job, snapshot.NewestInLine(job.ID))
+		projected := projectTeammateThreadJob(job, newest[job.ID])
 		h.showCheckComputer(projected.Verification, job.Worker, false)
 		projected.Interrupted = h.interrupted(job)
 		if job.ID == folderJob && restjobs.HoldsThread(callerID, snapshot.Thread.Submitter, snapshot.Thread.Owner) {

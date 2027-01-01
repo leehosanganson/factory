@@ -475,7 +475,7 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 			return AgentAssignment{}, ErrTasksAndCheck
 		}
 	}
-	current, err := s.threadMembersTx(ctx, tx, id, "")
+	current, err := s.threadSnapshotTx(ctx, tx, id, "")
 	if err != nil {
 		return AgentAssignment{}, err
 	}

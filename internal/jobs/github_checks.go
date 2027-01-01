@@ -105,7 +105,7 @@ func (s ThreadSnapshot) githubChecks() *GitHubChecks {
 		return nil
 	}
 	step := s.Steps[len(s.Steps)-1]
-	if !s.NewestInLine(step.JobID) {
+	if !s.NewestInLines()[step.JobID] {
 		return nil
 	}
 	return step.GitHub

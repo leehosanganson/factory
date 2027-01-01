@@ -566,9 +566,9 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 	}
 	delivered := shown.DeliveredResult()
 	fresh := h.freshChoice(ctx, snapshot, caller.ID, nil)
+	newest := snapshot.NewestInLines()
 	for index, job := range snapshot.Jobs {
-		latest := snapshot.NewestInLine(job.ID)
-		line := snapshot.LineOf(job.ID)
+		latest := newest[job.ID]
 		selected := decision.merge && job.ID == pr.ID
 		if selected {
 			job = *pr
@@ -580,8 +580,10 @@ func (h *Handler) projectThreadJobs(ctx context.Context, snapshot restjobs.Threa
 			folder = folderResult
 		}
 		var delivery *deliveryView
-		if latest && holds && !line.PersonalWork() && line.StepTurn() != restjobs.NobodyTurn && job.Status == restjobs.StatusFailed {
-			delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
+		if latest && holds && job.Status == restjobs.StatusFailed {
+			if line := snapshot.LineOf(job.ID); !line.PersonalWork() && line.StepTurn() != restjobs.NobodyTurn {
+				delivery = h.delivery(ctx, job.ID, caller.Role == "operator")
+			}
 			if delivery != nil && snapshot.Thread.CompletedAt != nil {
 				// The work is still on its computer, but a completed Thread sends nothing (see deliveryRoute).
 				delivery.CanRetry, delivery.CanCheck, delivery.CanAllow = false, false, false

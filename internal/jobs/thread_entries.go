@@ -412,6 +412,7 @@ type commentStore interface {
 	checkAccepting() error
 	notifyCommentTx(context.Context, *sql.Tx, Thread, ThreadEntry, bool) error
 	threadMembersTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
+	threadSnapshotTx(context.Context, *sql.Tx, string, string) (ThreadSnapshot, error)
 	admitMemberTx(context.Context, *sql.Tx, string, string, string, Request, int) (string, error)
 }
 
@@ -451,7 +452,8 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if _, err = tx.ExecContext(ctx, `UPDATE factory_threads SET completed_at=completed_at WHERE id=$1`, c.ThreadID); err != nil {
 		return ThreadEntry{}, err
 	}
-	snapshot, err := store.threadMembersTx(ctx, tx, c.ThreadID, "")
+	// The comment goes to the line of work the Board shows, so read interrupted runs too.
+	snapshot, err := store.threadSnapshotTx(ctx, tx, c.ThreadID, "")
 	if err != nil {
 		return ThreadEntry{}, err
 	}

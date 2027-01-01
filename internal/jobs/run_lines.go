@@ -13,7 +13,10 @@ import (
 // Runs of the ticket itself have the empty line.
 //
 // This file is the one place that decides which run speaks for the ticket. ThreadSnapshot.decide is the rule, and
-// threadStatusSQL is the same rule for the statements that cannot read the runs first.
+// threadStatusSQL is the same rule for the statements that cannot read the runs first: the Job listing and the inbox
+// notices. They differ in one case. An automatic pull request update of a ticket with steps counts as a run in the SQL,
+// so the ticket reads "in progress" in the Job listing while the update waits or runs, and its end gives a notice. Ticket
+// reads leave it out (stepHistory), so the Board keeps the result of the last step.
 
 // lines are the lines of work of the ticket, in the order they started.
 func (s ThreadSnapshot) lines() []string {
@@ -58,15 +61,17 @@ func (s ThreadSnapshot) inLine(line string) ThreadSnapshot {
 // LineOf is the ticket as the line of this run sees it; see inLine.
 func (s ThreadSnapshot) LineOf(jobID string) ThreadSnapshot { return s.inLine(s.lineOf(jobID)) }
 
-// NewestInLine reports whether no later run took the place of this one.
-func (s ThreadSnapshot) NewestInLine(jobID string) bool {
-	line := s.lineOf(jobID)
-	for _, job := range slices.Backward(s.Jobs) {
-		if job.Line == line {
-			return job.ID == jobID
-		}
+// NewestInLines has the last run of each line of work, the ones no later run took the place of.
+func (s ThreadSnapshot) NewestInLines() map[string]bool {
+	last := map[string]string{}
+	for _, job := range s.Jobs {
+		last[job.Line] = job.ID
 	}
-	return false
+	newest := make(map[string]bool, len(last))
+	for _, id := range last {
+		newest[id] = true
+	}
+	return newest
 }
 
 // Current is the line of work that speaks for the ticket: its last run has the question, failure or result to show, and

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -237,6 +238,54 @@ func TestAnswerGoesToTheRunThatAsked(t *testing.T) {
 	})
 }
 
+// A comment follows the line of work the Board shows, also when that line lost its Worker. It waits for the next run
+// there, and starts nothing in a line that failed.
+func TestCommentFollowsAnInterruptedRun(t *testing.T) {
+	check := func(t *testing.T, l *lineTicket, lost string) {
+		t.Helper()
+		if row := l.row(); row.LatestJob != lost || row.Status != ThreadStatusNeedAttention {
+			t.Fatalf("Board: run %q, %s, want %q", row.LatestJob, row.Status, lost)
+		}
+		entry, err := l.store.(EntryStore).AddComment(t.Context(), Comment{ThreadID: l.id, Author: "anna", Key: "go-on", Body: "Go on", CanStart: true, Agent: "codex"})
+		if err != nil || entry.JobID != "" || entry.Delivery != "next_run" {
+			t.Errorf("comment: run %q, %s, %v", entry.JobID, entry.Delivery, err)
+		}
+		if got := len(l.snapshot().Jobs); got != 2 {
+			t.Errorf("%d runs, want 2", got)
+		}
+	}
+	t.Run("sqlite", func(t *testing.T) {
+		path := filepath.Join(privateSQLiteDir(t), "jobs.db")
+		store, err := OpenSQLiteStore(path, workConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := newLineTicket(t, store)
+		l.play("b:failed")
+		lost := l.begin("a")
+		l.claim()
+		store.Close()
+		store, err = OpenSQLiteStore(path, workConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(store.Close)
+		l.store = store
+		check(t, l, lost)
+	})
+	t.Run("postgres", func(t *testing.T) {
+		store := postgresTicketStoreWithConfig(t, workConfig())
+		l := newLineTicket(t, store)
+		l.play("b:failed")
+		lost := l.begin("a")
+		l.claim()
+		if _, err := store.db.Exec(`UPDATE factory_rest_worker_ownership SET lease_until=now()-interval '1 minute' WHERE job_id=$1`, lost); err != nil {
+			t.Fatal(err)
+		}
+		check(t, l, lost)
+	})
+}
+
 // An instruction that stops a run starts the next run in the line of the stopped one, not in the line that asks.
 func TestStopInstructionStaysInItsLine(t *testing.T) {
 	forEachLineStore(t, func(t *testing.T, store ThreadStore) {
@@ -315,6 +364,42 @@ func TestPostgresStatusIsTheRule(t *testing.T) {
 	}
 }
 
+// The one known difference: an automatic pull request update of a ticket with steps is work in the Job listing and for
+// notices, and no turn on the Board.
+func TestPostgresStatusCountsAnUpdate(t *testing.T) {
+	store := postgresTicketStoreWithConfig(t, workConfig())
+	l := newLineTicket(t, store)
+	l.play("-:done")
+	built := l.snapshot().Jobs[0].ID
+	if _, err := store.db.Exec(`INSERT INTO factory_ticket_steps(job_id,kind,builder,checker,round,finished) VALUES($1,'build','codex','@skip',1,true)`, built); err != nil {
+		t.Fatal(err)
+	}
+	update := l.begin("")
+	if _, err := store.db.Exec(`UPDATE factory_jobs SET request_json=jsonb_set(request_json::jsonb,'{update_of}',to_jsonb($2::text))::text WHERE id=$1`, update, built); err != nil {
+		t.Fatal(err)
+	}
+	if row := l.row(); row.Status != ThreadStatusDone || row.LatestJob != built {
+		t.Errorf("Board: %s, run %q", row.Status, row.LatestJob)
+	}
+	list, err := store.ListJobs(t.Context(), 0, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := ""
+	for _, job := range list.Jobs {
+		shown += string(job.RequestStatus)
+	}
+	if shown != string(ThreadStatusInProgress) {
+		t.Errorf("Job listing: %q", shown)
+	}
+	if _, err := store.Cancel(update); err != nil {
+		t.Fatal(err)
+	}
+	if got := l.told(); got != "done done" {
+		t.Errorf("inbox got %q", got)
+	}
+}
+
 // A pull request stays on the ticket, and can be updated, while another line of work speaks for it.
 func TestPullRequestOfAnotherLine(t *testing.T) {
 	pr := &ProviderOutcome{URL: "https://github.com/o/r/pull/7", Number: 7}
@@ -343,8 +428,9 @@ func TestAssignmentAfterAnotherLine(t *testing.T) {
 	})
 }
 
-// The status of one ticket, read when a run ends, uses the indexes.
-func TestPostgresLineStatusPlan(t *testing.T) {
+// The status of one ticket, read when a run ends, can use an index for every table. Without this setting PostgreSQL
+// reads the nearly empty tables of a test as a whole, so this does not show the plan for a real history.
+func TestPostgresLineStatusCanUseIndexes(t *testing.T) {
 	store := postgresTicketStoreWithConfig(t, workConfig())
 	l := newLineTicket(t, store)
 	l.play("a:asks b:done")
@@ -367,7 +453,7 @@ func TestPostgresLineStatusPlan(t *testing.T) {
 			t.Fatal(err)
 		}
 		if strings.Contains(line, "Seq Scan") {
-			t.Errorf("reads a whole table: %s", line)
+			t.Errorf("no index for: %s", line)
 		}
 	}
 }
