@@ -74,6 +74,28 @@ func TestGoalUpdateKeepsOmittedFields(t *testing.T) {
 	}
 }
 
+func TestGoalDescriptionLimit(t *testing.T) {
+	h, _ := goalTestHandler(t)
+	h.config.MaxRequestBodyBytes = 8192
+	actor := namedPrincipalToken("alice")
+	limit := strings.Repeat("🌿", 1000)
+	goal := createGoalForTest(t, h, actor, `{"project":"widget","name":"Menu","description":"`+limit+`"}`)
+	path := "/v1/goals/" + goal.ID
+	for method, endpoint := range map[string]string{"POST": "/v1/goals", "PUT": path} {
+		body := `{"description":"x` + limit + `"}`
+		if method == "POST" {
+			body = `{"project":"widget","name":"Too long",` + body[1:]
+		}
+		res := principalRequest(h, method, endpoint, body, actor)
+		if res.Code != http.StatusBadRequest || !strings.Contains(res.Body.String(), "1,000 characters") {
+			t.Errorf("%s: %d %s", method, res.Code, res.Body.String())
+		}
+	}
+	if res := principalRequest(h, "GET", path, "", actor); !strings.Contains(res.Body.String(), limit) {
+		t.Fatal("refused update changed the saved description")
+	}
+}
+
 func TestGoalAssignment(t *testing.T) {
 	h, _ := goalTestHandler(t)
 	h.config.People = ownerTestPeople

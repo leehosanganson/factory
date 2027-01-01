@@ -1,4 +1,7 @@
-import { Comma, Details } from './details';
+import { TicketLinks } from './reply-text';
+import { ProjectSourceContext } from './project-source';
+import { Markdown } from './markdown';
+import { Details } from './details';
 import { Select } from './select';
 import { Hint } from './hint';
 import { hueStyle } from './project-look';
@@ -8,12 +11,10 @@ import { Icon, IconButton, IconLink } from './icons';
 import { ListError, LoadingRows, Page } from './page';
 import { useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import { confirmLayer, MenuButton, useLayer } from './layer';
-import { useNarrowScreen } from './phone-fold';
-import { phoneLayout } from './layout';
 import type { FormEvent, ReactNode } from 'react';
 import { FolderName, FolderNames } from './folder-names';
 import { RepositoryField } from './repository-field';
-import { requestStatus, statuses, StatusChip, type RequestFields, type StatusKey } from './status';
+import { requestStatus, StateMark, type RequestFields, type StatusKey } from './status';
 import { announce, useAnnounce } from './announcer';
 import { AssigneePicker, assigneeOptions, parseAssignee, personValue } from './assignee-picker';
 import { localDay } from './calendar-days';
@@ -36,6 +37,7 @@ type Progress = { total: number; backlog?: number; todo?: number; review?: numbe
 export type Goal = { id: string; project: string; name: string; description: string; closed: boolean; can_edit: boolean; can_delete: boolean; owner: string; owner_name: string; due_date: string | null; created_by?: string; created_at: string; updated_at: string };
 // An older server sends neither plan_state nor proposals. proposals counts those the reader may see.
 export type GoalListItem = Goal & { progress: Progress; open_due_dates?: string[]; plan_state?: 'none' | 'assigned' | StatusKey; proposals?: number };
+type GoalChange = Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>;
 type GoalRequest = RequestFields & { due_date?: string; owner_name?: string; id: string; title: string; mine: boolean; can_open?: boolean; created_at: string; updated_at: string };
 type GoalPullRequest = { thread_id: string; title: string; url: string; number: number };
 type GoalDetail = { goal: Goal; progress: Progress; requests: GoalRequest[]; pull_requests: GoalPullRequest[];
@@ -46,6 +48,9 @@ const base = '/ui/api/v1';
 const loadFailure = 'Factory could not load your goals.';
 
 async function goalCall<T>(path: string, method = 'GET', csrf = '', body?: unknown): Promise<T> {
+  if (body && typeof body === 'object' && 'description' in body && typeof body.description === 'string' && [...body.description.trim()].length > 1000) {
+    throw new Error('Use at most 1,000 characters for the goal description.');
+  }
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-CSRF-Token'] = csrf;
@@ -63,31 +68,14 @@ export function goalIDFromHash(hash: string): string {
   return decodeURIComponent(hash.replace(/^#goal\//, ''));
 }
 
-// requestRank puts the work that needs the reader first. A failed run needs attention, and queued work is under way.
-const requestRank: Record<StatusKey, number> = { needs_you: 0, failed: 0, review: 1, working: 2, queued: 2, todo: 3, stopped: 4, done: 5 };
+const groups = ['Needs you', 'Late', 'In progress', 'Ready to review', 'Todo', 'Backlog', 'Stopped', 'Done'];
 
-function GoalProgress({ progress }: { progress: Progress }) {
-  const summary = `${progress.done} of ${progress.total} done`;
-  const counts = [
-    { n: progress.backlog, status: statuses.todo, word: 'in Backlog' },
-    { n: progress.todo, status: statuses.todo, word: 'to do' },
-    { n: progress.in_progress, status: statuses.working, word: 'in progress' },
-    { n: progress.needs_attention, status: statuses.needs_you, word: progress.needs_attention === 1 ? 'needs attention' : 'need attention' },
-    { n: progress.review, status: statuses.review, word: statuses.review.word.toLowerCase() },
-    { n: progress.stopped, status: statuses.stopped, word: statuses.stopped.word.toLowerCase() },
-  ].filter(({ n }) => n);
-  return (
-    <div className="goal-progress">
-      <span className="goal-total">{summary}</span>
-      <progress value={progress.done} max={progress.total} aria-label={summary}/>
-      {counts.length > 0 && <div className="goal-counts">{counts.map(({ n, status, word }) => {
-        const label = `${n} ${word}`;
-        return <span key={word} role="img" title={label} aria-label={label} data-tone={status.tone}>
-          <Icon name={status === statuses.needs_you ? 'warning' : status.icon}/>{n}
-        </span>;
-      })}</div>}
-    </div>
-  );
+function ticketGroup(request: GoalRequest, today: string) {
+  const status = requestStatus(request);
+  if (status.key === 'failed' || status.key === 'needs_you') return 'Needs you';
+  if (status.key !== 'done' && request.due_date && request.due_date < today) return 'Late';
+  if (status.key === 'working' || status.key === 'queued') return 'In progress';
+  return status.word;
 }
 
 function ownerName(id: string, name: string) {
@@ -102,9 +90,9 @@ function GoalFacts({ goal }: { goal: Goal }) {
   </div>;
 }
 
-function GoalFields({ people, owner, name, day, pending, setOwner, setDay, action }: {
+function GoalFields({ people, owner, name, day, pending, setOwner, setDay }: {
   people: Person[]; owner: string; name: string; day: string; pending: boolean;
-  setOwner: (id: string) => void; setDay: (day: string) => void; action?: ReactNode;
+  setOwner: (id: string) => void; setDay: (day: string) => void;
 }) {
   const value = owner ? personValue(owner) : '';
   const options = assigneeOptions(people.map(({ id, name }) => ({ id, name: ownerName(id, name) })), undefined, {
@@ -117,7 +105,7 @@ function GoalFields({ people, owner, name, day, pending, setOwner, setDay, actio
         setOwner(choice.kind === 'person' ? choice.id : '');
       }}/>
     </div>
-    <div className="goal-due-field"><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/>{action}</div>
+    <div className="goal-due-field"><label htmlFor="goal-date">Due date</label><DueDateInput id="goal-date" value={day} disabled={pending} changed={setDay}/></div>
   </>;
 }
 
@@ -284,7 +272,7 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
       <div className="label-hint"><label htmlFor="goal-name">Goal name</label><Hint id="goal-example" label="Goal example">Name the outcome, like “Launch the spring menu”. Everyone on this project can see this.</Hint></div>
       <input id="goal-name" autoFocus={!!project} name="name" maxLength={80} required autoComplete="off" aria-describedby="goal-example" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="goal-description">What does done look like? (optional)</label>
-      <textarea id="goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
+      <textarea id="goal-description" name="description" rows={3} value={description} onChange={(event) => setDescription(event.target.value)}/>
       <div className="goal-assignment">
         <GoalFields people={people} owner={owner} name={owner === creator ? 'You' : ''} day={day} pending={pending} setOwner={setOwner} setDay={setDay}/>
       </div>
@@ -301,15 +289,65 @@ export function GoalForm({ csrf, repositories, cancel, people, creator }: GoalPe
 function GoalAssignment({ goal, people, pending, update, children }: {
   goal: Goal; people: Person[]; pending: boolean; update: (fields: { owner: string } | { due_date: string | null }) => void; children?: ReactNode;
 }) {
-  const saved = goal.due_date ?? '';
-  const [draft, setDraft] = useState<string>();
-  const day = draft ?? saved;
-  if (draft === saved) setDraft(undefined);
-  return <div className="goal-assignment">
-    <GoalFields people={people} owner={goal.owner} name={goal.owner_name} day={day} pending={pending} setOwner={(owner) => update({ owner })} setDay={setDraft}
-      action={day !== saved ? <IconButton icon="save" label="Save due date" disabled={pending} onClick={() => update({ due_date: day || null })}/>
-        : goal.due_date && <IconButton icon="close" label="Clear due date" disabled={pending} onClick={() => update({ due_date: null })}/>}/>
+  const [day, setDay] = useState<string>();
+  const value = goal.owner ? personValue(goal.owner) : '';
+  const options = assigneeOptions(people.map(({ id, name }) => ({ id, name: ownerName(id, name) })), undefined, {
+    withAgents: false, keep: [{ value, name: ownerName(goal.owner, goal.owner_name), agent: false, disabled: true }],
+  });
+  const clear = !!goal.due_date && day === goal.due_date;
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setDay(undefined);
+    requestAnimationFrame(() => trigger.current?.focus());
+  };
+  return <div className="goal-strip">
+    <GoalFolder alias={goal.project}/>
+    <AssigneePicker quiet id="goal-owner" label="Owner" value={value} options={options} disabled={pending} onPick={next => {
+      const choice = parseAssignee(next);
+      update({owner: choice.kind === 'person' ? choice.id : ''});
+    }}/>
+    {day === undefined ? <button ref={trigger} className="quiet" disabled={pending} aria-label="Change due date" onClick={() => setDay(goal.due_date ?? '')}>
+      {goal.due_date ? <DueLine due={goal.due_date} done={goal.closed}/> : 'Set due date'}<Icon name="chevronDown"/>
+    </button> : <span className="goal-date-edit">
+      <DueDateInput id="goal-date" typed={{ autoFocus: true, 'aria-label': 'Due date', onKeyDown: event => { if (event.key === 'Escape') close(); } }} value={day} changed={setDay}/>
+      <IconButton icon={clear ? "trash" : "save"} label={clear ? "Clear due date" : "Save due date"} disabled={pending} onClick={() => { update({ due_date: clear ? null : day || null }); close(); }}/>
+      <IconButton icon="close" label="Cancel" onClick={close}/>
+    </span>}
     {children}
+  </div>;
+}
+
+function GoalStory({ detail }: { detail: GoalDetail }) {
+  const { description: text, project } = detail.goal;
+  const projects = useContext(ProjectSourceContext);
+  const repository = projects?.githubRepositories.get(project);
+  const url = repository ? 'https://github.com/' + repository : projects?.linkURLs[project];
+  const pull = detail.pull_requests?.find(p => detail.requests.some(row => row.id === p.thread_id && (row.can_open ?? row.mine)));
+  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?=\/pull\/\d+)/.exec(pull?.url ?? '')?.[0]
+    ?? /^(https:\/\/github\.com\/[\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(url ?? '')?.[1];
+  const [open, setOpen] = useState(false);
+  const story = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<number>();
+  useLayoutEffect(() => {
+    const markdown = story.current!.firstElementChild as HTMLElement;
+    // Keep the last complete paragraph or list within about five lines, even after rotation.
+    const observer = new ResizeObserver(() => {
+      const line = parseFloat(getComputedStyle(markdown).lineHeight);
+      const top = markdown.getBoundingClientRect().top;
+      const ends = Array.from(markdown.children, child => child.getBoundingClientRect().bottom - top);
+      setPreview(markdown.offsetHeight > line * 6 ? ends.filter(end => end <= line * 6).pop() ?? line * 5 : undefined);
+    });
+    observer.observe(markdown);
+    return () => observer.disconnect();
+  }, [text]);
+  const source = text.replaceAll('](#request/', '](' + location.origin + location.pathname + '#request/');
+  return <div className="goal-story">
+    <div ref={story} style={{ maxHeight: open ? undefined : preview }} onFocus={event => {
+      if (event.target.getBoundingClientRect().bottom > event.currentTarget.getBoundingClientRect().bottom) setOpen(true);
+    }}>
+      <TicketLinks value={{ repo }}><Markdown source={source}/></TicketLinks>
+    </div>
+    {preview !== undefined && <button className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</button>}
   </div>;
 }
 
@@ -318,15 +356,14 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
   people: Person[]; agents?: AgentChoice[]; csrf: string; id: string; threads: Thread[]; agentOf: (id: string) => string | undefined; onNewTicket: (goal: Goal) => void;
 }) {
   const cr = useChangeRequest();
-  const folderName = useContext(FolderNames);
+  const [retry, setRetry] = useState<GoalChange>();
+  const [folded, setFolded] = useState(['Done']);
   const [detail, setDetail] = useState<GoalDetail>();
   const [failed, setFailed] = useState(false);
   const [pending, setPending] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState('');
-  const phone = useNarrowScreen(phoneLayout);
   // The error stays until a load succeeds, so a retry never takes the focused button away.
   const load = () => {
     setPending(true);
@@ -339,7 +376,8 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     setDetail(undefined);
     setFailed(false);
     setEditing(false);
-    setConfirmDelete(false);
+    setFolded(['Done']);
+    setRetry(undefined);
     setNotice('');
     void load();
     // load is a new function each render; the Goal is read again only when its id changes.
@@ -348,9 +386,12 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
   // refresh reads the goal again behind what is shown, after a planning decision or ticket change.
   const reading = useRef(0);
   const focusPlan = useRef(false);
+  const focusTicket = useRef<string>('');
   useLayoutEffect(() => {
     if (focusPlan.current) document.getElementById('goal-plan-title')?.focus();
     focusPlan.current = false;
+    if (focusTicket.current) document.getElementById(focusTicket.current)?.focus();
+    focusTicket.current = '';
   }, [detail]);
   async function refresh() {
     const read = ++reading.current;
@@ -358,6 +399,12 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       const value = await goalCall<GoalDetail>(`/goals/${encodeURIComponent(id)}`);
       if (read !== reading.current) return;
       focusPlan.current = !!value.plan && document.activeElement?.id === 'goal-planner';
+      const active = document.activeElement;
+      if (active?.matches('.goal-ticket a')) {
+        focusTicket.current = active.id;
+        const row = value.requests.find(request => request.id === active.closest('.goal-ticket')?.getAttribute('data-ticket'));
+        if (row) setFolded(current => current.filter(group => group !== ticketGroup(row, today)));
+      }
       setDetail(value);
       const count = value.proposals?.length ?? 0;
       if (count > (detail?.proposals?.length ?? 0)) announce(count === 1 ? '1 proposed ticket' : `${count} proposed tickets`);
@@ -377,8 +424,9 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
     reading.current++;
     setDetail((current) => current && { ...current, goal });
   }
-  async function update(fields: Partial<Pick<Goal, 'closed' | 'owner' | 'due_date'>>) {
+  async function update(fields: GoalChange) {
     if (!detail) return;
+    setRetry(undefined);
     setNotice('');
     setPending(true);
     try {
@@ -386,18 +434,14 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
       applyGoal(goal);
       announce('Goal updated.');
     } catch (failure) {
+      setRetry(fields);
       setNotice((failure as Error).message);
     } finally {
       setPending(false);
     }
   }
   const today = useClockWords(() => localDay(new Date()));
-  const tickets = detail?.requests.map(request => {
-    const status = requestStatus(request);
-    const late = status.key !== 'done' && !!request.due_date && request.due_date < today;
-    const rank = requestRank[status.key];
-    return { request, status, late, rank: rank === 0 ? 0 : late ? 1 : rank + 1 };
-  }).sort((a, b) => a.rank - b.rank || compareDue(a.request.due_date, b.request.due_date)) ?? [];
+  const tickets = detail?.requests.map(request => ({ request, status: requestStatus(request), group: ticketGroup(request, today) })).sort((a, b) => compareDue(a.request.due_date, b.request.due_date)) ?? [];
   const overdue = dueWords(detail?.goal.due_date ?? undefined, !!detail?.goal.closed)?.overdue;
   const state = detail?.goal.closed ? 'Closed' : overdue ? 'Overdue' : 'Open';
   // The message is empty while a retry runs, so a second failure is read again.
@@ -407,81 +451,65 @@ export function GoalPage({ csrf, id, people, agents, threads, agentOf, onNewTick
   return (
     <Page id="goal" className="goal-page" title={detail ? <span title={detail.goal.name}>{detail.goal.name}</span> : 'Goal'}
       back={<IconLink className="goal-back" icon="back" label="All goals" href="#goals" />}
-      subtitle={detail && <span className="goal-meta"><span className="muted"><FolderName label={folderName(detail.goal.project)}/></span> <span className={`goal-state ${state.toLowerCase()}`}>{state}</span></span>}
+      count={state !== 'Open' && <span className={`goal-state ${state.toLowerCase()}`}>{state}</span>}
       tools={detail?.goal.can_edit && <>
-        <IconButton ref={editButton} icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => setEditing((value) => !value)} />
-        {/* On a phone the title row keeps room for the goal's name: closing and deleting fold behind one menu. */}
-        {phone ? <MenuButton label="More goal actions" className="page-more" menuClassName="page-more-menu">
+        <IconButton ref={editButton} icon={editing ? 'close' : 'edit'} label={editing ? 'Close editor' : 'Edit goal'} aria-expanded={editing} onClick={() => { setNotice(''); setRetry(undefined); setEditing((value) => !value); }} />
+        <MenuButton label="More goal actions" className="page-more" menuClassName="page-more-menu">
           <button type="button" className="secondary" disabled={pending} onClick={() => void update({ closed: !detail.goal.closed })}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
           {detail.goal.can_delete && <button type="button" className="secondary danger-text" onClick={() => {
             void confirmLayer({ title: 'Delete this goal?', body: 'Its tickets stay.', action: 'Delete goal', danger: true })
               .then((ok) => { if (ok) void remove(); });
           }}>Delete goal</button>}
-        </MenuButton> : <>
-        <button type="button" className="secondary" disabled={pending} onClick={() => void update({ closed: !detail.goal.closed })}>{detail.goal.closed ? 'Reopen goal' : 'Close goal'}</button>
-        {detail.goal.can_delete && !confirmDelete && <IconButton icon="trash" className="danger-icon" label="Delete goal" onClick={() => setConfirmDelete(true)} />}
-        {detail.goal.can_delete && confirmDelete && <>
-          <span className="muted">Delete this goal? Its tickets stay.</span>
-          <button type="button" className="danger" onClick={() => void remove()}>Yes, delete goal</button>
-          <button type="button" className="secondary" onClick={() => setConfirmDelete(false)}>Keep goal</button>
-        </>}
-        </>}
+        </MenuButton>
       </>}
       messages={<>
         {failed && <ListError message="Factory could not open this goal. It may not exist, or you may not be able to see it." pending={pending} retry={() => void load()}/>}
-        {notice && <p className="notice error" data-message="error">{notice}</p>}
+        {notice && <p className="notice error" data-message="error">{notice} {retry && <button className="quiet" onClick={() => void update(retry)}>Try again</button>}</p>}
       </>}>
       {!failed && !detail && <LoadingRows/>}
       {detail && (
         <>
           {!editing && (detail.goal.can_edit ? <GoalAssignment key={detail.goal.id} goal={detail.goal} people={people} pending={pending} update={update}>
             {detail.plan === null && !detail.goal.closed && <PlannerField goal={detail.goal} people={people} agents={agents} withAgents={!!detail.can_plan_with_agents} csrf={csrf} changed={refresh}/>}
-          </GoalAssignment> : <GoalFacts goal={detail.goal}/>)}
-          {!editing && detail.goal.description && <p className="goal-description">{detail.goal.description}</p>}
+          </GoalAssignment> : <div className="goal-strip"><GoalFolder alias={detail.goal.project}/>{detail.goal.owner && ownerName(detail.goal.owner, detail.goal.owner_name)}{detail.goal.due_date && <DueLine due={detail.goal.due_date} done={detail.goal.closed}/>}</div>)}
+          {!editing && detail.progress.total > 0 && <div className="goal-meter goal-progress">
+            <span id="goal-progress-label">{detail.progress.done} of {detail.progress.total} done</span>
+            <progress value={detail.progress.done} max={detail.progress.total} aria-labelledby="goal-progress-label"/>
+            {!detail.goal.closed && <IconButton icon="plus" label="New ticket for this goal" onClick={() => onNewTicket(detail.goal)}/>}
+          </div>}
+          {!editing && detail.goal.description && <GoalStory detail={detail}/>}
           {editing && detail.goal.can_edit && <section className="goal-owner" aria-label="Edit goal">
             <GoalEditor csrf={csrf} goal={detail.goal} saved={(goal) => { applyGoal(goal); setEditing(false); editButton.current?.focus(); }} fail={setNotice}/>
           </section>}
           <GoalPlan goal={detail.goal} plan={detail.plan ?? null} proposals={detail.proposals ?? []} agents={agents} csrf={csrf} changed={refresh}/>
-          <section aria-labelledby="goal-requests-title">
-            <div className="goal-section-head">
-              <h2 id="goal-requests-title">Tickets</h2>
-              <LateTickets count={tickets.filter(ticket => ticket.late).length}/>
-              {!detail.goal.closed && <IconButton icon="plus" label="New ticket for this goal" title="New ticket" onClick={() => onNewTicket(detail.goal)}/>}
-            </div>
-            {detail.progress.total > 0 && <div className="goal-recap" style={hueStyle(folderName(detail.goal.project).project?.id ?? detail.goal.project)}><GoalProgress progress={detail.progress}/></div>}
-            {detail.requests.length === 0 ? <div className="empty"><p>No tickets yet.</p></div> : <ul className="goal-requests">
-              {tickets.map(({ request, status }) => {
-                const title = request.title || (request.mine ? 'Untitled ticket' : "Someone else's ticket");
-                const name = <span className="two-lines" title={title}>{title}</span>;
-                // An older server does not say which requests open, so only the reader's own are links there.
-                const thread = (request.can_open ?? request.mine) && threads.find(item => item.id === request.id);
+          {!tickets.length && <div className="goal-empty muted"><span>No tickets yet.</span>
+            {!detail.goal.closed && <button className="page-create" aria-label="New ticket for this goal" onClick={() => onNewTicket(detail.goal)}>New ticket</button>}
+          </div>}
+          {groups.map(group => {
+            const rows = tickets.filter(ticket => ticket.group === group);
+            if (!rows.length) return null;
+            const open = !folded.includes(group);
+            return <section key={group} className="goal-bucket" aria-label={group}>
+              <h2><button className="rows-toggle" aria-expanded={open} onClick={() => setFolded(open ? [...folded, group] : folded.filter(g => g !== group))}>
+                {group}<small>{rows.length}</small><Icon name="next"/>
+              </button></h2>
+              {open && rows.map(({request, status}) => {
+                const readable = request.can_open ?? request.mine;
+                const thread = readable && threads.find(t => t.id === request.id);
                 const agent = thread && agentOf(request.id);
-                const owner = request.owner_name ?? (thread && thread.owner && ownerName(thread.owner, thread.owner_name ?? ''));
-                return <li key={request.id}>
-                  <span>{request.can_open ?? request.mine ? <a href={'#request/' + encodeURIComponent(request.id)}>{name}</a> : name}<Comma/></span>
-                  <span className="goal-request-state">
-                    {(owner || agent) && <span className="goal-team">
-                      {agent && <Face name={agent} agent/>}
-                      {owner && <Face name={owner}/>}
-                    </span>}
-                    <span className="goal-when">{request.due_date ? <DueLine due={request.due_date} done={status.key === 'done'}/> : <Updated time={request.updated_at}/>}<Comma/></span>
-                    <StatusChip status={status} className="status"/>
-                  </span>
-                </li>;
+                const owner = request.owner_name || (thread && thread.owner_name);
+                const title = request.title || (readable ? 'Untitled ticket' : "Someone else's ticket");
+                return <div className="goal-ticket" data-ticket={request.id} key={request.id}>
+                  <span className="ticket-state" aria-label={status.word} role="img" title={status.word}><StateMark state={status.key}/><span className="sr-only">{status.word}</span></span>
+                  {readable ? <a id={'goal-ticket-' + request.id} title={title} className="goal-subject" href={'#request/' + encodeURIComponent(request.id)}>{title}</a> : <span className="goal-subject">{title}</span>}
+                  <span className="goal-refs">{readable && detail.pull_requests?.filter(p => p.thread_id === request.id).map(p =>
+                    <a id={'goal-pr-' + request.id + '-' + p.number} key={p.url} href={p.url} target="_blank" rel="noreferrer" title={cr.label(p.number)}>{cr.prefix}{p.number}</a>)}</span>
+                  <span className="goal-day">{request.due_date ? <DueLine due={request.due_date} done={status.key === 'done'}/> : <Updated time={request.updated_at}/>}</span>
+                  <span className="goal-face">{agent ? <Face name={agent} agent/> : owner && <Face name={owner}/>}</span>
+                </div>;
               })}
-            </ul>}
-          </section>
-          {detail.pull_requests.length > 0 && <section aria-labelledby="goal-pr-title">
-            <h2 id="goal-pr-title">{cr.title}s</h2>
-            <ul className="goal-pulls">
-              {detail.pull_requests.map((pull) => (
-                <li key={pull.thread_id + pull.url}>
-                  <a className="goal-link" href={pull.url} target="_blank" rel="noreferrer">{pull.title || cr.label(pull.number)}</a>
-                  {pull.title && <span className="muted">{cr.prefix}{pull.number}</span>}
-                </li>
-              ))}
-            </ul>
-          </section>}
+            </section>;
+          })}
         </>
       )}
     </Page>
@@ -510,7 +538,7 @@ function GoalEditor({ csrf, goal, saved, fail }: { csrf: string; goal: Goal; sav
       <label htmlFor="edit-goal-name">Goal name</label>
       <input id="edit-goal-name" autoFocus name="name" maxLength={80} required autoComplete="off" value={name} onChange={(event) => setName(event.target.value)}/>
       <label htmlFor="edit-goal-description">What does done look like? (optional)</label>
-      <textarea id="edit-goal-description" name="description" rows={3} maxLength={1000} value={description} onChange={(event) => setDescription(event.target.value)}/>
+      <textarea id="edit-goal-description" name="description" rows={3} value={description} onChange={(event) => setDescription(event.target.value)}/>
       <button type="submit" aria-busy={pending || undefined} disabled={pending}>{pending ? 'Saving…' : 'Save goal'}</button>
     </form>
   );

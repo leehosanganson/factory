@@ -2528,7 +2528,7 @@
       "post": {
         "operationId": "createGoal",
         "summary": "Create a Goal",
-        "description": "Creates a Goal for a project the caller can read. The name is 1 to 80 characters after trimming. The description is optional and up to 1000 characters. Named submitters and named operators can create Goals; the legacy shared credential cannot. A project may hold at most 500 Goals.",
+        "description": "Creates a Goal for a project the caller can read. The name is 1 to 80 characters after trimming. The optional description is limited to 1000 characters after trimming. Longer descriptions return 400 without saving. Named submitters and named operators can create Goals; the legacy shared credential cannot. A project may hold at most 500 Goals.",
         "security": [{ "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoalInput" } } } },
         "responses": {
@@ -8282,7 +8282,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 80 },
-          "description": { "type": "string", "maxLength": 1000 },
+          "description": { "type": "string", "maxLength": 1000, "description": "Longer descriptions return 400 without changing the goal." },
           "owner": { "type": "string", "nullable": true, "description": "Principal ID of an enabled submitter or operator. Empty or null clears it. Omit to leave unchanged." },
           "due_date": { "type": "string", "nullable": true, "description": "A real calendar date (YYYY-MM-DD). Empty or null clears it. Omit to leave unchanged." },
           "closed": { "type": "boolean", "description": "True closes the Goal; false reopens it." }
