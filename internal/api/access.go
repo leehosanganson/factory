@@ -736,6 +736,14 @@ func (v viewer) threadCriteria(ctx context.Context, thread restjobs.ThreadSnapsh
 	return store.ThreadCriteria(ctx, thread.Thread.ID)
 }
 
+func (v viewer) returnedFiles(ctx context.Context, project, thread, name, job string) ([]restjobs.ReturnedFile, error) {
+	store, ok := v.h.manager.(restjobs.ReturnedFileReader)
+	if !ok || !v.CanOpen(project) {
+		return nil, nil
+	}
+	return store.ReturnedFiles(ctx, project, thread, name, job)
+}
+
 // threadAssets reads the links of a ticket the person has open. Which of the assets they may open is not decided here.
 func (v viewer) threadAssets(ctx context.Context, thread restjobs.ThreadSnapshot) ([]restjobs.ThreadAsset, error) {
 	store, err := v.threads()

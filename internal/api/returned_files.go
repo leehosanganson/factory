@@ -176,12 +176,12 @@ func returnedType(name string, b []byte) string {
 
 func (h *Handler) returnedContent(w http.ResponseWriter, r *http.Request, caller restserver.Principal, id, version string) {
 	number, ok := assetNumber(id)
-	files, supported := h.manager.(restjobs.ReturnedFileReader)
-	if !ok || !supported || h.config.FileStore == nil {
+	if !ok || h.config.FileStore == nil {
 		writeNotFound(w)
 		return
 	}
-	asset, err := h.viewer(r, caller).Asset(r.Context(), number)
+	person := h.viewer(r, caller)
+	asset, err := person.Asset(r.Context(), number)
 	if err != nil || asset.Kind != restjobs.AssetFile || !h.knowsFolder(asset.Project) {
 		writeNotFound(w)
 		return
@@ -189,7 +189,7 @@ func (h *Handler) returnedContent(w http.ResponseWriter, r *http.Request, caller
 	if version == "current" {
 		version = ""
 	}
-	found, err := files.ReturnedFiles(r.Context(), asset.Project, "", asset.Title, version)
+	found, err := person.returnedFiles(r.Context(), asset.Project, "", asset.Title, version)
 	if err != nil || len(found) != 1 {
 		writeNotFound(w)
 		return

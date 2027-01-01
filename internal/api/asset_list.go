@@ -172,9 +172,9 @@ func (h *Handler) projectAssets(ctx context.Context, person viewer, folder strin
 		return assetList{}, err
 	}
 	list.Incomplete = more
-	if files, ok := h.manager.(restjobs.ReturnedFileReader); ok && !incoming {
+	if !incoming {
 		for _, project := range folders {
-			returned, err := files.ReturnedFiles(ctx, project, "", "", "")
+			returned, err := person.returnedFiles(ctx, project, "", "", "")
 			if err != nil {
 				return assetList{}, err
 			}

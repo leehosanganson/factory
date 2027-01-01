@@ -97,11 +97,11 @@ func (h *Handler) threadAssets(ctx context.Context, person viewer, snapshot rest
 	var times []time.Time
 	var downloads []returnedLine
 	project := restjobs.ThreadRepository(snapshot)
-	if files, ok := h.manager.(restjobs.ReturnedFileReader); ok && person.CanOpen(project) {
-		returned, err := files.ReturnedFiles(ctx, project, snapshot.Thread.ID, "", "")
-		if err != nil {
-			return nil, err
-		}
+	returned, err := person.returnedFiles(ctx, project, snapshot.Thread.ID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	if len(returned) > 0 {
 		var refs []restjobs.AssetRef
 		for _, file := range returned {
 			if file.Media != "" {
