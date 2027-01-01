@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 )
@@ -47,6 +49,42 @@ func TestPictureCopiesReadOnce(t *testing.T) {
 	if _, err := c.read(t.Context(), other, read); err != nil || reads.Load() != 2 {
 		t.Errorf("%d reads, %v", reads.Load(), err)
 	}
+}
+
+// A picture that made room for another must not stay in memory until its time is over.
+func TestPictureCopiesLetGoOfBytes(t *testing.T) {
+	var c pictureCopies
+	var mu sync.Mutex
+	var made []weak.Pointer[byte]
+	read := func(_ context.Context, file restjobs.NoteFile) ([]byte, error) {
+		data := make([]byte, file.Size)
+		mu.Lock()
+		defer mu.Unlock()
+		made = append(made, weak.Make(&data[0]))
+		return data, nil
+	}
+	for i := range 12 {
+		if _, err := c.read(t.Context(), restjobs.NoteFile{Key: fmt.Sprint(i), Size: 10 << 20}, read); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var held int
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		runtime.GC()
+		held = 0
+		for _, data := range made {
+			if data.Value() != nil {
+				held++
+			}
+		}
+		if held <= 3 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if held > 3 {
+		t.Fatalf("%d pictures are in memory", held)
+	}
+	runtime.KeepAlive(&c)
 }
 
 func TestPictureCopiesBoundMemory(t *testing.T) {

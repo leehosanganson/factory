@@ -16,7 +16,7 @@ import (
 
 func (s *noteServer) home(home, state string) {
 	s.t.Helper()
-	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home=$1,state=$2 WHERE notebook='plan'`, home, state)
+	_, err := s.db.Exec(`UPDATE factory_notebook_homes SET home=$1,state=$2,changed_us=$3 WHERE notebook='plan'`, home, state, time.Now().UnixMicro())
 	s.check(err)
 }
 
@@ -151,6 +151,101 @@ func TestPostgresLiveMovedNoteRemoved(t *testing.T) {
 	s.wantNoSession(x, welcomePath)
 	if kept, found, err := s.store.LoadLivePage("plan", welcomePath); err != nil || !found || len(kept.Steps) != 1 {
 		t.Fatalf("the words are not kept: %t %v", found, err)
+	}
+}
+
+// After the move another note took the page's name. What the page kept goes to its own note, and the other starts empty.
+func TestPostgresLiveMovedNameTaken(t *testing.T) {
+	for _, test := range []struct {
+		name                     string
+		removed, nobody, newName bool
+	}{{name: "the old name is opened first"}, {name: "the new name is opened first", newName: true}, {name: "nobody opens them", nobody: true}, {name: "the note was removed", removed: true}} {
+		t.Run(test.name, func(t *testing.T) {
+			s := newNoteServer(t)
+			x, note := s.folder("abc")
+			a := x.open("alice")
+			x.mustStep("alice", a, 0, "first", `[3,[0,"!"]]`)
+			comment := x.postComment("alice", commentsPath, "c1", commentBody(a.Epoch, 1, 0, 3, "Why?"), http.StatusCreated)
+			s.home("database", "ready")
+			if test.removed {
+				s.check(s.store.RemoveNote(t.Context(), note.NoteRef, note.Hash, restjobs.NoteChange{Actor: projectsfolder.ActorYou}))
+			} else {
+				s.rename("welcome.md", "next.md")
+			}
+			_, err := s.store.CreateNote(t.Context(), "plan", welcomePath, "abc", restjobs.NoteChange{Actor: projectsfolder.ActorYou})
+			s.check(err)
+			own := func() {
+				status, _, data := x.send("alice", "GET", planPages+"/next.md/live", "", "")
+				var b livepage.Snapshot
+				if s.check(json.Unmarshal(data, &b)); status != 200 || b.Epoch != a.Epoch || b.Text != "abc!" || len(b.Comments) != 1 || b.Comments[0].ID != comment.ID {
+					t.Errorf("the note itself: %d %s", status, data)
+				}
+			}
+			if test.newName {
+				own()
+			}
+			if test.nobody {
+				for range 6 {
+					x.clock.Advance(liveCheckpointIdle + time.Second)
+				}
+				s.saved("pages/next.md", "abc!")
+				s.saved(welcomePath, "abc")
+				s.wantNoSession(x, welcomePath)
+			}
+			if b := x.open("bob"); b.Epoch == a.Epoch || b.Text != "abc" || len(b.Comments) != 0 {
+				t.Errorf("the other note got what the page kept: %+v", b)
+			}
+			if !test.removed {
+				own()
+			} else if kept, found, err := s.store.LoadLivePage("plan", welcomePath); err != nil || !found || len(kept.Steps) != 1 {
+				t.Errorf("the words are not kept: %t %v", found, err)
+			}
+		})
+	}
+}
+
+// Once its notebook is in the database, the store keeps nothing more under the folder's name, whoever asks: it would be
+// answered with success and never be seen again. A write that meets the switch waits for it.
+func TestPostgresLiveMovedRetiredKey(t *testing.T) {
+	s := newNoteServer(t)
+	x, _ := s.folder("abc")
+	a := x.open("alice")
+	comment := x.postComment("alice", commentsPath, "c1", commentBody(a.Epoch, 0, 0, 3, "Why?"), http.StatusCreated)
+	writes := map[string]func() error{
+		"step":            func() error { return s.store.AppendLivePageStep("plan", welcomePath, 1, json.RawMessage(`{}`)) },
+		"state":           func() error { return s.store.SaveLivePageState("plan", welcomePath, 0, json.RawMessage(`{}`)) },
+		"comment":         func() error { return s.store.SaveLivePageComment("plan", welcomePath, "pc-9", json.RawMessage(`{}`)) },
+		"deleted comment": func() error { return s.store.DeleteLivePageComment("plan", welcomePath, comment.ID) },
+	}
+	tx, err := s.db.Begin()
+	s.check(err)
+	defer tx.Rollback()
+	_, err = tx.Exec(`UPDATE factory_notebook_homes SET home='database',state='ready',changed_us=$1 WHERE notebook='plan'`, time.Now().UnixMicro())
+	s.check(err)
+	meets := make(chan error, 1)
+	go func() { meets <- writes["comment"]() }()
+	select {
+	case err := <-meets:
+		t.Errorf("a comment did not wait for the switch: %v", err)
+		meets <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+	s.check(tx.Commit())
+	if err := <-meets; err == nil {
+		t.Error("a comment that met the switch was accepted")
+	}
+	for name, write := range writes {
+		if write() == nil {
+			t.Errorf("before the carry: a %s was accepted", name)
+		}
+	}
+	if b := x.open("alice"); b.Epoch != a.Epoch || len(b.Comments) != 1 {
+		t.Fatalf("after the move: %+v", b)
+	}
+	for name, write := range writes {
+		if write() == nil {
+			t.Errorf("after the carry: a %s was accepted", name)
+		}
 	}
 }
 

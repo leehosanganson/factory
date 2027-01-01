@@ -559,21 +559,16 @@ func (h *Handler) livePagesFor(ctx context.Context, notebook, page string) (note
 	return h.workerOnly(ctx, notebook)
 }
 
-// carryLivePage ends the session that a page had while its notebook was in a folder, and gives the note what it kept:
-// steps not saved yet, suggestions and comments. Once the journal is carried the old session accepts nothing more.
-func (h *Handler) carryLivePage(ctx context.Context, notebook, page, key string) (bool, error) {
-	old := h.live.lookup(notebook, page)
-	if old != nil {
-		old.saveMu.Lock()
-		defer old.saveMu.Unlock()
-	}
+// carryLivePage gives a note what its page kept while the notebook was in a folder, and ends the session the page had
+// there: steps not saved yet, suggestions and comments. The store accepts nothing more from that session.
+func (h *Handler) carryLivePage(ctx context.Context, notebook, key string) (bool, error) {
 	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
 	defer cancel()
-	carried, err := h.notes.CarryLivePage(limited, page, restjobs.NoteRef{Notebook: notebook, ID: strings.TrimPrefix(key, liveNotePrefix)})
+	page, carried, err := h.notes.CarryLivePage(limited, restjobs.NoteRef{Notebook: notebook, ID: strings.TrimPrefix(key, liveNotePrefix)})
 	if err != nil {
 		return false, noteFailure(ctx, err)
 	}
-	if old != nil {
+	if old := h.live.lookup(notebook, page); old != nil {
 		h.live.forget(old)
 	}
 	return carried, nil
@@ -588,18 +583,25 @@ func (h *Handler) endMovedPage(live *liveSession, page string) bool {
 	}
 	ctx := context.Background()
 	key, err := h.livePageKey(ctx, live.notebook, page)
-	gone := refusedAs(err, "not_found")
-	if err != nil && !gone || key == live.page {
+	if err != nil && !refusedAs(err, "not_found") || key == live.page {
 		return false
 	}
 	if strings.HasPrefix(live.page, liveNotePrefix) {
 		return true
 	}
-	if gone {
+	// Another note can have the page's name by now.
+	limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+	defer cancel()
+	id, err := h.notes.MovedNote(limited, live.notebook, live.page)
+	if err != nil {
+		return false
+	}
+	if id == "" {
 		h.live.forget(live) // The store still has its words.
 		return true
 	}
-	carried, err := h.carryLivePage(ctx, live.notebook, live.page, key)
+	key = liveNotePrefix + id
+	carried, err := h.carryLivePage(ctx, live.notebook, key)
 	if err != nil {
 		return false
 	}

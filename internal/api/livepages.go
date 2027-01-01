@@ -446,7 +446,7 @@ func (h *Handler) serveLive(w http.ResponseWriter, r *http.Request, route notebo
 	switch route.live {
 	case "open":
 		if pagePath != address {
-			if _, err := h.carryLivePage(r.Context(), route.name, address, pagePath); err != nil {
+			if _, err := h.carryLivePage(r.Context(), route.name, pagePath); err != nil {
 				writeLiveError(w, err)
 				return
 			}

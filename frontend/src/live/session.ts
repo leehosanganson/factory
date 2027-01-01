@@ -1641,6 +1641,7 @@ export class LiveSession {
   // for the person to send, review or discard; they are never sent by themselves. The one exception is a page that was
   // only renamed, when nothing else changed in it and every unsent change surely did not land: typing then just goes on.
   // notLanded says that of the change in flight.
+  // What was typed while the page could not be opened waits like all that was typed offline.
   private async resync(notLanded = false) {
     if (this.resyncing || this.closed || this.gone) return;
     this.resyncing = true;
@@ -1656,7 +1657,7 @@ export class LiveSession {
     this.notify();
     const snapshot = await this.openAgain();
     if (!snapshot || this.closed) return;
-    const goesOn = sure && this.file !== wasCalled && snapshot.epoch === this.epoch && snapshot.rev === getSyncedVersion(this.state);
+    const goesOn = sure && !this.queued && this.file !== wasCalled && snapshot.epoch === this.epoch && snapshot.rev === getSyncedVersion(this.state);
     const local = this.composedLocal();
     const current = this.state.doc.toString();
     const next = textOf(snapshot.text);
@@ -1715,7 +1716,8 @@ export class LiveSession {
           return null;
         }
       } catch {
-        // No answer, or one that says nothing about the page: it is asked again.
+        // No answer, or one that says nothing about the page: it is asked again, and the tab is offline until then.
+        this.offline = true;
       }
       await new Promise((resolve) => window.setTimeout(resolve, retryDelay(attempt)));
     }
@@ -1724,8 +1726,8 @@ export class LiveSession {
 
   // openSame opens the page with this file name. It answers null when there is none, or when it is another page, which
   // must never get this tab's text: one that took the old name, or one that a server without lasting storage gave this
-  // page's asset ID after a restart. The same page has the same epoch, or the text this tab knows, or its asset ID at
-  // the name it had.
+  // page's asset ID after a restart. The same page has the same epoch, or the same asset ID. At another name its text
+  // must be the one this tab knows too. The same text alone says nothing: two notes can both be empty.
   private async openSame(file: string): Promise<Snapshot | null> {
     let snapshot: Snapshot | null;
     try {
@@ -1735,14 +1737,15 @@ export class LiveSession {
       throw error;
     }
     if (!snapshot) throw new LiveError(0, '', "Factory couldn't finish this. Try again.");
-    const same = !this.assetID || snapshot.epoch === this.epoch || snapshot.text === this.base.toString()
-      || (file === this.file && snapshot.asset_id === this.assetID);
+    const same = !this.assetID || snapshot.epoch === this.epoch
+      || (snapshot.asset_id === this.assetID && (file === this.file || snapshot.text === this.base.toString()));
     return same ? snapshot : null;
   }
 
   // end stops a session whose page is gone. The text stays on the screen, with the changes that were not sent marked.
   private end() {
     if (this.closed) return;
+    window.clearTimeout(this.offlineTimer);
     this.gone = true;
     this.canEdit = false;
     this.queued = false;

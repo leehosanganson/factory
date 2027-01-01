@@ -1784,27 +1784,66 @@ test('a change that may have landed before a rename waits for Send', async ({ pa
 });
 
 // A server with memory storage gives its asset IDs anew after a restart, so this note's old ID can be another note's.
-test('after a restart that gives other asset IDs, the note goes on and no other note gets its text', async ({ page }) => {
+test('after a restart that gives other asset IDs, no other note gets this text', async ({ page }) => {
   const mock = new LiveMock(pageText);
   const editor = await openMoving(page, mock);
   const other = new LiveMock('# Another note\n\nIts own words');
   other.assetID = 'A-7';
   other.epoch = 'epoch-9';
   await other.attach(page, 'house-plan', 'other.md');
+  await typeOffline(page, mock, '!');
   mock.assetID = 'A-3';
   mock.restart();
-  await expect.poll(() => mock.openCount).toBe(2);
-  await expect(status(page)).toHaveText('Saved');
-  await page.keyboard.type('!');
-  await expect.poll(() => mock.text).toBe(pageText + '!');
-  // Now it restarts and the note is not there any more, while its ID of before is the other note's.
-  mock.assetID = 'A-4';
-  other.assetID = 'A-3';
-  mock.remove();
+  mock.offline = false;
   await expect(gone(page)).toContainText(goneWords);
   await expectPageValue(editor, body + '!');
   expect(new URL(page.url()).hash).toBe('#notebook/house-plan/plan.md');
+  // The only step was sent while offline and did not arrive.
+  expect(mock.text).toBe(pageText);
   expect(other.posts).toEqual([]);
+});
+
+test('another note with the same text at the old name never gets this text', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  const other = new LiveMock(pageText);
+  other.assetID = 'A-8';
+  other.epoch = 'epoch-9';
+  await other.attach(page, 'house-plan', 'plan.md');
+  mock.rename('kitchen.md');
+  await expect.poll(() => mock.openCount).toBe(2);
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.text).toBe(pageText + '!');
+  expect(new URL(page.url()).hash).toBe('#notebook/house-plan/kitchen.md');
+  expect(other.posts).toEqual([]);
+});
+
+test('text typed while a renamed note cannot be opened waits for Send', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  const editor = await openMoving(page, mock);
+  mock.busy = 1_000;
+  mock.file = 'kitchen.md';
+  await page.keyboard.type(' and');
+  await expect.poll(() => mock.busy).toBeLessThan(1_000);
+  await page.keyboard.type(' grout');
+  await expectPageValue(editor, body + ' and grout');
+  mock.busy = 0;
+  await expect(gate(page)).toBeVisible();
+  expect(mock.text).toBe(pageText);
+  await gate(page).getByRole('button', { name: 'Send', exact: true }).click();
+  await expect.poll(() => mock.text).toBe(pageText + ' and grout');
+});
+
+test('a note renamed and named back has its first address again', async ({ page }) => {
+  const mock = new LiveMock(pageText);
+  await openMoving(page, mock);
+  const hash = () => new URL(page.url()).hash;
+  mock.rename('kitchen.md');
+  await expect.poll(hash).toBe('#notebook/house-plan/kitchen.md');
+  mock.rename('plan.md');
+  await expect.poll(hash).toBe('#notebook/house-plan/plan.md');
+  await page.keyboard.type('!');
+  await expect.poll(() => mock.text).toBe(pageText + '!');
 });
 
 for (const [answer, busyAs, busy] of [['503', 503, 3], ['one 404', 404, 1]] as const) {

@@ -388,11 +388,13 @@ export function NotebookPage({ csrf, name, file: opened, setup }: { csrf: string
   }, [name, opened]);
 
   // The address follows the new name without opening the page again, so the text, the caret and undo stay.
+  const addressed = useRef(opened);
   useEffect(() => {
-    if (file === opened) return;
+    if (file === addressed.current) return;
+    addressed.current = file;
     window.history.replaceState(window.history.state, '', pageHref(name, file));
     setLoaded((current) => current && { ...current, page: { ...current.page, file, title: pageTitle(file, current.content) } });
-  }, [name, opened, file]);
+  }, [name, file]);
 
   useEffect(() => {
     if (mode !== 'plain') return;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"time"
+	"weak"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
 	"github.com/leehosanganson/factory/internal/projectsfolder"
@@ -75,14 +76,24 @@ func (c *pictureCopies) fill(ctx context.Context, kept *pictureCopy, read func(c
 		c.mu.Unlock()
 		return
 	}
-	time.AfterFunc(pictureCopyKeep, func() { c.expire(kept) })
+	c.expireAfter(pictureCopyKeep, kept)
+}
+
+// expireAfter looks at a picture again later. Its timer does not hold the bytes: they must go when the picture is dropped.
+func (c *pictureCopies) expireAfter(wait time.Duration, kept *pictureCopy) {
+	ref := weak.Make(kept)
+	time.AfterFunc(wait, func() {
+		if kept := ref.Value(); kept != nil {
+			c.expire(kept)
+		}
+	})
 }
 
 func (c *pictureCopies) expire(kept *pictureCopy) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if left := pictureCopyKeep - time.Since(kept.used); left > 0 && c.kept[kept.file.Key] == kept {
-		time.AfterFunc(left, func() { c.expire(kept) })
+		c.expireAfter(left, kept)
 		return
 	}
 	c.drop(kept)
