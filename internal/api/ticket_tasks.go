@@ -183,13 +183,16 @@ func (h *Handler) changeTicketTask(c routeCall) {
 			}
 		}
 	}
+	var refusal string
 	if change.Person != nil && *change.Person != "" {
-		if refusal := h.taskDoer(r, thread, *change.Person); refusal != "" {
-			writeError(w, http.StatusBadRequest, "invalid_person", refusal)
-			return
-		}
+		refusal = h.taskDoer(r, thread, *change.Person)
+		change.BadPerson = refusal != ""
 	}
 	list, err := store.ChangeTicketTaskAs(id, c.caller.ID, c.caller.Role == "operator", change)
+	if errors.Is(err, restjobs.ErrTaskPerson) {
+		writeError(w, http.StatusBadRequest, "invalid_person", refusal)
+		return
+	}
 	if errors.Is(err, restjobs.ErrTaskConflict) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": errorDTO{Code: "revision_conflict", Message: "This task changed. Read the list again."}, "current": h.ticketTasks(list.Tasks)})
 		return

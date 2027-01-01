@@ -123,6 +123,9 @@ func changeTask(actor, hash string, change TaskChange, result *TaskList) func(co
 		case !errors.Is(err, sql.ErrNoRows):
 			return errTasks
 		}
+		if change.BadPerson {
+			return ErrTaskPerson
+		}
 		var closed bool
 		if err := tx.QueryRowContext(ctx, `SELECT completed_at IS NOT NULL FROM factory_threads WHERE id=$1`, id).Scan(&closed); err != nil {
 			return errTasks

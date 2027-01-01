@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -150,7 +151,7 @@ func TestTicketTasks(t *testing.T) {
 		b.do(TaskEdit, "buy tea", TaskChange{Text: &text, Person: &person, WaitsFor: b.ids("paint", "sand")}, nil)
 		b.want("drink tea waiting: paint", "prime ready", "sand done", "paint waiting: prime", "clean up waiting: paint")
 		before := b.task("drink tea")
-		if before.Person != "alice" || before.Revision != 3 {
+		if before.Person != "alice" || before.Revision != 2 {
 			t.Fatalf("edited %+v", before)
 		}
 		b.do(TaskEdit, "drink tea", TaskChange{Text: &text, WaitsFor: b.ids("sand", "paint"), Above: b.task("prime").ID}, nil)
@@ -366,6 +367,124 @@ func TestTicketTasksAtOnce(t *testing.T) {
 			})
 		if (x == nil) == (y == nil) || x != nil && !errors.Is(x, ErrTasksOpen) || y != nil && !errors.Is(y, ErrThreadClosed) {
 			t.Fatalf("finish %v, add %v", x, y)
+		}
+	})
+}
+
+// The person of a task may lose the project between a request and its retry. The retry still gets its answer.
+func TestTaskRetryWithALostPerson(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Retry")
+		text, dana := "sand", "dana"
+		add := TaskChange{Do: TaskAdd, Text: &text, Person: &dana, Key: "add"}
+		first := b.try("alice", add, nil)
+		add.BadPerson = true
+		if again := b.try("alice", add, nil); !again.Replayed || again.TaskID != first.TaskID {
+			t.Fatalf("%+v", again)
+		}
+		b.try("bob", add, ErrTaskPerson)
+		add.Key = "another"
+		b.try("alice", add, ErrTaskPerson)
+		b.do(TaskEdit, "sand", TaskChange{Person: &dana, BadPerson: true}, ErrTaskPerson)
+		b.want("sand ready")
+	})
+}
+
+// An open task keeps what the last person wrote. The next one to finish or skip it never signs those words.
+func TestTaskResultBelongsToItsFinisher(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Results")
+		b.add("sand", nil)
+		words, dana, bob := "Dana's words", "dana", "bob"
+		for _, do := range []string{TaskComplete, TaskSkip} {
+			b.do(TaskEdit, "sand", TaskChange{Person: &dana}, nil)
+			b.try("dana", TaskChange{Do: TaskComplete, ID: b.task("sand").ID, Revision: b.task("sand").Revision, Result: &words, Own: true}, nil)
+			b.do(TaskReopen, "sand", TaskChange{}, nil)
+			b.do(TaskEdit, "sand", TaskChange{Person: &bob}, nil)
+			if got := b.task("sand"); got.Result != words || got.FinishedBy != "dana" {
+				t.Fatalf("the open task lost its last result: %+v", got)
+			}
+			b.try("bob", TaskChange{Do: do, ID: b.task("sand").ID, Revision: b.task("sand").Revision}, nil)
+			if got := b.task("sand"); got.Result != "" || got.FinishedBy != "bob" {
+				t.Fatalf("after %s: %+v", do, got)
+			}
+			b.do(TaskReopen, "sand", TaskChange{}, nil)
+		}
+	})
+}
+
+// Everybody moves tasks in the list as they last saw it. The last move wins, and no task is lost or doubled.
+func TestTaskMovesAtOnce(t *testing.T) {
+	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
+		b := newTaskBook(t, store, "Order")
+		for _, text := range []string{"a", "b", "c", "d"} {
+			b.add(text, &[]string{})
+		}
+		id := map[string]string{}
+		for _, task := range b.list() {
+			id[task.Text] = task.ID
+		}
+		order := func() string {
+			t.Helper()
+			var texts string
+			for i, task := range b.list() {
+				texts += task.Text
+				if task.position != i+1 {
+					t.Fatalf("task %q has place %d, want %d", task.Text, task.position, i+1)
+				}
+			}
+			return texts
+		}
+		// Nobody reads the list again in between, also not for the same task.
+		b.try("alice", TaskChange{Do: TaskEdit, ID: id["a"], Revision: 1, Below: id["c"]}, nil)
+		b.try("bob", TaskChange{Do: TaskEdit, ID: id["c"], Revision: 1, Below: id["a"]}, nil)
+		if got := order(); got != "bacd" {
+			t.Fatal(got)
+		}
+		b.try("bob", TaskChange{Do: TaskEdit, ID: id["a"], Revision: 1, Above: id["b"]}, nil)
+		if got := order(); got != "abcd" {
+			t.Fatal(got)
+		}
+
+		moves := []TaskChange{
+			{ID: id["a"], Below: id["d"]}, {ID: id["d"], Above: id["a"]}, {ID: id["b"], Below: id["c"]}, {ID: id["c"], Below: id["b"]},
+			{ID: id["a"], Above: id["c"]}, {ID: id["d"], Below: id["b"]}, {ID: id["c"], Above: id["a"]}, {ID: id["b"], Above: id["d"]},
+		}
+		var wg sync.WaitGroup
+		errs := make([]error, len(moves))
+		start := make(chan struct{})
+		for i, move := range moves {
+			move.Do, move.Revision, move.Key = TaskEdit, 1, fmt.Sprintf("move-%d", i)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				_, errs[i] = store.ChangeTicketTaskAs(b.id, []string{"alice", "bob"}[i%2], false, move)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		if err := errors.Join(errs...); err != nil {
+			t.Fatal(err)
+		}
+		after := order()
+		letters := strings.Split(after, "")
+		if slices.Sort(letters); strings.Join(letters, "") != "abcd" {
+			t.Fatalf("tasks after the moves: %s", after)
+		}
+		// The places themselves, as reading the list numbers them anew.
+		var db *sql.DB
+		switch s := store.(type) {
+		case *SQLiteStore:
+			db = s.db
+		case *PostgresStore:
+			db = s.db
+		default:
+			return
+		}
+		var places, first, last int
+		if err := db.QueryRow(`SELECT COUNT(DISTINCT position),MIN(position),MAX(position) FROM factory_ticket_tasks WHERE thread_id=$1`, b.id).Scan(&places, &first, &last); err != nil || places != 4 || first != 1 || last != 4 {
+			t.Fatalf("%d places from %d to %d, %v", places, first, last, err)
 		}
 	})
 }

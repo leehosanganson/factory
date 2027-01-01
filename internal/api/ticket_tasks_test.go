@@ -182,6 +182,127 @@ func TestTasksOfALimitedProject(t *testing.T) {
 	assertError(t, w.asAgent(bobHere, "GET", base, ""), 404, "not_found")
 }
 
+// A retry gets the saved answer, also when its person lost the project since. Who asks is still checked first.
+func TestRetryAfterThePersonLostAccess(t *testing.T) {
+	w := newLeakWorld(t)
+	w.limit("alice", "bob", "dana")
+	base := "/v1/threads/" + w.todo("alice", limitedProject, "Plan") + "/tasks"
+	const body = `{"text":"Paint","person":"dana"}`
+	add, edit := w.key(), w.key()
+	first := readTasks(t, w.askWith(aliceHere, "POST", base, body, add, 1), 201)
+	task := base + "/" + first.TaskID
+	readTasks(t, w.askWith(aliceHere, "PATCH", task, `{"text":"Prime","person":"dana"}`, edit, 1), 200)
+	w.limit("alice", "bob")
+	again := readTasks(t, w.askWith(aliceHere, "POST", base, body, add, 1), 201)
+	if !again.Replayed || again.TaskID != first.TaskID || len(again.Tasks) != 1 {
+		t.Fatal(again)
+	}
+	if again = readTasks(t, w.askWith(aliceHere, "PATCH", task, `{"text":"Prime","person":"dana"}`, edit, 1), 200); !again.Replayed {
+		t.Fatal(again)
+	}
+	assertError(t, w.askWith(aliceHere, "POST", base, `{"text":"Other","person":"dana"}`, add, 1), 409, "idempotency_conflict")
+	assertError(t, w.askWith(aliceHere, "POST", base, body, w.key(), 1), 400, "invalid_person")
+	assertError(t, w.askWith(bobHere, "POST", base, body, add, 1), 404, "not_found")
+	if got := readTasks(t, w.ask(aliceHere, "GET", base, ""), 200); taskLines(got) != "Prime ready" {
+		t.Fatal(got)
+	}
+	w.limit("bob")
+	assertError(t, w.askWith(aliceHere, "POST", base, body, add, 1), 404, "not_found")
+}
+
+// The Worker takes an approved folder change later. A task that is open by then holds the change back.
+func TestFolderChangeWaitsForTasks(t *testing.T) {
+	for _, when := range []string{"added", "reopened", "after the Worker took it"} {
+		t.Run(when, func(t *testing.T) {
+			m := newTestManager(t, managerConfig(4, 16, 8))
+			created, _, err := m.AdmitThreadAs("folder-ticket", "alice", restjobs.Request{Repository: "site", Task: "change title"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			h := newTestHandler(t, m, nil)
+			f := mergeFixture{manager: m, handler: h, threadID: created.Thread.ID}
+			sync := folderSyncRequest{BranchChecks: true, WorkerID: "worker", BootID: "boot", Projects: []FolderProject{{Name: "site", State: "ready", Versioned: true}}}
+			h.folders.sync(sync)
+			claim, err := m.ClaimNextAttemptForWorker("worker", "boot")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.RecordVerificationEvidenceForAttempt(claim.Attempt, restjobs.VerificationEvidence{Changes: []restjobs.ChangedFile{{Path: "title", Added: 1}}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.FinishAttempt(claim.Attempt, restjobs.StatusSucceeded); err != nil {
+				t.Fatal(err)
+			}
+			text := "Tell the team"
+			var task string
+			var revision int64 = 1
+			if when == "reopened" {
+				task = f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Key: "add"}).TaskID
+				f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskComplete, ID: task, Revision: 1, Key: "done"})
+			}
+			approve := func() {
+				t.Helper()
+				if res := f.merge(t, alice, true); res.Code != 202 {
+					t.Fatal(res.Code, res.Body)
+				}
+			}
+			approve()
+			var taken []folderActionDeliver
+			if when == "after the Worker took it" {
+				taken = h.folders.sync(sync).Actions
+			}
+			if when == "reopened" {
+				f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskReopen, ID: task, Revision: 2, Key: "reopen"})
+				revision = 3
+			} else {
+				task = f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Key: "add"}).TaskID
+			}
+			shows := func(want string) {
+				t.Helper()
+				if body := teammateGet(t, h, "/v1/threads/"+f.threadID, alice).Body.String(); !strings.Contains(body, want) {
+					t.Fatalf("%s\nlacks %q", body, want)
+				}
+			}
+			finish := func() {
+				t.Helper()
+				f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskComplete, ID: task, Revision: revision, Key: "last"})
+			}
+			closed := func(want bool) {
+				t.Helper()
+				if s, err := m.GetThread(f.threadID); err != nil || (s.Thread.CompletedAt != nil) != want {
+					t.Fatalf("%+v, %v", s.Thread, err)
+				}
+			}
+			if taken != nil {
+				sync.Results = []folderResultDTO{{ID: taken[0].ID, OK: true}}
+				h.folders.sync(sync)
+				shows("The change was applied, but a task was still open.")
+				closed(false)
+				finish()
+				if _, err := m.CompleteThreadAs(f.threadID, "alice", false); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if got := h.folders.sync(sync).Actions; len(got) != 0 {
+				t.Fatalf("the Worker got %+v with an open task", got)
+			}
+			shows("Nothing was applied, because this ticket has open tasks.")
+			closed(false)
+
+			finish()
+			approve()
+			actions := h.folders.sync(sync).Actions
+			if len(actions) != 1 {
+				t.Fatalf("actions %+v", actions)
+			}
+			sync.Results = []folderResultDTO{{ID: actions[0].ID, OK: true}}
+			h.folders.sync(sync)
+			closed(true)
+		})
+	}
+}
+
 // Only the people of a ticket can open it once its project is gone, so nobody else can get a task in it.
 func TestTaskForSomeoneWhoCannotReadTheTicket(t *testing.T) {
 	w := newLeakWorld(t)
@@ -272,6 +393,31 @@ func TestTaskAddedWhileMerging(t *testing.T) {
 	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "tasks_open")
 	if f.github.puts.Load() != 0 {
 		t.Fatal("merged with an open task")
+	}
+}
+
+// GitHub cannot take a merge back, so a task that comes after the last check leaves the ticket open until it is done.
+func TestTaskAddedAfterTheMerge(t *testing.T) {
+	f := newGitHubMergeFixture(t)
+	text, task := "Tell the team", ""
+	f.github.onRead = func() {
+		if f.github.puts.Load() == 1 && task == "" {
+			task = f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskAdd, Text: &text, Key: "add"}).TaskID
+		}
+	}
+	wantMergeError(t, f.merge(t, alice, false), http.StatusConflict, "merged_not_done")
+	for _, done := range []bool{false, true} {
+		if done {
+			f.changeTask(t, restjobs.TaskChange{Do: restjobs.TaskComplete, ID: task, Revision: 1, Key: "done"})
+		}
+		snapshot, err := f.manager.GetThread(f.threadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.handler.checkMergedResult(t.Context(), f.manager, restjobs.SummarizeThread(snapshot))
+		if s, err := f.manager.GetThread(f.threadID); err != nil || (s.Thread.CompletedAt != nil) != done {
+			t.Fatalf("task done %t: %+v, %v", done, s.Thread, err)
+		}
 	}
 }
 

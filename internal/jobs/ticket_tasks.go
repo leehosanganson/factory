@@ -25,6 +25,7 @@ var (
 	ErrTaskFinished    = errors.New("task is finished")
 	ErrTaskNotFinished = errors.New("task is not finished")
 	ErrTaskNotYours    = errors.New("someone else finished the task")
+	ErrTaskPerson      = errors.New("person cannot do the task")
 	ErrTooManyTasks    = errors.New("ticket holds the most tasks it can")
 	ErrTasksOpen       = errors.New("ticket has open tasks")
 	ErrTasksAndCheck   = errors.New("a ticket cannot have both tasks and a build and check")
@@ -43,7 +44,7 @@ const (
 type TicketTask struct {
 	ID, Text, Person string
 	State            string
-	// Result and the finisher stay when a finished task is opened again.
+	// Result and the finisher stay when a finished task is opened again, until somebody finishes or skips it anew.
 	Result                     string
 	FinishedBy, FinishedByKind string
 	FinishedAt                 time.Time
@@ -86,6 +87,8 @@ type TaskChange struct {
 	Key   string `json:"-"`
 	// Own is for the person of a task who may read its ticket but not change it. They finish the task and take that back.
 	Own bool `json:"-"`
+	// BadPerson is set when Person cannot do the task now. Only a retry is answered then, as the person may have changed since.
+	BadPerson bool `json:"-"`
 }
 
 // owned hides every task but the actor's own. It holds for a retry too, as the answer shows the whole list.
@@ -305,7 +308,7 @@ func (c TaskChange) apply(tasks []TicketTask, person string) ([]TicketTask, stri
 	}
 	task := tasks[i]
 	finish := func(state string) {
-		task.State, task.FinishedBy, task.FinishedByKind, task.FinishedAt = state, by.ID, by.Kind, now
+		task.State, task.FinishedBy, task.FinishedByKind, task.FinishedAt, task.Result = state, by.ID, by.Kind, now, ""
 	}
 	switch c.Do {
 	case TaskRemove:
@@ -399,7 +402,8 @@ func (c TaskChange) edit(tasks []TicketTask, i int) ([]TicketTask, string, error
 		}
 		tasks = slices.Insert(rest, at, task)
 	}
-	if changed || at != i {
+	// A move keeps the revision, so two people who move tasks at once never refuse each other: the last move wins.
+	if changed {
 		task.Revision++
 	}
 	tasks[at] = task
@@ -466,6 +470,9 @@ func (m *LocalManager) ChangeTicketTaskAs(id, actor string, operator bool, chang
 			return TaskList{}, ErrIdempotencyConflict
 		}
 		return TaskList{Tasks: slices.Clone(t.tasks), TaskID: earlier.taskID, Replayed: true}, nil
+	}
+	if change.BadPerson {
+		return TaskList{}, ErrTaskPerson
 	}
 	if t.completedAt != nil {
 		return TaskList{}, ErrThreadClosed

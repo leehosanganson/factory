@@ -3223,7 +3223,7 @@
         "operationId": "updateThreadTask",
         "summary": "Change, move or reorder a task",
         "x-allowed-roles": [ "legacy-shared operator", "named operator", "submitter (own Threads only)" ],
-        "description": "Send only what changes. An empty person means nobody yet. The text, person and waits of a finished task cannot change until it is opened again, but it can move. Not open to agents.",
+        "description": "Send only what changes. An empty person means nobody yet. The text, person and waits of a finished task cannot change until it is opened again, but it can move. A move does not change the revision: when two people move tasks at once, the last move wins. Not open to agents.",
         "security": [{ "bearerAuth": [] }],
         "parameters": [ { "in": "header", "name": "If-Match", "required": true, "description": "Quoted revision of this task.", "schema": { "type": "string" } }, { "in": "header", "name": "Idempotency-Key", "required": true, "description": "Repeating a request with the same key changes nothing more. It answers with the list as it is now and replayed true.", "schema": { "type": "string" } } ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdateThreadTask" } } } },
@@ -4770,7 +4770,7 @@
           "401": { "description": "Authentication is required.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "404": { "description": "The Thread does not exist or this principal may not approve it (not_found).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "405": { "description": "Method not allowed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
-          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, base_changed, pr_closed, changes_requested or merge_in_progress. Approval: stale_check, newer_run, run_in_progress, thread_closed, issue_changed or issue_unavailable. merged_not_done means the pull request was merged but Factory could not finish the Thread because it changed or the save failed. Refresh to check the result. Folder approval: folder_state, already_applied or folder_busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "GitHub or Factory refused the merge for now: checks_pending, checks_failed, review_required, conflicts, behind, branch_changed, base_changed, pr_closed, changes_requested or merge_in_progress. Approval: stale_check, newer_run, run_in_progress, thread_closed, issue_changed or issue_unavailable. merged_not_done means the pull request was merged but Factory could not finish the Thread because it changed, a task was added meanwhile or the save failed. Refresh to check the result. Folder approval: folder_state, already_applied or folder_busy.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "422": { "description": "There is no finished result to approve, or Approve is not available for this project (not_available), or Factory's GitHub access may not merge it (not_permitted).", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "GitHub is not responding (provider_unavailable), the projects folder is unavailable (folder_unavailable), or Thread operations are unavailable.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } }
         }
@@ -7651,7 +7651,7 @@
           "state": { "type": "string", "enum": [ "ready", "waiting", "done", "skipped" ], "description": "Worked out from the whole list on each read." },
           "waits_for": { "type": "array", "maxItems": 30, "description": "The tasks it was set to wait for.", "items": { "type": "string" } },
           "open_waits": { "type": "array", "maxItems": 30, "description": "The open tasks that hold it now, also through a skipped one.", "items": { "type": "string" } },
-          "result": { "type": "string" },
+          "result": { "type": "string", "description": "What the person of finished_by wrote. It stays when the task is opened again, until the task is completed or skipped anew." },
           "finished_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
           "finished_at": { "type": "string", "format": "date-time", "description": "With finished_by, the last time the task was finished or skipped. Both stay when it is opened again." },
           "added_by": { "type": "object", "required": [ "id", "name", "kind" ], "properties": { "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "type": "string", "enum": [ "person", "agent" ] } } },
