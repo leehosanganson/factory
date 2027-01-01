@@ -2,8 +2,8 @@ Feature: Notes in a folder on a computer
   Notes that were started as a folder stay there. Agents suggest changes in their text.
 
   Background:
-    Given a Factory that is ready for work
-    And a computer with the notes folder "Garden"
+    Given a computer with the notes folder "Garden"
+    And a Factory that is ready for work
     And I am signed in
     And I can open the project "Garden"
     And the note "Seeds to buy" that says "Tomatoes and basil."

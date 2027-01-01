@@ -29,9 +29,11 @@ fi
 if asked 'Check the work read-only' && asked 'names bread'; then
   line=$(printf '%s' "$prompt" | awk -F: '/: "The (note|recipe) names bread"$/ {print $1;exit}')
   answer=needs_changes; passed=false; proof='Bread missing'
+  # For notes that Factory keeps, the prompt names the folder with the change.
+  change=$(printf '%s' "$prompt" | sed -n 's|.*Check the change in \\(.*\\)/: before/.*|\\1/after/|p')
   if asked 'The check asked for changes. What should we do next?' && asked 'Use the second option' && [ ! -f recipe.md ]; then
     answer=good; passed=true; proof='Checked the second option in a clean copy'
-  elif [ -d pages ] && grep -q Bread pages/recipe.md && asked 'I wrote the recipe'; then
+  elif [ -d pages ] && grep -q Bread "\${change}pages/recipe.md" && asked 'I wrote the recipe'; then
     answer=good; passed=true; proof='Bread in the proposed note'
     printf 'Checker edit' > pages/recipe.md
   elif grep -q 'Rye bread' recipe.md && asked 'I wrote the recipe'; then
@@ -486,12 +488,12 @@ export class Factory {
     return path;
   }
 
-  // A folder of code that its owner keeps in the projects folder of the computer.
   // Notes in a folder on that computer, which is where they all were before the database kept them.
   addNotesFolder(title: string) {
     execFileSync('go', ['run', './frontend/journeys/testdata/folder.go', this.folder('projects'), title.toLowerCase(), title], { cwd: resolve(import.meta.dirname, '../..') });
   }
 
+  // A folder of code that its owner keeps in the projects folder of the computer.
   addCodeFolder(name: string) { this.repository(join('projects', name)); }
 
   commitCode(name: string) {

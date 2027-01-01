@@ -281,7 +281,7 @@ Then('my agent sees only the project {string}', async ({ request }, project: str
   expect(JSON.parse(answer.content[0].text).projects.map(({ name }: { name: string }) => name)).toEqual([project]);
 });
 Then('my agent cannot write a ticket in {string}', async ({ request }, project: string) => {
-  const answer = await askFactory(request, 'create_ticket', { folder: await mainFolder(request, project), text: 'Not allowed' });
+  const answer = await askFactory(request, 'create_ticket', { folder: project.toLowerCase(), text: 'Not allowed' });
   expect(answer.isError).toBe(true);
   expect(answer.content[0].text).toMatch(/may only (read|use project memory)/);
 });

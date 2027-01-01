@@ -112,6 +112,7 @@ When('I start the notes {string}', async ({ page }, title: string) => {
   const form = page.getByRole('dialog', { name: 'Start notes', exact: true });
   await form.getByRole('textbox', { name: 'Title', exact: true }).fill(title);
   await page.keyboard.press('Enter');
+  await page.getByRole('main').getByRole('link', { name: 'Welcome', exact: true }).click();
   await expect(pageText(page)).toBeVisible();
 });
 When('I load the page again', async ({ page }) => {
