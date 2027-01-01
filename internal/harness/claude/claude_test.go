@@ -258,10 +258,11 @@ func TestExtraEnvironmentReachesRunAndModelCheckBehindClaudesOwn(t *testing.T) {
 }
 
 func TestTextOnlyRunHasNoToolsPermissionsOrSession(t *testing.T) {
-	exe, log := fakeClaude(t, "echo 'Looks good.'\n")
+	exe, log := fakeClaude(t, `echo '{"type":"result","is_error":false,"result":"Looks good.","usage":{"input_tokens":5}}'`+"\n")
 	state := t.TempDir()
-	reply, err := Runner{Executable: exe}.Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: state, Prompt: "review", ReplyLimit: 1024, TextOnly: true})
-	if err != nil || reply.Text != "Looks good." {
+	var usage harness.UsageLog
+	reply, err := Runner{Executable: exe}.Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: state, Prompt: "review", ReplyLimit: 1024, TextOnly: true, Usage: &usage, OnStep: func(step string) { t.Errorf("reported the step %q", step) }})
+	if err != nil || reply.Text != "Looks good." || usage.Report() != nil {
 		t.Fatalf("run = (%+v, %v)", reply, err)
 	}
 	args := strings.Split(read(t, log+".args"), "\n")
@@ -288,5 +289,68 @@ func TestCheckWithoutAModelUsesClaudesOwn(t *testing.T) {
 	}
 	if err := (Runner{Executable: exe, Model: "opus"}).Validate(context.Background(), ""); err == nil {
 		t.Fatal("a model without a provider passed")
+	}
+}
+
+func TestQuotaExhaustedClassification(t *testing.T) {
+	cases := []struct {
+		name   string
+		script string
+		want   string
+	}{
+		{"session limit", `echo '{"type":"result","is_error":true,"result":"You'\''ve hit your session limit · resets 3:45pm"}'`, harness.ReasonQuotaExhausted},
+		{"weekly limit", `echo '{"type":"result","is_error":true,"result":"You'\''ve hit your weekly limit · resets Mon 12:00am"}'`, harness.ReasonQuotaExhausted},
+		{"opus limit", `echo '{"type":"result","is_error":true,"result":"You'\''ve hit your Opus limit · resets 3:45pm"}'`, harness.ReasonQuotaExhausted},
+		{"monthly spend limit", `echo '{"type":"result","is_error":true,"result":"You'\''ve hit your monthly spend limit · raise it at https://claude.ai/settings/usage?from=cc_cli_limit_message"}'`, harness.ReasonQuotaExhausted},
+		{"gateway spend limit with UTC reset", `echo '{"type":"result","is_error":true,"result":"spend limit reached (daily; resets 2026-08-09 00:00 UTC)"}'`, harness.ReasonQuotaExhausted},
+		{"group budget", `echo '{"type":"result","is_error":true,"result":"This request exceeds your group'\''s budget. Ask your organization'\''s admins to raise it, or try again after it resets on November 1 at 00:00 UTC."}'`, harness.ReasonQuotaExhausted},
+		{"credit balance too low", `echo '{"type":"result","is_error":true,"result":"Credit balance is too low"}'`, harness.ReasonQuotaExhausted},
+		{"usage credits ran out", `echo '{"type":"result","is_error":true,"result":"Usage credits ran out before the response was finished."}'`, harness.ReasonQuotaExhausted},
+		{"transient 429 rejected", `echo 'API Error: Request rejected (429) · this may be a temporary capacity issue.'; exit 1`, harness.ReasonUnknown},
+		{"transient server throttle", `echo 'Server is temporarily limiting requests'; exit 1`, harness.ReasonUnknown},
+		{"overloaded 529", `echo 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'; exit 1`, harness.ReasonUnknown},
+		{"short rpm rate limit", `echo 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Too many requests, try again in 5s"}}'; exit 1`, harness.ReasonUnknown},
+		{"per-minute quota", `echo '{"type":"result","is_error":true,"result":"API Error: 429 Quota exceeded for requests per minute. Retry in 15s"}'`, harness.ReasonUnknown},
+		{"entitlement check not quota", `echo '{"type":"result","is_error":true,"result":"API Error: Usage credits required for 1M context"}'`, harness.ReasonUnknown},
+		{"spend limit unavailable", `echo '{"type":"result","is_error":true,"result":"spend limit unavailable"}'`, harness.ReasonUnknown},
+		{"answer mentions quota and limit", `echo '{"type":"result","is_error":false,"result":"The README mentions quota and You'\''ve hit your session limit"}'; exit 1`, harness.ReasonUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeClaude(t, tc.script+"\n")
+			err := Runner{Executable: exe, Model: "sonnet"}.Validate(context.Background(), Provider)
+			var failure harness.ValidationError
+			if !errors.As(err, &failure) || failure.Reason != tc.want {
+				t.Fatalf("Validate = %v, want reason %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunReportsOnlyAUsedUpPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		want         error
+	}{
+		{"error result", `echo '{"type":"result","is_error":true,"result":"You'\''ve hit your session limit · resets 3:45pm"}'; exit 1`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"error result with status 0", `echo '{"type":"result","is_error":true,"result":"Credit balance is too low"}'; exit 0`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"rejected by the rate limit", `echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}'; echo '{"type":"result","is_error":true,"result":"You have used your plan'\''s limit"}'; exit 1`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"rejected but paid as extra use", `echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","isUsingOverage":true}}'; echo '{"type":"result","is_error":true,"result":"You have used your plan'\''s limit"}'; exit 1`, errors.New("Claude Code did not complete successfully")},
+		{"rejected, then a refused sign-in", `echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}'; echo '{"type":"result","is_error":true,"result":"API Error: 401 authentication_error"}'; exit 1`, errors.New("Claude Code did not complete successfully")},
+		{"rejected, then a server error", `echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}'; echo '{"type":"result","is_error":true,"result":"API Error: 500 Internal server error"}'; exit 1`, errors.New("Claude Code did not complete successfully")},
+		{"rejected, then a per-minute limit", `echo '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"}}'; echo '{"type":"result","is_error":true,"result":"API Error: 429 rate_limit_error: requests per minute exceeded the limit, retry in 15s"}'; exit 1`, errors.New("Claude Code did not complete successfully")},
+		{"rejected sign-in", `echo '{"type":"result","is_error":true,"result":"API Error: 401 authentication_error"}'; exit 1`, errors.New("Claude Code did not complete successfully")},
+		{"answer", `echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Usage limit reached"}]}}'; echo '{"type":"result","is_error":false,"result":"Usage limit reached"}'; exit 1`, errors.New("Claude Code did not complete successfully")},
+		{"tool output", `echo '{"type":"user","message":{"content":[{"type":"tool_result","content":"Usage limit reached"}]}}'; echo 'Usage limit reached' >&2; exit 1`, errors.New("Claude Code did not complete successfully")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeClaude(t, tc.script+"\n")
+			for _, textOnly := range []bool{false, true} {
+				_, err := Runner{Executable: exe}.Run(context.Background(), harness.Task{WorkDir: t.TempDir(), StateDir: t.TempDir(), Prompt: "x", ReplyLimit: 64, TextOnly: textOnly})
+				if err == nil || err.Error() != tc.want.Error() {
+					t.Fatalf("Run (text only: %v) = %v, want %v", textOnly, err, tc.want)
+				}
+			}
+		})
 	}
 }

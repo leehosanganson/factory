@@ -301,7 +301,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		out.files = append(append(out.files, files...), index)
 	}
 	if task.TextOnly || r.spec.Notebook {
-		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: agentFailureReason(runErr)}
 		if runErr == nil {
 			out.text(sandbox.EvidenceReply, safeReply(reply.Text, r.secrets))
 			out.status = sandbox.Status{Outcome: sandbox.OutcomeSucceeded, ReplyTruncated: reply.Truncated && reply.Text != ""}
@@ -393,7 +393,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		out.text("logs/checks.txt", checkLog.String())
 	}
 	if runErr != nil && !stopped && failure == "" {
-		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonAgentFailed}
+		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: agentFailureReason(runErr)}
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	} else if stopped && failure == "" {
 		out.status = sandbox.Status{Outcome: sandbox.OutcomeFailed, Reason: sandbox.ReasonStopped}
@@ -444,6 +444,13 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 type agentChoice struct {
 	runner   harness.Runner
 	validate func(context.Context) error
+}
+
+func agentFailureReason(err error) sandbox.Reason {
+	if sandbox.ValidationReason(err) == harness.ReasonQuotaExhausted {
+		return harness.ReasonQuotaExhausted
+	}
+	return sandbox.ReasonAgentFailed
 }
 
 // removeNotes removes the notes. The agent, which has ended, may have locked, moved or replaced the folders. That must

@@ -367,3 +367,59 @@ func TestExtraEnvironmentReachesRunAndModelCheckBehindOpenCodesOwn(t *testing.T)
 	}
 	check("model check")
 }
+
+func TestQuotaExhaustedClassification(t *testing.T) {
+	cases := []struct {
+		name   string
+		script string
+		want   string
+	}{
+		{"free usage limit", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"type":"provider.free-limit","message":"Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"opencode go weekly limit", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"type":"provider.go-limit","message":"OpenCode Go weekly usage limit reached. Switch to a free model, or turn on Extra Usage on the Go page in OpenCode Console to keep going."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"workspace budget limit", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"type":"provider.budget-limit","message":"Workspace usage limit reached. Model use is paused until the limit resets."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"chatgpt limit", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"type":"provider.chatgpt-limit","message":"ChatGPT usage limit reached. Check ChatGPT Settings → Usage for details."}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"insufficient_quota", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 insufficient_quota"}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"contract spend limit", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 contract_spend_limit_reached"}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"credit balance too low", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"Credit balance is too low"}}'; exit 1`, harness.ReasonQuotaExhausted},
+		{"per-minute quota", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 Quota exceeded for requests per minute. Retry in 15s"}}'; exit 1`, harness.ReasonUnknown},
+		{"model outside the plan", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 Quota exceeded for metric: generate_content_free_tier_requests, limit: 0"}}'; exit 1`, harness.ReasonUnknown},
+		{"model outside the plan", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 usage_not_included"}}'; exit 1`, harness.ReasonUnknown},
+		{"short 429 rate limit", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 Too Many Requests. Please try again in 5s."}}'; exit 1`, harness.ReasonUnknown},
+		{"overloaded 529", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"529 overloaded_error: Overloaded"}}'; exit 1`, harness.ReasonUnknown},
+		{"per-minute token_quota_exceeded", `printf '%s\n' '{"type":"error","sessionID":"` + sessionID + `","error":{"message":"429 token_quota_exceeded: per-minute rate limit"}}'; exit 1`, harness.ReasonUnknown},
+		{"text event mentioning quota is ignored", replyEvent("The repo README mentions insufficient_quota and Free usage limit reached.") + `exit 1`, harness.ReasonUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeOpenCode(t, tc.script+"\n")
+			err := (Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-5", APIKey: "key"}).Validate(context.Background(), "anthropic")
+			var failure harness.ValidationError
+			if !errors.As(err, &failure) || failure.Reason != tc.want {
+				t.Fatalf("Validate = %v, want reason %s", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestRunReportsOnlyAUsedUpPlan(t *testing.T) {
+	for _, tc := range []struct {
+		name, script string
+		want         error
+	}{
+		{"error event", startedSession + `echo '{"type":"error","error":{"name":"APIError","data":{"message":"Free usage limit reached."}}}'; exit 1`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"error event with status 0", startedSession + `echo '{"type":"error","error":{"name":"APIError","data":{"message":"insufficient_quota","statusCode":429}}}'; exit 0`, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}},
+		{"rejected key", startedSession + `echo '{"type":"error","error":{"name":"APIError","data":{"message":"invalid x-api-key","statusCode":401}}}'; exit 1`, errors.New("OpenCode did not complete successfully")},
+		{"rejected key with status 0", startedSession + `echo '{"type":"error","error":{"name":"APIError","data":{"message":"invalid x-api-key","statusCode":401}}}'; exit 0`, errors.New("OpenCode reported an error")},
+		{"answer", startedSession + replyEvent("Free usage limit reached") + "exit 1", errors.New("OpenCode did not complete successfully")},
+		{"tool output", startedSession + `echo '{"type":"tool_use","part":{"type":"tool","state":{"status":"error","error":"insufficient_quota"}}}'; exit 1`, errors.New("OpenCode did not complete successfully")},
+		{"stderr", startedSession + `echo 'insufficient_quota' >&2; exit 1`, errors.New("OpenCode did not complete successfully")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			exe, _ := fakeOpenCode(t, tc.script+"\n")
+			_, err := Runner{Executable: exe, Provider: "anthropic", Model: "claude-sonnet-5"}.Run(context.Background(), task(t.TempDir(), t.TempDir(), "x", false))
+			if err == nil || err.Error() != tc.want.Error() {
+				t.Fatalf("Run = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}

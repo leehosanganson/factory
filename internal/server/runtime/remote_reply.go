@@ -81,6 +81,8 @@ func answerRemoteReply(parent, jobCtx context.Context, cancel context.CancelFunc
 	evidence := restjobs.VerificationEvidence{Reply: reply.Text, ReplyTruncated: reply.Truncated}
 	if errors.Is(err, errCheckCommit) {
 		evidence.Failure = restjobs.FailureCheckCommit
+	} else if sandbox.ValidationReason(err) == harness.ReasonQuotaExhausted {
+		evidence.Failure = restjobs.FailureQuota
 	}
 	return finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, handIn)
 }

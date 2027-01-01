@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/leehosanganson/factory/internal/harness"
 )
@@ -103,5 +104,32 @@ func events(onStep func(string), usage *harness.UsageLog, reply func(string)) fu
 				}
 			}
 		}
+	}
+}
+
+// limitReader finds out from Claude Code's events whether a run failed because the plan's limit is used up. An error
+// result holds the service's message; an answer and a tool's output are never read.
+type limitReader struct {
+	rejected, reached bool
+}
+
+func (l *limitReader) read(line []byte) {
+	var event struct {
+		Type, Result string
+		IsError      bool `json:"is_error"`
+		Limit        struct {
+			Status       string
+			UsingOverage bool `json:"isUsingOverage"`
+		} `json:"rate_limit_info"`
+	}
+	if json.Unmarshal(line, &event) != nil {
+		return
+	}
+	switch event.Type {
+	case "rate_limit_event":
+		l.rejected = event.Limit.Status == "rejected" && !event.Limit.UsingOverage
+	case "result":
+		// A rejected request can be followed by another error, which then ends the run.
+		l.reached = event.IsError && (isQuotaExhausted(event.Result) || l.rejected && strings.Contains(strings.ToLower(event.Result), "limit") && !harness.ShortLimit(event.Result))
 	}
 }

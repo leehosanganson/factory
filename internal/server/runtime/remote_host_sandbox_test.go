@@ -518,7 +518,13 @@ func TestHostSandboxedAgentsAnswerAThreadReply(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mustWrite(t, w.config.HarnessProfiles["agent"].Executable, "#!/bin/sh\ncat\ncat '"+w.config.SharedSecretFile+"' 2>/dev/null || true\n", 0o700)
+			script := "#!/bin/sh\nreply=$(cat; cat '" + w.config.SharedSecretFile + "' 2>/dev/null)\n"
+			if adapter == "claude" {
+				script += `printf '{"type":"result","result":"%s"}' "$reply"`
+			} else {
+				script += `echo "$reply"`
+			}
+			mustWrite(t, w.config.HarnessProfiles["agent"].Executable, script+"\n", 0o700)
 			w.reply = true
 			if reply := w.run(t, host, sandboxTestJob, "just answer").finished.Evidence.Reply; reply != "just answer" {
 				t.Errorf("reply = %q", reply)

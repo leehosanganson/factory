@@ -2,6 +2,7 @@ package pi
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -83,4 +84,31 @@ func TestCheckWithoutAModelUsesPisOwn(t *testing.T) {
 	if err := (Runner{Executable: exe, Provider: "local"}).Validate(context.Background()); err == nil {
 		t.Error("a provider without a model passed")
 	}
+}
+
+func TestValidateSeparatesStderrErrorsFromStdoutAnswers(t *testing.T) {
+	t.Run("stderr quota error classifies as quota_exhausted", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "pi")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 'You have hit your ChatGPT usage limit (plus plan). Try again in ~120 min.' >&2\nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := (Runner{Executable: exe}).Validate(context.Background())
+		var failure harness.ValidationError
+		if !errors.As(err, &failure) || failure.Reason != harness.ReasonQuotaExhausted {
+			t.Fatalf("Validate = %#v, want quota_exhausted", err)
+		}
+	})
+	t.Run("stdout answer mentioning quota is ignored", func(t *testing.T) {
+		dir := t.TempDir()
+		exe := filepath.Join(dir, "pi")
+		if err := os.WriteFile(exe, []byte("#!/bin/sh\necho 'You have hit your ChatGPT usage limit (plus plan).' \nexit 1\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := (Runner{Executable: exe}).Validate(context.Background())
+		var failure harness.ValidationError
+		if !errors.As(err, &failure) || failure.Reason != harness.ReasonUnknown {
+			t.Fatalf("Validate = %#v, want unknown", err)
+		}
+	})
 }

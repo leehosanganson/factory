@@ -334,18 +334,22 @@ func TestSandboxContainerLimitKeepsDraft(t *testing.T) {
 }
 
 func TestFailedSandboxKeepsDraftOrReportsLoss(t *testing.T) {
-	for _, lost := range []bool{false, true} {
+	for _, reason := range []sandbox.Reason{sandbox.ReasonAgentFailed, harness.ReasonQuotaExhausted, ""} {
+		lost := reason == ""
 		ticket := newStopTicket(t)
 		finished, err := ticket.run(context.Background(), func(_ context.Context, _ sandbox.Job, _, dir string) error {
 			if lost {
 				return errors.New("container killed")
 			}
 			result := stopped(map[string]string{"draft.txt": "draft"}, nil)
-			result.status.Reason = sandbox.ReasonAgentFailed
+			result.status.Reason = reason
 			return result.write(t, dir)
 		})
 		if err != nil || finished == nil || finished.Status != restjobs.StatusFailed || ticket.publisher.calls != 0 {
 			t.Fatalf("unexpected finish or publication: %v", err)
+		}
+		if (finished.Evidence.Failure == restjobs.FailureQuota) != (reason == harness.ReasonQuotaExhausted) {
+			t.Errorf("%q reported as %q", reason, finished.Evidence.Failure)
 		}
 		if draft, _ := ticket.keptFile("draft.txt"); (!lost && draft != "draft") || containsLimitation(finished.Evidence.Limitations, restjobs.LimitationWorkNotKept) != lost {
 			t.Errorf("lost=%v draft=%q limitations=%v", lost, draft, finished.Evidence.Limitations)

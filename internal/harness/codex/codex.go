@@ -115,7 +115,13 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	cmd.Cancel = func() error { return killGroup(cmd.Process.Pid) }
 	cmd.WaitDelay = 2 * time.Second
 	events := &harness.BoundedCapture{Max: maxEventBytes}
-	stream := harness.JSONLines{Event: func(line []byte) { recordUsage(task.Usage, line) }}
+	failure := ""
+	stream := harness.JSONLines{Event: func(line []byte) {
+		recordUsage(task.Usage, line)
+		if message := errorMessage(line); message != "" {
+			failure = message
+		}
+	}}
 	cmd.Stdout = io.MultiWriter(events, &stream)
 	cmd.Stderr = task.Log
 	runErr := harness.RunStarted(cmd, task.Started)
@@ -132,6 +138,9 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	if runErr != nil {
 		if ctx.Err() != nil {
 			return harness.Reply{}, ctx.Err()
+		}
+		if isQuotaExhausted(failure) {
+			return harness.Reply{}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}
 		}
 		return harness.Reply{}, errors.New("Codex did not complete successfully")
 	}
@@ -191,10 +200,14 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return ctx.Err()
 	}
-	if reply, _, err := readReply(dir, filepath.Base(last), maxDiagnosticBytes); runErr == nil && err == nil && reply != "" {
-		return nil
+	text := output.String()
+	if reply, _, err := readReply(dir, filepath.Base(last), maxDiagnosticBytes); err == nil && reply != "" {
+		if runErr == nil {
+			return nil
+		}
+		text = "" // It repeats the model's answer.
 	}
-	return harness.ValidationError{Reason: classifyFailure(output.String(), errors.Is(ctx.Err(), context.DeadlineExceeded))}
+	return harness.ValidationError{Reason: classifyFailure(text, errors.Is(ctx.Err(), context.DeadlineExceeded))}
 }
 
 // CredentialsReady reports whether the Worker's environment has a Codex API
@@ -300,6 +313,24 @@ func recordUsage(log *harness.UsageLog, line []byte) {
 	log.Add(harness.Usage{Model: event.Model, Input: u.Input, Cached: u.Cached, Output: u.Output})
 }
 
+// errorMessage returns what an error event says. Answers and tool output are in item events.
+func errorMessage(line []byte) string {
+	var event struct {
+		Type, Message string
+		Error         struct{ Message string }
+	}
+	if json.Unmarshal(line, &event) != nil {
+		return ""
+	}
+	switch event.Type {
+	case "error":
+		return event.Message
+	case "turn.failed":
+		return event.Error.Message
+	}
+	return ""
+}
+
 // threadID finds the session ID in the JSON event stream from `codex exec --json`.
 func threadID(events string) string {
 	for _, line := range strings.Split(events, "\n") {
@@ -339,6 +370,8 @@ func classifyFailure(output string, timedOut bool) string {
 	switch {
 	case timedOut:
 		return harness.ReasonTimeout
+	case isQuotaExhausted(output):
+		return harness.ReasonQuotaExhausted
 	case containsAny(text, "missing bearer", "not logged in", "no api key"):
 		return harness.ReasonCredentialsUnavailable
 	case containsAny(text, "invalid_api_key", "incorrect api key", "unauthorized") || authRejected.MatchString(text):
@@ -349,6 +382,23 @@ func classifyFailure(output string, timedOut bool) string {
 		return harness.ReasonProviderUnreachable
 	}
 	return harness.ReasonUnknown
+}
+
+func isQuotaExhausted(text string) bool {
+	text = strings.ReplaceAll(strings.ToLower(text), "’", "'")
+	return strings.Contains(text, "quota exceeded") && !harness.ShortLimit(text) && !harness.ZeroLimit(text) || containsAny(text,
+		"you've hit your usage limit",
+		"usage_limit_reached",
+		"insufficient_quota",
+		"credit_balance_exhausted",
+		"has reached its spend limit",
+		"api_key_spend_limit_exceeded",
+		"project_spend_limit_exceeded",
+		"organization_spend_limit_exceeded",
+		"spend_limit_reached",
+		"you hit your spend cap",
+		"your workspace is out of credits",
+	)
 }
 
 func containsAny(text string, needles ...string) bool {

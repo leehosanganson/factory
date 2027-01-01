@@ -96,14 +96,13 @@ func sandboxedSessionExists(configDir, id string) bool {
 // Run sends the task on stdin and captures the printed reply. Each Thread keeps
 // one Claude session, named by an ID stored in the Thread's state directory.
 func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, error) {
-	args := []string{"-p", "--output-format", "text"}
+	args := []string{"-p", "--output-format", "stream-json", "--verbose"}
 	if task.TextOnly {
 		// A reply keeps nothing, so it has no state folder: in the sandbox its throwaway work folder serves.
 		task.StateDir = task.WorkDir
 		args = append(args, plain...)
 	} else {
-		args[2] = "stream-json"
-		args = append(args, "--verbose", "--permission-mode", "bypassPermissions")
+		args = append(args, "--permission-mode", "bypassPermissions")
 		args = append(args, ownerSetup...)
 	}
 	if r.Model != "" {
@@ -162,23 +161,32 @@ func (r Runner) Run(ctx context.Context, task harness.Task) (harness.Reply, erro
 	}
 	cmd.WaitDelay = 2 * time.Second
 	output := workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
-	cmd.Stdout = output
-	var stream harness.JSONLines
-	if !task.TextOnly {
-		stream.Event = events(task.OnStep, task.Usage, func(text string) {
-			output = workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
-			_, _ = output.Write([]byte(text))
-		})
-		cmd.Stdout = &stream
+	onStep, usage := task.OnStep, task.Usage
+	if task.TextOnly {
+		onStep, usage = nil, nil
 	}
+	readEvent := events(onStep, usage, func(text string) {
+		output = workflow.NewBoundedOutputWriter(ctx, nil, task.ReplyLimit)
+		_, _ = output.Write([]byte(text))
+	})
+	var limit limitReader
+	stream := harness.JSONLines{Event: func(line []byte) {
+		readEvent(line)
+		limit.read(line)
+	}}
+	cmd.Stdout = &stream
 	cmd.Stderr = task.Log
-	if err := harness.RunStarted(cmd, task.Started); err != nil {
-		if ctx.Err() != nil {
-			return harness.Reply{}, ctx.Err()
-		}
+	runErr := harness.RunStarted(cmd, task.Started)
+	stream.Flush()
+	if runErr != nil && ctx.Err() != nil {
+		return harness.Reply{}, ctx.Err()
+	}
+	if limit.reached {
+		return harness.Reply{}, harness.ValidationError{Reason: harness.ReasonQuotaExhausted}
+	}
+	if runErr != nil {
 		return harness.Reply{}, errors.New("Claude Code did not complete successfully")
 	}
-	stream.Flush()
 	raw := strings.ToValidUTF8(strings.TrimSuffix(output.String(), workflow.OutputTruncatedMarker), "")
 	reply := strings.TrimSpace(workflow.TerminalSafeText(raw))
 	return harness.Reply{Text: reply, Truncated: reply != "" && output.Truncated()}, nil
@@ -230,8 +238,11 @@ func (r Runner) Validate(ctx context.Context, provider string) error {
 		return ctx.Err()
 	}
 	text := output.String()
-	if runErr == nil && !reportsError(text) {
-		return nil
+	if !reportsError(text) {
+		if runErr == nil {
+			return nil
+		}
+		text = "" // It is the model's answer.
 	}
 	return harness.ValidationError{Reason: classifyFailure(text, errors.Is(ctx.Err(), context.DeadlineExceeded))}
 }
@@ -315,7 +326,9 @@ func classifyFailure(output string, timedOut bool) string {
 	switch {
 	case timedOut:
 		return harness.ReasonTimeout
-	case containsAny(text, "not logged in", "please run /login", "no api key", "credit balance"):
+	case isQuotaExhausted(output):
+		return harness.ReasonQuotaExhausted
+	case containsAny(text, "not logged in", "please run /login", "no api key"):
 		return harness.ReasonCredentialsUnavailable
 	case containsAny(text, "authentication_error", "invalid api key", "oauth token has expired", "unauthorized") || authRejected.MatchString(text):
 		return harness.ReasonAuthenticationRejected
@@ -325,6 +338,31 @@ func classifyFailure(output string, timedOut bool) string {
 		return harness.ReasonProviderUnreachable
 	}
 	return harness.ReasonUnknown
+}
+
+func isQuotaExhausted(text string) bool {
+	text = strings.ReplaceAll(strings.ToLower(text), "’", "'")
+	return containsAny(text,
+		"you've hit your limit",
+		"you've hit your session limit",
+		"you've hit your weekly limit",
+		"you've hit your opus limit",
+		"you've hit your sonnet limit",
+		"you've hit your monthly spend limit",
+		"you've hit your individual spend limit",
+		"you've hit your org's monthly spend limit",
+		"you've hit your channel's monthly spend limit",
+		"you've hit your team's shared budget",
+		"you've hit your individual usage limit",
+		"spend limit reached",
+		"exceeds your group's budget",
+		"usage credits ran out",
+		"out of usage credits",
+		"credit balance is too low",
+		"credit balance too low",
+		"usage limit reached",
+		"usage is paused for your organization",
+	)
 }
 
 func containsAny(text string, needles ...string) bool {

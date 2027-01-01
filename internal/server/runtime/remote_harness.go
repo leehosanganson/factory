@@ -657,6 +657,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			switch service.Reason {
 			case harness.ReasonAuthenticationRejected, harness.ReasonModelUnavailable:
 				evidence.Failure = restjobs.FailureService
+			case harness.ReasonQuotaExhausted:
+				evidence.Failure = restjobs.FailureQuota
 			case harness.ReasonTimeout:
 				evidence.Failure = restjobs.FailureTimeout
 			}

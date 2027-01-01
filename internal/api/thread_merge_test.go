@@ -398,7 +398,7 @@ var reviewFailures = []restjobs.Failure{
 	restjobs.FailureReviewLookup, restjobs.FailureReviewPermission, restjobs.FailureReviewHistory,
 	restjobs.FailureReviewLocal, restjobs.FailureReviewFetch, restjobs.FailureUpdateWorker,
 	restjobs.FailureNoChanges, restjobs.FailureTimeout, restjobs.FailureChecks,
-	restjobs.FailureStart, restjobs.FailureService, restjobs.FailureSave, restjobs.FailurePublish,
+	restjobs.FailureStart, restjobs.FailureService, restjobs.FailureQuota, restjobs.FailureSave, restjobs.FailurePublish,
 	restjobs.FailureSecret, restjobs.FailurePushRefused, restjobs.FailureWorkflowPermission, restjobs.FailureWorkspace,
 	restjobs.FailureWorker, restjobs.FailureSandbox, restjobs.FailureAccess, restjobs.FailureUnknown,
 	restjobs.FailureFetchTimeout, restjobs.FailureFreshSpace, restjobs.FailureNotFound, restjobs.FailureNoFiles, restjobs.FailureTicketIdentity,
