@@ -43,6 +43,7 @@ function category(row: Entry | Run) {
 type Rows<R extends Run> = {
   entries: Entry[];
   runs: R[];
+  assets?: { kind: string; job_id?: string }[];
   // The ticket's description, shown above the discussion.
   request?: Entry;
   // The agent waits for an answer, so the latest run stands in its own place.
@@ -52,8 +53,8 @@ type Rows<R extends Run> = {
   actionable?: R;
 };
 
-// discussionRows gives the rows, oldest first, and the runs the discussion has a reply or question of.
-export function discussionRows<R extends Run>({ entries, runs, request, answering, readOnly, actionable }: Rows<R>) {
+// discussionRows gives the rows, oldest first, and runs with a reply, question or returned file result.
+export function discussionRows<R extends Run>({ entries, runs, assets = [], request, answering, readOnly, actionable }: Rows<R>) {
   const latest = runs.at(-1);
   const rows: (Entry | R)[] = [];
   const byID = new Map(runs.map(run => [run.id, run]));
@@ -67,9 +68,11 @@ export function discussionRows<R extends Run>({ entries, runs, request, answerin
       placed.add(run);
     } else rows.push(entry);
   }
+  const fileJobs = new Set(assets.filter(row => row.kind === 'file' || row.kind === 'refusal').map(row => row.job_id));
   for (const run of runs) {
     if (placed.has(run) || (answering && run === latest)) continue;
-    if (!readOnly && run !== latest && !run.reply && !run.awaiting_answer && run !== actionable) continue;
+    if (fileJobs.has(run.id)) placed.add(run);
+    else if (!readOnly && run !== latest && !run.reply && !run.awaiting_answer && run !== actionable) continue;
     const next = rows.findIndex(row => Date.parse(isEntry(row) ? row.created_at : row.updated_at) > Date.parse(run.updated_at));
     rows.splice(next < 0 ? rows.length : next, 0, run);
   }

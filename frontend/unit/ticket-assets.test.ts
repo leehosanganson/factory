@@ -63,3 +63,11 @@ test('each group expands independently, including on older servers', () => {
   assert.equal(assetLines([{ ...page(1), by, group: 'changed' }]).lines.length, 1);
   assert.equal(assetLines([{ ...page(1), group: 'mentioned' }]).lines.length, 0);
 });
+
+test('Changed shows a returned file once with the latest contributor and keeps separate files with the same name', () => {
+  const file = (id: number, name: string): TicketAsset => ({ ...page(id), kind: 'file', title: 'Sign.fig', group: 'changed',
+    by: { id: name, name, kind: 'agent' }, removable: false });
+  const rows = [file(1, 'Designer'), file(2, 'Reviewer'), file(1, 'Writer')];
+  const { lines } = assetLines(rows);
+  assert.deepEqual(lines.map(({ title, row }) => [title, row.by?.name]), [['Sign.fig', 'Designer'], ['Sign.fig', 'Reviewer']]);
+});

@@ -40,6 +40,14 @@ suite('rows', () => {
     assert.deepEqual(keys(build([], [old, now], { readOnly: true }).rows), ['job:old', 'job:now']);
   });
 
+  test('file and refusal results count toward the four messages kept open', () => {
+    const runs = [run('file', 5), run('refused', 6), run('new', 7, { reply: 'Done' })];
+    const assets = [{ kind: 'file', job_id: 'file' }, { kind: 'refusal', job_id: 'refused' }];
+    const { rows, placed } = discussionRows({ entries: comments(5), runs, assets, answering: false, readOnly: false });
+    const earlier = earlierRows(rows, { placed, readOnly: false });
+    assert.deepEqual(keys(rows.slice(earlier)), ['entry:c4', 'job:file', 'job:refused', 'job:new']);
+  });
+
   test('a run that waits for an answer is not in the list', () => {
     const j = run('j', 2, { awaiting_answer: { question: 'Which?' } });
     assert.deepEqual(keys(build([entry('q', 2, { kind: 'question', job_id: 'j' }), entry('a', 3)], [j], { answering: true }).rows), ['entry:a']);

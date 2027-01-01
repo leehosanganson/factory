@@ -21,14 +21,15 @@ import (
 
 // A hand-in is the folder where an agent leaves pull request text, notes and tickets. It is in the agent's own state folder, which
 // every agent can write to: with no sandbox, in the host sandbox, and in the Docker sandbox, whose helper sends the
-// state back. Proof files travel separately from notes and tickets.
+// state back. Proof and private files travel separately from notes and tickets.
 type handInFolder struct {
 	// state is the folder that the Worker opens, and name is the hand-in in it. Everything is read through the opened
 	// folder, so a link that the agent put anywhere on the way cannot lead out of it.
 	state, name string
 	// seen is the folder as the agent sees it.
-	seen                              string
-	notesAndTickets, publish, comment bool
+	seen                                     string
+	notesAndTickets, publish, comment, files bool
+	unreported                               bool
 	// criteria is how the agent was told to report on the success criteria, if it was.
 	criteria restjobs.ReportFormat
 }
@@ -42,7 +43,7 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 	if !claim.HandIn && !publish {
 		return nil
 	}
-	folder := &handInFolder{comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
+	folder := &handInFolder{files: claim.ReturnFiles, comment: claim.Job.Request.Reply, notesAndTickets: claim.HandIn, publish: publish, state: stateDir, name: sandbox.HandInDir, seen: filepath.Join(stateDir, sandbox.HandInDir)}
 	_, folder.criteria = restjobs.CriteriaInstructions(claim.AgentPrompt)
 	if sandboxed {
 		folder.name, folder.seen = path.Join(sandboxStateDir, sandbox.HandInDir), sandbox.AgentHandInDir
@@ -55,6 +56,11 @@ func prepareHandIn(claim remoteWorkerClaim, stateDir string, sandboxed bool) *ha
 			}
 			if !claim.HandIn {
 				return nil
+			}
+			if folder.files {
+				if err := root.MkdirAll(path.Join(folder.name, "files"), 0700); err != nil {
+					return err
+				}
 			}
 			for kind := range handInKinds {
 				if err := root.MkdirAll(path.Join(folder.name, kind), 0o700); err != nil {
@@ -167,7 +173,7 @@ func (f *handInFolder) read(redact func(string) string) *restjobs.HandIn {
 			name := entry.Name()
 			kind, known := handInKinds[name]
 			switch {
-			case name == sandbox.PullRequestFile || name == "evidence":
+			case name == sandbox.PullRequestFile || name == "evidence" || f.files && (name == "files" || name == ".withheld"):
 				continue
 			case name == sandbox.HandInLinks && entry.IsDir():
 				for _, kindDir := range []string{"notes", "tickets"} {
@@ -289,6 +295,9 @@ func (f *handInFolder) prompt(notebook bool) string {
 	}
 	if !f.notesAndTickets {
 		return text
+	}
+	if f.files {
+		text += "Return PNG, JPG, WebP, GIF, AVIF, MP4, WebM, FIG, PDF or ZIP files in " + f.seen + "/files/.\nUse up to 40 files, 50 MB each, 200 MB total. The same path updates a file.\n"
 	}
 	text += "You can make new notes and new tickets in this project, but only when the task, a comment or your instructions ask for them. " +
 		"Your hand-in folder for them is " + f.seen + ". Write one Markdown file for each new note, such as " + f.seen + "/notes/decision.md, and one for each new ticket, such as " + f.seen + "/tickets/export.md. Make a folder that is missing.\n" +

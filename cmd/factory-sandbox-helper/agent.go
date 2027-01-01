@@ -217,7 +217,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	}
 	if !task.TextOnly {
 		// The Worker says in the prompt whether the agent may use it. The empty folders do not travel.
-		for _, kind := range append(handInKinds, "evidence") {
+		for _, kind := range append(handInKinds, "evidence", "files") {
 			if err := os.MkdirAll(filepath.Join(r.state, sandbox.HandInDir, kind), 0o700); err != nil {
 				return err
 			}
@@ -355,7 +355,15 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 	if err != nil {
 		return err
 	}
+	handIn := !r.spec.PullRequest || r.spec.HandIn
+	// Leave room for refusal markers even if the patch fills the result.
+	if handIn {
+		out.budget.entries -= maxHandInEntries
+	}
 	failure, err := out.addPatch(r.project, changes)
+	if handIn {
+		out.budget.entries += maxHandInEntries
+	}
 	if err != nil {
 		return err
 	}
@@ -403,7 +411,7 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 		out.status.Skipped, out.status.SkippedCapped = capSkipped(changes.skipped)
 	}
 	out.status.Usage = task.Usage.Report()
-	out.addState(r.state, !r.spec.PullRequest || r.spec.HandIn)
+	out.addState(r.state, handIn)
 	// Optional publication text must never displace the agent's state.
 	if len(requestText) > 0 && !out.status.StateDropped {
 		file := resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + sandbox.PullRequestFile, data: []byte(r.secrets.redact(string(requestText)))}
@@ -425,6 +433,9 @@ func (r *agentRun) execute(ctx context.Context, resultDir string) error {
 			}
 			out.files = append(out.files, file)
 		}
+	}
+	if handIn {
+		out.returnFiles(r.state)
 	}
 	return out.write(resultDir)
 }
@@ -1026,11 +1037,6 @@ func (r *result) addPatch(project string, changes projectChanges) (sandbox.Reaso
 // file that carries a secret is withheld; the rest of the state is
 // dropped when any of it cannot be read or it does not fit.
 func (r *result) addState(dir string, handIn bool) {
-	names, err := stateFiles(dir)
-	if err != nil {
-		r.status.StateDropped = true
-		return
-	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		r.status.StateDropped = true
@@ -1038,6 +1044,23 @@ func (r *result) addState(dir string, handIn bool) {
 	}
 	defer root.Close()
 	limits := sandbox.ResultLimits()
+	// The hand-in belongs to this run, even when the next run cannot resume.
+	if handIn {
+		for _, file := range r.handIn(root) {
+			if int64(len(file.data)) > r.budget.bytes {
+				// An empty file keeps its name and gets a refusal from the Worker.
+				file.data = nil
+			}
+			if r.budget.take([]resultFile{file}, limits) {
+				r.files = append(r.files, file)
+			}
+		}
+	}
+	names, err := stateFiles(dir)
+	if err != nil {
+		r.status.StateDropped = true
+		return
+	}
 	var state []resultFile
 	withheld := 0
 	for _, name := range names {
@@ -1052,9 +1075,6 @@ func (r *result) addState(dir string, handIn bool) {
 		}
 		file.name = string(sandbox.KindState) + "/" + name
 		state = append(state, file)
-	}
-	if handIn {
-		state = append(state, r.handIn(root)...)
 	}
 	if !r.budget.take(state, limits) {
 		r.status.StateDropped = true
@@ -1115,7 +1135,7 @@ func (r *result) handIn(root *os.Root) []resultFile {
 		return entries[:min(len(entries), maxHandInEntries)]
 	}
 	for _, entry := range list(sandbox.HandInDir) {
-		if entry.Name() != "evidence" && entry.Name() != sandbox.PullRequestFile && entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
+		if entry.Name() != "evidence" && entry.Name() != "files" && entry.Name() != sandbox.PullRequestFile && entry.Name() != sandbox.HandInLinks && !(entry.IsDir() && slices.Contains(handInKinds, entry.Name())) {
 			add(entry.Name(), nil)
 		}
 	}
@@ -1135,9 +1155,72 @@ func (r *result) handIn(root *os.Root) []resultFile {
 	return files
 }
 
+// Binary hand-ins get only the space left after state and proof. Never redact
+// bytes in place: send the name alone when the original cannot travel.
+func (r *result) returnFiles(dir string) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+	const base = sandbox.HandInDir + "/files"
+	if info, err := root.Lstat(sandbox.HandInDir); err != nil || !info.IsDir() {
+		return
+	}
+	if info, err := root.Lstat(base); err == nil && !info.IsDir() {
+		file := resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + sandbox.HandInLinks + "/files/files"}
+		if r.budget.take([]resultFile{file}, sandbox.ResultLimits()) {
+			r.files = append(r.files, file)
+		}
+		return
+	}
+	limits := sandbox.ResultLimits()
+	count := 0
+	_ = fs.WalkDir(root.FS(), base, func(name string, entry fs.DirEntry, err error) error {
+		if entry == nil && os.IsNotExist(err) || entry != nil && entry.IsDir() && err == nil {
+			return nil
+		}
+		count++
+		if count > maxHandInEntries {
+			return fs.SkipAll
+		}
+		rel := strings.TrimPrefix(name, sandbox.HandInDir+"/")
+		if r.holdsSecret([]byte(rel)) || !fs.ValidPath(rel) || strings.ContainsFunc(rel, unicode.IsControl) || strings.Contains(rel, "\\") || len(rel) > 518 {
+			rel = fmt.Sprintf("files/File %d", count)
+			err = fs.ErrInvalid
+		}
+		var data []byte
+		var link bool
+		if err == nil {
+			data, link = readHandInLimit(root, name, min(r.budget.bytes, limits.MaxFileBytes))
+		}
+		if bytes.HasPrefix(data, []byte("PK\x03\x04")) {
+			if _, refusal := restjobs.CheckReturnedArchive(data, r.holdsSecret); refusal != "" {
+				data = nil
+			}
+		}
+		if link {
+			rel = sandbox.HandInLinks + "/" + rel
+		} else if data == nil || int64(len(data)) > min(r.budget.bytes, limits.MaxFileBytes) || r.holdsSecret(data) {
+			rel = ".withheld/" + rel
+			data = nil
+		}
+		file := resultFile{name: string(sandbox.KindState) + "/" + sandbox.HandInDir + "/" + rel, data: data}
+		if !r.budget.take([]resultFile{file}, limits) {
+			return fs.SkipAll
+		}
+		r.files = append(r.files, file)
+		return nil
+	})
+}
+
 // readHandInFile returns no data for what is not an ordinary file. Of a file that is too long it returns only enough for
 // the Worker to refuse it.
 func readHandInFile(root *os.Root, name string) (data []byte, link bool) {
+	return readHandInLimit(root, name, restjobs.MaxHandInBytes)
+}
+
+func readHandInLimit(root *os.Root, name string, limit int64) (data []byte, link bool) {
 	if info, err := root.Lstat(name); err != nil || info.Mode()&fs.ModeSymlink != 0 {
 		return nil, err == nil
 	}
@@ -1153,7 +1236,7 @@ func readHandInFile(root *os.Root, name string) (data []byte, link bool) {
 	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Nlink > 1 {
 		return nil, true
 	}
-	if data, err = io.ReadAll(io.LimitReader(file, restjobs.MaxHandInBytes+1)); err != nil {
+	if data, err = io.ReadAll(io.LimitReader(file, limit+1)); err != nil {
 		return nil, false
 	}
 	return data, false

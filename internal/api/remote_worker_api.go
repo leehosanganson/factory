@@ -147,9 +147,10 @@ type remoteClaimResponse struct {
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteProjectReplyDTO `json:"project_reply,omitempty"`
 	// HandIn allows the run to leave new notes and tickets. takeHandIn decides about each of them.
-	HandIn  bool             `json:"hand_in,omitempty"`
-	Job     remoteJobDTO     `json:"job"`
-	Attempt remoteAttemptDTO `json:"attempt"`
+	ReturnFiles bool             `json:"return_files,omitempty"`
+	HandIn      bool             `json:"hand_in,omitempty"`
+	Job         remoteJobDTO     `json:"job"`
+	Attempt     remoteAttemptDTO `json:"attempt"`
 }
 
 // remoteProjectReplyDTO names the ticket whose earlier work the agent's copy may start from.
@@ -899,6 +900,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		PastTickets:      pastTickets,
 		ProjectReply:     projectReply,
 		HandIn:           handIn,
+		ReturnFiles:      handIn && !planning && h.config.FileStore != nil && r.Header.Get("Factory-Return-Files") == "1",
 		AgentPrompt:      agentPrompt,
 		Job:              job,
 		Attempt:          remoteAttemptDTO{JobID: claim.Attempt.JobID, Generation: claim.Attempt.Generation, OwnerToken: claim.Attempt.OwnerToken, WorkerID: claim.Attempt.WorkerID, BootID: claim.Attempt.BootID},

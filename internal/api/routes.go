@@ -105,6 +105,9 @@ var routes = append([]route{
 	{path: "/v1/project-groups/{id}", methods: "PUT, DELETE", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveProjectGroup(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/project-folders/{alias}", methods: "PUT", agents: "PUT", callers: dashboard, access: accessProject, handle: func(h *Handler, c routeCall) { h.setFolderProject(c.w, c.r, c.params["alias"], c.caller) }},
 	{path: "/v1/assets", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveAssets(c.w, c.r, c.caller) }},
+	{path: "/v1/assets/{id}/content/{version}", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) {
+		h.returnedContent(c.w, c.r, c.caller, c.params["id"], c.params["version"])
+	}},
 	{path: "/v1/assets/{id}", methods: "GET", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.getAsset(c.w, c.r, c.params["id"], c.caller) }},
 	{path: "/v1/goals", methods: "GET, POST", agents: "GET, POST", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
 	{path: "/v1/goals/{id}", methods: "GET, PUT, DELETE", agents: "GET, PUT", callers: signedIn, access: accessProject, handle: func(h *Handler, c routeCall) { h.serveGoals(c.w, c.r, c.caller) }},
@@ -262,6 +265,7 @@ var routes = append([]route{
 	{path: "/v1/worker/attempts/{attempt}/note-result", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteNoteResult)},
 	{path: "/v1/worker/attempts/{attempt}/proof", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteProof)},
 	{path: "/v1/worker/attempts/{attempt}/download", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteDownload)},
+	{path: "/v1/worker/attempts/{attempt}/file", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteFile)},
 	{path: "/v1/worker/attempts/{attempt}/finish", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteFinish)},
 	{path: "/v1/worker/attempts/{attempt}/live-notes/{call?}", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) {
 		h.remoteLiveNotes(c.w, c.r, h.config.RemoteWorkerAPI.Store, c.params["attempt"], c.params["call"])

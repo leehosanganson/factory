@@ -5,11 +5,11 @@ import { Icon, Tooltip } from './icons';
 import { typeOf } from './page-types';
 import './asset-links.css';
 
-export type Asset = { asset_id: string; kind: 'ticket' | 'page' | 'picture' | 'schedule' | 'code'; title?: string; project?: string; id?: string; file?: string };
+export type Asset = { asset_id: string; kind: 'ticket' | 'page' | 'picture' | 'file' | 'schedule' | 'code'; title?: string; project?: string; id?: string; file?: string };
 
 export const assetLooks = {
   ticket: { word: 'Ticket', icon: 'checkCircle' }, page: { word: 'Note', icon: 'page' }, picture: { word: 'File', icon: 'picture' },
-  schedule: { word: 'Schedule', icon: 'clock' }, code: { word: 'Code', icon: 'code' },
+  file: { word: 'File', icon: 'download' }, schedule: { word: 'Schedule', icon: 'clock' }, code: { word: 'Code', icon: 'code' },
 } as const;
 
 const written = /^a-[1-9]\d*$/i;
@@ -18,11 +18,12 @@ export const assetID = (text: string) => written.test(text) ? text.toUpperCase()
 
 export const pictureHref = (notebook: string, file: string) => `#everything?notebook=${encodeURIComponent(notebook)}&picture=${encodeURIComponent(file)}`;
 
-export function assetHref({ kind, id = '', project = '', file = '' }: Asset) {
+export function assetHref({ kind, asset_id, id = '', project = '', file = '' }: Asset, version = 'current') {
   switch (kind) {
     case 'ticket': return '#request/' + encodeURIComponent(id);
     case 'schedule': return scheduleHref(id);
     case 'page': return pageHref(project, file);
+    case 'file': return `/ui/api/v1/assets/${encodeURIComponent(asset_id)}/content/${encodeURIComponent(version)}`;
     case 'picture': return pictureHref(project, file);
     case 'code': return folderAddress + encodeURIComponent(project);
   }

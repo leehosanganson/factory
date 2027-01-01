@@ -363,6 +363,8 @@ func (v viewer) visibleAsset(number int64, ref restjobs.AssetDetails) (assetRow,
 		}
 		answer.ID, answer.Title, answer.Project = ref.Ref, restjobs.TaskTitle(schedule.Task), schedule.Repository
 		return answer, nil
+	case restjobs.AssetFile:
+		answer.Project, answer.Title, _ = strings.Cut(ref.Ref, "/")
 	case restjobs.AssetPage, restjobs.AssetPicture:
 		answer.Project, answer.File, _ = strings.Cut(ref.Ref, "/")
 	default:
@@ -732,6 +734,14 @@ func (v viewer) threadCriteria(ctx context.Context, thread restjobs.ThreadSnapsh
 		return nil, err
 	}
 	return store.ThreadCriteria(ctx, thread.Thread.ID)
+}
+
+func (v viewer) returnedFiles(ctx context.Context, project, thread, name, job string) ([]restjobs.ReturnedFile, error) {
+	store, ok := v.h.manager.(restjobs.ReturnedFileReader)
+	if !ok || !v.CanOpen(project) {
+		return nil, nil
+	}
+	return store.ReturnedFiles(ctx, project, thread, name, job)
 }
 
 // threadAssets reads the links of a ticket the person has open. Which of the assets they may open is not decided here.

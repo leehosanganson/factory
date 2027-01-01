@@ -13,7 +13,8 @@ import { threadLabel, type Thread } from './thread-card';
 import { findPages, NotebookError, type NotebookSummary, type PageInfo, type PageList, type PageResult, type PageSearch } from './notebook-api';
 import { notebookHref, pageHref } from './notebook-links';
 import { NewPage } from './notebooks';
-import { assetID, pictureHref } from './asset-links';
+import { useProjectAssets } from './asset-data';
+import { assetHref, assetID, pictureHref } from './asset-links';
 import { createNotebook, notebookAssets, scheduleHref } from './route';
 import { NewNotebook, noteNotebook, ProjectAdd, useNewNote } from './project-add';
 import { ProjectLock } from './project-lock';
@@ -510,8 +511,14 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
   const source = useContext(ProjectSourceContext);
   const { folderOf } = directory;
   const schedules = useAssetSchedules(role === 'operator', csrf);
+  const returned = useProjectAssets(address.project || group.project?.folders[0] || '', true);
   const rows = useMemo(() => {
     const items = buildRows(requests.threads, notebooks.list, notebooks.pages, search.results, nameOf);
+    for (const file of returned?.assets ?? []) {
+      if (file.kind !== 'file') continue;
+      items.push({ key: 'returned:' + file.asset_id, assetID: file.asset_id, kind: 'file', project: file.project, label: nameOf(file.project),
+        title: file.title, href: assetHref(file), updated: 0, rank: 2, textMatch: false });
+    }
     for (const { id, asset_id, task, repository, cron, time_zone, updated_at, updated_by } of schedules.data ?? []) {
       items.push({ key: 'schedule:' + id, assetID: asset_id, kind: 'schedule', project: repository, label: nameOf(repository), title: task,
         preview: describeSchedule(onReaderClock({ cron, time_zone })), href: scheduleHref(id), updated: Date.parse(updated_at ?? '') || 0, updatedBy: updated_by, rank: 2, textMatch: false });
@@ -529,7 +536,7 @@ export function EverythingPage({ directory, csrf, role, hash, folders, onNewRequ
       }
     }
     return items;
-  }, [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf, schedules.data, projects, source, address.kind, folderOf, code, wantedID]);
+  }, [requests.threads, notebooks.list, notebooks.pages, search.results, nameOf, returned, schedules.data, projects, source, address.kind, folderOf, code, wantedID]);
   // The project menu offers the projects people made, then the folder of every row the person can see, before any filter
   // narrows them. A folder in the address that is not in that list still shows as the filter, under the raw value, so the
   // menu never reads All.

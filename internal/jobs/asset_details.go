@@ -63,7 +63,7 @@ func (s sqlAssetIDs) readAssetDetails(ctx context.Context, numbers []int64, foun
  LEFT JOIN factory_jobs j ON j.id=m.job_id
  LEFT JOIN factory_job_verification_evidence e ON e.job_id=j.id
  LEFT JOIN factory_schedules s ON a.kind='schedule' AND s.id=a.ref
- WHERE NOT (a.kind='page' AND a.ref LIKE '/%') AND a.number IN `+assetParams(0, len(args))+` ORDER BY a.number,m.position`, args...)
+ WHERE NOT (a.kind='page' AND a.ref LIKE '/%') AND (a.kind<>'file' OR EXISTS (SELECT 1 FROM factory_returned_files f WHERE f.project||'/'||f.name=a.ref AND f.deleted=0 AND f.media<>'')) AND a.number IN `+assetParams(0, len(args))+` ORDER BY a.number,m.position`, args...)
 	if err != nil {
 		return err
 	}

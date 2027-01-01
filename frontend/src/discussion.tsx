@@ -12,6 +12,8 @@ import { updatedAgo } from './dates';
 import { PagePicture } from './picture';
 import { AgentChip, type Thread } from './thread-card';
 import { type DraftLink, oldestFirst, saveOrder, loadFollowup, saveAnswer, saveFollowup } from './draft-storage';
+import { FileContributors } from './ticket-asset-lists';
+import { ReturnedFiles } from './returned-files';
 import { useLinkedAssets } from './asset-data';
 import { assetLink, AssetLinks } from './asset-links';
 import { ReplyNotes } from './reply-notes';
@@ -88,6 +90,10 @@ function deliveryWords(entry: Entry, hasAgent: boolean) {
 }
 
 // requestWords is what a request says beyond the ticket's title, which already stands at the top of the page.
+function fileJob(entry: Entry) {
+  return entry.kind === 'agent_reply' ? entry.id.replace(/^reply:/, '') : entry.job_id;
+}
+
 function requestWords(body: string, title: string) {
   const said = body.trim();
   const name = title.trim();
@@ -372,12 +378,13 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
   } : undefined);
   const question = answering && latest && <div className="discussion-question">
     <RunMessage ticket={thread.id} job={latest} verdict={thread.steps?.find(step => step.job_id === latest.id)?.report?.answer} entries={rows} agent={agent} publicOnly={false} />
+    <ReturnedFiles rows={thread.assets} job={latest.id}/>
     {run?.(latest)}
   </div>;
   // The first run of a ticket a connected agent filed starts with the agent's words, whoever started the run.
   const filed = (entry: Entry) => !!thread.via && entry.kind === 'request' && entry.job_id === threadJobs[0]?.id;
   const jobs = new Map(threadJobs.map(job => [job.id, job]));
-  const { rows: timeline, placed } = discussionRows({ entries: rows, runs: threadJobs, request, answering, readOnly: threadReadOnly, actionable });
+  const { rows: timeline, placed } = discussionRows({ entries: rows, runs: threadJobs, assets: thread.assets, request, answering, readOnly: threadReadOnly, actionable });
   // Append after placing runs, even if the first discussion read is still pending.
   const sending = new Map<Entry, CommentWrite>();
   for (const write of local) {
@@ -400,6 +407,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     return <li key={rowKey(job)} id={job === earlierResult ? 'earlier-result' : undefined} ref={job === actionable ? target : undefined} tabIndex={job === earlierResult ? -1 : undefined} data-row={rowKey(job)} className={'thread-block' + classes} data-kind="result" data-status={job.status}>
       {!empty && <RunMessage ticket={thread.id} job={job} verdict={step?.report?.answer} entries={rows} publicOnly={threadReadOnly} agent={job === latest ? agent : undefined}/>}
       {step && <EarlierProof thread={thread} step={step}/>}
+      <ReturnedFiles rows={thread.assets} job={job.id}/>
       {content}
     </li>;
   }
@@ -446,6 +454,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
         <p className="discussion-text muted">{entry.reply_state === 'pending' ? 'Replying…' : `Couldn't reply. Mention ${person} again to retry.`}</p> :
         reply || entry.kind === 'result' ? <div className="task-reply"><Markdown source={entry.body} shift={3} breaks />{job?.reply_truncated && <p className="muted">Reply truncated.</p>}</div> :
         body && <div className="discussion-text"><SavedMentions value={entry.mentions}><Markdown source={body} shift={3} breaks /></SavedMentions></div>}
+      {(reply || entry.kind === 'result') && <ReturnedFiles rows={thread.assets} job={fileJob(entry)}/>}
       {delivery && !mark && <small className={'discussion-delivery' + steer} data-unsure={entry.live_state === 'uncertain' || undefined}>{delivery}</small>}
       {write?.reason && <div className="comment-retry">
         <span className="muted">{write.reason}</span>
@@ -516,6 +525,14 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
     {form}
   </div>;
   const assets = useLinkedAssets([thread.task, request?.body, ...rows.map(row => row.body), ...threadJobs.map(job => job.reply)].join('\n'));
+  // The file list identifies the run, but only the discussion names the agent who replied.
+  const contributors = new Map<string, string>();
+  for (const job of threadJobs) if (job.agent) contributors.set(job.id, job.agent);
+  for (const entry of rows) {
+    if (entry.kind !== 'agent_reply' && entry.kind !== 'result') continue;
+    const id = fileJob(entry);
+    if (id) contributors.set(id, entry.author_name || entry.author);
+  }
   const pull = thread.pull_request ?? firstJob?.pull_request;
   const source = useContext(ProjectSourceContext);
   const repository = source?.githubRepositories.get(project);
@@ -534,7 +551,7 @@ export function Discussion({ issueNotice, assign, heading, side, todo, actionabl
       </li>}
       {thread.github_issue && !todo ? null : request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
     </ol>}
-    {side}
+    <FileContributors value={contributors}>{side}</FileContributors>
     <div className="ticket-talk">
       {threadReadOnly && <p className="teammate-callout" role="note"><strong>Read only.</strong> You can comment, but only the submitter can send work back.</p>}
       {composerBlock}

@@ -614,9 +614,11 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
 		if result.Status.StateDropped && turn.HandInDir != "" {
-			// What the agent handed in is lost with its state. A file in the place of the folder makes the Worker say so.
-			if err := os.WriteFile(turn.HandInDir, nil, 0o600); err != nil {
-				return harness.Reply{}, fmt.Errorf("record the lost hand-in: %w", err)
+			// Older helpers lost the hand-in with the state. Only mark it lost if none came back.
+			if _, err := os.Lstat(turn.HandInDir); os.IsNotExist(err) {
+				if err := os.WriteFile(turn.HandInDir, nil, 0o600); err != nil {
+					return harness.Reply{}, fmt.Errorf("record the lost hand-in: %w", err)
+				}
 			}
 		}
 	}

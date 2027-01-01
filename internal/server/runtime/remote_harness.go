@@ -514,6 +514,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// The checks and the result never see the notes, which are outside the worktree.
 	dropNotes()
+	returned := handIn.uploadFiles(parent, client, claim)
 	var left *restjobs.HandIn
 	var pullRequest string
 	var proof []restjobs.ProofFile
@@ -773,7 +774,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			publication, err = &result, publishErr
 		} else if errors.Is(err, restworker.ErrNoProviderChanges) {
 			// Only a ticket can receive an answer instead of a published change.
-			if awaitingAnswer != nil || handedInFiles(left) || thread && report.Answered() && len(evidence.Changes) == 0 && !evidence.ChangesTruncated {
+			if awaitingAnswer != nil || returned || handedInFiles(left) || thread && report.Answered() && len(evidence.Changes) == 0 && !evidence.ChangesTruncated {
 				err = nil
 			}
 		}
@@ -800,6 +801,10 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		stop()
 	}
 	if thread && !blocked {
+		if handIn != nil && handIn.unreported {
+			reply.Text = handIn.withUploadWarning(reply.Text)
+			reply = cleanTaskReply(reply, harnessTask.ReplyLimit, client, claim)
+		}
 		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
 	}
 	if err == nil {
@@ -948,6 +953,13 @@ func cleanTaskReply(reply harness.Reply, limit int, client *remoteWorkerClient, 
 
 // redactAttemptSecrets hides every secret this Worker holds for claim.
 func redactAttemptSecrets(text string, client *remoteWorkerClient, claim remoteWorkerClaim) string {
+	for _, secret := range attemptSecrets(client, claim) {
+		text = redactSecret(text, secret)
+	}
+	return text
+}
+
+func attemptSecrets(client *remoteWorkerClient, claim remoteWorkerClaim) []string {
 	secrets := []string{client.secret, client.providerToken, claim.Attempt.OwnerToken}
 	if claim.Harness != nil {
 		secrets = append(secrets, claim.Harness.APIKey)
@@ -955,10 +967,7 @@ func redactAttemptSecrets(text string, client *remoteWorkerClient, claim remoteW
 	if claim.GitHubProject != nil {
 		secrets = append(secrets, claim.GitHubProject.Token)
 	}
-	for _, secret := range secrets {
-		text = redactSecret(text, secret)
-	}
-	return text
+	return secrets
 }
 
 // minSecretPrefix is long enough to skip ordinary words that share a token's public prefix, such as github_pat_.

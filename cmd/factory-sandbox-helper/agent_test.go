@@ -72,6 +72,8 @@ case "$prompt" in *"hand in"*)
   echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
   printf 'Two %s' "$key" > "$in/tickets/b.md"; printf 'x' > "$in/tickets/$(printf 'c\nd').md"; printf 'y' > "$in/tickets/c d.md"
   mkdir "$in/tickets/deep"; : > "$in/tickets/deep/e.md"; mkfifo "$in/tickets/pipe.md"; : > "$in/top.md"
+  mkdir "$in/files/a"; printf '\000\377abc' > "$in/files/a/mock.fig"; ln -s /etc/passwd "$in/files/link"
+  printf '%s' "$key" > "$in/files/private.pdf"
   head -c 600000 /dev/zero > "$in/tickets/long.md"; chmod 500 "$in/tickets" ;; esac
 printf 'changed\n' > README.md
 case "$prompt" in *"stubborn"*) trap '' TERM ;; esac
@@ -89,8 +91,12 @@ claude)
   echo turn >> "$CLAUDE_CONFIG_DIR/projects/session.jsonl"
   case "$prompt" in *"key in state"*) printf '{"key":"%s"}\n' "$key" > "$CLAUDE_CONFIG_DIR/settings.json" ;; esac
   case "$prompt" in *"big state"*) head -c 17000000 /dev/zero > "$CLAUDE_CONFIG_DIR/cache.bin" ;; esac
+  case "$prompt" in *"tight budget"*|*"large binary"*)
+    for n in 1 2 3 4; do head -c 15727616 /dev/zero > "$CLAUDE_CONFIG_DIR/$n"; done ;; esac
+  case "$prompt" in *"large binary"*)
+    printf 'note' > "$in/notes/a.md"
+    head -c 8192 /dev/zero > "$in/files/large.bin" ;; esac
   case "$prompt" in *"tight budget"*)
-    for n in 1 2 3 4; do head -c 15727616 /dev/zero > "$CLAUDE_CONFIG_DIR/$n"; done
     head -c 3400 /dev/zero >> "$in/evidence/phone.gif"
     printf '%03500d' 0 >> "$in/pull-request.md" ;; esac
   text="claude replied"
@@ -915,6 +921,51 @@ func TestAgentModeResumesAGeminiSessionOrStartsANewOne(t *testing.T) {
 	}
 }
 
+func TestReturnedFilesKeepNotesAndRefuseInvalidNames(t *testing.T) {
+	dir := t.TempDir()
+	for name, data := range map[string]string{"notes/n.md": "note", "files/a.fig": "file", "files/b\t.fig": "bad"} {
+		file := filepath.Join(dir, sandbox.HandInDir, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newResult(nil)
+	r.budget.bytes = 4
+	r.addState(dir, true)
+	r.returnFiles(dir)
+	got := map[string]string{}
+	for _, file := range r.files {
+		got[file.name] = string(file.data)
+	}
+	want := map[string]string{"state/hand-in/notes/n.md": "note", "state/hand-in/.withheld/files/a.fig": "", "state/hand-in/.withheld/files/File 2": ""}
+	if !maps.Equal(got, want) {
+		t.Fatalf("hand-in = %q, want %q", got, want)
+	}
+}
+
+func TestReturnedFilesSurviveDroppedState(t *testing.T) {
+	dir := t.TempDir()
+	folder := filepath.Join(dir, sandbox.HandInDir, "files")
+	if err := os.MkdirAll(folder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{"cache": "too much state", "hand-in/files/a.fig": "sign", "hand-in/files/b.pdf": "too much", "hand-in/files/c.png": "more"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newResult(nil)
+	r.budget.bytes = 4
+	r.addState(dir, true)
+	r.returnFiles(dir)
+	if !r.status.StateDropped || len(r.files) != 3 || string(r.files[0].data) != "sign" || r.files[1].name != "state/hand-in/.withheld/files/b.pdf" || r.files[2].name != "state/hand-in/.withheld/files/c.png" {
+		t.Fatalf("dropped=%v files=%v", r.status.StateDropped, r.files)
+	}
+}
+
 func TestAgentModeDropsStateTooLargeToReturn(t *testing.T) {
 	agentEnv(t)
 	spec := agentJob("claude", "anthropic")
@@ -1386,6 +1437,20 @@ func TestProofSandboxBudget(t *testing.T) {
 	}
 }
 
+func TestPrivateFileCannotDisplaceProofOrNotes(t *testing.T) {
+	agentEnv(t)
+	spec := agentJob("claude", "anthropic")
+	spec.Prompt = "return proof large binary"
+	spec.PullRequest, spec.HandIn = true, true
+	got := runAgent(t, spec, baseProject, nil)
+	for name, want := range map[string]string{"notes/a.md": "note", "evidence/phone.gif": "GIF89a", ".withheld/files/large.bin": ""} {
+		data, err := os.ReadFile(filepath.Join(got.bundle.Dir, "state/hand-in", name))
+		if err != nil || string(data) != want {
+			t.Errorf("%s: got %d bytes, %v; want %q", name, len(data), err, want)
+		}
+	}
+}
+
 func TestProofSandbox(t *testing.T) {
 	agentEnv(t)
 	spec := agentJob("gemini", "google")
@@ -1422,6 +1487,7 @@ func TestAgentModeReturnsTheHandIn(t *testing.T) {
 	}
 	delete(files, "tickets/long.md")
 	want := map[string]string{
+		"files/a/mock.fig": "\x00\xffabc", ".links/files/link": "", ".withheld/files/private.pdf": "",
 		"top.md": "", ".links/notes/a.md": "", ".links/notes/hard.md": "", ".links/notes/link.md": "",
 		"tickets/b.md": "Two [gateway token]", "tickets/c d.md": "x", "tickets/6 c d.md": "y",
 		"tickets/deep (folder)/refused": "", "tickets/pipe.md (folder)/refused": "",
