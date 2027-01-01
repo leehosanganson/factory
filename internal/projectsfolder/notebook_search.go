@@ -248,6 +248,7 @@ func (f *Folder) PageLinks(ctx context.Context, name, target string) ([]PageMatc
 func (list PageList) PageLinks(ctx context.Context, contents map[string]string, target, title string) ([]PageMatch, error) {
 	file := strings.TrimPrefix(target, "pages/")
 	links := []PageMatch{}
+	names := list.linkNames(file, title)
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -255,7 +256,7 @@ func (list PageList) PageLinks(ctx context.Context, contents map[string]string, 
 		if page.Path == target {
 			continue
 		}
-		if line := linkLine(PageBody(contents[page.Path]), file, title); line != "" {
+		if line := linkLine(PageBody(contents[page.Path]), file, names); line != "" {
 			match := pageMatch(page)
 			match.Snippet = pageSnippet(line, []string{strings.ToLower(title), strings.ToLower(strings.TrimSuffix(file, ".md"))})
 			links = append(links, match)
@@ -271,9 +272,9 @@ var (
 )
 
 // linkLine is the first line of a page that links to file, outside code, or empty when none does.
-func linkLine(content, file, title string) string {
+func linkLine(content, file string, names pageNames) string {
 	for line, link := range textLinks(content) {
-		if !link.shown && (link.file == file || namesPage(link.name, file, title)) {
+		if !link.shown && (link.file == file || names.file(link.name) == file) {
 			return line
 		}
 	}
@@ -324,13 +325,14 @@ func (f *Folder) IncomingPages(ctx context.Context, name, file string, mentions 
 
 // KeepIncoming leaves only the pages that link to the file, by its name or title, or whose text mentions finds.
 func (list *PageList) KeepIncoming(ctx context.Context, contents map[string]string, file, title string, mentions func(string) bool) error {
+	names := list.linkNames(file, title)
 	found := list.Pages[:0]
 	for _, page := range list.Pages {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		body := PageBody(contents[page.Path])
-		if mentions(body) || file != "" && linkLine(body, file, title) != "" {
+		if mentions(body) || file != "" && linkLine(body, file, names) != "" {
 			found = append(found, page)
 		}
 	}
@@ -341,16 +343,9 @@ func (list *PageList) KeepIncoming(ctx context.Context, contents map[string]stri
 // FileLinks resolves notebook links from the same scan used for asset IDs.
 func (list *PageList) FileLinks(ctx context.Context, contents map[string]string) (map[string][]string, error) {
 	files := make(map[string]bool, len(list.Pages)+len(list.Pictures))
-	names := make(map[string]string, 2*len(list.Pages))
+	names := list.linkNames("", "")
 	for _, page := range list.Pages {
-		file := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
-		files[file] = true
-		names[pageKey(strings.TrimSuffix(file, pageExtension))] = file
-	}
-	for _, page := range list.Pages {
-		if key := pageKey(strings.TrimSpace(page.Title)); names[key] == "" {
-			names[key] = strings.TrimPrefix(page.Path, notebookPagesDir+"/")
-		}
+		files[strings.TrimPrefix(page.Path, notebookPagesDir+"/")] = true
 	}
 	for _, picture := range list.Pictures {
 		files[picture.File] = true
@@ -365,11 +360,7 @@ func (list *PageList) FileLinks(ctx context.Context, contents map[string]string)
 		for _, link := range textLinks(PageBody(contents[page.Path])) {
 			file := link.file
 			if link.name != "" {
-				name, _, _ := strings.Cut(link.name, "|")
-				place, _, _ := strings.Cut(name, "#")
-				if file = names[pageKey(strings.TrimSpace(name))]; file == "" {
-					file = names[pageKey(strings.TrimSpace(place))]
-				}
+				file = names.file(link.name)
 			}
 			if file != own && files[file] && !slices.Contains(found, file) {
 				if total == maxNotebookLinks || len(found) == maxListedLinks {
@@ -460,13 +451,42 @@ func linkedFile(inAngles, bare string) string {
 	return norm.NFC.String(address)
 }
 
-// namesPage reports whether the name in [[name]] is the page with this file and title.
-func namesPage(name, file, title string) bool {
-	name, _, _ = strings.Cut(name, "|")
-	is := func(name string) bool {
-		name = norm.NFC.String(strings.TrimSpace(name))
-		return name != "" && (strings.EqualFold(name, title) || strings.EqualFold(name, strings.TrimSuffix(file, pageExtension)))
+// pageNames gives the file each name in [[name]] stands for. A file name goes before a title, and of two pages with the
+// same title the first in the list wins.
+type pageNames map[string]string
+
+// linkNames also knows the page a caller asks about, which may fall beyond the scan.
+func (list PageList) linkNames(file, title string) pageNames {
+	names := make(pageNames, 2*len(list.Pages)+2)
+	for _, page := range list.Pages {
+		file := strings.TrimPrefix(page.Path, notebookPagesDir+"/")
+		names[pageKey(strings.TrimSuffix(file, pageExtension))] = file
+	}
+	if name, ok := strings.CutSuffix(file, pageExtension); ok {
+		names[pageKey(name)] = file
+	}
+	for _, page := range list.Pages {
+		if key := pageKey(strings.TrimSpace(page.Title)); names[key] == "" {
+			names[key] = strings.TrimPrefix(page.Path, notebookPagesDir+"/")
+		}
+	}
+	if key := pageKey(strings.TrimSpace(title)); title != "" && names[key] == "" {
+		names[key] = file
+	}
+	return names
+}
+
+// file is empty when no page has the name.
+func (names pageNames) file(name string) string {
+	if name, _, _ = strings.Cut(name, "|"); strings.TrimSpace(name) == "" {
+		return ""
+	}
+	if file := names[pageKey(strings.TrimSpace(name))]; file != "" {
+		return file
 	}
 	place, _, _ := strings.Cut(name, "#")
-	return is(name) || is(place)
+	if strings.TrimSpace(place) == "" {
+		return ""
+	}
+	return names[pageKey(strings.TrimSpace(place))]
 }

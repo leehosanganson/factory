@@ -51,6 +51,15 @@ func TestPostgresLinksOfDatabaseNotes(t *testing.T) {
 	if got := names("linked_from=" + plan); !slices.Equal(got, []string{"page: By ID (note)", "page: By name (note)"}) {
 		t.Errorf("links to the note = %q", got)
 	}
+	// A file name goes before a title, as on the canvas.
+	write("beds.md", "# Beds\n")
+	beds := w.assetID(restjobs.AssetPage, openNotebook+"/beds.md")
+	if got := names("linked_from=" + beds); !slices.Equal(got, []string{"page: By name (note)"}) {
+		t.Errorf("links to the note with that file name = %q", got)
+	}
+	if got := names("linked_from=" + plan); !slices.Equal(got, []string{"page: By ID (note)"}) {
+		t.Errorf("links to the note with only that title = %q", got)
+	}
 	if got := names("linked_from=" + target); !slices.Equal(got, []string{"page: By ID (note)"}) {
 		t.Errorf("links to the ticket = %q", got)
 	}
@@ -58,7 +67,7 @@ func TestPostgresLinksOfDatabaseNotes(t *testing.T) {
 	for _, row := range w.assets(bobHere, "links=widget").Assets {
 		links[row.File] = row.Links
 	}
-	if !slices.Equal(links["id.md"], []string{plan, target}) || !slices.Equal(links["name.md"], []string{plan}) || links["code.md"] != nil {
+	if !slices.Equal(links["id.md"], []string{plan, target}) || !slices.Equal(links["name.md"], []string{beds}) || links["code.md"] != nil {
 		t.Errorf("links between assets = %q", links)
 	}
 	if w.assets(bobHere, "links=widget").Incomplete {
