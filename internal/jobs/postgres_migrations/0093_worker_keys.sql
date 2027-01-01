@@ -20,6 +20,11 @@ CREATE TABLE factory_worker_keys (
     removed_at TIMESTAMPTZ
 );
 CREATE UNIQUE INDEX factory_worker_keys_name ON factory_worker_keys(lower(worker_id));
+-- Every name, in lower case, that a Worker with the shared secret used for itself, so that no computer that joins gets it.
+CREATE TABLE factory_shared_workers (
+    name TEXT PRIMARY KEY NOT NULL CHECK (length(name) BETWEEN 1 AND 128),
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE factory_worker_join_tries (
     scope TEXT PRIMARY KEY NOT NULL,
     started_at TIMESTAMPTZ NOT NULL,

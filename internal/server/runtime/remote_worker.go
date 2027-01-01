@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -285,20 +284,19 @@ func remoteWorkerTransport(config restserver.RemoteWorkerConfig) (http.RoundTrip
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	if config.ServerCertificateFile != "" {
+		certificate, err := restserver.LoadCertificate(config.ServerCertificateFile)
+		if err != nil {
+			return nil, fmt.Errorf("server_certificate_file: %w", err)
+		}
+		transport.TLSClientConfig = restserver.PinnedTLS(certificate)
+	}
 	if config.ClientCertFile != "" {
 		certificate, err := restserver.LoadWorkerClientCertificate(config.ClientCertFile, config.ClientKeyFile)
 		if err != nil {
 			return nil, errors.New("client_cert_file and client_key_file must be a matching pair, and the key a private file of this account")
 		}
 		transport.TLSClientConfig.Certificates = []tls.Certificate{certificate}
-	}
-	if config.ServerCertificateFile != "" {
-		certificate, err := restserver.LoadCertificate(config.ServerCertificateFile)
-		if err != nil {
-			return nil, fmt.Errorf("server_certificate_file: %w", err)
-		}
-		transport.TLSClientConfig.RootCAs = x509.NewCertPool()
-		transport.TLSClientConfig.RootCAs.AddCert(certificate)
 	}
 	return transport, nil
 }

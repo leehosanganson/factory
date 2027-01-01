@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/server"
 )
 
 // A computer joins with a code that an admin made, and gets a key of its own. Every Worker request with that key is tied to
@@ -158,7 +160,7 @@ func createWorkerCode(h *Handler, c routeCall) {
 		return
 	}
 	shown := showWorkerCode(code)
-	command := "factory worker join " + address + " " + shown
+	command := "factory worker join " + restserver.ShellWord(address) + " " + shown
 	if certificate != "" {
 		command += " --certificate " + certificate
 	}
@@ -299,7 +301,7 @@ func joinWorker(h *Handler, c routeCall) {
 	}
 	busy := func() {
 		c.w.Header().Set("Retry-After", "60")
-		writeError(c.w, http.StatusTooManyRequests, "too_many_tries", "Too many tries. Wait 15 minutes, or ask for a new code.")
+		writeError(c.w, http.StatusTooManyRequests, "too_many_tries", "Too many tries. Wait 15 minutes, and then ask for a new code.")
 	}
 	select {
 	case h.joins <- struct{}{}:
@@ -310,7 +312,11 @@ func joinWorker(h *Handler, c routeCall) {
 	}
 	// What is not a code still counts as a wrong one.
 	code := cmp.Or(readWorkerCode(input.Code), strings.Repeat("-", workerCodeLength))
-	address := c.r.RemoteAddr
+	// Without the port, which is another one for each connection.
+	address, _, err := net.SplitHostPort(c.r.RemoteAddr)
+	if err != nil {
+		address = c.r.RemoteAddr
+	}
 	if h.config.RemoteWorkerAPI.ClientAddress != nil {
 		address = h.config.RemoteWorkerAPI.ClientAddress(c.r)
 	}
@@ -340,8 +346,8 @@ func joinedName(name string) string {
 	return cmp.Or(name, "computer")
 }
 
-// knownComputerNames are the computers this server knows without the database, in lower case: a computer with the shared
-// secret that never ran anything, and the names an admin gave.
+// knownComputerNames are more names, in lower case, that would be confusing for a new computer: those an admin gave, and the
+// computers of agents. The IDs that Workers use are in the store, which decides.
 func (h *Handler) knownComputerNames() map[string]bool {
 	known := map[string]bool{}
 	h.harness.mu.Lock()
@@ -432,12 +438,12 @@ func workerMaySay(w http.ResponseWriter, r *http.Request, body []byte) bool {
 		return true
 	}
 	ids := slices.DeleteFunc(append(named.Former, named.WorkerID), func(id string) bool { return !remoteWorkerIDPattern.MatchString(id) })
-	joined, err := caller.store.WorkersJoined(r.Context(), ids)
+	free, err := caller.store.NameSharedWorker(r.Context(), ids)
 	if err != nil {
 		workerKeysAway(w)
 		return false
 	}
-	return !joined || refused()
+	return free || refused()
 }
 
 // ranByCaller leaves those jobs that the computer of this request ran. With the shared secret it leaves all.
@@ -449,8 +455,8 @@ func ranByCaller(r *http.Request, jobs []string) ([]string, error) {
 	return caller.store.JobsOfWorker(r.Context(), caller.joined, jobs)
 }
 
-// limitFolderReport takes out of a joined computer's report what is not its own to say: results of jobs it did not run, and
-// folders with the name of one that another computer has now. It answers a failed request itself.
+// limitFolderReport takes out of a joined computer's report the results of jobs it did not run. What it says of a folder that
+// another computer has now is taken out by folderRegistry.sync. It answers a failed request itself.
 func (h *Handler) limitFolderReport(w http.ResponseWriter, r *http.Request, request *folderSyncRequest) bool {
 	caller := callerOf(r)
 	if caller.joined == "" {
@@ -466,11 +472,6 @@ func (h *Handler) limitFolderReport(w http.ResponseWriter, r *http.Request, requ
 		return false
 	}
 	request.Published = slices.DeleteFunc(request.Published, func(published folderPublishedDTO) bool { return !slices.Contains(ran, published.JobID) })
-	h.folders.mu.Lock()
-	defer h.folders.mu.Unlock()
-	request.Projects = slices.DeleteFunc(request.Projects, func(project FolderProject) bool {
-		holder, _ := h.folders.holderLocked(project.Name)
-		return holder != "" && holder != caller.joined
-	})
+	request.ownFoldersOnly = true
 	return true
 }

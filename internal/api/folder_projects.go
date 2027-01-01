@@ -396,6 +396,8 @@ type folderSyncRequest struct {
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
 	WebResearch     bool `json:"web_research,omitempty"`
+	// ownFoldersOnly leaves out the folders that another computer has now.
+	ownFoldersOnly bool
 }
 
 // folderPublishedDTO names a job whose result is now a branch in a project.
@@ -439,6 +441,13 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 		if now.Sub(report.at) > folderReportTTL {
 			delete(f.workers, id)
 		}
+	}
+	// Under the same lock as the record below, so of two computers that tell of a new folder at once, one has it.
+	if req.ownFoldersOnly {
+		req.Projects = slices.DeleteFunc(req.Projects, func(project FolderProject) bool {
+			holder, _ := f.holderLocked(project.Name)
+			return holder != "" && holder != req.WorkerID
+		})
 	}
 	report := workerFolderReport{at: now, bootID: req.BootID, projects: req.Projects, truncated: req.Truncated}
 	for _, project := range req.Projects {

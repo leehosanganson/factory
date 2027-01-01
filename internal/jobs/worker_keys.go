@@ -33,8 +33,9 @@ const (
 
 	workerKeyTimeout = 5 * time.Second
 
-	// Wrong codes within joinTriesWindow. The first two limits do not count for a code whose first group is that of a code
-	// that exists, so nobody can use them up for a person with a new code. Such a code has a limit of its own.
+	// Wrong codes within joinTriesWindow. At its own limit an address gets no more answers, not even with a good code. At the
+	// limit over all a good code still works, so strangers cannot lock out a person with a new code. maxWrongPerCode ends a
+	// code that many addresses guess at.
 	joinTriesWindow     = "15 minutes"
 	maxWrongPerAddress  = 10
 	maxWrongOverAll     = 200
@@ -84,8 +85,9 @@ type WorkerKeyStore interface {
 	JoinWorker(ctx context.Context, join WorkerJoin) (string, error)
 	// WorkerKeyOwner returns the computer with this key, or ErrNotFound, also after it was removed.
 	WorkerKeyOwner(ctx context.Context, keyHash string) (string, error)
-	// WorkersJoined reports whether one of the IDs belongs to a computer with its own key, or did.
-	WorkersJoined(ctx context.Context, ids []string) (bool, error)
+	// NameSharedWorker keeps the IDs for a Worker with the shared secret, so that no computer that joins gets them. It
+	// returns false when one of them belongs to a computer with its own key, or did.
+	NameSharedWorker(ctx context.Context, ids []string) (bool, error)
 	JoinedWorkers(ctx context.Context) ([]JoinedWorker, error)
 	RemoveJoinedWorker(ctx context.Context, id string) error
 	// JobsOfWorker returns those of the jobs that the computer ran.
@@ -111,8 +113,8 @@ func (s *PostgresStore) workerKeysTx(ctx context.Context, change func(context.Co
 	defer tx.Rollback()
 	result := change(ctx, tx)
 	// A refused code is counted, so its transaction is kept.
-	if result != nil && !errors.Is(result, ErrWorkerCodeRefused) {
-		for _, known := range []error{ErrWorkerCodesFull, ErrWorkerCodeLimited, ErrInvalidInput, ErrNotFound} {
+	if result != nil && !errors.Is(result, ErrWorkerCodeRefused) && !errors.Is(result, ErrWorkerCodeLimited) {
+		for _, known := range []error{ErrWorkerCodesFull, ErrInvalidInput, ErrNotFound} {
 			if errors.Is(result, known) {
 				return known
 			}
@@ -171,26 +173,26 @@ func (s *PostgresStore) JoinWorker(ctx context.Context, join WorkerJoin) (id str
 		return "", ErrInvalidInput
 	}
 	err = s.workerKeysTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		// Before anybody looks for the code, so that the answer says nothing about it.
+		if limited, err := addressLimited(ctx, tx, join.Address); err != nil {
+			return err
+		} else if limited {
+			return ErrWorkerCodeLimited
+		}
 		var codeID, hash, used, maker string
 		var wrong int
 		var open bool
 		// The lock lets one of two computers with the same code go first.
 		err := tx.QueryRowContext(ctx, `SELECT id,code_hash,coalesce(worker_id,''),created_by,wrong,expires_at>clock_timestamp() FROM factory_worker_codes WHERE prefix=$1 FOR UPDATE`, join.Prefix).
 			Scan(&codeID, &hash, &used, &maker, &wrong, &open)
-		if errors.Is(err, sql.ErrNoRows) {
-			return countWrongCode(ctx, tx, join.Address)
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if wrong >= maxWrongPerCode {
-			return ErrWorkerCodeLimited
+		if err != nil || wrong >= maxWrongPerCode {
+			return countWrongCode(ctx, tx, join.Address, "")
 		}
 		if subtle.ConstantTimeCompare([]byte(hash), []byte(join.CodeHash)) != 1 {
-			if _, err := tx.ExecContext(ctx, `UPDATE factory_worker_codes SET wrong=wrong+1 WHERE id=$1`, codeID); err != nil {
-				return err
-			}
-			return ErrWorkerCodeRefused
+			return countWrongCode(ctx, tx, join.Address, codeID)
 		}
 		if used != "" {
 			// The computer asks again because the answer did not arrive.
@@ -199,13 +201,13 @@ func (s *PostgresStore) JoinWorker(ctx context.Context, join WorkerJoin) (id str
 				return err
 			}
 			if !same || !open {
-				return ErrWorkerCodeRefused
+				return countWrongCode(ctx, tx, join.Address, codeID)
 			}
 			id = used
 			return nil
 		}
 		if !open {
-			return ErrWorkerCodeRefused
+			return countWrongCode(ctx, tx, join.Address, codeID)
 		}
 		if id, err = freeWorkerName(ctx, tx, join); err != nil {
 			return err
@@ -222,8 +224,16 @@ func (s *PostgresStore) JoinWorker(ctx context.Context, join WorkerJoin) (id str
 	return id, nil
 }
 
-// countWrongCode counts a code that nobody made, for its sender and for all.
-func countWrongCode(ctx context.Context, tx *sql.Tx, address string) error {
+// addressLimited reports whether an address sent too many wrong codes.
+func addressLimited(ctx context.Context, tx *sql.Tx, address string) (limited bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_worker_join_tries WHERE scope=$1 AND wrong>=$2 AND started_at>=clock_timestamp()-interval '`+joinTriesWindow+`')`,
+		"address "+address, maxWrongPerAddress).Scan(&limited)
+	return limited, err
+}
+
+// countWrongCode counts a code that does not work, for its sender, for all, and for the waiting code codeID that it began
+// like, if there is one. What it answers does not depend on codeID, so nobody learns whether such a code exists.
+func countWrongCode(ctx context.Context, tx *sql.Tx, address, codeID string) error {
 	// One lock for all makes the count exact, and keeps two senders from waiting for each other.
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('factory_worker_join_tries'))`); err != nil {
 		return err
@@ -231,29 +241,42 @@ func countWrongCode(ctx context.Context, tx *sql.Tx, address string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM factory_worker_join_tries WHERE started_at<clock_timestamp()-interval '`+joinTriesWindow+`'`); err != nil {
 		return err
 	}
-	var limited bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_worker_join_tries WHERE scope=$1 AND wrong>=$2 OR scope=$3 AND wrong>=$4)`,
-		"address "+address, maxWrongPerAddress, allAddresses, maxWrongOverAll).Scan(&limited); err != nil {
+	if limited, err := addressLimited(ctx, tx, address); err != nil {
+		return err
+	} else if limited {
+		return ErrWorkerCodeLimited
+	}
+	var full bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_worker_join_tries WHERE scope=$1 AND wrong>=$2)`, allAddresses, maxWrongOverAll).Scan(&full); err != nil {
 		return err
 	}
-	if limited {
-		return ErrWorkerCodeLimited
+	if full && codeID == "" {
+		return ErrWorkerCodeLimited // Without a new row, so that many senders cannot fill the table.
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO factory_worker_join_tries(scope,started_at,wrong) VALUES($1,clock_timestamp(),1),($2,clock_timestamp(),1)
  ON CONFLICT(scope) DO UPDATE SET wrong=factory_worker_join_tries.wrong+1`, "address "+address, allAddresses); err != nil {
 		return err
 	}
+	if codeID != "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE factory_worker_codes SET wrong=wrong+1 WHERE id=$1`, codeID); err != nil {
+			return err
+		}
+	}
+	if full {
+		return ErrWorkerCodeLimited
+	}
 	return ErrWorkerCodeRefused
 }
 
 // freeWorkerName gives the first computer with a name that name, and the next ones a number. A name that a Worker with the
-// shared secret used for any work is taken too.
+// shared secret used is taken too: see NameSharedWorker, which takes the same lock.
 func freeWorkerName(ctx context.Context, tx *sql.Tx, join WorkerJoin) (string, error) {
 	if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_worker_keys IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return "", err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT name FROM (
  SELECT lower(worker_id) AS name FROM factory_worker_keys
+ UNION SELECT name FROM factory_shared_workers
  UNION SELECT lower(worker_id) FROM factory_rest_attempt_history
  UNION SELECT lower(worker_id) FROM factory_deliveries
  UNION SELECT lower(worker_id) FROM factory_project_check_problems) used
@@ -299,18 +322,45 @@ func (s *PostgresStore) WorkerKeyOwner(ctx context.Context, keyHash string) (str
 	return id, nil
 }
 
-func (s *PostgresStore) WorkersJoined(ctx context.Context, ids []string) (joined bool, err error) {
+func (s *PostgresStore) NameSharedWorker(ctx context.Context, ids []string) (free bool, err error) {
 	if len(ids) == 0 {
-		return false, nil
+		return true, nil
 	}
 	names := make([]string, len(ids))
 	for i, id := range ids {
 		names[i] = strings.ToLower(id)
 	}
+	slices.Sort(names)
+	names = slices.Compact(names)
 	err = s.workerKeysTx(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_worker_keys WHERE lower(worker_id)=ANY($1))`, names).Scan(&joined)
+		joined := func() (joined bool, err error) {
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_worker_keys WHERE lower(worker_id)=ANY($1))`, names).Scan(&joined)
+			return joined, err
+		}
+		taken, err := joined()
+		if err != nil || taken {
+			return err
+		}
+		var known int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM factory_shared_workers WHERE name=ANY($1)`, names).Scan(&known); err != nil {
+			return err
+		}
+		if known < len(names) {
+			// Only the first time. A computer that joins chooses its name under this lock, so one of the two is first.
+			if _, err := tx.ExecContext(ctx, `LOCK TABLE factory_worker_keys IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+				return err
+			}
+			if taken, err = joined(); err != nil || taken {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO factory_shared_workers(name) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING`, names); err != nil {
+				return err
+			}
+		}
+		free = true
+		return nil
 	})
-	return joined, err
+	return free && err == nil, err
 }
 
 func (s *PostgresStore) JoinedWorkers(ctx context.Context) ([]JoinedWorker, error) {

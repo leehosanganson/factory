@@ -2,6 +2,7 @@ package restserver
 
 import (
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -13,6 +14,19 @@ import (
 func Fingerprint(certificate *x509.Certificate) string {
 	sum := sha256.Sum256(certificate.Raw)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// PinnedTLS trusts one certificate and nothing else: the server must show it as its own, and it must fit the address and the
+// clock as any other. Without the first rule, a certificate that the pinned one signed would do too.
+func PinnedTLS(certificate *x509.Certificate) *tls.Config {
+	roots := x509.NewCertPool()
+	roots.AddCert(certificate)
+	return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots, VerifyConnection: func(state tls.ConnectionState) error {
+		if len(state.PeerCertificates) == 0 || !state.PeerCertificates[0].Equal(certificate) {
+			return &tls.CertificateVerificationError{UnverifiedCertificates: state.PeerCertificates, Err: errors.New("the server shows another certificate than the one it is known by")}
+		}
+		return nil
+	}}
 }
 
 // LoadCertificate reads the first certificate of a PEM file.

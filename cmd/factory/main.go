@@ -498,7 +498,7 @@ func printCommandHelp(out io.Writer, args []string) {
 			{"factory worker join <address> <code> [--certificate <fingerprint>] [--no-sandbox]", "Let this computer work for a Factory server, with the line that an admin of it made."},
 			{"factory worker install [--compose-dir <folder>] [--no-sandbox]", "Install or update a Linux user service, for Compose or after factory worker join. Build with make build. Only --no-sandbox gives agents full account access."},
 			{"factory worker status [--json]", "Check the host Worker. Success means connected."},
-			{"factory worker uninstall", "Remove the user service, not your projects or logins."},
+			{"factory worker uninstall", "Remove the user service, or what factory worker join wrote, not your projects or logins."},
 			{"factory worker --config <absolute-path>", "Start a PostgreSQL-backed worker without an HTTP listener."}, {"factory worker remote --config <absolute-path>", "Start a standalone HTTP-polling worker without PostgreSQL access."}}
 		paragraphs = []string{"The direct worker uses a worker-mode server JSON config and shared PostgreSQL persistence. Worker mode supports PostgreSQL workers; caller API credentials are not required. The remote worker uses a separate strict config with a Controller URL, shared credential file, worker identity, trusted repository roots, and local harness profiles. Remote HTTP is restricted to localhost; use HTTPS for all other Controller URLs. The direct worker requires matching limits.workers."}
 	case "implement":

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
@@ -23,6 +24,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/server"
@@ -106,6 +108,60 @@ func (w workerService) certificate() string {
 	return filepath.Join(filepath.Dir(w.config), "server.crt")
 }
 
+// joining is what a join keeps until its files are in place. The server may have taken the key although its answer got lost,
+// so the same line must send the same key again.
+type joining struct {
+	// Line is a hash of the address and the code. Another code needs another key.
+	Line string `json:"line"`
+	Key  string `json:"key"`
+	// Writing is set while the setup files are put in place, so all that is there belongs to this join.
+	Writing bool `json:"writing"`
+}
+
+func (w workerService) pending() string { return filepath.Join(filepath.Dir(w.secret), "joining") }
+
+// pendingJoin is empty when no join was stopped before its end.
+func (w workerService) pendingJoin() (pending joining) {
+	if secret, err := restserver.LoadWebhookSecret(w.pending()); err == nil && json.Unmarshal(secret.Value(), &pending) != nil {
+		return joining{}
+	}
+	return pending
+}
+
+func (w workerService) keepPending(pending joining) error {
+	body, err := json.Marshal(pending)
+	if err != nil {
+		return err
+	}
+	file := workerFile{path: w.pending(), data: body}
+	if err := file.stage(true); err != nil {
+		return errors.Join(err, file.finish(true))
+	}
+	err = w.rename(file.temp, file.path)
+	file.replaced = err == nil
+	return errors.Join(err, file.finish(err != nil))
+}
+
+// lockJoin lets one join at a time run on this computer. The lock ends with the process, also when that is killed.
+func (w workerService) lockJoin() (func(), error) {
+	path := filepath.Join(w.state, "factory", "worker-join.lock")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		file.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, errors.New("another factory worker join is running on this computer; wait until it is done")
+		}
+		return nil, err
+	}
+	return func() { file.Close() }, nil
+}
+
 // joined returns the setup of a computer that joined with a code. Any other setup, or none, is not an error.
 func (w workerService) joined() (restserver.RemoteWorkerConfig, []byte, bool, error) {
 	secret, err := restserver.LoadWebhookSecret(w.secret)
@@ -114,12 +170,18 @@ func (w workerService) joined() (restserver.RemoteWorkerConfig, []byte, bool, er
 	}
 	cfg, err := restserver.LoadRemoteWorkerConfig(w.config)
 	if err != nil {
-		return cfg, nil, false, fmt.Errorf("correct or delete %s: %w", w.config, err)
+		return cfg, nil, false, fmt.Errorf("correct %s, or remove this computer's setup with factory worker uninstall and join again: %w", w.config, err)
 	}
 	return cfg, secret.Value(), cfg.SharedSecretFile == w.secret, nil
 }
 
 func (w workerService) join(join joinRequest) error {
+	unlock, err := w.lockJoin()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	pending := w.pendingJoin()
 	old, key, joined, err := w.joined()
 	if err != nil {
 		return err
@@ -128,17 +190,19 @@ func (w workerService) join(join joinRequest) error {
 		ctx, cancel := context.WithTimeout(context.Background(), workerJoinTimeout)
 		defer cancel()
 		status, err := serverruntime.ProbeWorker(ctx, old, key)
+		const wayOut = "nothing was changed. If that server is gone or has a new certificate, run factory worker uninstall and join again"
 		switch {
 		case err != nil:
-			return fmt.Errorf("this computer already joined %s as %q, which does not answer now; nothing was changed", old.ControllerBaseURL, old.WorkerID)
+			return fmt.Errorf("this computer already joined %s as %q, which does not answer now; %s", old.ControllerBaseURL, old.WorkerID, wayOut)
 		case status == http.StatusNoContent:
+			_ = os.Remove(w.pending())
 			fmt.Fprintf(w.out, "This computer already joined %s as %q. Nothing was changed.\n", old.ControllerBaseURL, old.WorkerID)
 			return nil
 		case status != http.StatusUnauthorized:
-			return fmt.Errorf("this computer already joined %s as %q, which answers with HTTP %d now; nothing was changed", old.ControllerBaseURL, old.WorkerID, status)
+			return fmt.Errorf("this computer already joined %s as %q, which answers with HTTP %d now; %s", old.ControllerBaseURL, old.WorkerID, status, wayOut)
 		}
 		fmt.Fprintf(w.out, "The key of this computer for %s does not work any more. It gets a new one, and its Worker files are replaced.\n", old.ControllerBaseURL)
-	} else {
+	} else if !pending.Writing {
 		for _, path := range []string{w.config, w.secret, w.certificate()} {
 			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 				return fmt.Errorf("this computer already has another Worker setup in %s; nothing was changed. Remove it with factory worker uninstall, or move the file away, and try again", path)
@@ -166,7 +230,12 @@ func (w workerService) join(join joinRequest) error {
 	if err := makeCheckout(checkout); err != nil {
 		return err
 	}
-	key = newWorkerKey()
+	line := sha256.Sum256([]byte(join.address + "\n" + join.code))
+	again := pending.Line == hex.EncodeToString(line[:]) && isJoinedKey([]byte(pending.Key))
+	if !again {
+		pending.Line, pending.Key = hex.EncodeToString(line[:]), string(newWorkerKey())
+	}
+	key = []byte(pending.Key)
 	if err := w.saveJoined(cfg, key, nil, true); err != nil {
 		return err
 	}
@@ -175,19 +244,54 @@ func (w workerService) join(join joinRequest) error {
 		return err
 	}
 	defer client.CloseIdleConnections()
-	if cfg.WorkerID, err = sendJoin(client, join, key); err != nil {
+	if err := w.keepPending(pending); err != nil {
 		return err
 	}
-	if err := w.saveJoined(cfg, key, certificate, false); err != nil {
-		return fmt.Errorf("Factory knows this computer as %q now, but its files could not be written: %w. Ask an admin to remove it, and join with a new code", cfg.WorkerID, err)
+	var lost bool
+	if cfg.WorkerID, lost, err = w.sendJoin(client, join, key); err != nil {
+		if lost && !errors.Is(err, errCodeRefused) && !errors.Is(err, errTooManyTries) {
+			return fmt.Errorf("%w. The server may have added this computer already, so run the same line again while the code works", err)
+		}
+		if !pending.Writing {
+			_ = os.Remove(w.pending())
+		}
+		if again || lost {
+			return fmt.Errorf("%w. If an earlier try added this computer to Factory, an admin can remove it there", err)
+		}
+		return err
 	}
+	pending.Writing = true
+	if err := w.keepPending(pending); err != nil {
+		return w.notWritten(cfg, err)
+	}
+	if err := w.saveJoined(cfg, key, certificate, false); err != nil {
+		pending.Writing = false // All is as it was before.
+		return w.notWritten(cfg, errors.Join(err, w.keepPending(pending)))
+	}
+	_ = os.Remove(w.pending())
 	fmt.Fprintf(w.out, "Joined %s as %q.\n\n", join.address, cfg.WorkerID)
 	w.sayAgents(cfg)
 	if runtime.GOOS == "linux" {
+		if w.serviceRuns() {
+			fmt.Fprintln(w.out, "\nThe Worker service of this computer is on, so it works for this server again, with the new key. Look at it with: factory worker status")
+			return nil
+		}
 		fmt.Fprintln(w.out, "\nStart it now and after every restart: factory worker install")
 	}
-	fmt.Fprintf(w.out, "Start it only now: factory worker remote --config %s\n", w.config)
+	fmt.Fprintf(w.out, "Start it only now: factory worker remote --config %s\n", restserver.ShellWord(w.config))
 	return nil
+}
+
+func (w workerService) notWritten(cfg restserver.RemoteWorkerConfig, err error) error {
+	return fmt.Errorf("Factory knows this computer as %q now, but its files could not be written: %w. Correct that, and run the same line again while the code works", cfg.WorkerID, err)
+}
+
+// serviceRuns reports whether systemd runs the Worker, or starts it again and again because its old key was refused.
+func (w workerService) serviceRuns() bool {
+	info, err := w.systemctl("show", "--property=ActiveState", workerUnit)
+	return err == nil && slices.ContainsFunc(strings.Split(info, "\n"), func(line string) bool {
+		return line == "ActiveState=active" || line == "ActiveState=activating" || line == "ActiveState=reloading"
+	})
 }
 
 func (w workerService) sayAgents(cfg restserver.RemoteWorkerConfig) {
@@ -257,15 +361,16 @@ func makeCheckout(path string) error {
 	return os.Rename(half, path)
 }
 
-// saveJoined writes the config, the key and the server's certificate, or only tries whether it can.
+// saveJoined writes the server's certificate, the config and the key, or only tries whether it can. The key is last: with it
+// the setup counts, so one that was stopped halfway never does.
 func (w workerService) saveJoined(cfg restserver.RemoteWorkerConfig, key, certificate []byte, try bool) (err error) {
 	body, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
 	}
-	files := []workerFile{{path: w.secret, data: key}, {path: w.config, data: body}}
+	files := []workerFile{{path: w.config, data: body}, {path: w.secret, data: key}}
 	if cfg.ServerCertificateFile != "" {
-		files = append(files, workerFile{path: w.certificate(), data: certificate})
+		files = append([]workerFile{{path: w.certificate(), data: certificate}}, files...)
 	}
 	defer func() {
 		rollback := err != nil
@@ -278,7 +383,7 @@ func (w workerService) saveJoined(cfg restserver.RemoteWorkerConfig, key, certif
 			return err
 		}
 	}
-	if _, err := restserver.LoadRemoteWorkerConfig(files[1].temp); err != nil {
+	if _, err := restserver.LoadRemoteWorkerConfig(files[len(files)-2].temp); err != nil {
 		return err
 	}
 	if try {
@@ -293,20 +398,20 @@ func (w workerService) saveJoined(cfg restserver.RemoteWorkerConfig, key, certif
 	return nil
 }
 
-func joinClient(roots *x509.CertPool) *http.Client {
+func joinClient(trust *tls.Config) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}
+	transport.TLSClientConfig = trust
 	return &http.Client{Transport: transport, Timeout: workerJoinTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 // trustServer returns a client for the server, and the server's certificate when a fingerprint names it. Checking is never
 // off: the first connection trusts no certificate at all, so it ends before anything is sent, and the error has the
-// certificates that the server showed. The one with the fingerprint is then the only one that the client trusts.
+// certificates that the server showed. The first is the server's own. When it has the fingerprint, the client trusts only that.
 func trustServer(join joinRequest) (*http.Client, []byte, error) {
 	if join.certificate == "" {
-		return joinClient(nil), nil, nil
+		return joinClient(&tls.Config{MinVersion: tls.VersionTLS12}), nil, nil
 	}
-	first := joinClient(x509.NewCertPool())
+	first := joinClient(&tls.Config{MinVersion: tls.VersionTLS12, RootCAs: x509.NewCertPool()})
 	defer first.CloseIdleConnections()
 	response, err := first.Get(join.address)
 	if err == nil {
@@ -317,12 +422,8 @@ func trustServer(join joinRequest) (*http.Client, []byte, error) {
 	if !errors.As(err, &shown) {
 		return nil, nil, notReached(join.address, err)
 	}
-	for _, certificate := range shown.UnverifiedCertificates {
-		if restserver.Fingerprint(certificate) == join.certificate {
-			roots := x509.NewCertPool()
-			roots.AddCert(certificate)
-			return joinClient(roots), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.Raw}), nil
-		}
+	if certificates := shown.UnverifiedCertificates; len(certificates) > 0 && restserver.Fingerprint(certificates[0]) == join.certificate {
+		return joinClient(restserver.PinnedTLS(certificates[0])), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificates[0].Raw}), nil
 	}
 	return nil, nil, fmt.Errorf("the certificate of %s is not the one in the line from Factory. Somebody could be between this computer and the server, or the certificate was renewed. Nothing was sent. Make a new line in Factory and try again", join.address)
 }
@@ -348,27 +449,57 @@ func notReached(address string, err error) error {
 	return fmt.Errorf("%s does not answer: %w. Check the address, and that this computer can reach the server", address, err)
 }
 
-// sendJoin trades the code for the key and returns the name this computer got.
-func sendJoin(client *http.Client, join joinRequest, key []byte) (string, error) {
+// joinTries is how often the code is sent while no clear answer comes.
+const joinTries = 4
+
+// sendJoin trades the code for the key and returns the name this computer got. lost says that the server may have done so
+// although no answer came: the same code with the same key then gives the same name.
+func (w workerService) sendJoin(client *http.Client, join joinRequest, key []byte) (id string, lost bool, err error) {
 	name, _ := os.Hostname()
 	body, err := json.Marshal(map[string]string{"code": join.code, "key": string(key), "name": name[:min(len(name), 253)]})
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	var response *http.Response
-	// The same code with the same key gives the same answer again, so a lost answer costs nothing.
-	for try := range 2 {
-		response, err = client.Post(join.address+"/v1/worker/join", "application/json", bytes.NewReader(body))
-		var refused *tls.CertificateVerificationError
-		if err == nil || errors.As(err, &refused) || try > 0 {
+	for try := range joinTries {
+		if try > 0 {
+			if try == 1 {
+				fmt.Fprintf(w.out, "%s gave no clear answer. Trying again.\n", join.address)
+			}
+			w.pause(time.Second << (try - 1))
+		}
+		var again bool
+		id, again, err = postJoin(client, join.address, body)
+		lost = lost || again
+		if err == nil || !again && !(lost && notConnected(err)) {
 			break
 		}
 	}
+	return id, lost, err
+}
+
+// notConnected reports that a request could not be sent at all.
+func notConnected(err error) bool {
+	var failed *net.OpError
+	return errors.As(err, &failed) && failed.Op == "dial"
+}
+
+var (
+	errCodeRefused  = errors.New("the code is wrong, was already used, or is older than 15 minutes. Make a new one in Factory")
+	errTooManyTries = errors.New("there were too many wrong codes. Wait 15 minutes, and then make a new one in Factory")
+)
+
+// postJoin sends the code once. again says that the server may have taken it although this is no answer.
+func postJoin(client *http.Client, address string, body []byte) (id string, again bool, err error) {
+	response, err := client.Post(address+"/v1/worker/join", "application/json", bytes.NewReader(body))
 	if err != nil {
-		return "", notReached(join.address, err)
+		var refused *tls.CertificateVerificationError
+		return "", !errors.As(err, &refused) && !notConnected(err), notReached(address, err)
 	}
 	defer response.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	data, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	if err != nil {
+		return "", true, notReached(address, err)
+	}
 	var answer struct {
 		WorkerID string `json:"worker_id"`
 		Error    struct {
@@ -376,16 +507,16 @@ func sendJoin(client *http.Client, join joinRequest, key []byte) (string, error)
 		} `json:"error"`
 	}
 	known := json.Unmarshal(data, &answer) == nil
-	switch {
-	case response.StatusCode == http.StatusOK && known && answer.WorkerID != "":
-		return answer.WorkerID, nil
+	switch status := response.StatusCode; {
+	case status == http.StatusOK && known && answer.WorkerID != "":
+		return answer.WorkerID, false, nil
 	case answer.Error.Code == "code_refused":
-		return "", errors.New("the code is wrong, was already used, or is older than 15 minutes. Make a new one in Factory")
+		return "", false, errCodeRefused
 	case answer.Error.Code == "too_many_tries":
-		return "", errors.New("there were too many wrong codes. Wait 15 minutes, or make a new one in Factory")
-	case response.StatusCode == http.StatusServiceUnavailable:
-		return "", fmt.Errorf("%s is not ready now. Try the same line again in a minute", join.address)
+		return "", false, errTooManyTries
+	case status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout:
+		return "", true, fmt.Errorf("%s is not ready now (HTTP %d)", address, status)
 	default:
-		return "", fmt.Errorf("%s answered with HTTP %d. It is no Factory server that takes computers, it is an older version, or its proxy does not let /v1/worker through", join.address, response.StatusCode)
+		return "", false, fmt.Errorf("%s answered with HTTP %d. It is no Factory server that takes computers, it is an older version, or its proxy does not let /v1/worker through", address, status)
 	}
 }

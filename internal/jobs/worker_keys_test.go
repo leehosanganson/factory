@@ -77,7 +77,9 @@ func TestPostgresOneOfManyComputersGetsACode(t *testing.T) {
 	for i := range 16 {
 		store := []*PostgresStore{first, second}[i%2]
 		wait.Go(func() {
-			_, err := store.JoinWorker(context.Background(), joinAs("AAAA", testHash("a"), fmt.Sprintf("%064x", i), "mini"))
+			join := joinAs("AAAA", testHash("a"), fmt.Sprintf("%064x", i), "mini")
+			join.Address = fmt.Sprint("computer ", i)
+			_, err := store.JoinWorker(context.Background(), join)
 			lock.Lock()
 			defer lock.Unlock()
 			if err == nil {
@@ -180,8 +182,8 @@ func TestPostgresAKeyStopsInEveryServerProcess(t *testing.T) {
 		t.Fatalf("after the removal: %q %q", owner(0), owner(1))
 	}
 	for id, want := range map[string]bool{"mini": true, "MINI": true, "desk": true, "other": false} {
-		if joined, err := second.WorkersJoined(ctx, []string{"x", id}); err != nil || joined != want {
-			t.Errorf("%s joined: %v, %v", id, joined, err)
+		if free, err := second.NameSharedWorker(ctx, []string{"x", id}); err != nil || free == want {
+			t.Errorf("%s for a shared Worker: %v, %v", id, free, err)
 		}
 	}
 	workers, err := second.JoinedWorkers(ctx)
@@ -215,26 +217,122 @@ func TestPostgresWrongCodesAreLimitedButNeverLockANewCode(t *testing.T) {
 	if err := try("new", "XXXX", testHash("a")); !errors.Is(err, ErrWorkerCodeLimited) {
 		t.Fatalf("over all: %v", err)
 	}
-	// The limits are used up, also for this address, and a new code still works.
+	// The limit over all is used up, and a new code still works.
 	keepWorkerCode(t, store, "AAAA", testHash("a"))
-	if err := try("one", "AAAA", testHash("a")); err != nil {
+	if err := try("new", "AAAA", testHash("a")); err != nil {
 		t.Fatalf("a new code: %v", err)
-	}
-	// Who guesses on with the first group of a code stops only that code.
-	keepWorkerCode(t, store, "BBBB", testHash("b"))
-	for range maxWrongPerCode {
-		if err := try("one", "BBBB", testHash("c")); !errors.Is(err, ErrWorkerCodeRefused) {
-			t.Fatal(err)
-		}
-	}
-	if err := try("one", "BBBB", testHash("b")); !errors.Is(err, ErrWorkerCodeLimited) {
-		t.Fatalf("a guessed code: %v", err)
 	}
 	if _, err := store.db.Exec(`UPDATE factory_worker_join_tries SET started_at=started_at-interval '16 minutes'`); err != nil {
 		t.Fatal(err)
 	}
 	if err := try("one", "XXXX", testHash("a")); !errors.Is(err, ErrWorkerCodeRefused) {
 		t.Fatalf("after the window: %v", err)
+	}
+}
+
+// Who guesses learns nothing from the answers: they are the same for a code that begins like a real one.
+func TestPostgresAGuessCountsTheSameForACodeThatExists(t *testing.T) {
+	store := postgresTicketStore(t)
+	try := func(address, prefix, code string) error {
+		join := joinAs(prefix, code, testHash("9"), "mini")
+		join.Address = address
+		_, err := store.JoinWorker(context.Background(), join)
+		return err
+	}
+	counted := func(scope string) (wrong int) {
+		t.Helper()
+		if err := store.db.QueryRow(`SELECT coalesce(max(wrong),0) FROM factory_worker_join_tries WHERE scope=$1`, scope).Scan(&wrong); err != nil {
+			t.Fatal(err)
+		}
+		return wrong
+	}
+	onCode := func() (wrong int) {
+		t.Helper()
+		if err := store.db.QueryRow(`SELECT wrong FROM factory_worker_codes WHERE prefix='AAAA'`).Scan(&wrong); err != nil {
+			t.Fatal(err)
+		}
+		return wrong
+	}
+	keepWorkerCode(t, store, "AAAA", testHash("a"))
+	for range maxWrongPerAddress {
+		if err := try("one", "AAAA", testHash("c")); !errors.Is(err, ErrWorkerCodeRefused) {
+			t.Fatal(err)
+		}
+	}
+	if counted("address one") != maxWrongPerAddress || counted(allAddresses) != maxWrongPerAddress {
+		t.Fatalf("counted %d for the address and %d over all", counted("address one"), counted(allAddresses))
+	}
+	for name, err := range map[string]error{"a wrong code like a real one": try("one", "AAAA", testHash("c")), "a code like none": try("one", "XXXX", testHash("c")), "the good code": try("one", "AAAA", testHash("a"))} {
+		if !errors.Is(err, ErrWorkerCodeLimited) {
+			t.Errorf("at the limit of the address, %s: %v", name, err)
+		}
+	}
+	for range maxWrongPerCode {
+		_ = try("one", "AAAA", testHash("c"))
+	}
+	if onCode() != maxWrongPerAddress {
+		t.Errorf("one address used up %d tries of the code", onCode())
+	}
+	// At the limit over all, both answers are the same too, and the good code works.
+	if _, err := store.db.Exec(`UPDATE factory_worker_join_tries SET wrong=$1 WHERE scope=$2`, maxWrongOverAll, allAddresses); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"AAAA", "XXXX"} {
+		if err := try("two", prefix, testHash("c")); !errors.Is(err, ErrWorkerCodeLimited) {
+			t.Errorf("%s at the limit over all: %v", prefix, err)
+		}
+	}
+	if err := try("two", "AAAA", testHash("a")); err != nil {
+		t.Errorf("the good code: %v", err)
+	}
+	// A used code counts like a wrong one.
+	if _, err := store.db.Exec(`DELETE FROM factory_worker_join_tries`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.JoinWorker(context.Background(), joinAs("AAAA", testHash("a"), testHash("8"), "mini")); !errors.Is(err, ErrWorkerCodeRefused) || counted("address 192.0.2.1") != 1 || counted(allAddresses) != 1 {
+		t.Errorf("a used code: %v, counted %d", err, counted("address 192.0.2.1"))
+	}
+	// Many addresses together end a code.
+	keepWorkerCode(t, store, "BBBB", testHash("b"))
+	if _, err := store.db.Exec(`UPDATE factory_worker_codes SET wrong=$1 WHERE prefix='BBBB'`, maxWrongPerCode); err != nil {
+		t.Fatal(err)
+	}
+	if err := try("four", "BBBB", testHash("b")); !errors.Is(err, ErrWorkerCodeRefused) {
+		t.Errorf("a code that was guessed at too often still works: %v", err)
+	}
+}
+
+// A computer that joins and a Worker with the shared secret want the same name at the same moment, at two servers.
+func TestPostgresOneOfASharedAndAJoiningComputerGetsTheName(t *testing.T) {
+	first, second := postgresStorePair(t)
+	ctx := context.Background()
+	shared := 0
+	for i := range 12 {
+		name, code := fmt.Sprintf("desk%d", i), fmt.Sprintf("%064x", i+100)
+		keepWorkerCode(t, first, name, code)
+		var wait sync.WaitGroup
+		var free bool
+		var got string
+		var failed [2]error
+		wait.Go(func() { free, failed[0] = second.NameSharedWorker(ctx, []string{strings.ToUpper(name)}) })
+		wait.Go(func() { got, failed[1] = first.JoinWorker(ctx, joinAs(name, code, fmt.Sprintf("%064x", i), name)) })
+		wait.Wait()
+		if err := errors.Join(failed[:]...); err != nil {
+			t.Fatal(err)
+		}
+		if free == (got == name) {
+			t.Fatalf("%s: the shared Worker may use it: %v, and the joined computer got %q", name, free, got)
+		}
+		if free {
+			shared++
+		}
+		if again, err := first.NameSharedWorker(ctx, []string{name}); err != nil || again != free {
+			t.Fatalf("%s later: %v, %v", name, again, err)
+		}
+	}
+	var kept int
+	if err := first.db.QueryRow(`SELECT count(*) FROM factory_shared_workers`).Scan(&kept); err != nil || kept != shared {
+		t.Fatalf("%d names kept, want %d: %v", kept, shared, err)
 	}
 }
 

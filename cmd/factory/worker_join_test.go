@@ -22,6 +22,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,14 +33,14 @@ import (
 
 const testJoinCode = "K7QM-2XPD-9HTV"
 
-// ownCertificate makes a certificate that signs itself, as openssl req -x509 does.
+// ownCertificate makes a certificate that signs itself, as openssl req -x509 does. So it can sign others too.
 func ownCertificate(t *testing.T) (tls.Certificate, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "factory"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}}
+	template := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "factory"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +74,10 @@ type joinFixture struct {
 	answer, key string
 	status      int
 	join        joinRequest
+	// lose is how often the server takes the code and its answer gets lost, and during runs in the middle of a join.
+	lose   int
+	during func()
+	pauses []time.Duration
 }
 
 func newJoinFixture(t *testing.T) *joinFixture {
@@ -81,6 +87,7 @@ func newJoinFixture(t *testing.T) *joinFixture {
 		t.Skip("needs git")
 	}
 	f := &joinFixture{workerFixture: newWorkerFixture(t)}
+	f.pause = func(wait time.Duration) { f.pauses = append(f.pauses, wait) }
 	if err := os.Symlink(git, filepath.Join(f.bin, "git")); err != nil {
 		t.Fatal(err)
 	}
@@ -101,8 +108,21 @@ func (f *joinFixture) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var asked struct{ Code, Key, Name string }
+	if f.during != nil {
+		f.during()
+	}
 	if f.status == 0 && json.Unmarshal(body, &asked) == nil && asked.Code == testJoinCode {
+		if f.key != "" && f.key != asked.Key {
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"error":{"code":"code_refused","message":"no"}}`)
+			return
+		}
 		f.key = asked.Key
+		if f.lose > 0 {
+			f.lose--
+			w.WriteHeader([]int{http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout}[f.lose%3])
+			return
+		}
 		fmt.Fprint(w, `{"worker_id":"desk-2","repositories":["local"]}`)
 		return
 	}
@@ -186,7 +206,7 @@ func TestJoinWritesItsFilesAndChangesNothingTheSecondTime(t *testing.T) {
 		t.Errorf("the repository local has no commit: %s %v", out, err)
 	}
 	said := f.output.String()
-	for _, want := range []string{`Joined ` + f.join.address + ` as "desk-2".`, "Claude Code: needs a key. Save it in Factory under Users > Agents.", "Pi: ", "factory worker install", "factory worker remote --config " + f.config} {
+	for _, want := range []string{`Joined ` + f.join.address + ` as "desk-2".`, "Claude Code: needs a key. Save it in Factory under Users > Agents.", "Pi: ", "factory worker install", "factory worker remote --config " + restserver.ShellWord(f.config)} {
 		if !strings.Contains(said, want) {
 			t.Errorf("it does not say %q:\n%s", want, said)
 		}
@@ -302,6 +322,10 @@ func TestJoinLeavesAllAsItWasWhenItFails(t *testing.T) {
 			if sent := strings.Contains(strings.Join(f.requests, ""), testJoinCode); sent != test.sent {
 				t.Errorf("the code was sent: %v", f.requests)
 			}
+			// The key is only kept when the server may know it.
+			if _, err := os.Lstat(f.pending()); (err == nil) != (f.status == 503) {
+				t.Errorf("the key for another try: %v", err)
+			}
 		})
 	}
 }
@@ -335,5 +359,277 @@ func TestAJoinedComputerAsAService(t *testing.T) {
 	}
 	if left := f.files(t); left != "" || !strings.Contains(f.output.String(), "Ask an admin to remove the computer from Factory too.") {
 		t.Errorf("after the uninstall: %q %s", left, f.output.String())
+	}
+}
+
+// sentKeys are the keys that came with the code.
+func (f *joinFixture) sentKeys() (keys []string) {
+	for _, request := range f.requests {
+		if _, body, found := strings.Cut(request, "/v1/worker/join "); found {
+			var asked struct{ Key string }
+			_ = json.Unmarshal([]byte(body), &asked)
+			keys = append(keys, asked.Key)
+		}
+	}
+	return keys
+}
+
+func TestJoinSurvivesALostAnswer(t *testing.T) {
+	for lost, want := range map[int][]time.Duration{1: {time.Second}, 3: {time.Second, 2 * time.Second, 4 * time.Second}} {
+		f := newJoinFixture(t)
+		f.lose = lost
+		if err := f.workerService.join(f.join); err != nil {
+			t.Fatalf("%d lost: %v", lost, err)
+		}
+		if keys := f.sentKeys(); len(keys) != lost+1 || slices.ContainsFunc(keys, func(key string) bool { return key != workerFixtureRead(t, f.secret) }) || !slices.Equal(f.pauses, want) {
+			t.Errorf("%d lost: %d tries, waited %v", lost, len(keys), f.pauses)
+		}
+	}
+
+	f := newJoinFixture(t)
+	f.lose = joinTries
+	before := f.files(t)
+	err := f.workerService.join(f.join)
+	if err == nil || !strings.Contains(err.Error(), "run the same line again") || strings.Contains(err.Error(), testJoinCode) || strings.Contains(err.Error(), f.key) || f.files(t) != before {
+		t.Fatalf("all answers lost: %v", err)
+	}
+	if info, err := os.Lstat(f.pending()); err != nil || info.Mode() != 0600 || strings.Contains(workerFixtureRead(t, f.pending()), testJoinCode) {
+		t.Fatalf("the kept key: %v %v", info, err)
+	}
+	// Another code gets another key, because the server may have the first one.
+	other := f.join
+	other.code = "2222-2222-2222"
+	f.status, f.answer = 403, "code_refused"
+	first := f.sentKeys()[0]
+	if err := f.workerService.join(other); err == nil {
+		t.Fatal("the other code worked")
+	}
+	if keys := f.sentKeys(); keys[len(keys)-1] == first {
+		t.Error("two codes came with the same key")
+	}
+
+	f = newJoinFixture(t)
+	f.lose = joinTries
+	if f.workerService.join(f.join) == nil {
+		t.Fatal("no answer, and it joined")
+	}
+	if err := f.workerService.join(f.join); err != nil {
+		t.Fatalf("the same line again: %v", err)
+	}
+	if workerFixtureRead(t, f.secret) != f.key || len(slices.Compact(f.sentKeys())) != 1 {
+		t.Error("the same line sent another key")
+	}
+	if _, err := os.Lstat(f.pending()); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the kept key is still there: %v", err)
+	}
+}
+
+func TestJoinSaysWhatTheServiceDoes(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("there is no service")
+	}
+	for state, runs := range map[string]bool{"active": true, "activating": true, "inactive": false, "failed": false} {
+		f := newJoinFixture(t)
+		f.command = func(name string, args ...string) (string, error) {
+			if name != "systemctl" || !slices.Contains(args, "show") || !slices.Contains(args, workerUnit) {
+				t.Errorf("unexpected command %s %v", name, args)
+			}
+			return "ActiveState=" + state + "\n", nil
+		}
+		if err := f.workerService.join(f.join); err != nil {
+			t.Fatal(err)
+		}
+		said := f.output.String()
+		if again, start := strings.Contains(said, "it works for this server again, with the new key"), strings.Contains(said, "Start it "); again != runs || start == runs {
+			t.Errorf("%s: %s", state, said)
+		}
+	}
+}
+
+func TestOnlyOneJoinRunsAtATime(t *testing.T) {
+	f := newJoinFixture(t)
+	second := f.workerService
+	second.out = io.Discard
+	var refused error
+	f.during = func() { f.during = nil; refused = second.join(f.join) }
+	if err := f.workerService.join(f.join); err != nil {
+		t.Fatal(err)
+	}
+	if refused == nil || !strings.Contains(refused.Error(), "another factory worker join is running") || len(f.sentKeys()) != 1 {
+		t.Errorf("the second join: %v, %d codes sent", refused, len(f.sentKeys()))
+	}
+	if err := second.join(f.join); err != nil {
+		t.Errorf("afterwards: %v", err)
+	}
+}
+
+// killedJoin stops a join before it renames a file for the nth time, as if its process had been killed there.
+func (f *joinFixture) killedJoin(t *testing.T, before int) {
+	t.Helper()
+	working, renames := f.rename, 0
+	defer func() {
+		f.rename = working
+		if recover() == nil {
+			t.Fatalf("there are only %d renames", renames)
+		}
+	}()
+	f.rename = func(from, to string) error {
+		if renames++; renames == before {
+			panic("killed")
+		}
+		return working(from, to)
+	}
+	_ = f.workerService.join(f.join)
+}
+
+func TestAJoinThatWasKilledTrapsNobody(t *testing.T) {
+	for before := 1; before <= 5; before++ {
+		f := newJoinFixture(t)
+		f.killedJoin(t, before)
+		if err := f.workerService.join(f.join); err != nil {
+			t.Fatalf("killed before file %d, then the same line: %v", before, err)
+		}
+		if workerFixtureRead(t, f.secret) != f.key {
+			t.Errorf("killed before file %d: the key is not the one of the server", before)
+		}
+
+		f = newJoinFixture(t)
+		f.killedJoin(t, before)
+		left := filepath.Join(filepath.Dir(f.secret), ".install-1")
+		workerFixtureWrite(t, left, "a key")
+		if before > 2 {
+			if err := f.run([]string{"install"}); err == nil || !strings.Contains(err.Error(), "factory worker uninstall") {
+				t.Errorf("killed before file %d, then install: %v", before, err)
+			}
+		}
+		f.command = func(string, ...string) (string, error) { return "", errors.New("there is no systemd") }
+		if err := f.run([]string{"uninstall"}); err != nil {
+			t.Fatalf("killed before file %d, then uninstall: %v", before, err)
+		}
+		if _, err := os.Lstat(filepath.Dir(f.secret)); f.files(t) != "" || !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("killed before file %d: uninstall left %s %v", before, f.files(t), err)
+		}
+		f.key = "" // The admin removed it, and made a new code.
+		if err := f.workerService.join(f.join); err != nil {
+			t.Errorf("killed before file %d, then from the start: %v", before, err)
+		}
+	}
+
+	// What does not work any more names the way out.
+	f := newJoinFixture(t)
+	if err := f.workerService.join(f.join); err != nil {
+		t.Fatal(err)
+	}
+	f.status = 404
+	config := workerFixtureRead(t, f.config)
+	for name, change := range map[string]string{"no config": "", "a server that is gone": strings.ReplaceAll(config, f.join.address, "https://127.0.0.1:1")} {
+		workerFixtureWrite(t, f.config, change)
+		if err := f.workerService.join(f.join); err == nil || !strings.Contains(err.Error(), "factory worker uninstall") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// signedBy makes a certificate for a server, signed by another one.
+func signedBy(t *testing.T, issuer tls.Certificate) tls.Certificate {
+	t.Helper()
+	parent, err := x509.ParseCertificate(issuer.Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "server"}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}}
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, &key.PublicKey, issuer.PrivateKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der, issuer.Certificate[0]}, PrivateKey: key}
+}
+
+func TestJoinTrustsOnlyTheCertificateOfTheServerItself(t *testing.T) {
+	authority, _ := ownCertificate(t)
+	leaf := signedBy(t, authority)
+	fingerprint := func(certificate tls.Certificate) string {
+		parsed, err := x509.ParseCertificate(certificate.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return restserver.Fingerprint(parsed)
+	}
+	// serve shows a certificate that can change from one connection to the next.
+	serve := func(t *testing.T, shown func() *tls.Certificate) *joinFixture {
+		f := newJoinFixture(t)
+		server := httptest.NewUnstartedServer(http.HandlerFunc(f.serve))
+		server.TLS = &tls.Config{GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return shown(), nil }}
+		server.Config.ErrorLog = log.New(io.Discard, "", 0)
+		server.StartTLS()
+		server.TLS.Certificates = nil
+		t.Cleanup(server.Close)
+		f.join.address = server.URL
+		return f
+	}
+
+	t.Run("one that a private authority signed", func(t *testing.T) {
+		f := serve(t, func() *tls.Certificate { return &leaf })
+		f.join.certificate = fingerprint(leaf)
+		if err := f.workerService.join(f.join); err != nil {
+			t.Fatal(err)
+		}
+		f.output.Reset()
+		if err := f.workerService.join(f.join); err != nil || !strings.Contains(f.output.String(), "Nothing was changed.") {
+			t.Errorf("the Worker itself: %v %s", err, f.output.String())
+		}
+	})
+	t.Run("the authority is not enough", func(t *testing.T) {
+		f := serve(t, func() *tls.Certificate { return &leaf })
+		f.join.certificate = fingerprint(authority)
+		if err := f.workerService.join(f.join); err == nil || !strings.Contains(err.Error(), "is not the one in the line") || len(f.requests) != 0 {
+			t.Errorf("%v, sent %v", err, f.requests)
+		}
+	})
+	t.Run("another one before the code is sent", func(t *testing.T) {
+		connections := 0
+		f := serve(t, func() *tls.Certificate {
+			if connections++; connections == 1 {
+				return &authority
+			}
+			return &leaf
+		})
+		f.join.certificate = fingerprint(authority)
+		if err := f.workerService.join(f.join); err == nil || !strings.Contains(err.Error(), "The code was not sent") || len(f.requests) != 0 {
+			t.Errorf("%v, sent %v", err, f.requests)
+		}
+	})
+	t.Run("another one after the computer joined", func(t *testing.T) {
+		shown := &authority
+		f := serve(t, func() *tls.Certificate { return shown })
+		f.join.certificate = fingerprint(authority)
+		if err := f.workerService.join(f.join); err != nil {
+			t.Fatal(err)
+		}
+		shown, f.requests = &leaf, nil
+		if err := f.workerService.join(f.join); err == nil || len(f.requests) != 0 {
+			t.Errorf("the key was sent: %v, %v", err, f.requests)
+		}
+	})
+}
+
+// A shell must read each shown command as one address and one path.
+func TestShownCommandsCanBePasted(t *testing.T) {
+	for _, word := range []string{"/Users/ada/Library/Application Support/factory/host-worker/worker.json", "https://[::1]:8443", "https://factory.example", `it's "100%" $HOME`} {
+		for _, shell := range []string{"/bin/sh", "/bin/zsh", "/usr/bin/zsh"} {
+			if _, err := os.Stat(shell); err != nil {
+				continue
+			}
+			if got, err := exec.Command(shell, "-c", "printf '<%s>' "+restserver.ShellWord(word)).CombinedOutput(); err != nil || string(got) != "<"+word+">" {
+				t.Errorf("%s reads %s as %s: %v", shell, restserver.ShellWord(word), got, err)
+			}
+		}
+	}
+	if got := restserver.ShellWord("https://factory.example:8443"); got != "https://factory.example:8443" {
+		t.Errorf("a plain address became %s", got)
 	}
 }

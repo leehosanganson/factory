@@ -26,7 +26,7 @@ cd factory
 go build -o bin/factory ./cmd/factory
 ```
 
-4. **Join**, or go on with step 5 to write the settings yourself. An admin makes a code for one computer. There is no button for it yet. Ask the server with the key of `api_key_file`, which here is in a private file that `curl` reads, so that it is not in the command:
+4. **Join**, or go on with step 5 to write the settings yourself. An admin makes a code for one computer. There is no button for it yet. Ask the server with the key of `api_key_file`, after you updated [every server process](rest-worker.md#a-key-for-each-computer). The key here is in a private file that `curl` reads, so that it is not in the command:
 
 ```sh
 curl --fail-with-body --request POST --header @/path/to/private/curl-headers https://factory.home.arpa/v1/worker-codes
@@ -38,17 +38,20 @@ The answer has a `command`. Run that line on the new computer within 15 minutes,
 ./bin/factory worker join https://factory.home.arpa K7QM-2XPD-9HTV
 ```
 
-The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json` and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. A Mac always needs `--no-sandbox`.
+The computer gets a key of its own, so you do not copy the Worker secret. The command writes `~/.config/factory/host-worker/worker.json`, on a Mac `~/Library/Application Support/factory/host-worker/worker.json`, and the key in `~/.local/state/factory/host-worker/secret`, both only for your account. It says which agents it found and what each of them needs. On Linux it checks the host sandbox first. [Turn it on](#turn-on-the-host-sandbox), or add `--no-sandbox` to let agents read and change everything your account can. A Mac always needs `--no-sandbox`.
 
-Then start the Worker. On Linux, `./bin/factory worker install` also starts it after every restart. Elsewhere, run the `worker remote` line that the command printed. Steps 5 and 6 are not for you. An agent that you install later needs its own entry under `harness_profiles` in `worker.json`, and a restart of the Worker.
+Then start the Worker. On Linux, `./bin/factory worker install` also starts it after every restart. Elsewhere, run the `worker remote` line that the command printed. A service that already runs when you join again takes the new key and goes on by itself, and the command says so. Steps 5 and 6 are not for you. An agent that you install later needs its own entry under `harness_profiles` in `worker.json`, and a restart of the Worker.
 
 | It says | What to do |
 | --- | --- |
 | The address does not answer | Check the address in the line, and that this computer can reach the server |
 | The certificate was refused | Do step 2, or let the [server name its certificate](rest-worker.md#a-key-for-each-computer) |
+| The server may have added this computer already | The server took too long or was away, also after some more tries. Run the same line again while the code works. After that, make a new one, and remove the computer that was never used from the list |
 | The code is wrong, was already used, or is older than 15 minutes | Make a new one |
+| There were too many wrong codes | Wait 15 minutes, then make a new one |
+| Another `factory worker join` is running | Wait until it is done |
 | This computer already has another Worker setup | It changes nothing of yours. Run `factory worker uninstall`, or move the file away |
-| This computer already joined | Nothing is changed. If an admin removed the computer, it joins again and gets a new key |
+| This computer already joined | Nothing is changed. If an admin removed the computer, it joins again and gets a new key. If the server is gone or has a new certificate, run `factory worker uninstall` first, also on a Mac |
 
 5. **Make the folders and the settings.** These commands make a first project, `local`, and a folder for the others:
 

@@ -116,6 +116,10 @@ func TestPostgresAWorkerCodeSaysHowToReachAndTrustTheServer(t *testing.T) {
 			t.Errorf("%s: %d %+v", name, code, made)
 		}
 	}
+	// zsh takes [::1] for a pattern of files.
+	if _, made := ask(func(r *http.Request) { r.Host, r.TLS = "[::1]:8443", &tls.ConnectionState{} }); !strings.HasPrefix(made.Command, "factory worker join 'https://[::1]:8443' "+made.Code+" ") || made.Address != "https://[::1]:8443" {
+		t.Errorf("an IPv6 address: %+v", made)
+	}
 	// Plain HTTP shows no certificate, and another site's Origin says nothing about this one.
 	if code, made := ask(func(r *http.Request) { r.Header.Set("Origin", "https://elsewhere.example") }); code != http.StatusCreated || made.Address != "http://factory.example:8443" || made.Certificate != "" {
 		t.Errorf("HTTP: %d %+v", code, made)
@@ -252,8 +256,11 @@ func TestPostgresTheJoinRouteIsSmallAndLimited(t *testing.T) {
 	if w := from("192.0.2.2", "nonsense"); w.Code != http.StatusForbidden {
 		t.Errorf("another address: %d", w.Code)
 	}
-	if w := from("192.0.2.1", made.Code); w.Code != http.StatusOK {
+	if w := from("192.0.2.1", made.Code); w.Code != http.StatusTooManyRequests || w.Body.String() != last.Body.String() {
 		t.Errorf("the right code from the same address: %d %s", w.Code, w.Body)
+	}
+	if w := from("192.0.2.2", made.Code); w.Code != http.StatusOK {
+		t.Errorf("the right code from another address: %d %s", w.Code, w.Body)
 	}
 
 	for range maxWorkerJoinsAtOnce {
@@ -262,6 +269,50 @@ func TestPostgresTheJoinRouteIsSmallAndLimited(t *testing.T) {
 	if w := from("192.0.2.3", makeWorkerCode(t, h).Code); w.Code != http.StatusTooManyRequests {
 		t.Errorf("a fifth computer at the same moment: %d", w.Code)
 	}
+}
+
+func TestPostgresWrongCodesCountForAnAddressAndNotForAConnection(t *testing.T) {
+	_, _, h := newJoinFixture(t)
+	from := func(address, code string) int {
+		r := httptest.NewRequest("POST", workerJoinPath, strings.NewReader(fmt.Sprintf(`{"code":%q,"key":%q,"name":"desk"}`, code, testWorkerKey("c"))))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = address
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	for i := range 10 {
+		if got := from(fmt.Sprintf("[2001:db8::1]:%d", 4000+i), "nonsense"); got != http.StatusForbidden {
+			t.Fatalf("wrong code %d: %d", i, got)
+		}
+	}
+	if got := from("[2001:db8::1]:5000", "nonsense"); got != http.StatusTooManyRequests {
+		t.Errorf("the 11th from another port: %d", got)
+	}
+	if got := from("[2001:db8::2]:5000", "nonsense"); got != http.StatusForbidden {
+		t.Errorf("another address: %d", got)
+	}
+}
+
+// An idle computer with the shared secret is known to one server only, and a server forgets it when it starts again.
+func TestPostgresAnIdleSharedComputerKeepsItsNameAtEveryServer(t *testing.T) {
+	store, _, h := newJoinFixture(t)
+	other := takesComputers(newPostgresRemoteWorkerHandler(t, store))
+	claim := func(server *Handler, name string) {
+		t.Helper()
+		body := `{"claim_id":"claim-` + name + `","worker_id":"Desk","former_worker_ids":["Shelf"],"boot_id":"boot-one","repositories":["widget"]}`
+		if w := remoteRequest(server, "/v1/worker/claims", body, remoteTestSecret); w.Code != http.StatusNoContent {
+			t.Fatalf("the shared computer, %s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	claim(h, "before")
+	for i, name := range []string{"desk", "shelf"} {
+		if got := joinTestComputer(t, other, testWorkerKey(fmt.Sprint(i)), name); got != name+"-2" {
+			t.Errorf("the new computer at the other server is %q", got)
+		}
+	}
+	claim(h, "after")
+	claim(other, "at-the-other")
 }
 
 func TestPostgresOneOfManyJoinsWinsOverTwoServers(t *testing.T) {
@@ -515,6 +566,34 @@ func TestPostgresAJoinedComputerReportsOnlyItsOwnFolders(t *testing.T) {
 	for name, want := range map[string]string{"site": "worker-one", "garden": desk} {
 		if holder, _ := h.folders.holderLocked(name); holder != want {
 			t.Errorf("%s is on %q, want %q", name, holder, want)
+		}
+	}
+}
+
+// Two computers tell of a folder that nobody had, at the same moment: one of them has it.
+func TestPostgresOneOfTwoComputersGetsANewFolder(t *testing.T) {
+	_, _, h := newJoinFixture(t)
+	keys := []string{testWorkerKey("a"), testWorkerKey("b")}
+	names := []string{joinTestComputer(t, h, keys[0], "desk"), joinTestComputer(t, h, keys[1], "shelf")}
+	for round := range 150 {
+		folder := fmt.Sprintf("site-%d", round)
+		start := make(chan struct{})
+		var wait sync.WaitGroup
+		for i := range names {
+			wait.Go(func() {
+				<-start
+				if w := remoteRequest(h, folderSyncPath, fmt.Sprintf(`{"worker_id":%q,"boot_id":"boot","projects":[{"name":%q,"state":"ready","versioned":true}],"truncated":false,"results":[]}`, names[i], folder), keys[i]); w.Code != http.StatusOK {
+					t.Errorf("report: %d %s", w.Code, w.Body)
+				}
+			})
+		}
+		close(start)
+		wait.Wait()
+		h.folders.mu.Lock()
+		has := len(h.folders.workers[names[0]].projects) + len(h.folders.workers[names[1]].projects)
+		h.folders.mu.Unlock()
+		if has != 1 {
+			t.Fatalf("round %d: %d computers have the new folder", round, has)
 		}
 	}
 }

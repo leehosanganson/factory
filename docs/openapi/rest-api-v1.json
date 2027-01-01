@@ -4203,7 +4203,7 @@
       "post": {
         "operationId": "joinWorker",
         "summary": "Trade a code for a key of this computer",
-        "description": "factory worker join calls this. The computer makes its own key and sends it once; the server keeps only its hash. The same code with the same key gives the same answer again, until the code ends. A wrong, a used and an old code get the same answer. Wrong codes are limited for each address and over all.",
+        "description": "factory worker join calls this. The computer makes its own key and sends it once; the server keeps only its hash. The same code with the same key gives the same answer again, until the code ends. A wrong, a used and an old code get the same answer. After too many wrong codes an address gets 429 for every code. At the limit over all, only a good code still works.",
         "security": [],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/WorkerJoin" } } } },
         "responses": {
@@ -5706,7 +5706,7 @@
           "id": { "type": "string", "description": "Also its worker_id and its ID in /v1/compute." },
           "name": { "type": "string", "description": "The name an admin gave it, or the ID." },
           "joined_at": { "type": "string", "format": "date-time" },
-          "online": { "type": "boolean", "description": "Whether it asked this server for work lately." },
+          "online": { "type": "boolean", "description": "Whether it asked the server process that answers for work lately." },
           "last_seen_at": { "type": "string", "format": "date-time", "description": "Left out when this server did not hear of it since it started." }
         }
       },
