@@ -182,12 +182,16 @@ func (m *LocalManager) linkSnapshotLocked(t *threadRecord) ThreadSnapshot {
 		}
 	}
 	s := ThreadSnapshot{Thread: Thread{ID: t.id, Submitter: t.submitter, Owner: t.owner, Repository: t.repository, Task: t.task, Position: t.position, UpdatedAt: t.createdAt}}
+	newest := map[string]int{}
+	for at, id := range t.jobIDs {
+		newest[m.jobs[id].snapshot.Line] = at
+	}
 	for at, id := range t.jobIDs {
 		j := &m.jobs[id].snapshot
-		if at > 0 && at < len(t.jobIDs)-1 && j != changed && j != unsettled {
+		if at > 0 && newest[j.Line] != at && j != changed && j != unsettled {
 			continue
 		}
-		one := Snapshot{ID: id, Submitter: j.Submitter, Status: j.Status, UpdatedAt: j.UpdatedAt, Request: Request{Repository: j.Request.Repository}}
+		one := Snapshot{ID: id, Line: j.Line, Submitter: j.Submitter, Status: j.Status, UpdatedAt: j.UpdatedAt, Request: Request{Repository: j.Request.Repository}}
 		if at == 0 {
 			one.Request.Task = j.Request.Task
 		}
@@ -199,7 +203,7 @@ func (m *LocalManager) linkSnapshotLocked(t *threadRecord) ThreadSnapshot {
 	if changed != nil && changed.UpdatedAt.After(s.Thread.UpdatedAt) {
 		s.Thread.UpdatedAt = changed.UpdatedAt
 	}
-	s.Thread.Status = DeriveThreadStatus(s.Jobs, nil)
+	s.settle(nil)
 	return s
 }
 
@@ -244,7 +248,7 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
  manual AS (SELECT a.thread_id,a.asset_number FROM factory_thread_assets a JOIN tickets s ON s.id=a.thread_id
  WHERE a.origin='person' AND a.removed_at IS NULL AND (a.asset_number=` + target + ` OR ` + target + `=0)),
  runs AS (SELECT s.id,m.position,m.job_id,row_number() OVER (PARTITION BY s.id ORDER BY m.position) AS oldest,
- row_number() OVER (PARTITION BY s.id ORDER BY m.position DESC) AS latest,row_number() OVER (PARTITION BY s.id ORDER BY ` + at + ` DESC) AS changed,
+ row_number() OVER (PARTITION BY s.id,m.line ORDER BY m.position DESC) AS latest,row_number() OVER (PARTITION BY s.id ORDER BY ` + at + ` DESC) AS changed,
  row_number() OVER (PARTITION BY s.id ORDER BY CASE WHEN j.status IN ('succeeded','failed','canceled') THEN 2 WHEN j.status IN ('queued','running') THEN 1 ELSE 0 END) AS unsettled
  FROM tickets s LEFT JOIN factory_thread_jobs m ON m.thread_id=s.id LEFT JOIN factory_jobs j ON j.id=m.job_id
  WHERE ` + target + `=0 OR s.id IN (SELECT thread_id FROM picked) OR s.id IN (SELECT thread_id FROM manual)),
@@ -256,7 +260,7 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
  COALESCE(CASE i.source WHEN 'task' THEN t.task WHEN 'comment' THEN c.body WHEN 'request' THEN ` + task + ` WHEN 'reply' THEN ` + reply + ` WHEN 'question' THEN ` + question + `
  WHEN 'run' THEN CASE WHEN m.job_id IS NULL THEN t.task WHEN ` + first + ` THEN ` + task + ` END END,''),
  COALESCE(t.submitter,''),COALESCE(t.owner,''),COALESCE(t.repository,''),t.created_at,COALESCE(t.position,0),
- COALESCE(j.id,''),COALESCE(j.submitter,''),COALESCE(j.status,''),j.updated_at,COALESCE(` + project.runProject("j") + `,''),i.source='run' AND ` + question + ` IS NOT NULL,COALESCE(` + personalStepSQL(postgres) + `,false)
+ COALESCE(j.id,''),COALESCE(j.submitter,''),COALESCE(j.status,''),j.updated_at,COALESCE(` + project.runProject("j") + `,''),i.source='run' AND ` + question + ` IS NOT NULL,COALESCE(` + personalStepSQL(postgres) + `,false),COALESCE(m.line,'')
  FROM (SELECT count(*) AS n FROM scope) totals LEFT JOIN items i ON true LEFT JOIN factory_threads t ON t.id=i.id
  LEFT JOIN factory_thread_entries c ON i.source='comment' AND c.id=i.ref LEFT JOIN factory_jobs j ON i.source<>'comment' AND j.id=i.ref
  LEFT JOIN factory_thread_jobs m ON i.source='run' AND m.job_id=j.id LEFT JOIN factory_job_verification_evidence v ON v.job_id=j.id`
@@ -273,11 +277,11 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
 	read, found := map[string]int64{}, map[string]int64{}
 	var count int
 	for rows.Next() {
-		var id, source, body, creator, owner, repo, job, author, status, folder string
+		var id, source, body, creator, owner, repo, job, author, status, folder, line string
 		var created, updated sql.NullString
 		var number, position int64
 		var asked, personal bool
-		if err := rows.Scan(&count, &id, &source, &number, &body, &creator, &owner, &repo, &created, &position, &job, &author, &status, &updated, &folder, &asked, &personal); err != nil {
+		if err := rows.Scan(&count, &id, &source, &number, &body, &creator, &owner, &repo, &created, &position, &job, &author, &status, &updated, &folder, &asked, &personal, &line); err != nil {
 			return nil, false, err
 		}
 		if id == "" {
@@ -312,7 +316,7 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
 			if at.After(s.Thread.UpdatedAt) {
 				s.Thread.UpdatedAt = at
 			}
-			j := Snapshot{ID: job, Submitter: author, Status: Status(status), Request: Request{Repository: folder, Task: body}}
+			j := Snapshot{ID: job, Line: line, Submitter: author, Status: Status(status), Request: Request{Repository: folder, Task: body}}
 			if asked {
 				j.Verification = &VerificationEvidence{AwaitingAnswer: &AwaitingAnswer{}}
 			}
@@ -328,7 +332,7 @@ func readThreadLinks(ctx context.Context, db replyReader, postgres bool, q Threa
 			s.Jobs = append(s.Jobs, r.Snapshot)
 		}
 		if s.Thread.Status == "" {
-			s.Thread.Status = DeriveThreadStatus(s.Jobs, nil)
+			s.settle(nil)
 		}
 	}
 	linked, unread := linkedSources(slices.Collect(maps.Values(byID)), func(s *ThreadLinkSource) bool { return read[s.Thread.ID] < found[s.Thread.ID] }, q.Target)

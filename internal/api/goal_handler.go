@@ -169,8 +169,9 @@ func goalPullRequestFor(snapshot restjobs.ThreadSnapshot, caller restserver.Prin
 		return goalPullRequest{}, false
 	}
 	var found *ownerPullRequest
-	for index, job := range snapshot.Jobs {
-		if projected := projectTeammateThreadJob(job, index == len(snapshot.Jobs)-1); projected.PullRequest != nil {
+	newest := snapshot.NewestInLines()
+	for _, job := range snapshot.Jobs {
+		if projected := projectTeammateThreadJob(job, newest[job.ID]); projected.PullRequest != nil {
 			found = projected.PullRequest
 		}
 	}
