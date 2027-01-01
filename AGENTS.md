@@ -22,6 +22,7 @@ Read only what your task needs.
 | How to change or update a server | [Docker Compose](docs/features/docker-compose.md), [Kubernetes](docs/features/kubernetes.md), [NixOS](docs/features/nixos-server.md) |
 | Which Workers there are, and what is in each | [Workers](workers/README.md), then the [contract](workers/CONTRACT.md) between a Worker and the server |
 | The settings of a Worker and its agents | [Worker reference](docs/features/rest-worker.md), [Workers with Nix](docs/features/nix-worker.md) |
+| What uses a function, before you change it | `make code-map`, then `make code-users NAME=…`: see [Contributing](CONTRIBUTING.md) |
 | How to change the code and open a pull request | [Contributing](CONTRIBUTING.md), then the rules below |
 
 When something does not work:
