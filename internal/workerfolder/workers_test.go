@@ -176,38 +176,73 @@ func TestWorkersWithoutImagesMatchTheNixFiles(t *testing.T) {
 		if got := quoted(between(nix, "    user = mkOption {", "description"), "default = "); got != worker.User {
 			t.Errorf("%s: worker.json says user %q, nix/%s makes %q", folder, worker.User, module, got)
 		}
-		linuxOnly := strings.Contains(nix, "host_sandbox works only on Linux.")
-		if want := map[bool]string{false: "optional", true: "no"}[linuxOnly]; worker.Sandbox.EachJob != want {
-			t.Errorf("%s: worker.json says sandbox.each_job %q, nix/%s gives %q", folder, worker.Sandbox.EachJob, module, want)
-		}
 	}
 }
 
-// The setup files decide which image a Worker uses and whether each job has a sandbox.
+// The setup files decide which image runs the agents and whether each job has a sandbox. nix/tests/module-eval.nix
+// checks the sandbox of the other two Workers.
 func TestImageWorkersMatchTheirSetupFiles(t *testing.T) {
-	workers := load(t)
+	standard, kubernetes := load(t)[slices.Index(folders, "standard")], load(t)[slices.Index(folders, "kubernetes")]
 	compose := read(t, "deploy", "compose", "compose.yaml")
-	for _, image := range workers[slices.Index(folders, "standard")].Images {
+	for _, image := range standard.Images {
 		if !strings.Contains(compose, "/"+image.Name+":") {
 			t.Errorf("standard: deploy/compose/compose.yaml does not use the image %s", image.Name)
 		}
 	}
-	if got := workers[slices.Index(folders, "standard")].Sandbox.EachJob; got != "yes" {
-		t.Errorf("standard: sandbox.each_job is %q, and Compose starts a container for each job", got)
+	sandbox, agentImage := composeAgents(compose)
+	for _, problem := range compareSetup(standard, sandbox, agentImage) {
+		t.Errorf("workers/standard/worker.json: %s in deploy/compose/compose.yaml. %s", problem, howToFix("standard"))
 	}
 
-	worker := workers[slices.Index(folders, "kubernetes")]
 	manifest := read(t, "deploy", "kubernetes", "base", "worker.yaml")
-	for _, image := range worker.Images {
+	for _, image := range kubernetes.Images {
 		user, _, _ := strings.Cut(image.User, ":")
 		if !strings.Contains(manifest, "/"+image.Name+":") || !strings.Contains(manifest, "runAsUser: "+user+"\n") {
 			t.Errorf("kubernetes: deploy/kubernetes/base/worker.yaml does not run %s as user %s", image.Name, user)
 		}
 	}
-	config := read(t, "deploy", "kubernetes", "overlays", "example", "remote-worker.json")
-	if worker.Sandbox.EachJob != "no" || strings.Contains(config, "sandbox") {
-		t.Error("kubernetes: worker.json must say that jobs have no sandbox, and remote-worker.json must not set one")
+	if strings.Contains(read(t, "deploy", "kubernetes", "overlays", "example", "remote-worker.json"), "sandbox") {
+		t.Error("kubernetes: remote-worker.json sets a sandbox, and this test and workers/kubernetes say that there is none")
 	}
+	for _, problem := range compareSetup(kubernetes, "no", imageOf(between(manifest, "- name: worker\n", "command:"), "image")) {
+		t.Errorf("workers/kubernetes/worker.json: %s in deploy/kubernetes/base/worker.yaml. %s", problem, howToFix("kubernetes"))
+	}
+}
+
+// composeAgents follows what factory compose prepare does: FACTORY_SANDBOX_IMAGE turns the sandbox on and names its
+// image, and prepare stops without it. The tests in internal/localstack cover the Worker settings that it writes.
+func composeAgents(compose string) (sandbox, image string) {
+	if image := imageOf(between(compose, "\n  prepare:\n", "\n\n"), "FACTORY_SANDBOX_IMAGE"); image != "" {
+		return "yes", image
+	}
+	return "no", ""
+}
+
+// imageOf gives the name of the image in a YAML setting, without its registry and version.
+func imageOf(text, setting string) string {
+	match := regexp.MustCompile(`(?m)^ +` + setting + `: \S*/([a-z-]+):\S+$`).FindStringSubmatch(text)
+	if match == nil {
+		return ""
+	}
+	return match[1]
+}
+
+// compareSetup names each difference between a description and how the setup runs agents.
+func compareSetup(worker description, sandbox, agentImage string) []string {
+	var problems []string
+	if worker.Sandbox.EachJob != sandbox {
+		problems = append(problems, fmt.Sprintf("sandbox.each_job is %q in worker.json and %q", worker.Sandbox.EachJob, sandbox))
+	}
+	var said []string
+	for _, image := range worker.Images {
+		if image.RunsAgents {
+			said = append(said, image.Name)
+		}
+	}
+	if !slices.Equal(said, []string{agentImage}) {
+		problems = append(problems, fmt.Sprintf("runs_agents is true for %q in worker.json, and agents run only in %q", said, agentImage))
+	}
+	return problems
 }
 
 // FACTORY_TEST_WORKER_IMAGES names images that are already on this computer, as name=reference with spaces between.
@@ -336,7 +371,7 @@ func stage(dockerfile, target string) (base string, packages []string, user stri
 // facts are what a real image says about itself.
 type facts struct {
 	system, systemVersion, processor, user string
-	// versions maps a command to its version, or to what it printed when that has no version.
+	// versions maps a command to its version, or to what went wrong when it gave none.
 	versions map[string]string
 }
 
@@ -399,7 +434,7 @@ func inspect(t *testing.T, reference string) facts {
 	}
 	// /work is the only folder that a job can write to, and the sandbox image keeps its home and /tmp there.
 	script := `mkdir -p /work/home /work/tmp; . /etc/os-release; echo "system=$NAME"; echo "release=$VERSION_ID"
-for name; do command -v "$name" >/dev/null && echo "$name=$("$name" --version 2>&1 | tr '\n' ' ')"; done; true`
+` + versionScript
 	args := []string{"run", "--rm", "--network=none", "--tmpfs=/work:mode=1777,exec", "--env=HOME=/work/home", "--entrypoint=sh", reference, "-c", script, "sh"}
 	for _, line := range strings.Split(run(append(args, commands...)...), "\n") {
 		key, value, _ := strings.Cut(line, "=")
@@ -410,13 +445,29 @@ for name; do command -v "$name" >/dev/null && echo "$name=$("$name" --version 2>
 		case "release":
 			real.systemVersion = value
 		default:
-			real.versions[key] = strings.TrimSpace(value)
-			if version := regexp.MustCompile(`\d+(\.\d+)+`).FindString(value); version != "" {
-				real.versions[key] = version
-			}
+			real.versions[key] = parseVersion(value)
 		}
 	}
 	return real
+}
+
+// versionScript prints name=status:output for each program that exists. Warnings go to another stream and are left out.
+const versionScript = `for name; do
+command -v "$name" >/dev/null || continue
+output=$("$name" --version 2>/dev/null); status=$?
+echo "$name=$status:$(echo "$output" | tr '\n' ' ')"
+done`
+
+// parseVersion reads a version only from a program that ended well.
+func parseVersion(value string) string {
+	status, output, _ := strings.Cut(value, ":")
+	if status != "0" {
+		return "broken (--version ended with status " + status + ")"
+	}
+	if version := regexp.MustCompile(`\d+(\.\d+)+`).FindString(output); version != "" {
+		return version
+	}
+	return fmt.Sprintf("without a version (--version printed %q)", strings.TrimSpace(output))
 }
 
 const (
@@ -484,14 +535,26 @@ func pageProblems(worker description, page string) []string {
 	for name, version := range worker.Agents {
 		need("| " + name + " | " + version + " |")
 	}
+	// The complete words: "git 2.56" is not in "git 2.560" or "git 2.56.1".
+	says := func(text, words string) bool {
+		return regexp.MustCompile(`(?m)(^|\s)` + regexp.QuoteMeta(words) + `([,.]?\s|[,.]?$)`).MatchString(text)
+	}
 	for _, image := range worker.Images {
-		need(image.Name)
-		for name, version := range image.Tools {
-			need(name + " " + version)
+		// The first line that names an image is the one that says what is in it.
+		_, rest, found := strings.Cut(page, "`"+image.Name+"`")
+		line, _, _ := strings.Cut(rest, "\n")
+		if !found {
+			need("`" + image.Name + "`")
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(image.Tools)) {
+			if words := name + " " + image.Tools[name]; !says(line, words) {
+				problems = append(problems, fmt.Sprintf("does not say %q in the line about %s", words, image.Name))
+			}
 		}
 	}
-	if worker.System.Version != "" {
-		need(worker.System.Name + " " + worker.System.Version)
+	if words := worker.System.Name + " " + worker.System.Version; worker.System.Version != "" && !says(page, words) {
+		problems = append(problems, fmt.Sprintf("does not say %q", words))
 	}
 	if worker.Packages == "own" {
 		need("your own packages")

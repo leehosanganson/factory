@@ -2,6 +2,9 @@ package workerfolder
 
 import (
 	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"regexp"
 	"strings"
@@ -82,5 +85,87 @@ func TestPageProblems(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("got %q, want %q", got, want)
 		}
+	}
+}
+
+func TestPageNeedsTheCompleteVersionInTheLineOfTheImage(t *testing.T) {
+	worker := description{System: system{Name: "Alpine Linux", Version: "3.25"}, Images: []image{
+		{Name: "one", Tools: map[string]string{"git": "2.56"}},
+		{Name: "two", Tools: map[string]string{"git": "2.56"}},
+	}}
+	good := "Both are Alpine Linux 3.25, here.\n- `one` has bash 5.3 and git 2.56.\n- `two` has git 2.56, and more.\n"
+	tail := "## What an agent can reach\n## Set it up\n1. a\n"
+	if got := pageProblems(worker, good+tail); got != nil {
+		t.Errorf("a true page is refused: %v", got)
+	}
+	for name, test := range map[string]struct{ from, to, want string }{
+		"longer number":  {"git 2.56.\n", "git 2.560.\n", `does not say "git 2.56" in the line about one`},
+		"more numbers":   {"git 2.56,", "git 2.56.1,", `does not say "git 2.56" in the line about two`},
+		"only one image": {"git 2.56, and more", "more", `does not say "git 2.56" in the line about two`},
+		"system":         {"Linux 3.25,", "Linux 3.250,", `does not say "Alpine Linux 3.25"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := pageProblems(worker, strings.Replace(good, test.from, test.to, 1)+tail); !reflect.DeepEqual(got, []string{test.want}) {
+				t.Errorf("got %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestComposeDecidesTheSandboxAndTheImageOfTheAgents(t *testing.T) {
+	compose := read(t, "deploy", "compose", "compose.yaml")
+	if sandbox, image := composeAgents(compose); sandbox != "yes" || image != "factory-sandbox-agent" {
+		t.Errorf("composeAgents = %q %q", sandbox, image)
+	}
+	// Both image names are still in the file without this setting.
+	without := regexp.MustCompile(`(?m)^ +FACTORY_SANDBOX_IMAGE: .*\n`).ReplaceAllString(compose, "")
+	sandbox, image := composeAgents(without)
+	want := []string{
+		`sandbox.each_job is "yes" in worker.json and "no"`,
+		`runs_agents is true for ["factory-sandbox-agent"] in worker.json, and agents run only in ""`,
+	}
+	if got := compareSetup(load(t)[0], sandbox, image); !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestExactlyOneImageRunsTheAgents(t *testing.T) {
+	for name, runs := range map[string][2]bool{"swapped": {false, true}, "both": {true, true}, "none": {false, false}} {
+		worker := load(t)[0]
+		worker.Images[0].RunsAgents, worker.Images[1].RunsAgents = runs[0], runs[1]
+		if got := compareSetup(worker, "yes", "factory-sandbox-agent"); len(got) != 1 {
+			t.Errorf("%s: got %q, want one problem", name, got)
+		}
+	}
+}
+
+func TestVersionComesOnlyFromAProgramThatEndsWell(t *testing.T) {
+	folder := t.TempDir()
+	for name, script := range map[string]string{
+		"good":   "echo 'warning: 9.9.9 is out' >&2; echo 'good version 1.2.3'",
+		"broken": "echo 'needs 1.2.3'; exit 3",
+		"silent": "echo hello",
+	} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", folder+string(os.PathListSeparator)+os.Getenv("PATH"))
+	out, err := exec.Command("sh", "-c", versionScript, "sh", "good", "broken", "silent", "not-there").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		name, value, _ := strings.Cut(line, "=")
+		got[name] = parseVersion(value)
+	}
+	want := map[string]string{
+		"good":   "1.2.3",
+		"broken": "broken (--version ended with status 3)",
+		"silent": `without a version (--version printed "hello")`,
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

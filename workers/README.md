@@ -19,6 +19,7 @@ Without a sandbox for each job, a job can read the files of other projects, and 
 
 - To see what is in a Worker, what its agents can reach and how to set it up, open its name in the table.
 - To see what a Worker and the server expect of each other, read the [contract](CONTRACT.md).
+- To give the agents more tools, such as Go or Python, start from [this example of your own image](../examples/sandbox-image/Dockerfile). It is for Standard, started with `make up` from a copy of this repository: [the guide](../docs/features/compose-local-control-plane.md#run-agents-in-a-sandbox) has the commands.
 - To add a computer to a server you have, follow [Add a computer](../docs/features/add-a-computer.md).
 
 ## How these pages stay true
@@ -30,7 +31,9 @@ Each folder has one description, `worker.json`. The table above is made from it.
 | The table, and the versions on each page | The descriptions | Every pull request that changes this folder, or anything that is not a document |
 | Agent versions, base image, list of tools, user and processor types of Standard and Kubernetes | `agent-tools/package.json`, `Dockerfile` and the workflow that publishes the images | The same |
 | System, versions of agents and tools, user and processor type of Standard and Kubernetes | The real images, started once | Pull requests that change the server, the images or a description, and again for both processor types before `dev` or a release is published |
-| Processor types, tools that are always there, user, and whether a job can have a sandbox, of Linux and Mac | `flake.nix` and the files in `nix/` | The same as the first row |
+| Which image runs the agents, and whether each job has a sandbox, of Standard and Kubernetes | The files in `deploy/` | The same as the first row |
+| Processor types, tools that are always there, and user of Linux and Mac | `flake.nix` and the files in `nix/` | The same as the first row |
+| Whether a job can have a sandbox, of Linux and Mac | What the Nix setup accepts, in `nix/tests/module-eval.nix` | Pull requests that change the Nix files or one of these two descriptions |
 
 **What GitHub does not check:**
 
@@ -46,4 +49,10 @@ Each folder has one description, `worker.json`. The table above is made from it.
 
 The name of the base image, `node:24-alpine3.25`, holds the Alpine version. A new Alpine release therefore changes nothing here until someone changes that name.
 
-To change a description, edit `worker.json` and the page beside it, then run `make workers-table`. With the images on your computer, `make workers-image-check` compares them too.
+To change a description, edit `worker.json` and the page beside it, then run `make workers-table`. With the images on your computer, this compares both of them:
+
+```sh
+make workers-image-check WORKER_IMAGES="factory-sandbox-agent=factory-sandbox-agent:local factory-worker=factory-agent-worker:local"
+```
+
+Without `WORKER_IMAGES`, it compares only `factory-sandbox-agent`.
