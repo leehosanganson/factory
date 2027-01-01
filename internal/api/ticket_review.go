@@ -26,7 +26,8 @@ func (h *Handler) ticketReview(s restjobs.ThreadSnapshot, caller restserver.Prin
 		d.stale = len(s.Steps) > 0
 		return d
 	}
-	if len(s.Steps) == 0 {
+	// Approval of a non-publishing run must never target an older pull request or folder result.
+	if len(s.Steps) == 0 && !job.Request.NoPublish {
 		d.folder = h.newestFolderChange(s)
 		d.published = h.publishedResult(s)
 		answer := job.Request.UpdateOf == "" && job.Status == restjobs.StatusSucceeded && job.Provider == nil && job.Verification != nil && job.Verification.AnswerOnly()
@@ -34,7 +35,7 @@ func (h *Handler) ticketReview(s restjobs.ThreadSnapshot, caller restserver.Prin
 			d.pr = d.published
 			d.Result = d.pr
 		}
-	} else {
+	} else if len(s.Steps) > 0 {
 		switch {
 		case job.Provider != nil && job.Provider.Provider == restjobs.ProviderGitHub:
 			d.pr = job

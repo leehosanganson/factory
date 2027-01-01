@@ -380,7 +380,7 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "update_of" {
+		if name != "repository" && name != "task" && name != "agent" && name != "no_publish" && name != "update_of" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -409,15 +409,19 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
 		return
 	}
+	if string(fields["no_publish"]) == "null" || request.NoPublish && (request.UpdateOf != "" || h.noPublishUnavailable(r, request.Repository)) {
+		writeError(w, 400, "invalid_request", "Use no_publish only for a new run on a code project.")
+		return
+	}
 	principalID := caller.ID
+	current, err := person.OwnThread(threadID)
+	if err != nil {
+		h.writeManagerError(w, err)
+		return
+	}
 	if _, update := fields["update_of"]; update {
-		snapshot, err := person.OwnThread(threadID)
-		if err != nil {
-			h.writeManagerError(w, err)
-			return
-		}
 		var valid bool
-		for _, source := range snapshot.Jobs {
+		for _, source := range current.Jobs {
 			if source.ID == request.UpdateOf && source.Worker != nil && source.Request.Repository == request.Repository && source.Provider != nil && source.Provider.Provider == restjobs.ProviderGitHub && source.Status == restjobs.StatusSucceeded {
 				valid = true
 				break
@@ -430,14 +434,9 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 	}
 	if _, named := fields["agent"]; !named {
 		request.AgentOmitted = true
-		request.Agent = h.inheritedAgent(threadID, person)
+		request.Agent = h.followupAgent(current)
 	}
 	if version := r.Header.Get("Factory-Issue-Version"); version != "" {
-		current, err := person.OwnThread(threadID)
-		if err != nil {
-			h.writeManagerError(w, err)
-			return
-		}
 		// Start again carries no task. Older pages copied the last specification.
 		if current.Thread.GitHub != nil && len(current.Jobs) > 0 && request.UpdateOf == "" {
 			last := current.Jobs[len(current.Jobs)-1]
@@ -447,6 +446,18 @@ func (h *Handler) addThreadJob(w http.ResponseWriter, r *http.Request, threadID 
 		}
 		request.IssueVersion, ok = h.issueReview(w, r, person, current, version)
 		if !ok {
+			return
+		}
+	}
+	if request.UpdateOf == "" {
+		if len(current.Jobs) > 0 {
+			last := current.Jobs[len(current.Jobs)-1]
+			if last.Request.NoPublish && (last.AwaitingAnswer() || (last.Status == restjobs.StatusFailed || last.Status == restjobs.StatusCanceled) && last.Request.Task == strings.TrimSpace(request.Task)) {
+				request.NoPublish = true
+			}
+		}
+		if request.NoPublish && len(current.Steps) > 0 {
+			writeError(w, 400, "invalid_request", "A build and check cannot skip publication.")
 			return
 		}
 	}

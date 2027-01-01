@@ -154,6 +154,10 @@ func (s *SQLiteStore) AssignTicketAs(id, idempotencyKey, actorID string, operato
 	}
 	request, ok := assignmentRequest(current, agent)
 	run := ok && start && !deferred && !repeatsAssignment(current, key, agent)
+	if change.NoPublish && !run {
+		return AgentAssignment{}, ErrInvalidTransition
+	}
+	request.NoPublish = change.NoPublish
 	if start && agent != "" {
 		if err := prepareIssueStart(ctx, tx, id, current.Thread.GitHub, change.Shown.review(), deferred); err != nil {
 			return AgentAssignment{}, err
@@ -537,7 +541,12 @@ func (s *PostgresStore) assignThreadAgentTx(ctx context.Context, tx *sql.Tx, id,
 				return AgentAssignment{}, ErrCheckCriteria
 			}
 		}
-		if ok && start && !deferred && (replacing || !repeatsAssignment(current, key, agent)) {
+		run := ok && start && !deferred && (replacing || !repeatsAssignment(current, key, agent))
+		if step.NoPublish && (!run || checker != "" || len(current.Steps) > 0) {
+			return AgentAssignment{}, ErrInvalidTransition
+		}
+		request.NoPublish = step.NoPublish
+		if run {
 			if jobID, err = s.admitStepMemberTx(ctx, tx, id, actorID, actorID, request, position); err != nil {
 				return AgentAssignment{}, err
 			}

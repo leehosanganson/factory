@@ -53,7 +53,7 @@ func (a *folderApproval) refusal() string {
 }
 
 func folderChange(job restjobs.Snapshot) bool {
-	return job.Status == restjobs.StatusSucceeded && job.Provider == nil &&
+	return !job.Request.NoPublish && job.Status == restjobs.StatusSucceeded && job.Provider == nil &&
 		job.Verification != nil && len(job.Verification.Changes) > 0 &&
 		!slices.Contains(job.Verification.Limitations, restjobs.LimitationNotebookChecksSkipped) &&
 		len(job.ID) >= 8 && folderShortIDPattern.MatchString(job.ID[:8])
@@ -61,6 +61,9 @@ func folderChange(job restjobs.Snapshot) bool {
 
 // A missing Worker report must not turn a saved change into a simple acceptance.
 func (h *Handler) needsFolderApply(job restjobs.Snapshot) bool {
+	if job.Request.NoPublish {
+		return false
+	}
 	return h.folderResultFor(job) != nil || job.Verification != nil && len(job.Verification.Changes) > 0 && !h.folderTaken()(job.Request.Repository)
 }
 

@@ -403,7 +403,7 @@ export class Factory {
 
   async workerCall(path: string, body: object) {
     const response = await fetch(this.controller + '/v1/worker/' + path, {
-      method: 'POST', headers: { Authorization: 'Bearer ' + this.workerKey, 'Content-Type': 'application/json', 'Factory-Working-Notes': '1' }, body: JSON.stringify(body),
+      method: 'POST', headers: { Authorization: 'Bearer ' + this.workerKey, 'Content-Type': 'application/json', 'Factory-Working-Notes': '1', 'Factory-No-Publish': '1' }, body: JSON.stringify(body),
     });
     if (!response.ok || response.status === 204 && path === 'claims') throw new Error(path + ': ' + response.status);
     return response;

@@ -862,7 +862,7 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 		return
 	}
 	for name := range fields {
-		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "start" && name != "backlog" && name != "owner" && name != "criteria" {
+		if name != "repository" && name != "task" && name != "agent" && name != "sources" && name != "web_research" && name != "no_publish" && name != "start" && name != "backlog" && name != "owner" && name != "criteria" {
 			writeError(w, http.StatusBadRequest, "unknown_field", "Request contains an unsupported field.")
 			return
 		}
@@ -936,6 +936,10 @@ func (h *Handler) createThread(w http.ResponseWriter, r *http.Request, caller re
 	}
 	if !allowed || !person.CanOpen(request.Repository) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
+		return
+	}
+	if string(fields["no_publish"]) == "null" || request.NoPublish && (ticket != nil || h.noPublishUnavailable(r, request.Repository)) {
+		writeError(w, 400, "invalid_request", "Use no_publish only when starting work on a code project.")
 		return
 	}
 	if message := h.notebookSourcesError(r.Context(), request); message != "" {

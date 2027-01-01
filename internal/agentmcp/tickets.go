@@ -413,18 +413,19 @@ func runSetCriterionChecked(ctx context.Context, factory Factory, arguments setC
 }
 
 type createTicket struct {
-	Criteria []string `json:"criteria,omitempty" desc:"Up to 30 success criteria, each one line of 1 to 500 characters."`
-	Folder   string   `json:"folder" desc:"The folder the ticket belongs to, by its name from list_projects."`
-	Text     string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
-	Assignee string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
-	Agent    string   `json:"start_agent,omitempty" desc:"Name from list_projects or automatic. Starts work even if backlog is true. Omit to leave unstarted."`
-	Backlog  bool     `json:"backlog,omitempty" desc:"Keep in Backlog."`
-	Priority string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`
-	Start    string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD. Not after the day it is due."`
-	DueDate  string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
-	Labels   []string `json:"labels,omitempty" desc:"At most 5 labels of at most 24 characters."`
-	Goal     string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals."`
-	Ticket   string   `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. The new asset appears under Changed. Links in ticket text appear under Mentioned."`
+	NoPublish bool     `json:"no_publish,omitempty" desc:"With start_agent, return an answer and files without publishing code."`
+	Criteria  []string `json:"criteria,omitempty" desc:"Up to 30 success criteria, each one line of 1 to 500 characters."`
+	Folder    string   `json:"folder" desc:"The folder the ticket belongs to, by its name from list_projects."`
+	Text      string   `json:"text" desc:"What is to be done. The first line is the title. Write what an agent or a person needs to do it."`
+	Assignee  string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me."`
+	Agent     string   `json:"start_agent,omitempty" desc:"Name from list_projects or automatic. Starts work even if backlog is true. Omit to leave unstarted."`
+	Backlog   bool     `json:"backlog,omitempty" desc:"Keep in Backlog."`
+	Priority  string   `json:"priority,omitempty" enum:"urgent,high,medium,low" desc:"How urgent it is."`
+	Start     string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD. Not after the day it is due."`
+	DueDate   string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD."`
+	Labels    []string `json:"labels,omitempty" desc:"At most 5 labels of at most 24 characters."`
+	Goal      string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals."`
+	Ticket    string   `json:"ticket,omitempty" desc:"The ticket this is for, by its asset ID, such as A-24. The new asset appears under Changed. Links in ticket text appear under Mentioned."`
 }
 
 type savedTicket struct {
@@ -435,6 +436,9 @@ type savedTicket struct {
 }
 
 func runCreateTicket(ctx context.Context, factory Factory, arguments createTicket) (any, error) {
+	if arguments.NoPublish && arguments.Agent == "" {
+		return nil, refuse("Set start_agent with no_publish.")
+	}
 	body := map[string]any{"repository": arguments.Folder, "task": arguments.Text, "start": false}
 	if arguments.Backlog {
 		body["backlog"] = true
@@ -487,7 +491,7 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 		settings = append(settings, ticketSetting{"goal", "goal_id", arguments.Goal})
 	}
 	if arguments.Agent != "" {
-		settings = append(settings, ticketSetting{"agent", "agent", arguments.Agent})
+		settings = append(settings, agentSetting(arguments.Agent, arguments.NoPublish))
 	}
 	answer := savedTicket{ID: created.Thread.ID, Link: factory.link("request", created.Thread.ID)}
 	if link != nil && link(ctx, created.Thread.AssetID) != nil {
@@ -498,6 +502,14 @@ func runCreateTicket(ctx context.Context, factory Factory, arguments createTicke
 }
 
 // ticketSetting is one field to save, or several in one request when value is a map of them.
+func agentSetting(agent string, noPublish bool) ticketSetting {
+	body := map[string]any{"agent": agent}
+	if noPublish {
+		body["no_publish"] = true
+	}
+	return ticketSetting{"agent", "agent", body}
+}
+
 type ticketSetting struct {
 	path, field string
 	value       any
@@ -526,18 +538,22 @@ func (f Factory) saveSettings(ctx context.Context, id string, settings []ticketS
 }
 
 type updateTicket struct {
-	ID       string    `json:"id" desc:"The ticket's id."`
-	Assignee *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
-	Agent    *string   `json:"agent,omitempty" desc:"Name from list_projects or automatic. Todo (even in Backlog) starts now unless blocked, then when clear. Empty clears."`
-	Backlog  *bool     `json:"backlog,omitempty" desc:"True for Backlog, false for Todo."`
-	Priority *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
-	Start    *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
-	DueDate  *string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD. Empty for none."`
-	Labels   *[]string `json:"labels,omitempty" desc:"All labels it should have, at most 5. An empty list removes them."`
-	Goal     *string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals. Empty for none."`
+	NoPublish bool      `json:"no_publish,omitempty" desc:"With agent, start without publishing code."`
+	ID        string    `json:"id" desc:"The ticket's id."`
+	Assignee  *string   `json:"assignee,omitempty" desc:"The person it is for: an id or a name from list_people, or me. Empty for nobody."`
+	Agent     *string   `json:"agent,omitempty" desc:"Name from list_projects or automatic. Todo (even in Backlog) starts now unless blocked, then when clear. Empty clears."`
+	Backlog   *bool     `json:"backlog,omitempty" desc:"True for Backlog, false for Todo."`
+	Priority  *string   `json:"priority,omitempty" enum:"urgent,high,medium,low," desc:"How urgent it is. Empty for none."`
+	Start     *string   `json:"start_date,omitempty" desc:"The day it starts, as YYYY-MM-DD, not after the day it is due. Empty for none."`
+	DueDate   *string   `json:"due_date,omitempty" desc:"The day it is due, as YYYY-MM-DD. Empty for none."`
+	Labels    *[]string `json:"labels,omitempty" desc:"All labels it should have, at most 5. An empty list removes them."`
+	Goal      *string   `json:"goal_id,omitempty" desc:"A goal of the same folder, by its id from list_goals. Empty for none."`
 }
 
 func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicket) (any, error) {
+	if arguments.NoPublish && (arguments.Agent == nil || *arguments.Agent == "") {
+		return nil, refuse("Set agent with no_publish.")
+	}
 	id, err := segment("a ticket id", arguments.ID)
 	if err != nil {
 		return nil, err
@@ -588,7 +604,7 @@ func runUpdateTicket(ctx context.Context, factory Factory, arguments updateTicke
 				return nil, err
 			}
 		}
-		settings = append(settings, ticketSetting{"agent", "agent", *arguments.Agent})
+		settings = append(settings, agentSetting(*arguments.Agent, arguments.NoPublish))
 	}
 	if len(settings) == 0 {
 		return nil, refuse("Say what to change.")

@@ -290,6 +290,8 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	var baseBranch string
 	if err == nil && claim.GitProject != nil {
 		baseBranch, _ = remoteChangesOutput(remoteChangesGit(ctx, root, nil, "symbolic-ref", "--short", "HEAD"))
+	} else if claim.GitHubProject != nil && job.Request.NoPublish {
+		baseBranch = claim.GitHubProject.BaseBranch
 	} else if claim.Publication != nil && claim.Publication.Provider == "github" {
 		baseBranch = claim.Publication.BaseBranch
 	}
@@ -641,7 +643,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	// ticket offers the changes a run lists for approval, so a run that saved no
 	// branch lists none; the next run that saves one lists them.
 	if harnessSucceeded {
-		listChanges := !(unpublished && claim.FolderProject != nil)
+		listChanges := job.Request.NoPublish || !(unpublished && claim.FolderProject != nil)
 		gitErr := restworker.RemoveNestedRepositories(ctx, ws.WorktreePath)
 		if gitErr == nil && listChanges {
 			if merging {
@@ -663,7 +665,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	}
 	// Without GitHub there is no pull request, so the owner gets the change as
 	// a download instead. An upload can succeed even when its receipt is lost.
-	if (err == nil || !client.delivery.Load()) && harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
+	if !job.Request.NoPublish && (err == nil || !client.delivery.Load()) && harnessSucceeded && len(evidence.Changes) > 0 && claim.FolderProject == nil && (claim.Publication == nil || claim.Publication.Provider == "") {
 		if !client.saveDownload(ctx, claim.Attempt, ws.WorktreePath, job.Request.Task, copyInfo{Base: since}) {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationDownload)
 		}
@@ -701,7 +703,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	report := restjobs.ParseCriteria(reply.Text, format, reply.Truncated, clean)
 	publicReply := sandbox.PublicationProof(report.Text, false)
 	reply.Text = sandbox.ProofText(reply.Text, false)
-	if err == nil && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
+	if err == nil && !job.Request.NoPublish && !unpublished && claim.FolderProject != nil && harnessSucceeded && len(evidence.Changes) > 0 {
 		// The result is a branch in the project, never a zip. A failed store fails the job.
 		change := restprovider.Change{JobID: job.ID, Task: job.Request.Task, Reply: publicReply}
 		var commit string

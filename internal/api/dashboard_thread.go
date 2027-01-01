@@ -3,7 +3,9 @@ package restapi
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/leehosanganson/factory/internal/harness"
@@ -361,6 +363,9 @@ func (h *Handler) setLatestJob(row *dashboardThreadResponse, thread restjobs.Thr
 		row.Question = thread.Question
 		if thread.Queued && !thread.Stopping {
 			row.Waiting = waitingFor(thread.LatestAgent, row.RunAgent, statuses)
+			if row.Waiting == "" && thread.LatestNoPublish {
+				row.Waiting = h.noPublishWait(thread.LatestAgent)
+			}
 			if row.Waiting == "" {
 				// Anyone but the operator of the dashboard is asked for access to the project.
 				role := "submitter"
@@ -749,7 +754,7 @@ func projectSubmitterDashboardJob(job restjobs.Snapshot, statuses map[string]age
 		}
 	}
 	if (job.Status == restjobs.StatusSucceeded || job.Status == restjobs.StatusFailed) && job.Verification != nil {
-		result.Reply, result.ReplyTruncated = shownReply(job.Verification), job.Verification.ReplyTruncated
+		result.Reply, result.ReplyTruncated = ticketReply(job), job.Verification.ReplyTruncated
 		if job.Status == restjobs.StatusSucceeded {
 			result.AwaitingAnswer = job.Verification.AwaitingAnswer
 		}
@@ -791,6 +796,20 @@ func waitingFor(agent, label string, statuses map[string]agentStatus) string {
 		return ""
 	}
 	return "No agent is available right now. This starts when one is back."
+}
+
+func ticketReply(job restjobs.Snapshot) string {
+	reply := shownReply(job.Verification)
+	if job.Request.NoPublish && len(job.Verification.Changes) > 0 {
+		count := fmt.Sprintf("%d project files", len(job.Verification.Changes))
+		if job.Verification.ChangesTruncated {
+			count = "at least " + count
+		} else if len(job.Verification.Changes) == 1 {
+			count = "1 project file"
+		}
+		reply = strings.TrimSpace(reply + "\n\nChanges to " + count + " were not published.")
+	}
+	return reply
 }
 
 // shownReply is the agent's reply as people read it. Workers remove the ask

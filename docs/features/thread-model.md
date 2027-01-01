@@ -14,6 +14,12 @@ A Thread's `agent` is a configured agent name, `automatic`, or empty when no age
 
 **Assigning an agent can start another run.** On an idle, unblocked open ticket, a non-empty assignment starts a Job as the person making the assignment, even after earlier runs. It uses the first run’s task, or the ticket task if there are no runs. Without a key, repeating the current assignment when it matches the last run does not start another Job. During an ordinary run or an outstanding question, assignment only selects the next agent. A person can send `"start": false` to change the assignment without starting work. Except on an active pair, setting `""` clears the agent without canceling a Job. The response is `{thread, job, replayed, start_pending}`, where `job` is the Job the assignment started, or null.
 
+## Run without publishing
+
+For a design or investigation, send `"no_publish": true` when starting one agent with `POST /v1/threads`, `PUT /v1/threads/{id}/agent` or `POST /v1/threads/{id}/jobs`. For a ticket saved with `start: false`, set the option at the later start, not when saving. Use it only for an immediate run on a code project, not for notes, a paired build and check or a pull request update.
+
+The agent can read the project, ask questions, return files and write on the ticket. The ticket reports how many project files changed. Do not rely on those edits being kept. Ask the agent to return the files you need. Approval accepts the answer, even if an earlier run has an open pull request. A correction by comment, answer or retry keeps the choice. A separate new run uses normal publication unless you ask again. This does not change schedules or replies to mentions.
+
 ## Build and check on one ticket
 
 On a PostgreSQL Controller with remote Workers, create a ticket with `start: false`. A person who can assign work can then use `PUT /v1/threads/{id}/agent` with `{"agent":"builder","checker":"tester"}`. Choose two different configured names and give the ticket at least one success criterion. A pair requires an `Idempotency-Key` header. Reuse it when retrying Start, even if the pair has finished. The ticket must be open, idle, unblocked and use Worker sessions. Leave out `checker` for an ordinary assignment. The agents can run on different [Workers](rest-worker.md#host-sandbox) for published changes. Unpublished files still need the computer with the ticket workspace.

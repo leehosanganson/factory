@@ -219,9 +219,12 @@ func (s *PostgresStore) BindRemotePublicationPolicy(a AttemptHandle, policy Remo
 		return RemotePublicationPolicy{}, err
 	}
 	defer tx.Rollback()
-	var claimed, canceled bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5),cancellation_requested FROM factory_jobs WHERE id=$1`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&claimed, &canceled); err != nil {
+	var claimed, canceled, noPublish bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM factory_rest_remote_claims WHERE job_id=$1 AND generation=$2 AND worker_id=$3 AND boot_id=$4 AND owner_token=$5),cancellation_requested,COALESCE(request_json::jsonb->>'no_publish'='true',false) FROM factory_jobs WHERE id=$1`, a.JobID, a.Generation, a.WorkerID, a.BootID, a.OwnerToken).Scan(&claimed, &canceled, &noPublish); err != nil {
 		return RemotePublicationPolicy{}, errors.New("validate remote publication policy ownership")
+	}
+	if noPublish {
+		return RemotePublicationPolicy{}, ErrInvalidTransition
 	}
 	if !claimed {
 		return RemotePublicationPolicy{}, ErrStaleAttempt

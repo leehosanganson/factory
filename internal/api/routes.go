@@ -269,6 +269,7 @@ var routes = append([]route{
 	{path: "/v1/worker/harness", methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.harnessControl(c.w, c.r) }},
 	{path: folderSyncPath, methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteFolderSync(c.w, c.r) }},
 	{path: notebookSyncPath, methods: "POST", callers: workerToken, access: accessWorker, handle: func(h *Handler, c routeCall) { h.remoteNotebookSync(c.w, c.r) }},
+	{path: "/v1/worker/attempts/{attempt}/checkout", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteCheckout)},
 	{path: "/v1/worker/attempts/{attempt}/heartbeat", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteHeartbeat)},
 	{path: "/v1/worker/attempts/{attempt}/provider-intent", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteProviderIntent)},
 	{path: "/v1/worker/attempts/{attempt}/notes", methods: "POST", callers: workerToken, access: accessWorker, handle: attemptRoute((*Handler).remoteNotes)},

@@ -174,7 +174,7 @@ type remoteGitHubProjectDTO struct {
 	Alias       string `json:"alias"`
 	Repository  string `json:"repository"`
 	BaseBranch  string `json:"base_branch"`
-	Token       string `json:"token"`
+	Token       string `json:"token,omitempty"`
 	CommitName  string `json:"commit_name"`
 	CommitEmail string `json:"commit_email"`
 }
@@ -246,6 +246,7 @@ type remoteJobDTO struct {
 }
 
 type remoteRequestDTO struct {
+	NoPublish       bool                      `json:"no_publish,omitempty"`
 	Reply           bool                      `json:"reply,omitempty"`
 	Repository      string                    `json:"repository"`
 	Task            string                    `json:"task"`
@@ -427,6 +428,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.replyJobs, worker.projectReplies = request.ReplyJobs, request.ProjectReplies
 			worker.briefs = request.AgentBriefs
 			worker.handIn = request.HandIn && request.ThreadSessions
+			worker.noPublish = r.Header.Get("Factory-No-Publish") == "1"
 			worker.ticketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
@@ -505,6 +507,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	folders.TicketFiles = request.ThreadSessions && r.Header.Get("Factory-Ticket-Files") == "1"
 	folders.TicketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 	h.harness.mu.Lock()
+	folders.NoPublish = r.Header.Get("Factory-No-Publish") == "1"
 	folders.TicketStart = r.Header.Get("Factory-Ticket-Start") == "1"
 	// A Worker that is connected under one of these IDs now has the files itself.
 	folders.FormerWorkerIDs = slices.DeleteFunc(slices.Clone(request.FormerWorkerIDs), h.workerThereLocked)
@@ -565,7 +568,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	var err error
 	if capable, ok := store.(interface {
 		ClaimRemoteAttemptWithFolders(context.Context, string, string, string, []string, restjobs.FolderEligibility, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
-	}); ok && (folders.WorkingNotes || folders.TicketFiles || folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
+	}); ok && (folders.NoPublish || folders.WorkingNotes || folders.TicketFiles || folders.TicketSteps || folders.ContinuePR || len(folders.ReviewDestinations) > 0 || folders.HandIn || request.FolderProjects || request.Sandboxed || len(request.FormerWorkerIDs) > 0 || len(folders.SkipReplies) > 0) {
 		claim, err = capable.ClaimRemoteAttemptWithFolders(r.Context(), request.ClaimID, request.WorkerID, request.BootID, repositories, folders, request.ThreadSessions, request.ReadyAgents, selections)
 	} else if bound, ok := store.(interface {
 		ClaimRemoteAttemptWithHarness(context.Context, string, string, string, []string, bool, []string, []restjobs.HarnessSelection) (restjobs.AttemptClaim, error)
@@ -647,6 +650,11 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		}
 	}
 	// A project that went away since the comment fails the reply too, instead of asking for it again and again.
+	noPublish := claim.Job.Request.NoPublish
+	if noPublish && (!folders.NoPublish || claim.WorkingNotes || claim.Review != nil || reply) {
+		writeError(w, 409, "invalid_claim", "This run needs a computer that can work without publishing.")
+		return
+	}
 	if reply && (!request.ReplyJobs && !request.ProjectReplies || inProject && sources != 1 || claim.Job.CreatedAt.Before(folders.ReplyCutoff)) {
 		if err := store.FinishRemoteAttempt(claim.Attempt, restjobs.StatusFailed, restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}); err != nil {
 			writeRemoteWorkerStoreError(w, err)
@@ -731,7 +739,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	if handIn && r.Header.Get("Factory-Agent-Prompt") == "1" {
 		agentPrompt = h.handInPrompt(claim.Job.Request.Repository, thread, planning, reply)
 	}
-	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply}}
+	job := remoteJobDTO{ID: claim.Job.ID, Request: remoteRequestDTO{Repository: claim.Job.Request.Repository, Task: task, Reply: reply, NoPublish: noPublish}}
 	if !reply {
 		job.Request.Issue = claim.Job.Request.Issue
 		job.Request.Sources = claim.Job.Request.Sources
@@ -754,8 +762,10 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	policyStore, bindable := store.(interface {
 		BindRemotePublicationPolicy(restjobs.AttemptHandle, restjobs.RemotePublicationPolicy) (restjobs.RemotePublicationPolicy, error)
 	})
-	if project != nil && !reply && claim.Review == nil {
-		// A project job always publishes to its connected repository.
+	if noPublish {
+		// A personal token cannot be narrowed. The Controller serves Git reads instead.
+		projectToken = ""
+	} else if project != nil && !reply && claim.Review == nil {
 		if !bindable {
 			writeError(w, http.StatusServiceUnavailable, "service_unavailable", "Worker operation is unavailable.")
 			return

@@ -135,6 +135,7 @@ type ThreadSummary struct {
 	TicketTurn   string   `json:"-"`
 	// LatestRepository is the project of the latest Job, which can differ from Repository.
 	LatestRepository string `json:"-"`
+	LatestNoPublish  bool   `json:"-"`
 	// LatestSubmitter is the person who started the latest Job.
 	LatestSubmitter string  `json:"-"`
 	Failure         Failure `json:"-"`
@@ -626,6 +627,7 @@ func threadSummary(snapshot ThreadSnapshot) ThreadSummary {
 			summary.Step = &latest.Steps[len(latest.Steps)-1]
 		}
 		summary.LatestRepository = latest.Request.Repository
+		summary.LatestNoPublish = latest.Request.NoPublish
 		summary.LatestStatus = latest.Status
 		summary.LatestSubmitter = latest.Submitter
 		summary.LatestAgent = latest.ClaimedAgent

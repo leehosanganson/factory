@@ -115,6 +115,8 @@ An agent that runs on one of your computers has no key and none of these rights.
 
 An agent reads text that other people wrote, and such text can try to mislead it. Let your agent ask you before it changes something if you do not trust everyone who can write in your projects.
 
+Use `no_publish: true` with `start_agent` in `create_ticket` or with `agent` in `update_ticket` to [run without publishing](thread-model.md#run-without-publishing). This needs the same access as starting the ticket normally.
+
 ## Backlog
 
 For an imported issue, a connected agent sees “GitHub issue” instead of the live title. The current report and its checkboxes are for a person to review. Earlier run requests can contain the version already reviewed.

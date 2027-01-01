@@ -311,6 +311,17 @@ func TestTicketBacklog(t *testing.T) {
 	api.called("GET /v1/people", `PUT /v1/threads/t1/owner {"backlog":true,"owner":"p1"}`)
 }
 
+func TestNoPublishTools(t *testing.T) {
+	api := newFakeAPI(t)
+	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1"},"job":null}`)
+	api.on("PUT /v1/threads/t1/agent", 200, `{}`)
+	api.want("create_ticket", `{"folder":"web","text":"Plan","start_agent":"pi","no_publish":true}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`POST /v1/threads {"repository":"web","start":false,"task":"Plan"}`, `PUT /v1/threads/t1/agent {"agent":"pi","no_publish":true}`)
+	api.want("update_ticket", `{"id":"t1","agent":"pi","no_publish":true}`, `{"id":"t1","link":"https://factory.example/ui#request/t1"}`)
+	api.called(`PUT /v1/threads/t1/agent {"agent":"pi","no_publish":true}`)
+	api.refused("update_ticket", `{"id":"t1","no_publish":true}`, "Set agent")
+}
+
 func TestCreateTicket(t *testing.T) {
 	api := newFakeAPI(t)
 	api.on("POST /v1/threads", 201, `{"thread":{"id":"t1"},"job":null}`)
