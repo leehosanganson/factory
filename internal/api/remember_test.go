@@ -64,7 +64,11 @@ func (p *pageWorker) answer(op notebookOpDeliver) notebookResultDTO {
 		}
 		skipped := []projectsfolder.SkippedPage{}
 		for _, file := range p.skipped {
-			skipped = append(skipped, projectsfolder.SkippedPage{File: file, Problem: "No page."})
+			problem := "No page."
+			if name, folder := strings.CutSuffix(file, "/"); folder {
+				file, problem = name, "This is a folder, not a page."
+			}
+			skipped = append(skipped, projectsfolder.SkippedPage{File: file, Problem: problem})
 		}
 		data = map[string]any{"pages": pages, "skipped": skipped, "truncated": p.truncated}
 	case "read_page":
@@ -456,8 +460,9 @@ func testRememberWithoutNotebook(t *testing.T) {
 // decisionTraps have text that would act on a page, and the same text as it is kept.
 var decisionTraps = []struct{ name, text, kept string }{
 	{"a reminder", "Review the contract @2027-04-01 09:00", "Review the contract 2027-04-01 09:00"},
-	{"two marks", "- Review @@2027-04-01", "- Review 2027-04-01"},
-	{"a task", "- [ ] Call Dana\n  1. [x] [ ] Ask\n> * [X]\u00a0Pay", "- Call Dana\n  1. Ask\n> * Pay"},
+	{"marks that remind nobody", "- Use release@2027-04-01, v2@2027-04-01 and @@2027-04-01", "- Use release@2027-04-01, v2@2027-04-01 and @@2027-04-01"},
+	{"marks after signs", "@2027-04-01 @2027-04-02\n(@2027-04-03) **@2027-04-04**", "2027-04-01 2027-04-02\n(2027-04-03) **2027-04-04**"},
+	{"a task", "- [ ] Call Dana\n  1. [x] [ ] Ask\n> * [X]\u00a0Pay", "- Not done: Call Dana\n  1. Done: Ask\n> * Done: Pay"},
 	{"a link to an asset", "See [Plan \\[2\\]](#asset/A-7).", "See [A-7](#asset/A-7)."},
 	{"ordinary text", "- Ask dana@example.com\n- [Site](https://example.com) [x] @dana, a[1]", "- Ask dana@example.com\n- [Site](https://example.com) [x] @dana, a[1]"},
 }
@@ -540,6 +545,14 @@ func testRememberAccessGone(t *testing.T) {
 	}
 	bob.refused(decision, "Not kept. The project changed")
 
+	// A notebook added in the meantime can hold the same decision.
+	grown := memoryAgent(t, w.handler, w.group(bobHere, "Grown Club", openNotebook), "bob")
+	worker.slow = func() {
+		w.must(adminHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody(grown.project, ""))
+	}
+	grown.refused(decision, "Not kept. The project changed")
+	w.must(adminHere, "PUT", "/v1/project-folders/"+limitedNotebook, moveBody("", grown.project))
+
 	hidden := memoryAgent(t, w.handler, w.group(bobHere, "Secret Club", limitedNotebook), "bob")
 	worker.slow = func() { w.limit("alice") }
 	hidden.refused(decision, "Not kept.")
@@ -552,7 +565,7 @@ func TestSQLiteRememberPartialList(t *testing.T)   { testRememberPartialList(t) 
 func TestPostgresRememberPartialList(t *testing.T) { testRememberPartialList(t) }
 func testRememberPartialList(t *testing.T) {
 	w := newLeakWorld(t)
-	worker := &pageWorker{pages: map[string]string{}, skipped: []string{"old", "photo.png", "notes.txt"}}
+	worker := &pageWorker{pages: map[string]string{}, skipped: []string{"archive.md/", "photo.png", "notes.txt"}}
 	worker.serve(t, w.handler)
 	bob := memoryAgent(t, w.handler, w.group(bobHere, "Garden Club", openNotebook), "bob")
 	bob.keep("Blue", "Calm.", "")

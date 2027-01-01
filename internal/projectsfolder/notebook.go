@@ -294,6 +294,9 @@ type SkippedPage struct {
 	Problem string `json:"problem"`
 }
 
+// Folder says that it is a folder, so it is no page that could not be read.
+func (p SkippedPage) Folder() bool { return p.Problem == problemFolder }
+
 // PageList is a notebook's pages in name order. Truncated says whether more valid pages exist
 // than the list returns. Pictures are the pictures beside the pages, in name order. Skipped names
 // entries in pages/ that are neither; they stay on disk and are not committed.

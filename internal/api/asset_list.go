@@ -13,6 +13,7 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/projectsfolder"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -286,10 +287,8 @@ type notebookFiles struct {
 		File string `json:"file"`
 	} `json:"pictures"`
 	// Truncated and Skipped say that there are files the list does not have.
-	Truncated bool `json:"truncated"`
-	Skipped   []struct {
-		File string `json:"file"`
-	} `json:"skipped"`
+	Truncated bool                         `json:"truncated"`
+	Skipped   []projectsfolder.SkippedPage `json:"skipped"`
 
 	truncated bool
 }

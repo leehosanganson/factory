@@ -236,7 +236,7 @@ func (v viewer) memoryNotes(ctx context.Context, folders []string, query string)
 		}
 		for _, skipped := range answer.Skipped {
 			// Pictures and folders beside the pages are skipped too. No decision can be in them.
-			if strings.HasSuffix(strings.ToLower(skipped.File), ".md") {
+			if !skipped.Folder() && strings.HasSuffix(strings.ToLower(skipped.File), ".md") {
 				gap = cmp.Or(gap, unreadPage(skipped.File))
 			}
 		}

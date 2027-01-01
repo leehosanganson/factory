@@ -164,10 +164,11 @@ func (h *Handler) remember(ctx context.Context, caller func() (restserver.Princi
 	case err != nil:
 		return "", err
 	}
-	// The notes can have taken long to read. What was allowed at the start may not be now.
+	// The notes can have taken long to read. What was allowed at the start may not be now, and a notebook added since then
+	// can hold this decision already.
 	still := func() error {
 		_, now, err := open()
-		if err == nil && (now.ID != project.ID || !slices.Contains(now.Folders, notebook)) {
+		if err == nil && (now.ID != project.ID || !slices.Equal(slices.Sorted(slices.Values(now.Folders)), slices.Sorted(slices.Values(project.Folders)))) {
 			err = notKept("Not kept. The project changed in the meantime. Send the same call again.")
 		}
 		return err
@@ -216,16 +217,22 @@ func checkedDecision(ctx context.Context, decision Decision) (title, text string
 }
 
 var (
-	datedMark = regexp.MustCompile(`@+(\d{4}-\d{2}-\d{2})`)
-	taskBox   = regexp.MustCompile(`(?m)^((?:[\t\p{Zs}]*(?:[>*+-]|\d+[.)]))+[\t\p{Zs}]+)(?:\[[ xX]\](?:[\t\p{Zs}]+|$))+`)
+	datedMark = regexp.MustCompile(`(^|[^\pL\p{Nd}_@])@(\d{4}-\d{2}-\d{2})`)
+	taskBox   = regexp.MustCompile(`(?m)^((?:[\t\p{Zs}]*(?:[>*+-]|\d+[.)]))+[\t\p{Zs}]+)((?:\[[ xX]\](?:[\t\p{Zs}]+|$))+)`)
 	namedLink = regexp.MustCompile(`\[(?:[^\[\]\\\n]|\\[\[\]\\])*\](\(#asset/(A-[1-9][0-9]*)\))`)
 )
 
 // quietText is text that does nothing by itself on a page. A date with an @ would remind people on their phones, and a
-// box would make a task. A link to an asset shows its ID: the web app puts the title there for those who may open it.
+// box would make a task, so words say whether it was ticked. A link to an asset shows its ID: the web app puts the title there for those who may open it.
 func quietText(text string) string {
-	text = datedMark.ReplaceAllString(text, "$1")
-	text = taskBox.ReplaceAllString(text, "$1")
+	text = datedMark.ReplaceAllString(text, "$1$2")
+	text = taskBox.ReplaceAllStringFunc(text, func(line string) string {
+		part := taskBox.FindStringSubmatch(line)
+		if strings.ContainsAny(part[2], "xX") {
+			return part[1] + "Done: "
+		}
+		return part[1] + "Not done: "
+	})
 	return namedLink.ReplaceAllString(text, "[$2]$1")
 }
 
