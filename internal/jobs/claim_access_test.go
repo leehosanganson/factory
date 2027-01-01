@@ -214,3 +214,24 @@ func TestPostgresAndSQLiteClaimChecksTheWholeTicket(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgresClaimLimitedDatabaseNotes(t *testing.T) {
+	s := postgresTicketStore(t)
+	s.SetProjectPeople(rootAdmin)
+	noticeCheck(t, s.CreateNotebook(t.Context(), "secret", "Secret"))
+	setAccess(t, s, limitSecret)
+	ticket, _, err := s.AdmitSessionThreadAs("only", "root", Request{Repository: "secret", Task: "only"})
+	noticeCheck(t, err)
+	claim := func(id string, sandboxed bool) (AttemptClaim, error) {
+		return s.ClaimRemoteAttemptWithFolders(t.Context(), id, "worker", "boot", []string{"widget"}, FolderEligibility{WorkingNotes: true, Sandboxed: sandboxed}, true, nil, []HarnessSelection{{}})
+	}
+	if _, err = claim("open", false); !errors.Is(err, ErrNoQueuedJobs) {
+		t.Fatal("a Worker without a sandbox got limited notes:", err)
+	}
+	if job, err := s.Get(ticket.Jobs[0].ID); err != nil || job.Status != StatusQueued {
+		t.Fatal(job.Status, err)
+	}
+	if got, err := claim("boxed", true); err != nil || !got.WorkingNotes {
+		t.Fatal(got.WorkingNotes, err)
+	}
+}
