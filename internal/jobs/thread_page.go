@@ -141,7 +141,8 @@ func readThreadRows(ctx context.Context, tx *sql.Tx, query string, args []any, l
 			UNION ALL SELECT withdrawn_thread,job_id,NULL FROM factory_ticket_steps WHERE withdrawn_thread` + filter + `)`
 		report := "s.report"
 		if pg != nil {
-			report = "''" // Board pages do not need proof text.
+			// An owner's turn depends on the check result even on the Board.
+			report = "CASE WHEN s.builder='@owner' THEN s.report ELSE '' END"
 		}
 		query = `SELECT m.thread_id,m.position IS NULL,COALESCE(s.kind,''),COALESCE(s.round,0),COALESCE(s.new_plan,false),COALESCE(s.builder,''),COALESCE(s.checker,''),COALESCE(s.finished,false),COALESCE(s.github_checks::text,''),COALESCE(` + report + `,''),j.status='running' AND NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership WHERE job_id=j.id AND lease_until>clock_timestamp()),` + strings.TrimPrefix(pgSnapshotQuery(), "SELECT ") + `LEFT JOIN factory_ticket_steps s ON s.job_id=j.id `
 	}

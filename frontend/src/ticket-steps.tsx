@@ -14,7 +14,7 @@ type GitHubFailure = { name: string; url: string; required: boolean; result?: 'c
 
 export type TicketStep = {
   job_id: string; kind: 'build' | 'check'; round: number; builder: string; checker: string; agent: string;
-  state: string; wait_reason?: string;
+  state: string; wait_reason?: string; new_plan?: boolean;
   github_checks?: { state: 'waiting' | 'offline' | 'failed' | 'passed' | 'stale' | 'stopped'; reason?: 'closed'; correction?: number; stuck?: string; failed?: GitHubFailure[] };
   report?: { answer: 'good' | 'needs_changes'; stale?: boolean; results: { id: string; revision: number; passed: boolean; proof: string }[] };
 };
@@ -48,20 +48,24 @@ function standing(steps: TicketStep[]) {
 
 export function checkedCriteria(rows: Criterion[], steps: TicketStep[] = []) {
   const last = steps.at(-1);
-  const step = last?.kind === 'build' && last.round > 1 && ['queued', 'running'].includes(last.state) ? steps.filter(item => item.report).at(-1) : last;
+  const step = last?.kind === 'build' && last.round > 1 && ['queued', 'running'].includes(last.state) ? reports(steps).at(-1) : last;
   if (!step || !currentProof(step, rows)) return rows;
   return rows.map(row => step.report!.results.some(p => p.id === row.id && p.passed) ? { ...row, checked: true } : row);
 }
 
-function roundCount(steps: TicketStep[]) {
-  const count = reports(steps).length;
-  return count === 1 ? '1 round' : count + ' rounds';
+function checkName(step: TicketStep) {
+  return step.round === 1 ? 'First check' : 'Correction ' + (step.round - 1);
+}
+
+function stopReason(step: TicketStep) {
+  if (step.round === 6) return 'Five corrections used';
+  const why = step.new_plan || step.github_checks?.stuck ? 'New plan failed' : 'Needs changes';
+  return why + ' · ' + checkName(step);
 }
 
 function reports(steps: TicketStep[]) {
-  const checks = steps.filter(step => step.report);
-  const start = checks.map(step => step.round).lastIndexOf(1);
-  return checks.slice(Math.max(0, start));
+  const start = steps.map(step => step.kind === 'build' && step.round === 1).lastIndexOf(true);
+  return steps.slice(Math.max(0, start)).filter(step => step.report);
 }
 
 // reportsInCriteria gives the checks whose proof stands beside the criteria. While an agent works again on the criteria, there are none.
@@ -79,15 +83,15 @@ export function EarlierProof({ thread, step }: { thread: Thread; step: TicketSte
 
 export function CriterionProof({ steps, row }: { steps: TicketStep[]; row: Criterion }) {
   const checks = reportsInCriteria(steps);
-  const results = checks.map((step, index) => {
+  const results = checks.map(step => {
     const result = step.report?.results.find(item => item.id === row.id);
     if (!result) return null;
     const stale = step.report?.stale || result.revision !== row.revision;
     return <span key={step.job_id} className="step-proof" data-result={stale ? 'old' : result.passed ? 'pass' : 'fail'}>
-      <strong>{checks.length > 1 && `Round ${index + 1} · `}{stale ? 'Out of date' : result.passed ? 'Passed' : 'Needs changes'}</strong> · {result.proof}
+      <strong>{checks.length > 1 && `${checkName(step)} · `}{stale ? 'Out of date' : result.passed ? 'Passed' : 'Needs changes'}</strong> · {result.proof}
     </span>;
   });
-  return <>{results.at(-1)}{results.slice(0, -1).map((result, i) => result && <details key={checks[i].job_id} className="step-proof"><summary>Round {i + 1}</summary>{result}</details>)}</>;
+  return <>{results.at(-1)}{results.slice(0, -1).map((result, i) => result && <details key={checks[i].job_id} className="step-proof"><summary>{checkName(checks[i])}</summary>{result}</details>)}</>;
 }
 
 export function manualStep(name: string) {
@@ -125,7 +129,7 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
   const red = repair ? thread.steps?.filter(item => item.kind === 'check').at(-1)?.github_checks : undefined;
   const shown = github ?? red;
   const used = github?.state === 'failed' && !github.reason && step && step.round > 1 ? ` · Correction ${step.round - 1}` : '';
-  const githubLabel = red ? repair : github && (github.reason === 'closed' ? 'Pull request closed' : githubLabels[github.state] + used);
+  const githubLabel = red ? repair : github?.stuck && step ? stopReason(step) : github && (github.reason === 'closed' ? 'Pull request closed' : githubLabels[github.state] + used);
   // Stop announces itself.
   useAnnounceChange(github?.state !== 'stopped' && githubLabel);
   if (!step || thread.step_turn === 'nobody' && thread.status === 'todo') return null;
@@ -165,12 +169,12 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
   const building = personal ? step.builder === '@owner' : step.kind === 'build';
   const current = live ? building ? 0 : 1 : thread.completed_at ? -1 : github && ['waiting', 'offline'].includes(github.state) ? 2 : names.length - 1;
   const wait = !building && thread.waiting || (step.wait_reason === 'needs_step_worker' ? 'Waiting for a Worker that supports steps.' : step.wait_reason === 'worker_unavailable' ? 'Waiting for a Worker with this project.' : step.wait_reason ? 'Waiting for the agent.' : '');
-  const previous = thread.steps?.filter(item => item.report).at(-1);
+  const previous = reports(thread.steps!).at(-1);
   const results = previous && currentProof(previous, thread.criteria) && previous.report?.results;
   const met = results ? `${results.filter(row => row.passed).length} of ${results.length} met` : '';
   const correction = [met, `Correction ${step.round - 1}`].filter(Boolean).join(' · ');
   const phase = personal ? '' : live ? building ? step.round === 1 ? 'Building' : correction : step.round === 1 ? 'Checking' : 'Checking again'
-    : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : step.report?.answer === 'needs_changes' && step.round > 1 ? `Disagreement · ${roundCount(thread.steps!)}` : '';
+    : step.report && !currentProof(step, thread.criteria) ? 'Check out of date' : thread.review?.take_over && step.round > 1 ? stopReason(step) : '';
   const failures = shown?.failed?.filter(item => !red || item.required && !item.result);
   return <div className="ticket-steps" data-repair={!!red || undefined} data-needs-you={github?.state === 'failed' || undefined}>
     <ol aria-label="Ticket steps">{names.map((name, i) => <li key={i} aria-current={i === current ? 'step' : undefined}>
@@ -182,7 +186,7 @@ export function StepLine({ thread, assign, refresh, pullURL }: { pullURL?: strin
     {error && <small data-message="error">{error}</small>}
     {shown && <div className="github-checks" data-state={red ? 'repair' : shown.state}>
       <strong>{githubLabel}</strong>
-      {red && met && <small>{met}</small>}
+      {(red || github?.stuck) && met && <small>Criteria: {met}</small>}
       {github?.stuck && <small>{github.stuck}</small>}
       {shown.state === 'offline' ? <small>Retrying</small> : shown.state !== 'failed' && step.report && !step.report.stale && <small>{step.report.results.length} of {step.report.results.length} met</small>}
       {failures?.map((item, i) => <FailedCheck key={i} failure={item} named={!!red && failures.length === 1}/>)}
@@ -222,6 +226,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
   const github = step.github_checks;
   const waiting = !!github && ['waiting', 'offline'].includes(github.state);
   const dispute = !github && thread.review?.take_over;
+  const stopped = dispute || github?.stuck;
   async function decide(action: string) {
     if (busy || pending) return;
     if (action === 'Send back') {
@@ -265,7 +270,7 @@ export function PairActions({ thread, assign, refresh, approval, restart, pendin
     {error && <p className="approve-error" data-message="error">{error}</p>}
     {good && approval.error}
     {(failed || missing) && <div className="step-pickers">{replacement(false)}{replacement(true)}</div>}
-    {good && approval.question ? approval.question : <div className="decision-actions">{(!github || good) && (!restart || dispute) && <span className="decision-review">{dispute ? `${roundCount(thread.steps!)} · No agreement` : good ? 'Check passed' : 'Check again'}</span>}
+    {good && approval.question ? approval.question : <div className="decision-actions">{(!github || good || stopped) && (!restart || stopped) && <span className="decision-review">{stopped ? stopReason(step) : good ? 'Check passed' : 'Check again'}</span>}
       <div className="choice-buttons">{thread.review?.send_back && button('Send back', good || dispute || !!restart || waiting)}{restart}{waiting && button('Stop', true)}{good ? approval.button : thread.review?.take_over && assign.self && button('Take over', !!restart || !!github)}</div>
     </div>}
   </section>;

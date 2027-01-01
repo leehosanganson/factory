@@ -60,8 +60,11 @@ Then('I see the recipe builder try correction 2', async ({ page }) => {
   await expect(review(page).locator('.ticket-steps')).toContainText('0 of 1 met · Correction 2', { timeout: 45_000 });
 });
 Then('the ticket explains why the new plan stopped', async ({ page }) => {
-  await expect(review(page)).toContainText('The new plan did not help. 1: I added more toast. 2: I tried toast with butter. Met 0 of 1. Bread missing');
-  await expect(review(page)).toContainText('What should the builder try next?');
+  const card = review(page).locator('.discussion-question');
+  await expect(card.locator('[data-kind=question]')).toHaveText(/The new plan did not help\.\n1: I added more toast\.\n2: I tried toast with butter\.\nMet 0 of 1\. Bread missing\.\nWhat should the builder try next\?/, { useInnerText: true });
+  await expect(card).not.toContainText('Not checked');
+  await expect(review(page).locator('.ticket-steps')).toContainText('New plan failed · Correction 2');
+  await expect(review(page).locator('.decision-review')).toHaveText('New plan failed · Correction 2');
 });
 Then('I can send the recipe back or take over', async ({ page }) => {
   const decision = review(page).getByRole('region', { name: 'Decision' });
@@ -97,7 +100,7 @@ Then('I see {string} in the discussion', async ({ page }, words: string) => {
 });
 
 Then('the decision comes back to me after three checks', async ({ page }) => {
-  await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText('Round 3', { timeout: 45_000 });
+  await expect(review(page).getByRole('region', { name: 'Success criteria' })).toContainText('Correction 2', { timeout: 45_000 });
   await expect(review(page).getByRole('button', { name: 'Take over' })).toBeVisible({ timeout: 45_000 });
 });
 When('I change the next check from {string} to {string}', async ({ page }, from: string, to: string) => {

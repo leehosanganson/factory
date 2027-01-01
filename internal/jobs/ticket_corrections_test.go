@@ -7,6 +7,30 @@ import (
 	"testing"
 )
 
+func TestStuckQuestion(t *testing.T) {
+	var s ThreadSnapshot
+	for i := 1; i <= 5; i++ {
+		id := fmt.Sprint(i)
+		s.Steps = append(s.Steps, TicketStep{Kind: "build", Round: i + 1, JobID: id})
+		s.Jobs = append(s.Jobs, Snapshot{ID: id, Verification: &VerificationEvidence{Reply: strings.Repeat("語", 1000)}})
+	}
+	failed := false
+	report := &CheckReport{Results: []CriterionProof{{Passed: &failed, Proof: strings.Repeat("x", 2048)}}}
+	github := &GitHubChecks{Failed: []GitHubFailure{{Required: true, Name: "CI\x07" + strings.Repeat("語", 1024)}}}
+	for _, q := range []string{s.stuck(report, nil), s.stuck(report, github)} {
+		lines := strings.Split(q, "\u2028")
+		if !ValidAwaitingAnswer(&AwaitingAnswer{Question: q}) || len(lines) != 8 || lines[0] != "Five corrections did not finish it." || lines[7] != "What should the builder try next?" {
+			t.Errorf("invalid question: %q", q)
+			continue
+		}
+		for _, line := range lines[:7] {
+			if !strings.HasSuffix(line, ".") {
+				t.Errorf("missing punctuation: %q", line)
+			}
+		}
+	}
+}
+
 func TestPostgresCorrectionProgress(t *testing.T) {
 	for _, test := range []struct {
 		name string
@@ -15,6 +39,8 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 		plans    string
 	}{
 		{"improving to limit", []string{"abcdef", "abcde", "abcd", "abc", "ab", "a"}, ""},
+		{"access", []string{"a", "a", ""}, "2"},
+		{"spending", []string{"abcdef", "abcde", "abcd", "abc", "ab", ""}, ""},
 		{"swapped", []string{"a", "b", "a"}, "2"},
 		{"best not last", []string{"a", "abc", "ab"}, "2"},
 		{"recovered", []string{"abc", "abc", "ab", "a", ""}, "2"},
@@ -43,6 +69,16 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 				}
 				if strings.Contains(b.StepPrompt, "new plan") != strings.Contains(test.plans, fmt.Sprint(i)) {
 					t.Fatalf("wrong plan at correction %d", i)
+				}
+				if (test.name == "access" || test.name == "spending") && failures == "" {
+					question := "Can you approve " + test.name + "?"
+					must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, VerificationEvidence{AwaitingAnswer: &AwaitingAnswer{Question: question}}))
+					snap, err := s.GetThread(id)
+					must(t, err)
+					if d := snap.ReviewDecision(); d.TakeOver || d.Paired || !snap.Jobs[len(snap.Jobs)-1].AwaitingAnswer() {
+						t.Fatal("agent question became a stuck decision")
+					}
+					return
 				}
 				if test.name == "edited" && i == 2 {
 					lines, err := s.ThreadCriteria(ctx, id)

@@ -242,6 +242,10 @@ func (s *PostgresStore) startCorrection(ctx context.Context, tx *sql.Tx, w GitHu
 	if step.JobID != w.Job || step.Report == nil || step.Report.Stale {
 		return 0, nil
 	}
+	if step.Builder == OwnerStep {
+		step.GitHub = g
+		return 0, setStepTurn(ctx, tx, w.Thread, step.turn())
+	}
 	if !ok {
 		if step.NewPlan || !step.correctionLeft() {
 			g.Stuck = current.stuck(step.Report, g)

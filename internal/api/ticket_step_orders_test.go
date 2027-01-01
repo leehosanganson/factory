@@ -574,6 +574,9 @@ func TestPostgresTicketStepOrders(t *testing.T) {
 							e = changed("title")
 						case "publish":
 							out := githubOutcome(project.published)
+							if step.Round > 1 {
+								out.Commit = project.corrections[step.Round-2]
+							}
 							policy, err := s.BindRemotePublicationPolicy(c.Attempt, restjobs.RemotePublicationPolicy{Provider: "github", Repository: out.Repository, BaseBranch: "main"})
 							must(err)
 							out.Branch = policy.TargetBranch(c.Attempt.JobID)

@@ -98,6 +98,9 @@ type ticketTurn struct {
 func (step TicketStep) turn() ticketTurn {
 	kind, role := step.Kind, step.Builder
 	if kind == "check" {
+		if step.Builder == OwnerStep && step.Report != nil && !step.Report.Stale && (step.Report.Answer == "needs_changes" || step.GitHub.fixable()) {
+			return ticketTurn{who: PersonTurn, kind: "build", personal: true}
+		}
 		role = step.Checker
 		if step.finished {
 			return ticketTurn{who: NobodyTurn}
@@ -752,10 +755,13 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 				}
 				return setStepTurn(ctx, tx, thread, turn)
 			}
-			if current.hasCriteria && step.Round > 1 && last.Provider == nil && len(e.Changes) == 0 && !e.ChangesTruncated {
+			if current.hasCriteria && step.Round > 1 && current.unchangedCorrection(e) {
 				if fix, ok := current.correction(nil, nil); ok {
 					step, next = fix, fix.Builder
 				} else {
+					if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET finished=true WHERE job_id=$1`, job); err != nil {
+						return err
+					}
 					e.AwaitingAnswer = &AwaitingAnswer{Question: current.stuck(nil, nil)}
 				}
 			} else {
@@ -800,6 +806,9 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 			} else if r.Answer == "needs_changes" {
 				if step.Builder == SkipStep {
 					e.AwaitingAnswer = &AwaitingAnswer{Question: "The check asked for changes. What should we do next?"}
+				} else if step.Builder == OwnerStep {
+					step.Report = r
+					return setStepTurn(ctx, tx, thread, step.turn())
 				} else if fix, ok := current.correction(r, nil); ok {
 					step, next = fix, fix.Builder
 				} else {

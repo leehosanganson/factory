@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 const maxCorrections = 5
@@ -73,20 +74,41 @@ func (s ThreadSnapshot) correction(report *CheckReport, github *GitHubChecks) (T
 	return TicketStep{Kind: "build", Round: step.Round + 1, Builder: step.Builder, Checker: step.Checker, NewPlan: newPlan}, true
 }
 
+// Updating only the pull request description still returns a Provider outcome.
+func (s ThreadSnapshot) unchangedCorrection(e *VerificationEvidence) bool {
+	last := len(s.Jobs) - 1
+	p := s.Jobs[last].Provider
+	if p == nil {
+		return len(e.Changes) == 0 && !e.ChangesTruncated
+	}
+	for _, job := range slices.Backward(s.Jobs[:last]) {
+		if q := job.Provider; q != nil && q.Provider == p.Provider && q.Repository == p.Repository && q.Number == p.Number && q.Branch == p.Branch {
+			return q.Commit == p.Commit
+		}
+	}
+	return false
+}
+
+func correctionSentence(text string, limit int) string {
+	text = strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
+	text = strings.TrimRight(fmt.Sprintf("%.*s", limit, text), " .!?:;,")
+	return text + "."
+}
+
 func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) string {
 	step := s.Steps[len(s.Steps)-1]
 	why := "The new plan did not help."
 	if !step.correctionLeft() {
-		why = "Used all five corrections."
+		why = "Five corrections did not finish it."
 	}
 	seen := "No files changed."
 	if github != nil {
-		seen = fmt.Sprintf("GitHub still fails: %.80s.", strings.Join(github.names(), ", "))
+		seen = "GitHub still fails: " + correctionSentence(strings.Join(github.names(), ", "), 80)
 	} else if report != nil {
 		seen = fmt.Sprintf("Met %d of %d.", len(report.Results)-unmet(report, nil), len(report.Results))
 		for _, result := range report.Results {
 			if result.Passed != nil && !*result.Passed {
-				seen += fmt.Sprintf(" %.80s", strings.Join(strings.Fields(result.Proof), " "))
+				seen += " " + correctionSentence(result.Proof, 80)
 				break
 			}
 		}
@@ -100,9 +122,9 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) string 
 		}
 		i := slices.IndexFunc(s.Jobs, func(j Snapshot) bool { return j.ID == turn.JobID })
 		if i >= 0 && s.Jobs[i].Verification != nil {
-			reply := strings.Join(strings.Fields(s.Jobs[i].Verification.Reply), " ")
+			reply := strings.TrimSpace(s.Jobs[i].Verification.Reply)
 			if reply != "" {
-				attempts[turn.Round-2] = fmt.Sprintf("%d: %.60s", turn.Round-1, reply)
+				attempts[turn.Round-2] = fmt.Sprintf("%d: %s", turn.Round-1, correctionSentence(reply, 55))
 			}
 		}
 	}
@@ -112,5 +134,6 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) string 
 			tried = append(tried, attempt)
 		}
 	}
-	return strings.Join(append(tried, seen, "What should the builder try next?"), " ")
+	// A Unicode line separator preserves the question's no-control-characters contract.
+	return strings.Join(append(tried, seen, "What should the builder try next?"), "\u2028")
 }

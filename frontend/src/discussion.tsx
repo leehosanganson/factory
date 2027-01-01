@@ -125,7 +125,7 @@ function RunMessage({ ticket, job, agent, publicOnly, entries, verdict }: { tick
           : <p><a href={src} download>{label}</a></p>}
       </div>;
     })}
-    {asked && <div className="discussion-text" data-kind="question"><SavedMentions value={question?.mentions}><Markdown source={asked} shift={3} breaks /></SavedMentions></div>}
+    {asked && <div className="discussion-text" data-kind="question"><SavedMentions value={question?.mentions}><Markdown source={asked.replaceAll('\u2028', '\n')} shift={3} breaks /></SavedMentions></div>}
   </>;
 }
 

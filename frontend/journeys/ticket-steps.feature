@@ -63,7 +63,7 @@ Feature: Build and check on one ticket
   Scenario: A new plan that does not help leaves the next move to me
     When I give "Write the recipe without bread" to Claude Code and Tester
     Then I see the recipe builder try correction 2
-    And the proof for the recipe says "Round 3"
+    And the proof for the recipe says "Correction 2"
     And the ticket explains why the new plan stopped
     And I can send the recipe back or take over
     When I send the recipe back for one more check
@@ -71,7 +71,7 @@ Feature: Build and check on one ticket
 
   Scenario: Answer Tester after deleting the last criterion
     When I give "Write the recipe without bread" to Claude Code and Tester
-    Then the proof for the recipe says "Round 3"
+    Then the proof for the recipe says "Correction 2"
     When I remove the recipe criterion
     And I pause the compute
     And I open the ticket "Write the recipe without bread"

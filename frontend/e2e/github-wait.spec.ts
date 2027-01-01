@@ -160,7 +160,9 @@ test('after the correction the ticket needs you and names the check', async ({ p
   Object.assign(data.thread, { github_failed: ['export-csv'] });
   await openReview(page, data);
   const line = review(page).locator('.ticket-steps');
-  await expect(line.getByText('GitHub check failed · Correction 2', { exact: true })).toBeVisible();
+  await expect(line.getByText('New plan failed · Correction 2', { exact: true })).toBeVisible();
+  await expect(review(page).locator('.decision-review')).toHaveText('New plan failed · Correction 2');
+  await expect(line).toContainText('5 of 5 met');
   await expect(line).toContainText('The new plan did not help. What should the builder try next?');
   await expect(line.getByRole('link', { name: 'export-csv failed' })).toBeVisible();
   await expect(line.getByText('Last output')).toBeVisible();

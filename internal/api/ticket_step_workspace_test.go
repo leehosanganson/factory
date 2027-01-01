@@ -12,9 +12,10 @@ import (
 	restworkspace "github.com/leehosanganson/factory/internal/workspace"
 )
 
-// The fake host serves three real Git revisions: base, published, outside edit.
+// Published builds and corrections need distinct revisions a Worker can check out.
 type orderProject struct {
 	root, published, outside string
+	corrections              []string
 }
 
 func newOrderProject(t *testing.T) orderProject {
@@ -41,7 +42,10 @@ func newOrderProject(t *testing.T) orderProject {
 	}
 	commit("base")
 	p := orderProject{root: root, published: commit("built"), outside: commit("edited")}
-	git("checkout", "-q", "HEAD~2")
+	for _, title := range []string{"corrected", "new plan"} {
+		p.corrections = append(p.corrections, commit(title))
+	}
+	git("checkout", "-q", "HEAD~4")
 	return p
 }
 
