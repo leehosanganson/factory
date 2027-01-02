@@ -167,6 +167,8 @@ When('I reset the password of {string}', async ({ page, users }, name: string) =
 });
 When('{string} signs in with the starting password and chooses a new one', async ({ users, factory }, name: string) => {
   const { page, login } = users.get(name)!;
+  // A page that was signed out reloads by itself. Opening Factory at that moment would collide with it.
+  if (page.url().startsWith(factory.url)) await expect(page.getByLabel('Email or username', { exact: true })).toBeVisible({ timeout: 15000 });
   await page.goto(factory.url);
   await signIn(page, login);
   await expect(page.getByRole('heading', { name: 'Choose your password', exact: true })).toBeVisible();

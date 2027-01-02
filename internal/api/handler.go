@@ -999,7 +999,14 @@ func (h *Handler) getThread(w http.ResponseWriter, r *http.Request, id string, c
 		h.writeManagerError(w, err)
 		return
 	}
-	if !person.connectedAgent && snapshot.Thread.GitHub != nil && h.refreshIssue(r.Context(), snapshot, false) {
+	refreshed := false
+	if !person.connectedAgent && snapshot.Thread.GitHub != nil {
+		// The first page claims the read for half a minute. Finish it when that page reloads, or the next one waits for it.
+		reading, stop := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		refreshed = h.refreshIssue(reading, snapshot, false)
+		stop()
+	}
+	if refreshed {
 		snapshot, teammateView, err = person.Thread(id)
 		if err != nil {
 			h.writeManagerError(w, err)
