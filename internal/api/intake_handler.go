@@ -14,7 +14,6 @@ import (
 )
 
 const (
-	intakePollInterval  = time.Minute
 	intakeFirstPoll     = 5 * time.Second
 	intakePollJitter    = 5 * time.Second
 	intakeMaxBackoff    = 15 * time.Minute
