@@ -10,8 +10,8 @@
 # - @playwright/test follows the Playwright image that the Makefile pins;
 # - the Node.js image and @types/node follow "engines" in frontend/package.json.
 # The Dependency vulnerabilities CI job still runs govulncheck and pnpm audit (high).
-# A pull request that changes frontend/pnpm-lock.yaml, go.mod or go.sum also needs a new hash in nix/: see "Dependency
-# vulnerabilities" in CONTRIBUTING.md. The ecosystem of pnpm is called npm.
+# A pull request that changes frontend/pnpm-lock.yaml, go.mod or go.sum also needs a new hash in nix/: see
+# docs/development/packages.md. The ecosystem of pnpm is called npm.
 version: 2
 updates:
   - package-ecosystem: gomod

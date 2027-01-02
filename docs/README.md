@@ -63,7 +63,10 @@ Local commands, without a server:
 
 ## Develop
 
-- [Contributing](../CONTRIBUTING.md): setup, tests, writing rules and pull requests.
+- [Contributing](../CONTRIBUTING.md): rules for features, issues, tests, documentation and pull requests.
+- [Tests and checks](development/checks.md): what to run, and what GitHub runs.
+- [Design tools](development/design-tools.md): record a journey, compare screens, the design file.
+- [Packages](development/packages.md): install pnpm, change or upgrade a dependency.
 - [Guidance for AI agents](../AGENTS.md): rules and where to look.
 - [Design style](ux/taste.md): how every screen must look.
 - [User journeys](../frontend/journeys): plain-language tests of the web app.
