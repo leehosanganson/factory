@@ -6,10 +6,6 @@ import (
 	"fmt"
 )
 
-func NewUUIDv4() (string, error) {
-	return newUUIDv4()
-}
-
 func newUUIDv4() (string, error) {
 	var value [16]byte
 	if _, err := rand.Read(value[:]); err != nil {

@@ -20,13 +20,17 @@ func sameResolvedTestPath(t *testing.T, left, right string) bool {
 	t.Helper()
 	return resolvedTestPath(t, left) == resolvedTestPath(t, right)
 }
-func workflowRunState(t *testing.T, stateDir string) State {
+func workflowRunDir(t *testing.T, stateDir string) string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(stateDir, "runs"))
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("expected one workflow run, entries=%v err=%v", entries, err)
 	}
-	data, err := os.ReadFile(filepath.Join(stateDir, "runs", entries[0].Name(), "state.json"))
+	return filepath.Join(stateDir, "runs", entries[0].Name())
+}
+func workflowRunState(t *testing.T, stateDir string) State {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(workflowRunDir(t, stateDir), "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

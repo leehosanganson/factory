@@ -3,7 +3,6 @@ package workflow
 import (
 	"context"
 	"io"
-	"strings"
 	"sync"
 )
 
@@ -114,9 +113,4 @@ func (w *BoundedOutputWriter) Truncated() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.truncated
-}
-
-// TruncationMarker returns the marker text used in the capture.
-func (w *BoundedOutputWriter) TruncationMarker() string {
-	return strings.TrimSpace(outputTruncatedMarker)
 }

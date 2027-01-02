@@ -225,9 +225,9 @@ func TestWorkflowParallelImplementationUsesIsolatedWorktreesAndPersistsOutcomes(
 	agent := &parallelWorkflowAgent{}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true, MaxConcurrency: 2}},
-		In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Workdir: dir, Stages: []string{"implement"},
 	}
-	if err := workflow.Run("implement two independent changes"); err != nil {
+	if err := workflow.RunContext(context.Background(), "implement two independent changes"); err != nil {
 		t.Fatal(err)
 	}
 	if got := atomic.LoadInt32(&agent.maxActive); got != 2 {
@@ -268,9 +268,9 @@ func TestParallelImplementationDependencyWaitsForIntegration(t *testing.T) {
 	agent := &parallelWorkflowAgent{dependencyPlan: true}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
-		In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Workdir: dir, Stages: []string{"implement"},
 	}
-	if err := workflow.Run("implement dependent changes"); err != nil {
+	if err := workflow.RunContext(context.Background(), "implement dependent changes"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, "feature-two.txt"))
@@ -291,9 +291,9 @@ func TestParallelImplementationFallsBackToSingleAgentForDirtyRepository(t *testi
 	agent := &parallelWorkflowAgent{}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
-		In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Workdir: dir, Stages: []string{"implement"},
 	}
-	if err := workflow.Run("task"); err != nil {
+	if err := workflow.RunContext(context.Background(), "task"); err != nil {
 		t.Fatal(err)
 	}
 	if atomic.LoadInt32(&agent.plannerCalls) != 0 {
@@ -313,9 +313,9 @@ func TestParallelImplementationRejectsUndeclaredChangesBeforeIntegration(t *test
 	agent := &parallelWorkflowAgent{writeUndeclared: true}
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
-		In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Workdir: dir, Stages: []string{"implement"},
 	}
-	if err := workflow.Run("do scoped changes"); err == nil || !strings.Contains(err.Error(), "undeclared file") {
+	if err := workflow.RunContext(context.Background(), "do scoped changes"); err == nil || !strings.Contains(err.Error(), "undeclared file") {
 		t.Fatalf("undeclared path workflow error = %v, want scope rejection", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "agent-escape.txt")); !os.IsNotExist(err) {
@@ -330,8 +330,8 @@ func TestParallelImplementationRejectsUndeclaredChangesBeforeIntegration(t *test
 func TestParallelImplementationBoundsConcurrencyAcrossFourTasks(t *testing.T) {
 	dir := initTestGitRepo(t)
 	agent := &parallelWorkflowAgent{fourTaskPlan: true}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true, MaxConcurrency: 2}}, In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"}}
-	if err := workflow.Run("implement four changes"); err != nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true, MaxConcurrency: 2}}, Workdir: dir, Stages: []string{"implement"}}
+	if err := workflow.RunContext(context.Background(), "implement four changes"); err != nil {
 		t.Fatal(err)
 	}
 	if got := atomic.LoadInt32(&agent.maxActive); got != 2 {
@@ -342,8 +342,8 @@ func TestParallelImplementationBoundsConcurrencyAcrossFourTasks(t *testing.T) {
 func TestParallelImplementationRejectsIgnoredUndeclaredOutput(t *testing.T) {
 	dir := initTestGitRepo(t)
 	agent := &parallelWorkflowAgent{writeIgnored: true}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true}}, In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"}}
-	if err := workflow.Run("do scoped changes"); err == nil || !strings.Contains(err.Error(), "ignored output") {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true}}, Workdir: dir, Stages: []string{"implement"}}
+	if err := workflow.RunContext(context.Background(), "do scoped changes"); err == nil || !strings.Contains(err.Error(), "ignored output") {
 		t.Fatalf("ignored output error = %v, want ignored output rejection", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "feature-one.txt")); !os.IsNotExist(err) {
@@ -375,8 +375,8 @@ func TestParallelImplementationRejectsUnsafeDeclaredTypes(t *testing.T) {
 func TestParallelImplementationPreservesModeChanges(t *testing.T) {
 	dir := initTestGitRepo(t)
 	agent := &parallelWorkflowAgent{modeChange: true}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true}}, In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"}}
-	if err := workflow.Run("make the first output executable"); err != nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true}}, Workdir: dir, Stages: []string{"implement"}}
+	if err := workflow.RunContext(context.Background(), "make the first output executable"); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(filepath.Join(dir, "feature-one.txt"))
@@ -392,9 +392,9 @@ func TestParallelImplementationObserverFailureAfterIntegrationRollsBackTarget(t 
 	observerErr := errors.New("integration observer failed")
 	observerCalls := 0
 	workflow := Workflow{
-		Agent:  &parallelWorkflowAgent{},
-		Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
-		In:     strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Agent:   &parallelWorkflowAgent{},
+		Config:  Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
+		Workdir: dir, Stages: []string{"implement"},
 		Observer: WorkflowObserverFunc(func(event WorkflowEvent) error {
 			if event.Type == "subtask.integrated" {
 				observerCalls++
@@ -404,7 +404,7 @@ func TestParallelImplementationObserverFailureAfterIntegrationRollsBackTarget(t 
 		}),
 	}
 
-	if err := workflow.Run("rollback after integration observer failure"); err == nil || !strings.Contains(err.Error(), observerErr.Error()) {
+	if err := workflow.RunContext(context.Background(), "rollback after integration observer failure"); err == nil || !strings.Contains(err.Error(), observerErr.Error()) {
 		t.Fatalf("workflow error = %v, want observer error", err)
 	}
 	if observerCalls != 1 {
@@ -439,9 +439,9 @@ func TestParallelImplementationPersistsRollbackFailureAfterObserverError(t *test
 	stateDir := filepath.Join(t.TempDir(), "state")
 	observerErr := errors.New("integration observer failed")
 	workflow := Workflow{
-		Agent:  &parallelWorkflowAgent{},
-		Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
-		In:     strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Agent:   &parallelWorkflowAgent{},
+		Config:  Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
+		Workdir: dir, Stages: []string{"implement"},
 		Observer: WorkflowObserverFunc(func(event WorkflowEvent) error {
 			if event.Type != "subtask.integrated" {
 				return nil
@@ -460,7 +460,7 @@ func TestParallelImplementationPersistsRollbackFailureAfterObserverError(t *test
 		}),
 	}
 
-	err := workflow.Run("rollback failure after integration observer error")
+	err := workflow.RunContext(context.Background(), "rollback failure after integration observer error")
 	if err == nil || !strings.Contains(err.Error(), observerErr.Error()) || !strings.Contains(err.Error(), filepath.Join(dir, "feature-one.txt")) {
 		t.Fatalf("workflow error = %v, want observer and rollback failures", err)
 	}
@@ -496,8 +496,8 @@ func TestParallelImplementationLaterWaveFailureLeavesTargetUnchanged(t *testing.
 	dir := initTestGitRepo(t)
 	before := gitWorktreeSnapshot(t, dir)
 	agent := &parallelWorkflowAgent{laterFail: true}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true}}, In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"}}
-	if err := workflow.Run("fail in second wave"); err == nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true}}, Workdir: dir, Stages: []string{"implement"}}
+	if err := workflow.RunContext(context.Background(), "fail in second wave"); err == nil {
 		t.Fatal("later wave failure unexpectedly succeeded")
 	}
 	if after := gitWorktreeSnapshot(t, dir); after != before {
@@ -512,7 +512,7 @@ func TestParallelImplementationDoesNotApplyAfterCancellationBeforeIntegration(t 
 	defer cancel()
 	workflow := Workflow{
 		Agent: &parallelWorkflowAgent{}, Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true}},
-		In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Workdir: dir, Stages: []string{"implement"},
 		Observer: WorkflowObserverFunc(func(event WorkflowEvent) error {
 			if event.Type == "subtask.staged" {
 				cancel()
@@ -577,7 +577,7 @@ func TestParallelImplementationPersistsCanceledWorkerWaveOutcomes(t *testing.T) 
 	defer cancel()
 	workflow := Workflow{
 		Agent: agent, Config: Config{StateDir: stateDir, ParallelImplementation: &ParallelImplementationConfig{Enabled: true, MaxConcurrency: 2}},
-		In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"},
+		Workdir: dir, Stages: []string{"implement"},
 	}
 	if err := workflow.RunContext(ctx, "persist canceled worker wave outcomes"); err == nil || !strings.Contains(err.Error(), "wave failed") {
 		t.Fatalf("workflow error = %v, want worker-wave failure", err)
@@ -636,8 +636,8 @@ func TestParallelImplementationCancelsSiblingOnWorkerError(t *testing.T) {
 		siblingStarted:      make(chan struct{}),
 		siblingCanceledCh:   make(chan struct{}),
 	}
-	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true, MaxConcurrency: 2}}, In: strings.NewReader(""), Out: ioDiscard{}, Workdir: dir, Stages: []string{"implement"}}
-	if err := workflow.Run("cancel sibling after first failure"); err == nil {
+	workflow := Workflow{Agent: agent, Config: Config{StateDir: filepath.Join(t.TempDir(), "state"), ParallelImplementation: &ParallelImplementationConfig{Enabled: true, MaxConcurrency: 2}}, Workdir: dir, Stages: []string{"implement"}}
+	if err := workflow.RunContext(context.Background(), "cancel sibling after first failure"); err == nil {
 		t.Fatal("worker failure unexpectedly succeeded")
 	}
 	if got := atomic.LoadInt32(&agent.siblingCanceled); got < 1 {
@@ -673,10 +673,6 @@ func gitWorktreeSnapshot(t *testing.T, dir string) string {
 	}
 	return result.String()
 }
-
-type ioDiscard struct{}
-
-func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }
 
 type parallelWorkflowAgent struct {
 	active              int32

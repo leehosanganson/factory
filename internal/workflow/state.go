@@ -16,7 +16,6 @@ type State struct {
 	Workdir             string          `json:"workdir"`
 	Stage               string          `json:"stage,omitempty"`
 	Status              string          `json:"status"`
-	Managed             bool            `json:"managed,omitempty"`
 	StageHistoryVersion int             `json:"stage_history_version"`
 	Stages              []StageRecord   `json:"stages"`
 	Checks              []CheckResult   `json:"checks,omitempty"`
@@ -42,27 +41,6 @@ type CheckResult struct {
 	ExitCode  int       `json:"exit_code"`
 	StartedAt time.Time `json:"started_at"`
 	EndedAt   time.Time `json:"ended_at"`
-}
-
-func StateRoot(override string) (string, error) {
-	if override != "" {
-		if !filepath.IsAbs(override) {
-			return "", fmt.Errorf("state directory must be absolute")
-		}
-		return filepath.Join(override, "runs"), nil
-	}
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("find home directory: %w", err)
-		}
-		base = filepath.Join(home, ".local", "state")
-	}
-	if !filepath.IsAbs(base) {
-		return "", fmt.Errorf("XDG_STATE_HOME must be absolute")
-	}
-	return filepath.Join(base, "factory", "runs"), nil
 }
 
 func ResolvedPath(path string) (string, error) {

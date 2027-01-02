@@ -64,7 +64,7 @@ func TestWorkflowRunsConfiguredChecksAndPersistsCompleteLogs(t *testing.T) {
 	t.Setenv("FACTORY_PIPELINE_CHECK_STDERR", stderr)
 
 	workflow := pipelineCheckWorkflow(t, stateDir, workdir)
-	if err := workflow.Run("run configured checks"); err != nil {
+	if err := workflow.RunContext(context.Background(), "run configured checks"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -104,7 +104,7 @@ func TestWorkflowCheckStartFailurePersistsResultAndFailsRun(t *testing.T) {
 	workflow := pipelineCheckWorkflow(t, stateDir, t.TempDir())
 	workflow.Config.PipelineChecks = [][]string{{filepath.Join(t.TempDir(), "missing-check-executable")}}
 
-	err := workflow.Run("check start failure")
+	err := workflow.RunContext(context.Background(), "check start failure")
 	if err == nil || !strings.Contains(err.Error(), "exit code -1") {
 		t.Fatalf("Run() error = %v, want process start failure with exit code -1", err)
 	}
@@ -124,7 +124,7 @@ func TestWorkflowFailedCheckPersistsResultAndFailsRun(t *testing.T) {
 	t.Setenv("FACTORY_PIPELINE_CHECK_STDOUT", "check output\n")
 	t.Setenv("FACTORY_PIPELINE_CHECK_STDERR", "check error\n")
 
-	err := pipelineCheckWorkflow(t, stateDir, t.TempDir()).Run("failing check")
+	err := pipelineCheckWorkflow(t, stateDir, t.TempDir()).RunContext(context.Background(), "failing check")
 	if err == nil || !strings.Contains(err.Error(), "exit code 7") {
 		t.Fatalf("Run() error = %v, want check failure with exit code 7", err)
 	}
@@ -167,7 +167,7 @@ func TestWorkflowPipelineCheckOpenFailureCompletesLifecycle(t *testing.T) {
 		return nil
 	})
 
-	err := workflow.Run("open failure")
+	err := workflow.RunContext(context.Background(), "open failure")
 	if !errors.Is(err, openErr) {
 		t.Fatalf("Run() error = %v, want transcript open failure", err)
 	}
@@ -205,7 +205,7 @@ func TestWorkflowPipelineCheckCloseFailurePersistsFailedResult(t *testing.T) {
 		return nil
 	})
 
-	err := workflow.Run("close failure")
+	err := workflow.RunContext(context.Background(), "close failure")
 	if !errors.Is(err, closeErr) {
 		t.Fatalf("Run() error = %v, want transcript close failure", err)
 	}
@@ -231,7 +231,7 @@ func TestWorkflowRunsChecksInConfiguredOrder(t *testing.T) {
 		{executable, "-test.run=^TestPipelineCheckProcessHelper$", "-test.pipeline-check-argument=first"},
 		{executable, "-test.run=^TestPipelineCheckProcessHelper$", "-test.pipeline-check-argument=second"},
 	}
-	if err := workflow.Run("ordered checks"); err != nil {
+	if err := workflow.RunContext(context.Background(), "ordered checks"); err != nil {
 		t.Fatal(err)
 	}
 	state, runDir := readPipelineCheckState(t, stateDir)
@@ -261,7 +261,7 @@ func TestWorkflowRunsChecksInTargetWorkdir(t *testing.T) {
 	workdir := t.TempDir()
 	t.Setenv(pipelineCheckTestMode, "cwd")
 	workflow := pipelineCheckWorkflow(t, stateDir, workdir)
-	if err := workflow.Run("target workdir"); err != nil {
+	if err := workflow.RunContext(context.Background(), "target workdir"); err != nil {
 		t.Fatal(err)
 	}
 	state, runDir := readPipelineCheckState(t, stateDir)
@@ -325,7 +325,7 @@ func TestPipelineCheckArgumentsAreNotInterpretedByShell(t *testing.T) {
 	workflow := pipelineCheckWorkflow(t, filepath.Join(t.TempDir(), "state"), t.TempDir())
 	workflow.Config.PipelineChecks = [][]string{{os.Args[0], "-test.run=^TestPipelineCheckProcessHelper$", "-test.pipeline-check-argument=" + literal}}
 	t.Setenv(pipelineCheckTestMode, "literal")
-	if err := workflow.Run("literal argv"); err != nil {
+	if err := workflow.RunContext(context.Background(), "literal argv"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -410,7 +410,7 @@ func TestRunPipelineChecksWithFakeRunner(t *testing.T) {
 			err := runPipelineChecks(ctx, [][]string{args}, workdir, runDir, &state, func(event WorkflowEvent) error {
 				events = append(events, event)
 				return nil
-			}, runner)
+			}, runner, nil, nil, true)
 
 			if tc.wantErr == "" {
 				if err != nil {
@@ -442,7 +442,7 @@ func TestRunPipelineChecksForwardsExactArgumentsAndWorkdir(t *testing.T) {
 	runner := &fakePipelineCheckRunner{output: "forwarded output\n", run: func(context.Context) (int, error) { return 0, nil }}
 	runDir := t.TempDir()
 	state := State{ID: "forwarding-run"}
-	if err := runPipelineChecks(context.Background(), [][]string{args}, workdir, runDir, &state, func(WorkflowEvent) error { return nil }, runner); err != nil {
+	if err := runPipelineChecks(context.Background(), [][]string{args}, workdir, runDir, &state, func(WorkflowEvent) error { return nil }, runner, nil, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if runner.workdir != workdir || strings.Join(runner.args, "\x00") != strings.Join(args, "\x00") {
@@ -486,22 +486,13 @@ func pipelineCheckWorkflow(t *testing.T, stateDir, workdir string) Workflow {
 			StateDir:       stateDir,
 			PipelineChecks: [][]string{{executable, "-test.run=^TestPipelineCheckProcessHelper$"}},
 		},
-		In: strings.NewReader(""), Out: io.Discard, Workdir: workdir,
-		Stages: []string{"requirements"},
+		Workdir: workdir,
+		Stages:  []string{"requirements"},
 	}
 	return workflow
 }
 
 func intPointer(value int) *int { return &value }
-
-func IntPointer(value int) *int              { return &value }
-func TimePointer(value time.Time) *time.Time { return &value }
-func ReadPipelineCheckEvents(t *testing.T, runDir string) []WorkflowEventRecord {
-	return readPipelineCheckEvents(t, runDir)
-}
-func AssertPipelineCheckEvents(t *testing.T, runDir string, want []WorkflowEventRecord) {
-	assertPipelineCheckEvents(t, runDir, want)
-}
 
 func timePointer(value time.Time) *time.Time { return &value }
 

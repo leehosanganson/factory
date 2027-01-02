@@ -22,8 +22,7 @@ type Agent interface {
 
 // Runner executes the configured command without invoking a shell.
 type Runner struct {
-	Config          Config
-	ProcessObserver func(command string, pid int, started bool)
+	Config Config
 	// Env replaces the inherited process environment when non-nil.
 	Env []string
 	// OutputWriter optionally receives a copy of stdout and stderr.
@@ -225,10 +224,6 @@ func (r Runner) runContext(ctx context.Context, stage, systemPrompt, task, workd
 		}
 		return fmt.Errorf("run %s agent: %w", stage, err)
 	}
-	if r.ProcessObserver != nil {
-		r.ProcessObserver(command, cmd.Process.Pid, true)
-		defer r.ProcessObserver(command, cmd.Process.Pid, false)
-	}
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("run %s agent: %w", stage, ctx.Err())
@@ -241,48 +236,4 @@ func (r Runner) runContext(ctx context.Context, stage, systemPrompt, task, workd
 func expand(value, stage, systemPrompt, task, workdir string) string {
 	replacer := strings.NewReplacer("{system_prompt}", systemPrompt, "{task}", task, "{workdir}", workdir, "{stage}", stage)
 	return replacer.Replace(value)
-}
-
-func readLog(path string) string {
-	file, err := os.Open(path)
-	if err != nil {
-		return fmt.Sprintf("(could not read log: %v)", err)
-	}
-	defer file.Close()
-
-	info, err := file.Stat()
-	if err != nil {
-		return fmt.Sprintf("(could not read log: %v)", err)
-	}
-	if info.Size() <= evaluatorOutputLimit {
-		data, err := io.ReadAll(io.LimitReader(file, evaluatorOutputLimit))
-		if err != nil {
-			return fmt.Sprintf("(could not read log: %v)", err)
-		}
-		return string(bytes.TrimRight(data, "\n"))
-	}
-
-	const marker = "… log truncated; showing recent output …\n"
-	tailLimit := evaluatorOutputLimit - len(marker)
-	offset := info.Size() - int64(tailLimit)
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return fmt.Sprintf("(could not read log: %v)", err)
-	}
-	data, err := io.ReadAll(io.LimitReader(file, int64(tailLimit)))
-	if err != nil {
-		return fmt.Sprintf("(could not read log: %v)", err)
-	}
-	if newline := bytes.IndexByte(data, '\n'); newline >= 0 {
-		data = data[newline+1:]
-	}
-	return marker + string(bytes.TrimRight(data, "\n"))
-}
-
-func stdoutFirstLinePasses(output string) bool {
-	for _, line := range strings.Split(output, "\n") {
-		if strings.TrimSpace(line) != "" {
-			return line == "PASS"
-		}
-	}
-	return false
 }

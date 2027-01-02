@@ -76,31 +76,6 @@ func TestRunnerRunContextUsesOnlyCallerContext(t *testing.T) {
 	}
 }
 
-func TestProgressFiltersOnlyKnownWarningAndLeavesTranscriptRaw(t *testing.T) {
-	dir := t.TempDir()
-	warning := "[pi-web-access] Dynamic tool activation requires Pi 0.86.1 or newer; web tools remain eagerly available."
-	script := filepath.Join(dir, "agent.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' "+shellQuote(warning)+" >&2\nprintf '%s\\n' 'other activity'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	logPath := filepath.Join(dir, "agent.log")
-	if err := (Runner{Config: Config{Command: script, Args: []string{"{task}", "{system_prompt}"}}}).RunContext(context.Background(), "implement", "prompt", "task", dir, logPath); err != nil {
-		t.Fatal(err)
-	}
-	rendered := strings.Join(readProgressLog(logPath), "\\n")
-	if strings.Contains(rendered, "Dynamic tool activation") || strings.Contains(rendered, "[pi-web-access]") || !strings.Contains(rendered, "other activity") {
-		t.Fatalf("rendered activity not precisely filtered: %q", rendered)
-	}
-	stored, err := os.ReadFile(logPath)
-	if err != nil || !strings.Contains(string(stored), warning) {
-		t.Fatalf("raw transcript did not preserve warning: %q err=%v", stored, err)
-	}
-}
-
-func shellQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
-}
-
 func TestConfiguredStatusAdapterAddsNoToolsOnlyForPi(t *testing.T) {
 	for _, tc := range []struct {
 		command string
@@ -154,22 +129,20 @@ func TestRunnerReturnsStdoutProtocolAndLogsBothStreams(t *testing.T) {
 
 func TestRunnerBoundsProtocolCaptureAndPreservesFirstNonemptyLine(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		body     string
-		want     string
-		wantPass bool
-		wantErr  bool
+		name    string
+		body    string
+		want    string
+		wantErr bool
 	}{
 		{
 			name: "large empty prefix before PASS",
 			body: "head -c 1048576 /dev/zero | tr '\\000' ' '; printf '\\nPASS\\n'",
-			want: "PASS\n", wantPass: true,
+			want: "PASS\n",
 		},
 		{
-			name:     "oversized first nonempty line before PASS",
-			body:     "printf 'FAIL'; head -c 1048576 /dev/zero | tr '\\000' 'x'; printf '\\nPASS\\n'",
-			wantPass: false,
-			wantErr:  true,
+			name:    "oversized first nonempty line before PASS",
+			body:    "printf 'FAIL'; head -c 1048576 /dev/zero | tr '\\000' 'x'; printf '\\nPASS\\n'",
+			wantErr: true,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -189,9 +162,6 @@ func TestRunnerBoundsProtocolCaptureAndPreservesFirstNonemptyLine(t *testing.T) 
 			}
 			if len(stdout) > stdoutProtocolCaptureLimit {
 				t.Fatalf("protocol capture length=%d exceeds limit %d", len(stdout), stdoutProtocolCaptureLimit)
-			}
-			if got := stdoutFirstLinePasses(stdout); got != tc.wantPass {
-				t.Fatalf("captured protocol passed=%v, want %v; output length=%d", got, tc.wantPass, len(stdout))
 			}
 			if tc.want != "" && stdout != tc.want {
 				t.Fatalf("captured protocol=%q, want %q", stdout, tc.want)

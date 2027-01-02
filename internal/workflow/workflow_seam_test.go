@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -30,27 +29,34 @@ func (r *seamCheckRunner) Run(ctx context.Context, _ string, _ []string, output 
 	return 0, nil
 }
 
+type writingAgent struct{ output io.Writer }
+
+func (a writingAgent) WithOutputWriter(output io.Writer) Agent { return writingAgent{output} }
+
+func (writingAgent) Run(string, string, string, string, string) error { return nil }
+
+func (a writingAgent) RunWithContext(context.Context, string, string, string, string, string) error {
+	_, err := io.WriteString(a.output, "stage output before checks")
+	return err
+}
+
 func TestWorkflowSharesBoundedCaptureAcrossStagesAndChecksWithoutStoppingChecks(t *testing.T) {
 	root := t.TempDir()
 	var privateLog strings.Builder
 	capture := NewBoundedOutputWriter(context.Background(), &privateLog, 32)
 	check := &seamCheckRunner{write: "check output that exceeds whatever remains"}
 	workflow := Workflow{
-		Agent:  &fakeAgent{outputs: map[string][]string{}},
-		Config: Config{StateDir: filepath.Join(root, "state"), PipelineChecks: [][]string{{"check-a"}, {"check-b"}}},
-		Out:    io.Discard, Workdir: filepath.Join(root, "work"), Stages: []string{"requirements"},
-		OutputWriter: capture,
-		ExecutionHook: func(_ context.Context, _, _, _, _, _ string, output io.Writer) error {
-			_, err := io.WriteString(output, "stage output before checks")
-			return err
-		},
+		Agent:   writingAgent{},
+		Config:  Config{StateDir: filepath.Join(root, "state"), PipelineChecks: [][]string{{"check-a"}, {"check-b"}}},
+		Workdir: filepath.Join(root, "work"), Stages: []string{"requirements"},
+		OutputWriter:        capture,
 		PipelineCheckRunner: check,
 		PipelineCheckEnv:    []string{"PATH=/bin", "LANG=C"},
 	}
 	if err := os.Mkdir(workflow.Workdir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := workflow.Run("run shared output"); err != nil {
+	if err := workflow.RunContext(context.Background(), "run shared output"); err != nil {
 		t.Fatal(err)
 	}
 	if check.calls != 2 {
@@ -77,7 +83,7 @@ func TestWorkflowCheckRunnerReceivesCancellation(t *testing.T) {
 	root := t.TempDir()
 	workflow := Workflow{
 		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: filepath.Join(root, "state"), PipelineChecks: [][]string{{"check"}}},
-		Out: io.Discard, Workdir: filepath.Join(root, "work"), Stages: []string{"requirements"}, PipelineCheckRunner: check,
+		Workdir: filepath.Join(root, "work"), Stages: []string{"requirements"}, PipelineCheckRunner: check,
 	}
 	if err := os.Mkdir(workflow.Workdir, 0o700); err != nil {
 		t.Fatal(err)
@@ -85,46 +91,6 @@ func TestWorkflowCheckRunnerReceivesCancellation(t *testing.T) {
 	err := workflow.RunContext(ctx, "cancel check")
 	if err == nil || !errors.Is(err, context.Canceled) || check.calls != 1 {
 		t.Fatalf("RunContext() = %v, calls=%d; want canceled check failure", err, check.calls)
-	}
-}
-
-func TestWorkflowSeamDoesNotPublishWithoutPublicationApprovalPath(t *testing.T) {
-	root := t.TempDir()
-	repo := filepath.Join(root, "repo")
-	if err := os.Mkdir(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"config", "user.email", "test@example.com"}, {"config", "user.name", "Test"}} {
-		if output, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, output)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(repo, "tracked"), []byte("baseline\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if output, err := exec.Command("git", "-C", repo, "add", "tracked").CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v: %s", err, output)
-	}
-	if output, err := exec.Command("git", "-C", repo, "commit", "-q", "-m", "baseline").CombinedOutput(); err != nil {
-		t.Fatalf("git commit: %v: %s", err, output)
-	}
-	before, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	workflow := Workflow{
-		Agent: &fakeAgent{outputs: map[string][]string{}}, Config: Config{StateDir: filepath.Join(root, "state")},
-		Out: io.Discard, Workdir: repo, Stages: []string{"requirements"},
-		ExecutionHook: func(_ context.Context, _, _, _, _, _ string, _ io.Writer) error {
-			return os.WriteFile(filepath.Join(repo, "new-file"), []byte("stage result\n"), 0o600)
-		},
-	}
-	if err := workflow.Run("do not publish"); err != nil {
-		t.Fatal(err)
-	}
-	after, err := exec.Command("git", "-C", repo, "rev-parse", "HEAD").Output()
-	if err != nil || string(after) != string(before) {
-		t.Fatalf("workflow changed repository HEAD from %q to %q: %v", strings.TrimSpace(string(before)), strings.TrimSpace(string(after)), err)
 	}
 }
 
@@ -140,12 +106,12 @@ func TestWorkflowCanAvoidPerCheckTranscriptsWhileSharingBoundedOutput(t *testing
 	}
 	capture := NewBoundedOutputWriter(context.Background(), nil, 8)
 	workflow := Workflow{
-		Agent:  &fakeAgent{outputs: map[string][]string{}},
-		Config: Config{StateDir: filepath.Join(root, "state"), PipelineChecks: [][]string{{check}}},
-		Out:    io.Discard, Workdir: workdir, Stages: []string{"requirements"},
+		Agent:   &fakeAgent{outputs: map[string][]string{}},
+		Config:  Config{StateDir: filepath.Join(root, "state"), PipelineChecks: [][]string{{check}}},
+		Workdir: workdir, Stages: []string{"requirements"},
 		OutputWriter: capture, DisableTranscripts: true,
 	}
-	if err := workflow.Run("verify bounded output"); err != nil {
+	if err := workflow.RunContext(context.Background(), "verify bounded output"); err != nil {
 		t.Fatalf("Workflow.Run() error = %v", err)
 	}
 	if len(capture.Bytes()) > 8 || !capture.Truncated() {

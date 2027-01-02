@@ -17,10 +17,6 @@ const (
 	secondaryStatusTailSize = 4096
 )
 
-func ClassifyStatusOutcome(ctx context.Context, err error) string {
-	return classifyStatusOutcome(ctx, err)
-}
-
 func classifyStatusOutcome(ctx context.Context, err error) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return "timeout"
@@ -34,14 +30,14 @@ func classifyStatusOutcome(ctx context.Context, err error) string {
 	return "success"
 }
 
-func runWithSecondaryStatus(ctx context.Context, workflow Workflow, progress *stageProgress, stage, task, workdir, logPath string, observe func(WorkflowEvent) error, primary func(context.Context) error) error {
+func runWithSecondaryStatus(ctx context.Context, workflow Workflow, stage, task, workdir, logPath string, observe func(WorkflowEvent) error, primary func(context.Context) error) error {
 	interval := workflow.StatusInterval
 	if interval <= 0 {
 		interval = secondaryStatusInterval
 	}
 	call := workflow.StatusCall
 	if call == nil {
-		call = configuredSecondaryStatusCallWithObserver(workflow.Config, filepath.Dir(logPath), workflow.ProcessObserver)
+		call = configuredSecondaryStatusCall(workflow.Config, filepath.Dir(logPath))
 	}
 	statusCtx, cancel := context.WithCancel(ctx)
 	var lifecycleMu sync.Mutex
@@ -87,7 +83,6 @@ func runWithSecondaryStatus(ctx context.Context, workflow Workflow, progress *st
 				status = sanitizeSecondaryStatus(status)
 				if status != "" {
 					at := time.Now().UTC()
-					progress.setStatus(status)
 					_ = observe(WorkflowEvent{RunID: filepath.Base(filepath.Dir(logPath)), Type: "stage.status", Stage: stage, Message: at.Format(time.RFC3339) + " " + status})
 				}
 				lifecycleMu.Unlock()
@@ -105,19 +100,15 @@ func runWithSecondaryStatus(ctx context.Context, workflow Workflow, progress *st
 }
 
 func configuredSecondaryStatusCall(config Config, runDir string) func(context.Context, string, string, string, string) (string, error) {
-	return configuredSecondaryStatusCallWithObserver(config, runDir, nil)
-}
-
-func configuredSecondaryStatusCallWithObserver(config Config, runDir string, observer func(string, int, bool)) func(context.Context, string, string, string, string) (string, error) {
 	return func(ctx context.Context, stage, _, task, workdir string) (string, error) {
-		prompt, err := LoadPrompt(config.PromptDir, "status")
+		prompt, err := LoadPrompt("status")
 		if err != nil {
 			return "", err
 		}
 		statusConfig := secondaryStatusConfig(config)
 		statusConfig.AgentTimeout = statusTimeout(config).String()
 		logPath := filepath.Join(runDir, "status-"+stage+".log")
-		return (Runner{Config: statusConfig, ProcessObserver: observer}).RunWithOutputContext(ctx, "status", prompt, task, workdir, logPath)
+		return (Runner{Config: statusConfig}).RunWithOutputContext(ctx, "status", prompt, task, workdir, logPath)
 	}
 }
 
@@ -162,13 +153,11 @@ func sanitizedLogTail(path string, limit int) string {
 			text = text[newline+1:]
 		}
 	}
-	return terminalSafeText(text)
+	return TerminalSafeText(text)
 }
 
-func SanitizeSecondaryStatus(status string) string { return sanitizeSecondaryStatus(status) }
-
 func sanitizeSecondaryStatus(status string) string {
-	status = strings.TrimSpace(terminalSafeText(status))
+	status = strings.TrimSpace(TerminalSafeText(status))
 	status = strings.Join(strings.Fields(status), " ")
 	if len(status) > secondaryStatusLimit {
 		end := secondaryStatusLimit - len("…")

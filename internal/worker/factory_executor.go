@@ -386,7 +386,6 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	workflowConfig.Args = append([]string(nil), e.server.Harness.Args...)
 	workflowConfig.PipelineChecks = cloneChecks(e.workflow.PipelineChecks)
 	workflowConfig.StateDir = workspace.StatePath
-	workflowConfig.AutoPublish = false
 	completedChecks := 0
 	checkRunner := &recordingCheckRunner{}
 	agent := e.agent(workflowConfig, append([]string(nil), e.env...), capture)
@@ -451,9 +450,9 @@ func (e *FactoryExecutor) Execute(ctx context.Context, job restjobs.Snapshot, at
 	})
 	pipeline := workflow.Workflow{
 		Agent: agent, Config: workflowConfig,
-		In: strings.NewReader(""), Out: io.Discard, Workdir: workspace.WorktreePath,
-		Stages: []string{"requirements", "implement", "review", "document"},
-		Gate:   false, RequireComplete: true, OutputWriter: capture, DisableTranscripts: true,
+		Workdir:      workspace.WorktreePath,
+		Stages:       []string{"requirements", "implement", "review", "document"},
+		OutputWriter: capture, DisableTranscripts: true,
 		DisableStateTask: true, PipelineCheckEnv: append([]string(nil), e.env...), PipelineCheckRunner: checkRunner, Observer: observer,
 	}
 	evidence.Run = attempt.ProcessRun()
