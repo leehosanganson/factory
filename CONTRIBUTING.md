@@ -193,7 +193,7 @@ A pull request runs the tests its files can affect and publishes nothing:
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, user journeys and the end-to-end suite. |
 | Both, or anything else | Everything. |
 
-[`classify-ci-changes.sh`](.github/workflows/classify-ci-changes.sh) holds the list, and its test fails when a test names a file outside its own part, by a path that starts with `../`, and that file would not run it. After a merge, `main` runs every check again and then builds and publishes the `dev` images. You do not need to wait for `main` before the next merge.
+[`classify-ci-changes.sh`](.github/workflows/classify-ci-changes.sh) holds the list, and its test fails when a test names a file outside its own part, by a path that starts with `../`, and that file would not run it. After a merge, `main` runs every check again and then builds and publishes the `dev` images. One run of `main` goes at a time, and of those that wait only the newest stays. You do not need to wait for `main` before the next merge.
 
 ## Static analysis
 

@@ -396,6 +396,9 @@ fi
 if sed -n '/^  quick-answer:$/,/^    steps:/p' "$workflow" | grep -qE '^    (needs|if):'; then
   fail 'the quick answer must not wait for another job or be skipped'
 fi
+# On main, a run that started ends, and a newer run replaces only one that waits. That is safe because main skips nothing.
+grep -Fq "  group: ci-\${{ github.event.pull_request.number || 'main' }}" "$workflow" || fail 'all runs of main must share one group'
+grep -Fq "  cancel-in-progress: \${{ github.event_name == 'pull_request' }}" "$workflow" || fail 'only a pull request may stop a run that has started'
 # CI result waits for every other job except the images that are published after it, and hands each result to the validator.
 waits=$(sed -n '/^  ci-result:$/,/^    steps:/s/^      - //p' "$workflow" | sort)
 all_jobs=$(sed -n '/^jobs:$/,$s/^  \([a-z0-9-]*\):$/\1/p' "$workflow" | grep -vxE 'ci-result|dev-images' | sort)

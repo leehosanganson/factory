@@ -5,10 +5,11 @@ on:
   push:
     branches: [main]
 
-# A newer push to a pull request stops the checks of the older one. Every run on main finishes.
+# A newer push to a pull request stops the checks of the older one. On main, a run that has started goes on to its end,
+# and of the runs that wait only the newest stays: its commit contains the others, and on main every check runs.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   classify:
@@ -82,17 +83,28 @@ jobs:
   commit-attribution:
     name: Commit attribution
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Check out repository history
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
+      # On main a waiting run can be replaced by a newer one, which then looks at the commits of both.
       - name: Reject Factory Agent attribution
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: .github/workflows/check-commit-attribution.sh "$BASE_SHA" "$HEAD_SHA"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            last=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=50" \
+              --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][0].head_sha // empty')
+            if [[ -n $last ]] && git merge-base --is-ancestor "$last" "$BASE_SHA"; then BASE_SHA=$last; fi
+          fi
+          .github/workflows/check-commit-attribution.sh "$BASE_SHA" "$HEAD_SHA"
 
   dependency-vulnerabilities:
     name: Dependency vulnerabilities
