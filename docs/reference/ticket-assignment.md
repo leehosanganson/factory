@@ -64,9 +64,11 @@ A ticket keeps at most 20 links. A new one replaces the link to the oldest finis
 | Request | Result |
 | --- | --- |
 | `GET /v1/threads/{id}/tasks` | The tasks in order. For a [build and check](ticket-build-check.md), the submitter and current owner get two read-only tasks with their runs and reports instead |
-| `POST /v1/threads/{id}/tasks` | Adds one |
-| `PATCH /v1/threads/{id}/tasks/{task}` | Changes the text, person, place or what it waits for |
-| `DELETE /v1/threads/{id}/tasks/{task}` | Removes it |
+| `POST /v1/threads/{id}/tasks` | Adds one. Set `person` or `agent`, not both |
+| `POST .../tasks/start`, `/stop` | Start in order or cancel queued and running tasks |
+| `POST .../tasks/{task}/retry` | Try an unsuccessful task again |
+| `PATCH /v1/threads/{id}/tasks/{task}` | Changes text, assignee, place or dependencies |
+| `DELETE /v1/threads/{id}/tasks/{task}` | Removes it if it has no runs |
 | `POST …/{task}/complete`, `/skip`, `/reopen` | Finishes it, skips it or opens it again |
 
 | Limit | Value |
@@ -77,7 +79,9 @@ A ticket keeps at most 20 links. A new one replaces the link to the oldest finis
 
 Every change needs an `Idempotency-Key`. A change to an existing task also needs its `revision` in `If-Match`. Moving a task does not change its `revision`: the last move wins.
 
-For editable tasks, `state` is `ready`, `waiting`, `done` or `skipped`. A new task waits for all tasks above it unless it says otherwise. Reopening a task also reopens the done tasks that waited for it. Removing or skipping a task does not free later tasks from what it waited for.
+Tasks wait for all earlier tasks unless specified. Skipping or removing one passes on its waits. Reopening also reopens completed dependents and keeps results.
+
+Agent tasks need PostgreSQL and a remote Worker with `Factory-Ticket-Tasks: 1`. Runs use the starter's rights. If a reader completes a task without the right to start work, check `wait_reason` and ask the owner to start again.
 
 **Who may change tasks:** whoever may change the ticket. The person of a task, if they can open the project, may complete it and reopen it after completing it themselves. With an API key, that person can read the task list but not the ticket.
 

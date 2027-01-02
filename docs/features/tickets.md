@@ -61,8 +61,8 @@ An unstarted ticket can wait for up to 20 unfinished tickets of the same project
 
 ## Tasks in a ticket
 
-Up to 30 tasks, each for one person or nobody. Open tasks block approval and completion.
+Up to 30 tasks for people, agents or nobody. Open tasks block approval and completion, even after a merge.
 
-The API and agent tools list a build and check as two read-only tasks instead. Only the creator and current owner see them. No task list in the web app yet.
+**Known gap:** No task list in the web app. Agents run one at a time. Build and check stays two read-only tasks, without conversion.
 
 API: [assign](../reference/ticket-assignment.md), [states](../reference/ticket-api.md).
