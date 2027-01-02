@@ -264,6 +264,35 @@ func TestPostgresTaskQuestionsInOrder(t *testing.T) {
 	}
 }
 
+func TestPostgresTaskQuestionMention(t *testing.T) {
+	for _, author := range []string{"alice", "carol"} {
+		for _, agent := range []string{"tester", "builder"} {
+			t.Run(author+"/"+agent, func(t *testing.T) {
+				s, b := taskRunBook(t)
+				b.agentTask("first", "builder", nil)
+				b.try("alice", TaskChange{Do: TaskStart}, nil)
+				c := b.claim("worker", "builder", "first")
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Which?", AwaitingAnswer: &AwaitingAnswer{Question: "Which?"}}))
+				entry, err := s.AddComment(t.Context(), Comment{ThreadID: b.id, Author: author, Body: "@" + agent + " check this", Key: "ask", CanStart: author == "alice",
+					Directory: MentionDirectory{{Mention: Mention{Kind: "agent", ID: agent}}}, Reply: &ReplyPolicy{Repository: "widget", ReadyAgents: []string{agent}}})
+				must(t, err)
+				replies, err := s.ThreadReplies(t.Context(), b.id)
+				must(t, err)
+				snap, err := s.GetThread(b.id)
+				must(t, err)
+				if entry.JobID != "" || len(replies) != 1 || replies[0].Agent != agent || replies[0].RequestedBy != author || SummarizeThread(snap).Question != "Which?" || b.task("first").Revision != 1 {
+					t.Fatal("mention did not request a reply and leave the question open")
+				}
+				answer, err := s.AddComment(t.Context(), Comment{ThreadID: b.id, Author: "alice", Body: "blue", Key: "answer", CanStart: true})
+				must(t, err)
+				if answer.JobID == "" || b.task("first").Revision != 2 {
+					t.Fatal("plain answer did not resume the task")
+				}
+			})
+		}
+	}
+}
+
 func TestPostgresTaskRunAnswer(t *testing.T) {
 	for _, mode := range []string{"two questions", "busy", "stopped", "reader"} {
 		t.Run(mode, func(t *testing.T) {

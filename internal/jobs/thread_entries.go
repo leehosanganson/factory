@@ -472,10 +472,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 		return ThreadEntry{}, err
 	}
 	review := c.review(snapshot)
-	var question string
+	var planned bool
 	if postgres && (c.Stop || !c.RecordOnly && !c.NoStart && c.SteerJobID == "") {
 		// An ordinary comment must not bypass task order or restart stopped work.
-		var planned bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_tasks WHERE thread_id=$1 AND state='open' AND agent<>'')`, c.ThreadID).Scan(&planned); err != nil {
 			return ThreadEntry{}, err
 		}
@@ -484,14 +483,6 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 				return ThreadEntry{}, ErrCannotStart
 			}
 			c.NoStart = true
-			if snapshot.Thread.Status == ThreadStatusNeedsAnswer {
-				jobs := snapshot.Current().Jobs
-				if len(jobs) > 0 && jobs[len(jobs)-1].taskRun && jobs[len(jobs)-1].AwaitingAnswer() {
-					question = jobs[len(jobs)-1].ID
-				}
-			} else {
-				review = nil
-			}
 		}
 	}
 	if c.SteerJobID != "" {
@@ -506,6 +497,15 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	entry, request, err := c.prepare(snapshot, config.MaxTaskBytes)
 	if err != nil {
 		return ThreadEntry{}, err
+	}
+	var question string
+	if planned && !entry.mentionsAgent() {
+		jobs := snapshot.Current().Jobs
+		if snapshot.Thread.Status == ThreadStatusNeedsAnswer && len(jobs) > 0 && jobs[len(jobs)-1].taskRun && jobs[len(jobs)-1].AwaitingAnswer() {
+			question = jobs[len(jobs)-1].ID
+		} else {
+			review = nil
+		}
 	}
 	if err := reviewIssueTx(ctx, tx, c.ThreadID, review); err != nil {
 		return ThreadEntry{}, err
