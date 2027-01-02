@@ -40,7 +40,7 @@ With nothing to run, it prints `No tests were run` and the reason. The selector 
 
 ## On GitHub
 
-**Quick answer** comes first, about two minutes after a push when GitHub has a free computer: format, vet, the web app's rules and build, and at most one minute of `make test-changed`. A review can start then; only **CI result** allows the merge.
+**Quick answer** comes first, about two minutes after a push: format, vet, the web app's rules and build, and at most one minute of `make test-changed`. Review can start then; only **CI result** allows the merge.
 
 A pull request, also a draft, runs the tests its files can affect and publishes nothing:
 
@@ -52,7 +52,7 @@ A pull request, also a draft, runs the tests its files can affect and publishes 
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, journeys, end-to-end |
 | Both, or anything else | Everything |
 
-[`classify-ci-changes.sh`](../../.github/workflows/classify-ci-changes.sh) holds the list. `main` runs everything after a merge, then publishes the `dev` images. One run goes at a time; of those that wait, only the newest stays. You do not need to wait for it.
+[`classify-ci-changes.sh`](../../.github/workflows/classify-ci-changes.sh) holds the list. `main` runs everything after a merge, then publishes the `dev` images. Runs go one at a time; only the newest waiting one stays. You do not need to wait for it.
 
 **Changed browser tests, five times** runs each browser test you add or change five times on a slowed page and stops at the first failure. It leaves out journeys, sign-in tests and picture tests. To repeat it in `frontend/` after `make build`:
 
@@ -61,7 +61,7 @@ node e2e/changed-tests.mjs origin/main
 FACTORY_E2E_SLOWDOWN=4 pnpm run test:e2e:main --repeat-each=5 --retries=0 <the printed tests>
 ```
 
-Stop when the first command prints nothing: without names, the second runs every browser test. When a check fails twice for the same reason, repair the cause before other work.
+If the first command prints nothing, stop: the second would run every test. When a check fails twice for the same reason, repair the cause before other work.
 
 ## Awkward samples
 
@@ -83,7 +83,7 @@ SHOTS=<folder> pnpm run test:e2e:main e2e/awkward-tickets.spec
 | [`import-rules.mjs`](../../frontend/import-rules.mjs) | No import loops; no screens in shared parts | `make frontend-check` |
 | [`typed-values.mjs`](../../frontend/typed-values.mjs) | Sizes and colours use the names in `frontend/src/styles/base.css`; see [taste](../ux/taste.md) | `make frontend-check` |
 
-Each lists old exceptions; do not add to them. If a change needs a new link between parts, add it in the same pull request and say why. After you remove typed values, run `pnpm run typed-values` in `frontend/`.
+Each lists old exceptions; do not add to them. Explain a new link between parts in its pull request. After you remove typed values, run `pnpm run typed-values` in `frontend/`.
 
 ## Who uses a function
 
@@ -92,4 +92,4 @@ make code-map
 make code-users NAME=followupStep
 ```
 
-The map takes about a minute and needs Nix. It is made by [graphify](https://github.com/Graphify-Labs/graphify) on your computer, without an AI service, and stays in `bin/code-map`. For a name in several places, give one of the printed results: `NAME='internal/jobs/thread_jobs.go::.AdmitThreadJobAs()'`. It misses calls through a Go interface and many tests, so search the text too before you remove something. Do not run `graphify install`: it changes the agents' instruction files and adds hooks.
+The map takes about a minute and needs Nix. [graphify](https://github.com/Graphify-Labs/graphify) makes it locally, without an AI service, in `bin/code-map`. For a name in several places, give one of the printed results: `NAME='internal/jobs/thread_jobs.go::.AdmitThreadJobAs()'`. It misses calls through a Go interface and many tests, so search the text too before you remove something. Do not run `graphify install`: it changes the agents' instruction files and adds hooks.
