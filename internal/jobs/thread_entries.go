@@ -23,20 +23,23 @@ type ThreadEntry struct {
 	Author     string `json:"author"`
 	AuthorName string `json:"author_name,omitempty"`
 	// Via names the connected agent that wrote the comment for its author. Empty when the person wrote it.
-	Via             string         `json:"via,omitempty"`
-	Body            string         `json:"body"`
-	Mentions        []Mention      `json:"mentions"`
-	ReplyState      string         `json:"reply_state,omitempty"`
-	ReplyTo         string         `json:"reply_to,omitempty"`
-	RequestedBy     string         `json:"requested_by,omitempty"`
-	RequestedByName string         `json:"requested_by_name,omitempty"`
-	SkippedReplies  []SkippedReply `json:"skipped_replies,omitempty"`
-	JobID           string         `json:"job_id,omitempty"`
-	Stop            bool           `json:"stop,omitempty"`
-	AlreadyFinished bool           `json:"-"`
-	SteerJobID      string         `json:"steer_job_id,omitempty"`
-	DeliveredJobID  string         `json:"delivered_job_id,omitempty"`
-	Delivery        string         `json:"delivery"`
+	Via  string `json:"via,omitempty"`
+	Body string `json:"body"`
+	// Report is what the agent of a result or question handed in. Factory is set on a question Factory asks itself.
+	Report          *AgentReport     `json:"report,omitempty"`
+	Factory         *FactoryQuestion `json:"factory,omitempty"`
+	Mentions        []Mention        `json:"mentions"`
+	ReplyState      string           `json:"reply_state,omitempty"`
+	ReplyTo         string           `json:"reply_to,omitempty"`
+	RequestedBy     string           `json:"requested_by,omitempty"`
+	RequestedByName string           `json:"requested_by_name,omitempty"`
+	SkippedReplies  []SkippedReply   `json:"skipped_replies,omitempty"`
+	JobID           string           `json:"job_id,omitempty"`
+	Stop            bool             `json:"stop,omitempty"`
+	AlreadyFinished bool             `json:"-"`
+	SteerJobID      string           `json:"steer_job_id,omitempty"`
+	DeliveredJobID  string           `json:"delivered_job_id,omitempty"`
+	Delivery        string           `json:"delivery"`
 	// LiveState says whether a steer note is waiting for, or has reached, the running agent.
 	LiveState string    `json:"live_state,omitempty"`
 	CreatedAt time.Time `json:"created_at"`

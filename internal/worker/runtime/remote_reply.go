@@ -69,16 +69,20 @@ func answerRemoteReply(parent, jobCtx context.Context, cancel context.CancelFunc
 	defer stop()
 	var reply harness.Reply
 	var handIn *restjobs.HandIn
+	var report *restjobs.AgentReport
 	var err error
 	if claim.ProjectReply != nil {
-		reply, handIn, err = runProjectReply(ctx, config, client, claim, runner)
+		reply, handIn, report, err = runProjectReply(ctx, config, client, claim, runner)
 	} else {
 		reply, err = runThreadReply(ctx, client, runner, claim, config.Limits.HarnessOutputBytes)
 	}
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	evidence := restjobs.VerificationEvidence{Reply: reply.Text, ReplyTruncated: reply.Truncated}
+	evidence := restjobs.VerificationEvidence{Reply: reply.Text, ReplyTruncated: reply.Truncated, Report: report}
+	if err == nil {
+		evidence.SettleReport(restjobs.StatusSucceeded)
+	}
 	if errors.Is(err, errCheckCommit) {
 		evidence.Failure = restjobs.FailureCheckCommit
 	} else if sandbox.ValidationReason(err) == harness.ReasonQuotaExhausted {
@@ -124,12 +128,12 @@ func publishedCheckRoot(ctx context.Context, config restserver.RemoteWorkerConfi
 }
 
 // runProjectReply answers in a copy of the project that a run would get, with the agent's usual tools and setup. The
-// copy is always removed, so nothing the agent does in it is kept but its hand-in, and it is never the workspace of a run.
-func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner) (harness.Reply, *restjobs.HandIn, error) {
+// copy is always removed, so nothing the agent does in it is kept but its hand-in and report, and it is never the workspace of a run.
+func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner) (harness.Reply, *restjobs.HandIn, *restjobs.AgentReport, error) {
 	var root string
 	var err error
 	if r := claim.Review; r != nil && (r.PendingBuild != "" || r.Branch != "" && r.Commit == "") {
-		return harness.Reply{}, nil, errCheckCommit
+		return harness.Reply{}, nil, nil, errCheckCommit
 	}
 	notebook := claim.FolderProject != nil && notebookFolderProject(config.ProjectsFolder, claim.FolderProject.Alias)
 	source := claim.ticketStart(notebook).Source()
@@ -137,28 +141,28 @@ func runProjectReply(ctx context.Context, config restserver.RemoteWorkerConfig, 
 	if published {
 		root, err = publishedCheckRoot(ctx, config, client, claim)
 		if err != nil {
-			return harness.Reply{}, nil, errCheckCommit
+			return harness.Reply{}, nil, nil, errCheckCommit
 		}
 		defer os.RemoveAll(root)
 	} else {
 		root, err = prepareClaimedProject(ctx, config, claim)
 		if err != nil {
-			return harness.Reply{}, nil, err
+			return harness.Reply{}, nil, nil, err
 		}
 	}
 	return replyInProject(ctx, config, client, claim, runner, root, source)
 }
 
-func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root string, source restjobs.TicketSource) (harness.Reply, *restjobs.HandIn, error) {
+func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, client *remoteWorkerClient, claim remoteWorkerClaim, runner harness.Runner, root string, source restjobs.TicketSource) (harness.Reply, *restjobs.HandIn, *restjobs.AgentReport, error) {
 	base, err := ServerResultsBase()
 	if err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, nil, nil, err
 	}
 	results := filepath.Join(base, AliasDirectory(claim.Job.Request.Repository))
 	copies := filepath.Join(results, "replies")
 	manager, err := restworkspace.New(restworkspace.Config{RepositoryRoot: root, ResultsRoot: copies})
 	if err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, nil, nil, err
 	}
 	remove := func() {
 		if removeReplyCopy(filepath.Join(copies, claim.Job.ID)) != nil {
@@ -172,7 +176,7 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	if source == restjobs.PublishedFiles {
 		ws, err = restworker.PublishedCheck(ctx, manager, claim.Job.ID, claim.Review)
 		if err != nil {
-			return harness.Reply{}, nil, errCheckCommit
+			return harness.Reply{}, nil, nil, errCheckCommit
 		}
 		ok = true
 	} else if source == restjobs.NotebookResultFiles {
@@ -181,13 +185,13 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 		ws, ok = ticketWorkCopy(ctx, config, claim, root, results, manager)
 	}
 	if !ok && claim.Review != nil && claim.Review.Files {
-		return harness.Reply{}, nil, errors.New("cannot open the change to check")
+		return harness.Reply{}, nil, nil, errors.New("cannot open the change to check")
 	}
 	if !ok {
 		remove()
 		state = replyCurrentState
 		if ws, err = manager.CreateContext(ctx, claim.Job.ID); err != nil {
-			return harness.Reply{}, nil, err
+			return harness.Reply{}, nil, nil, err
 		}
 	}
 	agent, sandboxed := runner.(sandboxAgent)
@@ -195,7 +199,7 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 	handIn := prepareHandIn(claim, ws.StatePath, sandboxed)
 	task := harness.Task{OnStep: claim.Attempt.steps.record, WorkDir: ws.WorktreePath, StateDir: ws.StatePath, NotesDir: notesDir, HandInDir: handIn.dir(), Prompt: briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Request.Task + claim.AgentPrompt, ReplyLimit: min(config.Limits.HarnessOutputBytes, restjobs.MaxTaskReplyBytes)}
 	if claim.Review != nil {
-		task.Prompt = briefPrompt(claim) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
+		task.Prompt = briefPrompt(claim) + handIn.prompt(false) + notesPrompt + state + claim.Job.Comments.Prompt(claim.Job.Request.Task) + claim.AgentPrompt
 		task.ReplyLimit = min(config.Limits.HarnessOutputBytes, restjobs.MaxCheckReportBytes)
 		task.Prompt += checkReportLimit(task.ReplyLimit)
 		// A published commit can hold an ignored file that the agent added to Git itself.
@@ -219,15 +223,15 @@ func replyInProject(ctx context.Context, config restserver.RemoteWorkerConfig, c
 		reply.Text = handIn.withUploadWarning(reply.Text)
 	}
 	if err != nil {
-		return harness.Reply{}, nil, err
+		return harness.Reply{}, nil, nil, err
 	}
 	reply = cleanTaskReply(reply, task.ReplyLimit, client, claim)
 	if claim.Review != nil {
-		return reply, nil, nil
+		return reply, nil, handIn.turnReport(func(text string) string { return redactAttemptSecrets(text, client, claim) }), nil
 	}
 	left := handIn.read(func(text string) string { return redactWholeSecrets(text, client, claim) })
 	reply, err = threadReply(reply)
-	return reply, left, err
+	return reply, left, nil, err
 }
 
 // A follow-up patch can be truncated and omits binary data. Check the complete

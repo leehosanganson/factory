@@ -20,6 +20,8 @@ type GitHubChecks struct {
 	// Correction counts from one. It is set when these failures started a correction by themselves.
 	Correction int    `json:"correction,omitempty"`
 	Stuck      string `json:"stuck,omitempty"`
+	// Factory says the same as Stuck in parts, with possible answers.
+	Factory *FactoryQuestion `json:"factory,omitempty"`
 }
 
 // GitHubFailure is a check that did not pass. Its name, link and output come from whoever can change the
@@ -253,7 +255,8 @@ func (s *PostgresStore) startCorrection(ctx context.Context, tx *sql.Tx, w GitHu
 	}
 	if !ok {
 		if step.NewPlan || !step.correctionLeft() {
-			g.Stuck = current.stuck(step.Report, g)
+			asked := current.stuck(step.Report, g)
+			g.Stuck, g.Factory = asked.Question, asked.Factory
 		}
 		return 0, nil
 	}
@@ -262,7 +265,7 @@ func (s *PostgresStore) startCorrection(ctx context.Context, tx *sql.Tx, w GitHu
 	}
 	agent := step.Builder
 	correction := step.Round
-	if held, err := s.startStep(ctx, tx, current, fix, agent); err != nil || held != "" {
+	if held, err := s.startStep(ctx, tx, current, fix, agent); err != nil || held != nil {
 		return 0, err
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE factory_threads SET agent=$1 WHERE id=$2`, agent, w.Thread)

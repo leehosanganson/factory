@@ -289,6 +289,9 @@ func TestPostgresGitHubCorrection(t *testing.T) {
 						t.Errorf("missing %q in explanation", part)
 					}
 				}
+				if asked := snapshot.Steps[5].GitHub.Factory; asked == nil || !strings.Contains(asked.Happened, "tests") || len(asked.Choices) < 2 {
+					t.Errorf("question of Factory: %+v", asked)
+				}
 				if !slices.Equal(row.GitHubFailed, []string{"tests"}) {
 					t.Fatal(row.GitHubFailed)
 				}

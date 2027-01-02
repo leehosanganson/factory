@@ -17,7 +17,7 @@ func TestStuckQuestion(t *testing.T) {
 	failed := false
 	report := &CheckReport{Results: []CriterionProof{{Passed: &failed, Proof: strings.Repeat("x", 2048)}}}
 	github := &GitHubChecks{Failed: []GitHubFailure{{Required: true, Name: "CI\x07" + strings.Repeat("語", 1024)}}}
-	for _, q := range []string{s.stuck(report, nil), s.stuck(report, github)} {
+	for _, q := range []string{s.stuck(report, nil).Question, s.stuck(report, github).Question} {
 		lines := strings.Split(q, "\u2028")
 		if !ValidAwaitingAnswer(&AwaitingAnswer{Question: q}) || len(lines) != 8 || lines[0] != "Five corrections did not finish it." || lines[7] != "What should the builder try next?" {
 			t.Errorf("invalid question: %q", q)
@@ -39,7 +39,7 @@ func TestStuckQuestionOmitsFailedBuild(t *testing.T) {
 			{ID: "done", Status: StatusSucceeded, Verification: &VerificationEvidence{Reply: "public"}},
 		},
 	}
-	if q := s.stuck(nil, nil); strings.Contains(q, "private") || !strings.Contains(q, "public") {
+	if q := s.stuck(nil, nil).Question; strings.Contains(q, "private") || !strings.Contains(q, "public") {
 		t.Fatal("wrong build replies in question")
 	}
 }
@@ -137,6 +137,9 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 			if test.name == "held" || test.name == "checker question" {
 				if !last.AwaitingAnswer() || snap.ReviewDecision().TakeOver {
 					t.Fatal("ordinary question treated as a stalled correction")
+				}
+				if test.name == "held" {
+					factoryAsked(t, snap, "The goal is closed.")
 				}
 				if test.name == "checker question" {
 					after, job, _, err := s.AdmitThreadJobAs(id, "answer", "alice", ticketRequest("widget", "Check the note", "builder"))

@@ -623,6 +623,9 @@ func (s *PostgresStore) prepareStep(ctx context.Context, tx *sql.Tx, claim *Atte
 	for _, j := range history[start:] {
 		if j.Status == StatusSucceeded && j.Verification != nil {
 			fmt.Fprintf(&b, "%s: %q\n", j.Request.Agent, j.Verification.Reply)
+			if r := j.Verification.Report; r != nil && j.Asked() {
+				fmt.Fprintf(&b, "It asked the person: %q\n", r.Need)
+			}
 		}
 		if j.Provider != nil {
 			fmt.Fprintf(&b, "Change: %s (%s at %s)\n", j.Provider.URL, j.Provider.Branch, j.Provider.Commit)
@@ -719,21 +722,23 @@ func (s ThreadSnapshot) stepLine(kind string) string {
 
 // startStep queues the next turn on the ticket, or returns the question for the person when it may not
 // start by itself. The caller holds the ticket lock and sets the ticket's agent.
-func (s *PostgresStore) startStep(ctx context.Context, tx *sql.Tx, current ThreadSnapshot, step TicketStep, next string) (string, error) {
+func (s *PostgresStore) startStep(ctx context.Context, tx *sql.Tx, current ThreadSnapshot, step TicketStep, next string) (*AwaitingAnswer, error) {
 	thread := current.Thread.ID
 	var closed bool
 	err := tx.QueryRowContext(ctx, `SELECT g.closed_at IS NOT NULL FROM factory_goal_threads m JOIN factory_goals g ON g.id=m.goal_id WHERE m.thread_id=$1 FOR SHARE OF g`, thread).Scan(&closed)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", err
+		return nil, err
 	}
 	if closed {
-		return "The goal is closed. What should we do next?", nil
+		return askNext("The goal is closed.", "What should we do next?",
+			AnswerChoice{"Go on", "I opened the goal again. Continue the work."}, AnswerChoice{"Stop here", "Change nothing more and say where the work stands."}), nil
 	}
 	if current.Thread.GitHub != nil {
 		if err := checkIssueStartTx(ctx, tx, thread, &Request{}); errors.Is(err, ErrIssueChanged) {
-			return "The issue changed. Review the report before continuing.", nil
+			return askNext("The issue changed.", "Review the report before continuing.",
+				AnswerChoice{"Follow the new issue", "Read it again and change the work to match."}, AnswerChoice{"Explain the difference", "Say what the new issue changes for the work."}), nil
 		} else if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	last := current.Jobs[len(current.Jobs)-1]
@@ -741,10 +746,10 @@ func (s *PostgresStore) startStep(ctx context.Context, tx *sql.Tx, current Threa
 	request.line = current.stepLine(step.Kind)
 	id, err := s.admitStepMemberTx(ctx, tx, thread, last.Submitter, last.Submitter, request, len(current.Jobs)+1)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	step.selectPublication(current)
-	return "", step.save(ctx, tx, id)
+	return nil, step.save(ctx, tx, id)
 }
 
 // The caller holds the ticket and attempt locks and has already settled hand-ins.
@@ -793,7 +798,7 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 					if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET finished=true,stuck=true WHERE job_id=$1`, job); err != nil {
 						return err
 					}
-					e.AwaitingAnswer = &AwaitingAnswer{Question: current.stuck(nil, nil)}
+					e.AwaitingAnswer = current.stuck(nil, nil)
 				}
 			} else {
 				step.Kind = turn.kind
@@ -806,7 +811,8 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 					next = step.Checker
 					break
 				}
-				e.AwaitingAnswer = &AwaitingAnswer{Question: "The check did not give a clear answer and proof. What should we do?"}
+				e.AwaitingAnswer = askNext("The check did not give a clear answer and proof.", "What should we do?",
+					AnswerChoice{"Check again", "Answer with proof for every criterion."}, AnswerChoice{"Explain the gap", "Say what you could not check and why."})
 				break
 			}
 			lines, err := stepCriteria(ctx, tx, current.Thread)
@@ -833,10 +839,12 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 				}
 			}
 			if r.Stale {
-				e.AwaitingAnswer = &AwaitingAnswer{Question: "The criteria changed during the check. Should we check again?"}
+				e.AwaitingAnswer = askNext("The criteria changed during the check.", "Should we check again?",
+					AnswerChoice{"Check again", "Use the criteria as they are now."}, AnswerChoice{"Explain the difference", "Say what the new criteria change for the result."})
 			} else if r.Answer == "needs_changes" {
 				if step.Builder == SkipStep {
-					e.AwaitingAnswer = &AwaitingAnswer{Question: "The check asked for changes. What should we do next?"}
+					e.AwaitingAnswer = askNext("The check asked for changes.", "What should we do next?",
+						AnswerChoice{"Check again", "I changed the work. Look at it again."}, AnswerChoice{"Explain the faults", "Say what to change and where."})
 				} else if step.Builder == OwnerStep {
 					step.Report = r
 					return setStepTurn(ctx, tx, thread, step.turn())
@@ -846,7 +854,7 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 					if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_steps SET stuck=true WHERE job_id=$1`, job); err != nil {
 						return err
 					}
-					e.AwaitingAnswer = &AwaitingAnswer{Question: current.stuck(r, nil)}
+					e.AwaitingAnswer = current.stuck(r, nil)
 				}
 			}
 		}
@@ -856,9 +864,9 @@ func (s *PostgresStore) advanceStep(ctx context.Context, tx *sql.Tx, thread, job
 		if err != nil {
 			return err
 		}
-		if held != "" {
+		if held != nil {
 			next = ""
-			e.AwaitingAnswer = &AwaitingAnswer{Question: held}
+			e.AwaitingAnswer = held
 		}
 	}
 	if e.AwaitingAnswer != nil {

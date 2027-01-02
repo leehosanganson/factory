@@ -611,6 +611,74 @@ func TestPostgresPairInterruptedRetry(t *testing.T) {
 	}
 }
 
+// factoryAsked is for a question of Factory itself: it says what happened and offers answers that grant nothing.
+func factoryAsked(t *testing.T, snap ThreadSnapshot, happened string) {
+	t.Helper()
+	asked := snap.Jobs[len(snap.Jobs)-1].Verification.AwaitingAnswer
+	if asked == nil || !ValidAwaitingAnswer(asked) || asked.Factory == nil || !strings.Contains(asked.Factory.Happened, happened) || !strings.HasSuffix(asked.Question, asked.Factory.Need) || len(asked.Factory.Choices) < 2 {
+		t.Fatalf("question of Factory: %+v", asked)
+	}
+}
+
+// The questions that the scenarios of TestPostgresTicketSteps do not reach.
+func TestPostgresFactoryQuestions(t *testing.T) {
+	for name, happened := range map[string]string{"criteria": "The criteria changed during the check.", "no builder": "The check asked for changes.", "issue": "The issue changed."} {
+		t.Run(name, func(t *testing.T) {
+			s := postgresTicketStore(t)
+			input := Ticket{Task: "Write", Repository: "widget", Sessions: true, Criteria: []string{"Works"}}
+			issue := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", Body: "- [ ] Works", State: "open", Version: "v1"}
+			if name == "issue" {
+				input.GitHub = &issue
+			}
+			ticket, _, err := s.CreateTicketAs("ticket", "alice", input)
+			must(t, err)
+			id, shown := ticket.Thread.ID, (*ShownAssignment)(nil)
+			if name == "issue" {
+				shown = shown.WithIssueReview("v1")
+			}
+			started, err := s.StartTicketSteps(id, "start", "alice", false, "builder", "tester", shown)
+			must(t, err)
+			if name == "no builder" {
+				_, err = s.ChangeTicketStep(t.Context(), id, "alice", false, started.Job.ID, "build", "builder", SkipStep)
+				must(t, err)
+			}
+			finish := func(agent string, reply func(line Criterion) string) {
+				t.Helper()
+				c, err := s.ClaimRemoteAttemptWithFolders(t.Context(), agent, "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+				must(t, err)
+				lines, err := s.ThreadCriteria(t.Context(), id)
+				must(t, err)
+				e := VerificationEvidence{Reply: reply(lines[0])}
+				if agent == "builder" {
+					e.Changes = []ChangedFile{{Path: "a", Added: 1}}
+				}
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, e))
+			}
+			if name == "issue" {
+				changed := issue
+				changed.Version, changed.Changed = "v2", true
+				must(t, s.RefreshGitHubTicket(t.Context(), id, issue, changed, "updated"))
+			}
+			if name != "no builder" {
+				finish("builder", func(Criterion) string { return "Done" })
+			}
+			if name != "issue" {
+				finish("tester", func(line Criterion) string {
+					if name == "criteria" {
+						text := "Works well"
+						_, err := s.ChangeCriterionAs(id, "alice", false, CriterionChange{ID: line.ID, Revision: line.Revision, Text: &text})
+						must(t, err)
+					}
+					return rejection(line.ID)
+				})
+			}
+			snap, err := s.GetThread(id)
+			must(t, err)
+			factoryAsked(t, snap, happened)
+		})
+	}
+}
+
 func TestPostgresTicketSteps(t *testing.T) {
 	for _, scenario := range []string{"good", "unclear", "dispute", "answer dispute", "no change", "failed", "question", "reassigned", "stop", "closed", "criteria", "closed goal", "removed", "removed during check", "empty", "comment", "answer", "concurrent"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -821,6 +889,11 @@ func TestPostgresTicketSteps(t *testing.T) {
 			question := scenario == "answer" || scenario == "comment" || scenario == "closed goal" || scenario == "unclear" || scenario == "dispute" || scenario == "question" || scenario == "no change" || scenario == "answer dispute"
 			if snap.Jobs[want-1].AwaitingAnswer() != question {
 				t.Fatalf("question: %+v", snap.Jobs[want-1].Verification)
+			}
+			if happened := map[string]string{"closed goal": "The goal is closed.", "unclear": "did not give a clear answer", "dispute": "Met 0 of 1", "answer dispute": "new plan did not help", "no change": "No files changed."}[scenario]; happened != "" {
+				factoryAsked(t, snap, happened)
+			} else if question && snap.Jobs[want-1].Verification.AwaitingAnswer.Factory != nil {
+				t.Fatal("Factory speaks for the agent")
 			}
 			if scenario == "removed during check" {
 				d := snap.ReviewDecision()

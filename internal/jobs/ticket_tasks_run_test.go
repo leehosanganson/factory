@@ -241,7 +241,9 @@ func TestPostgresTaskRunQuestion(t *testing.T) {
 	b.agentTask("next", "builder", b.ids())
 	b.try("alice", TaskChange{Do: "start"}, nil)
 	c := b.claim("worker", "builder", "one")
-	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "What?", AwaitingAnswer: &AwaitingAnswer{Question: "What?"}}))
+	e := VerificationEvidence{Reply: "Stuck", Report: &AgentReport{State: ReportNeedsYou, Blocker: "No name.", Tried: "Searched.", Need: "What?"}}
+	e.SettleReport(StatusSucceeded)
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, e))
 	d := b.claim("worker", "builder", "two")
 	if !strings.Contains(d.Job.Request.Task, "Your task: next") || len(b.task("next").WaitsFor) != 0 {
 		t.Fatal("second run did not take the independent task")

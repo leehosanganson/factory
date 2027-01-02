@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -640,8 +641,15 @@ func (t *sandboxTurns) Run(ctx context.Context, turn harness.Task) (harness.Repl
 	if !turn.TextOnly {
 		keepSandboxLogs(bundle, t.outputDir)
 	}
-	if !turn.TextOnly && !t.checksOnly && !a.review {
-		if err := sandbox.ReplaceState(bundle, stateDir); err != nil {
+	if !turn.TextOnly && !t.checksOnly && (!a.review || turn.HandInDir != "") {
+		returned := bundle
+		if a.review {
+			// A check hands in only its report.
+			returned.Files = slices.DeleteFunc(slices.Clone(bundle.Files), func(file sandbox.File) bool {
+				return file.Path != path.Join(string(sandbox.KindState), sandbox.HandInDir, sandbox.HandInReport)
+			})
+		}
+		if err := sandbox.ReplaceState(returned, stateDir); err != nil {
 			return harness.Reply{}, fmt.Errorf("keep sandboxed agent state: %w", err)
 		}
 		if result.Status.StateDropped && turn.HandInDir != "" {

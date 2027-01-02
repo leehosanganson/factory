@@ -414,7 +414,7 @@ printf '{"type":"message_end","message":{"role":"assistant","content":[{"type":"
 func TestPostgresWorkingRunWithoutTicket(t *testing.T) {
 	ctx := t.Context()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	s := runtimePostgresStore(t)
+	s, db := runtimePostgresStoreWithDB(t)
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
@@ -435,10 +435,15 @@ func TestPostgresWorkingRunWithoutTicket(t *testing.T) {
 	if claim == nil || !claim.WorkingNotes || claim.Job.ID != job.ID {
 		t.Fatalf("wrong claim %+v", claim)
 	}
+	if claim.HandInReport {
+		t.Error("asked for a report that no ticket shows")
+	}
+	claim.HandInReport = true
 	program := filepath.Join(t.TempDir(), "agent")
 	check(os.WriteFile(program, []byte(`#!/bin/sh
 set -eu
-cat > /dev/null
+report=$(grep -o '/[^ ]*/report.json' | head -n 1)
+echo '`+finishedReport+`' > "$report"
 echo revised > pages/start.md
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'
 `), 0700))
@@ -449,8 +454,13 @@ echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"te
 	if job.Status != restjobs.StatusSucceeded {
 		t.Fatalf("status %s %+v", job.Status, job.Verification)
 	}
-	if job.Verification == nil || job.Verification.Reply != "" {
+	if job.Verification == nil || job.Verification.Reply != "" || job.Verification.Report != nil {
 		t.Fatalf("words that no ticket shows were kept: %+v", job.Verification)
+	}
+	var kept bool
+	check(db.QueryRow(`SELECT evidence_json LIKE '%The links work.%' FROM factory_rest_remote_results WHERE job_id=$1`, job.ID).Scan(&kept))
+	if kept {
+		t.Error("the words of a report that no ticket shows were kept for a retry")
 	}
 	changes, _, _, err := s.ReviewProposal(ctx, job.ID, "journal", "admin")
 	check(err)
