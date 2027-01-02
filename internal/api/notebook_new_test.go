@@ -24,6 +24,15 @@ type newNotes struct {
 	pages map[string][]projectsfolder.NotebookTemplatePage
 	// making runs before a notebook is made. An error is the answer instead.
 	making func(name string) error
+	// limit stores who may open a notebook, as the database does together with the notebook.
+	limit func(context.Context, restjobs.ProjectAccessChange) (restjobs.ProjectAccess, error)
+}
+
+func (s *newNotes) CreateLimitedNotebook(ctx context.Context, title string, access restjobs.ProjectAccessChange, pages ...projectsfolder.NotebookTemplatePage) error {
+	if _, err := s.limit(ctx, access); err != nil {
+		return err
+	}
+	return s.CreateNotebook(ctx, access.Alias, title, pages...)
 }
 
 func (s *newNotes) CreateNotebook(_ context.Context, name, title string, pages ...projectsfolder.NotebookTemplatePage) error {
@@ -74,6 +83,9 @@ func (s *newNotes) ReadyNoteFiles(context.Context, string) ([]restjobs.NoteFile,
 // newNotesWorld is a server with such a database. Its Worker has reported two folders and then went away.
 func newNotesWorld(t *testing.T) (*leakWorld, *newNotes) {
 	w, notes := newLeakWorld(t), &newNotes{pages: map[string][]projectsfolder.NotebookTemplatePage{}}
+	notes.limit = func(ctx context.Context, change restjobs.ProjectAccessChange) (restjobs.ProjectAccess, error) {
+		return w.handler.manager.(restjobs.ProjectAccessStore).SetProjectAccess(ctx, change)
+	}
 	w.handler.keepNotebooksIn(notes)
 	t.Cleanup(serveNotebookWorker(w.handler, func(op notebookOpDeliver) (any, bool) {
 		t.Errorf("the Worker was asked to %s", op.Kind)
@@ -185,7 +197,7 @@ func TestANewDatabaseNotebookIsItsMakers(t *testing.T) {
 	assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"No"}`), http.StatusServiceUnavailable, "projects_unavailable")
 	w.store.fail.Store(false)
 	w.handler.manager = lockedAccessStore{w.store}
-	assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"No"}`), http.StatusServiceUnavailable, "projects_unavailable")
+	assertError(t, w.ask(bobAsks, "POST", "/v1/folder/notebooks", `{"title":"No"}`), http.StatusInternalServerError, "notebook_failed")
 	w.handler.manager = w.store
 	if len(notes.homes) != made {
 		t.Error("a refused request made a notebook")

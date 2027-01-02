@@ -38,6 +38,9 @@ type NoteStore interface {
 	// CreateNotebook makes a notebook with its first pages, or nothing at all. It refuses a name the database has with
 	// ErrNotebookExists; it does not know the folders of a Worker.
 	CreateNotebook(ctx context.Context, notebook, title string, pages ...projectsfolder.NotebookTemplatePage) error
+	// CreateLimitedNotebook makes the notebook that access names together with who may open it, so neither is ever there
+	// alone. It refuses with ErrNotebookExists also when somebody's access to that name is stored already.
+	CreateLimitedNotebook(ctx context.Context, title string, access ProjectAccessChange, pages ...projectsfolder.NotebookTemplatePage) error
 	// NotebookHomes tells which of the named notebooks, or of all when none is named, are in the database or on their
 	// way there, by name. A notebook it leaves out is a Worker's.
 	NotebookHomes(ctx context.Context, only ...string) ([]NotebookHome, error)

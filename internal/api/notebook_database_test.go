@@ -790,6 +790,32 @@ func TestPostgresANewNotebookWithoutAWorker(t *testing.T) {
 	s.noWorker()
 }
 
+// The database fails in the middle of a new notebook. Nobody, also no admin, then sees a project that is not there.
+func TestPostgresAFailedNotebookLeavesNothing(t *testing.T) {
+	store, db := openLeakDatabaseWithSQL(t)
+	w := newLeakWorldWithStore(t, store)
+	w.handler.keepNotebooksIn(store.(restjobs.NoteStore))
+	w.limit("alice")
+	before, err := store.ProjectAccess(t.Context())
+	w.check(err)
+	projects := w.must(adminAsks, "GET", "/v1/project-groups", "").Body.String()
+	_, err = db.Exec(`ALTER TABLE factory_notebook_homes ADD CONSTRAINT full_disk CHECK (false) NOT VALID`)
+	w.check(err)
+	for _, caller := range []leakCaller{bobAsks, adminAsks} {
+		if answer := w.ask(caller, "POST", "/v1/folder/notebooks", `{"title":"No"}`); answer.Code < 500 {
+			t.Errorf("%s: %d %s", caller, answer.Code, answer.Body)
+		}
+	}
+	after, err := store.ProjectAccess(t.Context())
+	w.check(err)
+	if len(after.Projects) != len(before.Projects) || w.must(adminAsks, "GET", "/v1/project-groups", "").Body.String() != projects {
+		t.Errorf("access = %+v\nwas %+v", after.Projects, before.Projects)
+	}
+	_, err = db.Exec(`ALTER TABLE factory_notebook_homes DROP CONSTRAINT full_disk`)
+	w.check(err)
+	w.opensOnlyFor(w.made(bobAsks, "Yes"), "bob", "admin")
+}
+
 func TestPostgresRemindersIncludeDatabaseNotebooks(t *testing.T) {
 	s := newNoteServer(t)
 	s.want(200, "", "PUT", planPage, saveBody("Pay rent @2026-12-29", ""))

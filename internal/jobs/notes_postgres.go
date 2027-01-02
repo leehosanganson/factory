@@ -11,13 +11,7 @@ import (
 )
 
 func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title string, pages ...projectsfolder.NotebookTemplatePage) error {
-	if !projectsfolder.ValidName(notebook) {
-		return projectsfolder.ErrBadName
-	}
-	if !projectsfolder.ValidNotebookTitle(title) {
-		return projectsfolder.ErrBadInput
-	}
-	if err := s.checkLiveOpen(); err != nil {
+	if err := s.checkNewNotebook(notebook, title); err != nil {
 		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -25,6 +19,43 @@ func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title stri
 		return err
 	}
 	defer tx.Rollback()
+	if err := createNotebookTx(ctx, tx, notebook, title, pages); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresStore) CreateLimitedNotebook(ctx context.Context, title string, access ProjectAccessChange, pages ...projectsfolder.NotebookTemplatePage) error {
+	access, err := normalizeProjectAccessChange(access)
+	if err != nil {
+		return err
+	}
+	if err := s.checkNewNotebook(access.Alias, title); err != nil {
+		return err
+	}
+	return changeProjectAccess(ctx, s.db, lockProjectAccess, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := setProjectAccessTx(ctx, tx, access, `request_json::jsonb->>'repository'`)
+		if errors.Is(err, ErrProjectAccessConflict) {
+			return ErrNotebookExists
+		}
+		if err != nil {
+			return err
+		}
+		return createNotebookTx(ctx, tx, access.Alias, title, pages)
+	})
+}
+
+func (s *PostgresStore) checkNewNotebook(notebook, title string) error {
+	if !projectsfolder.ValidName(notebook) {
+		return projectsfolder.ErrBadName
+	}
+	if !projectsfolder.ValidNotebookTitle(title) {
+		return projectsfolder.ErrBadInput
+	}
+	return s.checkLiveOpen()
+}
+
+func createNotebookTx(ctx context.Context, tx *sql.Tx, notebook, title string, pages []projectsfolder.NotebookTemplatePage) error {
 	result, err := tx.ExecContext(ctx, `INSERT INTO factory_notebook_homes(notebook,title,home,state,changed_us) VALUES($1,$2,'database','ready',$3) ON CONFLICT DO NOTHING`, notebook, title, time.Now().UnixMicro())
 	if err != nil {
 		return err
@@ -42,7 +73,7 @@ func (s *PostgresStore) CreateNotebook(ctx context.Context, notebook, title stri
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *PostgresStore) NotebookTitle(ctx context.Context, notebook string) (string, bool, error) {

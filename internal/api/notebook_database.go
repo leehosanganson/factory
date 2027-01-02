@@ -140,14 +140,12 @@ func (h *Handler) addDatabaseNotebook(ctx context.Context, maker viewer, title s
 		if _, used := taken[name]; used {
 			continue
 		}
-		if !access.AllOpen {
-			// The access is stored before the notebook exists, so no list makes it known without.
-			if h.keepForMaker(ctx, name, maker) != nil {
-				return "", errProjectsUnavailable
-			}
+		timed, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
+		if access.AllOpen {
+			err = h.notes.CreateNotebook(timed, name, title, pages...)
+		} else {
+			err = h.notes.CreateLimitedNotebook(timed, title, makersAccess(name, maker), pages...)
 		}
-		limited, cancel := context.WithTimeout(ctx, notebookWaitTimeout)
-		err = h.notes.CreateNotebook(limited, name, title, pages...)
 		cancel()
 		if !errors.Is(err, restjobs.ErrNotebookExists) {
 			return name, err

@@ -88,6 +88,19 @@ func TestPostgresNotes(t *testing.T) {
 		if versions, _, err := store.NoteHistory(t.Context(), welcome.NoteRef); err != nil || len(versions) != 1 || versions[0].Actor != projectsfolder.ActorFactory || versions[0].Kind != "create" {
 			t.Errorf("history = %+v %v", versions, err)
 		}
+		// Somebody else's notebook keeps its access when its name is tried again, and a failure stores none.
+		mine := ProjectAccessChange{Alias: "mine", Limited: true, Members: []string{"bob"}, ChangedBy: "bob"}
+		if err := store.CreateLimitedNotebook(t.Context(), "Mine", mine, first); err != nil {
+			t.Fatal(err)
+		}
+		theirs := mine
+		theirs.Members, theirs.ChangedBy = []string{"alice"}, "alice"
+		wantError(t, store.CreateLimitedNotebook(t.Context(), "Mine", theirs), ErrNotebookExists)
+		theirs.Alias = "plan"
+		wantError(t, store.CreateLimitedNotebook(t.Context(), "Plan", theirs), ErrNotebookExists)
+		if access, err := store.(ProjectAccessStore).ProjectAccess(t.Context()); err != nil || !slices.Equal(access.Projects["mine"].Members, []string{"bob"}) || access.Projects["plan"].Limited {
+			t.Errorf("access = %+v, %v", access, err)
+		}
 		for _, bad := range []string{"", "New", "a/b", "../new", strings.Repeat("n", 40)} {
 			wantError(t, store.CreateNotebook(t.Context(), bad, "New"), projectsfolder.ErrBadName)
 		}

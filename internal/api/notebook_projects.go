@@ -1142,12 +1142,16 @@ func (h *Handler) keepForMaker(ctx context.Context, name string, maker viewer) e
 	if !ok {
 		return errProjectsUnavailable
 	}
+	_, err := store.SetProjectAccess(ctx, makersAccess(name, maker))
+	return err
+}
+
+func makersAccess(name string, maker viewer) restjobs.ProjectAccessChange {
 	change := restjobs.ProjectAccessChange{Alias: name, Limited: true, ChangedBy: maker.caller.ID}
 	if !maker.operator() {
 		change.Members = []string{maker.caller.ID}
 	}
-	_, err := store.SetProjectAccess(ctx, change)
-	return err
+	return change
 }
 
 func (h *Handler) savePage(w http.ResponseWriter, r *http.Request, name, pagePath string, caller restserver.Principal) {
