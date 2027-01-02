@@ -8,7 +8,7 @@
 
 You need Docker Engine with the Compose plugin on Linux, or Docker Desktop on a Mac.
 
-No release exists yet. Run `make build` on `main` with Go, Node.js 24 and [pnpm](../../CONTRIBUTING.md#packages-of-the-web-app), then set `FACTORY_IMAGE_TAG=dev`. Each release will have:
+No release exists yet. Run `make build` on `main` with Go, Node.js 24 and [pnpm](../development/packages.md), then set `FACTORY_IMAGE_TAG=dev`. Each release will have:
 
 | Download | Install |
 | --- | --- |

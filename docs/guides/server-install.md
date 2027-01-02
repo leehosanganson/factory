@@ -6,7 +6,7 @@ You need a dedicated Linux machine with Docker Engine, the Compose plugin and a 
 
 ## Install
 
-1. No release yet. Build on `main` with Go, Node.js 24 and [pnpm](../../CONTRIBUTING.md#packages-of-the-web-app) and use [`dev` images](../reference/images.md):
+1. No release yet. Build on `main` with Go, Node.js 24 and [pnpm](../development/packages.md) and use [`dev` images](../reference/images.md):
 
 ```sh
 make build &&
