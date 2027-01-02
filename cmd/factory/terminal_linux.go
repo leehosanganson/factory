@@ -6,7 +6,11 @@ import (
 	"os"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
+
+const getTermios, setTermios = unix.TCGETS, unix.TCSETS
 
 func isTerminal(file *os.File) bool {
 	var termios syscall.Termios

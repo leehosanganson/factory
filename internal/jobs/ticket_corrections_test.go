@@ -220,7 +220,7 @@ func TestPostgresCorrectionIntervention(t *testing.T) {
 				case "legacy":
 					must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Tried", Changes: []ChangedFile{{Path: "file", Added: 1}}}))
 					must(t, s.FinishRemoteAttempt(claim("old", "tester").Attempt, StatusSucceeded, VerificationEvidence{Reply: "Needs help", AwaitingAnswer: &AwaitingAnswer{Question: "Two checks asked for changes. What should we do next?"}}))
-					_, err = s.db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%ticket_corrections.sql'`)
+					_, err = s.db.Exec(`ALTER TABLE factory_ticket_steps DROP COLUMN new_plan, DROP COLUMN stuck; DROP TABLE factory_worker_codes, factory_worker_keys, factory_shared_workers, factory_worker_join_tries; DELETE FROM factory_rest_schema_migrations WHERE name LIKE '%worker_keys.sql' OR name LIKE '%ticket_corrections.sql'`)
 					must(t, err)
 					must(t, s.migrate(ctx))
 				}

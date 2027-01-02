@@ -64,7 +64,9 @@ type FolderProject struct {
 type folderAction struct {
 	approval *folderApproval
 	// worker made the change, as the stored job says. It is empty when that is not known.
-	worker          string
+	worker string
+	// taker is the Worker that got the action. Only it can say how the action ended.
+	taker           string
 	ID              string `json:"id"`
 	Kind            string `json:"kind"`
 	Alias           string `json:"alias"`
@@ -394,6 +396,8 @@ type folderSyncRequest struct {
 	// NotebookSources is set by a Worker that copies a hand-off's sources for the agent.
 	NotebookSources bool `json:"notebook_sources,omitempty"`
 	WebResearch     bool `json:"web_research,omitempty"`
+	// ownFoldersOnly leaves out the folders that another computer has now.
+	ownFoldersOnly bool
 }
 
 // folderPublishedDTO names a job whose result is now a branch in a project.
@@ -438,6 +442,13 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 			delete(f.workers, id)
 		}
 	}
+	// Under the same lock as the record below, so of two computers that tell of a new folder at once, one has it.
+	if req.ownFoldersOnly {
+		req.Projects = slices.DeleteFunc(req.Projects, func(project FolderProject) bool {
+			holder, _ := f.holderLocked(project.Name)
+			return holder != "" && holder != req.WorkerID
+		})
+	}
 	report := workerFolderReport{at: now, bootID: req.BootID, projects: req.Projects, truncated: req.Truncated}
 	for _, project := range req.Projects {
 		f.seen[project.Name] = true
@@ -461,7 +472,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 	}
 	for _, result := range req.Results {
 		for _, action := range f.actions {
-			if action.ID == result.ID && action.Status == "running" {
+			if action.ID == result.ID && action.Status == "running" && action.taker == req.WorkerID {
 				action.Status = "failed"
 				if result.OK {
 					action.Status = "done"
@@ -523,7 +534,7 @@ func (f *folderRegistry) sync(req folderSyncRequest) folderSyncResponse {
 					continue
 				}
 			}
-			action.Status = "running"
+			action.Status, action.taker = "running", req.WorkerID
 			action.UpdatedAt = now
 			response.Actions = append(response.Actions, folderActionDeliver{ID: action.ID, Kind: action.Kind, Name: action.Alias, ShortID: action.ShortID, ConfirmedBranch: action.ConfirmedBranch, QueuedMS: now.Sub(action.CreatedAt).Milliseconds()})
 		}
@@ -868,6 +879,9 @@ func (h *Handler) remoteFolderSync(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.folders == nil {
 		writeError(w, http.StatusNotFound, "not_found", "Resource not found.")
+		return
+	}
+	if !h.limitFolderReport(w, r, &request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, h.folders.sync(request))

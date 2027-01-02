@@ -240,7 +240,7 @@ func TestLinkLine(t *testing.T) {
 		{"[Budget](my-budget.md)", false},
 		{"[[]] [[#costs]]", false},
 	} {
-		if line := linkLine(tc.content, "budget.md", "House budget"); (line != "") != tc.linked {
+		if line := linkLine(tc.content, "budget.md", PageList{}.linkNames("budget.md", "House budget")); (line != "") != tc.linked {
 			t.Errorf("%q: got line %q, want linked=%v", tc.content, line, tc.linked)
 		}
 	}
@@ -268,6 +268,46 @@ func TestPageLinks(t *testing.T) {
 	}
 	if _, err := f.PageLinks(t.Context(), name, "pages/missing.md"); !errors.Is(err, ErrPageNotFound) {
 		t.Fatal(err)
+	}
+}
+
+// The canvas and Linked from agree on the page a name means, also when two pages have the same name.
+func TestLinksToASharedNameGoToOnePage(t *testing.T) {
+	root := t.TempDir()
+	f := openFolder(t, root, plentyLimits())
+	name := newNotebookForTest(t, f, "Home", "blank")
+	dir := filepath.Join(root, name, "pages")
+	for file, body := range map[string]string{
+		"beds.md": "# Beds", "a-plan.md": "# Beds", "one.md": "# Twins", "two.md": "# Twins",
+		"links.md": "# Links\n[[Beds]]", "twins.md.md": "# Other\n[[Twins]]",
+	} {
+		writeSearchPage(t, dir, file, body, 1)
+	}
+	_, canvas, err := f.PagesWithLinks(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(canvas["pages/links.md"], []string{"beds.md"}) || !slices.Equal(canvas["pages/twins.md.md"], []string{"one.md"}) {
+		t.Fatalf("canvas = %q", canvas)
+	}
+	for _, target := range []string{"beds.md", "a-plan.md", "one.md", "two.md"} {
+		var want []string
+		for from, to := range canvas {
+			if slices.Contains(to, target) {
+				want = append(want, from)
+			}
+		}
+		links, err := f.PageLinks(t.Context(), name, "pages/"+target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		incoming, err := f.IncomingPages(t.Context(), name, target, func(string) bool { return false })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(links) != len(want) || len(incoming.Pages) != len(want) || len(want) > 0 && ("pages/"+links[0].File != want[0] || incoming.Pages[0].Path != want[0]) {
+			t.Errorf("%s: canvas %q, page %+v, asset %+v", target, want, links, incoming.Pages)
+		}
 	}
 }
 
@@ -337,5 +377,15 @@ func TestPagesWithLinksOfALargeNotebook(t *testing.T) {
 	}
 	if _, contents, err := f.scanPages(t.Context(), name, maxSearchBytes); err != nil || len(contents) != maxSearchBytes/MaxPageBytes {
 		t.Fatalf("kept %d pages, %v", len(contents), err)
+	}
+
+	// A page that is not read still keeps its own name from a title that is the same.
+	writeSearchPage(t, dir, "a-title.md", "# Z-last\n", 1)
+	writeSearchPage(t, dir, "a-link.md", "[[Z-last]]\n", 1)
+	for target, want := range map[string]int{"a-title.md": 0, "z-last.md": 1} {
+		links, err := f.PageLinks(t.Context(), name, "pages/"+target)
+		if err != nil || len(links) != want {
+			t.Errorf("%s: %+v %v", target, links, err)
+		}
 	}
 }
