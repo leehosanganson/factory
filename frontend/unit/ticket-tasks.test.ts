@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskActions, taskGroups, taskLine, type Task } from '../src/task-list.ts';
+import { moveTask, taskActions, taskGroups, taskLine, type Task } from '../src/task-list.ts';
 
 const person = { id: 'me', name: 'Sam', kind: 'person' as const };
 const scout: Task = { id: 'a', text: 'Hotels', agent: 'scout', waits_for: [], open_waits: [], added_by: person, revision: 1, state: 'ready' };
@@ -33,4 +33,22 @@ test('task actions respect waits, history, ownership and closed or paired ticket
 test('a task stays on one line, without the characters that the server refuses', () => {
   for (const code of [0, 10, 11, 12, 13, 0x85, 0x2028, 0x2029]) assert.equal(taskLine(`Find${String.fromCharCode(code)}hotels`), 'Find hotels', String(code));
   assert.equal(taskLine('One\r\n\u2028Two\tthree  four'), 'One Two\tthree  four');
+});
+
+// Keep the cases the same as those of TestPostgresTaskMoveWaits in internal/jobs/ticket_tasks_test.go.
+test('a task that waits for all tasks above it still does after a move, and a choice stays', () => {
+  const auto = 'a: | b: a | c: a b';
+  for (const [name, before, from, to, want, keeps] of [
+    ['last to the top', auto, 2, 0, 'c: | a: c | b: c a'],
+    ['first to the bottom', auto, 0, 2, 'b: | c: b | a: b c'],
+    ['a chosen No wait stays', 'a: | b: | c: a b', 1, 0, 'b: | a: b | c: b a'],
+    ['a chosen wait stays', 'a: | b: a | c: a', 2, 0, 'c: a | a: | b: c a'],
+    ['a circle through another task', 'a: | b: a | c: a b | d: b', 3, 0, 'd: b | a: | b: a | c: d a b'],
+    ['a finished task keeps its waits', auto, 1, 0, 'b: | a: | c: b a', 'a'],
+    ['nothing above changes', auto, 1, 1, auto],
+  ] as [string, string, number, number, string, string?][]) {
+    const tasks = before.split(' | ').map(line => { const [id, waits] = line.split(':'); return { id, waits_for: waits.split(' ').filter(Boolean) }; });
+    const moved = moveTask(tasks, from, to, t => t.id === keeps);
+    assert.equal(moved.map(t => [t.id + ':', ...t.waits_for].join(' ')).join(' | '), want, name);
+  }
 });

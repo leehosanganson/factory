@@ -53,7 +53,44 @@ test('changing order keeps the wait rule, and editing uses the shown revision', 
   await page.getByPlaceholder('Task', { exact: true }).fill('Find inns');
   await button(page, 'Save').click();
   await expect(button(page, 'Options for Find inns')).toBeVisible();
-  expect(writes).toEqual([['"1"', { below: 'b' }], ['"1"', { text: 'Find inns', person: '', waits_for: [] }]]);
+  expect(writes).toEqual([['"1"', { below: 'b' }], ['"1"', { text: 'Find inns', person: '' }]]);
+});
+
+test('a move shows the new waits before the server answers', async ({ page }) => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const row = (id: string, text: string, waits: string[], more = {}) => ({ ...first, agent: undefined, id, text, waits_for: waits, open_waits: waits, state: waits.length ? 'waiting' : 'ready', ...more });
+  const third = row('c', 'Choose', ['a', 'b']);
+  let tasks = [row('a', 'Find hotels', []), row('b', 'Find restaurants', ['a']), third];
+  await open(page, async route => {
+    if (route.request().method() === 'PATCH') {
+      await wait;
+      tasks = [row('c', 'Choose', []), row('a', 'Find hotels', ['c']), row('b', 'Find restaurants', ['c', 'a'])];
+    }
+    return route.fulfill({ json: { tasks } });
+  });
+  const groups = review(page).locator('.task-group');
+  const before = ['Now', 'After Find hotels', 'After both'];
+  const after = ['Now', 'After Choose', 'After both'];
+  await expect(groups).toHaveText(before);
+  await review(page).locator('.task-row').last().dragTo(review(page).locator('.task-row').first(), { targetPosition: { x: 60, y: 5 } });
+  await expect(groups).toHaveText(after);
+  await expect(review(page).locator('.task-row').first()).toContainText('Choose');
+  release();
+  await expect(groups).toHaveText(after);
+  await button(page, 'Options for Choose').click();
+  await button(page, 'When').click();
+  await expect(page.getByRole('button', { name: 'No wait', exact: true }).locator('svg')).toBeVisible();
+});
+
+test('your own face in the list has your initials', async ({ page }) => {
+  for (const path of ['**/ui/session', '**/ui/login']) await page.route(path, async route => {
+    const response = await route.fetch(), body = await response.json();
+    await route.fulfill({ response, json: body.principal_id ? { ...body, principal_id: 'alice' } : body });
+  });
+  await open(page, route => route.fulfill({ json: { tasks: [{ ...first, agent: undefined, person: { id: 'alice', name: 'Alice Chen', kind: 'person' } }] } }));
+  await expect(review(page).locator('.task-row')).toContainText('You');
+  await expect(review(page).locator('.task-row [data-face]')).toHaveText('AC');
 });
 
 test('Build and Check are read-only tasks; step controls remain', async ({ page }) => {

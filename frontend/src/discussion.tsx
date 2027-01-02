@@ -374,7 +374,7 @@ export function Discussion({ taskTurn, asking, issueNotice, assign, heading, sid
   const author = firstJob?.submitter_name || firstJob?.submitted_by;
   const request: Entry | undefined = initial ?? (thread.via || (!threadReadOnly && author) ? {
     id: 'origin', kind: 'request', job_id: firstJob?.id, author: author || '', author_kind: 'person', created_at: thread.created_at,
-    body: threadReadOnly ? '' : firstJob?.specification?.task ?? '',
+    body: threadReadOnly ? '' : thread.task || firstJob?.specification?.task || '',
   } : undefined);
   const question = answering && latest && <div className="discussion-question">
     <RunMessage ticket={thread.id} job={latest} verdict={thread.steps?.find(step => step.job_id === latest.id)?.report?.answer} entries={rows} agent={agent} publicOnly={false} />

@@ -647,9 +647,34 @@ func TestPostgresTaskActions(t *testing.T) {
 	if _, err := s.AddComment(t.Context(), restjobs.Comment{ThreadID: ticket.Thread.ID, Author: "alice", Body: "Green", Key: "answer", CanStart: true}); err != nil {
 		t.Fatal(err)
 	}
-	// The history keeps a question after its answer.
-	if body := teammateGet(t, h, "/v1/threads/"+ticket.Thread.ID+"/entries", alice).Body.String(); !strings.Contains(body, `"kind":"question"`) {
-		t.Fatalf("no question in the history: %s", body)
+	// The history keeps a question after its answer. The runs' instructions are nobody's words: only the ticket's own text shows.
+	body := teammateGet(t, h, "/v1/threads/"+ticket.Thread.ID+"/entries", alice).Body.String()
+	if !strings.Contains(body, `"kind":"question"`) || !strings.Contains(body, `"body":"Green"`) {
+		t.Fatalf("no question or answer in the history: %s", body)
+	}
+	if strings.Contains(body, "Your task:") || strings.Count(body, `"kind":"request"`) != 1 || !strings.Contains(body, `"body":"Build"`) {
+		t.Fatalf("instructions shown as a person's words: %s", body)
+	}
+	// Each run, also after Try again and an answer, still gets and keeps them.
+	post("/start", "", "again", 200)
+	snapshot, err := s.GetThread(ticket.Thread.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Jobs) != 3 || !strings.Contains(snapshot.Jobs[2].Request.Task, "Answer: Green") {
+		t.Fatalf("no run for the answer: %+v", snapshot.Jobs)
+	}
+	for _, job := range snapshot.Jobs {
+		if !job.TaskRun() || !strings.Contains(job.Request.Task, "Your task: Build it") {
+			t.Fatalf("a run lost its instructions: %q", job.Request.Task)
+		}
+	}
+	// The one who starts the tasks did not write the ticket either.
+	snapshot.Jobs[0].Submitter = "bob"
+	for _, entry := range timeline(snapshot, nil, nil, "alice") {
+		if entry.Kind == "request" && entry.Author != "alice" {
+			t.Fatalf("the ticket's text is said to be by %q", entry.Author)
+		}
 	}
 }
 

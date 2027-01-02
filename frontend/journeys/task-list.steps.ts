@@ -78,3 +78,11 @@ Then('{string} stays first when I reload', async ({ page }, text: string) => {
   await page.reload();
   await expect(list(page).locator('.task-row').first()).toContainText(text);
 });
+Then('{string} waits for {string}', async ({ page }, text: string, first: string) => {
+  await expect(list(page).locator('.task-group').last()).toHaveText('After ' + first);
+  await expect(list(page).locator('.task-row').last()).toContainText(text);
+});
+Then('only the run details have the instructions that Factory wrote', async ({ page }) => {
+  await expect(review(page).locator('.submitted-specification')).toContainText('Your task: Find restaurants');
+  await expect(review(page).locator('.discussion-text').filter({ hasText: 'Your task:' })).toHaveCount(0);
+});

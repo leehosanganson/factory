@@ -22,7 +22,8 @@ func readTasks(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, id string) ([]TicketTask, error) {
 	rows, err := q.QueryContext(ctx, `SELECT k.id,k.position,k.text,k.person,k.agent,t.tasks_wait,k.state,k.result,COALESCE(k.finished_by,''),COALESCE(k.finished_by_kind,''),COALESCE(k.finished_at,0),
- k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,'') FROM factory_ticket_tasks k JOIN factory_threads t ON t.id=k.thread_id LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
+ k.revision,k.added_by,k.added_by_kind,k.added_at,COALESCE(w.waits_for,''),
+ EXISTS(SELECT 1 FROM factory_ticket_task_runs r WHERE r.task_id=k.id) FROM factory_ticket_tasks k JOIN factory_threads t ON t.id=k.thread_id LEFT JOIN factory_ticket_task_waits w ON w.task_id=k.id
  WHERE k.thread_id=$1 ORDER BY k.position,k.id`, id)
 	if err != nil {
 		return nil, errTasks
@@ -33,7 +34,7 @@ func readTasks(ctx context.Context, q interface {
 		var t TicketTask
 		var finished, added int64
 		var wait string
-		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.Agent, &t.WaitReason, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait); err != nil {
+		if err := rows.Scan(&t.ID, &t.position, &t.Text, &t.Person, &t.Agent, &t.WaitReason, &t.State, &t.Result, &t.FinishedBy, &t.FinishedByKind, &finished, &t.Revision, &t.AddedBy, &t.AddedByKind, &added, &wait, &t.ran); err != nil {
 			return nil, errTasks
 		}
 		if n := len(tasks); n == 0 || tasks[n-1].ID != t.ID {
@@ -71,6 +72,9 @@ func writeTasks(ctx context.Context, tx *sql.Tx, id string, old, next []TicketTa
 				if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks SET position=$1 WHERE id=$2`, t.position, t.ID); err != nil {
 					return errTasks
 				}
+			}
+			if !slices.Equal(old[i].WaitsFor, t.WaitsFor) {
+				waits = append(waits, t)
 			}
 			continue
 		}
@@ -223,6 +227,13 @@ func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, chan
 	_, err = s.changeThreadAs(id, actor, operator || change.Own, true, func(ctx context.Context, tx *sql.Tx, id string) error {
 		if err := changeTask(actor, hash, change, &list)(ctx, tx, id); err != nil || list.Replayed {
 			return err
+		}
+		if change.Above != "" || change.Below != "" {
+			// A move keeps the revision, so a person whose task waits again must be told again when it is ready.
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_ticket_tasks k SET notified=0 WHERE k.thread_id=$1 AND k.notified<>0
+ AND EXISTS(SELECT FROM factory_ticket_task_waits w JOIN factory_ticket_tasks p ON p.id=w.waits_for WHERE w.task_id=k.id AND p.state='open')`, id); err != nil {
+				return errTasks
+			}
 		}
 		if change.IssueVersion != "" {
 			if err := reviewIssueTx(ctx, tx, id, []string{change.IssueVersion}); err != nil {

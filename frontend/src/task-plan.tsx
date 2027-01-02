@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import type { AgentChoice } from './agent-field';
-import { assigneeOptions, parseAssignee } from './assignee-picker';
+import { assigneeOptions, nameMe, parseAssignee } from './assignee-picker';
 import { useNarrowScreen } from './phone-fold';
 import { IconButton } from './icons';
 import type { Person } from './thread-owner';
+import { moveTask } from './task-list';
 import { Options, TaskFields } from './ticket-tasks';
 import { useTaskMove } from './use-task-move';
 
@@ -18,7 +19,7 @@ export function taskRequest(plan: PlannedTask[]) {
 }
 
 export const planOptions = (people: Person[], agents?: AgentChoice[], me?: string) =>
-  assigneeOptions(people.map(p => p.id === me ? { ...p, name: 'You' } : p), agents, { withAgents: !!agents?.length });
+  nameMe(assigneeOptions(people, agents, { withAgents: !!agents?.length }), me);
 
 // An empty task blocks saving without a message, as its field shows what is missing.
 export function checkPlan(plan: PlannedTask[], options: ReturnType<typeof assigneeOptions>) {
@@ -42,9 +43,7 @@ export function TaskPlan({ plan, options, change, busy }: {
   function move(from: number, to: number) {
     setMenu('');
     if (to < 0 || to >= plan.length || busy) return;
-    const rows = [...plan];
-    rows.splice(to, 0, ...rows.splice(from, 1));
-    change(rows);
+    change(moveTask(tasks, from, to).map(({ waits_for, ...row }) => ({ ...row, waits: waits_for })));
   }
   function remove(row: PlannedTask) {
     setMenu('');

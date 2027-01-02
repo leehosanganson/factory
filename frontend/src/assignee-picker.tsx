@@ -26,7 +26,7 @@ export function parseAssignee(value: string): { kind: 'none' } | { kind: 'person
 // A short place cuts a long name, so the trigger shows this end of it apart from the name.
 const notReady = / \(not ready\)$/;
 
-export type AssigneeOption = { choice?: AgentChoice; role?: string; value: string; name: string; agent: boolean; disabled?: boolean };
+export type AssigneeOption = { choice?: AgentChoice; role?: string; value: string; name: string; agent: boolean; disabled?: boolean; face?: string };
 
 // assigneeOptions lists No one, then the people, then the agents. With two or more agents, or none known, Any agent
 // comes first among them. A known agent can take a ticket even while offline.
@@ -41,6 +41,10 @@ export function assigneeOptions(people: Person[], agents: AgentChoice[] | undefi
   for (const option of keep) if (option.value && !options.some((known) => known.value === option.value)) options.push(option);
   return options;
 }
+
+// nameMe says You for the reader, whose face keeps the initials of their name.
+export const nameMe = (options: AssigneeOption[], me?: string) =>
+  options.map(o => me && o.value === personValue(me) ? { ...o, name: 'You', face: o.name } : o);
 
 // threadAssignee is the saved value checked in the menu: its assigned agent when one is set, otherwise its owner.
 // (thread.agent is the latest run's agent, which can differ from the one assigned.)

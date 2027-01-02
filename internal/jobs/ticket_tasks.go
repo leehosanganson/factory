@@ -57,6 +57,7 @@ type TicketTask struct {
 	WaitsFor []string
 	Revision int64
 	position int
+	ran      bool
 }
 
 // TaskStanding is worked out from the whole list each time, and never stored.
@@ -264,11 +265,20 @@ func setWaits(tasks []TicketTask, task *TicketTask, ids []string) error {
 			return ErrTaskUnknown
 		}
 	}
+	if waitsReach(tasks, ids, task.ID) {
+		return ErrTaskCycle
+	}
+	task.WaitsFor = waitsInOrder(tasks, ids)
+	return nil
+}
+
+// waitsReach reports whether any of ids is the target or waits for it, also through other tasks.
+func waitsReach(tasks []TicketTask, ids []string, target string) bool {
 	seen := map[string]bool{}
 	var reaches func([]string) bool
 	reaches = func(ids []string) bool {
 		for _, id := range ids {
-			if id == task.ID {
+			if id == target {
 				return true
 			}
 			if !seen[id] {
@@ -280,11 +290,49 @@ func setWaits(tasks []TicketTask, task *TicketTask, ids []string) error {
 		}
 		return false
 	}
-	if reaches(ids) {
-		return ErrTaskCycle
+	return reaches(ids)
+}
+
+func taskIDs(tasks []TicketTask) []string {
+	var ids []string
+	for _, task := range tasks {
+		ids = append(ids, task.ID)
 	}
-	task.WaitsFor = waitsInOrder(tasks, ids)
-	return nil
+	return ids
+}
+
+// waitsByPlace are the tasks that wait for exactly the tasks above them, finished ones too, as they do when nobody
+// chooses. A task that ran or is finished keeps its waits.
+func waitsByPlace(tasks []TicketTask) map[string]bool {
+	placed := map[string]bool{}
+	for i, task := range tasks {
+		placed[task.ID] = task.State == TaskOpen && !task.ran && slices.Equal(task.WaitsFor, taskIDs(tasks[:i]))
+	}
+	return placed
+}
+
+// followPlace makes the placed tasks wait for the tasks above them after a move, except where a chosen wait would make
+// a circle of it. Waits that still hold go first, so a circle costs a new wait and not an old one.
+// Keep this the same as moveTask in frontend/src/task-list.ts.
+func followPlace(tasks []TicketTask, placed map[string]bool) {
+	for i := range tasks {
+		if placed[tasks[i].ID] {
+			above := taskIDs(tasks[:i])
+			tasks[i].WaitsFor = slices.DeleteFunc(slices.Clone(tasks[i].WaitsFor), func(id string) bool { return !slices.Contains(above, id) })
+		}
+	}
+	for i := range tasks {
+		if !placed[tasks[i].ID] {
+			continue
+		}
+		waits := slices.Clone(tasks[i].WaitsFor)
+		for _, id := range taskIDs(tasks[:i]) {
+			if !slices.Contains(waits, id) && !waitsReach(tasks, []string{id}, tasks[i].ID) {
+				waits = append(waits, id)
+			}
+		}
+		tasks[i].WaitsFor = waitsInOrder(tasks, waits)
+	}
 }
 
 // apply works on a private copy while the store holds the ticket lock, and returns the new list and the changed task.
@@ -317,9 +365,7 @@ func (c TaskChange) apply(tasks []TicketTask, person string, agentTasksAdded int
 			return nil, "", err
 		}
 		if c.WaitsFor == nil {
-			for _, above := range tasks[:at] {
-				task.WaitsFor = append(task.WaitsFor, above.ID)
-			}
+			task.WaitsFor = taskIDs(tasks[:at])
 		} else if err := setWaits(tasks, &task, *c.WaitsFor); err != nil {
 			return nil, "", err
 		}
@@ -426,7 +472,12 @@ func (c TaskChange) edit(tasks []TicketTask, i int) ([]TicketTask, string, error
 	}
 	changed := task.Agent != tasks[i].Agent || task.Text != tasks[i].Text || task.Person != tasks[i].Person || !slices.Equal(task.WaitsFor, tasks[i].WaitsFor)
 	at := i
-	if c.Above != "" || c.Below != "" {
+	moved := c.Above != "" || c.Below != ""
+	placed := waitsByPlace(tasks)
+	if c.WaitsFor != nil {
+		placed[c.ID] = false
+	}
+	if moved {
 		if c.Above+c.Below == c.ID {
 			return nil, "", ErrInvalidInput
 		}
@@ -442,7 +493,11 @@ func (c TaskChange) edit(tasks []TicketTask, i int) ([]TicketTask, string, error
 		task.Revision++
 	}
 	tasks[at] = task
-	return arrangeTasks(tasks), c.ID, nil
+	tasks = arrangeTasks(tasks)
+	if moved {
+		followPlace(tasks, placed)
+	}
+	return tasks, c.ID, nil
 }
 
 // place is where a task goes in a list that does not hold it.

@@ -107,6 +107,58 @@ func TestPostgresTaskRunOrder(t *testing.T) {
 		t.Fatal("lost reply")
 	}
 }
+func TestPostgresTaskMoveKeepsStartedWaits(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("running", "builder", nil)
+	b.add("mine", nil)
+	b.agentTask("later", "builder", nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	b.do(TaskEdit, "later", TaskChange{Above: b.task("running").ID}, nil)
+	b.wantWaits("later:", "running:", "mine: later running")
+	// A failed run counts as started too.
+	c := b.claim("worker", "builder", "one")
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusFailed, VerificationEvidence{}))
+	b.do(TaskEdit, "running", TaskChange{Below: b.task("mine").ID}, nil)
+	b.wantWaits("later:", "mine: later", "running:")
+}
+
+// The discussion shows nothing of a run's instructions, so a link in them is no mention in it.
+func TestPostgresTaskInstructionsLinkNothing(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("read [x](#asset/A-42)", "builder", nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	rows, _, err := s.ThreadLinks(t.Context(), ThreadLinkQuery{Reader: "alice", Folders: []string{"widget"}, Open: OpenProjects{All: true}, Limit: 500, Target: 42})
+	must(t, err)
+	if len(rows) != 0 {
+		t.Fatalf("mentioned through instructions: %+v", rows)
+	}
+}
+
+func TestPostgresTaskMoveTellsAgain(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.add("first", b.ids())
+	b.agentTask("search", "builder", b.ids("first"))
+	b.try("alice", TaskChange{Do: TaskAdd, Text: ptr("choose"), Person: ptr("carol")}, nil)
+	b.try("alice", TaskChange{Do: TaskStart}, nil)
+	told := func() (n int) {
+		t.Helper()
+		must(t, s.db.QueryRow(`SELECT COUNT(*) FROM factory_thread_notifications WHERE thread_id=$1 AND owner='carol'`, b.id).Scan(&n))
+		return n
+	}
+	b.do(TaskEdit, "choose", TaskChange{Above: b.task("first").ID}, nil)
+	if n := told(); n != 1 {
+		t.Fatalf("told %d times when ready", n)
+	}
+	b.do(TaskEdit, "choose", TaskChange{Below: b.task("first").ID}, nil)
+	if n := told(); n != 1 {
+		t.Fatalf("told %d times while waiting", n)
+	}
+	b.do(TaskComplete, "first", TaskChange{}, nil)
+	if n := told(); n != 2 {
+		t.Fatalf("told %d times when ready again", n)
+	}
+}
+
 func TestPostgresTaskRunConcurrent(t *testing.T) {
 	s, b := taskRunBook(t)
 	b.add("a", nil)

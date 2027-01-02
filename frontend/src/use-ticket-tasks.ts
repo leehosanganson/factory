@@ -3,7 +3,7 @@ import { announce, useAnnounce } from './announcer';
 import { agentValue, personValue } from './assignee-picker';
 import { api, idempotency, type ApiError } from './api';
 import { Writes } from './optimistic';
-import { active, finished, mine, taskState, type Access, type Change, type Task, type TaskList } from './task-list';
+import { active, finished, mine, moveTask, taskState, type Access, type Change, type Task, type TaskList } from './task-list';
 import type { OwnerProps } from './request-review';
 
 type Operation = 'add' | 'edit' | 'complete' | 'remove' | 'skip' | 'reopen' | 'retry' | 'start' | 'stop';
@@ -22,9 +22,13 @@ function preview(tasks: Task[], op: Operation, task: Task | undefined, change: C
   if (!task) return tasks;
   if (op === 'remove') return tasks.filter(t => t.id !== task.id);
   if (change.above || change.below) {
-    const rows = tasks.filter(t => t.id !== task.id);
-    rows.splice(rows.findIndex(t => t.id === (change.above || change.below)) + Number(!!change.below), 0, task);
-    return rows;
+    const from = tasks.findIndex(t => t.id === task.id), by = tasks.findIndex(t => t.id === (change.above || change.below));
+    const to = by + Number(!!change.below) - Number(from < by);
+    return moveTask(tasks, from, to, t => finished(t) || !!t.runs?.length).map(t => {
+      if (finished(t) || t.waits_for === tasks.find(old => old.id === t.id)?.waits_for) return t;
+      const open = t.waits_for.filter(id => tasks.some(w => w.id === id && !finished(w)));
+      return { ...t, open_waits: open, state: open.length ? 'waiting' : 'ready' };
+    });
   }
   return tasks.map(t => t.id !== task.id ? t : { ...t, ...fields,
     state: op === 'complete' ? 'done' : op === 'skip' ? 'skipped' : open.length ? 'waiting' : 'ready',

@@ -321,7 +321,13 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			}
 			entries = append(entries, entry)
 		}
-		if (holds || index > 0) && !linked[job.ID] {
+		if job.TaskRun() {
+			// Nobody wrote these instructions: the run's details keep them. The first run still brings the ticket's own text.
+			if holds && index == 0 && snapshot.Thread.Task != "" {
+				add("request", snapshot.Thread.Task, job.CreatedAt)
+				entries[len(entries)-1].Author = snapshot.Thread.Submitter
+			}
+		} else if (holds || index > 0) && !linked[job.ID] {
 			add("request", job.Request.Task, job.CreatedAt)
 		}
 		add("status", "queued", job.CreatedAt)
