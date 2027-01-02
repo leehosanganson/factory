@@ -509,6 +509,16 @@ func TestOwnSignInsOfADay(t *testing.T) {
 	if left := len(client.signIns.earlier); left != 0 {
 		t.Errorf("still holds %d values", left)
 	}
+	// At the limit the oldest goes first.
+	for n := range maxEarlier {
+		client.signIns.earlier = append(client.signIns.earlier, earlierValue{value(1000 + n), time.Now().Add(time.Hour)})
+	}
+	mustWrite(t, file, `{"tokens":{"access_token":"made-up-newest-access-token"}}`, 0o600)
+	for n, want := range map[int]bool{0: false, 1: true, maxEarlier - 1: true} {
+		if got := slices.Contains(client.ownSignInValues(), value(1000+n)); got != want {
+			t.Errorf("value %d of %d is known: %t", n, maxEarlier, got)
+		}
+	}
 }
 
 // A piece at a cut can share characters with a whole value beside it. Nothing of either may stay.
