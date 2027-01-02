@@ -389,7 +389,7 @@ type NoteResult struct {
 var ErrNoteResult = errors.New("invalid or conflicting note proposal")
 
 func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result NoteResult) error {
-	return s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+	return s.lockWorkingNotes(ctx, a, `UPDATE`, func(tx *sql.Tx, notebook string) error {
 		if err := rejectReplyWrite(ctx, tx, a.JobID); err != nil {
 			return err
 		}
@@ -437,6 +437,9 @@ func (s *PostgresStore) SubmitNotes(ctx context.Context, a AttemptHandle, result
 		}
 		if count >= projectsfolder.MaxNotebookPages {
 			return ErrNoteResult
+		}
+		if err := preventImportUndo(ctx, tx, notebook); err != nil {
+			return err
 		}
 		return addProposal(ctx, tx, a, *c)
 	})
