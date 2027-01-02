@@ -10,7 +10,7 @@ export type ProjectPeople = { project: string; notebook?: boolean; title?: strin
 type Reason = 'storage' | 'no_worker' | 'no_sandbox' | 'names_unknown';
 export type Access = { projects: ProjectPeople[]; people: Person[]; limiting: { offered: boolean; reason?: Reason } };
 
-const guide = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/server-install.md#limiting-who-can-open-a-project';
+const guide = 'https://github.com/leehosanganson/factory/blob/main/docs/reference/project-access.md#limits';
 const reasons: Record<Reason, string> = {
   storage: 'Needs PostgreSQL',
   no_worker: "Factory's helper is offline",

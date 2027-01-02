@@ -1,6 +1,6 @@
 # Workers
 
-A **Worker** is the program on a computer that runs agents for Factory. The [server](../docs/features/start.md) keeps the projects and hands out the work. These are the Workers that Factory offers today.
+A **Worker** is the program on a computer that runs agents for Factory. The [server](../docs/guides/start.md) keeps the projects and hands out the work. These are the Workers that Factory offers today.
 
 <!-- The table comes from the worker.json files. Change those, then run make workers-table. -->
 
@@ -13,13 +13,13 @@ A **Worker** is the program on a computer that runs agents for Factory. The [ser
 
 <!-- End of the table. -->
 
-Not sure? Take **Standard**. The [Docker setup](../docs/features/start.md#docker) already includes it.
+Not sure? Take **Standard**. The [Docker setup](../docs/guides/start.md#docker) already includes it.
 
 Without a sandbox for each job, a job can read the files of other projects, and the logins and keys that the Worker's user can read. Choose such a Worker only for projects and people you trust.
 
 - To see what is in a Worker, what its agents can reach and how to set it up, open its name in the table.
 - To see what a Worker and the server expect of each other, read the [contract](CONTRACT.md).
-- To give the agents more tools, such as Go or Python, start from [this example of your own image](../examples/sandbox-image/Dockerfile). It is for Standard, started with `make up` from a copy of this repository: [the guide](../docs/features/compose-local-control-plane.md#run-agents-in-a-sandbox) has the commands.
+- To give the agents more tools, such as Go or Python, start from [this example of your own image](../examples/sandbox-image/Dockerfile). It is for Standard, started with `make up` from a copy of this repository: [the guide](../docs/guides/checkout-sandbox.md) has the commands.
 - To add a computer to a server you have, follow [Add a computer](../docs/guides/add-a-computer.md).
 
 ## How these pages stay true

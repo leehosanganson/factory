@@ -1,5 +1,5 @@
 # Copy this folder, then edit settings.env, ingress.yaml and, if you like, the
-# storage below. Guide: docs/features/kubernetes.md
+# storage below. Guide: docs/guides/kubernetes.md
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: factory
@@ -45,7 +45,7 @@ configMapGenerator:
     files: [remote-worker.json]
 
 # The files in secrets/ are yours alone. Git ignores them. Delete this part if
-# another tool makes these three Secrets; the guide lists their keys.
+# another tool makes these three Secrets; docs/guides/kubernetes-options.md lists their keys.
 secretGenerator:
   - name: factory-controller
     files:

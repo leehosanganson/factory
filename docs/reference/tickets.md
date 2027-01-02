@@ -1,0 +1,106 @@
+# Tickets API
+
+Rules that the [OpenAPI file](../openapi/rest-api-v1.json) does not make obvious. [Tickets and runs](../features/tickets.md) has the behaviour and permissions.
+
+## Create
+
+`POST /v1/threads` creates a ticket and starts its first run. With `"start": false` it starts nothing and returns `"job": null`.
+
+| Field with `"start": false` | Rule |
+| --- | --- |
+| `repository`, `task` | Required; the size limits of a Job apply |
+| `criteria` | Up to 30 lines |
+| `owner` | An enabled person who can open the project, or `""` for nobody; otherwise 400 `invalid_owner` |
+| `backlog` | `true` keeps the ticket out of Todo |
+| Non-empty `agent`, or any `sources` or `web_research` | 400 `invalid_request` |
+
+`owner` and `backlog` are refused when a run starts. A ticket leaves the backlog when work starts.
+
+## Assign
+
+`PUT /v1/threads/{id}/agent` takes `{"agent": "<name>"}`, `"automatic"` or `""`. It returns `thread`, `job` (the started run or null), `replayed` and `start_pending`.
+
+| Field | Rule |
+| --- | --- |
+| `start` | `false` sets the agent only; not for connected agents |
+| `no_publish` | Code projects only; not with `checker`, `step`, `owner` or `"start": false` |
+| `checker` | Starts a [build and check](ticket-build-check.md) |
+| `owner` | Sets the owner in the same change; needs `shown` |
+| `shown` | The assignment you last read; see below |
+
+`Idempotency-Key` is optional for ordinary assignments, required with `checker` and forbidden with `step`. The same key and body return the original run with `"replayed": true`; another body gets 409 `idempotency_conflict`. Without a key, repeating the assignment of the last run starts nothing.
+
+`shown` prevents overwriting someone else's change. Copy the four values from the ticket's `assigned_agent`, `owner`, `active_step` and `owner_revision`, with `""` and `0` for missing ones. A mismatch gets 409 and saves nothing.
+
+```json
+{"agent": "", "owner": "sam", "shown": {"agent": "builder", "owner": "", "step": "", "revision": 0}}
+```
+
+## Wait for other tickets
+
+| Request | Result |
+| --- | --- |
+| `PUT /v1/threads/{id}/blockers/{blocker_id}` | `{id}` waits for the other ticket; safe to repeat |
+| `DELETE` on the same path | Removes the link; safe to repeat |
+| `GET /v1/threads/{id}/blockers` | `blockers` (must finish first) and `blocks` (wait for this one) |
+
+You must be able to change the first ticket and open the second. Blockers you cannot open appear as one entry with only a `relation_id`; use it in place of `{blocker_id}` to remove them all.
+
+Lists and tickets return `blocked_count`, `blocked_by_title` (one visible blocker), `start_pending` and `start_reason`:
+
+| `start_reason` | Do this |
+| --- | --- |
+| `needs_assignment` | Assign an available agent |
+| `cannot_start` | Check the project and the person's access, then assign again |
+
+A ticket keeps at most 20 links. A new one replaces the link to the oldest finished blocker, so reopening that blocker no longer holds the ticket. Links end when the ticket starts or completes.
+
+## Tasks
+
+| Request | Result |
+| --- | --- |
+| `GET /v1/threads/{id}/tasks` | The tasks in order |
+| `POST /v1/threads/{id}/tasks` | Adds one |
+| `PATCH /v1/threads/{id}/tasks/{task}` | Changes the text, person, place or what it waits for |
+| `DELETE /v1/threads/{id}/tasks/{task}` | Removes it |
+| `POST …/{task}/complete`, `/skip`, `/reopen` | Finishes it, skips it or opens it again |
+
+| Limit | Value |
+| --- | --- |
+| Tasks in a ticket | 30 |
+| Text | One line, 1–500 characters |
+| `result` of a task | 2,000 characters |
+
+Every change needs an `Idempotency-Key`. A change to an existing task also needs its `revision` in `If-Match`. Moving a task does not change its `revision`: the last move wins.
+
+`state` is `ready`, `waiting`, `done` or `skipped`. A new task waits for all tasks above it unless it says otherwise. Reopening a task also reopens the done tasks that waited for it. Removing or skipping a task does not free later tasks from what it waited for.
+
+**Who may change tasks:** whoever may change the ticket. The person of a task, if they can open the project, may complete it and reopen it after completing it themselves. With an API key, that person can read the task list but not the ticket.
+
+**Merges and open tasks:** Factory checks for open tasks just before the merge.
+
+| A task is added | Result |
+| --- | --- |
+| While GitHub merges | The pull request is merged, the ticket stays open and the approval gets 409 `merged_not_done`; complete the ticket after its last task |
+| Before the Worker takes an approved folder change | Nothing is applied; approve again |
+| While the Worker applies it | The change is applied and the ticket stays open |
+
+## Error codes
+
+All are 409 unless the table says otherwise.
+
+| Code | Cause |
+| --- | --- |
+| `thread_closed` | The ticket is complete |
+| `thread_blocked` | It waits for another ticket |
+| `thread_changed` | The links changed during the request; read them again |
+| `blocker_cycle`, `blocker_limit` | A circle, or more than 20 unfinished blockers |
+| `blocker_state` | The ticket has started, or the blocker is finished or in another project |
+| `tasks_open` | An open task stops completion or approval |
+| `task_cycle`, `task_limit` | A circle, or more than 30 tasks |
+| `task_waiting`, `task_finished`, `task_open` | The task is not in a state that allows the change |
+| `task_forbidden` (403) | Someone else finished the task |
+| `unknown_task` (400) | The named task is not in this ticket |
+| `revision_conflict` | The task changed; the answer has the current list |
+| `build_and_check` | A ticket cannot have both tasks and a build and check |
+| `step_running`, `step_changed`, `step_partner` | See [build and check](ticket-build-check.md#change-a-step) |

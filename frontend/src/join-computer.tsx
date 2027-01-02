@@ -6,7 +6,7 @@ import { Sheet } from './layer';
 import { ListError, LoadingRows } from './page';
 
 export const joinedPath = '/v1/joined-computers';
-const sharingGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/features/compose-local-control-plane.md#share-factory-with-others';
+const sharingGuide = 'https://github.com/leehosanganson/factory/blob/main/docs/guides/share-factory.md';
 type Joined = { can_join: boolean; local_only: boolean; computers: { id: string; name: string; online: boolean; last_seen_at?: string }[] };
 type Code = { id: string; command: string; code: string };
 type Status = { status: 'waiting' | 'expired' } | { status: 'used'; worker_id: string };

@@ -70,7 +70,7 @@ for (const phone of [false, true]) test(`join sizes on ${phone ? 'phone' : 'comp
   await page.reload();
   await button(page, add).click();
   await expect(page.getByRole('paragraph').getByText('Other computers can’t reach localhost.')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Share this server' })).toHaveAttribute('href', /#share-factory-with-others$/);
+  await expect(page.getByRole('link', { name: 'Share this server' })).toHaveAttribute('href', /docs\/guides\/share-factory\.md$/);
   expect(server.creates).toBe(2);
 });
 

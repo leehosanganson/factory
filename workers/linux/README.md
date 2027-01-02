@@ -29,7 +29,7 @@ It cannot see your other projects, your home folder or the Worker's secret. [The
 
 `factory worker install` turns the sandbox on. With NixOS or a settings file of your own it is off until you turn it on.
 
-You cannot [limit a project to some people](../../docs/guides/server-install.md#limiting-who-can-open-a-project) while this Worker is connected, because that needs the Docker sandbox on every Worker. This sandbox does not count.
+You cannot [limit a project to some people](../../docs/reference/project-access.md) while this Worker is connected, because that needs the Docker sandbox on every Worker. This sandbox does not count.
 
 ## Set it up
 

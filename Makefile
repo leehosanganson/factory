@@ -198,7 +198,7 @@ EXPORT_ROOT_CERT = cert=.local/factory-runtime/factory-root-ca.crt; src=ui:/data
 	if tmp="$$(mktemp "$$cert.XXXXXX")" && $(COMPOSE) cp "$$src" "$$tmp" && chmod 600 "$$tmp" && mv -f "$$tmp" "$$cert"; then \
 	    printf 'Root certificate: %s\n' "$$cert"; \
 	else rm -f "$$tmp"; printf 'Could not export the certificate. Run: docker compose cp %s %s\n' "$$src" "$$cert"; fi; \
-	printf 'To trust the certificate, see docs/features/compose-local-control-plane.md$(HASH)trust-the-certificate\n'
+	printf 'To trust the certificate, see docs/guides/share-factory.md$(HASH)trust-the-certificate\n'
 # A shared Factory keeps its own name in the address on later plain starts.
 PRINT_ADDRESS = name="$${FACTORY_UI_HOSTNAME:-$$(sed -n 's/^\(export \)*FACTORY_UI_HOSTNAME=//p' .env | tail -n 1)}"; \
 	port="$${FACTORY_UI_PORT:-$$(sed -n 's/^\(export \)*FACTORY_UI_PORT=//p' .env | tail -n 1)}"; \

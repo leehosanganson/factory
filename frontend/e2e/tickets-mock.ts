@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import type { TestInfo } from '@playwright/test';
 import { dashboardRuntimeFile, type Runtime } from './runtime.js';
 
-// A plain-ticket server for browser specs, built on Playwright routes. It follows the Tickets section of
-// docs/roadmap/thread-model.md: POST /v1/threads with start:false adds a todo thread with no Job, PUT
+// A plain-ticket server for browser specs, built on Playwright routes. It follows
+// docs/features/tickets.md: POST /v1/threads with start:false adds a todo thread with no Job, PUT
 // /v1/threads/{id}/agent sets assigned_agent (on a todo thread it starts the first Job and answers it), and a todo thread
 // can be completed. The sign-in is the real runtime; the session's agent list is replaced so each state is known.
 

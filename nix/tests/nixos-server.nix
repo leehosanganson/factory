@@ -1,7 +1,7 @@
 { self, pkgs }:
 let
   # Run the actual commands from the guide, not a second copy.
-  blocks = pkgs.lib.splitString "```sh\n" (builtins.readFile ../../docs/guides/nixos-server.md);
+  blocks = pkgs.lib.splitString "```sh\n" (builtins.readFile ../../docs/guides/nixos-backup.md);
   command =
     n: builtins.toJSON (builtins.head (pkgs.lib.splitString "```" (builtins.elemAt blocks n)));
   upgrade = {
@@ -171,8 +171,8 @@ pkgs.testers.runNixOSTest {
         check()
 
     with subtest('offline backup and restore'):
-        backup = ${command 3}
-        restore = ${command 4}
+        backup = ${command 1}
+        restore = ${command 2}
         machine.succeed(backup)
         check()
         machine.succeed("su -s /bin/sh factory-controller -c 'psql -c \"DROP TABLE backup_test\"'")
