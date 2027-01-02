@@ -49,7 +49,16 @@ func (h *Handler) notebookTransfer(w http.ResponseWriter, r *http.Request, name 
 		writeNotFound(w)
 		return
 	}
-	homes, err := notebookHomes(r.Context(), h.notes, name)
+	// The status first: a move that ends in between then shows its new home.
+	n := h.notebooks
+	n.mu.Lock()
+	status, known := n.transfers[name]
+	n.mu.Unlock()
+	var homes []restjobs.NotebookHome
+	var err error
+	if h.notes != nil {
+		homes, err = readHomes(r.Context(), h.notes, name)
+	}
 	if err != nil {
 		writePageAnswer(w, nil, locationFailure(r.Context(), err))
 		return
@@ -58,10 +67,6 @@ func (h *Handler) notebookTransfer(w http.ResponseWriter, r *http.Request, name 
 	i := slices.IndexFunc(projects, func(p FolderProject) bool {
 		return p.Name == name && (p.Kind == projectsfolder.NotebookKind || p.State != "ready")
 	})
-	n := h.notebooks
-	n.mu.Lock()
-	status, known := n.transfers[name]
-	n.mu.Unlock()
 	if len(homes) == 0 && i < 0 && !known {
 		writeNotFound(w)
 		return
@@ -208,14 +213,15 @@ func (h *Handler) transfer(ctx context.Context, name, title string, undo bool) (
 			return fail(moveUndoRefused)
 		}
 		if err != nil {
-			// A lost COMMIT reply may hide an undo that took place.
+			// A lost COMMIT reply may hide an undo that took place, also one that
+			// the database still has to finish: the cleanup looks again later.
+			h.retryTransfers()
 			readCtx, cancel := context.WithTimeout(context.Background(), notebookWaitTimeout)
 			defer cancel()
 			origin, _, readErr := h.notes.ImportOrigin(readCtx, name)
 			if readErr == nil && origin != "" {
 				return fail(transferError(err))
 			}
-			h.retryTransfers()
 			if readErr != nil {
 				return transferStatus{State: "unknown", Message: moveStopped}
 			}

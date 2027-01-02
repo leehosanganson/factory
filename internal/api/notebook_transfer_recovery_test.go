@@ -59,6 +59,28 @@ func TestPostgresNotebookTransferLostUndo(t *testing.T) {
 	x.run("", "database", "")
 }
 
+// endsMove lets a move end while a status request reads the home.
+type endsMove struct {
+	restjobs.NoteStore
+	end func()
+}
+
+func (s endsMove) NotebookHomes(ctx context.Context, only ...string) ([]restjobs.NotebookHome, error) {
+	homes, err := s.NoteStore.NotebookHomes(ctx, only...)
+	s.end()
+	return homes, err
+}
+
+func TestPostgresNotebookTransferStatusDuringUndo(t *testing.T) {
+	x := newTransfer(t)
+	x.run("", "database", "")
+	x.handler.notebooks.setTransfer("plan", transferStatus{State: "undoing"})
+	x.handler.notes = endsMove{x.store, func() { x.handler.notebooks.setTransfer("plan", transferStatus{State: "folder"}) }}
+	if body := x.want(200, "", "GET", transferPath, ""); !strings.Contains(body, `"state":"undoing"`) {
+		t.Fatalf("the old home is shown as the end of the undo: %s", body)
+	}
+}
+
 type refusedUndo struct{ restjobs.NoteStore }
 
 func (refusedUndo) UndoNotebookImport(context.Context, string) ([]string, error) {
@@ -70,6 +92,14 @@ func TestPostgresNotebookTransferFailedUndo(t *testing.T) {
 	x.handler.notes = refusedUndo{x.store}
 	x.run("", "database", "")
 	x.run("/undo", "database", moveStopped)
+	x.handler.notebooks.mu.Lock()
+	retry := x.handler.notebooks.retry
+	x.handler.notebooks.mu.Unlock()
+	if retry == nil {
+		t.Fatal("an undo that the database finishes later is never cleaned up")
+	}
+	retry.Stop()
+	x.handler.recoverTransfers()
 	x.handler.notes = x.store
 	x.run("/undo", "folder", "")
 }
