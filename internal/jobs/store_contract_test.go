@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 type replyContractStore interface {
@@ -1669,7 +1670,7 @@ func TestPostgresRunModel(t *testing.T) {
 	if err := s.CloseStore(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), testConfig())
+	reopened, err := NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), schema), testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

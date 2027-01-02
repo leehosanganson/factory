@@ -37,6 +37,18 @@ Only a person can start or change steps. Connected agents and agents that hand o
 
 Problems are the unmet criteria plus each failed required GitHub check. Sending the work back starts a new build with five new corrections. A question from an agent continues the same step once it is answered. A failed GitHub check opens no question: a plain comment starts nothing there, so send the work back.
 
+## Required GitHub checks
+
+When a build is published to GitHub, the ticket waits for the required checks of exactly that commit. [Waiting needs token permissions](publishing.md).
+
+| Case | Result |
+| --- | --- |
+| Checks still run | Factory reads GitHub again, about once a minute |
+| A required check fails | The builder gets the failure as a correction |
+| A required check is cancelled, or waits for approval on GitHub | No correction: new code cannot fix it |
+| Output of failed checks | The last 60 lines or 4 KiB each, from at most five GitHub Actions logs |
+| A log may contain a secret | Nothing from that log is kept, only its name and link |
+
 ## Approval
 
 Approval needs a passing check of the current criteria and, for a published change, of the current pull request commit. Otherwise `POST /v1/threads/{id}/merge` returns 409 `stale_check`. A person can avoid the check by skipping it or removing all criteria.

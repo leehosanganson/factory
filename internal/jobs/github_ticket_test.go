@@ -192,7 +192,7 @@ func TestPostgresGitHubIssueCommentOnPersonsTurn(t *testing.T) {
 	}
 }
 
-func TestGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
+func TestPostgresGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		initial := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}
 		ticket, _, err := store.CreateTicketAs("issue", "alice", Ticket{Repository: "widget", Task: "quoted", GitHub: &initial})
@@ -216,7 +216,7 @@ func TestGitHubTicketAssignmentChecksLockedVersion(t *testing.T) {
 	})
 }
 
-func TestGitHubTicketReconnected(t *testing.T) {
+func TestPostgresGitHubTicketReconnected(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		ctx := t.Context()
 		github := store.(GitHubTicketStore)
@@ -250,7 +250,7 @@ func TestGitHubTicketReconnected(t *testing.T) {
 	})
 }
 
-func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
+func TestPostgresGitHubTicketCancelsWaitingStart(t *testing.T) {
 	eachBlockerStore(t, func(t *testing.T, store blockerTestStore) {
 		ctx := t.Context()
 		report := GitHubIssue{ID: 123, Repository: "octo/widget", Number: 42, Title: "Fix", State: "open", Version: "v1"}
@@ -295,7 +295,7 @@ func TestGitHubTicketCancelsWaitingStart(t *testing.T) {
 	})
 }
 
-func TestGitHubTicketActions(t *testing.T) {
+func TestPostgresGitHubTicketActions(t *testing.T) {
 	eachBlockerStoreWith(t, workConfig(), func(t *testing.T, s blockerTestStore) {
 		ctx := t.Context()
 		w := workTickets{store: s}
@@ -411,7 +411,7 @@ func TestGitHubTicketActions(t *testing.T) {
 	})
 }
 
-func TestGitHubTicketStarts(t *testing.T) {
+func TestPostgresGitHubTicketStarts(t *testing.T) {
 	cfg := testConfig()
 	cfg.MaxRecords, cfg.QueueCapacity = 100, 40
 	eachBlockerStoreWith(t, cfg, func(t *testing.T, s blockerTestStore) {

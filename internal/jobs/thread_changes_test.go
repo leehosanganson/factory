@@ -260,7 +260,7 @@ func TestThreadChangesPostgresLostConnectionEndsWatch(t *testing.T) {
 }
 
 // Stopping can break off a read. The watch then ends as stopped, not as a failed read.
-func TestThreadChangesStoppedDuringARead(t *testing.T) {
+func TestPostgresThreadChangesStoppedDuringARead(t *testing.T) {
 	postgres, _ := postgresStorePair(t)
 	stopped, stop := context.WithCancel(context.Background())
 	stop()

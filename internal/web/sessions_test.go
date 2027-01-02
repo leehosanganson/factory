@@ -25,6 +25,7 @@ import (
 
 	restapi "github.com/leehosanganson/factory/internal/api"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -90,13 +91,7 @@ func sqliteSessionDatabase(t *testing.T) sessionDatabase {
 
 func postgresSessionDatabase(t *testing.T) sessionDatabase {
 	t.Helper()
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run the PostgreSQL sign-in tests")
-	}
+	dsn := postgrestest.URL(t)
 	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)

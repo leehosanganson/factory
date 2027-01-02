@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 type blockerTestStore interface {
@@ -35,7 +36,7 @@ func rewindBlockers(t *testing.T, db *sql.DB, postgres bool) {
 	}
 }
 
-func TestBlockerLegacyWrites(t *testing.T) {
+func TestPostgresBlockerLegacyWrites(t *testing.T) {
 	t.Run("sqlite", func(t *testing.T) {
 		s, err := OpenSQLiteStore(filepath.Join(privateSQLiteDir(t), "legacy.db"), testConfig())
 		if err != nil {
@@ -105,7 +106,7 @@ func checkLegacyBlockerWrites(t *testing.T, s blockerTestStore, db *sql.DB) {
 	}
 }
 
-func TestBlockerRestartAndQueuePressure(t *testing.T) {
+func TestPostgresBlockerRestartAndQueuePressure(t *testing.T) {
 	t.Run("sqlite", func(t *testing.T) { checkBlockerRestart(t, false) })
 	t.Run("postgres", func(t *testing.T) { checkBlockerRestart(t, true) })
 }
@@ -161,7 +162,7 @@ func checkBlockerRestart(t *testing.T, postgres bool) {
 	cfg.QueueCapacity = 4
 	var reopened durable
 	if postgres {
-		reopened, err = NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), cfg)
+		reopened, err = NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), schema), cfg)
 	} else {
 		reopened, err = OpenSQLiteStore(path, cfg)
 	}
@@ -181,7 +182,7 @@ func checkBlockerRestart(t *testing.T, postgres bool) {
 	}
 }
 
-func TestBlockerConcurrency(t *testing.T) { eachBlockerStore(t, testBlockers) }
+func TestPostgresBlockerConcurrency(t *testing.T) { eachBlockerStore(t, testBlockers) }
 func eachBlockerStore(t *testing.T, check func(*testing.T, blockerTestStore)) {
 	cfg := testConfig()
 	cfg.MaxRecords = 50

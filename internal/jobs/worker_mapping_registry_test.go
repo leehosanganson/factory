@@ -3,10 +3,11 @@ package restjobs
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestSQLiteWorkerMappingLookupReflectsCommittedState(t *testing.T) {
@@ -78,13 +79,7 @@ func TestSQLiteWorkerMappingAuditFailureRollsBackRegistryState(t *testing.T) {
 }
 
 func TestPostgresWorkerMappingLookupUsesCurrentCommittedRegistry(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL worker mapping integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -121,13 +116,7 @@ func TestPostgresWorkerMappingLookupUsesCurrentCommittedRegistry(t *testing.T) {
 }
 
 func TestPostgresWorkerMappingReconciliationAndAuditFailureAtomicity(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL worker mapping integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

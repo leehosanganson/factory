@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 type countedReads struct {
@@ -32,20 +32,22 @@ func (c *countedReads) EventStreamState(ctx context.Context, id string) (restjob
 	return c.jobNewsManager.EventStreamState(ctx, id)
 }
 
-func TestJobEventStreamReadsOnlyWhenItsTicketChanges(t *testing.T) {
+func TestPostgresJobEventStreamReadsOnlyWhenItsTicketChanges(t *testing.T) {
 	sqlite, err := restjobs.OpenSQLiteStore(filepath.Join(webhookPrivateDir(t), "news.db"), managerConfig(4, 8, 8))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sqlite.Close() })
-	managers := map[string]jobNewsManager{"memory": newTestManager(t, managerConfig(4, 8, 8)), "sqlite": sqlite}
-	if dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL"); dsn != "" {
-		managers["postgres"], _ = apiPostgresStore(t, dsn)
-	} else if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-		t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
+	managers := map[string]jobNewsManager{
+		"memory":   newTestManager(t, managerConfig(4, 8, 8)),
+		"sqlite":   sqlite,
+		"postgres": nil,
 	}
 	for name, manager := range managers {
 		t.Run(name, func(t *testing.T) {
+			if name == "postgres" {
+				manager, _ = apiPostgresStore(t, postgrestest.URL(t))
+			}
 			store := &countedReads{jobNewsManager: manager}
 			boardThread(t, manager, "alice", "one")
 			claim, err := manager.ClaimNextAttempt()

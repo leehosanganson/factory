@@ -65,4 +65,4 @@ A ticket can hold up to 30 ordered tasks, each for one person or nobody. A ticke
 
 **Known gaps:** tasks exist only in the API and the agent tools, not in the web app. An agent cannot be given one, and a ticket cannot have both tasks and a build and check.
 
-Routes, limits and error codes: [Tickets API](../reference/ticket-assignment.md).
+API: [assign](../reference/ticket-assignment.md), [states](../reference/ticket-api.md).

@@ -1,22 +1,26 @@
 # Independent evaluation before delivery
 
-The [three-service Compose stack](../reference/three-service-compose.md), [Worker adapter](../reference/a2a-pi.md) and [ticket review controls](../features/review.md) are available. This proposal concerns a different action: letting a ticket opt in to delivery after independent evaluation. It does not describe what **Approve** checks today.
+Status: planned. Last checked: 2 January 2027.
 
-## Evidence for a decision
+Proposal for opt-in automated merge after independent evaluation. Separate from existing [Compose stack](../reference/three-service-compose.md), [Worker adapter](../reference/a2a-pi.md), and manual **Approve** controls in the [web UI](../features/review.md).
 
-An evaluator separate from the implementer would compare the complete change with the ticket, run the relevant checks and exercise user journeys for screen changes. Record the reviewed revision, results and remaining blockers on the ticket. A successful agent exit is not independent evidence.
+## Evaluator contract
 
-## Proposed merge policy
+An evaluator independent of the implementing agent inspects the complete diff against the ticket, runs required checks, and exercises user journeys for UI changes. It records the reviewed commit SHA, check results, and blockers on the ticket. A clean implementer exit or self-assessment is never independent evidence.
 
-Require explicit opt-in and authorization for the repository and base branch. Keep delivery credentials outside the implementing agent. A checkbox alone cannot authorize a merge.
+## Opt-in merge policy
 
-A merge is permitted only when all of these conditions hold:
+Require explicit per-ticket opt-in and repository/base-branch policy authorization. A UI checkbox alone cannot authorize a merge. Delivery credentials must remain outside the implementing agent.
 
-- The card explicitly opted in, the policy remains authorized, and work targets an allowed repository through an isolated checkout and task branch.
-- An evaluator separate from the implementer reviews the complete change and actual test evidence. An implementer's successful exit or self-assessment is not approval.
-- Approval and all required CI checks refer to the exact current proposed head. Any change invalidates old evidence. Missing, failed, incomplete or unknown evidence blocks merge.
-- Provider branch protections, required human reviews, required checks and unresolved blocking feedback are respected. Never weaken checks or bypass rules to complete a card.
-- The trusted delivery path rechecks the current head, base, policy and provider state immediately before a conditional merge. A changed base requires evidence to be reconciled against the new base; ambiguous provider outcomes require read-only reconciliation, not blind retries.
-- The outcome records the reviewed head, PR, check and evaluator evidence, merge commit or concrete blocker. Retries must not create duplicate changes or falsely mark delivery complete.
+Merge is allowed only when every condition holds:
 
-Keep release and deployment separate.
+| Requirement | Rule |
+| --- | --- |
+| Authorization | Ticket opted in, policy still active, target repo allowed, work executed in an isolated checkout and task branch. |
+| Independence | Separate evaluator reviewed the full change and real test evidence. |
+| Exact revision | Approval and all required CI checks match the exact current head SHA; any new commit invalidates prior evidence. Missing, failed, incomplete, or unknown evidence blocks merge. |
+| Provider rules | Branch protections, required human reviews, required checks, and blocking feedback are honored; never weakened or bypassed. |
+| Pre-merge recheck | Trusted delivery path rechecks head SHA, base branch, policy, and provider state immediately before conditional merge. A moved base requires re-evaluation; ambiguous provider outcomes require read-only reconciliation, never blind retries. |
+| Audit & idempotency | Record reviewed head, PR, check/evaluator evidence, merge commit, or concrete blocker. Retries must neither duplicate changes nor falsely mark delivery complete. |
+
+Release and deployment remain separate from merge.

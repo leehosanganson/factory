@@ -6,10 +6,15 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 
 - [Start with Factory](guides/start.md): pick Docker, Kubernetes or NixOS.
 - [Docker Compose](guides/docker-compose.md): install from two files, update, back up, restore.
-- [Kubernetes](guides/kubernetes.md): install on a cluster, upgrade, back up, restore.
+- [Kubernetes](guides/kubernetes.md): install on a cluster.
+- [Kubernetes options](guides/kubernetes-options.md): GitOps, own PostgreSQL, S3, images.
+- [A Worker outside the cluster](guides/kubernetes-worker.md): connect another machine with a certificate.
 - [NixOS](guides/nixos-server.md): one machine with HTTPS and PostgreSQL, without Docker.
+- [NixOS Worker](guides/nixos-worker.md): run the Worker on another machine.
 - [`factory install`](guides/server-install.md): a separate Docker server, managed from the command line.
-- [Stack from a checkout](guides/checkout-stack.md): build, run and share Factory from its source.
+- [Stack from a checkout](guides/checkout-stack.md): build and run Factory from its source.
+- [Share a checkout stack](guides/share-factory.md): network, certificate and internet access.
+- [Sandbox of a checkout stack](guides/checkout-sandbox.md): run agents in containers.
 - [Add a computer](guides/add-a-computer.md): let agents work on another computer.
 - [Agents on the Docker server](guides/docker-host-worker.md): run them outside containers.
 - [Host sandbox](guides/host-sandbox.md): turn it on for a Linux Worker.
@@ -36,6 +41,7 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [GitHub issues](guides/github-issues.md): bring them to Backlog or start from a label.
 - [Phone](guides/phone.md): install the app, alerts and reminders.
 - [Connect an agent](guides/connected-agents.md): let your own agent manage Factory.
+- [Project memory](guides/project-memory.md): let a coding agent find and keep decisions.
 - [Your data](features/your-data.md): where your information goes and stays.
 
 ## Operate
@@ -47,7 +53,10 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Interrupted work](guides/interrupted-work.md): what to do when a server or Worker stopped halfway.
 - [Back up a SQLite server](guides/sqlite-backup.md): back up, restore and move it.
 - [Back up a checkout stack](guides/compose-backup-restore.md): one private file, and restore.
-- [Desktop launcher](guides/desktop-launcher.md): `factory start`, `stop`, `status` and image tags.
+- [Back up Kubernetes](guides/kubernetes-backup.md): back up, restore and upgrade.
+- [Back up NixOS](guides/nixos-backup.md): back up and restore the server.
+- [Restore problems](guides/restore-problems.md): a damaged record, or tickets that keep waiting.
+- [Desktop launcher](guides/desktop-launcher.md): `factory start`, `stop` and `status`.
 - [systemd server](guides/rest-server-systemd.md): one server under its own account.
 
 ## Reference
@@ -62,7 +71,10 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Web API proxy](reference/web-proxy.md): who reaches which route, ticket and file.
 - [Project connections](reference/project-connections.md): GitHub, Git links, your folder, checks.
 - [Ticket delivery](reference/ticket-delivery.md): checks, merge, retries and moved work.
-- [Ticket API](reference/ticket-api.md): states, permissions, limits, events.
+- [Ticket API](reference/ticket-api.md): states, permissions, criteria, merge, events.
+- [Create and assign tickets](reference/ticket-assignment.md): start work, waiting, tasks, error codes.
+- [Build and check](reference/ticket-build-check.md): two agents on one ticket.
+- [Project access](reference/project-access.md): who may open a project, and its limits.
 - [Asset API](reference/asset-api.md): assets of a ticket, places on a canvas.
 - [Job API](reference/job-api.md): permissions, cancel, events, model use.
 - [Schedules](reference/schedules.md): when a schedule runs, waits or skips.
@@ -92,6 +104,10 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Live editing API](reference/live-editing-api.md): events, shapes, endpoints, errors.
 - [Stored data](reference/stored-data.md): what the server and the browser keep.
 - [Steer notes](reference/live-steer.md): delivery to a running agent.
+- [Agent context](reference/agent-context.md): what agents read and may make.
+- [Keys of connected agents](reference/connected-agent-keys.md): MCP endpoint, limits and tools.
+- [Desktop links](reference/desktop-links.md): `factory://` links.
+- [Images and channels](reference/images.md): image names and tags.
 - [A2A Pi adapter](reference/a2a-pi.md): experimental bridge in a Worker.
 - [GitHub webhook](reference/github-issue-webhook.md): start work from a label.
 - [GitHub issue poller](reference/issue-poller.md): the same without a webhook.
@@ -117,6 +133,8 @@ Local commands, without a server:
 - [Server code](development/server.md): path of a job in the code, process tests.
 - [GitHub App test](development/github-app-live-test.md): a manual check against GitHub.
 - [Sandbox internals](development/sandbox.md): limits that the code must keep, tests.
+- [Desktop development](development/desktop.md): build and test the desktop client.
+- [Publish images](development/images.md): build, tag and publish images.
 - [Live editing internals](development/live-editing.md): source map, write path, fixture tests.
 
 ## Direction
@@ -126,7 +144,7 @@ Plans, not what works today.
 - [Product brief](roadmap/product-brief.md): for whom Factory is, and why.
 - [Roadmap](roadmap/roadmap.md): what comes next, and in which order.
 - [Architecture](roadmap/architecture.md): a server and Workers you can throw away.
-- [Comparison with other products](competitive-review.md): strengths, gaps and sources.
+- [Comparison with other products](competitive-review.md): rivals, council rules and the last result.
 
 Designs that are not built, or only in part:
 
@@ -135,7 +153,7 @@ Designs that are not built, or only in part:
 - [A Kubernetes Pod per job](roadmap/kubernetes-execution-design.md)
 - [Attempts and publishing](roadmap/attempt-workspace-provider-write-contract.md): isolate each attempt, publish from the Controller.
 - [Worker recovery](roadmap/worker-recovery-cancellation-contract.md): prove that a lost run stopped.
-- [Worker identity](roadmap/worker-identity-credential-contract.md): a credential for each Worker.
+- [Worker identity](roadmap/worker-identity-credential-contract.md): a certificate for each Worker.
 - [GitHub permissions per person](roadmap/credential-custody-design.md)
 - [Evaluation before delivery](roadmap/dogfood-three-service-decision.md): an independent check of each change.
 - [Job lifecycle](roadmap/rest-api-contract.md): later safeguards.

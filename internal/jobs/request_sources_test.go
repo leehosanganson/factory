@@ -2,11 +2,12 @@ package restjobs
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // sourcesStore is the part of every store the sources contract needs.
@@ -79,13 +80,7 @@ func TestSQLiteStoreKeepsSourcesAcrossARestart(t *testing.T) {
 }
 
 func TestPostgresStoreKeepsSources(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL sources coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

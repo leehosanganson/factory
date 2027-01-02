@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestPostgresOwnershipValidationAndTokenPrivacy(t *testing.T) {
@@ -58,13 +59,7 @@ func TestPostgresOwnershipValidationAndTokenPrivacy(t *testing.T) {
 }
 
 func TestPostgresOwnershipIntegration(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL 18 ownership integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatalf("open PostgreSQL integration database: %v", err)
@@ -681,7 +676,7 @@ func TestPostgresOwnershipProcessHelper(t *testing.T) {
 	if os.Getenv("FACTORY_POSTGRES_CLAIM_HELPER") != "1" {
 		return
 	}
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
+	dsn := postgrestest.URL(t)
 	schema := os.Getenv("FACTORY_POSTGRES_CLAIM_SCHEMA")
 	jobID := os.Getenv("FACTORY_POSTGRES_CLAIM_JOB_ID")
 	workerID := os.Getenv("FACTORY_POSTGRES_CLAIM_WORKER_ID")

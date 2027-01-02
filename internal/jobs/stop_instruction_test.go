@@ -3,9 +3,10 @@ package restjobs
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 type stopStore interface {
@@ -297,7 +298,7 @@ func checkStopInstruction(t *testing.T, open func(*testing.T) stopStore) {
 			}
 			old.CloseStore()
 			var reopened *PostgresStore
-			reopened, err = NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), schema), testConfig())
+			reopened, err = NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), schema), testConfig())
 			if err != nil {
 				t.Fatal(err)
 			}

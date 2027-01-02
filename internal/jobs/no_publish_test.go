@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestNoPublishAnswer(t *testing.T) {
+func TestPostgresNoPublishAnswer(t *testing.T) {
 	forEachLineStore(t, func(t *testing.T, store ThreadStore) {
 		l := newLineTicket(t, store)
 		run, err := store.AssignTicketAs(l.id, "plan", "anna", false, "codex", true, AssignmentChange{NoPublish: true})

@@ -1,9 +1,10 @@
 package restjobs
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 const storedWebsiteDetail = "about.html links to images/team.jpg, which is missing"
@@ -58,13 +59,7 @@ func TestVerificationDetailRoundTripsInSQLite(t *testing.T) {
 }
 
 func TestVerificationDetailRoundTripsInPostgres(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL verification detail coverage")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

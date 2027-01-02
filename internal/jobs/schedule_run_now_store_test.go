@@ -2,9 +2,10 @@ package restjobs
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 // assertRunNowStore checks the store contract shared by the SQLite and PostgreSQL run-now paths.
@@ -107,13 +108,7 @@ func TestSQLiteScheduleRunNowRefusesWhenQueueFull(t *testing.T) {
 }
 
 func TestPostgresScheduleRunNowStoreContract(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL schedule run-now test")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := sqlOpenPGX(dsn)
 	if err != nil {
 		t.Fatal(err)

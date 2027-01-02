@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	restserver "github.com/leehosanganson/factory/internal/server"
 )
 
@@ -151,13 +152,7 @@ func TestFollowUpOnInterruptedThreadRunsOnlyTheNewAttempt(t *testing.T) {
 // With PostgreSQL, a running Job whose Worker lease lapsed is the interrupted
 // case. The owner's request page flags it, and Start again runs only a new attempt.
 func TestPostgresThreadJobSaysWhenARestartInterruptedIt(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL interrupted-request tests")
-	}
+	dsn := postgrestest.URL(t)
 	admin, err := openAPIPostgresDB(dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -428,13 +423,7 @@ func TestBoardNeedsAttentionWhenTheNewestAttemptWasInterrupted(t *testing.T) {
 }
 
 func TestPostgresBoardFollowsTheNewAttemptAfterStartAgain(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL interrupted-request tests")
-	}
+	dsn := postgrestest.URL(t)
 	store, db := apiPostgresStore(t, dsn)
 	created, _, err := store.AdmitThreadAs("interrupted-thread", "alice", restjobs.Request{Repository: "widget", Task: "private task"})
 	if err != nil {
@@ -451,13 +440,7 @@ func TestPostgresBoardFollowsTheNewAttemptAfterStartAgain(t *testing.T) {
 }
 
 func TestPostgresBoardNeedsAttentionWhenTheNewestAttemptWasInterrupted(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL interrupted-request tests")
-	}
+	dsn := postgrestest.URL(t)
 	store, db := apiPostgresStore(t, dsn)
 	created, _, err := store.AdmitThreadAs("finished-then-cut-off", "alice", restjobs.Request{Repository: "widget", Task: "first"})
 	if err != nil {

@@ -16,12 +16,13 @@ package restjobs
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
 func TestPublicationCriteria(t *testing.T) {
@@ -205,7 +206,7 @@ func TestAgentCriteriaPlainComment(t *testing.T) {
 	}
 }
 
-func TestAgentCriteriaLocal(t *testing.T) {
+func TestPostgresAgentCriteriaLocal(t *testing.T) {
 	for _, backend := range []string{"memory", "sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			var s ThreadStore
@@ -252,7 +253,7 @@ func TestAgentCriteriaLocal(t *testing.T) {
 	}
 }
 
-func TestAgentCriteriaMentions(t *testing.T) {
+func TestPostgresAgentCriteriaMentions(t *testing.T) {
 	s := postgresTicketStore(t)
 	ctx := t.Context()
 	ticket, _, err := s.CreateTicketAs("work", "alice", Ticket{Repository: "widget", Task: "paint", Criteria: []string{"Dry"}})
@@ -304,7 +305,7 @@ func TestAgentCriteriaMentions(t *testing.T) {
 	}
 }
 
-func TestAgentCriteriaRemoteStop(t *testing.T) {
+func TestPostgresAgentCriteriaRemoteStop(t *testing.T) {
 	for _, redirect := range []bool{false, true} {
 		t.Run(fmt.Sprint("new instruction ", redirect), func(t *testing.T) {
 			s := postgresTicketStore(t)
@@ -348,7 +349,7 @@ func TestAgentCriteriaRemoteStop(t *testing.T) {
 	}
 }
 
-func TestAgentCriteriaAfterQuestion(t *testing.T) {
+func TestPostgresAgentCriteriaAfterQuestion(t *testing.T) {
 	s := postgresTicketStore(t)
 	ctx := t.Context()
 	req := Request{Repository: "widget", Task: "Paint", InitialCriteria: []string{"Dry"}}
@@ -388,7 +389,7 @@ func TestAgentCriteriaAfterQuestion(t *testing.T) {
 	}
 }
 
-func TestAgentCriteriaRemote(t *testing.T) {
+func TestPostgresAgentCriteriaRemote(t *testing.T) {
 	s := postgresTicketStore(t)
 	ctx := t.Context()
 	ticket, _, err := s.AdmitSessionThreadAs("work", "alice", Request{Repository: "widget", Task: "paint", InitialCriteria: []string{"Dry", "Blue", "Clean", "Soft", "Smooth", "Gloss"}})
@@ -421,7 +422,7 @@ func TestAgentCriteriaRemote(t *testing.T) {
 	edit(CriterionChange{ID: lines[3].ID, Revision: 2, Checked: &no})
 	edit(CriterionChange{ID: lines[4].ID, Delete: true})
 	edit(CriterionChange{Text: &text})
-	restarted, err := NewPostgresStore(postgresDBForSchema(t, os.Getenv("FACTORY_TEST_POSTGRES_URL"), currentTestSchema(t, s.db)), testConfig())
+	restarted, err := NewPostgresStore(postgresDBForSchema(t, postgrestest.URL(t), currentTestSchema(t, s.db)), testConfig())
 	if err != nil {
 		t.Fatal(err)
 	}

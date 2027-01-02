@@ -26,19 +26,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
 	restjobs "github.com/leehosanganson/factory/internal/jobs"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 	"github.com/leehosanganson/factory/internal/provider"
 	"github.com/leehosanganson/factory/internal/server"
 	"github.com/leehosanganson/factory/internal/worker"
 )
 
 func TestRunConfiguredPostgresStoreIntegration(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("FACTORY_REQUIRE_POSTGRES_TEST=1 but FACTORY_TEST_POSTGRES_URL is unset")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL 18 runtime integration tests")
-	}
+	dsn := postgrestest.URL(t)
 	parsedURL, err := url.Parse(dsn)
 	if err != nil || (parsedURL.Scheme != "postgres" && parsedURL.Scheme != "postgresql") {
 		t.Fatal("runtime PostgreSQL integration test requires a PostgreSQL URL DSN")
@@ -669,13 +664,7 @@ func TestRunConfiguredPostgresStoreIntegration(t *testing.T) {
 }
 
 func TestRunConfiguredPostgresGitHubWebhookOwnerGenerationIntegration(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("PostgreSQL test DSN is required")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL 18 webhook runtime integration")
-	}
+	dsn := postgrestest.URL(t)
 	parsed, err := url.Parse(dsn)
 	if err != nil || (parsed.Scheme != "postgres" && parsed.Scheme != "postgresql") {
 		t.Fatal("invalid test PostgreSQL URL")
@@ -1013,13 +1002,7 @@ func findModuleRoot(t *testing.T) string {
 }
 
 func TestPostgresControlPlaneAndSeparateWorkerProcess(t *testing.T) {
-	dsn := os.Getenv("FACTORY_TEST_POSTGRES_URL")
-	if dsn == "" {
-		if os.Getenv("FACTORY_REQUIRE_POSTGRES_TEST") == "1" {
-			t.Fatal("PostgreSQL test DSN is required")
-		}
-		t.Skip("set FACTORY_TEST_POSTGRES_URL to run PostgreSQL 18 process integration")
-	}
+	dsn := postgrestest.URL(t)
 	parsed, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal("invalid test DSN")

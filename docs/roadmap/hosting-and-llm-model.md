@@ -1,120 +1,68 @@
-# Hosting and LLM provider model — future direction
+# Hosting and LLM provider model
 
-## Status
+Status: planned (option, not a release commitment). Last checked: 2 January 2027.
 
-Self-hosting comes first. This is a proposal for hosting independent customers on a managed service and offering a managed model provider, not a release plan. See [implemented features](../README.md) for installations and integrations available now.
+Design boundary for potential multi-tenant managed hosting and a Factory-managed LLM proxy. Open-source self-hosting (MIT, [LICENSE](../../LICENSE)) comes first. The owner asked only for this design document. Managed hosting may never ship: it needs demand and a separate owner decision. Shipped deployments are in the [documentation index](../README.md).
 
-## Direction from the user
+## Deployment shapes and trust boundaries
 
-1. **Primary: open-source self-hosting.** People host their own Factory on their own machines or servers. Factory is MIT-licensed (see [LICENSE](../../LICENSE)). Self-hosting is the product that must work first and best.
-2. **Only if there is demand: managed hosting.** People sign up and start using Factory with no setup. Factory runs it for them. It is not part of the first release and may never be built.
-3. **LLM providers.** Developers either bring their own LLM provider, as the Worker AI service settings do today, or use a Factory-managed LLM provider.
-4. **Expected everyday users.** Many users are not developers. They do product research, keep a diary, or run simple project management, such as a house renovation or a property purchase. They want to write things down and have agents work on them in parallel, with easy access. They can already work with [notes](../features/notes.md) without a code host.
-5. **Scope of this step.** The user chose a design document only for now. Self-hosted features continue to be built, and they must not block managed hosting later.
+| Dimension | Self-hosted (shipped) | Managed multi-tenant (future option) |
+| --- | --- | --- |
+| Operator | User/team owns host, secrets, repos, LLM keys, backups | Factory service owns infra, sign-up, billing, abuse response |
+| Trust boundary | Signed-in users share the operator's agents and credentials (require sign-in on shared machines) | Tenants are mutually untrusted; prompts, repos, and agent outputs are hostile input |
+| Users | Self-hosting hobbyists, developers, and invited non-developers | Everyday non-developers (research, planning, notes) and developers |
+| Non-developers | Safe defaults: no terminal and no security decisions | Same |
+| Portability | One codebase preferred; goal (uncommitted) is export/import between self-hosted and managed | Same |
 
-## Two deployment shapes
+Current starting point: [account sign-in](../features/sign-in.md) and [project access](../reference/project-access.md) separate users inside one install, and HTTP Workers support per-computer keys alongside a shared secret ([Workers](../reference/worker-keys.md)). Neither these nor the [Docker sandbox](../reference/docker-sandbox.md) isolate unrelated tenants.
 
-### Self-hosted (open source, today's shape)
+## Multi-tenant gaps required before managed launch
 
-An operator runs a stack for a trusted group. See the installation guides for [Compose](../guides/docker-compose.md), [Kubernetes](../guides/kubernetes.md) and [NixOS](../guides/nixos-server.md). [Workers](../reference/worker.md) can run on other computers.
-
-The operator owns the machine, the secrets, the repositories, the LLM accounts, and the backups.
-
-### Managed (future, multi-tenant)
-
-Factory runs one service for many unrelated people. Each person signs up, gets their own space, and never has to install anything. The operator of the service owns the infrastructure, the sign-up flow, the billing, and the abuse response. Users are not trusted with host access, and they must not be able to see one another's data, projects, or Workers.
-
-The two shapes must share one codebase where possible (see the open questions). The same product should run on a laptop and in the managed service, and, as a goal (not yet decided), a user could export their data from one and import it into the other.
-
-### Who is trusted in each shape
-
-- **Self-hosted:** the operator is trusted with the machine, the secrets, and the repositories. Anyone allowed to sign in is trusted with the operator's agents and credentials, which is why the current docs say to use sign-in on a shared machine.
-- **Managed:** the Factory operator is trusted with tenants' data and keys. Tenants are trusted with nothing beyond their own space. Their prompts, repository content, and agent output are treated as hostile input that can try to reach other tenants or the host.
-- **Non-developer users** in either shape should never need to decide what a trust boundary means. Defaults must be safe without a terminal.
-
-## Starting point
-
-[Account sign-in and project access](../features/people.md) separate users within one installation. The [HTTP Worker](../reference/worker.md) uses a shared secret, not a separate identity for each customer. Neither these controls nor the [Docker sandbox](../reference/docker-sandbox.md) establish isolation between independent customers.
-
-## Gaps for managed hosting
-
-The following requirements concern a shared managed service, not individual self-hosted installations.
-
-- **Tenant isolation of data.** Every row, job, Thread, schedule, notification, and project must carry a tenant identifier and be filtered by it. Today the model is one owner plus principals. Cross-tenant tests are needed before any shared deployment.
-- **Workspace isolation.** A Worker must never expose files from another customer, including through shared project folders, working copies or cached agent state.
-- **Tenant isolation of Workers.** A Worker that runs tenant code needs its own identity. Shared Workers across tenants need a clear assignment rule. The Controller, not the caller, must choose the Worker.
-- **Sign-up and sign-in.** Decide how to verify addresses, recover accounts and manage team sign-in independently for each customer.
-- **Per-tenant secrets.** Each tenant's LLM keys, repository tokens, and Git identities must be stored separately, encrypted, and never shown back in full. Today the encryption key for saved AI model keys is a single key for the whole Controller.
-- **Sandboxing.** Validate the isolation of untrusted work, including network and credential access, before taking on unrelated customers.
-- **Quotas and usage metering.** Limit concurrency, execution time, output, storage and model spending by customer.
-- **Billing.** Billing is an integration seam only. Factory should emit usage events and expose plan limits. It should not contain payment logic at this stage. The choice of payment provider is an open decision.
-- **Backups.** Managed hosting needs tested, automated, point-in-time backups for the database and workspaces, plus restore drills. The current PostgreSQL ownership contract says backup and restore are outside its verified scope. See [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md).
-- **Abuse and egress controls.** Users can submit arbitrary tasks. Managed hosting needs controls on outbound network access, public Git links, the GitHub webhook surface, content moderation, and automated abuse detection. The Git link feature already refuses private addresses. See [REST worker processes](../reference/worker.md) and [GitHub issue webhook](../reference/github-issue-webhook.md) for the current partial controls.
-- **Data export and portability.** Users must be able to export their notebooks, projects, and history and import them into a self-hosted Factory. This needs a stable, documented export format. Today the backup and portable recovery-bundle commands are SQLite-only and operator-only.
+| Area | Requirement |
+| --- | --- |
+| Data isolation | Every row, job, thread, schedule, notification and project has a tenant ID. Filter every read and write by it, and test that one tenant cannot reach another's data. |
+| Workspace & Worker isolation | No shared project folders, working copies, or cached state across tenants; Controller selects Workers; dedicated Worker identity. |
+| Sign-up & auth | Per-tenant email verification, account recovery, and team SSO policies. |
+| Per-tenant secrets | Separate encrypted storage per tenant for LLM keys, repo tokens, and Git identities (replaces single Controller key); never return secrets in full. |
+| Sandboxing | Validated isolation of untrusted workloads, network, and credentials beyond current Docker sandbox. |
+| Quotas, metering & billing | Per-tenant caps on concurrency, runtime, output, storage, and model spend. Emit usage events and enforce plan limits. No payment logic at this stage; the payment provider is undecided. |
+| Backups & portability | Automated point-in-time backups of the database and workspaces, with tested restores (beyond the test-only [PostgreSQL ownership contract](postgresql-ownership-deployment-contract.md)). Users can export notebooks, projects and history in a documented format and import them into a self-hosted Factory. Today's backup CLI is for SQLite and operators only. |
+| Abuse & egress | Outbound network/egress controls, public Git link and [webhook](../reference/github-issue-webhook.md) hardening, content moderation, and automated abuse detection. |
 
 ## LLM provider model
 
-Factory would support two ways to pay for and reach a model. Both must work, and the choice is per user or per deployment.
+Both options must coexist per user or deployment:
 
-### Bring your own provider (current)
+- **Bring your own provider (shipped):** local Worker logins or saved provider keys; the [sandbox gateway](../reference/model-gateway.md) keeps keys out of agent containers.
+- **Factory-managed provider (future):** Factory pays for the calls and keeps the provider key server-side. A proxy meters every call by tenant and model, and stops work before it exceeds its budget. Tenants see their remaining allowance; operators see the cost. Gateway grants are bound to the attempt and tenant, and the model list is fixed. Before launch, publish what goes to the provider, what Factory stores and for how long, and whether it is used for training.
 
-Today users bring their own provider account. A [Worker](../reference/worker.md) can use a local login or provider keys. With the [sandbox gateway](../reference/model-gateway.md), keys stay outside the agent container.
+## Guardrails for current self-hosted code
 
-### Factory-managed provider (future)
+Avoid blocking managed hosting later:
 
-Factory holds the provider key and pays for the calls. Users do not need a key. The managed path needs these parts:
+- Pass project/workspace IDs rather than assuming one global projects root.
+- Use opaque tenant-ready IDs and an owner field on every new record.
+- Keep harness/provider selection configurable, secrets behind a small interface, authz centralized, usage events explicit, and user export formats versioned.
+- Wrap local-machine assumptions (absolute paths, loopback trust, single shared keys) behind named seams.
 
-- **A metering and proxy layer.** Each harness call goes through a Factory endpoint that checks the tenant, applies limits, records usage in tokens and cost, and forwards the call to the provider. The provider key never leaves the Factory service.
-- **Per-tenant limits and cost visibility.** Tenants see their usage and remaining allowance. Operators see cost per tenant and per model. Hard caps stop a job before it overruns a budget.
-- **A privacy statement.** Users must be told what is sent to the provider, what Factory stores (prompts, outputs, logs), how long it is kept, and whether it is used for training. The statement must match what the proxy actually stores. It must be written before any managed model is offered.
-- **Model access.** Extend the existing per-attempt gateway grants with customer identity, token accounting and spending limits.
-- **Model choice.** The managed product offers a fixed list of models. Users pick from that list. The model settings on an agent's page are the starting point. See [An agent's model](../features/agents.md#an-agents-model).
+## Proposed phases (conditional on demand)
 
-## Rules for current self-hosted work
+0. **Self-hosting (current):** harden upgrades, restores, and interrupted-run recovery.
+1. **Tenant-ready seams:** tenant IDs, owner checks, per-tenant paths, pluggable secrets, usage events, export format, and cross-tenant isolation tests.
+2. **Private managed beta:** stronger sandbox, sign-up, quotas, backups, abuse controls; BYO LLM keys, no billing.
+3. **Managed LLM:** metering proxy, spend caps, privacy statement, model catalog, billing.
 
-These rules keep today's work from blocking managed hosting. They are proposed guidance for new code. They do not describe current behavior.
+Each phase requires its own design review.
 
-- Do not assume one global projects root in new APIs. Pass a project or workspace identifier, and resolve the path inside the Worker.
-- Use tenant-ready identifiers for new records, such as opaque IDs that are unique without a global counter. Keep an owner field on every new record, even when there is one owner.
-- Keep provider selection pluggable. A harness and its provider should be chosen by configuration, not hard-coded in the request path, so a managed endpoint can be added later.
-- Do not add new local-machine-only assumptions, such as absolute home paths, loopback-only trust, or a single shared API key, without a named seam where the assumption can be replaced.
-- Keep sign-in and authorization decisions in one place, so sign-up can be added without rewriting every handler.
-- Keep usage events, such as job start, finish, duration, and model calls, as explicit records, so metering can read them later.
-- Keep secrets behind a small interface, so per-tenant secret storage can replace the current file-based storage.
-- Keep export formats in mind. Prefer documented, versioned formats over internal row layouts for any new user data.
+## Open decisions for the owner
 
-## Proposed phased path
-
-Phase 0 is current work. Phases 1 to 3 are a proposal that starts only if there is demand for a managed service and the user decides to build it. The phases are ordered and have no dates.
-
-- **Phase 0: self-hosting.** Keep testing updates and restoration on supported installations. Reduce manual recovery after interrupted runs.
-- **Phase 1: tenant-ready seams.** Add tenant identifiers, owner checks, per-tenant workspace paths, pluggable secrets, usage events, and an export format. Each seam ships with tests that prove one owner cannot see another's data. The self-hosted product keeps working with one tenant.
-- **Phase 2: private beta of managed hosting.** Run the service for a small group of invited users, using a stronger sandbox, a sign-up flow, quotas, backups, and abuse controls. Users bring their own LLM keys in this phase. Factory does not charge yet.
-- **Phase 3: managed LLM.** Add the metering and proxy layer, per-tenant cost limits, the privacy statement, and a model list. Pricing and billing are decided before this phase starts.
-
-Each phase needs its own design review before it starts. A phase that fails its review does not block the phases before it.
-
-## Open questions and decisions for the user
-
-1. **Same codebase or a fork?** Recommendation: the same codebase, with managed features behind configuration and tests. A fork would split security fixes and the export format.
-2. **Pricing of the managed LLM.** Is it usage pass-through at cost plus a margin, or bundled into a fixed plan with limits? Pass-through is simpler to explain. Bundled is simpler for non-developers.
-3. **Sandbox technology.** What additional isolation would be required beyond the self-hosted Docker sandbox?
-4. **Free tier.** Is there one? If so, what are its limits on jobs, LLM tokens, storage, and project count?
-5. **Team sign-in.** Which providers and account policies would a hosted customer control?
-6. **Who hosts the managed service?** This determines the compliance, data-residency, and backup obligations. It should be decided before Phase 2.
-7. **Privacy stance.** Are prompts and outputs ever used to improve models? Recommendation: never, unless the user opts in. This must be stated in the privacy statement.
-8. **Data retention.** How long are jobs, logs, workspaces, and provider traces kept, by default and after account deletion?
-9. **Export format.** Is the export a versioned archive of the database rows and project folders, or a higher-level format for notebooks? This affects Phase 1.
-10. **Notebook projects.** Does the managed product start with notebook projects only, or with code projects too? This changes the isolation requirements.
-
-## Related documents
-
-- [Roadmap](roadmap.md) — the index that separates current behavior from target direction.
-- [Worker architecture](factory-unit-mvp.md) — current deployment and open questions.
-- [Credential custody design](credential-custody-design.md) — a future GitHub App credential proposal.
-- [Execution modes](execution-modes.md) — the boundary for future executors.
-- [Docker sandbox execution](../reference/docker-sandbox.md) — the existing Worker sandbox and gateway.
-- [Fleet coordination](fleet-manager-design.md) — later fleet direction, not a current feature.
-- [Worker identity and credential contract](worker-identity-credential-contract.md) — proposed Worker identity.
-- [PostgreSQL ownership deployment contract](postgresql-ownership-deployment-contract.md) — the PostgreSQL deployment limits.
-- [Implemented features](../README.md) — what the current service does.
+1. Single codebase with config flags (recommended) vs fork.
+2. Managed LLM pricing: cost pass-through + margin vs bundled plan.
+3. Multi-tenant sandbox runtime beyond Docker.
+4. Free-tier quotas (jobs, tokens, storage, projects).
+5. Tenant-configurable team SSO providers.
+6. Hosting operator and region, before the private beta (phase 2): they set compliance, data residency and backup duties.
+7. Prompt/output training policy (recommended: never without opt-in).
+8. Retention windows for jobs, logs, workspaces, and traces (default and post-deletion).
+9. Export archive format (raw DB/folders vs higher-level notebook format).
+10. Initial managed scope: notebook projects only vs code projects too.

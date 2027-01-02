@@ -98,7 +98,7 @@ func TestPostgresHandInAssignRename(t *testing.T) {
 	}
 }
 
-func TestFirstClaimAfterCancel(t *testing.T) {
+func TestPostgresFirstClaimAfterCancel(t *testing.T) {
 	test := newHandInTest(t)
 	thread, _, err := test.store.CreateTicketAs("new", "alice", restjobs.Ticket{Repository: "widget", Task: "Work", Sessions: true})
 	if err != nil {
@@ -155,7 +155,7 @@ func TestPostgresHandInAssignNew(t *testing.T) {
 	}
 }
 
-func TestGitHubIssueHandInLink(t *testing.T) {
+func TestPostgresGitHubIssueHandInLink(t *testing.T) {
 	test := newHandInTest(t)
 	claim, _ := test.run()
 	report := restjobs.GitHubIssue{Repository: "octo/widget", Number: 42, Title: "Unseen", State: "open", Version: "v1"}

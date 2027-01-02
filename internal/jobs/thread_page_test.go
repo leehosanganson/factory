@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -12,9 +11,10 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/leehosanganson/factory/internal/postgrestest"
 )
 
-func TestThreadPageUpgrade(t *testing.T) {
+func TestPostgresThreadPageUpgrade(t *testing.T) {
 	t.Run("sqlite", func(t *testing.T) {
 		s := openBoardSQLite(t, filepath.Join(privateSQLiteDir(t), "upgrade.db"))
 		checkThreadPageUpgrade(t, s, s.db, false, s.migrate)
@@ -96,7 +96,7 @@ func TestPostgresThreadPageQueries(t *testing.T) {
 	if err := store.db.QueryRow(`SELECT current_schema()`).Scan(&schema); err != nil {
 		t.Fatal(err)
 	}
-	config, err := pgx.ParseConfig(os.Getenv("FACTORY_TEST_POSTGRES_URL"))
+	config, err := pgx.ParseConfig(postgrestest.URL(t))
 	if err != nil {
 		t.Fatal(err)
 	}
