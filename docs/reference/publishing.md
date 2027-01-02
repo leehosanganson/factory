@@ -61,7 +61,7 @@ Update the Controller, the Worker and the sandbox image together: older versions
 
 ## Secret check before sending
 
-The Worker looks for secrets in everything that it is about to send, with the rules of Betterleaks. The project cannot change the rules. **This is a net with holes, not a guarantee**:
+The Worker looks for secrets in everything that it is about to send, with the rules of Betterleaks, and for the [values it knows](worker.md#values-that-a-worker-removes). The project cannot change the rules. **This is a net with holes, not a guarantee**:
 
 - It reads new lines, file names, commit messages and the pull request text, in all unsent commits.
 - It does not read ticket replies, content that is already published, common lockfiles, pictures and submodules.
