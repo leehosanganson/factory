@@ -18,7 +18,6 @@ export function useJoinComputer(csrf: string) {
   const [attempt, setAttempt] = useState(0);
   const [panel, setPanel] = useState<Panel>();
   const [error, setError] = useState('');
-  const [coded, setCoded] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const pending = useRef<AbortController | null>(null);
   const waiting = typeof panel === 'object' && 'waiting' in panel ? panel.waiting : undefined;
@@ -31,18 +30,28 @@ export function useJoinComputer(csrf: string) {
 
   useEffect(() => {
     const controller = new AbortController();
-    const load = () => api<Joined>(joinedPath, { signal: controller.signal }).then(data => {
-      if (!controller.signal.aborted) { setJoined(data); setFailed(false); }
-    }).catch((cause: ApiError) => {
-      if (controller.signal.aborted) return;
-      if (cause.status === 404) setJoined({ can_join: false, local_only: false, computers: [] });
-      setFailed(cause.status !== 404);
-    });
+    let timer: number;
+    async function load() {
+      let again = true;
+      if (!document.hidden) try {
+        const data = await api<Joined>(joinedPath, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setJoined(data);
+        setFailed(false);
+        again = data.can_join;
+      } catch (cause) {
+        if (controller.signal.aborted) return;
+        const missing = (cause as ApiError).status === 404;
+        if (missing) setJoined({ can_join: false, local_only: false, computers: [] });
+        setFailed(!missing);
+        again = !missing;
+      }
+      // A code works for a while after its window is closed, so a computer can join at any time.
+      if (again) timer = window.setTimeout(load, 5000);
+    }
     void load();
-    // A code still works after the window is closed, so its computer can join at any time.
-    const timer = coded ? window.setInterval(() => { if (!document.hidden) void load(); }, 5000) : undefined;
-    return () => { controller.abort(); clearInterval(timer); };
-  }, [attempt, coded]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [attempt]);
 
   useEffect(() => () => pending.current?.abort(), []);
   function cancel() {
@@ -58,9 +67,7 @@ export function useJoinComputer(csrf: string) {
     setPanel('creating');
     try {
       const code = await api<Code>('/v1/worker-codes', { method: 'POST', signal: controller.signal }, csrf);
-      if (controller.signal.aborted) return;
-      setCoded(true);
-      setPanel({ waiting: code });
+      if (!controller.signal.aborted) setPanel({ waiting: code });
     } catch (cause) {
       if (controller.signal.aborted) return;
       const failure = cause as ApiError;

@@ -151,6 +151,10 @@ test('a computer that joins after the window is closed appears in the list', asy
   await button(page, add).click();
   await expect(page.getByText('Waiting for the computer…')).toBeVisible();
   await button(page, 'Close').click();
+  await page.evaluate(() => { location.hash = '#settings'; });
+  await expect(button(page, add)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#settings/compute'; });
+  await expect(button(page, add)).toBeVisible();
   server.joined = [{ id: 'shelf', name: 'shelf', online: false }];
   await page.clock.fastForward(5000);
   await expect(page.getByRole('list', { name: 'Compute' }).getByText('shelf')).toBeVisible();
