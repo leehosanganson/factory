@@ -68,7 +68,7 @@ Write for a technical reader in a hurry. The [index](docs/README.md) lists every
 - **If the draft differs from the design**, explain the difference, settle it before production work and update the agreed files together. A picture alone does not prove an interaction.
 - **Design check:** someone who did not draw it answers the [design check](.agents/skills/ui-design/references/design-check.md) in a comment. Start to build only after **Design check: ready**. Check again when main changed the screen since then.
 - **Without a screen:** a code block with the command and its output, or the request and its answer, is the whole mock-up. It needs no draft or film.
-- **A small change** inside an existing screen, such as a label or a gap, needs one picture of the new look and one check that a person can see to be true. A plan in the ticket or in the pull request is enough; it needs no separate issue, draft or film. The rules below that name the issue then mean this plan.
+- **A small change** inside an existing screen, such as a label or a gap, needs one picture of the new look and one check that a person can see to be true. A plan in the ticket or in the pull request is enough; it needs no separate issue, draft or film. Its design check is a comment in the ticket or in the pull request. The rules below that name the issue then mean this plan.
 - **Where the files go:** with publication permission, put the editable design and the folder that the command wrote on the `mock-ups` branch, in a folder named after the issue number, and link its files by their commit (`https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue number>/<size>/journey.png`), so that nothing in the issue changes by itself. That branch is never merged.
 
 A fault, a question or work that nobody sees needs neither: say what happens, what should happen, and how to repeat it. When its repair changes what people see or do, design before code applies too, mostly as a small change.
@@ -182,9 +182,9 @@ Take pictures and videos from the running app with the final commit, not from a 
 | --- | --- | --- | --- |
 | Phone, needs an answer | picture linked by its commit | picture of the final commit | Answer is grey: agreed in #7 |
 
-Write "none" when nothing differs. A reason names a decision in the issue, not only what was built. Add `Design check: <link to the comment in the issue>` below the table. Without an agreed design, for example for a repair that restores the old look, write `No design: <reason>` instead.
+Write "none" when nothing differs. A reason names a decision in the issue, not only what was built. Add `Design check: <link to the comment>` below the table. Without an agreed design, for example for a repair that restores the old look, write `No design: <reason>` instead.
 
-A reviewer opens the issue beside the pull request and compares each row with its picture and its test. They send the work back when a proof is missing or does not show the requirement, or when the result differs from the mock-up and nobody says why. A pull request that is only part of an issue lists what is left under **GitHub Issue**.
+A reviewer opens the issue beside the pull request and compares each row with its picture and its test. They also open the design check: it says ready, names the same pictures and comes from someone who did not draw them. They send the work back when a proof is missing or does not show the requirement, or when the result differs from the mock-up and nobody says why. A pull request that is only part of an issue lists what is left under **GitHub Issue**.
 
 Keep each pull request scoped and reviewable; split unrelated work into separate pull requests where practical.
 

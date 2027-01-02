@@ -27,7 +27,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          # The checkout is the merge of the pull request into main, so its first parent is main.
+          # The checkout is a merge commit. Its first parent is the branch that the pull request goes into.
           PR_SCREENS=$(git diff --name-only HEAD^1 HEAD -- ':(glob)frontend/src/**/*.tsx' ':(glob)frontend/src/**/*.css')
           export PR_SCREENS
           .github/workflows/check-pr-format.sh

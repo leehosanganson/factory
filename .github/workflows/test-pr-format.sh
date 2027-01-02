@@ -84,6 +84,7 @@ fi
 # A changed screen is compared with its agreed design.
 export PR_SCREENS=$'frontend/src/board.tsx\nfrontend/src/styles/board.css'
 commit=0123456789abcdef0123456789abcdef01234567
+attached=https://github.com/user-attachments/assets/1-2
 agreed="![Agreed](https://raw.githubusercontent.com/org/repo/$commit/7/phone.png)"
 built='![Built](https://example.org/b.png)'
 table=$'\n\n## Design compared\n\n| Screen and state | Agreed | Built | What differs and why |\n| --- | --- | --- | --- |\n'
@@ -92,7 +93,19 @@ fails "$title" "$closed"
 passes "$title" "$closed$table| Phone, failed | $agreed | $built | none |$checked"
 passes "$title" "$closed$table| Phone, failed | $agreed | $built | Answer is grey: see the decision in #7 |"$'\n\nDesign check: [passed](https://github.com/org/repo/issues/7#issuecomment-12)'
 passes "$title" "$closed"$'\n\n## Design compared\n\nNo design: a repair, the screen looks as before.'
-fails "$title" "$closed"$'\n\n## Design compared\n\nNo design: <reason>'
+for reason in '<reason>' 'TBD' 'N/A' ''; do
+  fails "$title" "$closed"$'\n\n## Design compared\n\nNo design: '"$reason"
+done
+passes "$title" "$closed$table| Label | ![New label]($attached) | ![Label]($attached) | none |"$'\n\nDesign check: https://github.com/org/repo/pull/42#issuecomment-12'
+fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\nNo design: a repair'"$checked"
+fails "$title" "$closed${table/| --- | --- | --- | --- |/not a table}| Phone | $agreed | $built | none |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |$table| Computer | | | |$checked"
+fails "$title" "$closed$table| Phone | $agreed | $built | none |"$'\n\n'"${table##*compared}| Computer | | | |$checked"
+for picture in '<img width="300">' '![Built](x)' '[Demo](https://example.org/)'; do
+  fails "$title" "$closed$table| Phone | $agreed | $picture | none |$checked"
+done
+fails "$title" "$closed$table| Phone | https://github.com/org/repo/blob/$commit/README.md | $built | none |$checked"
+fails "$title" "$linked$header$first$(sed -n '/^## Design compared/,/^## End/p' "$(git rev-parse --show-toplevel)/.github/PULL_REQUEST_TEMPLATE.md" | sed '$d')"
 fails "$title" "$closed"$'\n\n## Design compared\n\nLooks the same.'
 fails "$title" "$closed$table$checked"
 fails "$title" "$closed$table| Phone, failed | $agreed | $built | none |"

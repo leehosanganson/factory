@@ -13,14 +13,14 @@
 ## Design compared
 
 <!--
-Only for a change of a screen (frontend/src, .tsx or .css); remove this section otherwise. One row for each agreed state, phone and computer, same data. "none", or each difference with the decision that allows it. Without an agreed design, replace the table with the line "No design: <reason>".
+Only for feat, fix or style that changes a screen (frontend/src, .tsx or .css); remove this section otherwise. One row for each agreed state, phone and computer, same data. "none", or each difference with the decision that allows it. Without an agreed design, replace the table with the line "No design: <reason>".
 -->
 
 | Screen and state | Agreed | Built | What differs and why |
 | --- | --- | --- | --- |
 | | | | |
 
-Design check: <!-- link to the comment in the issue -->
+Design check: <!-- link to the comment -->
 
 ## End-to-end test evidence
 

@@ -1,6 +1,6 @@
 # Design check
 
-Run this on every mock-up before its issue is ready to build. The checker is a person or agent that did not draw it and knows the feature only from the issue. Give them the issue, its pictures, a recording of today's screen from the newest `main`, and the open issues that change the same screen.
+Run this on every drawn screen before its issue is ready to build. For a small change with one picture, answer only the questions that fit. The checker is a person or agent that did not draw it and knows the feature only from the issue. Give them the issue, its pictures, a recording of today's screen from the newest `main`, and the open issues that change the same screen.
 
 | Question | Wrong when |
 | --- | --- |
@@ -14,6 +14,6 @@ Run this on every mock-up before its issue is ready to build. The checker is a p
 | Do phone and iPad work? | Small targets, cut text, the main action below the first screen |
 | Does it follow the newest decision? | A later comment of the owner changed the rule, and the picture stayed |
 
-Answer as a comment in the issue. Start with **Design check: ready** or **Design check: redraw**, then the commit of the pictures, then each fault with its picture and what it should be. Mark a picture that no longer counts as replaced, in the issue's text. A changed picture needs a new check.
+Answer as a comment in the issue, or for a small change in its ticket or pull request. Start with **Design check: ready** or **Design check: redraw**, then the commit of the pictures, then each fault with its picture and what it should be. Mark a picture that no longer counts as replaced, in the issue's text. A changed picture needs a new check.
 
 After the build, [Design compared](../../../../CONTRIBUTING.md#pull-requests) in the pull request uses the same pictures.
