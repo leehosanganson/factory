@@ -1,3 +1,4 @@
+import type { RefObject } from 'react';
 import { personWorking, requestStatus } from './status';
 import type { Thread } from './thread-card';
 
@@ -5,6 +6,9 @@ import type { PageLink } from './thread-pages';
 
 export type ThreadPage = PageLink & { threads?: Thread[] };
 export type ThreadRead = { thread: Thread; order: number };
+// Every read of a ticket takes the next number, so the later of two answers is known. savedFields are changes saved here
+// that a read from before them must not undo.
+export type ReadOrder = { threadReadOrder: RefObject<number>; savedFields: RefObject<SavedFields> };
 
 export function newestThreadRead(previous: ThreadRead | undefined, incoming: ThreadRead) {
   if (!previous) return incoming;

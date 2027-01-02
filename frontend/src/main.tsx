@@ -78,9 +78,7 @@ import { shorten } from './recent-requests';
 import { agentFromHash, replaceOldLinks, decodeRequestID, pageOf, routeFromHash, scheduleFromHash, type Route } from './route';
 import { RunSheet, TasksAndSchedules } from './tasks-and-schedules';
 import { chooseTheme, ThemeSwitch } from './theme';
-import { newestThreadRead, mergeThreadReads, patchThread, savedAfter, withSaved, type ThreadPage, type ThreadRead, type SavedFields } from './thread-reads';
-import { readPages, type ThreadPagination, type ThreadReadMode } from './thread-pages';
-import { useLatestCallback } from './use-latest-callback';
+import { newestThreadRead, patchThread, withSaved } from './thread-reads';
 import { useSession, projectsOf } from './use-session';
 import { useAddress } from './use-address';
 import { useNotices } from './use-notices';
@@ -88,11 +86,8 @@ import { useSources } from './use-sources';
 import { useInbox } from './use-inbox';
 import { useRuns } from './use-runs';
 import { useSchedules } from './use-schedules';
+import { useTicketLists } from './use-ticket-lists';
 import './style.css';
-
-const threadListTimeoutMs = 10_000;
-// Loaded history is several reads, so it rests between two refreshes.
-const historyRestMs = 3000;
 
 const noFolders: string[] = [];
 
@@ -132,40 +127,18 @@ function App() {
   const { projectSource, settingsAttempt, retrySettings } = sources;
   // threadReadOnly is true while the open request is someone else's: its detail carries no controls.
   const [threadReadOnly, setThreadReadOnly] = useState(false);
-  const [boardScope, setBoardScope] = useState<'mine' | 'project'>('mine');
-  const [projectThreads, setProjectThreads] = useState<Thread[]>([]);
+  const lists = useTicketLists(auth);
+  const { own, project, order: { threadReadOrder, savedFields } } = lists;
+  const { teamThreads, boardScope, chooseScope, historyOpen, historyFailed, readLists, imported, setImported } = lists;
+  const { threads, setThreadReads, threadPagination, threadLoading, threadPageError, refreshThreads } = own;
+  const { projectThreads, setProjectThreads, projectHasMore, projectStatus, projectError, projectPagination, projectOwed, loadProjectThreads } = project;
   const { people, loaded: peopleLoaded, peopleError } = usePeople(!!session.authenticated, session.csrf ?? '', session.account_name);
-  const [projectHasMore, setProjectHasMore] = useState(false);
-  const [projectStatus, setProjectStatus] = useState('');
-  const [projectError, setProjectError] = useState('');
-  const projectRead = useRef(0);
-  const projectPagination = useRef<ThreadPagination>({ page: {} });
-  // projectBusy is true while a read that shows its status runs. A quiet read asked for meanwhile is owed until it ends.
-  const projectBusy = useRef(false);
-  const projectOwed = useRef(false);
-  const [threadReads, setThreadReads] = useState<ThreadRead[]>([]);
-  const threads = useMemo(() => threadReads.map((row) => row.thread), [threadReads]);
-  // A submitter's own list and the project list overlap.
-  const teamThreads = useMemo(() => {
-    const mine = new Set(threads.map(row => row.id));
-    return [...threads, ...projectThreads.filter(row => !mine.has(row.id))];
-  }, [threads, projectThreads]);
-  const [threadPagination, setThreadPagination] = useState<ThreadPagination>({ page: {} });
   // The request sent from the first-request offer; set, it hides the offer and confirms the send on that request.
   const [firstRequestID, setFirstRequestID] = useState('');
-  const threadPaginationRef = useRef(threadPagination);
-  const threadListRead = useRef<{ mode: ThreadReadMode; controller: AbortController } | null>(null);
-  // historyRest is when loaded history may be read again; Infinity while it is being read.
-  const historyRest = useRef(0);
-  const historyFailed = useRef(false);
-  const threadReadOrder = useRef(0);
-  const savedFields = useRef<SavedFields>(new Map());
   const account = useRef(session.principal_id);
   useLayoutEffect(() => { account.current = session.principal_id; }, [session.principal_id]);
   const threadDetailForeground = useRef(0);
   const threadDetailApplied = useRef(0);
-  const [threadLoading, setThreadLoading] = useState('');
-  const [threadPageError, setThreadPageError] = useState('');
   const [threadJobs, setThreadJobs] = useState<Job[]>([]);
   const inbox = useInbox(session, address);
   const { refreshInbox } = inbox;
@@ -184,72 +157,6 @@ function App() {
   const { jobs, detail, refreshJobs, inspect, closeDetail } = runs;
   const scheduleData = useSchedules(auth);
   const { schedules, scheduleRevision, refreshSchedules, scheduleStart, setScheduleStart, repeatOnSchedule } = scheduleData;
-  // refreshThreads, loadProjectThreads and inspectThread answer true when what they read is on the page.
-  const refreshThreads = useCallback(async (mode: ThreadReadMode = 'reset'): Promise<boolean> => {
-    const owner = session.role === 'submitter';
-    const pagination = threadPaginationRef.current;
-    const older = mode === 'older';
-    const quiet = mode === 'quiet';
-    const previous = threadListRead.current;
-    if (!mounted.current || (previous && mode !== 'reset' && !(older && previous.mode === 'quiet'))) return false;
-    const pageAfter = (page?: ThreadPage) => {
-      const query = new URLSearchParams({ limit: '50' });
-      if (page && owner) query.set('cursor', page.next_cursor ?? '');
-      else if (page) {
-        query.set('before_sequence', String(page.next_sequence));
-        query.set('snapshot_sequence', String(page.snapshot_sequence));
-      }
-      return query;
-    };
-    if (older && (!pagination.page.has_more || pagination.expired || owner && !pagination.page.next_cursor)) return false;
-    const controller = new AbortController();
-    const read = { mode, controller };
-    threadListRead.current = read;
-    previous?.controller.abort();
-    let timeout: number | undefined;
-    const order = ++threadReadOrder.current;
-    const current = () => threadListRead.current === read && mounted.current;
-    if (!quiet) {
-      setThreadLoading(older ? 'Loading older tickets…' : 'Refreshing…');
-      setThreadPageError('');
-    }
-    function updatePagination(next: ThreadPagination) {
-      threadPaginationRef.current = next;
-      setThreadPagination(next);
-    }
-    try {
-      const { threads, pagination: nextPage } = await readPages(pagination, mode, async (after) => {
-        window.clearTimeout(timeout);
-        timeout = window.setTimeout(() => controller.abort(), threadListTimeoutMs);
-        const next = await api<ThreadPage>(`/v1/threads?${pageAfter(after)}`, { signal: controller.signal }, session.csrf);
-        controller.signal.throwIfAborted();
-        return next;
-      }, !owner);
-      if (!current()) return false;
-      const incoming = threads.map((thread) => ({ thread: withSaved(savedFields.current, thread, order), order }));
-      setThreadReads((rows) => mergeThreadReads(rows, incoming, quiet && pagination.depth ? 'history' : older ? 'older' : 'reset',
-        // Added or moved here while the pages were read, so it may have slipped between two of them.
-        (row) => row.order > order || savedAfter(savedFields.current, row.thread.id, order)));
-      setThreadPageError('');
-      updatePagination(nextPage);
-      return true;
-    } catch (error) {
-      if (!current() || quiet) return false;
-      if (!controller.signal.aborted && owner && older && (error as ApiError).code === 'invalid_request') {
-        updatePagination({ ...pagination, expired: true });
-      } else {
-        const message = controller.signal.aborted ? 'Loading tickets timed out. Try again.' : (error as Error).message;
-        setThreadPageError(message);
-      }
-    } finally {
-      window.clearTimeout(timeout);
-      if (current()) {
-        threadListRead.current = null;
-        if (!quiet) setThreadLoading('');
-      }
-    }
-    return false;
-  }, [session.csrf, session.role]);
 
   useEffect(() => {
     void fetch('/ui/session', { credentials: 'same-origin', cache: 'no-store' }).then(async response => {
@@ -286,32 +193,13 @@ function App() {
     }, 5000);
     return () => {
       inbox.stop();
-      const read = threadListRead.current;
-      threadListRead.current = null;
-      read?.controller.abort();
+      own.stop();
       window.removeEventListener('focus', checkSession);
       window.clearInterval(timer);
     };
     // inspectThread is a new function each render; depending on it would restart the session timers every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.authenticated, session.role, session.csrf, session.must_change_password, refreshJobs, refreshSchedules, refreshThreads, checkSession, refreshInbox]);
-  const historyOpen = () => !!threadPaginationRef.current.depth || boardScope === 'project' && !!projectPagination.current.depth;
-  // readLists reads the loaded lists again: the newest page, or every page once older ones are loaded. It answers false
-  // while the list is already being read or loaded history rests, so the caller can ask again.
-  const readLists = useLatestCallback(() => {
-    if (threadListRead.current || performance.now() < historyRest.current) return false;
-    const reads = [refreshThreads('quiet')];
-    if (boardScope === 'project') reads.push(loadProjectThreads(false, true));
-    historyFailed.current = false;
-    if (historyOpen()) {
-      historyRest.current = Infinity;
-      void Promise.all(reads).then((read) => {
-        historyRest.current = performance.now() + historyRestMs;
-        historyFailed.current = read.includes(false);
-      });
-    }
-    return true;
-  });
 
   // readBoard shows a change made here. Loaded history waits for its turn.
   function readBoard() {
@@ -367,15 +255,13 @@ function App() {
   async function logout() {
     mounted.current = false;
     clearComments();
-    const read = threadListRead.current;
-    threadListRead.current = null;
-    read?.controller.abort();
+    own.stop();
     await leavePresence();
     try { await fetch('/ui/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-CSRF-Token': session.csrf || '' }, cache: 'no-store' }); }
     finally {
       activeThreadID.current = ''; threadMutationGeneration.current++; loginGeneration.current++;
       moving.current.clear(); setMoves(new Map());
-      clearUnsentText(); savedFields.current.clear(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); runs.reset(); scheduleData.reset(); inbox.reset(); setThread(null); setThreadReads([]); projectRead.current++; projectPagination.current = { page: {} }; projectBusy.current = false; projectOwed.current = false; setBoardScope('mine'); setProjectThreads([]); setProjectStatus(''); setProjectError(''); threadPaginationRef.current = { page: {} }; setThreadPagination(threadPaginationRef.current); setThreadLoading(''); setThreadPageError(''); setThreadJobs([]); notices.reset(); setFirstRequestID('');
+      clearUnsentText(); forgetDatedLines(); setThreadPending(false); setSession({ authenticated: false, password_login: session.password_login, sign_in_providers: session.sign_in_providers, sign_in_names: session.sign_in_names }); runs.reset(); scheduleData.reset(); lists.reset(); inbox.reset(); setThread(null); setThreadJobs([]); notices.reset(); setFirstRequestID('');
       threadSelection.current = null;
       appendAttempt.current = null;
     }
@@ -443,44 +329,6 @@ function App() {
     setThreadReads((rows) => rows.some((row) => row.thread.id === result.thread.id) ? rows : [{ thread: result.thread, order: ++threadReadOrder.current }, ...rows]);
     readBoard();
   }
-  // loadProjectThreads reads every request others may see in the projects this submitter may read.
-  // quiet reads every page already loaded again after a change by someone else, and shows no status.
-  async function loadProjectThreads(older = false, quiet = false): Promise<boolean> {
-    if (quiet && projectBusy.current) { projectOwed.current = true; return false; }
-    const read = ++projectRead.current;
-    if (!quiet) {
-      projectBusy.current = true;
-      setProjectError('');
-      setProjectStatus(older ? 'Loading older tickets…' : 'Loading tickets…');
-    }
-    const order = ++threadReadOrder.current;
-    try {
-      const mode = older ? 'older' : quiet ? 'quiet' : 'reset';
-      const { threads: incoming, pagination } = await readPages(projectPagination.current, mode, async (after) => {
-        const cursor = after?.next_cursor ? `&cursor=${encodeURIComponent(after.next_cursor)}` : '';
-        const next = await api<ThreadPage>(`/v1/threads?scope=project${cursor}`, { signal: quiet ? AbortSignal.timeout(threadListTimeoutMs) : undefined }, session.csrf);
-        if (read !== projectRead.current) throw new Error('A newer read took over.');
-        return next;
-      });
-      if (!mounted.current) return false;
-      setProjectError('');
-      // A ticket that moved between two pages can be in both; the later read counts.
-      const fresh = new Map(incoming.map((row) => [row.id, withSaved(savedFields.current, row, order)]));
-      setProjectThreads((rows) => {
-        if (older) return [...new Map([...rows, ...fresh.values()].map(row => [row.id, row])).values()];
-        const kept = rows.filter((row) => quiet && !fresh.has(row.id) && savedAfter(savedFields.current, row.id, order));
-        return [...fresh.values(), ...kept];
-      });
-      projectPagination.current = pagination;
-      setProjectHasMore(!!pagination.page.has_more);
-      projectBusy.current = false;
-      setProjectStatus('');
-      return true;
-    } catch (error) {
-      if (read === projectRead.current && !quiet) { projectBusy.current = false; setProjectStatus(''); setProjectError((error as Error).message); }
-    }
-    return false;
-  }
   useEffect(() => {
     if (projectStatus || !projectOwed.current) return;
     projectOwed.current = false;
@@ -497,16 +345,7 @@ function App() {
     if (session.role !== 'submitter' || last.csrf !== session.csrf || last.projects === projects) return;
     const allowed = new Set(session.repositories);
     const visible = (row: Thread) => !row.project || allowed.has(row.project);
-    setThreadReads(rows => rows.filter(row => visible(row.thread)));
-    setProjectThreads(rows => rows.filter(visible));
-    void refreshThreads();
-    if (boardScope === 'project') void loadProjectThreads();
-    else {
-      // A read started in Everyone before switching to Mine must not restore closed projects.
-      projectRead.current++;
-      projectBusy.current = false;
-      setProjectStatus('');
-    }
+    lists.dropClosed(visible);
     if (thread && !visible(thread)) {
       setUnavailable(thread.id);
       setThread(null);
@@ -528,10 +367,6 @@ function App() {
     setNewRequest(false);
   }, [newRequest, route, hash, fullPage, session.authenticated]);
 
-  function chooseScope(scope: 'mine' | 'project') {
-    setBoardScope(scope);
-    if (scope === 'project') void loadProjectThreads(false);
-  }
 
   async function inspectThread(id: string, selection?: { id: string }, quiet = false): Promise<boolean> {
     const generation = threadMutationGeneration.current;
@@ -941,7 +776,6 @@ function App() {
   useAnnounce(route === 'inbox' && !inbox.inboxError && !inbox.rows && 'Loading Inbox', 'polite', 1000);
   useAnnounce(route === 'workbench' && !!threadLoading && !threads.length && 'Loading tickets', 'polite', 1000);
 
-  const [imported, setImported] = useState(false);
   if (sessionLoaded && session.authenticated && session.must_change_password)
     return <ChoosePasswordPage csrf={session.csrf || ''} known={session.starting_password_known === true} onChanged={() => void finishPasswordChange()} onSignOut={() => void logout()} />;
   if (!sessionLoaded) return <EntryLoading>Opening Factory…</EntryLoading>;
