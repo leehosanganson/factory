@@ -39,11 +39,11 @@ export function useTicketTasks(review: OwnerProps) {
   const [readError, setReadError] = useState('');
   const [error, setError] = useState('');
   const [form, setForm] = useState<Form>();
-  // Forms left after they were sent, until the server says they are saved: their words and their request come back.
+  // Forms left for another task, or closed before the server said they are saved: their words and their request come back.
   const unsaved = useRef(new Map<string | undefined, Form>());
   // The same task opened again keeps what was typed, unless somebody changed the task since.
   const openForm = (task?: Task, timing?: boolean) => {
-    if (form?.sent) unsaved.current.set(form.task?.id, form);
+    if (form?.text.trim()) unsaved.current.set(form.task?.id, form);
     setForm(f => {
       const typed = [f, unsaved.current.get(task?.id)].find(old => old && old.task?.id === task?.id && old.task?.revision === task?.revision) ?? {
         text: task?.text ?? '', who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '',

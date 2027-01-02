@@ -277,3 +277,19 @@ for (const outcome of ['lost', 'refused']) test(`a ${outcome} add gives its word
   await button(page, 'Add a task').click();
   await expect(field).toHaveValue('');
 });
+
+test('words typed for a new task wait while another task is opened, and Cancel drops them', async ({ page }) => {
+  await open(page, route => route.fulfill({ json: { tasks: [first, second] } }));
+  await button(page, 'Add a task').click();
+  const field = page.getByPlaceholder('Task', { exact: true });
+  await field.fill('Keep this');
+  await button(page, 'Options for Find hotels').click();
+  await button(page, 'Edit task').click();
+  await expect(field).toHaveValue('Find hotels');
+  await button(page, 'Cancel').click();
+  await button(page, 'Add a task').click();
+  await expect(field).toHaveValue('Keep this');
+  await button(page, 'Cancel').click();
+  await button(page, 'Add a task').click();
+  await expect(field).toHaveValue('');
+});
