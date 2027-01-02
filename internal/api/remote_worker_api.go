@@ -434,6 +434,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 			worker.briefs = request.AgentBriefs
 			worker.handIn = request.HandIn && request.ThreadSessions
 			worker.noPublish = r.Header.Get("Factory-No-Publish") == "1"
+			worker.ticketTasks = request.ThreadSessions && r.Header.Get("Factory-Ticket-Tasks") == "1"
 			worker.ticketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 			worker.deliveryBoot = ""
 			worker.secretCheck = false
@@ -510,6 +511,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 	folders.Sandboxed = request.Sandboxed
 	folders.HandIn = request.HandIn && request.ThreadSessions
 	folders.TicketFiles = request.ThreadSessions && r.Header.Get("Factory-Ticket-Files") == "1"
+	folders.TicketTasks = request.ThreadSessions && r.Header.Get("Factory-Ticket-Tasks") == "1"
 	folders.TicketSteps = request.ThreadSessions && r.Header.Get("Factory-Ticket-Steps") == "1"
 	h.harness.mu.Lock()
 	folders.NoPublish = r.Header.Get("Factory-No-Publish") == "1"

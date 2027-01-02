@@ -367,6 +367,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Return-Files", "1")
 		req.Header.Set("Factory-Criteria", "2")
+		req.Header.Set("Factory-Ticket-Tasks", "1")
 		if c.sandbox == nil {
 			req.Header.Set("Factory-Ticket-Steps", "1")
 		}

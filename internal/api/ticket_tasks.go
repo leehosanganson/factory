@@ -60,7 +60,7 @@ func (h *Handler) ticketTasks(tasks []restjobs.TicketTask) ticketTasks {
 	standings := restjobs.TaskStandings(tasks)
 	answer := ticketTasks{Tasks: []ticketTask{}}
 	for i, task := range tasks {
-		line := ticketTask{ID: task.ID, Text: task.Text, State: standings[i].State, WaitsFor: append([]string{}, task.WaitsFor...), OpenWaits: append([]string{}, standings[i].OpenWaits...),
+		line := ticketTask{Agent: task.Agent, ID: task.ID, Text: task.Text, State: standings[i].State, WaitsFor: append([]string{}, task.WaitsFor...), OpenWaits: append([]string{}, standings[i].OpenWaits...),
 			Result: task.Result, AddedBy: h.namedChanger(task.AddedBy, task.AddedByKind), AddedAt: task.AddedAt, Revision: task.Revision}
 		if task.Person != "" {
 			line.Person = &namedPerson{task.Person, h.PersonName(task.Person)}
@@ -148,7 +148,23 @@ func (h *Handler) readTicketTasks(c routeCall) {
 		writeJSON(c.w, http.StatusOK, h.pairTasks(thread))
 		return
 	}
-	writeJSON(c.w, http.StatusOK, h.ticketTasks(tasks))
+	list := h.ticketTasks(tasks)
+	if restjobs.HoldsThread(c.caller.ID, thread.Thread.Submitter, thread.Thread.Owner) {
+		for i := range list.Tasks {
+			task := &list.Tasks[i]
+			for _, job := range thread.Jobs {
+				if job.Line != task.ID {
+					continue
+				}
+				run := restjobs.TicketStep{Kind: "task", JobID: job.ID, State: job.Status, Agent: job.Request.Agent, Round: len(task.Runs) + 1}
+				if job.Status == restjobs.StatusQueued {
+					run.WaitReason = h.ticketStepWait(run, restjobs.ThreadRepository(thread))
+				}
+				task.Runs = append(task.Runs, run)
+			}
+		}
+	}
+	writeJSON(c.w, http.StatusOK, list)
 }
 
 // openTasks refuses what would finish a ticket before anything that cannot be undone. The store checks again under lock.

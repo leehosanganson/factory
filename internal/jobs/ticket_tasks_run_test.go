@@ -18,7 +18,7 @@ func (b *taskBook) agentTask(text, agent string, waits *[]string) {
 }
 func (b *taskBook) claim(worker, agent, key string) AttemptClaim {
 	b.t.Helper()
-	c, err := b.store.(*PostgresStore).ClaimRemoteAttemptWithFolders(b.t.Context(), key, worker, "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+	c, err := b.store.(*PostgresStore).ClaimRemoteAttemptWithFolders(b.t.Context(), key, worker, "boot", []string{"widget"}, FolderEligibility{TicketTasks: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
 	must(b.t, err)
 	return c
 }
@@ -186,8 +186,44 @@ func TestPostgresTaskRunLostAccess(t *testing.T) {
 	b.agentTask("build", "builder", nil)
 	b.try("alice", TaskChange{Do: "start"}, nil)
 	s.SetProjectPeople(ProjectPeople{IsEnabled: func(id string) bool { return id != "alice" }, IsAdmin: func(string) bool { return false }})
-	_, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "take", "worker", "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	_, err := s.ClaimRemoteAttemptWithFolders(t.Context(), "take", "worker", "boot", []string{"widget"}, FolderEligibility{TicketTasks: true}, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
 	if err != ErrNoQueuedJobs {
 		t.Fatalf("access lost: %v", err)
 	}
+}
+
+func TestPostgresTaskRunWorkers(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("build", "builder", nil)
+	b.agentTask("extend", "builder", nil)
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	policy := RemotePublicationPolicy{Provider: "github", Repository: "acme/widget", BaseBranch: "main"}
+	folders := FolderEligibility{TicketSteps: true, MovedAgents: []string{"builder"}, TicketStart: true, ReviewDestinations: map[string]RemotePublicationPolicy{"widget": policy}}
+	take := func(worker string) (AttemptClaim, error) {
+		return s.ClaimRemoteAttemptWithFolders(t.Context(), worker, worker, "boot", []string{"widget"}, folders, true, []string{"builder"}, []HarnessSelection{{Agent: "builder", Revision: 1, Provider: "local", Model: "test"}})
+	}
+	if _, err := take("old"); err != ErrNoQueuedJobs {
+		t.Fatalf("old worker took task: %v", err)
+	}
+	folders.TicketTasks = true
+	c, err := take("first")
+	must(t, err)
+	out := testDelivery(c.Job.ID)
+	for i := range 2 {
+		bound, err := s.BindRemotePublicationPolicy(c.Attempt, policy)
+		must(t, err)
+		if i == 1 {
+			if bound.Branch != out.Branch || bound.PullNumber != out.Number || bound.PreviousCommit != out.Commit {
+				t.Fatal("lost published branch")
+			}
+			out.Commit = strings.Repeat("b", 40)
+		}
+		must(t, s.RecordRemotePublicationCommit(c.Attempt, out.Commit))
+		must(t, s.FinishRemotePublicationAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "built"}, RemotePublicationResult{Outcome: &out}))
+		if i == 0 {
+			c, err = take("second")
+			must(t, err)
+		}
+	}
+	b.want("build done", "extend done")
 }
