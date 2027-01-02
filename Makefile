@@ -16,7 +16,7 @@ endif
 # The built dashboard and the packages that build it. Folders are listed too, so a deleted file counts as a change.
 # Go code built with GO_DASHBOARD does not compile without the dashboard.
 DASHBOARD = internal/web/assets/index.html
-DASHBOARD_SOURCES := $(shell find frontend/src frontend/public 2>/dev/null) $(addprefix frontend/,index.html package.json pnpm-lock.yaml tsconfig.json vite.config.ts dev-server.mjs)
+DASHBOARD_SOURCES := $(shell find frontend/src frontend/public 2>/dev/null) $(addprefix frontend/,index.html package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json vite.config.ts dev-server.mjs)
 NODE_MODULES = frontend/node_modules/.modules.yaml
 # pnpm and its one version come from "packageManager" in package.json, which corepack reads. Corepack is part of Node.js 24.
 INSTALL_FRONTEND = command -v pnpm >/dev/null || { echo 'Building the dashboard needs Node.js 24 and pnpm. With Node.js 24, run: mkdir -p ~/.local/bin && corepack enable --install-directory ~/.local/bin pnpm (that folder must be on your PATH; on NixOS, install the package pnpm instead). For the factory commands without the dashboard: go build -o bin/factory ./cmd/factory' >&2; exit 1; }; \
