@@ -108,6 +108,35 @@ func Scan(parent context.Context, pieces []Piece) Result {
 	}
 }
 
+type knownKey struct{}
+
+// WithKnown makes every Scan with the returned context also find these texts, each as a secret of no special kind.
+func WithKnown(parent context.Context, texts []string) context.Context {
+	return context.WithValue(parent, knownKey{}, texts)
+}
+
+// knownLines are the lines of text, from 0, with a known text that old does not have as often.
+func knownLines(known []string, text, old string) []int {
+	var lines []int
+	for _, secret := range known {
+		if secret == "" {
+			continue
+		}
+		had := strings.Count(old, secret)
+		for from := 0; ; {
+			at := strings.Index(text[from:], secret)
+			if at < 0 {
+				break
+			}
+			if had--; had < 0 {
+				lines = append(lines, strings.Count(text[:from+at], "\n"))
+			}
+			from += at + len(secret)
+		}
+	}
+	return lines
+}
+
 func check(ctx context.Context, pieces []Piece) Result {
 	r := Incomplete()
 	before := failures.Load()
@@ -116,6 +145,7 @@ func check(ctx context.Context, pieces []Piece) Result {
 		return r
 	}
 	remaining := MaxTotal
+	known, _ := ctx.Value(knownKey{}).([]string)
 	for _, p := range pieces {
 		remaining -= len(p.Text) + len(p.Old)
 		if remaining < 0 || len(p.Text) > MaxFile || len(p.Old) > MaxFile || ctx.Err() != nil {
@@ -127,11 +157,21 @@ func check(ctx context.Context, pieces []Piece) Result {
 				old[[2]string{m.RuleID, m.Match.Value}]++
 			}
 		}
+		pathFor := func() string {
+			path := safePath(p.Path)
+			if len(s.ScanString(p.Path)) > 0 || len(s.ScanString(path)) > 0 || len(knownLines(known, p.Path, "")) > 0 {
+				return "File name"
+			}
+			return path
+		}
+		found := map[int]bool{}
 		for _, m := range s.ScanString(p.Text) {
 			if key := [2]string{m.RuleID, m.Match.Value}; old[key] > 0 {
 				old[key]--
 				continue
 			}
+			line := max(1, m.Location.StartLine) - 1
+			found[line] = true
 			r.Total++
 			if len(r.Findings) == maxFindings {
 				continue
@@ -145,11 +185,17 @@ func check(ctx context.Context, pieces []Piece) Result {
 			case strings.HasSuffix(m.RuleID, "password"):
 				kind = "Password"
 			}
-			path := safePath(p.Path)
-			if len(s.ScanString(p.Path)) > 0 || len(s.ScanString(path)) > 0 {
-				path = "File name"
+			r.Findings = append(r.Findings, Finding{kind, pathFor(), max(1, p.First) + line})
+		}
+		for _, line := range knownLines(known, p.Text, p.Old) {
+			if found[line] {
+				continue // one finding for a value that a rule also knows
 			}
-			r.Findings = append(r.Findings, Finding{kind, path, max(1, p.First) + max(1, m.Location.StartLine) - 1})
+			found[line] = true
+			r.Total++
+			if len(r.Findings) < maxFindings {
+				r.Findings = append(r.Findings, Finding{"Secret", pathFor(), max(1, p.First) + line})
+			}
 		}
 	}
 	r.Checked = ctx.Err() == nil && before == failures.Load()

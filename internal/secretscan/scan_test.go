@@ -37,3 +37,25 @@ func TestScan(t *testing.T) {
 		t.Fatal("accepted oversized file")
 	}
 }
+
+func TestScanFindsKnownText(t *testing.T) {
+	const known = "made-up-value-of-this-computer"
+	ctx := WithKnown(t.Context(), []string{known, ""})
+	r := Scan(ctx, []Piece{
+		{Path: "new", First: 3, Text: "a\n" + known + "\n"},
+		{Path: "moved", Text: "b\n" + known, Old: known},
+		{Path: "twice", Text: known + "\n" + known, Old: known},
+		{Path: known + ".txt", Text: known},
+	})
+	want := []Finding{{"Secret", "new", 4}, {"Secret", "twice", 2}, {"Secret", "File name", 1}}
+	if !r.Valid() || r.Total != 3 || fmt.Sprint(r.Findings) != fmt.Sprint(want) {
+		t.Errorf("found %+v", r)
+	}
+	token := strings.Join([]string{"ghp_", "h1KsYv9BcM6GHu3jPe5TzRk2nQ7VxAb4Ww89"}, "")
+	if r := Scan(WithKnown(t.Context(), []string{token}), []Piece{{Path: "file", Text: token}}); r.Total != 1 || r.Findings[0].Kind != "GitHub token" {
+		t.Errorf("counted one value as %+v", r)
+	}
+	if !Scan(t.Context(), []Piece{{Path: "new", Text: known}}).Clean() {
+		t.Error("found a text that nobody named")
+	}
+}
