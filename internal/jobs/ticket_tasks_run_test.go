@@ -1,0 +1,82 @@
+package restjobs
+
+import (
+	"strings"
+	"testing"
+)
+
+func taskRunBook(t *testing.T) (*PostgresStore, *taskBook) {
+	s := postgresTicketStore(t)
+	s.db.SetMaxOpenConns(4)
+	thread, _, err := s.CreateTicketAs("start", "alice", Ticket{Task: "whole ticket", Repository: "widget", Owner: "bob", Sessions: true})
+	must(t, err)
+	return s, &taskBook{t: t, store: s, id: thread.Thread.ID}
+}
+func (b *taskBook) agentTask(text, agent string, waits *[]string) {
+	b.t.Helper()
+	b.try("alice", TaskChange{Do: TaskAdd, Text: &text, TaskAgent: &agent, WaitsFor: waits}, nil)
+}
+func (b *taskBook) claim(worker, agent, key string) AttemptClaim {
+	b.t.Helper()
+	c, err := b.store.(*PostgresStore).ClaimRemoteAttemptWithFolders(b.t.Context(), key, worker, "boot", []string{"widget"}, FolderEligibility{TicketSteps: true}, true, []string{agent}, []HarnessSelection{{Agent: agent, Revision: 1, Provider: "local", Model: "test"}})
+	must(b.t, err)
+	return c
+}
+func TestPostgresTaskRunOrder(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.agentTask("first", "builder", nil)
+	b.agentTask("second", "tester", b.ids())
+	start := TaskChange{Do: "start", Key: "begin"}
+	b.try("alice", start, nil)
+	if !b.try("alice", start, nil).Replayed {
+		t.Fatal("start ran twice")
+	}
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 1 {
+		t.Fatalf("started %d jobs", len(snap.Jobs))
+	}
+	c := b.claim("worker", "builder", "one")
+	if !strings.Contains(c.Job.Request.Task, "whole ticket") || !strings.Contains(c.Job.Request.Task, "first") {
+		t.Fatal(c.Job.Request.Task)
+	}
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Built it"}))
+	c = b.claim("worker", "tester", "two")
+	if !strings.Contains(c.Job.Request.Task, "Built it") || !strings.Contains(c.Job.Request.Task, "second") {
+		t.Fatal(c.Job.Request.Task)
+	}
+	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Checked it"}))
+	b.want("first done", "second done")
+	if b.task("second").Result != "Checked it" {
+		t.Fatal("lost reply")
+	}
+}
+func TestPostgresTaskRunConcurrent(t *testing.T) {
+	s, b := taskRunBook(t)
+	b.add("a", nil)
+	b.add("b", b.ids())
+	b.agentTask("both", "builder", nil)
+	b.try("alice", TaskChange{Do: "start"}, nil)
+	finish := func(task TicketTask) func() error {
+		return func() error {
+			change := TaskChange{Do: TaskComplete, ID: task.ID, Revision: task.Revision, Key: task.ID}
+			_, err := s.ChangeTicketTaskAs(b.id, "alice", false, change)
+			if err != nil {
+				return err
+			}
+			list, err := s.ChangeTicketTaskAs(b.id, "alice", false, change)
+			if !list.Replayed {
+				return ErrTaskConflict
+			}
+			return err
+		}
+	}
+	x, y := raceBlockers(finish(b.task("a")), finish(b.task("b")))
+	must(t, x)
+	must(t, y)
+	snap, err := s.GetThread(b.id)
+	must(t, err)
+	if len(snap.Jobs) != 1 {
+		t.Fatalf("queued %d jobs", len(snap.Jobs))
+	}
+}

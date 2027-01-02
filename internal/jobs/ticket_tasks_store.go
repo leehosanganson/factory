@@ -178,7 +178,7 @@ func changeTaskIn(actor string, change TaskChange, run func(actor string, change
 }
 
 func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
-	if change.TaskAgent != nil && *change.TaskAgent != "" {
+	if change.Do == TaskStart || change.TaskAgent != nil && *change.TaskAgent != "" {
 		return TaskList{}, ErrAgentTasks
 	}
 	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
@@ -188,10 +188,30 @@ func (s *SQLiteStore) ChangeTicketTaskAs(id, actor string, operator bool, change
 }
 
 func (s *PostgresStore) ChangeTicketTaskAs(id, actor string, operator bool, change TaskChange) (TaskList, error) {
-	return changeTaskIn(actor, change, func(actor string, apply func(context.Context, *sql.Tx, string) error) error {
-		_, err := s.changeThreadAs(id, actor, operator || change.Own, false, apply)
-		return err
+	actor, err := normalizePrincipalID(actor)
+	if err != nil {
+		return TaskList{}, err
+	}
+	hash, err := change.normalize()
+	if err != nil {
+		return TaskList{}, err
+	}
+	var list TaskList
+	_, err = s.changeThreadAs(id, actor, operator || change.Own, true, func(ctx context.Context, tx *sql.Tx, id string) error {
+		if err := changeTask(actor, hash, change, &list)(ctx, tx, id); err != nil || list.Replayed {
+			return err
+		}
+		if change.Do == TaskStart {
+			if len(list.Tasks) == 0 {
+				return ErrInvalidTransition
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE factory_threads SET tasks_started_by=$2,tasks_stopped=false WHERE id=$1`, id, actor); err != nil {
+				return err
+			}
+		}
+		return s.advanceTasks(ctx, tx, id, list.Tasks)
 	})
+	return list, err
 }
 
 // checkTasks refuses to finish a ticket with an open task. A merge is only put off: the last task finishes the ticket.

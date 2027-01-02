@@ -1754,6 +1754,16 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 		return errors.New("PostgreSQL job store unavailable")
 	}
 	defer tx.Rollback()
+	// Task edits take the admission lock before canceling a job. Match that order.
+	var taskRun bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_task_runs WHERE job_id=$1)`, a.JobID).Scan(&taskRun); err != nil {
+		return err
+	}
+	if taskRun {
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, postgresStoreMigrationLock+1); err != nil {
+			return err
+		}
+	}
 	// Match beginAttempt's job-then-ownership lock order, but do not require a
 	// live lease yet: an exact retry arrives after the first result releases it.
 	var replyJob, ticket, noPublish bool
@@ -1990,6 +2000,11 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 			return ErrInvalidInput
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE factory_job_verification_evidence SET evidence_json=$2 WHERE job_id=$1`, a.JobID, string(encoded)); err != nil {
+			return err
+		}
+	}
+	if taskRun {
+		if err := s.finishTask(ctx, tx, threadID, a.JobID, status, evidence); err != nil {
 			return err
 		}
 	}
