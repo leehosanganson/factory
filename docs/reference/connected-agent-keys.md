@@ -68,7 +68,7 @@ A key for one project acts as an ordinary user, also when its person is the admi
 | GitHub issue | The agent sees "GitHub issue" instead of the live title; a person reviews the report |
 | Backlog | `backlog` on `create_ticket` and `update_ticket`; only unstarted tickets that you own or nobody owns |
 | Criteria | Send the line's `revision` from `get_ticket`; a changed line is refused. Ticking all lines completes nothing |
-| Tasks | List, append, start, stop and retry [tasks](../features/tickets.md#tasks-in-a-ticket) |
+| Tasks | List, append, start, stop and retry [tasks](../features/ticket-tasks.md) |
 | `edit_page` | Makes a suggestion; no Inbox notice yet. Agents cannot see or add pictures |
 | Repeating event | Only the whole series can change |
 | Link to a ticket | Name its asset ID when you create a page or ticket. You must be able to change that ticket, or nothing is made |

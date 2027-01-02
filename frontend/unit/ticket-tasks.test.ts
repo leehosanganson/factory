@@ -12,6 +12,8 @@ const headings = (...tasks: Task[]) => taskGroups(tasks).map(g => g.heading);
 test('independent agents take turns and open waits determine the heading', () => {
   assert.deepEqual(headings(scout, guide, own), ['First', 'Next', 'After both']);
   assert.deepEqual(headings(scout, running, own), ['Now', 'Next', 'After both']);
+  // A task whose agent asks something is under way, not one that did not start.
+  assert.deepEqual(headings({ ...scout, runs: [{ job_id: '1', state: 'needs_answer' }] }, guide, own), ['Now', 'Next', 'After both']);
   assert.deepEqual(headings({ ...scout, state: 'done' }, running, { ...own, open_waits: ['b'] }), ['', 'Now', 'After Food']);
 });
 test('task actions respect waits, history, ownership and closed or paired tickets', () => {

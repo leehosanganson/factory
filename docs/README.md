@@ -33,7 +33,8 @@ Find a page by what you want to do. New to Factory? Read [Start with Factory](gu
 - [Note history](features/note-history.md): versions, restore, and results that clash.
 - [Notes and agents](features/agent-notes.md): hand over work, project memory, review a result.
 - [Dated notes](features/dated-notes.md): dates in a note, weekly digest, phone reminders.
-- [Tickets](features/tickets.md): runs, tasks and waiting for other tickets.
+- [Tickets](features/tickets.md): runs and waiting for other tickets.
+- [Tasks in a ticket](features/ticket-tasks.md): steps for people and agents in one ticket.
 - [Comments](features/comments.md): mentions, steer notes and agent replies.
 - [Goals](features/goals.md): group tickets and plan them with an agent.
 - [Calendar](features/calendar.md): events, who sees them, and limits.
