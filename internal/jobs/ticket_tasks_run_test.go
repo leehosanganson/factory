@@ -143,11 +143,75 @@ func TestPostgresTaskRunQuestion(t *testing.T) {
 	c := b.claim("worker", "builder", "one")
 	must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "What?", AwaitingAnswer: &AwaitingAnswer{Question: "What?"}}))
 	d := b.claim("worker", "builder", "two")
+	if !strings.Contains(d.Job.Request.Task, "Your task: next") || len(b.task("next").WaitsFor) != 0 {
+		t.Fatal("second run did not take the independent task")
+	}
 	must(t, s.FinishRemoteAttempt(d.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}))
 	snap, err := s.GetThread(b.id)
 	must(t, err)
 	if snap.Thread.Status != ThreadStatusNeedsAnswer {
 		t.Fatalf("lost question: %s", snap.Thread.Status)
+	}
+}
+
+func TestPostgresTaskRunAnswer(t *testing.T) {
+	for _, mode := range []string{"two questions", "busy", "stopped", "reader"} {
+		t.Run(mode, func(t *testing.T) {
+			s, b := taskRunBook(t)
+			b.agentTask("first", "builder", nil)
+			b.agentTask("next", "tester", b.ids())
+			b.try("alice", TaskChange{Do: TaskStart}, nil)
+			ask := func(c AttemptClaim) {
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "Which?", AwaitingAnswer: &AwaitingAnswer{Question: "Which?"}}))
+			}
+			first := b.claim("worker", "builder", "first")
+			ask(first)
+			next := b.claim("worker", "tester", "next")
+			if mode != "busy" {
+				ask(next)
+			}
+			if mode == "stopped" {
+				b.try("alice", TaskChange{Do: TaskStop}, nil)
+			}
+			comment := Comment{ThreadID: b.id, Author: "bob", Body: "Use blue", Key: "answer", CanStart: true}
+			if mode == "reader" {
+				comment.Author = "carol"
+				comment.CanStart = false
+			}
+			entry, err := s.AddComment(t.Context(), comment)
+			must(t, err)
+			replay, err := s.AddComment(t.Context(), comment)
+			must(t, err)
+			if replay.ID != entry.ID || replay.JobID != entry.JobID || (entry.JobID != "") != (mode == "two questions") {
+				t.Fatalf("wrong answer admission: %q, replay %q", entry.JobID, replay.JobID)
+			}
+			if mode == "reader" {
+				var wait string
+				must(t, s.db.QueryRow("SELECT tasks_wait FROM factory_threads WHERE id=$1", b.id).Scan(&wait))
+				if wait == "" {
+					t.Fatal("missing wait reason")
+				}
+			}
+			if mode == "reader" || mode == "stopped" {
+				b.try("alice", TaskChange{Do: TaskStart}, nil)
+			}
+			if mode == "busy" {
+				must(t, s.FinishRemoteAttempt(next.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}))
+			}
+			snap, err := s.GetThread(b.id)
+			must(t, err)
+			if len(snap.Jobs) != 3 || snap.Jobs[2].Line != snap.Jobs[0].Line || snap.Jobs[2].Line != b.task("first").ID || b.task("first").Revision != 2 {
+				t.Fatal("did not continue oldest question once")
+			}
+			resumed := b.claim("worker", "builder", "answer")
+			if !resumed.PriorWork || resumed.ThreadID != first.ThreadID || !strings.Contains(resumed.Job.Request.Task, comment.Body) {
+				t.Fatal("missing conversation or answer")
+			}
+			must(t, s.FinishRemoteAttempt(resumed.Attempt, StatusSucceeded, VerificationEvidence{Reply: "blue"}))
+			if b.task("first").Result != "blue" || b.task("first").State != TaskDone {
+				t.Fatal("answer did not finish the task")
+			}
+		})
 	}
 }
 

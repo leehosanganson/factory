@@ -72,7 +72,7 @@ func rewindTicketSteps(postgres bool) []string {
 		`ALTER TABLE factory_threads DROP COLUMN tasks_wait`,
 		`ALTER TABLE factory_threads DROP COLUMN tasks_stopped`,
 		`ALTER TABLE factory_threads DROP COLUMN tasks_started_by`,
-		`DELETE FROM ` + ledger + ` WHERE name LIKE '%task_runs.sql'`,
+		`DELETE FROM ` + ledger + ` WHERE name LIKE '%task_runs.sql' OR name LIKE '%task_answers.sql'`,
 	}, stmts...)
 }
 

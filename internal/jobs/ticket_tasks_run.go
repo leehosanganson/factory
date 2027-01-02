@@ -7,6 +7,41 @@ import (
 	"strings"
 )
 
+// Link the comment to the question even if this revision must wait for another
+// run or Start. Only an immediate admission belongs in the comment response.
+func (s *PostgresStore) answerTask(ctx context.Context, tx *sql.Tx, c Comment, question, entry string) (string, error) {
+	var task string
+	var revision int64
+	err := tx.QueryRowContext(ctx, `UPDATE factory_ticket_tasks k SET revision=k.revision+1 FROM factory_ticket_task_runs r
+ WHERE r.job_id=$1 AND r.task_id=k.id AND r.revision=k.revision AND k.thread_id=$2 AND k.agent<>'' AND k.state='open'
+ RETURNING k.id,k.revision`, question, c.ThreadID).Scan(&task, &revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE factory_ticket_task_runs SET answer_id=$1 WHERE job_id=$2`, entry, question); err != nil {
+		return "", err
+	}
+	if !c.CanStart {
+		return "", waitForTaskStarter(ctx, tx, c.ThreadID)
+	}
+	tasks, err := readTasks(ctx, tx, c.ThreadID)
+	if err != nil {
+		return "", err
+	}
+	if err = s.advanceTasks(ctx, tx, c.ThreadID, tasks, c.Author); err != nil {
+		return "", err
+	}
+	var job string
+	err = tx.QueryRowContext(ctx, `UPDATE factory_thread_entries e SET job_id=r.job_id FROM factory_ticket_task_runs r WHERE e.id=$1 AND r.task_id=$2 AND r.revision=$3 RETURNING r.job_id`, entry, task, revision).Scan(&job)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return job, err
+}
+
 // Both admission and the ticket are locked. Each revision gets at most one
 // attempt: a failed run or a question must not become an automatic retry.
 func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string, tasks []TicketTask, actor string) error {
@@ -81,6 +116,19 @@ func (s *PostgresStore) advanceTasks(ctx context.Context, tx *sql.Tx, id string,
 			if prior.State == TaskDone && prior.Result != "" {
 				prompt.WriteString("\nCompleted: " + prior.Text + "\nResult: " + prior.Result)
 			}
+		}
+		var answer string
+		err = tx.QueryRowContext(ctx, `SELECT e.body FROM factory_ticket_task_runs r JOIN factory_thread_entries e ON e.id=r.answer_id WHERE r.task_id=$1 AND r.revision=$2`, task.ID, task.Revision-1).Scan(&answer)
+		if err == nil {
+			line := current.inLine(task.ID)
+			if len(line.Jobs) > 0 {
+				if evidence := line.Jobs[len(line.Jobs)-1].Verification; evidence != nil && evidence.AwaitingAnswer != nil {
+					prompt.WriteString("\nQuestion: " + evidence.AwaitingAnswer.Question)
+				}
+			}
+			prompt.WriteString("\nAnswer: " + answer)
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
 		}
 		req := ticketRequest(ThreadRepository(current), prompt.String(), task.Agent)
 		req.line = task.ID

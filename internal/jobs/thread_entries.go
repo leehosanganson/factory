@@ -468,7 +468,9 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if !errors.Is(err, sql.ErrNoRows) {
 		return ThreadEntry{}, err
 	}
-	if postgres && c.CanStart {
+	review := c.review(snapshot)
+	var question string
+	if postgres && (c.Stop || !c.RecordOnly && !c.NoStart && c.SteerJobID == "") {
 		// An ordinary comment must not bypass task order or restart stopped work.
 		var planned bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT FROM factory_ticket_tasks WHERE thread_id=$1 AND state='open' AND agent<>'')`, c.ThreadID).Scan(&planned); err != nil {
@@ -479,6 +481,14 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 				return ThreadEntry{}, ErrCannotStart
 			}
 			c.NoStart = true
+			if snapshot.Thread.Status == ThreadStatusNeedsAnswer {
+				jobs := snapshot.Current().Jobs
+				if len(jobs) > 0 && jobs[len(jobs)-1].AwaitingAnswer() {
+					question = jobs[len(jobs)-1].ID
+				}
+			} else {
+				review = nil
+			}
 		}
 	}
 	if c.SteerJobID != "" {
@@ -494,7 +504,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if err != nil {
 		return ThreadEntry{}, err
 	}
-	if err := reviewIssueTx(ctx, tx, c.ThreadID, c.review(snapshot)); err != nil {
+	if err := reviewIssueTx(ctx, tx, c.ThreadID, review); err != nil {
 		return ThreadEntry{}, err
 	}
 	if request != nil {
@@ -515,7 +525,13 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 	if err != nil {
 		return ThreadEntry{}, err
 	}
-	if request == nil && entry.Kind == "comment" && c.Reply != nil && entry.mentionsAgent() {
+	if question != "" {
+		entry.JobID, err = store.(*PostgresStore).answerTask(ctx, tx, c, question, entry.ID)
+		if err != nil {
+			return ThreadEntry{}, err
+		}
+	}
+	if question == "" && request == nil && entry.Kind == "comment" && c.Reply != nil && entry.mentionsAgent() {
 		if err := admitReplyTx(ctx, store, tx, config, snapshot, &entry, c.Reply, postgres); err != nil {
 			return ThreadEntry{}, err
 		}
