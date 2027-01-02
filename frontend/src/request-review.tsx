@@ -30,7 +30,6 @@ import { personTurn, TurnFace } from './turn';
 import type { DiscussionProps } from './discussion';
 import { TaskControls, TicketTaskList } from './ticket-tasks';
 import { useTicketTasks } from './use-ticket-tasks';
-import { taskState } from './task-list';
 import { agentLabel, threadAgentLabel, type AgentChoice } from './agent-field';
 import type { FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
@@ -432,7 +431,7 @@ export function RequestReview(props: ReviewProps) {
       {ticketAssets.section}
     </div>
   );
-  const asked = tasks.tasks.find(t => taskState(t) === 'needs_answer');
+  const asked = tasks.tasks.find(t => t.runs?.some(run => run.job_id === latest?.id));
   const frame = { taskTurn, asking: asked?.agent && `${agentLabel(assign.agents, asked.agent)} · ${asked.text}`, heading: <>{heading}{updated}</>, side, details };
   return (
     <div className="thread-result" ref={ticket}>

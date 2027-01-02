@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { announce, useAnnounce } from './announcer';
+import { agentValue, personValue } from './assignee-picker';
 import { api, idempotency, type ApiError } from './api';
 import { Writes } from './optimistic';
 import { active, finished, mine, taskState, type Access, type Change, type Task, type TaskList } from './task-list';
 import type { OwnerProps } from './request-review';
 
 type Operation = 'add' | 'edit' | 'complete' | 'remove' | 'skip' | 'reopen' | 'retry' | 'start' | 'stop';
+// The open form lives here, not in the list, so its text outlives a list that is drawn again elsewhere.
+export type Form = { key: string; task?: Task; timing?: boolean; text: string; who: string; waits: string[] };
 type Pending = { op: Operation; tasks: Task[] };
 
 function preview(tasks: Task[], op: Operation, task: Task | undefined, change: Change, review: OwnerProps): Task[] {
@@ -35,6 +38,11 @@ export function useTicketTasks(review: OwnerProps) {
   const retried = useRef(new Map<string, { revision: number; job?: string }>());
   const [readError, setReadError] = useState('');
   const [error, setError] = useState('');
+  const [form, setForm] = useState<Form>();
+  const openForm = (task?: Task, timing?: boolean) => setForm({ key: idempotency(), task, timing, text: task?.text ?? '',
+    who: task?.agent ? agentValue(task.agent) : task?.person ? personValue(task.person.id) : '', waits: task?.waits_for ?? tasks.map(t => t.id) });
+  // An answer that comes late belongs to the form that asked, not to a form opened since.
+  const changeForm = (key: string, change?: Partial<Form>) => setForm(f => f?.key !== key ? f : change && { ...f, ...change });
   useAnnounce(error || readError, 'assertive');
   const [writes] = useState(() => new Writes<Pending>());
   const [pending] = useSyncExternalStore(writes.subscribe, writes.snapshot);
@@ -119,6 +127,6 @@ export function useTicketTasks(review: OwnerProps) {
       return false;
     }
   }
-  return { tasks, access, mineNow, hasList, pair, loading: list === undefined && !readError, loaded: !!list, open: open.length, busy: !!pending, action, send, error, readError, reload, wait: list?.wait_reason };
+  return { form, openForm, changeForm, tasks, access, mineNow, hasList, pair, loading: list === undefined && !readError, loaded: !!list, open: open.length, busy: !!pending, action, send, error, readError, reload, wait: list?.wait_reason };
 }
 export type TicketTasks = ReturnType<typeof useTicketTasks>;

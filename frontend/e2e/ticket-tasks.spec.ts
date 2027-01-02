@@ -1,6 +1,6 @@
 import { type Page, type Route } from '@playwright/test';
 import { expect, test } from './fixture.js';
-import { openReview, requestID, review, result } from './review-mock.js';
+import { openReview, review, result } from './review-mock.js';
 
 const path = '**/ui/api/v1/threads/*/tasks**';
 const by = { id: 'scout', kind: 'agent', name: 'Scout' };
@@ -162,7 +162,7 @@ for (const closed of [false, true]) test(`no actions for ${closed ? 'completed t
 });
 
 test('a question names its task, which is under way', async ({ page }) => {
-  await page.route(path, route => route.fulfill({ json: { tasks: [{ ...first, runs: [{ state: 'needs_answer', job_id: requestID }] }, second] } }));
+  await page.route(path, route => route.fulfill({ json: { tasks: [{ ...first, runs: [{ state: 'needs_answer', job_id: 'run-1' }] }, second] } }));
   await openReview(page, { thread: { ...ticket, status: 'needs_answer' }, jobs: [result({ reply: '', awaiting_answer: { question: 'Which district?' } })] });
   const list = review(page).getByRole('region', { name: 'Tasks' });
   await expect(list.locator('.task-group').first()).toHaveText('Now');
@@ -171,7 +171,7 @@ test('a question names its task, which is under way', async ({ page }) => {
   await expect(review(page).getByPlaceholder('Your answer')).toBeVisible();
 });
 
-test('the options button closes its menu, and a form stays when the ticket is completed', async ({ page }) => {
+test('the options button closes its menu, and a form stays when the ticket is given away', async ({ page }) => {
   await page.route(path, route => route.fulfill({ json: { tasks: [first, second] } }));
   const mock = await openReview(page, { thread: ticket, jobs: [] });
   const options = button(page, 'Options for Find hotels');
@@ -196,8 +196,34 @@ test('the options button closes its menu, and a form stays when the ticket is co
   await button(page, 'Add a task').click();
   const field = page.getByPlaceholder('Task', { exact: true });
   await field.fill('Keep this');
-  mock.thread = { ...mock.thread, completed_at: '2026-01-01T00:00:00Z' };
-  await expect(review(page)).toContainText('You can no longer change these tasks.', { timeout: 12000 });
+  mock.readOnly = true;
+  mock.thread = { ...mock.thread, mine: false, title: 'Given away' };
+  await expect(review(page)).toContainText('Given away', { timeout: 12000 });
+  await expect(review(page)).toContainText('You can no longer change these tasks.');
   await expect(field).toHaveValue('Keep this');
   await expect(button(page, 'Add')).toBeDisabled();
+});
+
+test('a late answer to an add leaves the next form alone', async ({ page }) => {
+  let answer = () => {};
+  let saved = false;
+  const waiting = new Promise<void>(done => { answer = done; });
+  await open(page, async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { tasks: saved ? [first, second] : [first] } });
+    await waiting;
+    saved = true;
+    return route.fulfill({ status: 201, json: { tasks: [first, second] } });
+  });
+  await button(page, 'Add a task').click();
+  const field = page.getByPlaceholder('Task', { exact: true });
+  await field.fill('Find restaurants');
+  await field.press('Enter');
+  await expect(field).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveCount(0);
+  answer();
+  await button(page, 'Add a task').click();
+  await field.fill('Keep this');
+  await expect(review(page).locator('.task-row')).toHaveCount(2);
+  await expect(field).toHaveValue('Keep this');
 });
