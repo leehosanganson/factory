@@ -12,7 +12,7 @@ import (
 // Reserve the key before Put, outside the file store call. A retry can write
 // only the same bytes. A reservation blocks completion until Put succeeds.
 func (s *PostgresStore) ReserveProposalPicture(ctx context.Context, a AttemptHandle, upload string, file NoteFile) (key string, stored bool, err error) {
-	err = s.workingNotes(ctx, a, func(tx *sql.Tx, notebook string) error {
+	err = s.lockWorkingNotes(ctx, a, `UPDATE`, func(tx *sql.Tx, notebook string) error {
 		if err := rejectReplyWrite(ctx, tx, a.JobID); err != nil {
 			return err
 		}
@@ -36,6 +36,9 @@ func (s *PostgresStore) ReserveProposalPicture(ctx context.Context, a AttemptHan
 		file.Kind = NotePicture
 		if file.checkRoom(names) != nil {
 			return ErrNoteResult
+		}
+		if err := preventImportUndo(ctx, tx, notebook); err != nil {
+			return err
 		}
 		key = newNoteID()
 		result, err := tx.ExecContext(ctx, `INSERT INTO factory_note_proposal_pictures(object_key,job_id,generation,upload,name,size_bytes,sha256,changed_us)
