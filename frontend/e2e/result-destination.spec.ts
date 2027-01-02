@@ -15,7 +15,7 @@ const created = '2026-01-01T12:00:00Z';
 const threadID = 'result-path-thread';
 const jobID = 'result-path-job';
 const repositories = ['local', 'shop', 'site', 'blog', 'notes'];
-const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : name;
+const projectLabel = (name: string) => name === 'local' ? 'Practice project (empty)' : name === 'notes' ? 'Notes' : name;
 const pullRequestLine = 'Factory will open a pull request for you to review.';
 const folderLine = 'The result waits for your approval before anything in this project changes.';
 const downloadLine = "No pull request: you'll download the changed files from the result.";
@@ -91,7 +91,7 @@ test('Project supports keyboard selection and submits the chosen alias', async (
   const project = form.getByLabel('Project', { exact: true });
   await project.press('ArrowDown');
   await page.keyboard.press('End');
-  await expect(page.getByRole('option', { name: /notes/ })).toBeFocused();
+  await expect(page.getByRole('option', { name: 'Notes', exact: true })).toBeFocused();
   await page.keyboard.press('Home');
   await expect(page.getByRole('option', { name: /Practice project/ })).toBeFocused();
   await page.keyboard.press('ArrowDown');

@@ -476,6 +476,41 @@ func TestPostgresHandInOfAFolderNotebook(t *testing.T) {
 	}
 }
 
+// After a restart nobody knows yet that the folder of a reply is a private notebook. Its note waits for the Worker's
+// report instead of going to the main notebook of the project, which more people open.
+func TestPostgresHandInWaitsToKnowTheFolder(t *testing.T) {
+	test := newHandInTest(t)
+	if err := test.store.CreateNotebook(t.Context(), "shared", "Shared"); err != nil {
+		t.Fatal(err)
+	}
+	if err := test.store.ChangeProjectGroups(t.Context(), "admin", func(ctx context.Context, tx *restjobs.ProjectGroupTx) error {
+		groups, err := tx.StoredProjectGroups(ctx)
+		if err != nil {
+			return err
+		}
+		return errors.Join(tx.PlaceFolder(ctx, "shared", groups[0].ID, false), tx.ChooseMain(ctx, groups[0].ID, "shared"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	test.h.keepNotebooksIn(test.store)
+	person := test.h.backgroundViewer("alice", test.h.accessReader())
+	reply := &restjobs.VerificationEvidence{Checks: []restjobs.VerificationCheck{}, Limitations: []string{}}
+	home := func(folder string) (string, error) { return test.h.noteHome(t.Context(), person, folder, reply) }
+
+	folders := test.h.folders
+	test.h.folders = &folderRegistry{configured: true}
+	if notebook, err := home("plan"); err == nil {
+		t.Errorf("the note goes to %q before a Worker has reported the folder", notebook)
+	}
+	test.h.folders = folders
+	if notebook, err := home("plan"); err != nil || notebook != "plan" {
+		t.Errorf("after the report: %q %v", notebook, err)
+	}
+	if notebook, err := home("widget"); err != nil || notebook != "shared" {
+		t.Errorf("a reply on code: %q %v", notebook, err)
+	}
+}
+
 func TestPostgresHandInRetryChecksOriginalNotebook(t *testing.T) {
 	test := newHandInTest(t)
 	claim, _ := test.run()

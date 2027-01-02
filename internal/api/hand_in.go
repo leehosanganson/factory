@@ -260,6 +260,24 @@ func (h *Handler) workedOnNotebook(ctx context.Context, folder string, evidence 
 	return h.notebookResult(restjobs.Snapshot{Request: restjobs.Request{Repository: folder}, Verification: evidence}), nil
 }
 
+// noteHome is the notebook that takes the note of a run on folder. A run on a notebook keeps its note there, because the
+// main notebook of the project may be open to more people. So while nobody knows what the folder is, as after a restart
+// and before the Workers have reported, there is no answer: a reply does not say itself what it worked on.
+func (h *Handler) noteHome(ctx context.Context, person viewer, folder string, evidence *restjobs.VerificationEvidence) (string, error) {
+	if worked, err := h.workedOnNotebook(ctx, folder, evidence); err != nil || worked {
+		return folder, err
+	}
+	projects, _ := h.knownProjects()
+	at := slices.IndexFunc(projects, func(project knownProject) bool { return project.alias == folder })
+	if at < 0 {
+		return "", errProjectsUnavailable
+	}
+	if projects[at].notebook {
+		return folder, nil
+	}
+	return person.noteNotebook(ctx, folder)
+}
+
 // agentCreditName is an agent's label without the marks that the credit of a ticket and of a note cannot hold.
 func agentCreditName(label string) string {
 	name := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
@@ -320,12 +338,7 @@ func (r *handInRun) ticket(ctx context.Context, position int, title, body string
 }
 
 func (r *handInRun) note(ctx context.Context, position int, head, title, body string) (string, error) {
-	// The note of a run on a notebook stays there. The main notebook of the project may be open to more people.
-	notebook := r.folder
-	worked, err := r.h.workedOnNotebook(ctx, r.folder, r.evidence)
-	if err == nil && !worked {
-		notebook, err = r.person.noteNotebook(ctx, r.folder)
-	}
+	notebook, err := r.h.noteHome(ctx, r.person, r.folder, r.evidence)
 	if err != nil {
 		return "", err
 	}

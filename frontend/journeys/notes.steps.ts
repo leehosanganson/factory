@@ -119,6 +119,7 @@ When('I load the page again', async ({ page }) => {
   await page.reload();
   await expect(pageText(page)).toBeVisible();
 });
+Then('the note is in {string}', ({ page }, name: string) => expect(page.getByRole('main').getByRole('link', { name: 'Back to pages', exact: true })).toHaveText(name));
 Then('{string} is in the list of projects', async ({ page }, name: string) => {
   const list = page.getByRole('navigation').getByRole('link', { name, exact: true });
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'More', exact: true }).click();

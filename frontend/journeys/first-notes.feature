@@ -10,6 +10,7 @@ Feature: Write before an agent is set up
     And I add the line "Water the basil every day."
     And I load the page again
     Then the note says "Water the basil every day."
+    And the note is in "Garden"
     And "Garden" is in the list of projects
     When I open the Board
     And I find the note "Welcome" by the word "basil"
