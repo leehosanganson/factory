@@ -1,6 +1,6 @@
 # Design tools
 
-Commands that draw the screens of Factory. The rules for when you need a design are in [Contributing](../../CONTRIBUTING.md#issues).
+[Contributing](../../CONTRIBUTING.md#issues) says when you need a design.
 
 ## Set up
 
@@ -21,7 +21,7 @@ Records any scenario of [`frontend/journeys`](../../frontend/journeys) from the 
 pnpm run journey "Approve after the fix" --out /tmp/today
 ```
 
-The words are part of a scenario's name, or its tag. For each window size you get:
+The words are part of a scenario's name, or a tag, and must match exactly one scenario. For each window size you get:
 
 | File | Holds |
 | --- | --- |

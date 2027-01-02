@@ -13,7 +13,7 @@ Put `~/.local/bin` on your `PATH`. On NixOS that program does not run: install t
 
 ## Change a package
 
-1. Run `make vulncheck` before you change packages or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) and `pnpm audit --audit-level=high`; CI runs it too.
+1. Run `make vulncheck` before you change packages or the Go version. It runs [govulncheck](https://go.dev/doc/security/vuln/) and `pnpm audit --audit-level=high` in `frontend/` and `e2e/`, not in `agent-tools/`. CI runs it too.
 2. Edit `package.json` and run `pnpm install`, or run `pnpm update <name>`. Commit the lock file with it: `make` and CI stop when it does not fit.
 3. An install script runs only when `allowBuilds` in `pnpm-workspace.yaml` names its package, and the install stops at one that is not listed. Read the script before you allow it.
 4. Update the files that follow from the change:

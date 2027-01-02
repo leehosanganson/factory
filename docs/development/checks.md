@@ -1,7 +1,5 @@
 # Tests and checks
 
-What to run on your computer, and what GitHub runs for a pull request.
-
 ## On your computer
 
 | Command | Does |
@@ -25,7 +23,7 @@ Make divides Go tests over your cores and leaves one free; `FACTORY_TEST_PROCESS
 
 ### How test-changed chooses
 
-It compares the working tree with the merge base of `origin/main` and `HEAD`, or reads the NUL-separated list `FACTORY_CHANGED_FILES`. It fails when the history is missing: fetch first. It installs nothing.
+It compares the working tree with the merge base of `origin/main` and `HEAD`, or reads NUL-separated paths from the file that `FACTORY_CHANGED_FILES` names. It fails when the history is missing: fetch first. It installs nothing.
 
 | Changed | Runs |
 | --- | --- |
@@ -34,7 +32,7 @@ It compares the working tree with the merge base of `origin/main` and `HEAD`, or
 | `go.mod`, `go.sum` | All Go packages |
 | Go file in `internal/api`, `internal/jobs`, `internal/server/runtime`, `internal/web`, `internal/worker/runtime`, `cmd/factory` | Changed and matching test files only; without a match, it builds the package and its tests |
 | SQL migration | Also the tests about migrations or that file |
-| Files with the tags `dashboard` or `e2efake` | `go vet` with the tag |
+| Files with the tags `dashboard` or `e2efake` | `go vet` with the tag; without the built web app, some are checked only on GitHub |
 | `frontend/` | Node unit tests, if `frontend/node_modules` exists |
 | Ordinary documents | Nothing |
 
@@ -46,7 +44,7 @@ A pull request, also a draft, runs the tests its files can affect and publishes 
 
 | Changed files | Checks |
 | --- | --- |
-| Ordinary `.md` files only | Format and **CI result**. Documents that tests read or the app embeds still run their checks |
+| Ordinary `.md` files only | The checks that always run: format, authors, known vulnerabilities, documentation, **CI result**. Documents that tests read or the app embeds run more |
 | A page in `workers/` | Build. A changed `worker.json` runs the server checks too |
 | Server only (`internal/`, `cmd/`) | Build, Go, PostgreSQL, sandbox, journeys, end-to-end, and the browser tests that read real answers |
 | Web app only (`frontend/src/` and its tests) | Build, all browser tests, journeys, end-to-end |
@@ -57,10 +55,11 @@ A pull request, also a draft, runs the tests its files can affect and publishes 
 **Changed browser tests, five times** runs each browser test you add or change five times on a slowed page, except journeys, sign-in tests and picture tests. To repeat it in `frontend/` after `make build`:
 
 ```sh
-FACTORY_E2E_SLOWDOWN=4 pnpm run test:e2e:main --repeat-each=5 --retries=0 $(node e2e/changed-tests.mjs origin/main)
+node e2e/changed-tests.mjs origin/main
+FACTORY_E2E_SLOWDOWN=4 pnpm run test:e2e:main --repeat-each=5 --retries=0 <the printed tests>
 ```
 
-When `changed-tests.mjs` prints nothing, there is nothing to repeat. When a check fails twice for the same reason, repair the cause before other work.
+Stop when the first command prints nothing: without names, the second runs every browser test. When a check fails twice for the same reason, repair the cause before other work.
 
 ## Awkward samples
 

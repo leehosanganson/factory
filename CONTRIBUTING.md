@@ -15,10 +15,10 @@ Keep one row per requirement in the issue or plan and carry it into the pull req
 1. **Show the value.** Read the project decisions you may see and cite those that apply. Say who needs what and why. Compare mock-ups, agree on one and put it in the [issue](#issues).
 2. **Write the journeys.** Turn each user story into an [executable scenario](frontend/journeys). List what each screen needs from the server.
 3. **Plan.** Agree on example requests, responses, permissions, failures, storage, migration and rollback. Map each requirement to a test and a slice of work. Name dependencies and file owners before delegating.
-4. **Build.** Start with a failing test where feasible. Contributors work in separate worktrees with the agreed examples and checks; keep coupled work together. Update the [API description](docs/openapi/rest-api-v1.json).
+4. **Build.** Start with a failing test where feasible. Contributors work in separate worktrees with the agreed examples and checks; keep coupled work together. The lead joins the changes, replaces sample answers with the real server and updates the [API description](docs/openapi/rest-api-v1.json).
 5. **Test locally.** Run `make test-changed`, `make build`, the issue's journeys and the affected browser tests. Try success and failure in the real app. A skipped test is not a pass.
 6. **Deliver when authorised.** One coherent change per commit, with its tests and documentation. Check that GitHub ran the applicable suites for the current head; investigate unexpected skips. A draft for CI is not ready for review.
-7. **Review.** Give an independent reviewer the whole diff, the criteria and the real test logs. Correct, retest and review the new head again. Stop on cancellation, missing authority or a bounded wait, and report what remains. Ready for review is not permission to merge. After an authorised merge, verify the result and propose reusable decisions with their source and scope; never save secrets or a raw transcript.
+7. **Review.** Give an independent reviewer the whole diff, the criteria and the real test logs. Check the pull request for conflicts, comments and open threads. Correct, retest and review the new head before you mark it ready. Stop on cancellation, missing authority or a bounded wait, and report what remains. Ready for review is not permission to merge. After an authorised merge, verify the result and propose reusable decisions with their source and scope; never save secrets or a raw transcript.
 
 ## Issues
 
@@ -34,7 +34,7 @@ Keep one row per requirement in the issue or plan and carry it into the pull req
 | New or substantially changed screen | A frame in the [design file](docs/development/design-tools.md#design-file), linked by revision; then a rough draft in the app, on a branch that is never merged, [recorded as a journey](docs/development/design-tools.md#write-a-journey-down). Settle differences between the two before building |
 | Small change in an existing screen (a label, a gap) | One picture and one visible check, in the ticket or the pull request. No issue, draft or film. The design check is a comment there |
 | No screen | The command and its output, or the request and its answer |
-| A fault, a question, work nobody sees | No design. Say what happens, what should happen and how to repeat it. A repair that changes the screen is a small change |
+| A fault, a question, work nobody sees | No design. Say what happens, what should happen and how to repeat it. A repair that changes what people see or do follows the row of its size |
 
 Draw with the parts, colours and sizes of the app, sample data and the [style of Factory](docs/ux/taste.md). With permission to publish, put the files on the `mock-ups` branch in a folder named after the issue, and link them by commit: `https://raw.githubusercontent.com/leehosanganson/factory/<commit>/<issue>/<size>/journey.png`. That branch is never merged.
 
@@ -60,7 +60,7 @@ When a screen in the [README](README.md) changes, [make its pictures and films a
 
 ### Every requirement keeps a test
 
-- **Each check of a user story has an automated test** that does what the person does.
+- **Each check of a user story has an automated test** that does what the person does and checks the promised result.
 - **Prefer one [journey](frontend/journeys) over many small screen tests.** Put rules in quick unit tests. Add a browser test in `frontend/e2e/` only for what neither can see, such as layout and focus. Tests for access, lost data and accessibility always stay.
 - **Mark a journey with its issue:** `@issue-<number>` above the scenario or feature. Change the journey when a change alters what people do.
 - **Do not weaken or remove a test to make a change pass.** If the requirement changed, say so in the issue first, and name both in the pull request.
@@ -88,7 +88,7 @@ Write for a technical reader in a hurry. The [index](docs/README.md) lists every
 
 ## Pull requests
 
-Bring the branch up to date with its target and resolve conflicts before you ask for review. Start as a draft if you want CI first.
+Before you open a pull request, update the branch from its target, resolve conflicts and run the affected checks again. Repeat when the target moves a lot. Start as a draft if you want CI first.
 
 **Title:** `type(slice): description #PRNUM`, for example `feat(rest-client): support job cancellation #123`. Types: `feat`, `fix`, `docs`, `refactor`, `perf`, `build`, `ci`, `chore`, `style`, `revert`; not `test`. Add `!` for a breaking change. The slice is in lower case. The number is the pull request's own, so add it right after opening. Dependabot needs no number.
 
@@ -96,14 +96,14 @@ Bring the branch up to date with its target and resolve conflicts before you ask
 
 | Section | Holds |
 | --- | --- |
-| What changed | The changes |
+| What changed | The behaviour or documentation this pull request promises |
 | Why | The need and the intended outcome |
 | GitHub Issue | `Closes #123` when every requirement is met; otherwise `Part of #123` and what is left. Without an issue, say why |
 | How to verify | Commands or steps, with results |
 | End-to-end test evidence | One row per requirement, below |
 | Design compared | Only for changed screens, below |
 
-**End-to-end test evidence** has one row for each user story check and each "Done when" line, copied word for word. If the issue has none, check the promises in **What changed**. Without an issue, the table is optional.
+**End-to-end test evidence** has one row for each user story check and each "Done when" line, copied word for word. For a small change, use its plan. If neither has checks, use the promises in **What changed**. The table is optional only without an issue and a plan.
 
 | Requirement | How it was tried | What was seen | Result | Test that keeps it true |
 | --- | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ Bring the branch up to date with its target and resolve conflicts before you ask
 
 - Results are **Done**, **Not done**, **Not checked** or **Not in this pull request**. `Closes` needs every row **Done**.
 - **Done** needs every cell and a real observation, not “works” or “tests pass”. Never claim a test that did not run. For documentation or tests, link the change and say why it needs no test of its own.
-- Proof is a screenshot (phone and desktop when the layout differs), a film of 5 to 20 seconds for something that moves, or the command and its output. Without anything to see, write `No picture: <reason>` below the table.
+- Proof is a screenshot (phone and desktop when the layout differs), a film of 5 to 20 seconds that shows steps or motion up to the result, or the command and its output. Without anything to see, write `No picture: <reason>` below the table.
 - Take proof from the running app at the final commit, with test data only: this repository is public. Upload or link it; do not commit it to the branch.
 - For a promised size, add a browser test with `expectSizes` or `expectGap` from `frontend/e2e/sizes.ts`.
 - Escape a pipe with `\|`; use `<br>` for a line break.
