@@ -294,6 +294,14 @@ test('words typed for a new task wait while another task is opened, and Cancel d
   await expect(field).toHaveValue('');
 });
 
+test('pasted line breaks become spaces in a task', async ({ page }) => {
+  await open(page, route => route.fulfill({ json: { tasks: [first] } }));
+  await button(page, 'Add a task').click();
+  const field = review(page).getByPlaceholder('Task', { exact: true });
+  await field.fill('Book\vthe\u2028train');
+  await expect(field).toHaveValue('Book the train');
+});
+
 test('drag with reduced motion: Escape cancels, a pending move blocks another and a refusal restores order', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const writes: unknown[] = [];

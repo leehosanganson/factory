@@ -1,7 +1,9 @@
 import { useRef, useState } from 'react';
+import type { AgentChoice } from './agent-field';
 import { assigneeOptions, parseAssignee } from './assignee-picker';
 import { useNarrowScreen } from './phone-fold';
 import { IconButton } from './icons';
+import type { Person } from './thread-owner';
 import { Options, TaskFields } from './ticket-tasks';
 import { useTaskMove } from './use-task-move';
 
@@ -13,6 +15,16 @@ export function taskRequest(plan: PlannedTask[]) {
     const assignment = who.kind === 'agent' ? { agent: who.name } : who.kind === 'person' ? { person: who.id } : {};
     return { text: row.text.trim(), ...assignment, waits_for: row.waits.map(id => plan.findIndex(t => t.id === id) + 1) };
   });
+}
+
+export const planOptions = (people: Person[], agents?: AgentChoice[], me?: string) =>
+  assigneeOptions(people.map(p => p.id === me ? { ...p, name: 'You' } : p), agents, { withAgents: !!agents?.length });
+
+// An empty task blocks saving without a message, as its field shows what is missing.
+export function checkPlan(plan: PlannedTask[], options: ReturnType<typeof assigneeOptions>) {
+  const error = plan.some(t => !options.some(o => o.value === t.who)) ? 'Choose someone available for each task.'
+    : plan.some(t => [...t.text.trim()].length > 500) ? 'Keep each task to 500 characters.' : '';
+  return { error, incomplete: !!error || plan.some(t => !t.text.trim()) };
 }
 
 export function TaskPlan({ plan, options, change, busy }: {
@@ -40,7 +52,7 @@ export function TaskPlan({ plan, options, change, busy }: {
       ...t, waits: [...new Set([...t.waits.filter(id => id !== row.id), ...row.waits])],
     }));
   }
-  const hold = useTaskMove(JSON.stringify([plan, busy, menu]), (from, to) => move(from, to));
+  const hold = useTaskMove(JSON.stringify([plan, busy, menu]), move, i => setMenu(plan[i].id));
   return <section className="ticket-tasks task-plan" ref={list} data-phone={phone || undefined} aria-label="Tasks">
     {!plan.length ? <button className="secondary" type="button" onClick={add} disabled={busy}>Add a task</button> : <>
       <div className="criteria-heading"><h3>Tasks</h3>{plan.length < 30 && <IconButton label="Add a task" icon="plus" onClick={add} disabled={busy}/>}</div>

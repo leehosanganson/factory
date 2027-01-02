@@ -2,8 +2,9 @@ import { useLayoutEffect, useRef, type PointerEvent as Press } from 'react';
 import { longPress, swallowClick } from './board-move';
 import { carrying } from './layer';
 
+// tap answers a touch held in one place, whose click the hold has taken.
 // Keep a drag only for the order and permissions the person saw, not across a live edit.
-export function useTaskMove(version: string, move: (from: number, to: number) => void) {
+export function useTaskMove(version: string, move: (from: number, to: number) => void, tap?: (index: number) => void) {
   const cancel = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => () => cancel.current?.(), [version]);
   return (event: Press, from: number) => {
@@ -74,6 +75,7 @@ export function useTaskMove(version: string, move: (from: number, to: number) =>
         if (e.pointerId !== pointerId) return;
         end();
         if (copy) swallowClick(pointerId, false);
+        else if (touch) tap?.(from);
         if (target) move(from, Number(target.dataset.taskIndex));
       }, { signal });
       window.addEventListener('pointercancel', end, { signal });

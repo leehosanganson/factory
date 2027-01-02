@@ -1,6 +1,6 @@
 # Tasks in a ticket
 
-In **New ticket**, choose **Add a task** below the success criteria. Choose **Who** for each task instead of assigning the whole ticket. Press Enter to add another. The tasks stay in your draft until you create the ticket. **Start now** saves the whole list and starts the agents, not a separate run. With only people or nobody assigned, choose **Add to Todo**.
+In **New ticket**, choose **Add a task** below the success criteria. Choose **Who** for each task instead of assigning the whole ticket. Press Enter to add another. The tasks stay in your draft until you create the ticket. **Start now** saves the whole list and starts the agents, not a separate run. With only people or nobody assigned, choose **Add to Todo**. A saved draft whose tasks you all remove also goes to Todo, unless you choose an agent.
 
 Choose **Add a task** on a ticket. Write one line, choose **Who** and press Enter. A ticket holds up to 30 tasks, each for nobody, a person or an agent. Agent tasks need PostgreSQL and a compatible Worker.
 

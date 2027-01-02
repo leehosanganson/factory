@@ -1771,6 +1771,8 @@ func validProvenanceShape(raw json.RawMessage) bool {
 
 func (h *Handler) writeManagerError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, restjobs.ErrAgentTasks):
+		writeError(w, http.StatusConflict, "agent_tasks_unavailable", err.Error())
 	case errors.Is(err, errThreadsUnavailable):
 		writeError(w, http.StatusServiceUnavailable, "thread_unavailable", "Thread operations are unavailable.")
 	case errors.Is(err, errProjectsUnavailable):

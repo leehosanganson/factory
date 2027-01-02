@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { taskActions, taskGroups, type Task } from '../src/task-list.ts';
+import { taskActions, taskGroups, taskLine, type Task } from '../src/task-list.ts';
 
 const person = { id: 'me', name: 'Sam', kind: 'person' as const };
 const scout: Task = { id: 'a', text: 'Hotels', agent: 'scout', waits_for: [], open_waits: [], added_by: person, revision: 1, state: 'ready' };
@@ -28,4 +28,9 @@ test('task actions respect waits, history, ownership and closed or paired ticket
   assert.deepEqual(actions({ ...own, state: 'done', finished_by: person }, false), ['reopen']);
   assert.deepEqual(actions({ ...own, state: 'done' }, false), []);
   assert.deepEqual(actions(scout, true, true), []);
+});
+
+test('a task stays on one line, without the characters that the server refuses', () => {
+  for (const code of [0, 10, 11, 12, 13, 0x85, 0x2028, 0x2029]) assert.equal(taskLine(`Find${String.fromCharCode(code)}hotels`), 'Find hotels', String(code));
+  assert.equal(taskLine('One\r\n\u2028Two\tthree  four'), 'One Two\tthree  four');
 });

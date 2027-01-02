@@ -6,7 +6,7 @@ Requests that create a ticket, give it to someone, or split it into tasks, and t
 
 `POST /v1/threads` creates a ticket and answers 202. By default it starts a run. With `"start": false` it starts nothing and returns `"job": null`.
 
-To create the ticket and its tasks together, send `tasks` and an explicit `start`. Use `true` to start the list (requires an agent task) or `false` to save it. Both return `"job": null`. Do not send `owner`, `agent`, `no_publish`, `sources` or `web_research`. Connected agents cannot create a list this way.
+To create the ticket and its tasks together, send `tasks` and an explicit `start`. Use `true` to start the list (requires an agent task) or `false` to save it. Both return `"job": null`. Do not send `owner`, `agent`, `no_publish`, `sources` or `web_research`. Connected agents cannot create a list this way. A task for an agent needs PostgreSQL and remote Workers; otherwise 409 `agent_tasks_unavailable`.
 
 | Field with `"start": false` | Rule |
 | --- | --- |

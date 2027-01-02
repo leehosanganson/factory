@@ -9,7 +9,7 @@ import { useNarrowScreen } from './phone-fold';
 import { LiveStep } from './live-step';
 import { OpenCriteria } from './ticket-result';
 import type { OwnerProps } from './request-review';
-import { after, finished, mine, taskActions, taskGroups, taskState, type Action, type Task } from './task-list';
+import { after, finished, mine, taskActions, taskGroups, taskLine, taskState, type Action, type Task } from './task-list';
 import type { Form, TicketTasks } from './use-ticket-tasks';
 import { useTaskMove } from './use-task-move';
 import './ticket-tasks.css';
@@ -67,9 +67,9 @@ export function TaskFields({ tasks, id, draft, change, options, busy, actions, e
   const back = (name: string) => () => form.current?.querySelector<HTMLElement>(`[aria-label=${name}]`);
   return <div className="task-fields" ref={form}>
     {enter ? <textarea aria-label="Task" placeholder="Task" rows={1} value={text} disabled={busy}
-      onChange={e => change({ text: e.target.value.replace(/[\r\n]+/g, ' ') })} onKeyDown={e => {
+      onChange={e => change({ text: taskLine(e.target.value) })} onKeyDown={e => {
         if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) { e.preventDefault(); enter(); }
-      }}/> : <input aria-label="Task" placeholder="Task" autoFocus={!timing} value={text} disabled={busy} onChange={e => change({ text: e.target.value })}/>}
+      }}/> : <input aria-label="Task" placeholder="Task" autoFocus={!timing} value={text} disabled={busy} onChange={e => change({ text: taskLine(e.target.value) })}/>}
     <div className="task-line">
       <button className="secondary" type="button" aria-label="Who" disabled={busy} aria-expanded={menu === 'who'} onClick={() => setMenu(menu === 'who' ? '' : 'who')}>
         {who && selected && <Face name={selected.name} agent={selected.agent} captioned/>}{who ? selected?.name ?? 'Unavailable' : 'Who'}<Icon name="chevronDown"/>

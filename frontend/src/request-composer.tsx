@@ -14,7 +14,7 @@ import { CheckPicker } from './ticket-steps';
 import { Face } from './face';
 import type { AgentChoice } from './agent-field';
 import { AssigneePicker, agentValue, anyAgent, assigneeOptions, parseAssignee } from './assignee-picker';
-import { TaskPlan, type PlannedTask } from './task-plan';
+import { checkPlan, planOptions, TaskPlan, type PlannedTask } from './task-plan';
 import type { Person } from './thread-owner';
 import { setupBlockedReason } from './draft-setup';
 import { lastPair, loadCompose, loadComposeFor, loadDrafts, saveCompose, saveComposeFor, saveDrafts, saveTrayOpen, type StoredDraft, type TicketDetails } from './draft-storage';
@@ -115,10 +115,9 @@ export function RequestComposer({ me, repositories, agents, people, peopleLoaded
   const [saved] = useState(loadComposeFor);
   const [plan, setPlan] = useState<PlannedTask[]>(saved.plan ?? []);
   const planned = plan.length > 0;
-  const taskOptions = assigneeOptions(people.map(p => p.id === me ? { ...p, name: 'You' } : p), agents, { withAgents: !!agents?.length });
+  const taskOptions = planOptions(people, agents, me);
   const startPlan = !backlog && plan.some(t => t.who.startsWith('agent:'));
-  const planError = plan.some(t => !taskOptions.some(o => o.value === t.who)) ? 'Choose someone available for each task.'
-    : plan.some(t => [...t.text.trim()].length > 500) ? 'Keep each task to 500 characters.' : '';
+  const planCheck = checkPlan(plan, taskOptions);
   const [details, setDetails] = useState<TicketDetails>(saved.details ?? {});
   const [chosenChecker, setChecker] = useState(saved.checker ?? '');
   const [criteriaText, setCriteriaText] = useState(saved.criteria ?? '');
@@ -126,7 +125,7 @@ export function RequestComposer({ me, repositories, agents, people, peopleLoaded
   const criteria = criterionLines(criteriaText);
   const checker = !planned && criteria.length ? chosenChecker : '';
   const invalid = criteriaError(criteria);
-  const incomplete = !!invalid || !!planError || plan.some(t => !t.text.trim());
+  const incomplete = !!invalid || planCheck.incomplete;
   useAnnounce(invalid, 'assertive');
   const task = body ? title + '\n' + body : title;
   function write(nextTitle: string, nextBody: string) {
@@ -354,7 +353,7 @@ export function RequestComposer({ me, repositories, agents, people, peopleLoaded
           {invalid && <p id="criteria-error" className="draft-error" data-message="error">{invalid}</p>}
         </div>}
         <TaskPlan plan={plan} options={taskOptions} change={setPlan} busy={adding}/>
-        {planError && <p className="draft-error" data-message="error">{planError}</p>}
+        {planCheck.error && <p className="draft-error" data-message="error">{planCheck.error}</p>}
         <div className="draft-chips">
           <div className="composer-project" data-state={!projectReason ? 'set' : gone || task.trim() ? 'needed' : 'empty'}>
             <RepositoryField id="draft-repository" label="Project" hideLabel repositories={repositories} value={repository} onChange={(value) => { setProject(value); setGoal(''); setOffer(null); if (!agent && !checker && agentPicked) restorePair(value); }}/>

@@ -284,7 +284,7 @@ func (h *Handler) changeTicketTask(c routeCall) {
 	}
 	if change.TaskAgent != nil && *change.TaskAgent != "" || change.Do == restjobs.TaskStart || change.Do == restjobs.TaskRetry {
 		if h.config.RemoteWorkerAPI == nil {
-			writeError(w, 409, "agent_tasks_unavailable", restjobs.ErrAgentTasks.Error())
+			h.writeManagerError(w, restjobs.ErrAgentTasks)
 			return
 		}
 		if !h.assignmentAllowed(restjobs.ThreadRepository(thread)) {
@@ -325,10 +325,6 @@ func (h *Handler) changeTicketTask(c routeCall) {
 		change.BadPerson = refusal != ""
 	}
 	list, err := store.ChangeTicketTaskAs(id, c.caller.ID, c.caller.Role == "operator", change)
-	if errors.Is(err, restjobs.ErrAgentTasks) {
-		writeError(w, 409, "agent_tasks_unavailable", err.Error())
-		return
-	}
 	if errors.Is(err, restjobs.ErrTaskPerson) {
 		writeError(w, http.StatusBadRequest, "invalid_person", refusal)
 		return
@@ -383,7 +379,7 @@ func (h *Handler) initialTasks(w http.ResponseWriter, r *http.Request, body json
 		}
 		if task.Agent != "" {
 			if h.config.RemoteWorkerAPI == nil {
-				writeError(w, 409, "agent_tasks_unavailable", restjobs.ErrAgentTasks.Error())
+				h.writeManagerError(w, restjobs.ErrAgentTasks)
 				return nil, false
 			}
 			if !h.assignmentAllowed(thread.Repository) || task.Agent != restjobs.AgentAutomatic && h.agentChoiceError(task.Agent) != "" {

@@ -160,6 +160,34 @@ test('Use asks before it replaces an unsent request', async ({ page }) => {
   await expect(dialog.getByLabel('Ticket title', { exact: true })).toHaveValue(hours.task);
 });
 
+test('Use asks before it replaces tasks without a title', async ({ page }) => {
+  await mockTemplates(page, [hours]);
+  await openTasks(page);
+  await visitPage(page, 'Board');
+  const open = page.getByRole('button', { name: 'New ticket' }).and(page.locator('#new-request'));
+  await open.click();
+  const dialog = page.getByRole('dialog', { name: 'New ticket' });
+  await dialog.getByRole('button', { name: 'Add a task' }).click();
+  const field = dialog.getByPlaceholder('Task', { exact: true });
+  await field.fill('My own task');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await visitPage(page, 'Schedules');
+  const use = page.getByRole('button', { name: `Use ${hours.name}`, exact: true });
+  await use.click();
+  const confirm = page.getByRole('dialog', { name: 'Replace your unsent ticket?', exact: true });
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await visitPage(page, 'Board');
+  await open.click();
+  await expect(field).toHaveValue('My own task');
+  await page.keyboard.press('Escape');
+  await visitPage(page, 'Schedules');
+  await use.click();
+  await confirm.getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(dialog.getByLabel('Ticket title', { exact: true })).toHaveValue(hours.task);
+  await expect(field).toHaveCount(0);
+});
+
 test('a saved request chosen just before leaving does not fill in a later New ticket', async ({ page }) => {
   await mockTemplates(page, [hours]);
   await openTasks(page);

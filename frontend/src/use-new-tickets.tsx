@@ -13,7 +13,7 @@ import { startNextRequestFrom, takeNextStart, type RequestTemplate } from './req
 import { notebookRoute } from './notebooks';
 import { startFolder, type ProjectDirectory } from './project-directory';
 import { recentFolders } from './repository-field';
-import { attachTicketDetails, loadCompose } from './draft-storage';
+import { attachTicketDetails, loadCompose, loadComposeFor } from './draft-storage';
 import { api } from './api';
 import { shorten } from './recent-requests';
 import { pageOf } from './route';
@@ -111,7 +111,8 @@ export function useNewTickets({ session, mounted, loginGeneration }: SignedIn, {
   // openSavedRequest opens New request filled in from a saved one. Text not sent yet is replaced only on a yes.
   async function openSavedRequest(template: RequestTemplate) {
     const unsent = loadCompose();
-    if (unsent.trim() && unsent !== template.task && !(await confirmLayer({ title: 'Replace your unsent ticket?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
+    const replaces = unsent.trim() && unsent !== template.task || loadComposeFor().plan?.some(task => task.text.trim());
+    if (replaces && !(await confirmLayer({ title: 'Replace your unsent ticket?', body: 'New ticket still holds text you typed earlier.', action: 'Replace', danger: true }))) return;
     startNextRequestFrom(template);
     openNewRequest();
   }

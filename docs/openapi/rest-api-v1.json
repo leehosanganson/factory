@@ -4293,7 +4293,7 @@
           "202": { "description": "The Thread was created with or without an initial Job, or an identical retained retry was replayed.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CreateThreadResponse" } } } },
           "400": { "$ref": "#/components/responses/InvalidRequest" },
           "401": { "$ref": "#/components/responses/Unauthenticated" },
-          "409": { "description": "The principal-scoped Thread idempotency key conflicts with a different request.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
+          "409": { "description": "idempotency_conflict: the principal-scoped Thread key was used for a different request. agent_tasks_unavailable: a task names an agent, and this server has no PostgreSQL and remote Workers.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "413": { "description": "The request body exceeds the configured byte limit.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "415": { "description": "The request Content-Type is not application/json.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
           "503": { "description": "The service is not ready, shutting down, or has reached queue/registry capacity, or the selected Store does not yet support Threads.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorEnvelope" } } } },
