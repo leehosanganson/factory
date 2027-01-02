@@ -1,5 +1,6 @@
 {
   "name": "Kubernetes",
+  "version": "1.0.0",
   "for": "People who already have a cluster",
   "system": {
     "name": "Alpine Linux",
@@ -14,6 +15,11 @@
     "each_job": "no",
     "words": "All jobs share the Worker's Pod, so an agent can read every project in it"
   },
+  "roles": [
+    "build",
+    "check"
+  ],
+  "skills": [],
   "agents": {
     "Claude Code": "2.1.358",
     "Codex": "0.180.0",

@@ -1,5 +1,6 @@
 {
   "name": "Standard",
+  "version": "1.0.0",
   "for": "Most people, with a Linux computer that runs Docker",
   "system": {
     "name": "Alpine Linux",
@@ -14,6 +15,10 @@
     "each_job": "yes",
     "words": "Each job gets a new container, which is removed afterwards"
   },
+  "roles": [
+    "build"
+  ],
+  "skills": [],
   "agents": {
     "Claude Code": "2.1.358",
     "Codex": "0.180.0",
