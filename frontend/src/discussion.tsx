@@ -50,7 +50,7 @@ export function ViaByline({ agent, person }: { agent: string; person?: string })
   return <><Face className="comment-avatar agent" name={agent} agent captioned/>{agent}{person && `, for ${person}`}</>;
 }
 
-type Props = DiscussionProps & { taskTurn?: boolean; assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; feedback: { body: string; sent: () => void }; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
+type Props = DiscussionProps & { taskTurn?: boolean; asking?: string; assign: ThreadAssign; heading: React.ReactNode; side: React.ReactNode; todo?: React.ReactNode; actionable?: Job; run?: (job: Job) => React.ReactNode; agent?: string; details: React.ReactNode; answering: boolean; decision?: (tools: { earlier?: () => void; showResult: () => void; pending: string; feedback: { body: string; sent: () => void }; sendBack?: () => void }) => React.ReactNode; thread: Thread; threadJobs: Job[]; threadReadOnly: boolean; threadPending: boolean; noteJobs?: Job[] };
 
 function skippedNote(entry: Entry) {
   const skip = entry.skipped_replies?.[0];
@@ -143,7 +143,7 @@ function Sending({ starting }: { starting: boolean }) {
   return <span className="muted" data-message="note">{starting && 'Starting…'}{slow && (starting ? ' Sending…' : 'Sending…')}</span>;
 }
 
-export function Discussion({ taskTurn, issueNotice, assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
+export function Discussion({ taskTurn, asking, issueNotice, assign, heading, side, todo, actionable, run, agent, details, answering, decision, thread, threadJobs, threadReadOnly, threadPending, noteJobs = [], readEntries, sendComment }: Props) {
   const [entries, setEntries] = useState<Entry[]>();
   const [choices, setChoices] = useState<Mention[]>([]);
   const [unavailable, setUnavailable] = useState<Mention[]>([]);
@@ -498,7 +498,7 @@ export function Discussion({ taskTurn, issueNotice, assign, heading, side, todo,
   const form = <form key="composer" ref={composer} className="comment-composer" data-answering={answering || undefined} data-notes={!!going.length || undefined} aria-label="Post to discussion" onSubmit={event => { event.preventDefault(); void send(); }}>
     <TicketTyping id={thread.id} />
     <label className="visually-hidden" htmlFor="thread-comment">{answering ? 'Your answer' : prompt}</label>
-    <CommentField placeholder={prompt} project={project} links={links} value={text} change={change} choices={choices} answering={answering} pending={threadPending} ready={ready} optional={!!going.length} />
+    <CommentField placeholder={answering && !taskTurn ? undefined : prompt} project={project} links={links} value={text} change={change} choices={choices} pending={threadPending} ready={ready} optional={!!going.length} />
     {answering && !taskTurn || (decision && !thread.steps?.length && !going.length && !replyOnly)
       ? <button type="submit" className="answer-button" aria-label={answering ? action : 'Send changes'} title={action} disabled={!ready}><Icon name="send"/></button>
       : <button type="submit" className="secondary" disabled={!ready}>{going.length ? `${action} with ${noteCount}` : action}</button>}
@@ -550,7 +550,7 @@ export function Discussion({ taskTurn, issueNotice, assign, heading, side, todo,
         <a href={thread.github_issue.url} target="_blank" rel="noopener noreferrer">Edit on GitHub</a>
       </li>}
       {thread.github_issue && !todo ? null : request ? messageRow(todo ? { ...request, body: '' } : request, todo) : <li key="todo" className="thread-block" data-kind="request">{todo}</li>}
-      {taskTurn && answering && <li>{composerBlock}</li>}
+      {taskTurn && answering && <li>{asking && <p className="muted">{asking}</p>}{composerBlock}</li>}
     </ol>}
     <FileContributors value={contributors}>{side}</FileContributors>
     <div className="ticket-talk">

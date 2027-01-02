@@ -119,6 +119,6 @@ export function useTicketTasks(review: OwnerProps) {
       return false;
     }
   }
-  return { tasks, access, mineNow, hasList, pair, loading: list === undefined, loaded: !!list, open: open.length, busy: !!pending, action, send, error, readError, reload, wait: list?.wait_reason };
+  return { tasks, access, mineNow, hasList, pair, loading: list === undefined && !readError, loaded: !!list, open: open.length, busy: !!pending, action, send, error, readError, reload, wait: list?.wait_reason };
 }
 export type TicketTasks = ReturnType<typeof useTicketTasks>;

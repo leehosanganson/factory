@@ -1,6 +1,6 @@
 import { type Page, type Route } from '@playwright/test';
 import { expect, test } from './fixture.js';
-import { openReview, review, result } from './review-mock.js';
+import { openReview, requestID, review, result } from './review-mock.js';
 
 const path = '**/ui/api/v1/threads/*/tasks**';
 const by = { id: 'scout', kind: 'agent', name: 'Scout' };
@@ -75,6 +75,7 @@ test('a failed read can be retried without reloading', async ({ page }) => {
   let failed = true;
   await open(page, route => failed ? route.fulfill({ status: 500 }) : route.fulfill({ json: { tasks: [] } }));
   await expect(button(page, 'Reload tasks')).toBeVisible();
+  await expect(button(page, 'Complete')).toBeVisible();
   failed = false;
   await button(page, 'Reload tasks').click();
   await expect(button(page, 'Add a task')).toBeVisible();
@@ -158,4 +159,45 @@ for (const closed of [false, true]) test(`no actions for ${closed ? 'completed t
   await expect(list).toContainText(first.text);
   await expect(list.getByRole('button')).toHaveCount(0);
   await expect(button(page, 'Start')).toHaveCount(0);
+});
+
+test('a question names its task, which is under way', async ({ page }) => {
+  await page.route(path, route => route.fulfill({ json: { tasks: [{ ...first, runs: [{ state: 'needs_answer', job_id: requestID }] }, second] } }));
+  await openReview(page, { thread: { ...ticket, status: 'needs_answer' }, jobs: [result({ reply: '', awaiting_answer: { question: 'Which district?' } })] });
+  const list = review(page).getByRole('region', { name: 'Tasks' });
+  await expect(list.locator('.task-group').first()).toHaveText('Now');
+  await expect(list.locator('.task-row').first()).toContainText('Question');
+  await expect(review(page).getByText('Scout · Find hotels', { exact: true })).toBeVisible();
+  await expect(review(page).getByPlaceholder('Your answer')).toBeVisible();
+});
+
+test('the options button closes its menu, and a form stays when the ticket is completed', async ({ page }) => {
+  await page.route(path, route => route.fulfill({ json: { tasks: [first, second] } }));
+  const mock = await openReview(page, { thread: ticket, jobs: [] });
+  const options = button(page, 'Options for Find hotels');
+  await options.click();
+  await expect(button(page, 'Edit task')).toBeVisible();
+  await options.click();
+  await expect(button(page, 'Edit task')).toHaveCount(0);
+  await options.click();
+  await button(page, 'Edit task').click();
+  await page.keyboard.press('Escape');
+  await expect(options).toBeFocused();
+  await options.click();
+  await button(page, 'When').click();
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'No wait')).toHaveCount(0);
+  await expect(page.getByPlaceholder('Task', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(options).toBeFocused();
+  await button(page, 'Add a task').click();
+  await button(page, 'Cancel').click();
+  await expect(button(page, 'Add a task')).toBeFocused();
+  await button(page, 'Add a task').click();
+  const field = page.getByPlaceholder('Task', { exact: true });
+  await field.fill('Keep this');
+  mock.thread = { ...mock.thread, completed_at: '2026-01-01T00:00:00Z' };
+  await expect(review(page)).toContainText('You can no longer change these tasks.', { timeout: 12000 });
+  await expect(field).toHaveValue('Keep this');
+  await expect(button(page, 'Add')).toBeDisabled();
 });

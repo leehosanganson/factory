@@ -30,7 +30,8 @@ import { personTurn, TurnFace } from './turn';
 import type { DiscussionProps } from './discussion';
 import { TaskControls, TicketTaskList } from './ticket-tasks';
 import { useTicketTasks } from './use-ticket-tasks';
-import { threadAgentLabel, type AgentChoice } from './agent-field';
+import { taskState } from './task-list';
+import { agentLabel, threadAgentLabel, type AgentChoice } from './agent-field';
 import type { FolderResult } from './folder-result';
 import type { ProjectSource } from './project-source';
 import type { CheckEvidence } from './check-setup';
@@ -314,9 +315,9 @@ export function RequestReview(props: ReviewProps) {
   const tasks = useTicketTasks(review);
   const taskTicket = tasks.hasList && !tasks.pair;
   const taskTurn = taskTicket && !thread.completed_at && (tasks.open > 0 || !(pullURL || latest?.folder_result || notes?.waits));
-  const waitingForStart = taskTurn && !tasks.access.edit && status.key === 'todo' && tasks.tasks.some(t => t.agent && t.state === 'ready');
-  const shownStatus = taskTurn && (tasks.mineNow || !tasks.open) ? statusEntry('needs_you')
-    : waitingForStart ? { ...status, word: 'Waiting for an operator' } : status;
+  const waitingForStart = taskTurn && status.key === 'todo' && tasks.tasks.some(t => t.agent && t.state === 'ready');
+  const shownStatus = taskTurn && (tasks.mineNow || !tasks.open && !threadReadOnly) ? statusEntry('needs_you')
+    : waitingForStart ? { ...status, word: 'Waiting to start' } : status;
   const [editing, setEditing] = useState<'dates' | 'goal'>();
   const project = threadRepository && folderLabel(threadRepository);
   const fields = useTicketFields()(thread);
@@ -431,7 +432,8 @@ export function RequestReview(props: ReviewProps) {
       {ticketAssets.section}
     </div>
   );
-  const frame = { taskTurn, heading: <>{heading}{updated}</>, side, details };
+  const asked = tasks.tasks.find(t => taskState(t) === 'needs_answer');
+  const frame = { taskTurn, asking: asked?.agent && `${agentLabel(assign.agents, asked.agent)} · ${asked.text}`, heading: <>{heading}{updated}</>, side, details };
   return (
     <div className="thread-result" ref={ticket}>
       <TicketHeader>
@@ -452,7 +454,7 @@ export function RequestReview(props: ReviewProps) {
 }
 
 // Frame is what stands around the discussion on every ticket.
-export type Frame = { taskTurn: boolean; heading: ReactNode; side: ReactNode; details: ReactNode };
+export type Frame = { taskTurn: boolean; asking?: string; heading: ReactNode; side: ReactNode; details: ReactNode };
 // NotesResult is the newest change to notes: whether it stands in the discussion, and whether it waits for a decision.
 export type NotesResult = { job: Job; decision: NotebookDecision; shown: boolean; waits: boolean };
 export type OwnerProps = ReviewProps & { threadRepository: string; answering: boolean; notes?: NotesResult };

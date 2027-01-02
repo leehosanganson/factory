@@ -141,7 +141,8 @@ func (h *Handler) pairTasks(s restjobs.ThreadSnapshot) ticketTasks {
 }
 
 func (h *Handler) readTicketTasks(c routeCall) {
-	thread, tasks, err := h.viewer(c.r, c.caller).taskList(c.r.Context(), c.params["id"])
+	v := h.viewer(c.r, c.caller)
+	thread, tasks, err := v.taskList(c.r.Context(), c.params["id"])
 	if err != nil {
 		h.writeManagerError(c.w, err)
 		return
@@ -151,7 +152,8 @@ func (h *Handler) readTicketTasks(c routeCall) {
 		return
 	}
 	list := h.ticketTasks(tasks)
-	if restjobs.HoldsThread(c.caller.ID, thread.Thread.Submitter, thread.Thread.Owner) {
+	// An operator may start, stop and retry the tasks of every ticket, so needs to see how they stand.
+	if v.operator() || restjobs.HoldsThread(c.caller.ID, thread.Thread.Submitter, thread.Thread.Owner) {
 		for i := range list.Tasks {
 			task := &list.Tasks[i]
 			for _, job := range thread.Jobs {
