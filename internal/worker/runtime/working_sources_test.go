@@ -126,11 +126,12 @@ test ! -e .factory-sources
 					_, err := s.SetProjectAccess(ctx, restjobs.ProjectAccessChange{Alias: "journal", Limited: true, Members: []string{"bob"}, KnownAliases: []string{"journal"}, ChangedBy: "admin"})
 					check(err)
 				case "stop", "stop-fault":
-					_, err := s.Cancel(claimed)
-					check(err)
+					// Before the stop: a heartbeat between the two would already say that the job is stopped.
 					if test.research == "stop-fault" {
 						fault.Store("/heartbeat")
 					}
+					_, err := s.Cancel(claimed)
+					check(err)
 				case "failed":
 					return nil, errors.New("search failed")
 				case "none":
