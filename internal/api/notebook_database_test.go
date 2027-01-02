@@ -396,6 +396,7 @@ func workingClaim(h *Handler, id, worker, boot string, able ...string) *httptest
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+remoteTestSecret)
 	req.Header.Set("Factory-Working-Notes", "1")
+	req.Header.Set("Factory-Notes-Hand-In", "1")
 	for _, header := range able {
 		req.Header.Set(header, "1")
 	}
@@ -453,6 +454,39 @@ func TestPostgresWorkingClaims(t *testing.T) {
 	}
 }
 
+// The Worker released before new notebooks moved here works on these notes, but leaves the agent's new notes, tickets and
+// proof behind. It gets no such work while the server is newer than it is.
+func TestPostgresAWorkerWithoutTheHandInGetsNoNotes(t *testing.T) {
+	s := newNoteServer(t)
+	s.report("garden")
+	if created := principalRequest(s.handler, "POST", "/v1/threads", `{"repository":"plan","task":"Draft"}`, namedPrincipalToken("admin")); created.Code >= 300 {
+		t.Fatalf("create %d %s", created.Code, created.Body)
+	}
+	claim := func(id string, more ...string) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"claim_id":%q,"worker_id":"east","boot_id":"boot","repositories":["widget"],"thread_sessions":true,"reply_jobs":true,"project_replies":true,"hand_in":true,"execution_ready":true}`, id)
+		r := httptest.NewRequest("POST", "/v1/worker/claims", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.Header.Set("Authorization", "Bearer "+remoteTestSecret)
+		r.Header.Set("Factory-Criteria", "2")
+		r.Header.Set("Factory-Continue-PR", "2")
+		for _, header := range append(more, "Agent-Sessions", "No-Publish", "Agent-Prompt", "Return-Files", "Ticket-Steps", "Delivery", "Move-PR", "Fresh-Copy", "Ticket-Start", "Ticket-Files", "Steps", "Secret-Check", "Database-Notes", "Working-Notes", "Note-Sources", "Note-Research") {
+			r.Header.Set("Factory-"+header, "1")
+		}
+		w := httptest.NewRecorder()
+		s.handler.ServeHTTP(w, r)
+		return w
+	}
+	if got := claim("old"); got.Code != http.StatusNoContent {
+		t.Fatalf("the Worker of before got %d %s", got.Code, got.Body)
+	}
+	if wait := s.handler.placeWait("", "", "plan", nil); wait != "Update Factory's helper to work on these notes." {
+		t.Errorf("waits for %q", wait)
+	}
+	if got := claim("new", "Notes-Hand-In"); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"hand_in":true`) {
+		t.Errorf("the updated Worker got %d %s", got.Code, got.Body)
+	}
+}
+
 func TestPostgresWorkingPinnedAgent(t *testing.T) {
 	s := newNoteServer(t)
 	h := s.handler
@@ -475,6 +509,7 @@ func TestPostgresWorkingPinnedAgent(t *testing.T) {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Factory-Agent-Sessions", "1")
 		req.Header.Set("Factory-Working-Notes", capability)
+		req.Header.Set("Factory-Notes-Hand-In", capability)
 		res := httptest.NewRecorder()
 		h.ServeHTTP(res, req)
 		return res.Code

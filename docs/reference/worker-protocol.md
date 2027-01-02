@@ -46,7 +46,7 @@ With `Factory-Criteria: 2` the agent ends its answer with one line for each succ
 
 | Phase | Constraint |
 | --- | --- |
-| Support | `Factory-Working-Notes: 1`. In Docker the image needs the label `factory.working-notes=1`: if tickets wait for it, update the image and restart the Worker. `Factory-Note-Sources: 1` adds documents, `Factory-Note-Research: 1` [web research](worker-config.md#web-research) |
+| Support | `Factory-Working-Notes: 1` and `Factory-Notes-Hand-In: 1`. A Worker with only the first gets no such ticket, because it would lose the new notes, tickets and proof: update it. In Docker the image needs the label `factory.working-notes=1`: if tickets wait for it, update the image and restart the Worker. `Factory-Note-Sources: 1` adds documents, `Factory-Note-Research: 1` [web research](worker-config.md#web-research) |
 | Copy for the agent | At most 200 pages and 500 pictures: otherwise 413 and no run. Documents only of this ticket, in pieces of 2 MiB. A 404 means that access ended: stop and delete the copy |
 | Research | Only when the person asked. Sent before the agent starts: pages 1–10, 256 KiB of Markdown each |
 | Earlier result | The last changes that nobody has decided on yet. Reading them decides nothing |
