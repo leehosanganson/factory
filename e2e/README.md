@@ -17,6 +17,7 @@
 | `05-sign-in-off` | With sign-in off (the Compose default), opens Factory from this computer without a password. |
 | `06-github-pull-request` (`@github`) | Connects GitHub in Settings, adds a repository, and sees a finished task open a pull request. |
 | `07-schedules` | Sets up a weekday task on the Schedules page in plain words, runs it now, waits for the run to finish, and pauses it. |
+| `09-sample-feature` (`@sample`) | Gives one ticket to two agents: one builds from the project's decision and the design on the ticket, the other finds a fault, and the person approves the corrected result. Runs only with `make e2e-sample`. |
 
 ## The fake model
 
@@ -26,6 +27,8 @@
 - `create FILE containing "TEXT"` makes the agent call its write tool, then replies "Created FILE.".
 - An unknown model gets a 404 and a wrong API key a 401, in the provider's error shape.
 - "what did you create?" answers from the earlier messages in the Thread.
+
+`sample-model.mjs` plays both agents of spec 09. It reads the notes, the design and the finding from what the agent was given and guesses what is missing, so the spec fails when one of them does not arrive.
 
 The model logs one JSON line per request: `docker compose -p factory-e2e logs model`.
 
@@ -43,6 +46,7 @@ The fake records pushed branches and pull requests, and counts requests that car
 - `make e2e HARNESS=codex` runs the same suite through the Codex CLI. It is tested against this fake model only; the live OpenAI API is not exercised.
 - `make e2e HARNESS=gemini` runs the same suite through the Gemini CLI. It is tested against this fake model only; the live Gemini API is not exercised.
 - `make e2e SANDBOX=on` runs specs 01 to 03 and `@github` with the Worker's agents in the Docker sandbox, through the model gateway, as `make up` does by default. Without `SANDBOX=on`, `make e2e` runs the agents inside the Worker, whatever `make up` defaults to. `e2e/compose.sandbox.yaml` builds the gateway with the `e2efake` tag, which lets it call the fake model over plain HTTP (`internal/gateway/fake_model_e2efake.go`), and spec 02 saves the `fake-key` Anthropic key in the browser, since sandboxed agents use only keys saved there. Around the specs, the host checks that a labelled sandbox container started for each agent run and that no sandbox container or network is left afterwards. `make e2e-down` also removes any sandbox containers and networks the stack's Worker left behind.
+- `make e2e-sample HARNESS=pi` runs specs 01 and 09 in the Docker sandbox with Claude Code and Pi on one Worker. `HARNESS` builds and the other one checks. The [Sample feature](../.github/workflows/sample-feature.yml) workflow runs both ways each night, by hand, and when a pull request changes the spec or its stand-ins. It needs Docker's containerd image store, because Factory records the agent's version only from an image that has a registry digest.
 - `make e2e-tour` runs the same suite and saves a full-page screenshot of each step (including one phone-sized view) to `.local/tour`, for visual review. Without `E2E_TOUR`, the specs take no screenshots.
 - `E2E_PORT=18500 make e2e` publishes the UI on another host port.
 - After a failure, open `e2e/report/index.html` for screenshots and traces, and read service logs with `docker compose -p factory-e2e logs`.

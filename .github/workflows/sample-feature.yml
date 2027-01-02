@@ -1,0 +1,71 @@
+name: Sample feature
+
+# Takes one ticket through build, check, correction and approval each night, with the real Claude Code and the real Pi in
+# the Docker sandbox. Only the model's answers are made up, so it needs no keys. It is a workflow of its own, so a failure
+# is seen here and never holds up the nightly images. See e2e/README.md.
+
+on:
+  schedule:
+    - cron: '53 3 * * *'
+  workflow_dispatch:
+  # Only a change of the test itself, to try it before the merge.
+  pull_request:
+    paths:
+      - .github/workflows/sample-feature.yml
+      - e2e/09-sample-feature.spec.ts
+      - e2e/fake-github/**
+      - e2e/fake-model.mjs
+      - e2e/sample-model.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sample-feature-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sample:
+    name: Sample feature, built by ${{ matrix.name }}
+    if: github.event_name != 'schedule' || github.repository == 'leehosanganson/factory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Claude Code
+            harness: claude
+          - name: Pi
+            harness: pi
+    env:
+      POSTGRES_PASSWORD: ci-config-validation-only
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Only this store gives an image built here a digest, which the recorded agent versions need.
+      - name: Use Docker's containerd image store
+        uses: ./.github/actions/docker-image-store
+        with:
+          store: containerd
+
+      - name: Run the sample feature
+        run: make e2e-sample HARNESS=${{ matrix.harness }}
+
+      - name: Collect service logs
+        if: failure()
+        run: |
+          mkdir -p e2e/report
+          make --no-print-directory e2e-logs > e2e/report/services.log 2>&1 || echo '::warning::The service logs could not be collected.'
+          # The search may have failed because a service logged a stand-in key.
+          sed -i -E 's/fake-key|fake-model-key|e2e-fake-github-token|e2e-operator-password/[key]/g' e2e/report/services.log
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sample-feature-${{ matrix.harness }}-report
+          path: e2e/report
