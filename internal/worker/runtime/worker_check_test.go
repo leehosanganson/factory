@@ -114,7 +114,7 @@ func TestWorkerCheckNamesEachProblem(t *testing.T) {
 		"agent too old":     {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo codex-cli 0.1.2") }, "agents", "Codex", CheckWarning, "version 0.1.2 is older than 0.175.0, the oldest that Factory was tried with", "a later release may not use it", true},
 		"agent starts not":  {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "exit 126") }, "agents", "Codex", CheckProblem, "does not start", "Install it again", false},
 		"sandbox unready":   {func(_ *testing.T, f *checkFixture) { f.in.HostSandbox = failedSandbox }, "agents", "Codex", CheckWarning, "not checked, because the sandbox is not ready", "Repair the sandbox", false},
-		"no keys for Codex": {func(_ *testing.T, f *checkFixture) { f.config.RequireCredentials = false }, "sign-in", "Codex", CheckWarning, "Keys from Factory are off", "sign in", true},
+		"no keys for Codex": {func(_ *testing.T, f *checkFixture) { f.config.RequireCredentials = false }, "sign-in", "Codex", CheckWarning, "Keys from Factory are off", "Set CODEX_API_KEY", true},
 		"agent newer":       {func(t *testing.T, f *checkFixture) { f.program(t, "codex", "echo codex-cli 9.1.2") }, "agents", "Codex", CheckOK, "version 9.1.2", "", true},
 		"no agents":         {func(_ *testing.T, f *checkFixture) { f.config.HarnessProfiles = nil }, "agents", "Agents", CheckProblem, "none found", "Install", false},
 		"sandbox fails":     {func(_ *testing.T, f *checkFixture) { f.in.HostSandbox = failedSandbox }, "sandbox", "Sandbox", CheckProblem, "not ready", "Install bubblewrap", false},
@@ -245,9 +245,9 @@ func TestWorkerCheckGivesAProgramNothing(t *testing.T) {
 	t.Setenv("CODEX_API_KEY", "fake-key")
 	seen := filepath.Join(f.bin, "seen")
 	f.program(t, "codex", `echo "key=$CODEX_API_KEY home=$HOME args=$*" >`+seen+`
-i=0; while [ $i -lt 2000 ]; do echo xxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done; echo codex-cli 0.180.0`)
+echo codex-cli 9.9.9; i=0; while [ $i -lt 2000 ]; do echo xxxxxxxxxxxxxxxxxxxx; i=$((i+1)); done; echo codex-cli 0.180.0`)
 	if point := pointOf(t, f.check(t), "agents", "Codex"); point.Found != "" || point.State != CheckWarning {
-		t.Errorf("read a version behind the limit: %+v", point)
+		t.Errorf("read a version from output that is cut off: %+v", point)
 	}
 	data, err := os.ReadFile(seen)
 	if err != nil {

@@ -126,6 +126,7 @@ const versionNumber = `v?(\d{1,6}\.\d{1,6}\.\d{1,6})(?:[-+][0-9A-Za-z.+-]{1,40})
 var (
 	claudeVersion = regexp.MustCompile(`^` + versionNumber + ` \(Claude Code\)$`)
 	codexVersion  = regexp.MustCompile(`^codex-cli ` + versionNumber + `$`)
+	openVersion   = regexp.MustCompile(`^(?:opencode )?` + versionNumber + `$`) // 2 has the name, 1 had not.
 	plainVersion  = regexp.MustCompile(`^` + versionNumber + `$`)
 )
 
@@ -138,6 +139,8 @@ func AgentVersion(agent, output string) string {
 		form = claudeVersion
 	case "Codex":
 		form = codexVersion
+	case "OpenCode":
+		form = openVersion
 	}
 	found := ""
 	for line := range strings.Lines(output) {

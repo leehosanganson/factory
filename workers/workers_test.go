@@ -10,6 +10,7 @@ func TestAgentVersion(t *testing.T) {
 		{"Codex", "0.180.0", ""},
 		{"Gemini CLI", "0.73.0", "0.73.0"},
 		{"OpenCode", "v1.19.6", "1.19.6"},
+		{"OpenCode", "opencode v2.4.1\n", "2.4.1"},
 		{"Pi", "1.13.0-beta.1", "1.13.0"},
 		{"Pi", "connected to 10.20.30.40\n1.3.0\n", "1.3.0"},
 		{"Codex", "proxy 10.20.30.40\ncodex-cli 0.1.2\n", "0.1.2"},

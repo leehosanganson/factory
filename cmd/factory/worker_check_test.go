@@ -267,7 +267,11 @@ func TestWorkerCheckLooksWhereTheWorkerLooks(t *testing.T) {
 		t.Errorf("another Worker gets the folders of the service:\n%s", text)
 	}
 	t.Setenv("PATH", "/nowhere")
+	t.Setenv("ANTHROPIC_API_KEY", fakeKey)
 	if text, _, err = h.check(t); err != nil {
 		t.Errorf("does not look as the service does: %v\n%s", err, text)
+	}
+	if os.Getenv("ANTHROPIC_API_KEY") != "" {
+		t.Error("takes a key of the shell for a key of the service")
 	}
 }

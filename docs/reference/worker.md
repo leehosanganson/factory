@@ -27,7 +27,7 @@ The computer and its agents appear in **Settings → Compute**. See [JSON and st
 factory worker check [--config <absolute-path>] [--json]
 ```
 
-It looks and changes nothing: no job, no lock, no call to the server. So it also runs beside a working Worker. Without `--config` it reads the file that `factory worker join` wrote, or the mounted one in an image. In a container of the Worker, run `/factory worker check`. For the service of `factory worker join` or `install` it takes the PATH and the agent folders of that service. For any other Worker it takes those of your terminal, as `factory worker remote` does: without `PI_CODING_AGENT_DIR`, that one finds no login of Pi.
+It takes no job and no lock, calls no server and leaves the configuration alone. So it also runs beside a working Worker. Without `--config` it reads the file that `factory worker join` wrote, or the mounted one in an image. In a container of the Worker, run `/factory worker check`. For the service of `factory worker join` or `install` it takes the PATH and the agent folders from the unit file of that service, and ignores keys of your terminal. It does not see [keys in a drop-in file](../guides/agent-keys.md), and then warns that there is no login. For any other Worker it takes those of your terminal, as `factory worker remote` does: without `PI_CODING_AGENT_DIR`, that one looks for `auth.json` of Pi in the current folder.
 
 | Part | Problem: ends with an error | Warning |
 | --- | --- | --- |

@@ -356,7 +356,7 @@ func programVersion(ctx context.Context, sandbox *hostsandbox.Sandbox, path stri
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkVersionTimeout)
 	defer cancel()
-	output := harness.BoundedCapture{Max: checkVersionOutput}
+	output := harness.BoundedCapture{Max: checkVersionOutput + 1}
 	cmd := sandbox.Command(ctx, hostsandbox.Job{WorkDir: folder, StateDir: folder, Executable: path}, path, "--version")
 	cmd.Dir, cmd.Stdout, cmd.WaitDelay = folder, &output, time.Second
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "NO_COLOR=1", "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "OPENCODE_DISABLE_AUTOUPDATE=1", "PI_OFFLINE=1"}
@@ -374,6 +374,9 @@ func programVersion(ctx context.Context, sandbox *hostsandbox.Sandbox, path stri
 	// The sandbox ends with 126 when it cannot start a program, as a shell does.
 	if exit, ok := errors.AsType[*exec.ExitError](err); ctx.Err() != nil || ok && exit.ExitCode() == 126 {
 		return "", errNoAnswer
+	}
+	if len(output.String()) > checkVersionOutput {
+		return "", nil // What is cut off could say something else.
 	}
 	return output.String(), err
 }
@@ -477,10 +480,7 @@ func (c *workerChecker) checkSignIn(agents []*checkedAgent) {
 		case c.docker:
 			point.State, point.Words = CheckOK, "uses a key from Factory. Look at it under Users > Agents"
 		case !required:
-			point.Words, point.Fix = "no login found on this computer. Keys from Factory are off, so it must bring its own", "Start it yourself as the Worker's user, and sign in."
-			if native.name() == "Pi" {
-				point.Fix = piLoginFix()
-			}
+			point.Words, point.Fix = "no login found on this computer. Keys from Factory are off, so it must bring its own", ownLoginFix(native.adapter)
 		case len(native.apiKeyProviders()) > 0:
 			point.Words, point.Fix = "no login on this computer, so it needs a key from Factory", "Save a key in Factory under Users > Agents, if it has none."
 		default:
@@ -489,6 +489,21 @@ func (c *workerChecker) checkSignIn(agents []*checkedAgent) {
 		}
 		c.add(point)
 	}
+}
+
+// ownLoginFix names what the Worker looks for when it gets no keys from Factory.
+func ownLoginFix(adapter string) string {
+	switch adapter {
+	case "claude":
+		return "Set ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN for the Worker."
+	case "codex":
+		return "Set CODEX_API_KEY for the Worker."
+	case "gemini":
+		return "Set GEMINI_API_KEY for the Worker."
+	case "opencode":
+		return "Set ANTHROPIC_API_KEY or OPENAI_API_KEY for the Worker."
+	}
+	return piLoginFix()
 }
 
 // piLoginFix knows that a Worker looks for the login of Pi only in the folder that this variable names.

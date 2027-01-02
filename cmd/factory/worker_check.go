@@ -97,6 +97,10 @@ func (w workerService) useServiceEnvironment(willJoin bool) {
 		}
 		return
 	}
+	// A key that only this shell has is no key of the service.
+	for _, name := range []string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR", "CODEX_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "PI_CODING_AGENT_DIR"} {
+		_ = os.Unsetenv(name)
+	}
 	for line := range strings.Lines(string(unit)) {
 		if quoted, ok := strings.CutPrefix(strings.TrimSpace(line), "Environment="); ok {
 			if entry, err := strconv.Unquote(quoted); err == nil {
