@@ -337,8 +337,9 @@ for required in \
   '  linux-build:' \
   '  go-tests:' \
   '      - go-tests' \
-  '      - name: Test coverage gate' \
-  '        run: make test-coverage' \
+  '            run: make test-coverage' \
+  '            run: make test-without-coverage' \
+  '        run: ${{ matrix.run }}' \
   '        run: make lint' \
   "run: go test ./internal/localstack -run '^TestStartGuideMatchesTheComposeFile\$'" \
   '  dashboard-browser-e2e:' \
