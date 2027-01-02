@@ -19,7 +19,7 @@ Keep the `owner_token` of a claim out of everything that people can read: it all
 | Reply | At most 8192 bytes, also for a failed run. Never put logs in it |
 | `Factory-Steps: 1` | Claude Code and Pi outside Docker report what kind of step they are in, never commands or text |
 
-Only the person who started a job sees its model, its isolation and the facts below. A report about isolation (`process` or `sandbox`) is dropped after 10 minutes.
+Only the person who started a job sees its model, its isolation and the facts below. An operator who may open a notebook also sees them in the review of a result for it. A report about isolation (`process` or `sandbox`) is dropped after 10 minutes.
 
 ### What did a run
 
@@ -30,7 +30,7 @@ A claim can have these headers. The Controller keeps them with the run, and they
 | `Factory-Worker-Profile` | `Linux/1.0.0`: the name and version of a [described Worker](../../workers/README.md). A name has at most 40 letters, digits, spaces and hyphens |
 | `Factory-Agent-Versions` | `claude=claude/2.1.358, second=codex`: for each agent its name in the configuration, its adapter and its version, if that is known. At most 16 agents and 1600 bytes |
 
-A fact without this form is left out, and the claim still works. Versions have three numbers. Nothing is guessed: a run has no version when it used your own program, when the agent did not say a version within 10 seconds, or when it started before the Worker had read one, just after a start or an update. With the Docker sandbox there is a version only for the image that Factory published, not for one built from it.
+A fact without this form is left out, and the claim still works. Versions have three numbers. Nothing is guessed: a run has no version when it used your own program, when the agent is started by a script (only the scripts of Nix that start a file in its store are known), when the agent did not say a version within 10 seconds, or when it started before the Worker had read one, just after a start or an update. With the Docker sandbox there is a version only for the image that Factory published, not for one built from it.
 
 ## Ticket replies
 
