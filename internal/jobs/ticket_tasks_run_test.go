@@ -200,6 +200,70 @@ func TestPostgresTaskRunQuestion(t *testing.T) {
 	}
 }
 
+func TestPostgresTaskQuestionsInOrder(t *testing.T) {
+	for _, action := range []string{"answer", TaskSkip, TaskComplete, TaskEdit} {
+		t.Run(action, func(t *testing.T) {
+			s, b := taskRunBook(t)
+			b.agentTask("first", "builder", nil)
+			b.agentTask("next", "tester", b.ids())
+			b.try("alice", TaskChange{Do: TaskStart}, nil)
+			for _, agent := range []string{"builder", "tester"} {
+				c := b.claim("worker", agent, agent)
+				q := agent + "?"
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: q, AwaitingAnswer: &AwaitingAnswer{Question: q}}))
+			}
+			b.try("alice", TaskChange{Do: TaskStop}, nil)
+			check := func(want string) {
+				t.Helper()
+				snap, err := s.GetThread(b.id)
+				must(t, err)
+				if got := SummarizeThread(snap).Question; got != want || (snap.Thread.Status == ThreadStatusNeedsAnswer) != (want != "") {
+					t.Fatalf("status %s, question %q, want %q", snap.Thread.Status, got, want)
+				}
+			}
+			comment := func(body string) {
+				entry, err := s.AddComment(t.Context(), Comment{ThreadID: b.id, Author: "alice", Body: body, Key: body, CanStart: true})
+				must(t, err)
+				if entry.JobID != "" || entry.Body != body {
+					t.Fatal("expected a saved comment without a run")
+				}
+			}
+			check("builder?")
+			switch action {
+			case "answer":
+				comment("blue")
+			case TaskEdit:
+				text := "changed"
+				b.do(action, "first", TaskChange{Text: &text}, nil)
+			default:
+				b.do(action, "first", TaskChange{}, nil)
+			}
+			check("tester?")
+			comment("green")
+			check("")
+			comment("ordinary")
+			if b.task("next").Revision != 2 {
+				t.Fatal("wrong revision after second answer")
+			}
+			if action == TaskEdit {
+				return
+			}
+			b.try("alice", TaskChange{Do: TaskStart}, nil)
+			resume := func(agent, answer string) {
+				c := b.claim("worker", agent, answer)
+				if !strings.Contains(c.Job.Request.Task, "Question: "+agent+"?\nAnswer: "+answer) {
+					t.Fatalf("wrong prompt: %s", c.Job.Request.Task)
+				}
+				must(t, s.FinishRemoteAttempt(c.Attempt, StatusSucceeded, VerificationEvidence{Reply: "ok"}))
+			}
+			if action == "answer" {
+				resume("builder", "blue")
+			}
+			resume("tester", "green")
+		})
+	}
+}
+
 func TestPostgresTaskRunAnswer(t *testing.T) {
 	for _, mode := range []string{"two questions", "busy", "stopped", "reader"} {
 		t.Run(mode, func(t *testing.T) {

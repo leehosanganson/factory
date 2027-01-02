@@ -486,7 +486,7 @@ func insertComment(ctx context.Context, store commentStore, db *sql.DB, config C
 			c.NoStart = true
 			if snapshot.Thread.Status == ThreadStatusNeedsAnswer {
 				jobs := snapshot.Current().Jobs
-				if len(jobs) > 0 && jobs[len(jobs)-1].AwaitingAnswer() {
+				if len(jobs) > 0 && jobs[len(jobs)-1].taskRun && jobs[len(jobs)-1].AwaitingAnswer() {
 					question = jobs[len(jobs)-1].ID
 				}
 			} else {

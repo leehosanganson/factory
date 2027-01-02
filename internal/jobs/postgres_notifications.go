@@ -87,7 +87,7 @@ func (s *PostgresStore) insertThreadNotification(ctx context.Context, tx *sql.Tx
 var (
 	postgresLineStatusSQL = lineStatusSQL{
 		interrupted: `NOT EXISTS(SELECT 1 FROM factory_rest_worker_ownership o WHERE o.job_id=j.id AND o.lease_until>clock_timestamp())`,
-		asked:       `(e.evidence_json::jsonb #>> '{awaiting_answer,question}')`,
+		asked:       `CASE WHEN ` + taskQuestionSQL + ` IS NOT FALSE THEN e.evidence_json::jsonb #>> '{awaiting_answer,question}' END`,
 		gate:        `CASE WHEN ticket.completed_at IS NULL THEN s.github_checks->>'state' END`,
 		steps:       `LEFT JOIN factory_ticket_steps s ON s.job_id=m.job_id`,
 		personal:    `ticket.personal_step`,

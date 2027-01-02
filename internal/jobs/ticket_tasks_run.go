@@ -7,13 +7,20 @@ import (
 	"strings"
 )
 
+const currentTaskRunSQL = ` k.state='open' AND k.agent<>'' AND k.revision=r.revision AND r.answer_id IS NULL`
+
+// NULL for ordinary runs. Keep the original question in the run evidence even
+// when it no longer needs an answer on the ticket.
+const taskQuestionSQL = `(SELECT` + currentTaskRunSQL + `
+ FROM factory_ticket_task_runs r JOIN factory_ticket_tasks k ON k.id=r.task_id WHERE r.job_id=j.id)`
+
 // Link the comment to the question even if this revision must wait for another
 // run or Start. Only an immediate admission belongs in the comment response.
 func (s *PostgresStore) answerTask(ctx context.Context, tx *sql.Tx, c Comment, question, entry string) (string, error) {
 	var task string
 	var revision int64
 	err := tx.QueryRowContext(ctx, `UPDATE factory_ticket_tasks k SET revision=k.revision+1 FROM factory_ticket_task_runs r
- WHERE r.job_id=$1 AND r.task_id=k.id AND r.revision=k.revision AND k.thread_id=$2 AND k.agent<>'' AND k.state='open'
+ WHERE r.job_id=$1 AND r.task_id=k.id AND k.thread_id=$2 AND`+currentTaskRunSQL+`
  RETURNING k.id,k.revision`, question, c.ThreadID).Scan(&task, &revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
