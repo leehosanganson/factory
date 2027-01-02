@@ -98,7 +98,13 @@ func runTurn(ctx context.Context, runner harness.Runner, task harness.Task) (har
 		task.Prompt += task.FreshHistory
 		task.FreshHistory = ""
 	}
-	return harness.RunCounted(ctx, runner, task)
+	err := dropTurnReport(task)
+	reply, runErr := harness.RunCounted(ctx, runner, task)
+	if err != nil {
+		// What is there now can be of the earlier turn, so this turn has no report.
+		_ = dropTurnReport(task)
+	}
+	return reply, runErr
 }
 
 var preparationSpace = restworkspace.CheckFreshSpace
@@ -414,8 +420,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		}
 		task = notebookTaskPrompt(job.ID, task, sources, webSources...)
 	}
-	// A notebook hand-off is a Thread job, but it gets no ask instruction: an answer would have nowhere to go
-	// in the notebook. Only other Thread Jobs get the ask instruction and marker parsing.
+	// A notebook run asks only through its report. Other ticket runs also have the ask line, which needs no file.
 	askOwner := thread && !notebook
 	prompt, nonce := job.Comments.Prompt(task)+claim.AgentPrompt, ""
 	// For a clean merge, its verified second parent is already the common ancestor.
@@ -515,7 +520,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 				return err
 			}}
 		}
-		turns := &sandboxTurns{checksOnly: merging, agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
+		turns := &sandboxTurns{checksOnly: merging, agent: agent, pullRequest: handIn != nil && handIn.publish, handIn: claim.HandIn || claim.HandInReport, jobID: job.ID, generation: claim.Attempt.Generation, checks: sandboxCheckSpecs(plan), outputDir: ws.OutputPath, attempt: ctx, skipUnchanged: checkStart != ""}
 		if !merging {
 			reply, err = runLiveTurns(ctx, turns, harnessTask, live)
 		} else if commandChecks(plan) {
@@ -541,12 +546,14 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 	dropNotes()
 	returned := handIn.uploadFiles(parent, client, claim)
 	var left *restjobs.HandIn
+	var turnReport *restjobs.AgentReport
 	var pullRequest string
 	var proof []restjobs.ProofFile
 	if err == nil {
 		// Before the checks, which run the project's own programs.
 		redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 		pullRequest = handIn.pullRequest(redact)
+		turnReport = handIn.turnReport(redact)
 		proof = readProof(ctx, handIn, &pullRequest, &reply.Text, redact)
 		left = handIn.read(func(text string) string { return redactWholeSecrets(text, client, claim) })
 	}
@@ -587,6 +594,9 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 		reply.Text = harness.HideAskMarkers(reply.Text, question)
 		reply.Truncated = reply.Text != "" && reply.Truncated
 	}
+	said := restjobs.VerificationEvidence{AwaitingAnswer: awaitingAnswer, Report: turnReport}
+	said.SettleReport(restjobs.StatusSucceeded)
+	awaitingAnswer, turnReport = said.AwaitingAnswer, said.Report
 	evidence := remoteCheckEvidence(config.VerificationChecks)
 	redact := func(text string) string { return redactAttemptSecrets(text, client, claim) }
 	hideCutCheckOutput(sandboxChecks, attemptSecrets(client, claim))
@@ -820,7 +830,7 @@ func runRemoteHarnessAttempt(parent, jobCtx context.Context, cancel context.Canc
 			reply.Text = handIn.withUploadWarning(reply.Text)
 			reply = cleanTaskReply(reply, harnessTask.ReplyLimit, client, claim)
 		}
-		evidence.Reply, evidence.ReplyTruncated = reply.Text, reply.Truncated
+		evidence.Reply, evidence.ReplyTruncated, evidence.Report = reply.Text, reply.Truncated, turnReport
 	}
 	if err == nil {
 		evidence.AwaitingAnswer = awaitingAnswer

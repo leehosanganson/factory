@@ -174,6 +174,9 @@ func TestWorkerNegotiatesSteps(t *testing.T) {
 				if r.Header.Get("Factory-Hand-In-Tasks") != "1" {
 					t.Error("missing tasks hand-in support")
 				}
+				if r.Header.Get("Factory-Hand-In-Report") != "1" {
+					t.Error("missing report support")
+				}
 				if r.Header.Get("Factory-Ticket-Tasks") != "1" {
 					t.Error("missing task capability")
 				}

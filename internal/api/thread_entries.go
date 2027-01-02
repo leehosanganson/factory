@@ -329,11 +329,27 @@ func timeline(snapshot restjobs.ThreadSnapshot, comments []restjobs.ThreadEntry,
 			continue
 		}
 		if job.Status.Terminal() && job.Verification != nil {
-			if reply := ticketReply(job); reply != "" && canReadReply(snapshot.Thread, job, callerID) {
+			reply, report := ticketReply(job), job.Verification.Report
+			if !canReadReply(snapshot.Thread, job, callerID) {
+				reply, report = "", nil
+			}
+			asks := job.Asked() && report != nil && report.State == restjobs.ReportNeedsYou
+			if reply == "" && report != nil && !asks {
+				reply = report.Words()
+			}
+			if reply != "" {
 				add("result", reply, job.UpdatedAt)
+				if !asks {
+					entries[len(entries)-1].Report = report
+				}
 			}
 			if job.Asked() {
-				add("question", job.Verification.AwaitingAnswer.Question, job.UpdatedAt)
+				asked := job.Verification.AwaitingAnswer
+				add("question", asked.Question, job.UpdatedAt)
+				entries[len(entries)-1].Factory = asked.Factory
+				if asks {
+					entries[len(entries)-1].Report = report
+				}
 			}
 		}
 		status := string(job.Status)

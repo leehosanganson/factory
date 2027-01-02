@@ -6,13 +6,32 @@ What an agent can leave in the folder `hand-in/` of its run, and what Factory do
 
 | Check | Constraint |
 | --- | --- |
-| The checking agent | Named. It gets a throw-away copy and publishes nothing. In the host sandbox the copy is read-only, and in the Docker sandbox only its words come back. **Without a sandbox nothing stops it from writing elsewhere** |
+| The checking agent | Named. It gets a throw-away copy and publishes nothing. In the host sandbox the copy is read-only, and in the Docker sandbox only its words and [report](#report-about-the-turn) come back. **Without a sandbox nothing stops it from writing elsewhere** |
 | What it checks | The commit at the head of the pull request when the job starts. If that cannot be fetched, the run fails with `check_commit`. Unpublished changes are only on the computer of the builder, so the check waits for it. Files that the project tells Git to ignore are not part of them |
 | Answer | JSON of at most 8192 bytes, each `proof` at most 2048. `answer` is `good` or `needs_changes`; it must be `needs_changes` when a criterion failed. Anything missing or contradictory goes to a person |
 
 ```json
 {"answer":"good","results":[{"id":"criterion-id","passed":true,"proof":"The field has a label."}]}
 ```
+
+## Report about the turn
+
+Each run or check of a ticket can leave one `hand-in/report.json`. It is plain text, and the limits count characters. **It changes no status, check, criterion or approval.** Replies to mentions have none.
+
+| Field | Form |
+| --- | --- |
+| `state` | `finished`, `partial` or `needs_you`. Only `needs_you` makes the ticket wait for an answer |
+| `result` | What can be used now, 240. Optional with `needs_you` |
+| `left` | What is missing, 160. Required with `partial` |
+| `details` | Optional, 4000 |
+| `blocker`, `tried`, `need` | Required with `needs_you`: 160, 160 and 120. `need` is the question on the Board and in the Inbox |
+| `steps`, `choices`, `pick` | Optional with `needs_you`. `steps` has 240; `choices` 2 to 5 with a different `label` (60) and a `meaning` (160); `pick` the number of the preferred one |
+
+```json
+{"state":"needs_you","result":"The form works.","blocker":"The address of the test server is not in the project.","tried":"Searched the project and its notes.","need":"Which address should the form use?","choices":[{"label":"Test server","meaning":"Use test.example.org."},{"label":"No address","meaning":"Leave the field empty."}],"pick":1}
+```
+
+A missing report, or one outside this form, is left out: the ticket shows the agent's answer. `choices` of a wrong number, size or type leave the question without them, and a wrong `pick` is left out. Known secrets are removed from each field. Whoever may read the answer of the run may read its report.
 
 ## Pictures and clips with a result
 

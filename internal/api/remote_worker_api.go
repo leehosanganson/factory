@@ -30,7 +30,7 @@ const maxRemoteWorkerRequestBytes = 512 << 10
 const maxRemoteRunNotesBytes = restjobs.MaxRunNotes*(12*restjobs.MaxRunNoteTitleRunes+6*256+256) + 64*(restjobs.MaxRunNotesTotal-restjobs.MaxRunNotes)
 
 // JSON can use six bytes per byte of a reply, a preview or a check's output, plus the attempt and evidence metadata.
-const maxRemoteFinishRequestBytes = maxRemoteRunNotesBytes + 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + maxHandInRequestBytes + (4 << 10)
+const maxRemoteFinishRequestBytes = maxRemoteRunNotesBytes + 6*restjobs.MaxTaskReplyBytes + restjobs.MaxChangedFiles*(2*restjobs.MaxChangedFilePathBytes+256) + 6*restjobs.MaxChangesPreviewBytes + 6*restjobs.MaxVerificationChecks*restjobs.MaxVerificationOutputBytes + maxHandInRequestBytes + restjobs.MaxAgentReportBytes + (4 << 10)
 
 // maxHandInRequestBytes is what the files of a hand-in and their names add to a finish.
 const maxHandInRequestBytes = 6*restjobs.MaxHandInBytes + restjobs.MaxHandInFiles*(6*restjobs.MaxHandInNameBytes+64)
@@ -150,11 +150,13 @@ type remoteClaimResponse struct {
 	// ProjectReply is set only for a reply whose agent gets its own copy of the project.
 	ProjectReply *remoteProjectReplyDTO `json:"project_reply,omitempty"`
 	// HandIn allows the run to leave new notes and tickets. takeHandIn decides about each of them.
-	ReturnFiles bool             `json:"return_files,omitempty"`
-	HandInTasks bool             `json:"hand_in_tasks,omitempty"`
-	HandIn      bool             `json:"hand_in,omitempty"`
-	Job         remoteJobDTO     `json:"job"`
-	Attempt     remoteAttemptDTO `json:"attempt"`
+	ReturnFiles bool `json:"return_files,omitempty"`
+	HandInTasks bool `json:"hand_in_tasks,omitempty"`
+	// HandInReport asks a run or a check of a ticket for the agent's report on its turn.
+	HandInReport bool             `json:"hand_in_report,omitempty"`
+	HandIn       bool             `json:"hand_in,omitempty"`
+	Job          remoteJobDTO     `json:"job"`
+	Attempt      remoteAttemptDTO `json:"attempt"`
 }
 
 // remoteProjectReplyDTO names the ticket whose earlier work the agent's copy may start from.
@@ -300,6 +302,8 @@ type remoteEvidenceDTO struct {
 	Notes            []restjobs.RunNote           `json:"notes,omitempty"`
 	NotesLeftOut     map[string]int               `json:"notes_left_out,omitempty"`
 	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
+	// Report is read apart, so that an unreadable one never costs the run its result.
+	Report json.RawMessage `json:"report,omitempty"`
 }
 
 type remoteVerificationCheckDTO struct {
@@ -958,6 +962,7 @@ func (h *Handler) remoteClaim(w http.ResponseWriter, r *http.Request, store Remo
 		ProjectReply:     projectReply,
 		HandIn:           handIn,
 		HandInTasks:      handIn && !planning && r.Header.Get("Factory-Hand-In-Tasks") == "1",
+		HandInReport:     !reply && request.ThreadSessions && claim.ThreadID != "" && claim.Job.Request.Combine == nil && r.Header.Get("Factory-Hand-In-Report") == "1",
 		ReturnFiles:      handIn && !planning && h.config.FileStore != nil && r.Header.Get("Factory-Return-Files") == "1",
 		AgentPrompt:      agentPrompt,
 		Job:              job,
@@ -1212,6 +1217,8 @@ func (h *Handler) remoteFinish(w http.ResponseWriter, r *http.Request, store Rem
 	for index, check := range request.Evidence.Checks {
 		evidence.Checks[index] = restjobs.VerificationCheck(check)
 	}
+	evidence.Report = restjobs.ParseAgentReport(request.Evidence.Report, func(text string) string { return text })
+	evidence.SettleReport(request.Status)
 	if !validRemoteEvidence(evidence) || evidence.Reply != "" && request.Status == restjobs.StatusCanceled || evidence.AwaitingAnswer != nil && request.Status != restjobs.StatusSucceeded ||
 		evidence.Failure != "" && (evidence.Failure.Reason() == "" || request.Status != restjobs.StatusFailed) {
 		writeError(w, http.StatusBadRequest, "invalid_request", "Request is invalid.")
@@ -1269,7 +1276,7 @@ var remoteJobIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{
 var remoteWorkerTokenPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func validRemoteEvidence(evidence restjobs.VerificationEvidence) bool {
-	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidAwaitingAnswer(evidence.AwaitingAnswer) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && restjobs.ValidRunNotes(evidence.Notes, evidence.NotesLeftOut) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
+	return restjobs.ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) && restjobs.ValidAwaitingAnswer(evidence.AwaitingAnswer) && (evidence.AwaitingAnswer == nil || evidence.AwaitingAnswer.Factory == nil) && restjobs.ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) && restjobs.ValidRunNotes(evidence.Notes, evidence.NotesLeftOut) && evidence.Checks != nil && evidence.Limitations != nil && restjobs.ValidVerificationChecks(evidence.Checks) && restjobs.ValidVerificationLimitations(evidence.Limitations)
 }
 
 func writeRemoteWorkerStoreError(w http.ResponseWriter, err error) {

@@ -95,23 +95,27 @@ func correctionSentence(text string, limit int) string {
 	return text + "."
 }
 
-func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) string {
+func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) *AwaitingAnswer {
 	step := s.Steps[len(s.Steps)-1]
 	why := "The new plan did not help."
 	if !step.correctionLeft() {
 		why = "Five corrections did not finish it."
 	}
-	seen := "No files changed."
+	// seen is only what Factory knows. proof is the checker's own words, which are not part of what happened.
+	seen, proof := "No files changed.", ""
+	choices := []AnswerChoice{{"Try another way", "Make a new plan from what failed."}, {"Explain the gap", "Say what stopped the work and what you need."}}
 	if github != nil {
 		seen = "GitHub still fails: " + correctionSentence(strings.Join(github.names(), ", "), 80)
 	} else if report != nil {
 		seen = fmt.Sprintf("Met %d of %d.", len(report.Results)-unmet(report, nil), len(report.Results))
 		for _, result := range report.Results {
 			if result.Passed != nil && !*result.Passed {
-				seen += " " + correctionSentence(result.Proof, 80)
+				proof = " " + correctionSentence(result.Proof, 80)
 				break
 			}
 		}
+	} else {
+		choices = slices.Insert(choices, 1, AnswerChoice{"Check first", "See if the work is already there."})
 	}
 	// Keep one short reply per correction within MaxAwaitingQuestionRunes,
 	// even when the agent resumed after a question.
@@ -135,5 +139,6 @@ func (s ThreadSnapshot) stuck(report *CheckReport, github *GitHubChecks) string 
 		}
 	}
 	// A Unicode line separator preserves the question's no-control-characters contract.
-	return strings.Join(append(tried, seen, "What should the builder try next?"), "\u2028")
+	const need = "What should the builder try next?"
+	return factoryAsks(strings.Join(append(tried, seen+proof, need), "\u2028"), why+" "+seen, need, choices...)
 }

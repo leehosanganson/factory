@@ -1832,8 +1832,8 @@ func (s *PostgresStore) finishRemoteAttempt(a AttemptHandle, status Status, evid
 	noTicket := settings.WorkingNotes && !ticket && !replyJob
 	if noTicket {
 		// Workers send the agent's last words with all work on these notes. Without a ticket nobody would read them.
-		retry.Reply = hashedReply(retry.Reply)
-		evidence.Reply, evidence.ReplyTruncated = "", false
+		retry.Reply, retry.Report = hashedReply(retry.Reply), nil
+		evidence.Reply, evidence.ReplyTruncated, evidence.Report = "", false, nil
 	}
 	encoded, err := json.Marshal(retry)
 	if err != nil {

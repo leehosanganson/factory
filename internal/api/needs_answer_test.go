@@ -25,7 +25,7 @@ func TestNeedsAnswerAlertSaysRequestNeedsAnswerWithoutQuestion(t *testing.T) {
 
 func TestOwnerProjectionShowsQuestionOnlyForSucceededJobs(t *testing.T) {
 	question := &restjobs.AwaitingAnswer{Question: "Keep the old grammar?"}
-	asked := restjobs.Snapshot{ID: "job-1", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Limitations: []string{}, AwaitingAnswer: question}}
+	asked := restjobs.Snapshot{ID: "job-1", Status: restjobs.StatusSucceeded, Verification: &restjobs.VerificationEvidence{Limitations: []string{}, AwaitingAnswer: question, Report: &restjobs.AgentReport{State: restjobs.ReportNeedsYou, Need: question.Question}}}
 	projected := projectSubmitterDashboardJob(asked, nil)
 	if projected.AwaitingAnswer == nil || projected.AwaitingAnswer.Question != "Keep the old grammar?" {
 		t.Fatalf("owner projection = %+v; want the question", projected.AwaitingAnswer)
@@ -37,7 +37,7 @@ func TestOwnerProjectionShowsQuestionOnlyForSucceededJobs(t *testing.T) {
 	if !strings.Contains(string(encoded), `"awaiting_answer":{"question":"Keep the old grammar?"}`) {
 		t.Fatalf("owner JSON lacks the question: %s", encoded)
 	}
-	if verification := terminalVerification(asked); verification == nil || verification.AwaitingAnswer != nil {
+	if verification := terminalVerification(asked); verification == nil || verification.AwaitingAnswer != nil || verification.Report != nil {
 		t.Fatalf("terminal verification copy still carries the question: %+v", verification)
 	}
 	public, err := json.Marshal(asked)

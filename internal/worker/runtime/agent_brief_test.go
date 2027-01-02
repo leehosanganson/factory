@@ -58,7 +58,7 @@ func TestAMentionedAgentIsToldWhatItIsFor(t *testing.T) {
 		var err error
 		if inProject {
 			claim.ProjectReply = &remoteWorkerProjectReply{}
-			_, _, err = runProjectReply(t.Context(), config, &remoteWorkerClient{folderProjects: true}, claim, runner)
+			_, _, _, err = runProjectReply(t.Context(), config, &remoteWorkerClient{folderProjects: true}, claim, runner)
 		} else {
 			_, err = runThreadReply(t.Context(), &remoteWorkerClient{}, runner, claim, 1024)
 		}

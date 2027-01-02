@@ -39,6 +39,7 @@ const (
 	HandInDir       = "hand-in"
 	PullRequestFile = "pull-request.md"
 	HandInLinks     = ".links"
+	HandInReport    = "report.json"
 	AgentHandInDir  = ScratchDir + "/job/state/" + HandInDir
 )
 
@@ -93,7 +94,7 @@ type JobSpec struct {
 	PullRequest bool    `json:"pull_request,omitempty"`
 	HandIn      bool    `json:"hand_in,omitempty"`
 	NoProof     bool    `json:"no_proof,omitempty"`
-	// Review is an independent check of what a build left. Only the reply comes back, never a file or the state.
+	// Review is an independent check of what a build left. Only the reply and the agent's report on its turn come back, never a file or the state.
 	Review        bool        `json:"review,omitempty"`
 	Prompt        string      `json:"prompt,omitempty"`
 	FreshHistory  string      `json:"fresh_history,omitempty"`

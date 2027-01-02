@@ -17,7 +17,7 @@ func TestStuckQuestion(t *testing.T) {
 	failed := false
 	report := &CheckReport{Results: []CriterionProof{{Passed: &failed, Proof: strings.Repeat("x", 2048)}}}
 	github := &GitHubChecks{Failed: []GitHubFailure{{Required: true, Name: "CI\x07" + strings.Repeat("語", 1024)}}}
-	for _, q := range []string{s.stuck(report, nil), s.stuck(report, github)} {
+	for _, q := range []string{s.stuck(report, nil).Question, s.stuck(report, github).Question} {
 		lines := strings.Split(q, "\u2028")
 		if !ValidAwaitingAnswer(&AwaitingAnswer{Question: q}) || len(lines) != 8 || lines[0] != "Five corrections did not finish it." || lines[7] != "What should the builder try next?" {
 			t.Errorf("invalid question: %q", q)
@@ -39,7 +39,7 @@ func TestStuckQuestionOmitsFailedBuild(t *testing.T) {
 			{ID: "done", Status: StatusSucceeded, Verification: &VerificationEvidence{Reply: "public"}},
 		},
 	}
-	if q := s.stuck(nil, nil); strings.Contains(q, "private") || !strings.Contains(q, "public") {
+	if q := s.stuck(nil, nil).Question; strings.Contains(q, "private") || !strings.Contains(q, "public") {
 		t.Fatal("wrong build replies in question")
 	}
 }
@@ -102,8 +102,16 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 					_, err = s.ChangeCriterionAs(id, "alice", false, CriterionChange{ID: lines[0].ID, Revision: lines[0].Revision, Text: &text})
 					must(t, err)
 				}
-				must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, VerificationEvidence{Reply: fmt.Sprintf("Tried %d %s", i, strings.Repeat("語", 100)), Changes: []ChangedFile{{Path: "note.md", Added: 1}}}))
+				built := VerificationEvidence{Reply: fmt.Sprintf("Tried %d %s", i, strings.Repeat("語", 100)), Changes: []ChangedFile{{Path: "note.md", Added: 1}}}
+				onlyReport := test.name == "best not last" && i == 2
+				if onlyReport {
+					built.Reply, built.Report = "", &AgentReport{State: ReportFinished, Result: "The table works."}
+				}
+				must(t, s.FinishRemoteAttempt(b.Attempt, StatusSucceeded, built))
 				c := claim(i, "tester")
+				if strings.Contains(c.StepPrompt, `builder: "The table works."`) != onlyReport {
+					t.Fatalf("what the builder said: %s", c.StepPrompt)
+				}
 				lines, err := s.ThreadCriteria(ctx, id)
 				must(t, err)
 				var results []string
@@ -138,6 +146,9 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 				if !last.AwaitingAnswer() || snap.ReviewDecision().TakeOver {
 					t.Fatal("ordinary question treated as a stalled correction")
 				}
+				if test.name == "held" {
+					factoryAsked(t, snap, "The goal is closed.")
+				}
 				if test.name == "checker question" {
 					after, job, _, err := s.AdmitThreadJobAs(id, "answer", "alice", ticketRequest("widget", "Check the note", "builder"))
 					must(t, err)
@@ -151,6 +162,8 @@ func TestPostgresCorrectionProgress(t *testing.T) {
 				}
 			} else if !last.AwaitingAnswer() || !ValidAwaitingAnswer(last.Verification.AwaitingAnswer) || !strings.Contains(last.Verification.AwaitingAnswer.Question, "Tried 1") || !strings.Contains(last.Verification.AwaitingAnswer.Question, "Read line") || !snap.ReviewDecision().TakeOver {
 				t.Fatal("missing explanation or decision")
+			} else if asked := last.Verification.AwaitingAnswer.Factory; asked == nil || !strings.Contains(asked.Happened, "Met ") || strings.Contains(asked.Happened, "Read line") || strings.Contains(asked.Happened, "Tried") {
+				t.Fatalf("an agent's words as what happened: %+v", asked)
 			} else if test.name == "swapped" {
 				entry, err := s.AddComment(ctx, Comment{ThreadID: id, Author: "alice", Key: "answer", Body: "Try a table", Agent: "tester", CanStart: true})
 				must(t, err)

@@ -16,6 +16,7 @@ Keep the `owner_token` of a claim out of everything that people can read: it all
 | No answer, 429 or 5xx | Send the same claim, heartbeat or finish again after 1 second. Each call has 15 seconds |
 | Finish | `succeeded`, `failed`, or `canceled` only when someone asked for a stop; `succeeded` is then refused. A refused or uncertain [delivery](publishing.md#delivery) is `failed`. `evidence` is required: [checks](project-checks.md#what-a-check-printed) and at most 4 limitations from a fixed list |
 | Task hand-in | Claim with `hand_in: true` and `Factory-Hand-In-Tasks: 1`. Only if the claim returns `hand_in_tasks: true`, send [tasks.md](agent-results.md#new-notes-and-tickets) as one `hand_in.files` entry of kind `tasks` on success |
+| Report | Claim with `Factory-Hand-In-Report: 1`. Only if the claim returns `hand_in_report: true`, send the agent's [report](agent-results.md#report-about-the-turn) as `evidence.report` |
 | Older Controller | It answers 400 to a field it does not know. Send the finish again without the optional fields |
 | Reply | At most 8192 bytes, also for a failed run. Never put logs in it |
 | `Factory-Steps: 1` | Claude Code and Pi outside Docker report what kind of step they are in, never commands or text |

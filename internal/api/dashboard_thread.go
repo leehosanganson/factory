@@ -857,7 +857,7 @@ func terminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence 
 func operatorTerminalVerification(job restjobs.Snapshot) *restjobs.VerificationEvidence {
 	if job.Status.Terminal() && job.Verification != nil {
 		evidence := *job.Verification
-		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Reply, evidence.ReplyTruncated, evidence.Report = "", false, nil
 		evidence.Failure = ""
 		evidence.Run = nil
 		evidence.AwaitingAnswer = nil

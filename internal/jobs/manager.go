@@ -435,6 +435,9 @@ type VerificationEvidence struct {
 	Notes          []RunNote       `json:"notes,omitempty"`
 	NotesLeftOut   map[string]int  `json:"notes_left_out,omitempty"`
 	AwaitingAnswer *AwaitingAnswer `json:"awaiting_answer,omitempty"`
+	// Report is what the agent handed in about its turn. It decides nothing but the question, and who may read it
+	// follows Reply.
+	Report *AgentReport `json:"report,omitempty"`
 }
 
 // MaxAwaitingQuestionRunes bounds the question an agent asks the person.
@@ -444,6 +447,8 @@ const MaxAwaitingQuestionRunes = 500
 // person. Its presence is the flag; the Question is private to the owner.
 type AwaitingAnswer struct {
 	Question string `json:"question"`
+	// Factory is set when Factory itself asks. A Worker never sends it.
+	Factory *FactoryQuestion `json:"factory,omitempty"`
 }
 
 // ValidAwaitingAnswer reports whether an optional question is a bounded,
@@ -563,7 +568,7 @@ func validateVerificationEvidence(evidence VerificationEvidence) error {
 	if !ValidTaskReply(evidence.Reply, evidence.ReplyTruncated) || !ValidChangedFiles(evidence.Changes, evidence.ChangesTruncated) || !ValidRunNotes(evidence.Notes, evidence.NotesLeftOut) {
 		return ErrInvalidInput
 	}
-	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) || !ValidAwaitingAnswer(evidence.AwaitingAnswer) {
+	if !ValidVerificationChecks(evidence.Checks) || !ValidVerificationLimitations(evidence.Limitations) || !ValidAwaitingAnswer(evidence.AwaitingAnswer) || !evidence.Report.valid() {
 		return ErrInvalidInput
 	}
 	return nil
@@ -771,7 +776,7 @@ func (s Snapshot) MarshalJSON() ([]byte, error) {
 	type publicSnapshot Snapshot
 	if s.Verification != nil {
 		evidence := *s.Verification
-		evidence.Reply, evidence.ReplyTruncated = "", false
+		evidence.Reply, evidence.ReplyTruncated, evidence.Report = "", false, nil
 		evidence.Changes, evidence.ChangesTruncated = nil, false
 		evidence.Notes, evidence.NotesLeftOut = nil, nil
 		evidence.Failure = ""
@@ -2604,6 +2609,7 @@ func cloneVerificationEvidence(evidence VerificationEvidence) VerificationEviden
 		answer := *evidence.AwaitingAnswer
 		evidence.AwaitingAnswer = &answer
 	}
+	evidence.Report = evidence.Report.clone()
 	return evidence
 }
 

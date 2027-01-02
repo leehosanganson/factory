@@ -109,10 +109,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		if sandboxed {
 			runner = &sandboxTurns{agent: agent, jobID: job.ID, generation: claim.Attempt.Generation, outputDir: output, attempt: ctx, notebook: report}
 		}
-		var handIn *handInFolder
-		if claim.Review == nil {
-			handIn = prepareHandIn(claim, state, sandboxed)
-		}
+		handIn := prepareHandIn(claim, state, sandboxed)
 		prompt := briefPrompt(claim) + handIn.prompt(!readOnly) + intro + job.Comments.Prompt(request) + claim.AgentPrompt
 		if claim.Review != nil {
 			prompt += checkReportLimit(limit)
@@ -124,6 +121,7 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		handIn.uploadFiles(ctx, client, claim)
 		reply.Text = handIn.withUploadWarning(reply.Text)
 		if agentErr == nil {
+			evidence.Report = handIn.turnReport(redact)
 			if !readOnly {
 				var noPullRequest string
 				proof = readProof(ctx, handIn, &noPullRequest, &reply.Text, redact)
@@ -164,8 +162,11 @@ func runWorkingNotes(parent, jobCtx context.Context, cancel context.CancelFunc, 
 		reply, err = threadReply(reply)
 	}
 	evidence.Reply, evidence.ReplyTruncated = sandbox.ProofText(reply.Text, false), reply.Truncated
+	if err == nil {
+		evidence.SettleReport(restjobs.StatusSucceeded)
+	}
 	finishErr := finishRemoteExecutionWithPublication(parent, cancel, heartbeat, config, client, claim, evidence, err, nil, left)
-	if finishErr == nil && parent.Err() == nil && err == nil && len(proof) > 0 {
+	if finishErr == nil && parent.Err() == nil && err == nil && len(proof) > 0 && evidence.AwaitingAnswer == nil {
 		if warning := client.sendProof(parent, claim, proof); warning != "" {
 			log.Printf("job %s: %s", job.ID, warning)
 		}

@@ -124,6 +124,7 @@ type askThread struct {
 	checks        [][]string
 	jobs          int
 	handIn        bool
+	report        bool
 	provider      string
 	agentPrompt   string
 	refuse        func(remoteWorkerFinish) bool // answers a finish as a Controller that does not accept it
@@ -159,11 +160,12 @@ func (a *askThread) run(runner harness.Runner) remoteWorkerFinish {
 	defer server.Close()
 	client := &remoteWorkerClient{baseURL: server.URL, client: server.Client(), secret: "test-secret", publisher: a.publisher}
 	claim := remoteWorkerClaim{
-		HandIn:      a.handIn,
-		AgentPrompt: a.agentPrompt,
-		Publication: &restjobs.RemotePublicationPolicy{Provider: a.provider, Repository: "acme/widget", BaseBranch: "main"},
-		Job:         remoteWorkerJob{ID: id, ThreadID: "00000000-0000-4000-8000-0000000000aa", ThreadPosition: a.jobs},
-		Attempt:     remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"},
+		HandIn:       a.handIn,
+		HandInReport: a.report,
+		AgentPrompt:  a.agentPrompt,
+		Publication:  &restjobs.RemotePublicationPolicy{Provider: a.provider, Repository: "acme/widget", BaseBranch: "main"},
+		Job:          remoteWorkerJob{ID: id, ThreadID: "00000000-0000-4000-8000-0000000000aa", ThreadPosition: a.jobs},
+		Attempt:      remoteWorkerAttempt{JobID: id, Generation: 1, OwnerToken: strings.Repeat("a", 64), WorkerID: "worker-a", BootID: "boot-a"},
 	}
 	claim.Job.Request.Repository, claim.Job.Request.Task = "widget", "set the release date"
 	heartbeat := make(chan remoteHeartbeatResult, 1)

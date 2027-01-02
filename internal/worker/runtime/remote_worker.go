@@ -216,6 +216,7 @@ type remoteWorkerClaim struct {
 	ProjectReply *remoteWorkerProjectReply `json:"project_reply,omitempty"`
 	ReturnFiles  bool                      `json:"return_files,omitempty"`
 	HandInTasks  bool                      `json:"hand_in_tasks,omitempty"`
+	HandInReport bool                      `json:"hand_in_report,omitempty"`
 	// HandIn says that the agent may leave new notes and new tickets, which the finish carries.
 	HandIn  bool                `json:"hand_in,omitempty"`
 	Job     remoteWorkerJob     `json:"job"`
@@ -263,6 +264,7 @@ type remoteWorkerEvidence struct {
 	Notes            []restjobs.RunNote           `json:"notes,omitempty"`
 	NotesLeftOut     map[string]int               `json:"notes_left_out,omitempty"`
 	AwaitingAnswer   *restjobs.AwaitingAnswer     `json:"awaiting_answer,omitempty"`
+	Report           *restjobs.AgentReport        `json:"report,omitempty"`
 }
 type remoteWorkerFinish struct {
 	legacyNotSent bool
@@ -381,6 +383,7 @@ func (c *remoteWorkerClient) do(ctx context.Context, method, path string, body a
 		req.Header.Set("Factory-Agent-Prompt", "1")
 		req.Header.Set("Factory-Return-Files", "1")
 		req.Header.Set("Factory-Hand-In-Tasks", "1")
+		req.Header.Set("Factory-Hand-In-Report", "1")
 		req.Header.Set("Factory-Criteria", "2")
 		req.Header.Set("Factory-Ticket-Tasks", "1")
 		if c.offersTicketSteps() {
@@ -913,6 +916,11 @@ func (c *remoteWorkerClient) recordDownload(ctx context.Context, attempt remoteW
 // Keep the negotiated shape for any retry after a lost response, even across Controller upgrades.
 func (c *remoteWorkerClient) finish(ctx context.Context, attempt remoteWorkerAttempt, outcome *remoteWorkerFinish) error {
 	status, err := c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	if err != nil && (status == http.StatusBadRequest || status == http.StatusRequestEntityTooLarge) && outcome.Evidence.Report != nil {
+		// The Controller went back to a version without reports. The question stays.
+		outcome.Evidence.Report = nil
+		status, err = c.do(ctx, http.MethodPost, remoteAttemptPath(attempt.JobID, "finish"), outcome, nil)
+	}
 	if err != nil && status == http.StatusBadRequest && outcome.Evidence.Failure == restjobs.FailureQuota {
 		// An older Controller does not know this failure. It goes first, so everything it does know stays.
 		outcome.Evidence.Failure = restjobs.FailureService
@@ -1764,9 +1772,9 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 	}
 	if claim.Job.Request.Reply || claim.Review != nil {
 		// Neither comments nor check reports run the project's verification plan.
-		evidence = restjobs.VerificationEvidence{Failure: evidence.Failure, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated}
+		evidence = restjobs.VerificationEvidence{Failure: evidence.Failure, Checks: []restjobs.VerificationCheck{}, Limitations: []string{}, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, AwaitingAnswer: evidence.AwaitingAnswer, Report: evidence.Report}
 	} else if len(evidence.Limitations) == 0 {
-		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut}
+		evidence = restjobs.VerificationEvidence{Checks: make([]restjobs.VerificationCheck, len(config.VerificationChecks)), Limitations: []string{restjobs.LimitationAgentNotVerdict}, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut, AwaitingAnswer: evidence.AwaitingAnswer, Report: evidence.Report}
 		if len(evidence.Checks) == 0 {
 			evidence.Limitations = append(evidence.Limitations, restjobs.LimitationNoChecksConfigured)
 		}
@@ -1804,9 +1812,9 @@ func finishRemoteExecutionWithPublication(parent context.Context, cancel context
 		log.Printf("job %s: delivery: %s (not sent=%t, uncertain=%t)", claim.Job.ID, evidence.Failure, publication.NotSent, publication.Uncertain)
 	}
 	if status == restjobs.StatusCanceled {
-		evidence.Failure, evidence.Reply, evidence.ReplyTruncated = "", "", false
+		evidence.Failure, evidence.Reply, evidence.ReplyTruncated, evidence.Report = "", "", false, nil
 	}
-	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: hideAttemptChanges(evidence.Changes, client, claim), ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut, AwaitingAnswer: evidence.AwaitingAnswer}}
+	outcome := remoteWorkerFinish{remoteWorkerAttemptRequest: remoteWorkerAttemptRequest{claim.Attempt.Generation, claim.Attempt.OwnerToken, claim.Attempt.WorkerID, claim.Attempt.BootID}, Status: status, Publication: publication, Evidence: remoteWorkerEvidence{Failure: evidence.Failure, Checks: evidence.Checks, Limitations: evidence.Limitations, Reply: evidence.Reply, ReplyTruncated: evidence.ReplyTruncated, Changes: hideAttemptChanges(evidence.Changes, client, claim), ChangesTruncated: evidence.ChangesTruncated, Notes: evidence.Notes, NotesLeftOut: evidence.NotesLeftOut, AwaitingAnswer: evidence.AwaitingAnswer, Report: evidence.Report}}
 	if status == restjobs.StatusSucceeded {
 		// It goes with the result, so the run is not over before the Controller has decided about each file.
 		outcome.HandIn = handIn

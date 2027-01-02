@@ -72,7 +72,7 @@ func TestTicketProjectPreparation(t *testing.T) {
 						claim.Review = &restjobs.StepReview{Files: true}
 						claim.ProjectReply = &remoteWorkerProjectReply{ThreadID: claim.Job.ThreadID}
 						source := claim.ticketStart(project == "notes").Source()
-						reply, _, err := replyInProject(ctx, cfg, client, claim, scriptAgent{script: script + `; echo checker > marker.md; echo checked`}, root, source)
+						reply, _, _, err := replyInProject(ctx, cfg, client, claim, scriptAgent{script: script + `; echo checker > marker.md; echo checked`}, root, source)
 						if err != nil || !strings.Contains(reply.Text, "checked") {
 							t.Fatalf("check: %v %q", err, reply.Text)
 						}

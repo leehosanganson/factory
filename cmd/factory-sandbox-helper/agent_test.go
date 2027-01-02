@@ -68,6 +68,8 @@ case "$prompt" in *"return proof"*)
   in="$PWD/../job/state/hand-in"
   printf 'Title\n| Phone | ![Open](evidence/phone.gif) | [Video](evidence/clip.mp4) |' > "$in/pull-request.md"
   printf 'GIF89a' > "$in/evidence/phone.gif"; echo bad > "$in/evidence/clip.mp4"; echo hidden > "$in/evidence/other" ;; esac
+case "$prompt" in *"turn report"*) printf '{"state":"finished","result":"Key %s"}' "$(printf %s "$key" | sed 's/^./\\u0066/')" > "$PWD/../job/state/hand-in/report.json" ;; esac
+case "$prompt" in *"linked report"*) ln -s /etc/passwd "$PWD/../job/state/hand-in/report.json" ;; esac
 case "$prompt" in *"hand in"*)
   in="$PWD/../job/state/hand-in"
   echo A > "$in/notes/a.md"; ln -s /etc/passwd "$in/notes/link.md"; ln "$in/notes/a.md" "$in/notes/hard.md"
@@ -1482,6 +1484,30 @@ func TestProofSandbox(t *testing.T) {
 	}
 	if !maps.Equal(files, map[string]string{"state/hand-in/evidence/phone.gif": "GIF89a", "state/hand-in/.links/evidence/clip.mp4": "unsupported file type"}) {
 		t.Errorf("proof = %q", files)
+	}
+}
+
+// The report comes back from a run and from a check, without a key that an escape in its JSON hides. A link does not.
+func TestAgentModeReturnsTheReport(t *testing.T) {
+	agentEnv(t)
+	for name, spec := range map[string]sandbox.JobSpec{"run": agentJob("claude", "anthropic"), "check": reviewJob("")} {
+		for prompt, want := range map[string]string{"turn report": `{"state":"finished","result":"Key [gateway token]"}`, "linked report": "", "nothing": ""} {
+			spec.Prompt = prompt
+			project := baseProject
+			if spec.Review {
+				project = reviewProject()
+			}
+			got := runAgent(t, spec, project, nil)
+			text, files := "", 0
+			for _, file := range got.bundle.Files {
+				if strings.HasPrefix(file.Path, "state/hand-in/") {
+					text, files = readText(t, filepath.Join(got.bundle.Dir, filepath.FromSlash(file.Path))), files+1
+				}
+			}
+			if got.result.Status.Outcome != sandbox.OutcomeSucceeded || text != want || files != len(want)/max(1, len(want)) {
+				t.Errorf("%s, %s: %+v, %d files, %q", name, prompt, got.result.Status, files, text)
+			}
+		}
 	}
 }
 
