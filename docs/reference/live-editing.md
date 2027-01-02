@@ -38,7 +38,7 @@ Retained plus deleted lengths must equal the document length at `base_rev` (`400
 | Stream lifetime / ping / client silence / slow write | 10 min / 15 s / 45 s / 2 s |
 | Client stream-open timeout / idle session drop | 30 s to open stream after `GET P` / 30 s after last participant with nothing unsaved |
 | Step log kept per page | Last 1,000 steps or 2 MiB, whichever is smaller |
-| Idempotency-Key retention | >=15 minutes per page and person (up to 1,000 cached answers per page) |
+| Idempotency-Key retention | 15 minutes per page and person. Less when a page exceeds 1,000 remembered answers or its session ends |
 | Open suggestions / batch IDs | 500 open per page / 500 IDs per `keep-all` or `drop-all` |
 | Open comments / messages / body / quote | 200 open (incl. detached; resolved excluded) / 100 per thread / 4,000 code points / 500 UTF-16 units |
 | Delegation limits | Instruction 4 KiB; selection quote 16 KiB; section heading path <=6 headings (<=256 B each); section quote 16 KiB; 1,000 finished delegations kept |
@@ -58,7 +58,7 @@ Snapshots repeat client-relevant values in `limits`: `max_step_bytes`, `max_page
 - **Worker outages:** Steps continue in memory while a Worker is unreachable; `saved` events resume once a checkpoint succeeds.
 - **SQLite / PostgreSQL restarts:** Every step, suggestion, comment, and delegation persists before acceptance. On restart, sessions resume with the same `epoch`, unsaved text, suggestions, and delegation tracking (new `seq` numbers trigger client `resync`). Persisted page state is pruned once saved, empty, and idle with no pending suggestions or delegations; comments persist independently. If persistence fails, writes return `503 notebook_unavailable`.
 - **Memory store restarts:** Nothing persists; restarts issue a new `epoch` and new page identities, causing open tabs to treat the page as removed while keeping text copyable.
-- **Concurrent `PUT`:** A plain `PUT` to a live page returns `409 page_live` only while unsaved steps exist (`rev != saved_rev`); otherwise the save succeeds and imports into the session as a disk step.
+- **Concurrent `PUT`:** A plain `PUT` to a live page returns `409 page_live` while unsaved steps exist (`rev != saved_rev`). Otherwise the normal `base_hash` check applies, and a successful save enters the session as a disk step.
 
 ## Changes on disk
 

@@ -7,7 +7,7 @@ Protocol semantics, SSE event payloads, object shapes, and error codes supplemen
 Let **P** be `/v1/folder/notebooks/{nb}/pages/{file}/live` (reached by the dashboard under `/ui/api`). One shared route table drives both API parsing and dashboard proxy allow-listing; `/events` permits only query parameters `client_id`, `epoch`, and `from_seq`.
 
 - Every `POST` **except** `P/presence` and `delegations/{id}/cancel` requires `Idempotency-Key` (`^[A-Za-z0-9_-]{1,128}$`). `DELETE .../messages/{mid}` requires no key.
-- Replays with the same key and body return the original response (for comments, current comment state) for at least 15 minutes; same key with a different body returns `409 idempotency_conflict`. For `POST P/steps`, `Idempotency-Key` must equal `step_id`.
+- Replays with the same key and body return the original response (for comments, current comment state) while the key is remembered: 15 minutes, or less when the page exceeds 1,000 remembered answers or its session ends; same key with a different body returns `409 idempotency_conflict`. For `POST P/steps`, `Idempotency-Key` must equal `step_id`.
 
 ## Endpoint semantics
 

@@ -1,6 +1,6 @@
 # Note downloads and exports
 
-Reference for server-side notebook archives (`.zip`), Word exports (`.docx`), and browser-side exports (`.md`, `.csv`, formatted copy, print/PDF). All server downloads read saved text only; browser exports include unsaved edits.
+Reference for server-side notebook archives (`.zip`), Word exports (`.docx`), and browser-side exports (`.md`, `.csv`, formatted copy, print/PDF). Server downloads read the saved text. Browser exports run without a server request and use the current editor or preview, including unsaved edits.
 
 ## Access and common rules
 
@@ -35,7 +35,6 @@ Reference for server-side notebook archives (`.zip`), Word exports (`.docx`), an
 
 ## Browser exports
 
-Browser exports run locally from the current editor/preview state (including unsaved edits) with no server request.
 
 | Export | Output and rules |
 | --- | --- |

@@ -9,7 +9,7 @@ A multi-folder project groups notebooks and code folders under one `#project/<id
 | Rule | Detail |
 | --- | --- |
 | Persistence | Requires SQLite or PostgreSQL; memory storage disables multi-folder projects (`503 durable_store_required`) |
-| Limit | 100 projects created per person (`409 project_limit`) |
+| Limit | 100 projects that you created and can still see (`409 project_limit`) |
 | Visibility | Determined by the main folder; users who cannot open a project see its folders as standalone |
 | Rename / move folders you can open | Anyone who sees the project |
 | Set main folder, remove main folder, delete project | Creator or admin only (`403 forbidden`); connected agents cannot change the main folder |

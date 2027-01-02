@@ -24,7 +24,7 @@ Add `@YYYY-MM-DD`, optionally followed by one space and a 24-hour `HH:MM` time (
 | Access | Signed-in dashboard users see only notebooks they can open; submitter API tokens omit dated lines |
 | Lines per notebook | Up to 200 |
 | Notebooks queried per digest | Up to 20 ready notebooks the reader can open |
-| Total lines returned | Up to 50, sorted by date, then undated lines first, then time |
+| Total lines returned | Up to 50, sorted by date, then time. Lines without a time come first on their date |
 | Included dates | Dates in the viewed week, plus earlier dates as overdue on the current week |
 | Query budget | 3 seconds across all notebooks in parallel; slow notebooks are omitted without blocking |
 | Queue sharing | Concurrent digest readers share in-flight calls; digests use at most half the Worker queue (32 of 64 slots) |

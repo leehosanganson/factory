@@ -8,7 +8,7 @@ Every saved note version is recorded in PostgreSQL or the folder notebook's Git 
 - Saves send `base_hash` (empty only for new pages). A mismatch returns `409 page_changed` without overwriting; identical text records no new version.
 - `GET /v1/folder/notebooks/{notebook}/pages/{file}/history` lists up to 50 versions newest first (`truncated: true` if more exist). Submitters see **Saved version** instead of the raw commit description.
 - `makers` lists contributors (each person, or an agent paired with its approver) from the optional `Factory-Contributors` trailer alongside `Factory-Kind` and `Factory-Restored`. Older Workers ignore these trailers.
-- `GET .../history/{version}` reads one 40-hex commit (`404 not_found` if invalid or unrelated). `POST .../history/{version}/restore` requires `base_hash` and saves a new version; if a live session has unsaved steps, Factory saves them first, returning `409 page_changed` while preserving typed text in history.
+- `GET .../history/{version}` reads one version by its 40-character hexadecimal id (`404 not_found` if invalid or unrelated). `POST .../history/{version}/restore` requires `base_hash` and saves a new version; if a live session has unsaved steps, Factory saves them first, returning `409 page_changed` while preserving typed text in history.
 
 ## Combining clashing folder results
 

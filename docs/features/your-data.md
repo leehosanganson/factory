@@ -21,7 +21,7 @@ External services govern their own retention; removing a Factory account does no
 
 | Service | Data sent |
 | --- | --- |
-| AI model providers | Task text, discussion, and code or project notes read by an agent |
+| AI model providers | Task text, discussion, highlighted passages, chosen source files, and the code or notes that the agent reads |
 | Code hosting (GitHub / GitLab) | Fetch requests, commits, and PR titles/descriptions (may include task text and agent replies) |
 | Web research (SearXNG) | Trimmed request text as search queries; Worker fetches result sites |
 | Alerts (phone / browser push) | Notification text (sometimes with links or ticket titles); browser push uses encrypted payloads with up to 24 h delivery TTL (not device deletion) |

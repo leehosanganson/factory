@@ -4,10 +4,9 @@ Agents can edit notebooks on request, read a project's notes and finished ticket
 
 ## Handing work to an agent
 
-Two paths hand notebook work to an agent:
 
 - **Whole-page or folder ticket (`POST /v1/threads`):** Creates a Thread job on the notebook. For folder notebooks, the Worker identifies a notebook from its metadata file (never from request fields), prepends a notebook preamble, skips all project checks (`checks_skipped: true`), and stores the result on branch `factory/<8-char job id>`. New material goes in `pages/<8-char job id>-<short-name>.md` (short name up to 60 chars of `[a-z0-9-]`); edits to existing text happen in place.
-- **Live-page delegation (`POST /v1/folder/notebooks/{notebook}/delegations`):** Edits a selected passage or section on a live page and returns tracked suggestions directly in the editor. See [Live editing](../reference/live-editing.md).
+- **Live-page delegation (`POST /v1/folder/notebooks/{notebook}/delegations`):** Edits a selected passage or section on a live page and returns tracked suggestions directly in the editor. Everyone who can open the page can see the delegation and its instructions. Any editor can cancel unfinished work. See [Live editing](../reference/live-editing.md).
 
 Follow-ups (`POST /v1/threads/{id}/jobs`) run in a fresh workspace from the current notebook and pass the most recent still-pending change in that Thread as a patch. Finished Threads return `409 thread_closed`.
 
@@ -34,7 +33,6 @@ Every run on a project folder (code, GitHub/Git link, or notebook) — including
 
 Agent changes never overwrite shared notes automatically, and notebook runs skip automated checks. Review every change before keeping it.
 
-- **Who can review or decide:** Only the hand-off's submitter or an admin who can open the notebook. Others receive `404`.
 - **PostgreSQL notes** use atomic multi-note decisions (`POST .../results/{job}/decide`) with auto-merge when non-overlapping or manual `mine`/`agent` picks on conflict.
 - **Folder notebooks** support `keep`, partial `keep`, `discard`, `restore-before`, agent [combine](note-history.md#combining-clashing-folder-results), and [hand choice](note-history.md#choosing-by-hand).
 

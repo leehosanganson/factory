@@ -16,7 +16,7 @@ Reference for attaching reference documents and web research pages to notebook a
 | --- | --- |
 | Listed entries | Up to 200 entries (usable + skipped), sorted by name |
 | Allowed types | `.pdf`, `.docx`, `.txt`, `.md`, `.csv` (case-insensitive) |
-| Filename rule | <=79 chars: `[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}` + extension; no trailing space; forbids `id_*` and names containing `.env`, `.pem`, or `.npmrc` |
+| Filename rule | 1–75 characters before the extension: `[A-Za-z0-9][A-Za-z0-9 ._()-]{0,74}`; no trailing space; forbids `id_*` and names containing `.env`, `.pem`, or `.npmrc` |
 | File size / chunk size | 20 MiB max file; 256 KiB max chunk; first chunk must include first 8 KiB unless whole file |
 | Concurrent uploads | 3 per notebook (`409 notebook_busy`); stale partial files expire after 2 minutes |
 | File safety | No symlinks or FIFOs; Worker writes `0600` temp file in `0700` `sources/`, links without overwrite (`409 source_exists` if name exists), and fsyncs |

@@ -46,6 +46,7 @@ Search in **Ctrl+K** / **Assets** (`GET /v1/folder/notebooks/search?q=...`) matc
 | Limit | Value |
 | --- | --- |
 | Page size | 256 KiB UTF-8 |
+| Pasted table | 20 columns. Cells beyond column 20 are left out |
 | Pages per notebook | 200 |
 | Picture size / count | 10 MiB / 500 per notebook |
 | Folder notebook total | 200 MiB and 5,000 files |
